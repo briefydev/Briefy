@@ -12,7 +12,7 @@ const QUIET_MS = 2_000;
 
 export type Between = {
   readonly heard: (update: Update) => void;
-  /** A call it asked leave for, which was refused: nobody's line stands behind it. */
+  /** A call it asked leave for, which was refused: the session is not the user's own. */
   readonly refused: (params: Update) => void;
   /** Says what was gathered, if anything was. */
   readonly flush: () => void;
@@ -29,7 +29,7 @@ export const between = (from: Speaker, say: (said: string) => void): Between => 
   const stirred = (): void => { clearTimeout(timer); timer = setTimeout(flush, QUIET_MS); timer.unref(); };
   const apart = (part: string): void => { parts.push(part); message = null; };
   const spoken = ({ messageId: id, content }: z.infer<typeof words>): void => {
-    const last = message?.id === id ? parts.pop() ?? '' : '';
+    const last = message !== null && message.id === id ? parts.pop() ?? '' : '';
     parts.push(`${last}${content.text}`);
     message = { id };
   };
