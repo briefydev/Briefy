@@ -673,10 +673,16 @@ describe('the cockpit', () => {
     expect(cellAt(bare, size.cols - 1, size.rows - 1)?.text).toBe('┘');
   });
 
-  it.each(THEMES.flatMap((theme) => (['truecolor', '256', '16'] as const).flatMap((depth) =>
-    [{ cols: 200, rows: 50 }, { cols: 120, rows: 40 }, { cols: 80, rows: 24 }].flatMap((size) =>
-      [{ state: 'default', width: DEFAULT_WIDTH, collapsed: false }, { state: 'narrow', width: MIN_WIDTH, collapsed: false }, { state: 'collapsed', width: DEFAULT_WIDTH, collapsed: true }]
-        .map((sidebar) => ({ look: { theme, depth }, size, sidebar }))))))
+  // Where the rail stands does not depend on the look, nor its paint on the size: every shape in one look, and every
+  // other look in one shape.
+  const MIDDLE = { cols: 120, rows: 40 }, OPEN = { state: 'default', width: DEFAULT_WIDTH, collapsed: false };
+  it.each([
+    ...[{ cols: 200, rows: 50 }, MIDDLE, { cols: 80, rows: 24 }].flatMap((size) =>
+      [OPEN, { state: 'narrow', width: MIN_WIDTH, collapsed: false }, { state: 'collapsed', width: DEFAULT_WIDTH, collapsed: true }]
+        .map((sidebar) => ({ look: { theme: 'clay', depth: 'truecolor' } as const, size, sidebar }))),
+    ...THEMES.flatMap((theme) => (['truecolor', '256', '16'] as const).map((depth) => ({ look: { theme, depth }, size: MIDDLE, sidebar: OPEN })))
+      .filter(({ look }) => look.theme !== 'clay' || look.depth !== 'truecolor'),
+  ])
   ('holds the folded board rail golden and every surrounding cell ($look.theme $look.depth $size.cols $sidebar.state)', ({ look, size, sidebar }) => {
     for (const [count, head] of [[0, ''], [2, ' ◉2'], [12, ' ◉12']] as const) {
       const base = foldedFrame(count, size, look);

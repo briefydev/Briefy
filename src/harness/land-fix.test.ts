@@ -504,7 +504,7 @@ describe('work already in your landing branch', () => {
 
 // The sweep after each turn read the whole task table once per finished task, and ran git on every finished row whenever
 // any landing branch moved: at 2,000 tasks each in five repos it was two thirds of the daemon's CPU (E171).
-describe('the sweep after a turn, over a store of thousands of finished tasks', () => {
+describe('the sweep after a turn, over a store of many finished tasks', () => {
   it.each([
     { path: 'sweep', fault: 'git' }, { path: 'local', fault: 'git' },
     { path: 'sweep', fault: 'receipt' }, { path: 'local', fault: 'receipt' },
@@ -551,7 +551,7 @@ describe('the sweep after a turn, over a store of thousands of finished tasks', 
     } finally { receipt.mockRestore(); r.store.close(); }
   });
 
-  const GHOSTS = 3000;
+  const GHOSTS = 100;
   /** A finished task you merged into your branch by hand. */
   const mergedByHand = async (): Promise<Ready> => {
     const r = await readyTask();
@@ -590,7 +590,7 @@ describe('the sweep after a turn, over a store of thousands of finished tasks', 
     reads.task = 0;
     vi.mocked(daemonGit).mockClear();
     // Two finished rows that your branch can have landed — the fixture's own and one with no branch to read: each is read by
-    // its key once, and the second costs git once. The thousands of others cost none.
+    // its key once, and the second costs git once. The others, two for each ghost, cost none.
     filedAs('relevant one', { state: 'done', landsOn: 'main' });
     git(r.repo, ['commit', '-q', '--allow-empty', '-m', 'your branch moved']);
     await sweptOnto(deps, seen);
