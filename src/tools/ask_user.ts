@@ -24,7 +24,7 @@ export const askPerson = async (text: string, options: readonly string[], { ctx,
   if (nobodyAskedFor(ctx.tasks.profile())) return err(ALONE);
   const past = options.slice(FRONT.askMaxOptions);
   const whole = past.length === 0 ? text : `${text}\n\n${String(past.length)} more with no key here, to type instead:\n${past.map((o) => `- ${o}`).join('\n')}`;
-  const said = await ctx.ask(withWhy(whole, ctx), options.slice(0, FRONT.askMaxOptions), { kind: 'question', ...(signal === undefined ? {} : { signal }) });
+  const said = await ctx.ask(withWhy(whole, ctx), options.slice(0, FRONT.askMaxOptions), { kind: 'question', whole: () => undefined, ...(signal === undefined ? {} : { signal }) });
   return ownAnswer(said) ? ok(said) : err(unanswered(said));
 };
 

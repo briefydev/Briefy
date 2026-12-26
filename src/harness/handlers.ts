@@ -48,7 +48,7 @@ import { withSpend } from './key-spend.js';
 import { reasonOf, spawns } from './roles.js';
 import { OWN_EFFORT } from './effort.js';
 import { roleSet } from './role-command.js';
-import { browserLink } from '../clients/browser.js'; import { updatePill } from '../clients/update-pill.js';
+import { browserLink } from '../clients/browser.js'; import { signerOf } from '../clients/phone-card.js'; import { updatePill } from '../clients/update-pill.js';
 import { prTask } from './pr-open.js';
 import { settingsHandlers } from './settings-handlers.js';
 import { answersCard, closedLine, type SentBy } from './ask.js';
@@ -70,7 +70,6 @@ import { frontToolsHandler } from './front-tools.js';
 import { BOOT_AT } from '../core/boot.js';
 
 export type { Handler } from './taking.js';
-
 
 const FILES_LIMIT = 2000;
 /** What Briefy does to a repo itself that its kept files and state may not have seen (`diff-hub.ts forgetRepo`). */
@@ -287,7 +286,8 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     const by = await who?.(), sent = await saidOn(p, by, { typedIn, cut: who === undefined ? signal : undefined });
     const heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open();
     const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : who === undefined ? 'phone' : 'owner', { off: callCut(who, signal), sent }) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
+    const from = who === undefined ? await signerOf(store, p, card) : undefined;
+    const close = (): Result<true, string> => { const no = notAnswered(by, open(), from); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : who === undefined ? 'phone' : 'owner', { off: callCut(who, signal), sent, from }) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
     // Any answer that is input is heard for the work first, which takes down the prompt of an agent that moves: the text then goes to the one after it.
     return about === undefined || by === 'child' || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? close() : heard(about, () => (card?.kind === 'permission' && open() === undefined ? mapOk(b.tasks.tell(about, p.answer), () => `#${about} is starting again in the sandbox with your text`) : close()));
   }));

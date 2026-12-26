@@ -1,0 +1,87 @@
+// A card of work that runs as the user, as a registered phone reads and answers it: its whole text, the answers it offers
+// there, and whether a signed answer is that phone's, to that card.
+import type { z } from 'zod';
+import { heldConfig } from '../core/config.js';
+import { paths } from '../core/paths.js';
+import { answerBytes, signedWith } from '../core/phone-key.js';
+import { phonesKept, type KeptPhone } from '../core/phones-kept.js';
+import { err, ok, type Result } from '../core/result.js';
+import type { answerParams } from '../core/rpc.js';
+import { isObject } from '../core/schema.js';
+import { newSealKey } from '../core/seal.js';
+import type { Asker } from '../harness/ask.js';
+import type { SecretStore } from '../memory/store-secrets.js';
+import { riskOf } from '../ui/forms.js';
+
+export type Card = ReturnType<Asker['pending']>[number];
+export type WholeCard = { readonly text: string; readonly options: readonly string[]; readonly kind: string };
+
+/** What a sealed answer carries through the relay, with room for the box around it. */
+const WHOLE_BYTES = 700_000;
+const HERE_ONLY = 'this card is answered in Briefy’s own terminal window';
+
+/** Whether a phone may answer it at all: leave for a call, or a question put to the user. Every other card, such as a
+ *  password, a plan or a deletion, is the terminal's. */
+const forPhones = (c: Card): boolean => {
+  if (c.here !== true || c.secret === true || c.options.length === 0 || c.kind === 'plan') return false;
+  return c.kind === 'permission' ? c.detail !== undefined : c.toWorker === true || c.whole !== undefined;
+};
+
+/** The yes for this one call and the no: a yes that lasts is given at the terminal. */
+const offered = (c: Card): readonly string[] => {
+  const once = ['allow', 'deny'];
+  return c.kind !== 'question' && once.every((o) => c.options.includes(o)) ? once : c.options;
+};
+
+const valueText = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v, null, '  '));
+/** What the call was given, each part under its name and none of it cut. */
+const givenLines = (given: unknown): readonly string[] => {
+  if (given === undefined || given === null) return [];
+  return isObject(given) ? Object.entries(given).flatMap(([name, v]) => (v === undefined ? [] : [`${name}: ${valueText(v)}`])) : [valueText(given)];
+};
+
+/** The card in words, what Briefy itself says of it before anything the call says. */
+const textOf = (c: Card): string => {
+  const where = [c.repo === undefined ? '' : `In ${c.repo}`, c.taskId === undefined ? '' : `task #${c.taskId}`].filter((w) => w !== '').join(', ');
+  const reach = c.detail === undefined ? '' : `Reaches: ${c.detail.reach} · ${riskOf(c.detail.reach, { reversible: c.detail.reversible })}`;
+  const costs = offered(c).flatMap((o) => { const cost = c.consequences?.[o]; return cost === undefined ? [] : [`${o}: ${cost}`]; });
+  return ['Runs as you, with no sandbox', where, reach, ...costs, c.text, ...givenLines(c.whole?.() ?? c.input)].filter((l) => l !== '').join('\n').toWellFormed();
+};
+
+/** The card for that phone, or why it is not given one. */
+export const wholeCard = (phone: KeptPhone, c: Card): Result<WholeCard, string> => {
+  if (!forPhones(c)) return err(HERE_ONLY);
+  if (c.at === undefined || c.at <= phone.at) return err(`${HERE_ONLY}: it was raised before this phone was registered`);
+  const text = textOf(c);
+  if (new TextEncoder().encode(JSON.stringify(text)).length > WHOLE_BYTES) return err(`${HERE_ONLY}: it is too long to be shown whole on a phone`);
+  return ok({ text, options: offered(c), kind: c.kind ?? '' });
+};
+
+/** Each card's own number, made as a phone first reads it and gone with the card. */
+const numbers = new WeakMap<Card, string>();
+export const numberOf = (c: Card): string => {
+  const n = numbers.get(c) ?? newSealKey();
+  numbers.set(c, n);
+  return n;
+};
+
+type Answer = z.infer<typeof answerParams>;
+/** The answer as it is signed, and each option it takes: the one place a signed answer is read. */
+const saidIn = (p: Answer): { readonly said: readonly string[]; readonly picks: readonly string[] } => ({ said: ['one', p.answer], picks: [p.answer] });
+
+/** Whether that phone signed this answer to this card, as the card stands here. */
+const signedBy = async (phone: KeptPhone, p: Answer & { readonly signed: NonNullable<Answer['signed']> }, c: Card): Promise<boolean> => {
+  const whole = wholeCard(phone, c), n = numbers.get(c), { said, picks } = saidIn(p);
+  if (!whole.ok || n === undefined || !picks.every((a) => whole.value.options.includes(a))) return false;
+  const { relay } = await heldConfig(paths.config);
+  const { text, kind } = whole.value;
+  return signedWith(phone.key, p.signed.sig, await answerBytes({ daemonId: relay.id, keyId: phone.keyId, repo: c.repo ?? '', questionId: c.questionId, kind, n, text, said }));
+};
+
+/** The registered phone that signed this answer to this card, by name; undefined for any other answer. */
+export const signerOf = async (store: Pick<SecretStore, 'doorOf'>, p: Answer, c: Card | undefined): Promise<string | undefined> => {
+  const { signed } = p, kept = (): KeptPhone | undefined => phonesKept(store).find((k) => k.keyId === signed?.keyId), phone = kept();
+  if (signed === undefined || phone === undefined || c === undefined) return undefined;
+  // Read again after the wait: a phone removed meanwhile answers nothing.
+  return (await signedBy(phone, { ...p, signed }, c)) && kept()?.at === phone.at ? phone.name : undefined;
+};

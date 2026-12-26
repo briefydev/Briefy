@@ -10,7 +10,7 @@ import { isHere } from '../ui/repo-name.js'; import type { Off } from '../core/c
 /** Whose words an answer is, as the chat runs a line of theirs; absent, nobody named them. */
 export type SentBy = Parameters<Front['run']>[1];
 /** What comes with an answer. `off`: why what it sets going is not begun once its own wait is over (`answeredOff`). */
-type Given = { readonly off?: Off; readonly sent?: SentBy };
+type Given = { readonly off?: Off; readonly sent?: SentBy; /** The registered phone that signed it, by name. */ readonly from?: string | undefined };
 
 /** What a card is about, so a client can draw and answer it properly: a permission wants a decision, a bare
  *  question wants words, a plan wants an approval. */
@@ -35,7 +35,7 @@ type Consequences = Readonly<Record<string, string>>;
 type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true | 'here'; /** It waits for a person however long they are away: the last client going leaves it up. */ readonly stands?: boolean; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string; /** Hears the `off` of the answer it gets. */ readonly answeredOff?: ((off: Off | undefined) => void) | undefined } & AskedAgain & Placed;
 /** Asked again after a restart by what raised it — a boot's scan, a goal's revive, the next attempt — so an update need
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
-type AskedAgain = { readonly kept?: true; /** Its answer is input for the task's worker, one picked too (`handlers.ts onlyPicked`). */ readonly toWorker?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void; /** Told whose answer it is, just before the card closes with it. */ readonly answeredBy?: (by: SentBy) => void };
+type AskedAgain = { readonly kept?: true; /** What the call it asks for was given, uncut; a registered phone may answer a card that has it. */ readonly whole?: () => unknown; /** Its answer is input for the task's worker, one picked too (`handlers.ts onlyPicked`). */ readonly toWorker?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void; /** Told whose answer it is, just before the card closes with it. */ readonly answeredBy?: (by: SentBy) => void };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
  *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: whose chat asked. */
 type Placed = { readonly repo?: string; readonly raisedIn?: string; /** Of a chat's card for sites. Never on the event. */ readonly sites?: SitesAsked };
@@ -184,7 +184,7 @@ const placed = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === u
 const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detail?: Detail } & AskedAgain & Placed => ({
   ...carried(extra), ...placeOf(extra),
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
-  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.toWorker === true ? { toWorker: true } : {}),
+  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.whole === undefined ? {} : { whole: extra.whole }), ...(extra?.toWorker === true ? { toWorker: true } : {}),
   ...placed(extra),
 });
 
@@ -210,7 +210,7 @@ export const createAsker = (bus: EventBus): Asker => {
   const waiting = new Map<string, Waiting>();
   const closed = new Map<string, Kept>();
   /** The card closed: whoever raised it is answered `text`, and `why` is kept for an answer that comes after. */
-  const close = (questionId: string, text: string, why: string, by?: 'owner' | 'here' | 'phone'): boolean => {
+  const close = (questionId: string, text: string, why: string, { by, from }: Pick<Given, 'from'> & { readonly by?: 'owner' | 'here' | 'phone' | undefined }): boolean => {
     const entry = waiting.get(questionId);
     if (!entry) return false;
     waiting.delete(questionId);
@@ -218,7 +218,7 @@ export const createAsker = (bus: EventBus): Asker => {
     remember(closed, questionId, { ...(entry.question.taskId === undefined ? {} : { taskId: entry.question.taskId }), why: keptWhy(why, text, entry.question), ...given });
     // A secret card's words reach the one who asked and nobody else: the bus, the transcript and every replay
     // hear the mask (T43).
-    bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...(by === undefined ? {} : { by: 'owner' }), ...(by === 'phone' ? { phone: true } : {}) });
+    bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...(by === undefined ? {} : { by: 'owner' }), ...(by === 'phone' ? { phone: true } : {}), from });
     if (by === 'here') entry.answeredHere?.();
     entry.resolve(text);
     return true;
@@ -230,12 +230,12 @@ export const createAsker = (bus: EventBus): Asker => {
     const card = waiting.get(questionId);
     card?.answeredOff?.(given?.off);
     card?.answeredBy?.(given?.sent);
-    return close(questionId, text, whyOf(text), by) || closed.get(questionId)?.given === seal(text);
+    return close(questionId, text, whyOf(text), { by, from: given?.from }) || closed.get(questionId)?.given === seal(text);
   };
   /** Every open card `pick` takes, closed with `text`: how many there were. */
   const closeAll = (pick: (w: Waiting) => boolean, text: string, why = whyOf(text)): number => {
     const ids = [...waiting].flatMap(([id, w]) => (pick(w) ? [id] : []));
-    for (const id of ids) close(id, text, why);
+    for (const id of ids) close(id, text, why, {});
     return ids.length;
   };
   const pending = (): readonly PendingQuestion[] => [...waiting.values()].map((w) => w.question);
@@ -251,7 +251,7 @@ export const createAsker = (bus: EventBus): Asker => {
         waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, question, ...closedBy(extra) });
         // A folder that is no repo asks on the machine's asker, whose bus stamps nothing: the card names its folder itself.
         stampedBy(bus, question.repo).emit({ type: 'question.asked', questionId, text, options: [...options], ...shown });
-        detach = onAbort(signal, () => { close(questionId, WITHDRAWN, NOTHING_WAITS); });
+        detach = onAbort(signal, () => { close(questionId, WITHDRAWN, NOTHING_WAITS, {}); });
         // A listener can answer or cancel synchronously while the asked event is delivered.
         if (!waiting.has(questionId)) detach();
       });

@@ -134,8 +134,8 @@ export const requestRow = z.object({ ref: z.string(), input: z.string(), at: z.n
 export type RequestRow = z.infer<typeof requestRow>;
 /** A card, by the id it was asked with: what `question.why` reads, and what `question.answer` answers. */
 export const cardParams = z.object({ questionId: z.string() });
-/** `via` and `door`: where the answer was given, as a line says it (`turnParams`). */
-export const answerParams = cardParams.extend({ answer: z.string(), via: turnParams.shape.via, door: turnParams.shape.door });
+/** `via` and `door`: where the answer was given, as a line says it (`turnParams`). `signed`: a registered phone's signature. */
+export const answerParams = cardParams.extend({ answer: z.string(), via: turnParams.shape.via, door: turnParams.shape.door, signed: z.object({ keyId: z.string(), sig: z.string() }).optional() });
 export const rulesParams = z.object({ dir: z.string().min(1) });
 
 const pendingQuestion = z.object({ questionId: z.string(), /** When it was raised; absent from an older daemon. */ at: z.number().optional(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), /** The chat's call it asks for: a card about another folder is still that chat's. */ callId: z.string().optional(), /** The chat's turn it was raised in. */ turnId: z.string().optional(), kind: wireEnum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** Only the terminal at this machine answers it: every other door says so, and offers no answer. */ here: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean(), why: z.string().optional() }).optional() });
@@ -503,6 +503,8 @@ export const settingsView = z.object({
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
   keys: eachOf(keyRow).optional(),
+  /** The phones that may answer cards of work that runs as the user. Absent from an older daemon. */
+  phones: z.array(z.object({ keyId: z.string(), name: z.string(), at: z.number() })).optional(),
   /** **Your settings that set how Briefy works** (`core/setting.ts`): the rules in force, and where the user's own work runs.
    *  A daemon that predates either says nothing, which reads as no rule and the default. */
   rules: rulesView,
