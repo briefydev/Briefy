@@ -57,7 +57,7 @@ const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonl
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
  *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
-const holderOf = async ({ starting = () => undefined, judged = ok(null), held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust' | 'heardHere' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; /** What a daemon says of each call. */ readonly judged?: Result<null, string>; readonly opens?: RoomDoor['open'] } = {}) => {
+const holderOf = async ({ starting = () => undefined, judged = ok(null), held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust' | 'heardHere' | 'hookOff' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; /** What a daemon says of each call. */ readonly judged?: Result<null, string>; readonly opens?: RoomDoor['open'] } = {}) => {
   const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
   mkdirSync(vendorHome);
   const jail: JailSpec = { backend: 'off', worktree: home, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
@@ -383,6 +383,27 @@ describe('a session whose hook is waited for', () => {
       await vi.waitFor(() => { expect(h.did.at(-1)).toContain(TEXT_TYPED); });
       expect(h.drafts).toEqual(['fix it\n\nand this']);
       await w.close();
+    } finally { await h.end(); }
+  });
+
+  onHost('says on its row that the user switched Briefy’s hook off, until it is on again or the session ends, and still takes what they type', async () => {
+    clocked();
+    const now: { said: string | null } = { said: null }, looks = vi.fn(() => Promise.resolve(now.said)), h = await holderOf({ hookOff: looks });
+    try {
+      const { w, said } = sideOf(h);
+      await vi.waitFor(() => { expect(said).toEqual([NO_SANDBOX]); });
+      now.said = 'switched off';
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(h.did.filter((each) => each.startsWith('told'))).toEqual([`told ${NO_SANDBOX}`, `told ${NO_SANDBOX} · switched off`]);
+      w.screen?.type(Buffer.from('/hooks\r'));
+      await vi.waitFor(() => { expect(h.typed).toEqual([[0, '/hooks\r']]); });
+      now.said = null;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(h.did.filter((each) => each.startsWith('told'))).toEqual([`told ${NO_SANDBOX}`, `told ${NO_SANDBOX} · switched off`, `told ${NO_SANDBOX}`]);
+      await w.close();
+      const times = looks.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(looks).toHaveBeenCalledTimes(times);
     } finally { await h.end(); }
   });
 

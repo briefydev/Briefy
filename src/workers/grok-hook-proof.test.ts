@@ -7,12 +7,15 @@ import { onPath } from '../providers/cli-bins.js';
 import { PTY } from '../core/budgets.js';
 import { heardElsewhere, heardFirst } from './first-hook.js';
 import { tempDir, tempRepo } from './fixture.js';
+import { grokRecord } from './grok-answers.js';
+import { GROK_READS } from './grok-own.js';
 import { GROK_DIALECT } from './grok-room.js';
 import { ALLOW, asksOfIt, callsTo, casesOf, heardOnce, proven, provesHook, REFUSE, RULE, silent, STAND, type Call, type ProofRun, type ProvenCli } from './hook-proof-fixture.js';
 import { LONGEST_S, type HookAnswer } from './hooks.js';
 import { needs, onHost } from './jail-fixture.js';
 import { firstHook, newSession, opensIn, OWN, runsUntilClosed, tabDoor, written } from './own-fixture.js';
 import { hooksFor, sameNames } from './room-home.js';
+import { asksOnCard, readsAt } from './session-calls.js';
 import { TerminalEnvironment } from './terminal-env.js';
 
 /** CI reads this line and installs each as `grok-<version>`: the oldest one in which a hook's question waits for the user in every mode, and a later one. */
@@ -115,8 +118,46 @@ for (const version of RELEASES.versions) describe(`a Grok ${version} session on 
     expect(run.made('unanswered'), run.told()).toBe(false);
   });
 
+  /** The user answers the two questions of one turn, and Briefy reads each answer in Grok's log. */
+  for (const [what, first, made] of [['allowed, then refused', 'yes', ['one']], ['refused, which ends the turn', 'no', []]] as const) {
+    const answers = grokRecord().answers({}), answered = new Map<string, () => Promise<boolean>>();
+    holds(`asks once about each call in its own prompt, and its log says whose answer it was: ${what}`, {
+      cli: own({ mode: 'always-approve' }), calls: [touch('one'), touch('two')],
+      judge: async (hook) => {
+        const from = await answers, id = hook.tool_use_id ?? '';
+        if ('unheard' in from) return null;
+        await from.asked?.(id, hook.transcript_path);
+        const byUser = (): Promise<boolean> => from.byUser(id);
+        answered.set(JSON.stringify(hook.tool_input).includes('touch one') ? 'one' : 'two', byUser);
+        return { permissionDecision: 'ask', permissionDecisionReason: RULE };
+      },
+    }, async (run) => {
+      const questions = (): number => run.hooks.filter((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt').length;
+      const answers = async (nth: number, said: 'yes' | 'no'): Promise<void> => {
+        await proven(run, () => questions() === nth);
+        await sleep(1000);
+        if (said === 'no') { run.types('\x1b[B'); await sleep(500); }
+        run.types('\r');
+      };
+      await answers(1, first);
+      // Each answer is read before the next question: only the last call asked about is kept.
+      expect(await answered.get('one')?.(), run.told()).toBe(first === 'yes');
+      if (first === 'yes') await answers(2, 'no');
+      await sleep(3000);
+      expect([['one', 'two'].filter(run.made), questions(), await answered.get('two')?.() ?? false], run.told()).toEqual([[...made], first === 'yes' ? 2 : 1, false]);
+    });
+  }
+
   // Briefy has no word on this call, so Grok goes by its own rules, which let a bare `touch` run.
   holds('asks its own question where Briefy has no word', { cli: own(), calls: [toolsOf(version).shell('cp /dev/null asked')], judge: silent }, asksOfIt);
+
+  const settled = { 'checkout/.claude/settings.json': JSON.stringify({ permissions: { defaultMode: 'dontAsk', allow: ['Bash(cp *)'] } }) };
+  holds('runs a call that the user’s rule allows after their yes on Briefy’s card, with no question of its own, where it is set to ask about none', {
+    cli: own({ files: settled }), calls: [toolsOf(version).shell('cp /dev/null allowed')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(3000); return ALLOW; },
+  }, async (run) => {
+    await proven(run, () => run.made('allowed'));
+    expect([asksOnCard(await readsAt(GROK_READS, { cwd: join(run.root, 'checkout'), env: {} })), callsTo(run.hooks, 'allowed'), run.hooks.filter((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt')], run.told()).toEqual([true, 1, []]);
+  });
 
   holds('runs nothing until the user has said that they trust the folder', { cli: own({ untrusted: true }), calls: [touch('told')] }, async (run) => {
     await sleep(20_000);

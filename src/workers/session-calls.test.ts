@@ -226,11 +226,11 @@ describe('the call a push goes out on', () => {
   it('is the last one the CLI was to ask about, where the user allowed that one', async () => {
     const last = lastAsked(), byUser = (id: string): Promise<boolean> => Promise.resolve(id !== 'c-2');
     expect(await last.allowed()).toBeNull();
-    last.asks('c-1');
+    await last.asks('c-1');
     expect(await last.allowed()).toBeNull();
     last.hears({ env: {}, byUser, close: () => undefined });
     expect(await last.allowed()).toBe('c-1');
-    last.asks('c-2');
+    await last.asks('c-2');
     expect(await last.allowed()).toBeNull();
   });
 });

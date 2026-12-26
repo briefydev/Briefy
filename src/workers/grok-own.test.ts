@@ -1,19 +1,18 @@
 // What a Grok session with no sandbox starts with, on the user's own Grok home.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PTY } from '../core/budgets.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { tempDir } from './fixture.js';
 import { boxesUnder, GROK_READS } from './grok-own.js';
 import { grokHome } from './grok-room.js';
-import { LONGEST_S, roomWaitFor } from './hooks.js';
+import { LONGEST_S, roomHookCommand } from './hooks.js';
 import { unjailed } from './jail.js';
 import { onHost } from './jail-fixture.js';
 import { boxedByVersion, newSession, opensIn, OWN, readied, tabDoor, written } from './own-fixture.js';
 import { NeedsSandbox } from './own-start.js';
 import { objectIn, roomHome } from './room-home.js';
-import { callsAt } from './session-calls.js';
+import { asksOnCard, callsAt, readsAt } from './session-calls.js';
 import { TerminalEnvironment } from './terminal-env.js';
 
 const doorOf = () => tabDoor('grok');
@@ -30,7 +29,7 @@ afterEach(() => { vi.unstubAllEnvs(); });
 describe('its start', () => {
   const start = async (trusts: string | null = null) => {
     const home = await tempDir(), { facts } = roomHome({ vendorHome: home, workerId: '' });
-    return { home, given: grokHome({ home, facts, masked: null, own: { ...OWN, trusts } }) };
+    return { home, facts, given: grokHome({ home, facts, masked: null, own: { ...OWN, trusts } }) };
   };
 
   it('is on the user’s own home, which it neither names nor writes to, with what is Briefy’s in the tab’s', async () => {
@@ -42,9 +41,9 @@ describe('its start', () => {
   });
 
   it('has a hook on each call that waits as long as a card may, and without whose answer no call runs', async () => {
-    const { home } = await start(), { hooks } = objectIn(join(home, 'grok-plugin', 'hooks', 'hooks.json'));
+    const { home, facts } = await start(), { hooks } = objectIn(join(home, 'grok-plugin', 'hooks', 'hooks.json'));
     expect(hooks).toMatchObject({ SessionStart: [{ hooks: [{ type: 'command' }] }], PreToolUse: [{ hooks: [{ type: 'command', timeout: LONGEST_S, failClosed: true }] }] });
-    expect(roomWaitFor('PreToolUse', { reads: GROK_READS })).toBeGreaterThan(PTY.askedHookS);
+    expect(JSON.stringify(hooks)).toContain(JSON.stringify(roomHookCommand(facts, 'PreToolUse', { reads: {} })));
   });
 
   it('is first heard in a home of the tab’s that trusts that start’s folder alone, where no model is reached', async () => {
@@ -136,4 +135,24 @@ it.each([
   ['github__search', { q: 'a' }, []], ['workflow', { name: 'a' }, []], ['spawn_subagent', { prompt: 'a' }, []],
 ])('reads a call by %s with %j as what it does', (tool, input, read) => {
   expect(callsAt(GROK_READS, { tool, input, id: '', log: '', cwd: '/w' })).toEqual(read.map((call) => (call.kind === 'other' ? call : { from: '/w', ...call })));
+});
+
+it('has Briefy’s card where a settings file that Grok goes by names the mode that refuses what it would ask about, or cannot be read', async () => {
+  const root = await tempDir(), cwd = join(root, 'repo', 'sub'), onCard = async (files: Readonly<Record<string, string>>): Promise<boolean> => {
+    rmSync(root, { recursive: true, force: true });
+    written(root, { 'repo/sub/a': '', ...files });
+    return asksOnCard(await readsAt(GROK_READS, { cwd, env: {} }));
+  };
+  const mode = (named: string): string => JSON.stringify({ permissions: { defaultMode: named, allow: ['Bash(git push)'] } });
+  expect([await onCard({}), await onCard({ 'repo/.claude/settings.json': mode('default') }), await onCard({ 'repo/sub/.claude/settings.json': '{}' })]).toEqual([false, false, false]);
+  for (const file of ['repo/sub/.claude/settings.json', 'repo/.claude/settings.local.json']) for (const text of [mode('dontAsk'), JSON.stringify({ defaultMode: 'dontAsk' }), '{']) expect(await onCard({ [file]: text }), `${file} ${text}`).toBe(true);
+});
+
+it('says on the row for as long as the user has Briefy’s hook switched off in Grok, and of no other hook', async () => {
+  const env = await theirs(), says = (): Promise<string | null> | undefined => doorOf().hookOff?.({ env }), off = (line: string): void => { written(env.GROK_HOME, { 'disabled-hooks': `${line}\n` }); };
+  expect(await says()).toBeNull();
+  off('plugin/briefy-session/hooks:pre_tool_use[0].hooks[0]');
+  expect(await says()).toMatch(/its Hooks list turns it on$/u);
+  off('plugin/theirs/hooks:pre_tool_use[0].hooks[0]');
+  expect(await says()).toBeNull();
 });

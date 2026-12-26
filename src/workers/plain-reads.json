@@ -17,6 +17,7 @@
     "src/workers/codex-own.ts": 1,
     "src/workers/cli-temp.ts": 1,
     "src/workers/codex-switches.ts": 1,
+    "src/workers/grok-own.ts": 1,
     "src/workers/own-config.ts": 2,
     "src/workers/own-files.ts": 1,
     "src/workers/room-home.ts": 2,
