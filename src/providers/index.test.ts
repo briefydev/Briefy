@@ -274,22 +274,66 @@ describe('installed ACP chat', () => {
     expect(cli.spawn).toHaveBeenCalledTimes(1);
   });
 
-  // The owner, 2026-12-15: each line started Copilot again and sent the whole chat, at twice its own time.
-  it('says a later line alone in the session it kept, and opens a new one with the whole chat where the history changed', async () => {
-    const prompts: string[] = [];
-    const cli = acpAgent((m) => { prompts.push(JSON.stringify(m.params?.['prompt'])); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); });
+  /** A provider whose agent ends each prompt at once, and what it was sent. */
+  const answering = () => {
+    const prompts: unknown[] = [];
+    const cli = acpAgent((m) => { prompts.push(m.params?.['prompt']); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); });
     const provider = acpProvider(acpOptions());
-    const line = (content: string) => ({ role: 'user' as const, content }), answer = { role: 'assistant' as const, content: 'done', toolCalls: [] };
-    const say = (messages: ChatRequest['messages']) => collectAcp(provider.stream(acpRequest({ messages })));
-    // As the chat sends it: the state in front of the line, which its history then keeps bare.
-    expect((await say([line('True now:\nnow: Wed\n\none')])).at(-1)?.type).toBe('done');
-    expect((await say([line('one'), answer, line('two')])).at(-1)?.type).toBe('done');
+    return { cli, prompts, provider, say: (content: string) => collectAcp(provider.stream(acpRequest({ messages: [{ role: 'user', content }] }))) };
+  };
+
+  it('says a later line alone in the session it kept, and opens a new one that holds nothing where its process is gone', async () => {
+    const { cli, prompts, provider, say } = answering();
+    expect(await provider.holds()).toBe(false);
+    expect((await say('one')).map((e) => e.type)).toEqual(['done']);
+    expect(await provider.holds()).toBe(true);
+    const before = provider.threadOf?.('sandbox');
+    expect((await say('two')).map((e) => e.type)).toEqual(['done']);
     expect(cli.calls.map((c) => c.method)).toEqual(['initialize', 'session/new', 'session/prompt', 'session/prompt']);
-    expect(prompts[0]).toContain('front instructions');
-    expect(JSON.parse(prompts[1] ?? '')).toEqual([{ type: 'text', text: 'two' }]);
-    await say([line('another chat')]);
-    expect(cli.calls.filter((c) => c.method === 'session/new')).toHaveLength(2);
-    expect(prompts[2]).toContain('front instructions');
+    expect(JSON.stringify(prompts[0])).toContain('front instructions');
+    expect(prompts[1]).toEqual([{ type: 'text', text: 'two' }]);
+    expect(provider.threadOf?.('sandbox')).toBe(before);
+    cli.child.emit('close');
+    expect([await provider.holds(), provider.threadOf?.('sandbox') === before]).toEqual([false, false]);
+    await provider.close();
+  });
+
+  it('says what the agent goes on to say with no line open, whole once it is quiet', async () => {
+    const { cli, provider, say } = answering(), spoken: string[] = [];
+    provider.speaks?.((words) => { spoken.push(words); });
+    await say('one');
+    vi.useFakeTimers();
+    try {
+      cli.tool({ sessionUpdate: 'tool_call', toolCallId: 'b1', title: 'read the shell', kind: 'read', status: 'pending' });
+      cli.chunk('the build ');
+      cli.chunk('passed');
+      await vi.advanceTimersByTimeAsync(1900);
+      expect(spoken).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(spoken).toEqual(['▸ read the shell\n\nthe build passed']);
+    } finally { vi.useRealTimers(); }
+    await provider.close();
+  });
+
+  it('says a round’s new line alone, never the turn’s earlier ones again', async () => {
+    const { prompts, provider } = answering(), first = { role: 'user' as const, content: 'one' };
+    await collectAcp(provider.stream(acpRequest({ messages: [first] })));
+    await collectAcp(provider.stream(acpRequest({ messages: [first, { role: 'user', content: 'and now?' }] })));
+    expect(prompts[1]).toEqual([{ type: 'text', text: 'and now?' }]);
+    await provider.close();
+  });
+
+  it('has a session opened in the middle of a turn, after it was said to hold the chat, brought the chat on the next line', async () => {
+    const { cli, provider, say } = answering();
+    await provider.holds();
+    await say('one');
+    expect(await provider.holds()).toBe(true);
+    cli.child.emit('close');
+    answering();
+    await say('two');
+    expect(await provider.holds()).toBe(false);
+    await say('three');
+    expect(await provider.holds()).toBe(true);
     await provider.close();
   });
 
@@ -310,7 +354,6 @@ describe('installed ACP chat', () => {
 
   describe('after a turn that was stopped or failed', () => {
     const line = (content: string) => ({ role: 'user' as const, content });
-    const cut = { role: 'assistant' as const, content: '(interrupted)', toolCalls: [] };
     /** An agent whose prompts the test answers itself. */
     const byHand = () => {
       const prompts: { readonly id: unknown; readonly said: string }[] = [];
@@ -330,12 +373,15 @@ describe('installed ACP chat', () => {
     };
     const ENDED = { result: { stopReason: 'end_turn' } };
 
-    it('says a line typed right after a stop once, in the same session, when the agent has answered the stop', async () => {
+    it.each([['as cancelled', { result: { stopReason: 'cancelled' } }], ['with an error', { error: { code: -32603, message: 'aborted' } }]])('says a line typed right after a stop once, in the same session, when the agent has answered the stop %s', async (_how, stopping) => {
       const a = byHand(), { stop, first } = await a.stopped();
+      const spoke = vi.fn();
+      a.provider.speaks?.(spoke);
       stop();
       expect((await first).map((e) => e.type)).toEqual(['error']);
-      const second = a.say([line('one'), cut, line('two')]);
-      a.answer(0, { result: { stopReason: 'cancelled' } });
+      a.cli.chunk('half a word');
+      const second = a.say([line('two')]);
+      a.answer(0, stopping);
       await a.prompted(2);
       a.answer(1, ENDED);
       expect((await second).map((e) => e.type)).toEqual(['done']);
@@ -343,6 +389,7 @@ describe('installed ACP chat', () => {
       expect(JSON.parse(a.prompts[1]?.said ?? '')).toEqual([{ type: 'text', text: 'two' }]);
       expect(a.cli.child.kill).not.toHaveBeenCalled();
       await a.provider.close();
+      expect(spoke).not.toHaveBeenCalled();
     });
 
     it('ends the process of an agent that does not answer the stop, and says the next line once in a new session', async () => {
@@ -356,7 +403,8 @@ describe('installed ACP chat', () => {
         await vi.advanceTimersByTimeAsync(200);
       } finally { vi.useRealTimers(); }
       await vi.waitFor(() => { expect(a.cli.child.kill).toHaveBeenCalledOnce(); });
-      const second = a.say([line('one'), cut, line('two')]);
+      expect(await a.provider.holds()).toBe(false);
+      const second = a.say([line('two')]);
       await a.prompted(2);
       a.answer(1, ENDED);
       expect((await second).at(-1)?.type).toBe('done');
@@ -379,7 +427,7 @@ describe('installed ACP chat', () => {
       expect(permit).toHaveBeenCalledOnce();
       cli.send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'cancelled' } });
       card.resolve(null);
-      const next = collectAcp(provider.stream(acpRequest({ messages: [line('file a task'), cut, line('two')] })));
+      const next = collectAcp(provider.stream(acpRequest({ messages: [line('two')] })));
       await vi.waitFor(() => { expect(cli.calls.filter((c) => c.method === 'session/prompt')).toHaveLength(2); });
       expect(cli.child.kill).not.toHaveBeenCalled();
       await provider.close();
@@ -413,22 +461,30 @@ describe('installed ACP chat', () => {
       await a.prompted(1);
       a.answer(0, FAILED);
       expect((await first).map((e) => e.type)).toEqual(['error']);
-      const again = a.say([line('one'), cut, line('two')]);
+      const again = a.say([line('two')]);
       await a.prompted(2);
       expect(a.sessions()).toBe(2);
       a.answer(1, ENDED);
       await again;
-      const history = [line('one'), cut, line('two'), { ...cut, content: 'done' }, line('three')];
-      const third = a.say(history);
+      const third = a.say([line('three')]);
       await a.prompted(3);
       a.answer(2, FAILED);
       expect((await third).map((e) => e.type)).toEqual(['error']);
-      const fourth = a.say([...history, cut, line('four')]);
+      const fourth = a.say([line('four')]);
       await a.prompted(4);
       a.answer(3, ENDED);
       await fourth;
       expect(JSON.parse(a.prompts[3]?.said ?? '')).toEqual([{ type: 'text', text: 'four' }]);
       expect([a.prompts.length, a.sessions()]).toEqual([4, 2]);
+      const [fifth, sixth] = [4, 5];
+      for (const n of [fifth, sixth]) {
+        const turn = a.say([line(String(n))]);
+        await a.prompted(n + 1);
+        a.answer(n, FAILED);
+        await turn;
+      }
+      // Two in a row, and what the session holds may be why: the next line has a new one.
+      expect(await a.provider.holds()).toBe(false);
       await a.provider.close();
     });
   });
@@ -461,8 +517,7 @@ describe('installed ACP chat', () => {
     const blocks = z.array(z.record(z.string(), z.string())).parse(await prompted.promise);
     expect(blocks.slice(1)).toEqual([{ type: 'image', mimeType: 'image/png', data: 'aGk=' }, { type: 'image', mimeType: 'image/jpeg', data: 'eW8=' }]);
     expect(blocks[0]?.['type']).toBe('text');
-    expect(blocks[0]?.['text']).toContain('"images":["image 1"]');
-    expect(blocks[0]?.['text']).toContain('"images":["image 2"]');
+    expect(blocks[0]?.['text']).toMatch(/look$/u);
     expect(blocks[0]?.['text']).not.toContain('aGk=');
     expect(events.at(-1)?.type).toBe('done');
     await picturing.close();

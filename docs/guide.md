@@ -940,8 +940,8 @@ automatic compaction is turned off there. A tab you drive keeps its CLI's own se
 ### Your own work and the sandbox
 
 What you type in a terminal on this machine runs as you, with your logins and no sandbox, on the agents that can: your
-lines to the chat on your plan's own CLI, the tasks they start, a task you file yourself
-(<kbd>F2</kbd>, or **+** on the tab strip), and an agent's tab you open. All other work runs in the sandbox. [What
+lines to the chat on your plan's own CLI, the tasks your lines start there or in a chat on the installed Codex CLI, Cursor
+or Copilot, a task you file yourself (<kbd>F2</kbd>, or **+** on the tab strip), and an agent's tab you open. All other work runs in the sandbox. [What
 runs with no sandbox, and why](#what-runs-with-no-sandbox-and-why) has the whole table. One switch keeps your own work
 in the sandbox too:
 
@@ -1629,6 +1629,7 @@ in the sandbox too:
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
   before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
+  A chat on Cursor or Copilot keeps its session at any size: that CLI compacts its own.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 24 hours, which the card says. It is your card on every dial, full-auto too, even for a command that only reads, and that
@@ -1686,23 +1687,34 @@ in the sandbox too:
 - **The repo's config kept out.** Wherever a CLI allows it, an agent does not load the repo's own hooks, settings or MCP
   servers.
 
-- **The chat on the Codex CLI you installed keeps two threads**, one for the lines you type at this machine and one for
-  every other line. Both run their commands as you; what differs is whose words each holds. A task that a line of yours
-  starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other line starts runs in the
-  sandbox. What the other thread answered reaches yours only as a report that names who sent it.
-  - Codex starts a process for each thread, at its first line: a chat that only you write in has one, and your tool
-    servers start once. The second thread takes about 70 MB of memory on Linux from its first line until the chat closes,
-    and what your tool servers take comes on top. A server that
-    did not start is named once in the chat. Where a server you marked `required` keeps your thread from opening, the
-    other thread answers your lines, a note says which server and why, and Briefy tries your thread again when it
-    restarts or your Codex settings change.
+- **A chat on the Codex CLI you installed, on Cursor or on Copilot keeps two sessions**, one for the lines you type at
+  this machine and one for every other line. Both run their commands as you; what differs is whose words each holds. A
+  task that a line of yours starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other
+  line starts runs in the sandbox. What the other session answered reaches yours only as a report that names who sent it.
+  - The CLI starts a process for each session, at the session's first line: in a chat that only you write in, one process
+    runs and your tool servers start once. Your saved session is opened again as your terminal connects. On Codex, the
+    second session takes about 70 MB of memory on Linux from its first line until the chat closes, and what your tool
+    servers take comes on top; a server that did not start is named once in the chat. Where a server you marked
+    `required` keeps your Codex session from opening, the other one answers your lines, a note says which server and why,
+    and Briefy tries yours again when it restarts or your Codex settings change.
   - A card of a line you typed is answered in Briefy's own terminal window on this machine; everywhere else the card says
     so and has no buttons.
   - Full-auto is set at this computer: a phone can move the mode only toward more asking.
-  - Where you have Codex's own memory on, it learns from your thread and not from the other one.
-  - Both threads go on whole after Briefy restarts, with the settings you have then. While the chat is closed they are in
-    Codex's archive, so they are not in its own list. Where Codex no longer has a thread or does not open it, the chat
-    says so and goes on in a new one, on a summary. `/clear` starts both new.
+  - Where you have Codex's own memory on, it learns from your session and not from the other one.
+  - Both sessions go on with their whole conversation after Briefy restarts, on the folder, model, mode and tool servers
+    of today. On Cursor and Copilot this takes a CLI that can open a saved session again, and holds after its process has
+    ended too. Where the CLI cannot, has the session no longer, or gives Briefy no way to learn what a new session may do
+    today, that session starts new on a summary of the chat's newest turns and a note says so. The summary names the
+    pictures of earlier lines and does not send them again: attach one once more if the chat needs it. `/clear` starts
+    both new.
+  - While a Codex chat is closed, its sessions are in Codex's archive, so they are not in its own list.
+  - Where a Cursor or Copilot session that has answered refuses a line before anything came of it, the line is asked once
+    more in a new session on the summary, and a note gives the reason. The chat goes on there if the new session takes
+    the line, and stays on the old one if it does not.
+  - When a command Cursor or Copilot left running ends and the CLI goes on by itself, the chat shows what it says. A call
+    it asks about then comes to you as a card in the session of your own lines, and is refused in the other one.
+- **A chat you bring back to a CLI hears what it missed.** Where another CLI or model answered in between, the session
+  that goes on is told of those lines before your next one, with who answered each.
 
 ### What runs with no sandbox, and why
 
@@ -1712,7 +1724,7 @@ as that CLI would. Everything else may carry somebody else's text, so it stays i
 
 | Work | Where its commands run |
 |---|---|
-| a line you type at this machine to the chat on your plan's own CLI, or on the Codex CLI you installed | as you |
+| a line you type at this machine to the chat on your plan's own CLI, on the Codex CLI you installed, on Cursor or on Copilot | as you |
 | a task that such a line starts, or that you file yourself: in the new-task form (<kbd>F2</kbd>), with `/race`, or with a line that starts with `delegate:` | as you |
 | a task the chat files for you while the chat is on any other CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
 | a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, OpenCode 1, Kilo, Aider or Amp | as you |

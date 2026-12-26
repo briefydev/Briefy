@@ -5,12 +5,12 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, answeredIn, RECAP_ROWS, TURN_ROWS, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
+import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, RECAP_ROWS, turnsKept, wordOf, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf, searchOpens, toldFirst, type SearchAllowance } from '../providers/search.js'; import { spentToday } from './spend.js';
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { TurnKind } from '../core/events.js';
-import { err, tryCatch, valuesOf, type Result } from '../core/result.js';
+import { err, tryCatch, type Result } from '../core/result.js';
 import { folderKey } from '../core/same-path.js';
 import { factsOf } from '../providers/catalog.js';
 import { ownWorkOpens } from '../core/setting.js';
@@ -99,10 +99,10 @@ const guessed = (s: Session, line: string): void => {
   s.o.bus.emit({ type: 'front.suggested', turnId: s.last, line });
 };
 
-/** The chat on `c`, on the conversation its CLI last saved for this folder since it started, or a new one. */
+/** The chat on `c`, on the conversation its CLI last saved for this folder since it started, whatever another CLI saved after it, or a new one. */
 export const chatOn = (o: SessionDeps, c: Candidate, blank = false): Provider => {
-  const read = blank || c.saves === undefined ? null : o.store.recent(['front.saved'], 1, undefined, sinceStart(o.store, folderKey(o.cwd, o.repo)));
-  return c.open(openedOn(read?.ok === true ? read.value.at(-1) : undefined, c.saves));
+  const read = blank || c.saves === undefined ? null : o.store.recent(['front.saved'], RECAP_ROWS, undefined, sinceStart(o.store, folderKey(o.cwd, o.repo)));
+  return c.open(openedOn(read?.ok === true ? read.value.findLast((e) => e.type === 'front.saved' && e.by === c.saves) : undefined, c.saves));
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string, blank = false): void => {
@@ -185,8 +185,8 @@ const restart = async (s: Session, { held = 0, window }: TurnResult, parent: Req
  *  the first turn to open with. Nothing a card masked is read: a secret is never a turn row (`ask.ts`). */
 export const resumed = (s: Session): number => {
   // From where the conversation starts: a `/clear` before this boot is a clear after it too.
-  const turns = answeredIn(valuesOf(s.o.store.recent(TURN_ROWS, RECAP_ROWS, undefined, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)))));
-  return starting(s, { ...carriedInWords('in a new session', turns), recent: s.provider.sits === undefined ? [] : turns }).carried;
+  const turns = turnsKept(s.o.store, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)), s.candidate);
+  return starting(s, { ...carriedInWords('in a new session', turns), recent: turns }).carried;
 };
 
 /** A chat opened on what its CLI saved holds the turns itself. One its CLI has no longer starts anew on the recap, and
@@ -217,7 +217,7 @@ const effortOf = (s: Session): Effort => dialed(s) ?? (s.provider.ownEffort === 
 const dayLeft = (s: Session): number => (s.o.fleet?.().view.limits.dayUsd ?? 0) - spentToday(s.o.store, Date.now());
 
 /** What every turn on the session sends, whichever thread it runs on. */
-const shared = (s: Session, { turnId, kind, input, from, here, launch, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
+const shared = (s: Session, { turnId, kind, input, bare, from, here, launch, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
   turnId,
   kind,
   input,
@@ -234,7 +234,7 @@ const shared = (s: Session, { turnId, kind, input, from, here, launch, content, 
     // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
     maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
-    ...(launch === undefined ? {} : { launch }),
+    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }) }),
     ...searchOf(s.search),
   },
   dispatcher: s.dispatcher,
@@ -295,16 +295,16 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   s.inbox.length = 0;
   const at = s.history.length;
   const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined && t.launch !== 'yours') s.carry = null; (s.starts ??= []).push(at); s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
+  const remember = (said: string, how: Pick<Carried, 'failed'> = {}): void => { s.recent.push({ ...how, asked: t.input, said, at, by: wordOf(s.candidate), from: t.from, launch: t.launch, pictures: t.images?.length, ...(t.bare !== undefined || t.kind === 'event' ? { unasked: true } : {}) }); s.recent.splice(0, s.recent.length - FRONT.recapTurns); };
   const turn = takeModel(s.provider, s.candidate.model, base.signal);
   try {
     const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.filed === undefined ? {} : { filed: t.filed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
     // A line it never took is still in the client's queue, and is the next turn.
     s.inbox.length = 0;
-    if (!result.ok) return result;
+    if (!result.ok) { if (s.provider.sits !== undefined && !loginFailed(result)) remember(`(this turn failed: ${result.error})`, { failed: true }); return result; }
     heardBack(s.candidate.id);
     keep(result.value.messages);
-    s.recent.push({ asked: t.input, said: result.value.text, at, from: t.from, launch: t.launch, ...(t.bare !== undefined || t.kind === 'event' ? { unasked: true } : {}) });
-    s.recent.splice(0, s.recent.length - FRONT.recapTurns);
+    remember(result.value.text);
     await eased(s, result.value, parent.value);
     return result;
   } finally { givenBack(turn); }

@@ -11,6 +11,8 @@ const option = z.object({
   // Flat, or in named groups.
   options: z.array(z.union([value, z.object({ options: z.array(value) })])),
 });
+/** Whether a setting a session offers is its model. */
+export const isModel = (o: unknown): boolean => option.safeParse(o).success;
 type Offer = { readonly option: string; readonly on: string; readonly models: readonly string[] };
 
 /** What a session's own answer says of its models; null where it says none. */
@@ -24,18 +26,20 @@ const familyOf = (front: string): Family => `acp:${front}`;
 /** The models this CLI's last session offered. */
 export const modelsOf = (front: string): readonly string[] => discovered(familyOf(front));
 
+type Answer = Readonly<Record<string, unknown>>;
 /** The session put on `pick`, or refused in words where it will not stand there: another model never answers in its
- *  place. */
-const putOn = async (wire: Wire, session: unknown, offer: Offer | null, pick: string): Promise<void> => {
-  if (offer?.on === pick) return;
+ *  place. What the session said last of its options. */
+const putOn = async (wire: Wire, made: Answer, offer: Offer | null, pick: string): Promise<Answer> => {
+  if (offer?.on === pick) return made;
   if (offer?.models.includes(pick) !== true) throw new Error(`this CLI does not offer ${pick} now — /model lists what it does`);
-  const now = offerIn(await wire.call('session/set_config_option', { sessionId: session, configId: offer.option, value: pick }));
+  const said = await wire.call('session/set_config_option', { sessionId: made['sessionId'], configId: offer.option, value: pick }), now = offerIn(said);
   if (now?.on !== pick) throw new Error(`this CLI did not take ${pick}${now === null ? '' : ` and stayed on ${now.on}`} — /model lists what it offers`);
+  return { ...made, configOptions: said['configOptions'] };
 };
 
-/** Keeps what a new session offers, and puts it on the model you chose, if you chose one. */
-export const onModel = async (wire: Wire, made: Readonly<Record<string, unknown>>, o: { readonly front?: string | undefined; readonly pick?: string | undefined }): Promise<void> => {
+/** Keeps what a new session offers, and puts it on the model you chose, if you chose one: its answer, as it stands then. */
+export const onModel = async (wire: Wire, made: Answer, o: { readonly front?: string | undefined; readonly pick?: string | undefined }): Promise<Answer> => {
   const offer = offerIn(made);
   if (offer !== null && o.front !== undefined) learned(familyOf(o.front), offer.models);
-  if (o.pick !== undefined) await putOn(wire, made['sessionId'], offer, o.pick);
+  return o.pick === undefined ? made : putOn(wire, made, offer, o.pick);
 };

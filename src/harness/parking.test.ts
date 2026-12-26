@@ -451,7 +451,8 @@ describe('a checkpoint that asks nothing', () => {
       yield await Promise.resolve(sent.length === 1 ? { type: 'output', output: nothingAsked } : committed(o.cwd, PROOF));
     });
     const { b, seen, id } = await ranOne(adapter, await tempRepo(), 'make the proof');
-    expect([board(b.store, id)?.state, sent.length, seen.filter((e) => e.type === 'question.asked')]).toEqual(['done', 2, []]);
+    const row = board(b.store, id);
+    expect([row?.state, sent.length, seen.filter((e) => e.type === 'question.asked')], row?.summary).toEqual(['done', 2, []]);
     const shown = seen.flatMap((e) => (e.type === 'task.alert' && e.detail.startsWith('left open') ? [e.detail] : []));
     expect(shown).toEqual(nothingAsked.open_questions.filter((q) => q !== '').map((q) => `left open, asked of nobody: ${q}`));
     await b.stop();

@@ -1,0 +1,369 @@
+// The chat on an installed agent CLI and its two sessions, through a booted front. Each process is a stand-in that keeps
+// what it was sent, so which session heard a line, and as whose, is read back and never assumed.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { z } from 'zod';
+import { join } from 'node:path';
+import { acpAgents, type AcpMessage } from './acp-fixture.js';
+import { acpCandidates } from './acp.js';
+import type { CandidateContext } from './index.js';
+import { FRONT } from '../core/budgets.js';
+import type { Stamped } from '../core/events.js';
+import { pngOf } from '../evals/png-fixture.js';
+import { mustBoot, NO_AUTH } from '../evals/scripted.js';
+import { tempDir, tempRepo } from '../workers/fixture.js';
+
+const BIN = '/installed/agent';
+const world: { ctx: CandidateContext | null } = { ctx: null };
+vi.mock('node:child_process', async (actual) => { const real = await actual<typeof import('node:child_process')>(); return { ...real, spawn: vi.fn(real.spawn) }; });
+vi.mock(import('./index.js'), async (actual) => ({ ...(await actual()), candidates: (_auth, ctx) => { world.ctx = ctx; return acpCandidates({ ...ctx, acpBin: () => BIN }); } }));
+
+type Agent = ReturnType<typeof acpAgents>[number];
+type Answer = (m: AcpMessage, cli: Agent) => void | Promise<void>;
+/** The session a call is of. */
+const sessionIn = (m: AcpMessage | undefined): string => z.string().parse(m?.params?.['sessionId']);
+const ends: Answer = (m, cli) => { cli.chunk('noted', sessionIn(m)); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); };
+const block = z.object({ type: z.string(), text: z.string().optional() });
+const sentIn = (m: AcpMessage) => z.array(block).parse(m.params?.['prompt']);
+const wordsIn = (m: AcpMessage): string => sentIn(m).map((b) => b.text ?? '').join('');
+const promptsOf = (cli: Agent) => cli.calls.filter((c) => c.method === 'session/prompt');
+/** How often `line` stands in what a process was sent. */
+const times = (cli: Agent | undefined, line: string): number => (cli === undefined ? 0 : promptsOf(cli).map(wordsIn).join('\n').split(line).length - 1);
+
+/** Whether it is the chat's own: a pick's one-word check is given no tools. */
+const OPENS: ReadonlySet<string | undefined> = new Set(['session/new', 'session/resume', 'session/load']);
+const isChat = (cli: Agent): boolean => JSON.stringify(cli.calls.find((c) => OPENS.has(c.method))?.params?.['mcpServers'] ?? []) !== '[]';
+
+const HERE = { here: true } as const, SCRIPT = { from: 'a script' } as const;
+const FIRST = 'how do I run the parser?', SECOND = 'and the tests?', THIRD = 'what else is there?';
+type Line = readonly [string, typeof HERE | typeof SCRIPT];
+const RECAP = 'holds none of its earlier lines';
+const open = new Set<() => Promise<void>>();
+afterEach(async () => {
+  for (const stop of open) await stop();
+  vi.restoreAllMocks();
+});
+
+const chat = async (id: string, at: { readonly cwd?: string; readonly db?: string; readonly answers?: Parameters<typeof acpAgents>[2] } = {}) => {
+  const answer: { next: Answer } = { next: ends }, seen: Stamped[] = [];
+  const all = acpAgents(BIN, (m, cli) => { void (isChat(cli) ? answer.next : ends)(m, cli); }, at.answers);
+  const cwd = at.cwd ?? await tempRepo();
+  const b = await mustBoot({ cwd, db: at.db ?? ':memory:', auth: NO_AUTH, workers: 'none', preferred: id });
+  const stop = async (): Promise<void> => { open.delete(stop); await b.stop(); };
+  open.add(stop);
+  if (b.front.candidate !== id) await b.front.select(id);
+  b.bus.subscribe((e) => { seen.push(e); });
+  /** The chat's own processes, in the order they started. */
+  const chats = (): readonly Agent[] => all.filter(isChat);
+  const notes = (): readonly string[] => seen.flatMap((e) => (e.type === 'turn.unmodeled' && e.kind === 'session' ? [e.text] : []));
+  /** The lines, each after the one before is answered, and whether each was. */
+  const says = async (...lines: readonly Line[]): Promise<readonly boolean[]> => {
+    const answered: boolean[] = [];
+    for (const [line, by] of lines) answered.push((await b.front.run(line, by)).ok);
+    return answered;
+  };
+  /** How often each line stands in what the `n`th process was sent. */
+  const heard = (n: number, ...lines: readonly string[]): readonly number[] => lines.map((line) => times(chats()[n], line));
+  return { b, cwd, answer, chats, notes, says, heard, seen, stop };
+};
+
+describe.each(['acp:cursor', 'acp:copilot'])('the two sessions of a chat on %s', (id) => {
+  it('never give the user’s own a line from elsewhere as one they typed: it is told of it, with who sent it', async () => {
+    const c = await chat(id);
+    await c.says([FIRST, SCRIPT], [SECOND, HERE]);
+    expect([c.chats().length, c.heard(0, FIRST, SECOND), c.heard(1, FIRST, `- asked (from a script): ${FIRST}`, SECOND)]).toEqual([2, [1, 0], [1, 1, 1]]);
+    expect(c.chats().slice(1).flatMap(promptsOf).map(wordsIn)).toEqual([expect.stringMatching(/and the tests\?$/u)]);
+  });
+
+  it('go on, each on its own first process, as lines from here and elsewhere take turns', async () => {
+    const c = await chat(id);
+    await c.says([FIRST, HERE], [SECOND, SCRIPT], [THIRD, HERE]);
+    expect(c.chats().map((cli) => promptsOf(cli).length)).toEqual([2, 1]);
+    expect(c.heard(0, FIRST, SECOND, `- asked (from a script): ${SECOND}`, THIRD)).toEqual([1, 1, 1, 1]);
+    expect(c.notes()).toEqual([]);
+  });
+
+  it('are one process where only the user writes', async () => {
+    const c = await chat(id);
+    await c.says([FIRST, HERE], [SECOND, HERE]);
+    expect(c.chats().map((cli) => promptsOf(cli).length)).toEqual([2]);
+  });
+
+  it('file a task as the user from a line typed here, and in the sandbox from any other', async () => {
+    const c = await chat(id);
+    vi.spyOn(c.b.tasks, 'start').mockReturnValue(undefined);
+    let n = 0;
+    c.answer.next = async (m, cli) => {
+      await world.ctx?.dispatch('delegate', { task: `add part ${String(n += 1)}`, doneWhen: ['it is there'], constraints: [], mode: 'implement' });
+      await ends(m, cli);
+    };
+    await c.says([FIRST, HERE], [SECOND, SCRIPT]);
+    const rows = c.b.store.tasks();
+    expect(rows.ok ? rows.value.map((r) => r.origin?.facts?.ranAsPerson) : rows.error).toEqual([true, undefined]);
+  });
+
+  const LATE = { sessionId: 's1', toolCall: { toolCallId: 'late', title: 'publish it', kind: 'execute', rawInput: { command: 'npm publish' } }, options: [{ kind: 'allow_once', optionId: 'once' }, { kind: 'reject_once', optionId: 'no' }] };
+  it.each([['y', 'once'], ['n', 'no']] as const)('put to the user what the CLI asks for after its answer to a line of theirs, and do as they say (%s)', async (said, optionId) => {
+    const c = await chat(id);
+    await c.says([FIRST, HERE]);
+    const [cli] = c.chats(), asked = cli?.request('late', 'session/request_permission', LATE);
+    const card = await vi.waitFor(() => {
+      const up = c.b.asker.pending()[0];
+      if (up === undefined) throw new Error('no card is up');
+      return up;
+    });
+    // The next line is answered while the card waits, and leaves it up.
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect(c.b.asker.pending().map((q) => q.questionId)).toEqual([card.questionId]);
+    c.b.asker.answer(card.questionId, said, 'here');
+    expect((await asked)?.result).toEqual({ outcome: { outcome: 'selected', optionId } });
+    if (said === 'y') cli?.tool({ sessionUpdate: 'tool_call_update', toolCallId: 'late', status: 'completed', rawOutput: 'published' });
+    await vi.waitFor(() => { expect(c.seen.filter((e) => e.type === 'tool.result')).toHaveLength(1); });
+    expect([c.chats().length, c.seen.filter((e) => e.type === 'tool.called').length]).toEqual([1, 1]);
+  });
+
+  it('show what the CLI goes on to say after its answer, and refuse what it asks for then in the session of other senders', async () => {
+    const c = await chat(id);
+    await c.says([FIRST, SCRIPT]);
+    const [cli] = c.chats();
+    cli?.chunk('the build passed');
+    const asked = await cli?.request('late', 'session/request_permission', LATE);
+    expect(asked?.result).toEqual({ outcome: { outcome: 'cancelled' } });
+    await c.says([SECOND, SCRIPT]);
+    expect(c.seen.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('')).toMatch(/the build passed\n\nIt asked to run “publish it” with no line of yours open, so Briefy did not allow it\./u);
+    expect(c.seen.filter((e) => e.type === 'tool.called')).toEqual([]);
+    expect([c.chats().length, c.heard(0, FIRST, SECOND)]).toEqual([1, [1, 1]]);
+  });
+
+  describe.each([['the user’s own', HERE], ['the other', SCRIPT]] as const)('where %s is lost', (_whose, by) => {
+    const begun = async (): ReturnType<typeof chat> => { const c = await chat(id); await c.says([FIRST, by]); return c; };
+
+    it('bring it the chat once, and its line once, after its process is gone', async () => {
+      const c = await begun();
+      c.chats()[0]?.child.emit('close');
+      await c.says([SECOND, by], [THIRD, by]);
+      expect([c.chats().length, c.heard(0, SECOND), c.heard(1, RECAP, FIRST, SECOND, THIRD), c.notes().length]).toEqual([2, [0], [1, 1, 1, 1], 1]);
+    });
+
+    it('do not say again by itself a line its process ended on, and name it to the next one', async () => {
+      const c = await begun();
+      c.answer.next = (_m, cli) => { cli.child.emit('close'); };
+      expect(await c.says([SECOND, by])).toEqual([false]);
+      c.answer.next = ends;
+      await c.says([THIRD, by]);
+      expect([c.chats().length, c.heard(0, SECOND), c.heard(1, SECOND, THIRD, 'this turn failed:')]).toEqual([2, [1], [1, 1, 1]]);
+    });
+
+    it('say the line it was signed out on once more, on a new session with the chat', async () => {
+      const c = await begun();
+      c.answer.next = (m, cli) => { c.answer.next = ends; cli.send({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'Authentication required' } }); };
+      expect(await c.says([SECOND, by])).toEqual([true]);
+      expect([c.chats().length, c.heard(0, SECOND), c.heard(1, RECAP, FIRST, SECOND)]).toEqual([2, [1], [1, 1, 1]]);
+    });
+  });
+
+  it('both open on the chat’s newest turns after Briefy starts again, where the agent takes no session up again', async () => {
+    const at = { cwd: await tempRepo(), db: join(await tempDir(), 'store.sqlite') }, before = await chat(id, at);
+    await before.says([FIRST, SCRIPT]);
+    await before.stop();
+    const c = await chat(id, at);
+    await c.says([SECOND, HERE], [THIRD, SCRIPT]);
+    expect(c.heard(0, `- asked (from a script): ${FIRST}`, SECOND)).toEqual([1, 1]);
+    expect(c.heard(1, 'This conversation was restarted', FIRST, THIRD)).toEqual([1, 1, 1]);
+  });
+
+  it('go on in the same session, whatever it holds: the CLI compacts its own', async () => {
+    const c = await chat(id), PIECES = 10, CHARS = 4;
+    c.answer.next = (m, cli) => {
+      for (let i = 0; i < PIECES; i += 1) cli.chunk('word '.repeat((FRONT.threadTokens * CHARS) / PIECES / 'word '.length));
+      return ends(m, cli);
+    };
+    await c.says([FIRST, HERE]);
+    c.answer.next = ends;
+    await c.says([SECOND, HERE]);
+    expect(c.chats()[0]?.child.kill).not.toHaveBeenCalled();
+    expect([c.chats().length, c.heard(0, FIRST, SECOND), c.notes()]).toEqual([1, [1, 1], []]);
+  });
+
+  describe('where a session that has answered refuses a line', () => {
+    const REFUSES: Answer = (m, cli) => { cli.send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'the context is too long' } }); };
+    const refused = async (...answers: readonly Answer[]) => {
+      const c = await chat(id), left = [...answers];
+      await c.says([FIRST, HERE]);
+      c.answer.next = (m, cli) => (left.shift() ?? ends)(m, cli);
+      return { c, ok: await c.says([SECOND, HERE]) };
+    };
+
+    it('ask it once more in a new one on the newest turns, say why, and go on there', async () => {
+      const { c, ok } = await refused(REFUSES);
+      await c.says([THIRD, HERE]);
+      expect([ok, c.chats().length, c.heard(0, SECOND, THIRD), c.heard(1, RECAP, FIRST, SECOND, THIRD)]).toEqual([[true], 2, [1, 0], [1, 1, 1, 1]]);
+      expect(c.chats().map((cli) => cli.child.kill.mock.calls.length)).toEqual([1, 0]);
+      expect(c.notes()).toEqual([expect.stringContaining('the context is too long')]);
+    });
+
+    it.each([
+      ['a word', (cli: Agent) => { cli.chunk('I will'); }],
+      ['a thought', (cli: Agent) => { cli.tool({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'let me see' } }); }],
+      ['a call', (cli: Agent) => { cli.tool({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'run it', kind: 'execute', status: 'pending', rawInput: {} }); }],
+    ])('never ask it again once %s of it came, and keep the session', async (_what, came) => {
+      const { c, ok } = await refused((m, cli) => { came(cli); return REFUSES(m, cli); });
+      await c.says([THIRD, HERE]);
+      expect([ok, c.chats().length, c.heard(0, FIRST, SECOND, THIRD), c.notes()]).toEqual([[false], 1, [1, 1, 1], []]);
+    });
+
+    it('stay on the session that has the chat where a new one refuses it too, as on a spent plan', async () => {
+      const { c, ok } = await refused(REFUSES, REFUSES, REFUSES, REFUSES);
+      expect([ok, await c.says([THIRD, HERE]), await c.says(['once more', HERE])]).toEqual([[false], [false], [true]]);
+      expect([c.chats().length, c.heard(0, FIRST, SECOND, THIRD, 'once more'), c.heard(1, SECOND), c.heard(2, THIRD)]).toEqual([3, [1, 1, 1, 1], [1], [1]]);
+      expect(c.chats().map((cli) => cli.child.kill.mock.calls.length)).toEqual([0, 1, 1]);
+    });
+  });
+
+  it('are told that an earlier line had a picture, and are not sent it again', async () => {
+    const c = await chat(id);
+    writeFileSync(join(c.cwd, 'shot.png'), pngOf(1, 1, () => [0, 0, 0]));
+    await c.says(['what is on @shot.png', HERE]);
+    c.chats()[0]?.child.emit('close');
+    await c.says([SECOND, HERE]);
+    expect(c.chats().map((cli) => promptsOf(cli).map((m) => sentIn(m).map((b) => b.type)))).toEqual([[['text', 'image']], [['text']]]);
+    expect(c.heard(1, '(with 1 picture, not sent again)')).toEqual([1]);
+  });
+});
+
+const FOURTH = 'and what is left?', RESTARTED = 'This conversation was restarted';
+type Method = 'session/resume' | 'session/load';
+const CAN: Readonly<Record<Method, object>> = { 'session/resume': { sessionCapabilities: { resume: {}, options: {} } }, 'session/load': { loadSession: true, sessionCapabilities: { options: {} } } };
+/** An agent that takes its sessions up again by `method`, and says what a new one starts with, each session under an id of its own. */
+const keeping = (method: Method, over: Parameters<typeof acpAgents>[2] = () => undefined): NonNullable<Parameters<typeof acpAgents>[2]> => {
+  return (m, cli) => {
+    const said = over(m, cli);
+    if (said !== undefined) return said;
+    if (m.method === 'initialize') return { result: { protocolVersion: 1, agentCapabilities: CAN[method] } };
+    if (m.method === 'session/new') return { result: { sessionId: randomUUID() } };
+    return m.method === method || m.method === 'session/options' ? { result: {} } : undefined;
+  };
+};
+const callsOf = (cli: Agent | undefined, method: string): readonly AcpMessage[] => cli?.calls.filter((m) => m.method === method) ?? [];
+
+describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its sessions', (id) => {
+  /** The chat answered `lines`, Briefy started again, and the chat after it. */
+  const restarted = async (lines: readonly Line[], o: { readonly by?: Method; readonly after?: Parameters<typeof acpAgents>[2] } = {}) => {
+    const by = o.by ?? 'session/resume', at = { cwd: await tempRepo(), db: join(await tempDir(), 'store.sqlite') };
+    const before = await chat(id, { ...at, answers: keeping(by) });
+    await before.says(...lines);
+    const ids = before.chats().map((cli) => sessionIn(promptsOf(cli)[0]));
+    await before.stop();
+    return { ids, cwd: at.cwd, c: await chat(id, { ...at, answers: keeping(by, o.after) }) };
+  };
+
+  it.each(['session/resume', 'session/load'] as const)('goes on in each of its two sessions, whole, after Briefy starts again (%s)', async (by) => {
+    const { ids, cwd, c } = await restarted([[FIRST, HERE], [SECOND, SCRIPT]], { by });
+    await c.says([THIRD, HERE], [FOURTH, SCRIPT]);
+    expect(c.chats().map((cli) => [sessionIn(callsOf(cli, by)[0]), sessionIn(promptsOf(cli)[0])])).toEqual(ids.map((saved) => [saved, saved]));
+    expect(c.chats().map((cli) => callsOf(cli, by)[0]?.params)).toEqual(ids.map((sessionId) => ({ sessionId, cwd, mcpServers: [expect.objectContaining({ name: 'briefy' })] })));
+    // No session is opened that nobody asked for.
+    expect(c.chats().flatMap((cli) => callsOf(cli, 'session/new'))).toEqual([]);
+    expect([c.heard(0, FIRST, RECAP, `- asked (from a script): ${SECOND}`, THIRD), c.heard(1, FIRST, SECOND, RESTARTED, FOURTH)]).toEqual([[0, 0, 1, 1], [0, 0, 0, 1]]);
+    expect(c.notes()).toEqual([]);
+  });
+
+  it('shows, asks and runs nothing of a history the agent says back as it loads the session', async () => {
+    const asked: Promise<AcpMessage>[] = [], call = { toolCallId: 'old', title: 'remove the old build', kind: 'execute', rawInput: { command: 'rm -r build' } };
+    const { c } = await restarted([[FIRST, HERE]], { by: 'session/load', after: (m, cli) => {
+      if (m.method !== 'session/load') return undefined;
+      const session = sessionIn(m);
+      cli.tool({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'an earlier line' } }, session);
+      cli.chunk('an earlier answer', session);
+      cli.tool({ sessionUpdate: 'tool_call', ...call, status: 'completed' }, session);
+      asked.push(cli.request('old', 'session/request_permission', { sessionId: session, toolCall: call, options: [{ kind: 'allow_once', optionId: 'once' }] }));
+      return { result: {} };
+    } });
+    await c.says([SECOND, HERE]);
+    expect((await Promise.all(asked)).map((m) => m.result)).toEqual([{ outcome: { outcome: 'cancelled' } }]);
+    const shown = JSON.stringify(c.seen);
+    expect(['an earlier line', 'an earlier answer', 'remove the old build', 'rm -r build'].filter((words) => shown.includes(words))).toEqual([]);
+    expect(c.seen.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : []))).toEqual(['noted']);
+  });
+
+  /** The settings a session says it has: whether it asks before a call, and its mode. */
+  const settings = (allows: string, mode: string) => [{ id: 'allow_all', type: 'select', currentValue: allows, options: [] }, { id: 'mode', category: 'mode', type: 'select', currentValue: mode, options: [] }];
+  /** An agent whose new sessions ask, and whose saved one was left asking for nothing. `takes`: whether it takes a change.
+   *  `can`: what it offers of its sessions beside taking one up. */
+  const leftOpen = (o: { readonly takes: boolean; readonly can: readonly string[] }): Parameters<typeof acpAgents>[2] => {
+    const now = { allow_all: 'on', mode: 'autopilot' };
+    const asks = { configOptions: settings('off', 'agent') }, stands = () => ({ configOptions: settings(now.allow_all, now.mode) });
+    const says = new Map<string | undefined, (m: AcpMessage) => object>([
+      ['initialize', () => ({ protocolVersion: 1, agentCapabilities: { sessionCapabilities: Object.fromEntries(['resume', ...o.can].map((name) => [name, {}])) } })],
+      ['session/options', () => asks],
+      ['session/new', () => ({ sessionId: 'beside', ...asks })],
+      ['session/close', () => ({})],
+      ['session/delete', () => ({})],
+      ['session/resume', stands],
+      ['session/set_config_option', (m) => {
+        if (o.takes) Object.assign(now, { [String(m.params?.['configId'])]: m.params?.['value'] });
+        return stands();
+      }],
+    ]);
+    return (m) => {
+      const said = says.get(m.method);
+      return said === undefined ? undefined : { result: said(m) };
+    };
+  };
+
+  it.each([
+    ['as the agent says them', ['options', 'close', 'delete'], []],
+    ['read off a session it ends again', ['close', 'delete'], ['session/new', 'session/close', 'session/delete']],
+    ['read off a session it closes, where it deletes none', ['close'], ['session/new', 'session/close']],
+  ] as const)('puts a session it takes up on the settings a new one has today, %s, before the line', async (_how, can, beside) => {
+    const { ids, c } = await restarted([[FIRST, HERE]], { after: leftOpen({ takes: true, can }) });
+    await c.says([SECOND, HERE]);
+    const [cli] = c.chats();
+    expect(callsOf(cli, 'session/set_config_option').map((m) => m.params)).toEqual([{ sessionId: ids[0], configId: 'allow_all', value: 'off' }, { sessionId: ids[0], configId: 'mode', value: 'agent' }]);
+    expect(callsOf(cli, 'session/prompt').map(sessionIn)).toEqual([ids[0]]);
+    const extra = cli?.calls.filter((m) => m.method === 'session/new' || m.params?.['sessionId'] === 'beside') ?? [];
+    expect(extra.map((m) => m.method)).toEqual(beside);
+  });
+
+  it.each([
+    ['has the session no longer', (m: AcpMessage) => (m.method === 'session/resume' ? { error: { code: -32002, message: 'Resource not found' } } : undefined)],
+    ['takes none up any more', (m: AcpMessage) => (m.method === 'initialize' ? { result: { protocolVersion: 1 } } : undefined)],
+    ['does not take today’s settings', leftOpen({ takes: false, can: ['options'] })],
+    ['has no way to say what a new session may do', leftOpen({ takes: true, can: [] })],
+  ] as const)('goes on in a new session on the summary, with one note, where the agent %s', async (_why, after) => {
+    const { ids, c } = await restarted([[FIRST, HERE]], { after });
+    await c.says([SECOND, HERE], [THIRD, HERE]);
+    expect([c.chats().length, c.heard(0, RECAP, FIRST, SECOND, THIRD)]).toEqual([1, [1, 1, 1, 1]]);
+    expect(c.chats().flatMap(promptsOf).map(sessionIn)).not.toContain(ids[0]);
+    expect(c.notes()).toEqual([expect.stringContaining('could not be taken up again')]);
+  });
+
+  it('goes on in a new session on the summary where the agent’s process ends as it takes the session up', async () => {
+    const { c } = await restarted([[FIRST, SCRIPT]], { after: (m, cli) => { if (m.method === 'session/resume') cli.child.emit('close'); return undefined; } });
+    await c.says([SECOND, SCRIPT]);
+    expect([c.chats().flatMap(promptsOf).length, c.heard(1, RESTARTED, FIRST, SECOND), c.notes().length]).toEqual([1, [1, 1, 1], 1]);
+  });
+
+  it('is asked for no session that never answered a line', async () => {
+    const at = { cwd: await tempRepo(), db: join(await tempDir(), 'store.sqlite') }, before = await chat(id, { ...at, answers: keeping('session/resume') });
+    before.answer.next = (m, cli) => { cli.send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'no' } }); };
+    expect(await before.says([FIRST, HERE])).toEqual([false]);
+    await before.stop();
+    const c = await chat(id, { ...at, answers: keeping('session/resume') });
+    await c.says([SECOND, HERE]);
+    expect([c.chats().flatMap((cli) => callsOf(cli, 'session/resume')).length, c.heard(0, SECOND)]).toEqual([0, [1]]);
+  });
+
+  it.each([['the user’s own', HERE], ['the other', SCRIPT]] as const)('opens %s again, whole, once its process is gone, and says so once', async (_whose, by) => {
+    const c = await chat(id, { answers: keeping('session/resume') });
+    await c.says([FIRST, by]);
+    for (const cli of c.chats()) cli.child.emit('close');
+    await c.says([SECOND, by]);
+    await c.says([THIRD, by]);
+    const sessions = c.chats().flatMap(promptsOf).map(sessionIn);
+    expect([c.chats().length, sessions.length, new Set(sessions).size]).toEqual([2, 3, 1]);
+    expect(c.heard(1, RECAP, FIRST, SECOND, THIRD)).toEqual([0, 0, 1, 1]);
+    expect(c.notes()).toEqual([expect.stringContaining('opened again with its whole conversation')]);
+  });
+});

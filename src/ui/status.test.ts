@@ -94,9 +94,9 @@ describe('the dial', () => {
     expect((['manual', 'auto-edits'] as const).flatMap((profile) => [word('yours', { profile }), word('sandbox', { profile })])).toEqual(['manual · runs as you', 'manual', 'auto-edits · runs as you', 'auto-edits']);
   });
 
-  it('says of the installed Codex, which puts every call to Briefy, that the turn runs as you and not that the CLI checks', () => {
+  it.each([OWN_CLI_CHAT, 'acp:an-agent', 'acp:an-agent:a-model'])('says of %s, whose calls come to Briefy, that the turn runs as you and not that the CLI checks', (candidate) => {
     const input = inputOf({ profile: 'full-auto' });
-    expect(statusOf({ ...input, screen: { ...input.screen, candidate: OWN_CLI_CHAT, launch: 'yours' } }).dial?.word).toBe('full-auto · runs as you');
+    expect(statusOf({ ...input, screen: { ...input.screen, candidate, launch: 'yours' } }).dial?.word).toBe('full-auto · runs as you');
   });
 
   it('says the position the session reads where the dial was not last set at this machine, and the dial itself for every other turn', () => {

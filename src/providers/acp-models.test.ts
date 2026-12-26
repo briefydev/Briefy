@@ -6,7 +6,7 @@ import { tempDir } from '../workers/fixture.js';
 import { acpCandidates } from './acp.js';
 import { acpAgent } from './acp-fixture.js';
 import { catalog, EMPTY_CATALOG, loadCatalog, setCatalog } from './catalog.js';
-import { discoverAll } from './discover.js';
+import { discoverAll, type Probes } from './discover.js';
 import { listCandidates } from './front.js';
 import { NOTHING_SIGNED_IN } from './auth.js';
 import { loginsBehind } from './keys.js';
@@ -36,6 +36,9 @@ const say = async (id: string): Promise<StreamEvent | undefined> => {
   await provider.close();
   return events.at(-1);
 };
+/** A machine with no other CLI: the refresh asks nobody, and no wait for an answer runs out. */
+const unasked = (): Promise<never> => Promise.reject(new Error('not asked'));
+const NO_CLIS: Probes = { pick: () => Promise.resolve(null), session: unasked, codex: unasked, messagesKey: unasked, responsesKey: unasked };
 const ids = () => listCandidates(rows()).map((r) => r.id);
 
 describe('the models of an agent chat', () => {
@@ -54,7 +57,7 @@ describe('the models of an agent chat', () => {
     expect(told).toHaveBeenCalledTimes(1);
     await expect.poll(() => readFile(file, 'utf8').catch(() => '')).toContain('deep:2');
     setCatalog(await loadCatalog(file));
-    setCatalog((await discoverAll(NOTHING_SIGNED_IN, undefined, catalog())).catalog);
+    setCatalog((await discoverAll(NOTHING_SIGNED_IN, NO_CLIS, catalog())).catalog);
     expect(ids()).toEqual(now);
   });
 

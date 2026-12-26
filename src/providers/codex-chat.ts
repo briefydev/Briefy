@@ -6,7 +6,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inTime, releaseServer, warmServer } from './codex-app.js';
 import { codexThreadProvider, type CodexOptions, type CodexThread } from './codex-thread.js';
 import type { Candidate, CandidateContext } from './index.js';
-import { twoSeats, type Seat, type SeatWords } from './two-sessions.js';
+import { filingSeats, type Seat } from './two-sessions.js';
 import type { Launch, OpenedOn, Provider } from './types.js';
 
 type Native = NonNullable<CodexOptions['native']>;
@@ -25,10 +25,6 @@ const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on,
   return { ...thread, release, close: async () => { try { await thread.close(); } finally { release(); } } };
 };
 
-const WORDS: SeatWords = {
-  boxed: (why) => `The tasks this turn files start in Briefy’s sandbox: ${why}`,
-  refused: (_mode, why) => why,
-};
 const refusedFor = (why: string): string => `Codex did not open the thread your own lines have, so the chat’s other thread answers them (${why}). It is tried again when Briefy restarts or your Codex settings change`;
 const lateFor = (why: string): string => `Codex has not opened the thread your own lines have yet, so the chat’s other thread answers this one (${why}). Your next lines go to yours once it is open`;
 
@@ -47,7 +43,7 @@ const yours = (thread: ReturnType<typeof threadOn>, prefix: () => string): Seat 
   };
   const stands = async (r: Refusal): Promise<boolean> => opening !== null || isDeepStrictEqual(r.on, await thread.settings?.());
   return {
-    ...(thread.holds === undefined ? {} : { holds: thread.holds }),
+    ...(thread.holds === undefined ? {} : { tookUp: thread.holds }),
     permits: async () => {
       const held = refusal;
       if (held !== null && await stands(held)) return held.said;
@@ -104,7 +100,7 @@ export const codexChat = (ctx: CandidateContext, bin: string): Pick<Candidate, '
       if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, prefix: prefix(), own: door, process: 'own-lines', on: from }), prefix);
       return others(threadOn(ctx, bin, { ...shared, told, prefix: ctx.prefix, own: door, unlearnt: true, on: from }), ctx.prefix, from);
     };
-    return twoSeats({ mode: asYou.dial, turn: asYou.turn, words: WORDS, open: seat }, on);
+    return filingSeats(asYou, seat, on);
   };
   // A pick's one-word check has no turn behind it, so no tools: the chat's own door refuses a call that names no turn.
   return { open, proof: () => threadOn(ctx, bin, { prefix: '', sealed: true }) };
