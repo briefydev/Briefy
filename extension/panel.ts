@@ -78,6 +78,7 @@ const messageOf = (raw: unknown): ToPanel | null => {
 
 /** A card asked again — the daemon says what waits on every hello — is the card already drawn. */
 const card = (m: Extract<ToPanel, { type: 'line' }>): void => {
+  if (m.questionId === undefined && m.text.startsWith(FAILED)) endReplies();
   const known = m.questionId === undefined ? null : lines.card(m.questionId);
   if (known !== null && known.taken === undefined) return;
   const line: Line = { who: 'daemon', text: m.text, ...(m.questionId === undefined ? {} : { questionId: m.questionId, options: m.options ?? [] }) };
@@ -91,22 +92,37 @@ const taken = (questionId: string, answer: string): void => {
   c.taken = answer;
   lines.redraw(c);
 };
+/** Replies ended without their own `done`, by turn: one that was not over after all goes on where it stopped. */
+const ended = new Map<string, Line>();
+const endReplies = (): void => {
+  for (const reply of lines.closeAll()) if (reply.turnId !== undefined) ended.set(reply.turnId, reply);
+};
+/** How the daemon opens the line of a turn that failed (`src/clients/outbound.ts`): the wire sends no `done` for one and
+ *  names no turn. The same words can open the line of an answer that did not go through, while a turn runs. */
+const FAILED = 'error: ';
+
 /** The reply as it streams: appended while open, closed on done. */
 const replied = (turnId: string, delta: string | null): void => {
-  const reply = lines.openReply(turnId);
+  const again = ended.get(turnId);
+  ended.delete(turnId);
+  const reply = lines.openReply(turnId) ?? (delta === null ? null : again ?? null);
   if (reply === null) return;
-  if (delta === null) reply.open = false;
-  else reply.text += delta;
+  reply.open = delta !== null;
+  reply.text += delta ?? '';
   lines.redraw(reply);
+};
+/** A turn begun: its line, whoever's it is, and its reply. */
+const begun = (m: Extract<ToPanel, { type: 'turn' }>): void => {
+  endReplies();
+  if (m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
+  lines.push({ who: 'briefy', text: '', turnId: m.turnId, open: true });
 };
 
 const hear = (m: ToPanel): void => {
   if (m.type === 'line') card(m);
   else if (m.type === 'answered') taken(m.questionId, m.answer);
-  else if (m.type === 'turn') {
-    if (m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
-    lines.push({ who: 'briefy', text: '', turnId: m.turnId, open: true });
-  } else if (m.type === 'delta') replied(m.turnId, m.text);
+  else if (m.type === 'turn') begun(m);
+  else if (m.type === 'delta') replied(m.turnId, m.text);
   else if (m.type === 'done') replied(m.turnId, null);
   else if (m.type === 'rows') drawBoard(m, (rows) => { send({ type: 'finished', rows }); });
   else {
@@ -158,7 +174,9 @@ const connect = async (): Promise<void> => {
   ws.onclose = () => {
     if (socket !== ws) return;
     socket = null;
+    // What was said while the socket was down is not sent again, so no reply goes on past it.
     lines.closeAll();
+    ended.clear();
     showLink(refused === '' ? 'away' : 'refused', refused);
     schedule();
   };
