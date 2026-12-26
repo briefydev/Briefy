@@ -1,5 +1,6 @@
 // Test-only: the built program driven on real terminals, on the stand-in of `trial-model.mts`.
 //   bun scripts/trial.mts <binary> <project> <dial|unset>      one project, built, checked and landed
+//   bun scripts/trial.mts <binary> steady <minutes> <seconds>  small tasks alone, weighed; steady-cli: on a stand-in CLI's worker
 //   bun scripts/trial.mts <binary> night <minutes> <seconds>   small tasks in two projects, one filed every <seconds>
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -7,6 +8,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileOf } from './trial-files.mjs';
 import { openDb } from '../src/memory/db.js';
+import { TRIAL_CLI } from '../src/workers/trial-cli-names.js';
 
 const [given = '', what = '', third = '', fourth = ''] = process.argv.slice(2);
 const binary = resolve(given), reds = what.startsWith('reds'), nones = what === 'nones', steady = what.startsWith('steady'), idling = what.startsWith('idle'), night = what.startsWith('night') || steady || idling || reds || nones;
@@ -18,7 +20,9 @@ const CHECK: Readonly<Record<string, string>> = {
 const NOTES = '! grep -rqs bad notes';
 const base = mkdtempSync(join(homedir(), '.t-')), home = join(base, 'h'), log = join(base, 'model.log'), PORT = '11999';
 mkdirSync(home); writeFileSync(log, '');
-const env = { ...process.env, TERM: 'xterm-256color', BRIEFY_HOME: home, BRIEFY_OPEN_PAGES: 'never', OLLAMA_HOST: `127.0.0.1:${PORT}` } as Record<string, string>;
+const cli = what === 'steady-cli', bin = join(base, 'bin');
+if (cli) { mkdirSync(bin); writeFileSync(join(bin, TRIAL_CLI.command), `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dirname, '..', 'src', 'workers', 'trial-cli.ts')}' '${log}' "$@"\n`, { mode: 0o755 }); }
+const env = { ...process.env, ...(cli ? { PATH: `${bin}:${process.env['PATH'] ?? ''}` } : {}), TERM: 'xterm-256color', BRIEFY_HOME: home, BRIEFY_OPEN_PAGES: 'never', OLLAMA_HOST: `127.0.0.1:${PORT}` } as Record<string, string>;
 const git = (repo: string, ...args: readonly string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
 /** What a project of this kind has before a task: its manifest, or its wrapper. */
 const STARTS: Readonly<Record<string, readonly string[]>> = { rust: ['Cargo.toml'], electron: ['package.json'], android: ['wrapper/settings.gradle'] };
@@ -115,6 +119,7 @@ const sampled = (began: number, repos: readonly string[]): Sample => {
 };
 const whole = async (): Promise<void> => {
   const minutes = Number(third), every = Number(fourth) * 1000, repos = [project('one', NOTES), project('two', NOTES)] as const, began = Date.now();
+  if (cli) writeFileSync(join(home, 'config.json'), `${JSON.stringify({ pins: Object.fromEntries(repos.map((repo) => [repo, TRIAL_CLI.adapter])) })}\n`);
   for (const repo of repos) await open(repo);
   if (steady || idling) writeFileSync(join(home, 'probe'), what.endsWith('-look') ? 'look' : 'gc');
   const samples: Sample[] = [], look = Math.max(60_000, minutes * 1000);
@@ -165,6 +170,11 @@ const whole = async (): Promise<void> => {
   if (steady || idling) { writeFileSync(join(home, 'probe'), steady ? 'snap' : 'gc'); await sleep(130_000); }
   await sleep(60_000); hear();
   samples.push(sampled(began, repos));
+  if (steady) {
+    const last = JSON.parse(readFileSync(join(home, 'probe.log'), 'utf8').trim().split('\n').at(-1) ?? '{}') as { live?: object };
+    say(`after the idle minutes: ${JSON.stringify(last.live)}`);
+  }
+  if (cli) hold(/ cli \d+ worker /u.test(readFileSync(log, 'utf8')), 'no task ran on the stand-in CLI');
   const all = landed(), missing = Array.from({ length: n }, (_, i) => `notes/${String(i + 1)}.txt`).filter((s) => !all.includes(s));
   const calledMerged = idle.filter((id) => merged.has(id));
   hold(calledMerged.length === 0, `changed nothing and called merged: ${calledMerged.join(', ')}`);

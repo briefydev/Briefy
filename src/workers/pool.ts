@@ -12,7 +12,7 @@ import type { Mode } from '../core/intent.js';
 import { listOf, type AskSaid, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
 import { assignmentHome, lastWaits, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, refNow, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, keptOf, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, rulesKey, shellsOf, spareServes, spawnedAs, netOf, roomWorkerId, workerIdOf, type RoomClaim } from './pool-room.js'; import { endOpen } from './keeper-move.js';
 import type { Egress } from './egress.js';
-import { createHolds, type Parked } from './holds.js'; import { keptCheckouts } from './kept-checkouts.js';
+import { createHolds, type Parked } from './holds.js'; import { keptCheckouts } from './kept-checkouts.js'; import { countLive, countPool } from '../live-count.js';
 import { createSubagents } from './subagents.js';
 import { keepingHead } from './head-guard.js'; import { taskConstraints } from './task-constraints.js';
 import type { Browsers } from './browsers.js'; import { calledIn, outsideIn } from './outside.js';
@@ -196,7 +196,7 @@ export const createPool = (o: PoolOptions): Pool => {
     for (const { adapter } of gone) o.bus.emit({ type: 'pool.state', adapter, state: 'released', spares: 0 });
     track(Promise.all(gone.flatMap((g) => g.taken).map(discard)).then(() => undefined));
   };
-  const seat = o.warmth.join(o.repo, letGo);
+  const seat = o.warmth.join(o.repo, letGo); countPool(() => ({ atWork: active.size, closing: parked.size, spares: [...spares.values()].flat().length }));
   /** No worker of this repo is on a task any more, and none is on its way to one: its idle clock starts. A claim
    *  still cutting its checkout counts, or a task parking in those seconds starts the clock under it (R20 review). */
   const settle = (): void => {
@@ -252,7 +252,7 @@ export const createPool = (o: PoolOptions): Pool => {
     // The browser is the task's, read at the call: a spare spawned warm is leased to its task later, and a rotation
     // keeps the page the last session opened (row 2).
     const settings = tuned(taskId, start.run), spawnedOn = binsOf(adapter, { nobodyAsked: o.nobodyAsked, ...start.run }), taskOf = taskReaderOf(tasks, workerId), worker = bornOn(adapter, { packs, workerId, leg, bin: spawnedOn.bin, usageSeen: o.usageSeen, cwd: worktree.path, repo: o.repo, mode, bus: ownership.bus(o.bus), onExecutorExit: (exit) => { if (ownership.owns().ok) o.onExecutorExit?.(executorRef(refOf(workerId), parked), exit); }, ...hostPolicyOf(egress), ...channels, ...own, ...ownership.settings, forbid: start.forbid(keepingHead(worktree.path, forbidOf(room, o.forbid, () => constraints.holding(worktree.path, taskOf, subagents.forbidFor(workerId, o.forbid))))), ended: (id) => { subagents.ended(workerId, id); }, typedHere: () => { const on = taskOf(); return on !== null && o.traced?.(on) === true; }, jail, vendorHome: vendor, port, ...egressFor(egress, jail.net, workerId), ...settings, ...reachFor({ ...carried, boxed: start.boxed }, { toolBridge: tools.forWorker(workerId), browser: { ...o.browsers.accessFor(() => tasks.get(workerId)?.taskId ?? null, { ...channels, ...start.run }, picturesOf(worktree.path)), calling }, outside: calledIn(calling, outsideIn(worktree.path, { ...channels, launch: launchAt }, jail)) }), ...(resume === undefined ? {} : { resume }), ...carried, ...(model === undefined ? {} : { model }) }, room, { memory, session: start.session, open: o.open });
-    allocated = ownership.wrap(worker); return { admit: ownership.admit, ownerCheck: ownership.valid, retirementAuthority: ownership.owns, worker: allocated, worktree, adapter: adapter.capability.id, model: model ?? null, taskId, mode, ...answerSession({ answer, ...carried }), jail, ...start.run, hooksFolder: run.hooksFolder, ...start.leaves, port, leg, sweeper: o.sweeper, warm: false, context: JSON.stringify(settings.context ?? []), ...spawnedOn };
+    allocated = ownership.wrap(worker); countLive('worker', allocated); return { admit: ownership.admit, ownerCheck: ownership.valid, retirementAuthority: ownership.owns, worker: allocated, worktree, adapter: adapter.capability.id, model: model ?? null, taskId, mode, ...answerSession({ answer, ...carried }), jail, ...start.run, hooksFolder: run.hooksFolder, ...start.leaves, port, leg, sweeper: o.sweeper, warm: false, context: JSON.stringify(settings.context ?? []), ...spawnedOn };
   };
 
   const nextSlot = slotNames(), moves = moverOf({ repo: o.repo, active, ending: parked, traced: o.traced, shared: o.shared, sessions: o.sessions, ends: (taskId) => endOpen(roomWorkerId(taskId)), restsOn: o.restsOn, parked: holds.held, close: (l) => { track(closeLeg(l)); }, closed: (l) => tryCatch(() => closeLeg(l)), bus: o.bus }), left = leftOf(moves, undefined, o.held), sessionFor = sessionsOn({ terminalOf: o.terminalOf, asks: left.asks, mover: () => moves, started: o.started, answering }), unheard = hearLeft(leftPushes(moves, (taskId) => o.open?.left((req, signal) => o.onPermission({ workerId: roomWorkerId(taskId), taskId, mode: 'implement', open: true }, req, signal)))); o.movers?.add(moves);
@@ -266,7 +266,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const at = Date.now();
     const leased = { ...l, taskId, mode, warm: handedAt !== 0 && at - handedAt <= CACHE.windowMs };
     handedAt = at;
-    active.add(leased); void seeWayOut({ jail: l.jail, cwd: l.worktree.path, taskId, signal: closes.signal, say: (detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }); } });
+    countLive('lease', leased); active.add(leased); void seeWayOut({ jail: l.jail, cwd: l.worktree.path, taskId, signal: closes.signal, say: (detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }); } });
     return leased;
   };
 
