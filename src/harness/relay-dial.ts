@@ -96,8 +96,8 @@ export const runOf = async (i: Omit<DialInput, 'once'>, c: Omit<RelayCall, 'at'>
   const handler = i.route(c.method, params);
   if (handler === null) return refused(`unknown method: ${c.method}`);
   const r = await handler(params, cut).catch((cause: unknown) => ({ ok: false as const, error: cause instanceof Error ? cause.message : 'failed' }));
-  // In a phone's words: the desk's keys are the terminal's (`phone-words.ts`).
-  return r.ok ? { answer: { id: c.id, result: phoneWords(r.value) }, began: true } : { answer: { id: c.id, error: phoneLine(r.error) }, began: !neverBegan(r.error) };
+  // In a phone's words: the desk's keys are the terminal's (`phone-words.ts`). A whole card is as it stands: its text is what is signed.
+  return r.ok ? { answer: { id: c.id, result: c.method === 'card.whole' ? r.value : phoneWords(r.value) }, began: true } : { answer: { id: c.id, error: phoneLine(r.error) }, began: !neverBegan(r.error) };
 };
 
 /** The call inside a box, or null for one this daemon did not seal for: another key, another daemon, or a box

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { newSealKey, seal, sealContext, unseal } from '../core/seal.js';
 import { isObject } from '../core/schema.js';
 import { until } from '../workers/fixture.js';
-import { CARD_HERE, CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
+import { CARD_AT_COMPUTER, CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
 import { relayPage } from './relay-page.js';
 
 const ID = 'd1';
@@ -123,11 +123,11 @@ describe('a card with nothing to press, on the phone’s page', () => {
     await page.feed({ type: 'question.asked', questionId: 'w', text: 'what should the new page be called?', options: [], taskId: '7', kind: 'question' });
     await page.feed({ type: 'question.asked', questionId: 's', text: 'password for app.example.com', options: [], taskId: '7', kind: 'question', secret: true });
     await page.feed({ type: 'question.asked', questionId: 'p', text: 'run ./setup.sh?', options: ['allow', 'deny'], taskId: '7', kind: 'permission' });
-    await page.feed({ type: 'question.asked', questionId: 'h', text: `run: ls\n${CARD_HERE}`, options: ['allow', 'deny'], taskId: '7', kind: 'permission', here: true });
+    await page.feed({ type: 'question.asked', questionId: 'h', text: `run: ls\n${CARD_AT_COMPUTER}`, options: ['allow', 'deny'], taskId: '7', kind: 'permission', here: true });
     const drawn = page.cards();
     expect(drawn).not.toContain('data-q="w"');
     expect(drawn).not.toContain('data-q="h"');
-    expect(drawn).toContain(CARD_HERE);
+    expect(drawn).toContain(CARD_AT_COMPUTER);
     expect(drawn).not.toContain('data-q="s"');
     expect(drawn).toContain(CARD_IN_WORDS);
     expect(drawn).toContain(CARD_SECRET);

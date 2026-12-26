@@ -217,10 +217,9 @@ const searchLines = (query: string, s: SettingsInput, o: Laid): readonly Line[] 
   return [{ cells: BLANK, pick: null }, ...tabLines({ name: 'search', groups }, s, o)];
 };
 
-/** The tallest tab, in lines: every tab is drawn this tall, so the box keeps its size as you move between them. */
-const linesIn = (tab: Tab): number => tab.groups.reduce((n, g, i) => n + (i === 0 ? 0 : 1) + 1 + g.rows.length + (g.preview === undefined ? 0 : 1), 0);
-const TALLEST = Math.max(...TABS.map(linesIn));
-const padded = (lines: readonly Line[]): readonly Line[] => [...lines, ...Array.from({ length: Math.max(0, TALLEST - lines.length) }, (): Line => ({ cells: BLANK, pick: null }))];
+/** The tallest tab, in lines, by the rows it has on screen: every tab is drawn this tall, so the box keeps its size as you move between them. */
+const linesIn = (tab: Tab, s: SettingsInput): number => tab.groups.reduce((n, g, i) => n + (i === 0 ? 0 : 1) + 1 + g.rows.filter(shown(s)).length + (g.preview === undefined ? 0 : 1), 0);
+const padded = (lines: readonly Line[], s: SettingsInput): readonly Line[] => [...lines, ...Array.from({ length: Math.max(0, Math.max(...TABS.map((tab) => linesIn(tab, s))) - lines.length) }, (): Line => ({ cells: BLANK, pick: null }))];
 
 // ── Under the list ────────────────────────────────────────────────────────────────────────────────────────────
 /** The second line: what the value in force means, what a typed row will be kept as — or what it still wants — or
@@ -322,7 +321,7 @@ const fittedTabs = (room: number): readonly string[] => {
 export const settingsDialog = (s: SettingsInput, at: At, wide: number): Modal => {
   const room = Math.min(wide, SETTINGS_ROOM);
   const laid: Laid = { bar: at.row, room, input: at.input };
-  const lines = padded(at.search === null ? tabLines(TABS[at.tab] ?? { name: '', groups: [] }, s, laid) : searchLines(at.search, s, laid));
+  const lines = padded(at.search === null ? tabLines(TABS[at.tab] ?? { name: '', groups: [] }, s, laid) : searchLines(at.search, s, laid), s);
   const row = barRow(TABS, at, s);
   const barLine = lines.findIndex((l) => l.pick === at.row);
   return {

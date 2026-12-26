@@ -64,6 +64,6 @@ export const DAEMON_CAPABILITIES: readonly string[] = [CAN.rows, CAN.topics, CAN
 const CHILD_ANSWERS = 'a program Briefy started cannot answer a card: answer it in Briefy’s own window';
 /** …and one raised by the chat or a worker that runs as the user is answered where they are. */
 const HERE_ANSWERS = `${CARD_HERE}. It is still waiting`;
-/** Why this caller may not answer a card, or null. */
-export const notAnswered = (who: Who | undefined, card: { readonly here?: true } | undefined): string | null =>
-  who === 'child' ? CHILD_ANSWERS : who !== 'here' && card?.here === true ? HERE_ANSWERS : null;
+/** Why this caller may not answer a card, or null. `signer`: the registered phone that signed this answer to it. */
+export const notAnswered = (who: Who | undefined, card: { readonly here?: true } | undefined, signer?: string): string | null =>
+  who === 'child' ? CHILD_ANSWERS : who !== 'here' && signer === undefined && card?.here === true ? HERE_ANSWERS : null;

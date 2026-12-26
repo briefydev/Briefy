@@ -461,6 +461,11 @@ describe('a refused permission (T19 row 5)', () => {
     const allowed = reduce(s, { type: 'question.answered', questionId: 'r1', answer: 'allow', seq: 2, at: 0, repo: '' });
     expect(allowed.questions).toEqual([]);
     expect(allowed.lines).toEqual([]);
+    const onPhone = (on: typeof s, questionId: string, answer: string): string | undefined => reduce(on, { type: 'question.answered', questionId, answer, phone: true, from: 'Pocket', seq: 2, at: 0, repo: '' }).lines.flatMap((l) => (l.kind === 'note' ? [l.text] : [])).at(-1);
+    expect(onPhone(s, 'r1', 'allow')).toBe('Answered “Yes, once” on Pocket: w4: run: rm -rf build · the worktree · irreversible');
+    expect(onPhone(s, 'r1', 'deny')).toBe('Answered “No, nothing runs” on Pocket: w4: run: rm -rf build · the worktree · irreversible');
+    const plain = reduce(initial('x'), { type: 'question.asked', questionId: 'q1', text: 'Go on?', options: ['y', 'n'], kind: 'question', seq: 1, at: 0, repo: '' });
+    expect([onPhone(plain, 'q1', 'y'), onPhone(plain, 'gone', 'n')]).toEqual(['Answered “Yes” on Pocket: Go on?', 'Answered “No” on Pocket']);
     // The daemon's own decision for the card you answered adds nothing more.
     expect(reduce(denied, { type: 'permission.decision', requestId: 'r1', decision: 'deny', seq: 3, at: 0, repo: '' }).lines).toHaveLength(1);
   });

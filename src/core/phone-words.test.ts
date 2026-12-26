@@ -2,7 +2,7 @@
 // a key only the terminal has. What leaves through the relay says what a phone can do instead.
 import { describe, expect, it } from 'vitest';
 import { answerOf } from '../harness/relay-fixture.js';
-import { CARD_HERE } from './card-words.js';
+import { CARD_AT_COMPUTER } from './card-words.js';
 import { phoneLine, phoneWords } from './phone-words.js';
 import { ok } from './result.js';
 import { createBus } from './events.js';
@@ -42,7 +42,7 @@ describe('a line a phone reads', () => {
 
   it('says under a card only the terminal answers where that is, in an event and in a list, and under no other', () => {
     const card = { questionId: 'q1', text: 'run: ls', options: ['allow', 'deny'] };
-    expect(phoneWords({ pending: [{ ...card, here: true }, card] })).toEqual({ pending: [{ ...card, here: true, text: `run: ls\n${CARD_HERE}` }, card] });
+    expect(phoneWords({ pending: [{ ...card, here: true }, card] })).toEqual({ pending: [{ ...card, here: true, text: `run: ls\n${CARD_AT_COMPUTER}` }, card] });
   });
 
   it('is what the relay answers a phone, error or result', async () => {

@@ -1,7 +1,8 @@
 // The settings dialog's connections tab (split from `settings-rows.ts` at the 300-line rule): the browser web work
 // uses, the work tools that bring tasks in or take Briefy elsewhere, and the sites Briefy signs in to.
-import { connected, kept, typed, type ChoiceRow, type GoRow, type Tab, WAITING } from './settings-model.js';
+import { connected, kept, typed, type ChoiceRow, type GoRow, type SettingsInput, type Tab, WAITING } from './settings-model.js';
 import { logins } from './settings-logins.js';
+import { PHONES_MOST } from '../core/phones-kept.js';
 
 const extension: GoRow = {
   kind: 'go',
@@ -76,6 +77,25 @@ const phone: GoRow = {
   more: () => '↵ shows the link your phone opens',
 };
 
+/** The length of a day in an ISO time. */
+const DAY_CHARS = 10;
+/** The registered phones, a row each: none registered, none on screen. */
+const answering = Array.from({ length: PHONES_MOST }, (_, i): GoRow => {
+  const at = (s: SettingsInput) => s.view?.phones?.[i];
+  return {
+    kind: 'go',
+    id: `phone-${String(i + 1)}`,
+    name: `Answering phone ${String(i + 1)}`,
+    help: 'It may answer cards of work that runs as you, with no sandbox.',
+    applies: 'Removed, it answers none until you register it again',
+    shows: (s) => at(s) !== undefined,
+    shown: (s) => ((p) => (p === undefined ? WAITING : { text: p.name, tone: 'good', detail: `since ${new Date(p.at).toISOString().slice(0, DAY_CHARS)}` }))(at(s)),
+    verb: () => 'remove',
+    go: (s) => ((p) => (p === undefined ? [] : [{ type: 'call', method: 'phone.remove', params: { keyId: p.keyId } }]))(at(s)),
+    more: () => '↵ removes it',
+  };
+});
+
 const context: GoRow = {
   kind: 'go',
   id: 'context',
@@ -92,7 +112,7 @@ export const connections: Tab = {
   name: 'Connections',
   groups: [
     { head: () => 'Browser, all projects', rows: [extension, door] },
-    { head: () => 'Work tools, all projects', rows: [linear, slack, phone, context] },
+    { head: () => 'Work tools, all projects', rows: [linear, slack, phone, ...answering, context] },
     { head: () => 'Sign-ins, all projects', rows: [logins] },
   ],
 };
