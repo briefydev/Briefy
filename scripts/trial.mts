@@ -162,7 +162,7 @@ const whole = async (): Promise<void> => {
   const landed = (): readonly string[] => repos.flatMap((r) => git(r, 'ls-tree', '--name-only', 'main', 'notes/').split('\n').filter((s) => s !== ''));
   const unfinished = (): boolean => rows("select 1 from tasks where state not in ('done', 'merged', 'failed', 'dropped') limit 1").length > 0;
   for (const end = Date.now() + 20 * 60_000; Date.now() < end && landed().length < n && unfinished(); await sleep(5000)) hear();
-  if (steady || idling) { writeFileSync(join(home, 'probe'), 'gc'); await sleep(130_000); }
+  if (steady || idling) { writeFileSync(join(home, 'probe'), steady ? 'snap' : 'gc'); await sleep(130_000); }
   await sleep(60_000); hear();
   samples.push(sampled(began, repos));
   const all = landed(), missing = Array.from({ length: n }, (_, i) => `notes/${String(i + 1)}.txt`).filter((s) => !all.includes(s));
@@ -199,6 +199,7 @@ finally {
   listed('for d in "$H"/*/; do echo "$d $(ls -A "$d" | wc -l) entries: $(ls -A "$d" | head -12 | tr "\\n" " ")"; done');
   listed('ls -la "$H" "$B"');
   listed('ls -la "${TMPDIR:-/tmp}"');
+  if (steady) console.log(`\n===== held by\n${execFileSync(process.execPath, [join(import.meta.dirname, 'held-by.mts'), join(home, 'heap.json')], { encoding: 'utf8', maxBuffer: 1 << 26 })}`);
   if (steady || idling) console.log(`\n===== probe\n${readFileSync(join(home, 'probe.log'), 'utf8')}===== probe end`);
   model.kill();
   const lines = readFileSync(log, 'utf8').trim().split('\n');
