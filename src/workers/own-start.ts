@@ -23,6 +23,10 @@ export type OwnStart = z.infer<typeof ownStart>;
 /** What a CLI goes by for the folder a session runs in. `asks`: it has no answer of the user's, and asks for one as it starts. */
 export type TrustSaid = 'asks' | 'trusted' | 'untrusted';
 
+/** A start that takes longer than its CLI's usual one, for work of the CLI's own. `said`: that work, for the row. `cut`: why the
+ *  session has the sandbox where `waitMs` ended first. */
+export type SlowStart = { readonly waitMs: number; readonly said: string; readonly cut: string };
+
 /** Thrown by a door that finds, as it readies a home, that its session needs the sandbox. The holder starts it in one. */
 export class NeedsSandbox extends Error {}
 
