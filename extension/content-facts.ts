@@ -31,7 +31,7 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
 
   /** Longer than a slow list takes, and well under the time a navigate is given. */
   const STANDING_MS = 4000;
-  type Flight = { readonly id: number; /** Method and address, without the query: a page that listens asks the same one again. */ readonly key: string; standing: boolean };
+  type Flight = { readonly id: number; /** Method and address, without the query: a page that listens asks the same one again. Its own number when not known, so no other is taken for it. */ readonly key: string; standing: boolean };
   const open = new Map<number, Flight>();
   let flights = 0;
   let last = performance.now();
@@ -133,9 +133,26 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   const busy = (): void => {
     window.postMessage({ briefy: 'busy', open: [...open.values()] }, '*');
   };
+  /** What the page passes is its own: a string, or any object with a string form, of this window or a frame's. '' for one
+   *  with no address to read. */
+  const keyOf = (method: unknown, asked: unknown): string => {
+    try {
+      const url: unknown = typeof asked === 'object' && asked !== null && 'url' in asked ? asked.url : asked;
+      const address = String(url).split(/[?#]/u)[0] ?? '';
+      return address === '' ? '' : `${String(method).toUpperCase()} ${address}`;
+    } catch { return ''; }
+  };
+  const methodOf = (asked: unknown, init: unknown): unknown => {
+    for (const from of [init, asked]) if (typeof from === 'object' && from !== null && 'method' in from && from.method !== undefined) return from.method;
+    return 'GET';
+  };
+  /** Counting is Briefy's, the request the page's: nothing that fails here reaches it. */
+  const quietly = <T>(count: () => T, otherwise: T): T => {
+    try { return count(); } catch { return otherwise; }
+  };
   /** A request counted from its start; what ends it is handed back. */
-  const started = (method: string, url: string): (() => void) => {
-    const flight: Flight = { id: flights += 1, key: `${method.toUpperCase()} ${url.split(/[?#]/u)[0] ?? ''}`, standing: false };
+  const started = (key: string): (() => void) => {
+    const id = flights += 1, flight: Flight = { id, key: key === '' ? `request ${String(id)}` : key, standing: false };
     open.set(flight.id, flight);
     active();
     busy();
@@ -154,27 +171,25 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   };
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
-    const finished = started(init?.method ?? (input instanceof Request ? input.method : 'GET'), url);
+    const finished = quietly(() => started(keyOf(quietly(() => methodOf(input, init), ''), input)), () => undefined);
     try {
       return await nativeFetch(input, init);
     } finally {
-      finished();
+      quietly(finished, undefined);
     }
   };
-  const addressed = new WeakMap<XMLHttpRequest, readonly [string, string]>();
+  const addressed = new WeakMap<XMLHttpRequest, string>();
   const openXhr: unknown = Reflect.get(XMLHttpRequest.prototype, 'open');
   if (typeof openXhr === 'function') {
     Reflect.set(XMLHttpRequest.prototype, 'open', function (this: XMLHttpRequest, ...args: unknown[]): void {
-      addressed.set(this, [String(args[0]), String(args[1])]);
+      quietly(() => { addressed.set(this, keyOf(args[0], args[1])); }, undefined);
       Reflect.apply(openXhr, this, args);
     });
   }
   const send: unknown = Reflect.get(XMLHttpRequest.prototype, 'send');
   if (typeof send === 'function') {
     Reflect.set(XMLHttpRequest.prototype, 'send', function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null): void {
-      const [method, url] = addressed.get(this) ?? ['', ''];
-      this.addEventListener('loadend', started(method, url), { once: true });
+      quietly(() => { this.addEventListener('loadend', started(addressed.get(this) ?? ''), { once: true }); }, undefined);
       Reflect.apply(send, this, [body]);
     });
   }
