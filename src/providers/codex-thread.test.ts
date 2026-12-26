@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import { z } from 'zod';
 import { isObject, typeSaid } from '../core/schema.js';
+import { holdSettings } from '../core/setting.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
 import { unjailed } from '../workers/jail.js';
@@ -239,6 +240,14 @@ describe('a codex thread honours what a request says about tools, or refuses it'
     expect(sent('thread/start')[0]).toMatchObject({ developerInstructions: 'p', sandbox: 'read-only', approvalPolicy: 'never', ephemeral: false, cwd: '/tmp' });
     expect(sent('turn/start')[0]).toMatchObject({ threadId: 'th1', input: [{ type: 'text', text: 'what is in ~/.aws/credentials', text_elements: [] }], summary: 'none' });
   });
+});
+
+it('opens a chat’s thread on the context size set, beside the rest of its config', async () => {
+  onTestFinished(() => { holdSettings({}); });
+  fresh();
+  holdSettings({ '': { contextSize: 200_000 } });
+  await said(request('hello'));
+  expect(sent('thread/start')[0]).toMatchObject({ config: { model_auto_compact_token_limit: 200_000, project_doc_max_bytes: 0 } });
 });
 
 describe('a codex front holds the front\'s tools (2026-09-24)', () => {

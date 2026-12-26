@@ -2,6 +2,7 @@
 import { rm } from 'node:fs/promises';
 import { Codex, type CodexOptions, type ModelReasoningEffort, type Thread, type ThreadOptions } from '@openai/codex-sdk';
 import { tryCatch } from '../core/result.js';
+import { limitGiven } from '../providers/context-size.js';
 import type { SpawnOptions, WorkerEvent } from './adapter.js';
 import type { CodexCommands } from './codex-commands.js';
 import { workerEvents } from './codex-events.js';
@@ -41,7 +42,7 @@ async function* send(thread: Thread, input: string, o: { readonly report: Report
 
 /** `script`: what starts the CLI, in its jail, and `held` the settings it is given after its subcommand (`codex.ts jailedCodexPath`). */
 export const execSession = (o: SpawnOptions, { script, env, config, held, asWritten }: { readonly script: string; readonly env: Record<string, string>; readonly config: NonNullable<CodexOptions['config']>; readonly held: string[]; readonly asWritten: CodexCommands['asWritten'] }): CodexSession => {
-  const codex = new Codex({ codexPathOverride: script, env, config, configOverrides: held });
+  const codex = new Codex({ codexPathOverride: script, env, config: { ...config, ...limitGiven() }, configOverrides: held });
   const options = {
     workingDirectory: o.cwd,
     ...(o.model === undefined ? {} : { model: o.model }),

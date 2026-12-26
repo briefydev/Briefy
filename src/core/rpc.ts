@@ -9,7 +9,7 @@ import { heardLimitSchema, nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
 import { eachOf, exactEnum, wireEnum } from './schema.js';
-import { ownWorkView, rulesView, settingPatchSchema } from './setting.js';
+import { contextView, ownWorkView, rulesView, settingPatchSchema } from './setting.js';
 import { MADE_TYPES } from './made.js';
 import { updateShown } from './update-check.js';
 
@@ -507,6 +507,8 @@ export const settingsView = z.object({
    *  A daemon that predates either says nothing, which reads as no rule and the default. */
   rules: rulesView,
   ownWork: ownWorkView,
+  /** An older daemon says nothing, which reads as the CLI's own. */
+  contextSize: contextView,
   /** Each CLI you can drive here, by name, and where it stands on a login (sign in on the fly): information only — the
    *  `+` form signs it in as it opens. */
   drives: eachOf(z.object({ name: z.string(), login: exactEnum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),

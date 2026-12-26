@@ -19,6 +19,7 @@ import { overAt, type Steered } from './claude-steered.js';
 import { wholeHarness } from './claude-own.js';
 import { heardDoor } from './own-fixture.js';
 import { ok, err } from '../core/result.js';
+import { holdSettings } from '../core/setting.js';
 import { onPlanLimit } from './plan-limits.js';
 import { createFrontTools } from '../harness/front-tools.js';
 import { z } from 'zod';
@@ -1282,6 +1283,23 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       expect(ended).toBe(0);
     } finally { await provider.close(); vi.restoreAllMocks(); }
     expect(ended).toBe(1);
+  });
+
+  it('starts the chat on the context size set, and an aside on none', async () => {
+    onTestFinished(() => { holdSettings({}); });
+    holdSettings({ '': { contextSize: 200_000 } });
+    /** The flag settings a session starts with, or null where it is given none. */
+    const settings = async ({ whole }: { readonly whole: boolean }): Promise<unknown> => {
+      const fixture = binaryFixture(), provider = whole ? binarySession(fixture).provider : claudeChatProvider({ ...ctx, model: 'm', effort: 'none', binary: '/installed/claude' }, fixture.transport);
+      const events = binaryEvents(provider.stream(asked('auto', 'hi'))), run = await fixture.next();
+      await binaryWrite(run, 'user');
+      run.emit(binaryResult('hello'));
+      await events;
+      await provider.close();
+      const at = run.args.indexOf('--settings');
+      return at < 0 ? null : JSON.parse(run.args[at + 1] ?? '');
+    };
+    expect([await settings({ whole: true }), await settings({ whole: false })]).toEqual([{ autoCompactWindow: 200_000 }, null]);
   });
 
   it('differences each model across shared-reader turns, retains failed usage and never adds main-loop usage twice', async () => {

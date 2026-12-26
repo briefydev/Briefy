@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { z } from 'zod';
 import { faulted } from '../core/fault.js';
 import { ok } from '../core/result.js';
+import { holdSettings } from '../core/setting.js';
 import type { PermissionRequest, SpawnOptions, WorkerEvent } from './adapter.js';
 import { codexAdapterFor } from './codex.js';
 import { untrustedLine } from './codex-checkout.js';
@@ -48,6 +49,18 @@ describe('an open Codex worker’s thread', () => {
     expect(servers[0]?.named('turn/start')).toEqual([expect.objectContaining({ approvalPolicy: 'on-request' }), expect.objectContaining({ approvalPolicy: 'on-request' })]);
     expect([rows(first).join('\n'), rows(second)]).toEqual([expect.stringContaining('Codex’s sandbox mode is workspace-write, with no network until you allow it'), []]);
     expect([cards, first.at(-1)?.type]).toEqual([[], 'output']);
+  });
+
+  it('is told the context size set, on a new thread and on one taken up again, and none where none is set', async () => {
+    onTestFinished(() => { holdSettings({}); });
+    const plain = await opened({});
+    await plain.turn();
+    expect(JSON.stringify(plain.servers[0]?.named('thread/start'))).not.toContain('auto_compact');
+    holdSettings({ '': { contextSize: 100_000 } });
+    const fresh = await opened({}), again = await opened({}, { resume: 'thread-1' });
+    await fresh.turn(); await again.turn();
+    expect(fresh.servers[0]?.named('thread/start')).toMatchObject([{ config: { model_auto_compact_token_limit: 100_000 } }]);
+    expect(again.servers[0]?.named('thread/resume')).toMatchObject([{ config: { model_auto_compact_token_limit: 100_000 } }]);
   });
 
   it('runs on the approval policy the user set', async () => {

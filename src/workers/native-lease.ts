@@ -7,6 +7,7 @@ import { nativeHalt } from '../providers/native-control.js';
 import { untrusted } from '../providers/codex-sealed.js';
 import { asksElsewhere, commandsUnasked, imposedOn, nativeUnder, type Table } from '../providers/codex-imposed.js';
 import { entriesHidden, namedAbove, serversFor, type ThreadServers } from '../providers/codex-servers.js';
+import { limitGiven } from '../providers/context-size.js';
 import { contextForCodex } from './context-servers.js';
 import { WORKER_WEB_SEARCH } from './codex-exec.js';
 import { skillsSaid } from './native-skills.js';
@@ -74,7 +75,7 @@ const leased = async (o: SpawnOptions, sessionId: string | null, session: Native
   const mcp = Object.fromEntries(Object.entries(contextForCodex(o.context ?? [])).filter(([name]) => !under.value.computers(name)).map(([name, config]) => [name, { ...config, ...('command' in config ? { cwd: o.cwd } : {}), required: true, environment_id, default_tools_approval_mode: 'prompt' }]));
   // One that is off is given no place: Codex checks it as it does one that runs.
   const servers = Object.fromEntries(Object.entries(under.value.servers).map(([name, config]) => [name, o.asYou !== undefined || config['enabled'] === false ? config : { ...config, environment_id }]));
-  const settings = { cwd: o.cwd, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'danger-full-access', ...(o.model === undefined ? {} : { model: o.model }), config: { ...under.value.config, web_search: WORKER_WEB_SEARCH, project_doc_max_bytes: 0, mcp_servers: { ...servers, ...mcp }, projects: untrusted(o.cwd), ...openCommands(o) } };
+  const settings = { cwd: o.cwd, approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'danger-full-access', ...(o.model === undefined ? {} : { model: o.model }), config: { ...under.value.config, ...limitGiven(), web_search: WORKER_WEB_SEARCH, project_doc_max_bytes: 0, mcp_servers: { ...servers, ...mcp }, projects: untrusted(o.cwd), ...openCommands(o) } };
   const opened = sessionId === null
     ? await server.call('thread/start', { ...settings, allowProviderModelFallback: false, environments: [slot.value.environment], ...(await toldOnce(o, browser)) })
     : await server.call('thread/resume', { ...settings, threadId: sessionId, excludeTurns: true });
