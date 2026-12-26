@@ -9,8 +9,6 @@ import { dirname } from 'node:path';
 import { NO_CLIENT, WITHDRAWN } from './ask.js';
 import { dueWithin, lastDue, runSchedules, scheduleCommand, schedulePreview, whenOf } from './every.js';
 
-vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
-
 /** 2026-09-26 (a Saturday) at local hh:mm. */
 const at = (hh: number, mm = 0, day = 26): number => new Date(2026, 8, day, hh, mm).getTime();
 

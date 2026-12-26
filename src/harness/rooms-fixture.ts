@@ -1,14 +1,13 @@
 // Rooms as a test or an eval holds them (rooms P1b, task row 4): a real pool, a real checkout and its branch, the
 // stand-in CLI behind the first CLI's own room flags (`room-fixture.ts`) — a repo whose checks say `hello.txt` must be
 // there, every card answered one word, and the review loop's own answer with its dial off.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { KILL, WORKER } from '../core/budgets.js';
 import { createBus, type EventBus } from '../core/events.js';
 import { attempt, ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { createSemaphore } from '../core/semaphore.js';
-import { paths } from '../core/paths.js';
 import { openStore, type Store, type TaskRow } from '../memory/store.js';
 import { ownWorkIn } from '../memory/store-goals.js';
 import type { SpawnOptions, WorkerAdapter } from '../workers/adapter.js';
@@ -31,17 +30,6 @@ import { answering } from './task-fixture.js';
 export const WAIT_MS = 15_000;
 export const CLI = 'raw-openai';
 const MODELS: readonly string[] = ['m-1', 'm-2'];
-
-/** A new folder beside the run's home, its name no longer than that one's, which a socket path leaves no more room for. */
-const newHome = (from = 0): string => {
-  if (from >= MOST_HOMES) throw new Error('no free name for a home beside the run’s');
-  const dir = join(dirname(paths.home), `r${String(from)}`);
-  return attempt(() => { mkdirSync(dir); }).ok ? dir : newHome(from + 1);
-};
-const MOST_HOMES = 1000;
-// Test files run at once, and each numbers its sessions from 1: in one home the first of each would share its files.
-const shared = paths.home, own = newHome();
-Object.assign(paths, Object.fromEntries(Object.entries(paths).map(([name, at]) => [name, join(own, relative(shared, at))])));
 
 export type Held = { /** Where the stand-in keeps what a room's CLI writes of itself (`room-fixture.ts standInDoor`). */ readonly dir: string; readonly rooms: Rooms; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly cards: readonly { readonly text: string }[]; readonly row: (id: string) => TaskRow; readonly close: () => Promise<void>; /** A second holder of the same repo's rooms, on the same store and pool: what a daemon's restart builds. */ readonly again: () => Rooms; /** Another, with its answers in front of `runner`'s, as a daemon has them. */ readonly inFrontOf: (runner: TaskRunner) => ReturnType<typeof withRooms> };
 

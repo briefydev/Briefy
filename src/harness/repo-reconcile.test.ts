@@ -1,6 +1,6 @@
 // One spelling per repo, settled at boot. The owner's `~/Desktop/F_0` became `~/Desktop/f_0` between two days of
 // use; until the daemon spelled them alike the store held two repos and the sidebar drew two rows (2026-09-15).
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, writeConfig, type Config } from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { holdSettings, settingIn } from '../core/setting.js';
@@ -13,8 +13,6 @@ import { briefsUnder, freshStore } from './fixture.js';
 import { forRepo } from '../memory/store-repo.js';
 import { reconcileRepoKeys, type ReconcileDeps } from './repo-reconcile.js';
 import type { Store } from '../memory/store.js';
-
-vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
 
 const darwin = process.platform === 'darwin';
 // The folder every case works in, under the spelling a repo is stored by (`repoKey`), as `repos.test.ts` and
@@ -54,7 +52,6 @@ const taskIn = (s: Store, repo: string, brief = 'work'): void => {
   const id = forRepo(s, repo).addTask(brief, 'implement');
   if (!id.ok) throw id.error;
 };
-
 
 describe('reconciling repo spellings at boot', () => {
   it.runIf(darwin)('spells a case twin the way the disk does, in the store and in every config list', async () => {
