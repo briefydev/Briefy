@@ -53,6 +53,21 @@ const working = (c: ScriptedClient): void => {
   c.emit({ type: 'question.asked', questionId: 'q1', text: 'Send this message in Slack?\nTo #launch, from your account', options: ['Allow', 'Deny'], ...stamp });
 };
 
+/** A turn at work: two calls back, one that failed, and a long one under way. */
+const stepping = (c: ScriptedClient): void => {
+  const call = (callId: string, name: string, input: unknown): void => { c.emit({ type: 'tool.called', turnId: 't1', callId, name, input, ...stamp }); };
+  const back = (callId: string, name: string, output: unknown): void => { c.emit({ type: 'tool.result', turnId: 't1', callId, name, output, ms: 1, ...stamp }); };
+  c.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'Is the upload limit live on the site?', ...stamp });
+  c.emit({ type: 'turn.delta', turnId: 't1', text: 'I check the code, then the site.', ...stamp });
+  call('c1', 'read_file', { path: 'src/upload.ts' });
+  back('c1', 'read_file', 'ok');
+  call('c2', 'shell', { command: 'npm test' });
+  back('c2', 'shell', { error: 'exit 1' });
+  call('c3', 'browser', { task: 'upload eleven files' });
+  c.emit({ type: 'tool.progress', turnId: 't1', callId: 'c3', text: 'open /upload', ...stamp });
+};
+const STEPS_UP = `document.querySelectorAll('.steps.running .step').length === 3`;
+
 const SCENES: Readonly<Record<string, Scene>> = {
   'first-open': { until: `document.querySelector('#welcome').checkVisibility()` },
   card: { say: working, until: `document.querySelectorAll('.answers button').length === 2` },
@@ -61,6 +76,11 @@ const SCENES: Readonly<Record<string, Scene>> = {
   reply: { say: (c) => { said(c, 't1', 'What did you change?', REPLY); }, until: `document.querySelector('.line.briefy hr') !== null`, after: (p) => p.read(`document.querySelector('#lines').scrollTop = 0`) },
   'reply-end': { say: (c) => { said(c, 't1', 'What did you change?', REPLY); }, until: `document.querySelector('.line.briefy hr') !== null`, after: (p) => p.read(`document.querySelector('#lines').scrollTop = 1e6`) },
   streaming: { say: (c) => { c.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'And now?', ...stamp }); c.emit({ type: 'turn.delta', turnId: 't1', text: 'Now I am **reading the', ...stamp }); }, until: `document.querySelector('.line.open strong') !== null` },
+  steps: { say: stepping, until: `${STEPS_UP} && document.querySelector('#stop').checkVisibility()` },
+  'steps-and-words': { say: stepping, until: STEPS_UP, after: (p) => p.read(`(() => { const field = document.querySelector('#input'); field.value = 'And the avatar route?'; field.dispatchEvent(new Event('input')); })()`) },
+  stopping: { say: stepping, until: STEPS_UP, after: (p) => p.read(`document.querySelector('#stop').click()`) },
+  'steps-folded': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'interrupted', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true` },
+  'steps-opened': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'interrupted', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true`, after: (p) => p.read(`document.querySelector('.steps summary').click()`) },
   connecting: { door: 'silent', until: `document.body.dataset.link === 'connecting'` },
   'not-connected': { door: 'closed', until: `document.body.dataset.link === 'away'` },
   'not-paired': { door: 'unpaired', until: `document.body.dataset.link === 'unpaired'` },

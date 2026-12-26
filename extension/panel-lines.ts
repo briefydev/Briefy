@@ -3,11 +3,12 @@
 // three voices — what you typed, what the front replied (open while it streams), what the daemon said (a task
 // done, a card) — and a card is a line with the answers under it as buttons, until one is taken anywhere. The
 // buttons speak through `onAnswer`, to the socket the panel holds. A reply is drawn from its Markdown (`reply.ts`);
-// every other line is its text.
+// its turn's steps stand under it (`panel-steps.ts`); every other line is its text.
 import { isRecord, made, must } from './page.js';
+import { stepsBox, type Step, type Steps } from './panel-steps.js';
 import { replyIn, type Reply } from './reply.js';
 
-export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; readonly turnId?: string; open?: boolean; readonly questionId?: string; readonly options?: readonly string[]; taken?: string };
+export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; readonly turnId?: string; open?: boolean; readonly questionId?: string; readonly options?: readonly string[]; taken?: string; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
 
 /** How much a session keeps: a day's chat, not a log. */
 const SCROLLBACK_LINES = 400;
@@ -22,25 +23,23 @@ type Said = { /** A card's button pressed. */ readonly onAnswer: (questionId: st
 
 export type Lines = {
   readonly push: (line: Line) => void;
-  /** The open reply of a turn, to append to; null once it is done or was never begun. */
-  readonly openReply: (turnId: string) => Line | null;
   /** The card that asked this question, taken or not. */
   readonly card: (questionId: string) => Line | null;
   readonly redraw: (line: Line) => void;
-  /** Every reply still open is closed, and said which. */
-  readonly closeAll: () => readonly Line[];
+  /** Every reply still open is closed. */
+  readonly closeAll: () => void;
   /** What the session kept, drawn again. */
   readonly restore: () => Promise<void>;
 };
 
 /** A line's place on the page; a reply is drawn on from where it was. */
-type Drawn = { readonly node: HTMLElement; readonly reply?: Reply };
+type Drawn = { readonly node: HTMLElement; readonly reply?: Reply; readonly steps?: Steps };
 
 const newlyDrawn = (line: Line): Drawn => {
   const node = made('div');
   node.role = 'group';
   node.ariaLabel = line.questionId === undefined ? VOICE[line.who] : 'Briefy asks';
-  return line.who === 'briefy' ? { node, reply: replyIn(node) } : { node };
+  return line.who === 'briefy' ? { node, reply: replyIn(node), steps: stepsBox() } : { node };
 };
 
 export const installLines = ({ onAnswer }: Said): Lines => {
@@ -91,12 +90,13 @@ export const installLines = ({ onAnswer }: Said): Lines => {
       ...(line.taken === undefined ? [] : [made('div', 'took', `→ ${line.taken}`)]),
     ];
   };
-  const draw = (line: Line, { node, reply }: Drawn): void => {
+  const draw = (line: Line, { node, reply, steps }: Drawn): void => {
     const isCard = line.questionId !== undefined;
     node.className = `line ${line.who}${line.open === true ? ' open' : ''}${isCard ? ' card' : ''}${line.taken === undefined ? '' : ' taken'}`;
     if (reply !== undefined) reply.draw(line.text, { open: line.open === true });
     else if (isCard) node.replaceChildren(...cardIn(line));
     else node.textContent = line.text;
+    steps?.draw({ steps: line.steps ?? [], now: line.now ?? '', open: line.open === true });
   };
   const atBottom = (): boolean => main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
   const add = (line: Line): HTMLElement => {
@@ -105,12 +105,13 @@ export const installLines = ({ onAnswer }: Said): Lines => {
     const drawn = newlyDrawn(line);
     nodes.set(line, drawn);
     draw(line, drawn);
-    main.append(drawn.node);
+    main.append(drawn.node, ...(drawn.steps === undefined ? [] : [drawn.steps.box]));
     document.body.classList.add('said');
     while (lines.length > SCROLLBACK_LINES) {
       const gone = lines.shift();
       if (gone !== undefined) {
         nodes.get(gone)?.node.remove();
+        nodes.get(gone)?.steps?.box.remove();
         nodes.delete(gone);
       }
     }
@@ -134,16 +135,13 @@ export const installLines = ({ onAnswer }: Said): Lines => {
   };
   return {
     push: (line) => { announce(line, add(line)); },
-    openReply: (turnId) => lines.findLast((l) => l.who === 'briefy' && l.turnId === turnId && l.open === true) ?? null,
     card: (questionId) => lines.findLast((l) => l.questionId === questionId) ?? null,
     redraw,
     closeAll: () => {
-      const open = lines.filter((l) => l.open === true);
-      for (const l of open) {
+      for (const l of lines.filter((one) => one.open === true)) {
         l.open = false;
         redraw(l);
       }
-      return open;
     },
     restore,
   };

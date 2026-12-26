@@ -760,8 +760,11 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
   shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
   beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
-  send. While Briefy is not running or this browser is not paired, the panel says what to run, and it connects by itself.
-  Its colours are the terminal's clay and paper themes and follow the browser's dark or light setting.
+  send and adds the page beside it, as **This tab** does. While a turn runs, its steps stand under the reply and fold into
+  one line when it ends; press that line to open them again. **Stop** ends the turn it names, and stands in the send
+  button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
+  to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
+  or light setting.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
   reports, and one whose worker puts an app on a simulator or emulator is checked there. What the worker did starts
   the check, never the words of the brief.

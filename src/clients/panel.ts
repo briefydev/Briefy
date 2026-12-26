@@ -6,7 +6,7 @@
 // cockpit's. Nothing here decides what a turn or an answer means; the handlers do. What is here is the mapping: the
 // bus to the panel's wire — a card as a line with buttons (`outbound.ts card`, one mapping for both relays), a reply
 // as it streams, the board as rows — and the panel's wire to the daemon's calls: a line typed is `turn.run`, a button
-// is `question.answer`, and "this tab" is kept here and rides every `turn.run` the panel makes until the panel lets
+// is `question.answer`, Stop is `turn.cancel`, and "this tab" is kept here and rides every `turn.run` the panel makes until the panel lets
 // it go, so the front's state says which page the person is on (`harness/front-state.ts`). One connection per panel:
 // the panel closes, the client closes, and the daemon counts one client fewer — a card that only the panel could
 // answer is denied on its grace, as it would be for a cockpit that left.
@@ -21,6 +21,7 @@ import { boardResult, statusResult, type BoardRow } from '../core/rpc.js';
 import { TERMINAL } from '../harness/landing.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
 import { card, outbound, type Outbound } from './outbound.js';
+import { turnSteps } from './panel-steps.js';
 import { greet } from '../engine/greet.js';
 import { runTurn } from '../ui/turn-wire.js';
 
@@ -80,7 +81,7 @@ const line = (out: Outbound): ToPanel => ({ type: 'line', text: out.text, ...(ou
 
 /** A line another sender typed (front-door E2: `briefy say`, an agent, the phone), as every panel draws it: in the
  *  daemon's voice under its sender's name, never as yours — a panel of any version reads `kind` and never `from`. */
-const startedOf = (e: Extract<Stamped, { type: 'turn.started' }>): ToPanel => (e.from === undefined ? { type: 'turn', turnId: e.turnId, kind: e.kind, input: e.input } : { type: 'turn', turnId: e.turnId, kind: 'event', input: `${senderWords(e.from)} › ${e.input}` });
+const startedOf = (e: Extract<Stamped, { type: 'turn.started' }>): ToPanel => ({ type: 'turn', turnId: e.turnId, stops: true, ...(e.from === undefined ? { kind: e.kind, input: e.input } : { kind: 'event', input: `${senderWords(e.from)} › ${e.input}` }) });
 
 /** One bus event as the panel hears it, or nothing: a turn's start, its deltas and its end are the reply
  *  streaming; a card taken anywhere ends the card here; the rest is what the phone would be told. */
@@ -144,18 +145,22 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   const receive = async (m: FromPanel): Promise<void> => {
     if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));
     else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer }));
+    else if (m.type === 'stop') said('turn.cancel', await client.call('turn.cancel', { turnId: m.turnId }));
     else if (m.type === 'context') context = m.context;
     else if (m.type === 'finished') {
       finished = m.rows;
       await rows();
     }
   };
+  const steps = turnSteps();
   const off = client.onEvent((e) => {
     if (board?.apply(e) === true) {
       rowsSoon();
       return;
     }
-    const m = panelOf(e);
+    // Its line names no turn, so the end is said by id first.
+    if (e.type === 'turn.error') tell(peer, { type: 'done', turnId: e.turnId });
+    const m = steps(e) ?? panelOf(e);
     if (m !== null) tell(peer, m);
     if (movesBoard(e) && board === null) rowsSoon();
   });
