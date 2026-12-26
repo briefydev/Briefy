@@ -186,7 +186,7 @@ describe('a room', () => {
     expect(await answerTo({ tool_name: 'Bash', tool_input: { command: 'git push' } })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
   });
 
-  it.each([['is refused in the words given', { refused: 'open Briefy' }, { permissionDecision: 'deny', permissionDecisionReason: 'open Briefy' }],
+  it.each([['goes on with Briefy’s yes', { allowed: true }, { permissionDecision: 'allow' }], ['is refused in the words given', { refused: 'open Briefy' }, { permissionDecision: 'deny', permissionDecisionReason: 'open Briefy' }],
     ['is asked about by its CLI', { asks: 'it publishes' }, { permissionDecision: 'ask', permissionDecisionReason: 'Briefy asks first: it publishes' }]] as const)('with no sandbox, a call %s, and neither the sandbox’s paths nor its rule are read for it', async (_what, said, answered) => {
     const heard: unknown[] = [], input = { file_path: '/etc/hosts', content: 'git push' };
     const calls: RoomTerminal['calls'] = (call) => { heard.push(call); return Promise.resolve(said); };
