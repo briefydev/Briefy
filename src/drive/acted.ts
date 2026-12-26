@@ -3,7 +3,7 @@
 // page: a press counts unless its plan declared that it only reads, and a run whose end nobody heard may have pressed.
 import type { Hands, Look, Ran } from './hands.js';
 import { byWords, failedKind } from './heal.js';
-import { stepSaid, type RunStep } from './plan.js';
+import { stepSaid, type PlanStep, type RunStep } from './plan.js';
 import { isPress, outcomeOf } from './simulate.js';
 import { declaredOf } from './steps.js';
 
@@ -18,16 +18,20 @@ export type Acted = {
   readonly ending: <T extends Ending>(o: T) => T;
 };
 
-/** The most presses one line names; the ones before them are counted. */
+/** The most presses one line names. */
 const NAMED = 10;
-const listed = (presses: readonly string[]): string => `${presses.length > NAMED ? `${String(presses.length - NAMED)} earlier, then ` : ''}${presses.slice(-NAMED).join('; ')}`;
+const listed = (presses: readonly string[]): string => `${presses.length > NAMED ? `(the last ${String(NAMED)} of ${String(presses.length)}; the ones before are not kept) ` : ''}${presses.slice(-NAMED).join('; ')}`;
 
 /** Choosing a value counts as a press here: a page may save it as it is chosen. */
 const mayChange = (s: RunStep): boolean => (isPress(s) || s.step === 'select') && declaredOf(s) !== 'reads';
+/** Steps that put something of the user's in: said by where, never by what. */
+const FILLS: ReadonlySet<PlanStep['step']> = new Set(['select', 'paste', 'keys']);
+const whereSaid = (s: PlanStep): string => [s.step, 'ref' in s ? s.ref : undefined, 'name' in s && s.name !== undefined ? `"${s.name}"` : undefined].filter((x) => x !== undefined).join(' ');
 /** A press by the words the screen had for it, and what its plan meant it to do. */
 const pressSaid = (s: RunStep, basis?: Look): string => {
-  const step = stepSaid((basis === undefined ? null : byWords(s, basis)) ?? s), meant = outcomeOf(s);
-  return meant === '' ? step : `${step} (meant to do: ${meant})`;
+  const step = (basis === undefined ? null : byWords(s, basis)) ?? s, meant = outcomeOf(s);
+  const said = FILLS.has(step.step) ? whereSaid(step) : stepSaid(step);
+  return meant === '' ? said : `${said} (meant to do: ${meant})`;
 };
 /** Whether the step that failed was refused before anything was sent to the page. */
 const refused = (ran: Ran): boolean => ran.needsObservation === true || failedKind(ran.error) !== 'failed';

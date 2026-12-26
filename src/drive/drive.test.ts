@@ -748,9 +748,17 @@ describe('driveGoal', () => {
     };
 
     it('are named in order with what they were meant to do, each but one declared to only read', async () => {
-      const line = await lineOf([{ step: 'click', ref: 'e1', does: 'reads' }, { step: 'key', text: 'Enter' }, add, idle, missed], failing);
-      expect(line).toContain(`these steps ran on the page, their effect not confirmed: key Enter; ${ADDED} · look at the page before doing any of them again`);
+      const line = await lineOf([{ step: 'click', ref: 'e1', does: 'reads' }, { step: 'key', text: 'Enter' }, { step: 'select', ref: 'e1', value: 'private words' }, add, idle, missed], failing);
+      expect(line).toContain(`these steps ran on the page, their effect not confirmed: key Enter; select e1 "New item"; ${ADDED} · look at the page before doing any of them again`);
       expect(line).not.toContain('click e1');
+      expect(line).not.toContain('private words');
+    });
+
+    it('are the last ten where there are more, and the line says the rest are not kept', async () => {
+      const keys = Array.from({ length: 12 }, (_, i) => ({ step: 'key', text: `F${String(i + 1)}` }));
+      const line = await lineOf([...keys, idle, missed], failing);
+      expect(line).toContain('(the last 10 of 12; the ones before are not kept) key F3; key F4;');
+      expect(line).not.toContain('key F2;');
     });
 
     it('are said as ones that may have run where the press failed on the page', async () => {
