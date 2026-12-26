@@ -143,7 +143,7 @@ export const readied = (s: Session): void => {
 const dialed = (s: Session): ModelEffort | null => {
   const own = s.provider.tune !== undefined || s.provider.ownEffort === true || s.candidate.model === 'default';
   const chosen = s.o.tasks.effort();
-  return chosen === null && own ? null : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
+  return chosen === null && own ? null : chosen !== null && s.provider.fitsEffort === true ? chosen : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
 };
 
 /** **The effort dial reaches the chat**: set on a session that takes one mid-flight, only when the dial moved. */
@@ -234,7 +234,7 @@ const shared = (s: Session, { turnId, kind, input, bare, from, here, launch, con
     // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
     maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
-    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }) }),
+    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }), ...(bare === undefined ? {} : { bare: true }) }),
     ...searchOf(s.search),
   },
   dispatcher: s.dispatcher,

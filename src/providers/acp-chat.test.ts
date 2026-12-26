@@ -245,18 +245,26 @@ const keeping = (method: Method, over: Parameters<typeof acpAgents>[2] = () => u
     return m.method === method || m.method === 'session/options' ? { result: {} } : undefined;
   };
 };
+/** An agent that answers each method as `says` has it. */
+const saying = (says: ReadonlyMap<string | undefined, (m: AcpMessage, cli: Agent) => object>): NonNullable<Parameters<typeof acpAgents>[2]> => (m, cli) => {
+  const said = says.get(m.method);
+  return said === undefined ? undefined : { result: said(m, cli) };
+};
 const callsOf = (cli: Agent | undefined, method: string): readonly AcpMessage[] => cli?.calls.filter((m) => m.method === method) ?? [];
 
+type Again = { readonly by?: Method; readonly after?: Parameters<typeof acpAgents>[2] };
+/** The chat on `id` answered `lines`, Briefy started again, and the chat after it. */
+const restartedOn = async (id: string, lines: readonly Line[], o: Again = {}) => {
+  const by = o.by ?? 'session/resume', at = { cwd: await tempRepo(), db: join(await tempDir(), 'store.sqlite') };
+  const before = await chat(id, { ...at, answers: keeping(by) });
+  await before.says(...lines);
+  const ids = before.chats().map((cli) => sessionIn(promptsOf(cli)[0]));
+  await before.stop();
+  return { ids, cwd: at.cwd, c: await chat(id, { ...at, answers: keeping(by, o.after) }) };
+};
+
 describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its sessions', (id) => {
-  /** The chat answered `lines`, Briefy started again, and the chat after it. */
-  const restarted = async (lines: readonly Line[], o: { readonly by?: Method; readonly after?: Parameters<typeof acpAgents>[2] } = {}) => {
-    const by = o.by ?? 'session/resume', at = { cwd: await tempRepo(), db: join(await tempDir(), 'store.sqlite') };
-    const before = await chat(id, { ...at, answers: keeping(by) });
-    await before.says(...lines);
-    const ids = before.chats().map((cli) => sessionIn(promptsOf(cli)[0]));
-    await before.stop();
-    return { ids, cwd: at.cwd, c: await chat(id, { ...at, answers: keeping(by, o.after) }) };
-  };
+  const restarted = (lines: readonly Line[], o: Again = {}) => restartedOn(id, lines, o);
 
   it.each(['session/resume', 'session/load'] as const)('goes on in each of its two sessions, whole, after Briefy starts again (%s)', async (by) => {
     const { ids, cwd, c } = await restarted([[FIRST, HERE], [SECOND, SCRIPT]], { by });
@@ -306,10 +314,7 @@ describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its
         return stands();
       }],
     ]);
-    return (m) => {
-      const said = says.get(m.method);
-      return said === undefined ? undefined : { result: said(m) };
-    };
+    return saying(says);
   };
 
   it.each([
@@ -365,5 +370,256 @@ describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its
     expect([c.chats().length, sessions.length, new Set(sessions).size]).toEqual([2, 3, 1]);
     expect(c.heard(1, RECAP, FIRST, SECOND, THIRD)).toEqual([0, 0, 1, 1]);
     expect(c.notes()).toEqual([expect.stringContaining('opened again with its whole conversation')]);
+  });
+});
+
+type Setting = { readonly id: string; readonly category?: string; readonly type: 'select'; currentValue: string; readonly options: readonly { readonly value: string; readonly name: string }[] };
+const pick = (id: string, category: string, values: readonly string[]): Setting => ({ id, category, type: 'select', currentValue: values[0] ?? '', options: values.map((value) => ({ value, name: value })) });
+/** An agent whose sessions list `commands` as they open, and stand on settings of their own: a mode, and `levels` of effort
+ *  where it offers any, the first its own. `keeps`: it takes a saved session up again, as that was left. */
+const offering = (o: { readonly commands?: readonly object[]; readonly levels?: readonly string[]; readonly keeps?: true; readonly stuck?: string } = {}) => {
+  const sessions = new Map<string, readonly Setting[]>();
+  const fresh = (): readonly Setting[] => [pick('mode', 'mode', ['ask', 'autopilot']), ...(o.levels === undefined ? [] : [pick('think', 'thought_level', o.levels)])];
+  const stands = (id: string) => ({ configOptions: sessions.get(id) ?? [] });
+  const says = new Map<string | undefined, (m: AcpMessage, cli: Agent) => object>([
+    ['initialize', () => ({ protocolVersion: 1, agentCapabilities: o.keeps === true ? CAN['session/resume'] : {} })],
+    ['session/new', (_m, cli) => {
+      const sessionId = randomUUID();
+      sessions.set(sessionId, fresh());
+      if (o.commands !== undefined) lists(cli, sessionId, o.commands);
+      return { sessionId, ...stands(sessionId) };
+    }],
+    ['session/options', () => ({ configOptions: fresh() })],
+    ['session/resume', (m) => stands(sessionIn(m))],
+    ['session/set_config_option', (m) => {
+      const { configId, value } = z.object({ configId: z.string(), value: z.string() }).parse(m.params), one = sessions.get(sessionIn(m))?.find((s) => s.id === configId);
+      if (one !== undefined && configId !== o.stuck) one.currentValue = value;
+      return stands(sessionIn(m));
+    }],
+  ]);
+  /** The agent moves a setting by itself, and says so. */
+  const moves = (cli: Agent, id: string, configId: string, value: string): void => {
+    const one = sessions.get(id)?.find((s) => s.id === configId);
+    if (one !== undefined) one.currentValue = value;
+    cli.tool({ sessionUpdate: 'config_option_update', ...stands(id) }, id);
+  };
+  return { answers: saying(says), moves };
+};
+const lists = (cli: Agent, session: string, availableCommands: unknown): void => { cli.tool({ sessionUpdate: 'available_commands_update', availableCommands }, session); };
+const TIDY = { name: 'tidy', description: 'tidies the code', input: { hint: '<folder>' } }, SHIP = { name: 'shipit', description: 'ships it' };
+const setsIn = (cli: Agent | undefined) => callsOf(cli, 'session/set_config_option').map((m) => [m.params?.['configId'], m.params?.['value']]);
+
+describe.each(['acp:cursor', 'acp:copilot'])('the slash commands of the CLI in a chat on %s', (id) => {
+  const listing = async (commands: readonly object[] = [TIDY, SHIP]) => { const agent = offering({ commands }), c = await chat(id, { answers: agent.answers }); await c.says([FIRST, HERE]); return { c, agent }; };
+  const menu = async (c: Awaited<ReturnType<typeof chat>>) => (await c.b.front.cliMenu()).map((row) => row.label);
+
+  it('stand in the menu and in the help as the CLI describes them, from its session’s opening on', async () => {
+    const { c } = await listing();
+    expect(await c.b.front.cliMenu()).toEqual([{ value: '/tidy', label: '/tidy <folder>', description: expect.stringMatching(/tidies the code$/u) as unknown }, { value: '/shipit', label: '/shipit', description: expect.stringMatching(/ships it$/u) as unknown }]);
+    expect(await c.b.front.help('all')).toContain('/tidy <folder> — tidies the code');
+  });
+
+  it('follow a new list in the middle of the conversation, and keep the last one where a list has another shape', async () => {
+    const { c } = await listing(), [cli] = c.chats();
+    if (cli === undefined) throw new Error('no chat started');
+    const session = sessionIn(promptsOf(cli)[0]);
+    lists(cli, session, [SHIP, { title: 'no name' }]);
+    await vi.waitFor(async () => { expect(await menu(c)).toEqual(['/shipit']); });
+    lists(cli, session, 'none');
+    await c.says([SECOND, HERE]);
+    expect(await menu(c)).toEqual(['/shipit']);
+  });
+
+  it('go to the agent as they were typed here, and as words from anyone else', async () => {
+    const { c } = await listing();
+    await c.says(['/tidy src now', HERE], ['/tidy src now', SCRIPT], ['/nothing here', HERE]);
+    expect(c.chats().map((cli) => promptsOf(cli).map(wordsIn).map((said) => said.startsWith('/')))).toEqual([[false, true, false], [false]]);
+    expect(c.chats()[0]?.calls.filter((m) => m.method === 'session/prompt').map(sentIn)[1]).toEqual([{ type: 'text', text: '/tidy src now' }]);
+  });
+
+  it('go alone as the first line of a new session too, and the next line brings it the chat', async () => {
+    const { c } = await listing();
+    c.chats()[0]?.child.emit('close');
+    await c.says(['/tidy', HERE], [SECOND, HERE], [THIRD, HERE]);
+    const said = c.chats().slice(1).flatMap(promptsOf).map(wordsIn);
+    expect([said.length, said[0]]).toEqual([3, '/tidy']);
+    expect(c.heard(1, 'The conversation starts here:', RECAP, FIRST, SECOND, THIRD)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it('never include one that changes the sign-in, the guards or the conversation Briefy holds', async () => {
+    const { c } = await listing([SHIP, ...['logout', 'permissions', 'sandbox', 'clear', 'resume'].map((name) => ({ name, description: `does ${name}` }))]);
+    expect(await menu(c)).toEqual(['/shipit']);
+    await c.says(['/cli permissions', HERE], ['/cli clear', HERE]);
+    expect(c.chats().flatMap(promptsOf).map(wordsIn).filter((said) => said.startsWith('/'))).toEqual([]);
+  });
+
+  it.each([
+    { how: 'is put back, and said', stuck: undefined, opened: 1, says: 'Briefy put it back' },
+    { how: 'ends the session where the CLI does not take it back', stuck: 'mode', opened: 2, says: 'its session ends here' },
+  ])('leave the session’s mode as it was: a change of it $how', async ({ stuck, opened, says }) => {
+    const agent = offering({ commands: [TIDY], ...(stuck === undefined ? {} : { stuck }) }), c = await chat(id, { answers: agent.answers });
+    await c.says([FIRST, HERE]);
+    c.answer.next = (m, cli) => { agent.moves(cli, sessionIn(m), 'mode', 'autopilot'); return ends(m, cli); };
+    await c.says(['/tidy', HERE]);
+    expect(setsIn(c.chats()[0])).toEqual([['mode', 'ask']]);
+    expect(c.notes()).toEqual([expect.stringContaining(says)]);
+    c.answer.next = ends;
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect(c.chats().length).toBe(opened);
+  });
+});
+
+it('Copilot’s other names for what a chat keeps out are kept out too', async () => {
+  const c = await chat('acp:copilot', { answers: offering({ commands: ['yolo', 'allow-all', 'new', 'models', 'shipit'].map((name) => ({ name, description: 'x' })) }).answers });
+  await c.says([FIRST, HERE]);
+  expect((await c.b.front.cliMenu()).map((row) => row.value)).toEqual(['/shipit']);
+});
+
+describe('a chat on Cursor, which loads a session and offers nothing else of it', () => {
+  const LOADS = { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } };
+  type Left = { readonly mode: string; readonly takes?: false; readonly says?: 'option'; readonly also?: readonly object[] };
+  /** `mode`: the one its saved session was left in. `takes`: whether it moves to the one it is put on. `says`: it names its
+   *  mode as a setting too. */
+  const loading = (o: Left): NonNullable<Parameters<typeof acpAgents>[2]> => {
+    const now = { mode: o.mode };
+    const stands = () => ({
+      modes: { currentModeId: now.mode, availableModes: ['agent', 'plan', 'ask'].map((mode) => ({ id: mode, name: mode })) },
+      configOptions: [...(o.says === undefined ? [] : [{ ...pick('mode', 'mode', ['agent', 'plan', 'ask']), currentValue: now.mode }]), pick('model', 'model', ['fast-1']), ...(o.also ?? [])],
+    });
+    const moves = (to: unknown): void => { if (o.takes !== false) now.mode = String(to); };
+    return saying(new Map<string | undefined, (m: AcpMessage) => object>([
+      ['initialize', () => LOADS],
+      ['session/load', stands],
+      ['session/set_mode', (m) => { moves(m.params?.['modeId']); return {}; }],
+      ['session/set_config_option', (m) => { moves(m.params?.['value']); return stands(); }],
+    ]));
+  };
+  const goneOn = async (o: Left) => {
+    const { ids, c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { by: 'session/load', after: loading(o) });
+    await c.says([SECOND, HERE]);
+    const [cli] = c.chats();
+    return { c, ids, asked: cli?.calls.map((m) => m.method).filter((method) => method !== 'initialize') ?? [], cli };
+  };
+
+  it.each([
+    ['as it stands there', { mode: 'agent' }, []],
+    ['set, and said by the agent as it loads it again', { mode: 'plan' }, ['session/set_mode', 'session/load']],
+    ['set as the setting it names', { mode: 'plan', says: 'option' }, ['session/set_config_option']],
+  ] as const)('goes on whole, in the mode a new one starts in, %s, with no session beside it', async (_how, left, sets) => {
+    const { c, ids, asked, cli } = await goneOn(left);
+    expect(asked).toEqual(['session/load', ...sets, 'session/prompt']);
+    expect(callsOf(cli, 'session/prompt').map(sessionIn)).toEqual(ids);
+    expect(callsOf(cli, 'session/set_mode').map((m) => m.params?.['modeId'])).toEqual(asked.includes('session/set_mode') ? ['agent'] : []);
+    expect([c.heard(0, RECAP, FIRST, SECOND), c.notes()]).toEqual([[0, 0, 1], []]);
+  });
+
+  it.each([
+    ['does not say it is in that mode', { mode: 'plan', takes: false }, 'did not take today’s mode'],
+    ['does not take that mode as a setting', { mode: 'plan', takes: false, says: 'option' }, 'did not take today’s mode'],
+    ['names a setting nothing says today’s value of', { mode: 'agent', also: [{ id: 'allow_all', type: 'select', currentValue: 'on', options: [] }] }, 'does not say what a new session starts with'],
+  ] as const)('goes on in a new session on the summary, saying why, where it %s', async (_why, left, why) => {
+    const { c, ids, cli } = await goneOn(left);
+    expect(callsOf(cli, 'session/prompt').map(sessionIn)).not.toContain(ids[0]);
+    expect([c.heard(0, RECAP, FIRST, SECOND), c.notes()]).toEqual([[1, 1, 1], [expect.stringContaining(why)]]);
+  });
+
+  const UNTRUSTED = 'Invalid request: Workspace Trust Required: the folder is not trusted.\nRun \'agent\' in this folder to decide.';
+  const refusing = (...methods: readonly string[]): NonNullable<Parameters<typeof acpAgents>[2]> => (m, cli) =>
+    (methods.includes(m.method ?? '') ? { error: { code: -32600, message: UNTRUSTED } } : loading({ mode: 'agent' })(m, cli));
+
+  it('goes on in a new session where the agent refuses the saved one, with the reason as it gave it', async () => {
+    const { c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { by: 'session/load', after: refusing('session/load') });
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect([c.heard(0, RECAP, FIRST, SECOND), c.notes()]).toEqual([[1, 1, 1], [expect.stringContaining(UNTRUSTED)]]);
+  });
+
+  it('gives that reason whole as the error where a new one is refused as well', async () => {
+    const { c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { by: 'session/load', after: refusing('session/load', 'session/new') });
+    expect(await c.says([SECOND, HERE])).toEqual([false]);
+    expect(c.chats().flatMap(promptsOf)).toEqual([]);
+    expect(c.seen.flatMap((e) => (e.type === 'turn.error' ? [e.message] : []))).toEqual([expect.stringContaining(UNTRUSTED)]);
+  });
+});
+
+describe('a command of Copilot’s that publishes', () => {
+  const NAMES = ['share', 'delegate', 'remote'].map((name) => ({ name, description: 'x' }));
+  const copilot = async () => { const c = await chat('acp:copilot', { answers: offering({ commands: NAMES }).answers }); await c.says([FIRST, HERE]); return c; };
+  const sent = (c: Awaited<ReturnType<typeof chat>>) => c.chats().flatMap(promptsOf).map(wordsIn).filter((said) => said.startsWith('/'));
+
+  it.each([
+    ['y', '/share gist', ['/share gist']], ['n', '/share gist', []],
+    ['y', '/delegate fix the user’s parser', ['/delegate fix the user’s parser']], ['n', '/remote on', []],
+  ] as const)('waits for the user’s card, on full-auto too, and on %s of %s sends %j', async (answer, line, sends) => {
+    const c = await copilot();
+    await c.b.front.run('/mode full-auto');
+    const turn = c.says([line, HERE]);
+    const card = await vi.waitFor(() => {
+      const [up] = c.b.asker.pending();
+      if (up === undefined) throw new Error('no card is up');
+      return up;
+    });
+    expect([sent(c), card.text]).toEqual([[], expect.stringMatching(/posts what others can read/u)]);
+    c.b.asker.answer(card.questionId, answer, 'here');
+    expect([await turn, sent(c)]).toEqual([[true], sends]);
+    expect(c.seen.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('').includes('was not sent to the CLI')).toBe(answer === 'n');
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect(c.chats()).toHaveLength(1);
+  });
+
+  it('is sent with no card where it publishes nothing', async () => {
+    const c = await copilot();
+    expect(await c.says(['/share file a.md', HERE], ['/remote', HERE])).toEqual([true, true]);
+    expect([sent(c), c.b.asker.pending()]).toEqual([['/share file a.md', '/remote'], []]);
+  });
+});
+
+describe.each(['acp:cursor', 'acp:copilot'])('the effort of a chat on %s', (id) => {
+  const PREFERENCE = 'Effort preference: high.';
+  const levels = (c: Awaited<ReturnType<typeof chat>>): readonly string[] => c.seen.flatMap((e) => (e.type === 'turn.unmodeled' && e.kind === 'effort' ? [e.text] : []));
+
+  it('is the agent’s own until one is chosen, then set before the next line in the same session, and goes back with own', async () => {
+    const c = await chat(id, { answers: offering({ levels: ['medium', 'high', 'xhigh'] }).answers });
+    await c.says([FIRST, HERE]);
+    expect([setsIn(c.chats()[0]), levels(c)]).toEqual([[], []]);
+    for (const word of ['high', 'xhigh', 'own']) {
+      await c.b.front.run(`/effort ${word}`);
+      await c.says([SECOND, HERE], [THIRD, HERE]);
+    }
+    expect(setsIn(c.chats()[0])).toEqual([['think', 'high'], ['think', 'xhigh'], ['think', 'medium']]);
+    expect(levels(c)).toEqual(['Effort is high.', 'Effort is xhigh.', 'Effort is medium, this CLI’s own.']);
+    expect([c.chats().length, c.heard(0, 'Effort preference')]).toEqual([1, [0]]);
+  });
+
+  it('is never sent where the agent does not list it: its own stays, and that is said once', async () => {
+    const c = await chat(id, { answers: offering({ levels: ['medium', 'high'] }).answers });
+    await c.b.front.run('/effort max');
+    await c.says([FIRST, HERE], [SECOND, HERE]);
+    expect([setsIn(c.chats()[0]), levels(c)]).toEqual([[], [expect.stringMatching(/does not offer effort max.*stays at medium.*medium, high/u)]]);
+  });
+
+  it('holds for both sessions', async () => {
+    const c = await chat(id, { answers: offering({ levels: ['medium', 'high'] }).answers });
+    await c.b.front.run('/effort high');
+    await c.says([FIRST, HERE], [SECOND, SCRIPT]);
+    expect([c.chats().map(setsIn), levels(c)]).toEqual([[[['think', 'high']], [['think', 'high']]], ['Effort is high.']]);
+  });
+
+  it('goes as a preference in words where the agent offers no such setting, and that is said', async () => {
+    const c = await chat(id, { answers: offering().answers });
+    await c.b.front.run('/effort high');
+    await c.says([FIRST, HERE], [SECOND, HERE]);
+    expect([setsIn(c.chats()[0]), c.heard(0, PREFERENCE), levels(c)]).toEqual([[], [1], [expect.stringContaining('offers no effort setting')]]);
+  });
+
+  it('is on the session its process’s end left behind, before the next line', async () => {
+    const c = await chat(id, { answers: offering({ levels: ['medium', 'high'], keeps: true }).answers });
+    await c.b.front.run('/effort high');
+    await c.says([FIRST, HERE]);
+    const [ended] = c.chats();
+    ended?.child.emit('close');
+    await c.says([SECOND, HERE]);
+    const cli = c.chats()[1], sets = setsIn(cli);
+    expect([callsOf(cli, 'session/resume').length, sets.at(-1)]).toEqual([1, ['think', 'high']]);
+    expect(cli?.calls.at(-1)?.method).toBe('session/prompt');
   });
 });
