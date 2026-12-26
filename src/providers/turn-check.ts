@@ -32,6 +32,7 @@ import { treeNow } from '../harness/work-now.js';
 import { ownChangedAt, pinnedCheck, untrackedIn, type Throwaway } from '../workers/check-files.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { real } from '../workers/jail.js';
+import { inPlugin } from '../workers/own-files.js';
 import { TIMED_OUT } from '../workers/raw-tools.js';
 
 /** The one declared check a turn's end runs, of those that cover its change: one whose scoped form
@@ -87,7 +88,7 @@ const lookIn = async (cwd: string, dir: string, command: string, signal: AbortSi
 const lackedAt = async (cwd: string, dir: string, but: readonly string[] = []): Promise<readonly string[]> => {
   const top = await daemonGit(cwd, ['rev-parse', '--show-toplevel']);
   const said = top.ok ? await daemonGit(top.value.trim(), ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory'], { raw: true }) : top;
-  const names = said.ok ? said.value.split('\0').filter((name) => name !== '' && !but.includes(name)) : [];
+  const names = said.ok ? said.value.split('\0').filter((name) => name !== '' && !inPlugin(name) && !but.includes(name)) : [];
   const there = await Promise.all(names.map((name) => tryCatch(() => lstat(join(dir, name)))));
   return names.filter((_, i) => there[i]?.ok !== true);
 };

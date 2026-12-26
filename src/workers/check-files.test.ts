@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadedChangedAt, ownChangedEach, ownOf, pinnedCheck, pinnedNote, untrackedIn } from './check-files.js';
 import { copyIncluded } from './worktree-include.js';
+import { PLUGIN, PLUGINS } from './own-files.js';
 import { commitFiles, gitSync, headSha, tempDir, tempRepo } from './fixture.js';
 import { err, ok } from '../core/result.js';
 import { DECLARATION, declarationOf } from '../core/prefer.js';
@@ -266,6 +267,9 @@ describe('a check’s own files', () => {
     await writeFile(join(cwd, '.env.local'), 'A=2\n');
     expect(await read(['.env', '.env.*'])).toEqual(['.env.local']);
     expect(await untrackedIn(cwd, undefined)(['.env', '.env.*'])).toEqual(['.env', '.env.local']);
+    await mkdir(join(cwd, PLUGINS, `${PLUGIN}1`), { recursive: true });
+    await Promise.all([writeFile(join(cwd, PLUGINS, `${PLUGIN}1`, 'hooks.json'), '{}'), writeFile(join(cwd, PLUGINS, 'theirs.json'), '{}')]);
+    expect(await read(['**/*.json'])).toEqual([`${PLUGINS}/theirs.json`]);
   });
 
   it('are named five to a check, the rest counted', () => {
