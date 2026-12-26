@@ -30,7 +30,8 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   if (Reflect.has(globalThis, MARK)) return;
   Reflect.set(globalThis, MARK, true);
   const MIRROR = '__briefyMirror', SETTLE = '__briefySettle', TYPING = '__briefyTyping', TREE = '__briefyTree';
-  const HALF = 2, OPTION_MS = 2000;
+  /** Presses whose own control must still be there: another in its place is for a new plan to choose. */
+  const HALF = 2, OPTION_MS = 2000, KEPT = new Set(['pays', 'removes']);
   /** The pointer over an element, as a page hears it (T41): over and enter, then a move at its centre. */
   const HOVER = ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'];
   const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
@@ -66,7 +67,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const mirror = (): Mirror | null => {
     const call = markOf(MIRROR, ['elementOf', 'find', 'coverOf', 'changed']);
     const guard = (v: unknown): Guard | null => isRecord(v) && Object.values(v).every((x) => typeof x === 'string') ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) : null;
-    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), find: (role, name) => { const v = call('find', [role, name]); return asElement(v) ?? { same: isRecord(v) && v['same'] === true, said: isRecord(v) ? asLine(v['said']) ?? '' : '' }; }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])), scrolled: (dir) => asLine(call('scrolled', [dir])) };
+    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), heirOf: (n) => (n.observation === undefined || KEPT.has(n.does ?? '') ? null : asElement(call('heirOf', [n.ref, n.observation]))), find: (role, name) => { const v = call('find', [role, name]); return asElement(v) ?? { same: isRecord(v) && v['same'] === true, said: isRecord(v) ? asLine(v['said']) ?? '' : '' }; }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])), scrolled: (dir) => asLine(call('scrolled', [dir])) };
   };
   const settle = (): Settle | null => {
     const call = markOf(SETTLE, ['acting', 'settled', 'quiet']);
@@ -83,8 +84,8 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const CHANGED = ' changed since it was read: ';
   /** The element a step's ref names, while the page still has it — and, for an act on it, while it still means
    *  what the snapshot listed (T46): one that means something else now is nobody's, and the error says what moved. */
-  const byRef = (ref: string, m: Mirror, o: { readonly guarded: boolean }, observation?: string): Found | null => {
-    const el = m.elementOf(ref);
+  const byRef = (ref: string, m: Mirror, o: { readonly guarded: boolean }, { observation, ...n }: Named): Found | null => {
+    const el = m.elementOf(ref) ?? m.heirOf({ ...n, ref, observation });
     if (el === null && observation !== undefined) return { el: null, error: `${ref}${CHANGED}the original target is no longer in this document` };
     const moved = el === null || (!o.guarded && observation === undefined) ? null : m.changed(ref, el, observation);
     if (moved !== null) return { el: null, error: `${ref}${CHANGED}${moved}` };
@@ -101,7 +102,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const targetOf = (n: Named, o = { guarded: true }): Found => {
     const m = mirror();
     if (m === null) return { el: null, error: 'the mirror is not in this page' };
-    const found = n.ref === undefined ? null : byRef(n.ref, m, o, n.observation);
+    const found = n.ref === undefined ? null : byRef(n.ref, m, o, n);
     if (found !== null) return found;
     if (n.ref !== undefined && n.name === undefined) return { el: null, error: `${n.ref} is stale: the page no longer has it` };
     return byName(n, m);
@@ -382,7 +383,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const preflight = (s: Step, observations: unknown): { readonly step: Step; readonly changed: string | null } => {
     if (!('ref' in s) || s.ref === undefined || !isRecord(observations) || !Object.hasOwn(observations, s.ref)) return { step: s, changed: choiceRefusal(s) };
     const observation = asLine(observations[s.ref]) ?? 'unobserved', m = mirror();
-    return { step: Object.assign({}, s, { observation }), changed: (m === null ? null : byRef(s.ref, m, { guarded: true }, observation)?.error) ?? choiceRefusal(s) };
+    return { step: Object.assign({}, s, { observation }), changed: (m === null ? null : byRef(s.ref, m, { guarded: true }, { ...s, observation })?.error) ?? choiceRefusal(s) };
   };
   const run = async (steps: readonly Step[], observations: unknown): Promise<Answer> => {
     const from = facts.length;

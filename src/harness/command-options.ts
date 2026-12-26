@@ -7,6 +7,7 @@ import { memoryRef } from '../memory/rules.js';
 import type { Booted } from './booted.js';
 import { schedulePreview } from './every.js';
 import { findingsOf } from './findings.js';
+import { foundWord } from './severity.js';
 import { LINEAR_DOOR } from './linear.js';
 import { whoIs } from '../clients/linear.js';
 import { taking, type Handler } from './taking.js';
@@ -25,7 +26,7 @@ const teams = async (b: Context): Promise<Result<readonly CommandChoice[], strin
 const localOptions = (b: Context, source: Source, taskId: string): readonly CommandChoice[] | null => {
   if (source === 'site') return (b.store.loginOrigins().map((value) => ({ value, label: value })));
   if (source === 'memory') return (listMemories(b.store, { repo: b.repo }).map((m) => ({ value: memoryRef(m.id), label: `${memoryRef(m.id)} · ${m.text}`, description: `${m.kind} · ${m.source} · ${(m.repo ?? '') || 'every repo'}` })));
-  if (source === 'finding') return (findingsOf(b.store, taskId).map((f, i) => ({ value: String(i + 1), label: f.claim, description: `${f.severity} · ${placeOf(f)}${f.superseded === undefined ? '' : ' · already overruled'}` })));
+  if (source === 'finding') return (findingsOf(b.store, taskId).map((f, i) => ({ value: String(i + 1), label: f.claim, description: `${foundWord(f)} · ${placeOf(f)}` })));
   return null;
 };
 

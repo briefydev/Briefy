@@ -305,7 +305,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
       chars += line.length + 1;
     }
     if (more > 0) lines.push(`+${String(more)} more`);
-    const observation = callOn(GUARDS, 'remember', [guards]);
+    const observation = callOn(GUARDS, 'remember', [guards, refs_]);
     if (typeof observation !== 'string') return { of: 'error', code: 'stale', text: 'the original observations are not available in this document' };
     return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(callOn(PAYMENT_MARK, 'payment', []) !== false ? { payment: true } : {}) };
   };
@@ -356,12 +356,12 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     if (one !== undefined && same.length === 1) return one;
     return same.length > 1 ? { same: true, said: `${String(same.length)}: ${linesOf(same)}` } : { same: false, said: linesOf(nearOf(among, want)) };
   };
+  const currentGuard = (el: Element): Guard => guardOf(el, { role: roleOf(el), ...namedOf(el), ...stateOf(el) });
   /** The first field of a ref's guard that is not what it was at the last snapshot (T46), said as
    *  `name "Save" → "Saving…"` — the words around it cut to where they differ — or null while the element
    *  still means what it did, or for a ref no snapshot listed (a cover's, a name-only step's). */
   const changed = (ref: string, el: Element, observation?: string): string | null => {
-    const now = guardOf(el, { role: roleOf(el), ...namedOf(el), ...stateOf(el) });
-    const why = callOn(GUARDS, 'changed', [ref, now, observation]);
+    const why = callOn(GUARDS, 'changed', [ref, currentGuard(el), observation]);
     return why === null || typeof why === 'string' ? why : 'the original observations are not available in this document';
   };
   /** A plain scroll (2026-09-24: LinkedIn's "scroll down" moved nothing and said nothing): the box that scrolls under
@@ -374,7 +374,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     box.scrollBy({ top: (dir === 'up' ? -1 : 1) * Math.min(box.clientHeight, window.innerHeight) * SCROLL_FRACTION, behavior: 'instant' });
     return box.scrollTop === was ? `scroll ${dir ?? 'down'} moved nothing: the page is at its ${dir === 'up' ? 'top' : 'end'} — scroll {ref} to an element instead` : null;
   };
-  Reflect.set(globalThis, MARK, { elementOf, entryOf, find, coverOf, changed, scrolled, nameOf: accessibleName, currentGuard: (el: Element): Guard => guardOf(el, { role: roleOf(el), ...namedOf(el), ...stateOf(el) }) });
+  Reflect.set(globalThis, MARK, { elementOf, entryOf, find, coverOf, changed, scrolled, nameOf: accessibleName, currentGuard, heirOf: (ref: string, observation: string): unknown => callOn(GUARDS, 'heir', [ref, observation, listed('interactive').map((el) => ({ el, guard: currentGuard(el), paid: paidOf(el) }))]) });
 
   /** A geometry read may validate a planned target, but cannot replace the meaning it was chosen for. */
   const observedSnapshot = (filter: 'interactive' | 'all', bindings: unknown): Answer => {
