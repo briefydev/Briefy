@@ -21,8 +21,9 @@ import { resolve } from 'node:path';
 import { isObject } from '../core/schema.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
 import { tryCatch } from '../core/result.js';
-import { tellRefused, tellWaited } from './codex-refused.js';
-import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
+import { questioned } from './codex-question.js';
+import { tellRefused, tellUnanswered, tellWaited } from './codex-refused.js';
+import { QUESTION_ASK, toolAskOf, type ToolAsk } from './codex-tool-asks.js';
 import { commandOf, deltaOf, fromItsFolder, list, pathsOf, readsOf } from './command-actions.js';
 import { pictureAt } from './picture.js';
 import { shownPath, type FileDoing, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
@@ -130,7 +131,7 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
 
 /** Items the chat reads elsewhere: its words and thought (`codex-heard.ts`), your line, Briefy's tools' calls, and
  *  its sub-agents (`codex-agents.ts`). */
-const READ_ITEMS: ReadonlySet<string> = new Set(['agentMessage', 'reasoning', 'userMessage', 'dynamicToolCall', 'subAgentActivity']);
+const READ_ITEMS: ReadonlySet<string> = new Set(['agentMessage', 'plan', 'reasoning', 'userMessage', 'dynamicToolCall', 'subAgentActivity']);
 /** An item the chat neither shows nor reads, said plainly once it is done. */
 export const unreadItem = (n: Notice): readonly StreamEvent[] => {
   const type = typeIn(n.params['item']);
@@ -183,6 +184,7 @@ export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = 
       const tell = async (why: string): Promise<void> => { if (server !== undefined) await tellRefused(server, p, why); };
       const tool = toolAskOf(method, p, [...calls.started].filter(([id]) => !calls.drawn.has(id)));
       if (tool !== null) return serverAnswer(tool, tell);
+      if (method === QUESTION_ASK) return questioned(own, p, async (why) => { if (server !== undefined) await tellUnanswered(server, p, why); });
       if (method !== 'item/commandExecution/requestApproval' && method !== 'item/fileChange/requestApproval') return null;
       const refused = await decide(method, p);
       if (refused !== null) {

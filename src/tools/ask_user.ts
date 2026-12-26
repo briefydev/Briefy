@@ -20,11 +20,11 @@ const withWhy = (text: string, ctx: ToolContext): string => [text, askedElsewher
 
 /** One question on its card: what the person answered, or why nobody did. A question, not a permission: the card carries
  *  the words under `briefy asks`, never a `run` label. `signal`: whoever asked stopped waiting, so its card comes down. */
-export const askPerson = async (text: string, options: readonly string[], { ctx, signal }: { readonly ctx: ToolContext; readonly signal?: AbortSignal | undefined }): Promise<Result<string, string>> => {
+export const askPerson = async (text: string, options: readonly string[], { ctx, signal, secret }: { readonly ctx: ToolContext; readonly signal?: AbortSignal | undefined; /** Its answer is typed as dots and kept nowhere. */ readonly secret?: true }): Promise<Result<string, string>> => {
   if (nobodyAskedFor(ctx.tasks.profile())) return err(ALONE);
   const past = options.slice(FRONT.askMaxOptions);
   const whole = past.length === 0 ? text : `${text}\n\n${String(past.length)} more with no key here, to type instead:\n${past.map((o) => `- ${o}`).join('\n')}`;
-  const said = await ctx.ask(withWhy(whole, ctx), options.slice(0, FRONT.askMaxOptions), { kind: 'question', ...(signal === undefined ? {} : { signal }) });
+  const said = await ctx.ask(withWhy(whole, ctx), options.slice(0, FRONT.askMaxOptions), { kind: 'question', ...(secret === undefined ? {} : { secret }), ...(signal === undefined ? {} : { signal }) });
   return ownAnswer(said) ? ok(said) : err(unanswered(said));
 };
 

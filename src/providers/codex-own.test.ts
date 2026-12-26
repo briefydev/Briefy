@@ -5,12 +5,13 @@ import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ok } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { pngOf } from '../evals/png-fixture.js';
 import { tempDir } from '../workers/fixture.js';
 import { scriptedNativeServer } from '../workers/native-fixture.js';
 import type { AppServer, Notice } from './codex-app.js';
 import { codexHarness } from './codex-own.js';
+import { QUESTION_ASK } from './codex-tool-asks.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
 
 const command = (actions: readonly Record<string, unknown>[], extra: Record<string, unknown> = {}): Record<string, unknown> => ({ threadId: 't', itemId: 'c', kind: 'command', command: '/bin/zsh -lc …', commandActions: actions, ...extra });
@@ -167,6 +168,27 @@ describe('codexHarness', () => {
     expect(await answer(SERVER_ASK, serverAsk({ text: 'never started' }))).toEqual(declined);
     expect(await answer(SERVER_ASK, { ...serverAsk({}), _meta: null })).toBeNull();
     expect([h.permitted, h.seen]).toEqual([[], []]);
+  });
+
+  it('puts Codex’s own questions on cards one at a time, and hands back the answers by their ids', async () => {
+    const asked: unknown[] = [], replies = ['sqlite', 'a file of ours'];
+    const { door } = heardDoor(), { answer } = codexHarness({ ...door, question: (words, options) => { asked.push([words, options]); return Promise.resolve(ok(replies[asked.length - 1] ?? '')); }, secret: (words) => { asked.push(words); return Promise.resolve(ok('hunter2')); } }, '/r');
+    const options = [{ label: 'sqlite', description: 'one file' }, { label: 'postgres', description: '' }];
+    const questions = [{ id: 'store', header: 'Store', question: 'Which store?', isOther: true, isSecret: false, options }, { id: 'where', header: '', question: 'Where?', isOther: true, isSecret: false, options }, { id: 'key', header: '', question: 'The password?', isOther: false, isSecret: true, options: null }];
+    expect(await answer(QUESTION_ASK, { threadId: 't', turnId: 'u', itemId: 'q', questions })).toEqual({ answers: { store: { answers: ['sqlite'] }, where: { answers: ['a file of ours'] }, key: { answers: ['hunter2'] } } });
+    expect(asked).toEqual([['Store: Which store?\nsqlite: one file', ['sqlite', 'postgres']], ['Where?\nsqlite: one file', ['sqlite', 'postgres']], 'The password?']);
+  });
+
+  it('gives no answer for the user where there is none or Codex takes only its choices, tells the thread why, and asks no more', async () => {
+    const options = [{ label: 'yes', description: '' }], call = vi.fn<AppServer['call']>(() => Promise.resolve(ok({}))), server = scriptedNativeServer({ call });
+    const questions = [{ id: 'a', header: '', question: 'Go?', isOther: false, isSecret: false, options }, { id: 'b', header: '', question: 'And then?', isOther: true, isSecret: false, options }];
+    for (const [said, why] of [[ok('maybe'), 'maybe'], [err('the user has not answered'), 'the user has not answered']] as const) {
+      const question = vi.fn(() => Promise.resolve(said)), { answer } = codexHarness({ ...heardDoor().door, question }, '/r');
+      call.mockClear();
+      expect(await answer(QUESTION_ASK, { threadId: 't', questions }, server)).toEqual({ answers: {} });
+      expect(question).toHaveBeenCalledOnce();
+      expect(JSON.stringify(call.mock.calls)).toContain(why);
+    }
   });
 
   it('tells the thread that ran a failed command of the card that held it, and says nothing of any other', async () => {

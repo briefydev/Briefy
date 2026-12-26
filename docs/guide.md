@@ -1697,6 +1697,10 @@ in the sandbox too:
   every other line. Both run their commands as you; what differs is whose words each holds. A task that a line of yours
   starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other line starts runs in the
   sandbox. What the other thread answered reaches yours only as a report that names who sent it.
+  - With your mode at plan, Codex plans in its own plan mode on your thread, where the Codex you installed offers one. Its
+    questions come up on Briefy's card, one at a time, with its choices; type your own words where it takes them. Its
+    plan is shown whole in the chat. Move your mode to have it done. While you plan, Briefy still changes no file and
+    asks before a command that may change something. Where a command the agent left running is still going, Codex's plan mode starts once it has ended.
   - Codex starts a process for each thread, at its first line: a chat that only you write in has one, and your tool
     servers start once. The second thread takes about 70 MB of memory on Linux from its first line until the chat closes,
     and what your tool servers take comes on top. A server that

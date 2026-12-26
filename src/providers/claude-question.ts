@@ -14,7 +14,7 @@ type Question = z.infer<typeof question>;
 const given = z.object({ questions: z.array(question).min(1) });
 
 /** The card draws its choices by their labels alone, so what each means, and its preview, stand in the card's words. */
-const wordsOf = (q: Question): string => {
+export const wordsOf = (q: Pick<Question, 'question' | 'header' | 'options'>): string => {
   const meant = q.options.flatMap((o) => [...(o.description === '' ? [] : [`${o.label}: ${o.description}`]), ...(o.preview === '' ? [] : [`${o.label} looks like:\n${o.preview}`])]);
   return [q.header === '' ? q.question : `${q.header}: ${q.question}`, ...meant].join('\n');
 };

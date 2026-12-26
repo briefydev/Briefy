@@ -23,6 +23,17 @@ const heardAll = (notices: readonly Notice[]): readonly StreamEvent[] => {
   return out;
 };
 
+it('says a proposed plan whole as it ends, whatever was streamed of it, in a paragraph of its own', () => {
+  const plan = { type: 'plan', id: 'p1', text: '# Plan\n- first\n- second\n' };
+  const said = heardAll([
+    { method: 'item/completed', params: { item: { type: 'agentMessage', id: 'm1', text: 'Here it is.', phase: null } } },
+    { method: 'item/started', params: { item: { ...plan, text: '' } } },
+    { method: 'item/plan/delta', params: { itemId: 'p1', delta: '# Pl' } },
+    { method: 'item/completed', params: { item: plan } },
+  ]);
+  expect(said).toEqual([{ type: 'delta', text: 'Here it is.' }, { type: 'delta', text: `\n\n${plan.text}` }]);
+});
+
 /** The turn's end, after one usage notice whose breakdowns are `last`. */
 const doneAfter = (last: Readonly<Record<string, number>>): StreamEvent | undefined => {
   const notices: Notice[] = [

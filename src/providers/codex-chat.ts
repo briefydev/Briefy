@@ -12,7 +12,7 @@ import { twoSeats, type Seat, type SeatWords } from './two-sessions.js';
 import type { Launch, OpenedOn, Provider } from './types.js';
 
 type Native = NonNullable<CodexOptions['native']>;
-type Given = Omit<CodexOptions, 'model' | 'cwd' | 'native'> & Pick<Native, 'mcp' | 'told' | 'unlearnt' | 'on'> & { /** Its process, where it is not the one every other thread shares. */ readonly process?: string };
+type Given = Omit<CodexOptions, 'model' | 'cwd' | 'native'> & Pick<Native, 'mcp' | 'told' | 'unlearnt' | 'on' | 'plans'> & { /** Its process, where it is not the one every other thread shares. */ readonly process?: string };
 
 /** The process of the user's own lines. */
 const OWN_LINES = 'own-lines';
@@ -33,7 +33,7 @@ const listedOn = (ctx: CandidateContext, bin: string): { readonly commands: NonN
 };
 
 /** A thread and what lets go of its process, at once where the thread is still being opened. */
-const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
+const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on, plans, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
   const owner = {}, release = (): void => { releaseServer(owner); };
   const connect = async (): ReturnType<typeof warmServer> => {
     const server = await warmServer(bin, {}, { ownLogin: true, owner, ...(process === undefined ? {} : { name: process }) });
@@ -45,7 +45,7 @@ const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on,
     model: null, cwd: ctx.cwd, ...o,
     native: {
       connect, picks: true, before: () => Promise.resolve(ok(undefined)),
-      ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(unlearnt === undefined ? {} : { unlearnt }), ...(on === undefined ? {} : { on }),
+      ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(unlearnt === undefined ? {} : { unlearnt }), ...(on === undefined ? {} : { on }), ...(plans === undefined ? {} : { plans }),
     },
   });
   return { ...thread, release, close: async () => { try { await thread.close(); } finally { release(); } } };
@@ -127,7 +127,7 @@ export const codexChat = (ctx: CandidateContext, bin: string): Pick<Candidate, '
     const told = new Set<string>(), prefix = (): string => ctx.prefixFor?.('yours') ?? ctx.prefix;
     const seat = (launch: Launch, from: OpenedOn, mine: () => boolean): Seat => {
       const door = apart(mine, launch);
-      if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, prefix: prefix(), own: door, process: OWN_LINES, on: from }), prefix);
+      if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, prefix: prefix(), own: door, process: OWN_LINES, on: from, plans: () => asYou.dial() === 'plan' }), prefix);
       return others(threadOn(ctx, bin, { ...shared, told, prefix: ctx.prefix, own: door, unlearnt: true, on: from }), ctx.prefix, from);
     };
     const chat = twoSeats({ mode: asYou.dial, turn: asYou.turn, words: WORDS, open: seat }, on), { commands, release } = listedOn(ctx, bin);
