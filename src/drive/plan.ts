@@ -75,6 +75,8 @@ export type PlanInput = {
   readonly tree: string;
   readonly text: string;
   readonly before?: Before;
+  /** What this goal may have done to the page so far, as its ending would say it (`acted.ts`); '' for nothing. */
+  readonly pressed?: string;
 };
 
 const RE_ASK = 'That was not the schema. Answer with the JSON object only, no prose, no fences.';
@@ -93,11 +95,11 @@ const workflowBlock = (where: string, lines: readonly string[]): string => {
   return `\n\nDone elsewhere — workflows that reached this goal on other sites, each a candidate plan, none this ${here}'s own. A find slot names the element as it was called there ("a | b": one each): find its like on this ${here} and name it by its ref. "as the goal says" is a text the goal gives. A path is on the site at hand. Plan from a workflow where this ${here} fits it, from the ${here} where it does not; never run one blind.\n${lines.map((l) => `- ${l}`).join('\n')}`;
 };
 
-const beforeBlock = (b: Before | undefined): string => {
+const beforeBlock = ({ before: b, pressed = '' }: Pick<PlanInput, 'before' | 'pressed'>): string => {
   if (b === undefined) return '';
   const ran = b.ran.length === 0 ? 'nothing' : b.ran.map((s) => JSON.stringify(s)).join('\n');
   const diff = b.diff.length === 0 ? 'nothing changed' : firstOf(b.diff, GOAL.diffLines, { unit: 'changed lines', more: 'the tree below is the screen as it is now' }).join('\n');
-  return `\n\nThe last plan ran these steps:\n${ran}\n\nThen it stopped: ${b.failed}\n\nThe screen changed like this (+ new, - gone, ~ moved):\n${diff}\n\nPlan again from the screen as it is now. Do not repeat what did not work.`;
+  return `\n\nThe last plan ran these steps:\n${ran}\n\nThen it stopped: ${b.failed}${pressed === '' ? '' : `\n\n${pressed}`}\n\nThe screen changed like this (+ new, - gone, ~ moved):\n${diff}\n\nPlan again from the screen as it is now. Do not repeat what did not work.`;
 };
 
 /** The person's words over the goal, and where the goal started (2026-09-24: "edit my card" planned as a delete;
@@ -108,7 +110,7 @@ const askedBlock = (i: PlanInput): string =>
 
 /** Rules, goal, memory, what happened, then the state — in that order, so the cacheable part is in front. */
 const planPrompt = (w: Words, i: PlanInput): string =>
-  [...w.rules, ...(i.kind === 'check' ? [w.check] : [])].join('\n') + `\n\nGoal: ${i.goal}` + askedBlock(i) + memoryBlock(i.memory) + workflowBlock(w.where, i.workflows) + beforeBlock(i.before) + `\n\n${w.where}: ${i.where}\n\nTree:\n${i.tree}\n\nWords:\n${shownWords(i.text)}`;
+  [...w.rules, ...(i.kind === 'check' ? [w.check] : [])].join('\n') + `\n\nGoal: ${i.goal}` + askedBlock(i) + memoryBlock(i.memory) + workflowBlock(w.where, i.workflows) + beforeBlock(i) + `\n\n${w.where}: ${i.where}\n\nTree:\n${i.tree}\n\nWords:\n${shownWords(i.text)}`;
 
 /** One planner turn; asked once more when the answer is not the schema. */
 export const planSteps = async (once: DriveOnce, w: Words, i: PlanInput): Promise<Result<Planned, string>> => {

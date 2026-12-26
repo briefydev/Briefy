@@ -414,7 +414,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
     const timed: DriveDeps = { ...d, card: person.card, question: person.question, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
     const acted = actedIn(d.acted), hands = acted.on(told(clock.hands(raw), d.stepping));
-    const r = driver(timed, ask, hands, { first: first.value, kept, person });
+    const r = driver(timed, ask, hands, { first: first.value, kept, person, pressed: acted.said });
     clocked.time = r.allowed.time;
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;
     const ready = filled === null ? await planned(timed, r, ask, kept) : await ran(timed, r, filled);
