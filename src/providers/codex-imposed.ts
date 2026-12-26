@@ -63,6 +63,8 @@ export const imposedOn = async (server: AppServer, cwd: string): Promise<Result<
 };
 
 export const valueAt = (config: unknown, path: readonly string[]): unknown => path.reduce<unknown>((on, key) => (isObject(on) ? on[key] : undefined), config);
+/** The table there, empty where there is none. */
+export const tableAt = (config: unknown, path: readonly string[]): Table => { const at = valueAt(config, path); return isObject(at) ? at : {}; };
 export const fileOf = (layer: Layer): string => layer.name.file ?? 'the settings an administrator manages on this computer';
 /** Where a setting above a thread's is written: a file, or what an administrator requires of every Codex here. */
 const whereSet = ({ above, requiredIn }: Imposed, path: readonly string[]): string => {

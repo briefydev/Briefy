@@ -6,7 +6,8 @@ import { isObject } from '../core/schema.js';
 import { credentialsHidden } from '../core/secrets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
-import { NO_FOLDER, type ChatFolder, type FolderOn, type FolderServers } from './codex-folder.js';
+import { NO_FOLDER, unsetSaid, type ChatFolder, type FolderOn, type FolderServers } from './codex-folder.js';
+import { NO_PLUGINS, type PluginServers } from './codex-plugins.js';
 import { configLayers, fileOf, imposedOn, nativeUnder, valueAt, type ConfigLayers, type Table } from './codex-imposed.js';
 
 /** Where a thread's servers run: beside Codex with each call asked, in the worker's own environment from this folder, or
@@ -104,6 +105,19 @@ export const serversFor = (read: ConfigLayers, on: ServersOn, unasked: string | 
   };
 };
 
+/** The servers of the user's plugins, each call asked, beside those a thread `has`: a name the user's config or a server
+ *  that runs already has is theirs, as in Codex. */
+const ofPlugins = ({ servers, left }: PluginServers, has: { readonly read: ConfigLayers; readonly servers: ThreadServers['servers']; readonly unasked: string | null }): Pick<ThreadServers, 'servers' | 'said'> => {
+  const free = Object.entries(servers).filter(([name]) => serversIn(has.read.config)[name] === undefined && (has.servers[name]?.['enabled'] ?? false) === false);
+  const said = left.map((l) => l.line), named = free.map(([name, { plugin }]) => `“${name}” (${plugin})`).join(', ');
+  if (free.length === 0) return { servers: {}, said };
+  if (has.unasked !== null) return { servers: {}, said: [`the tool servers of your Codex plugins are off here: ${has.unasked}`, ...said] };
+  return {
+    servers: Object.fromEntries(free.map(([name, { entry }]) => [name, asking([{ mcp_servers: { [name]: entry } }], name, { ...entry, required: false })])),
+    said: [`the tool servers of your Codex plugins run here, and every call asks first: ${named}`, ...unsetSaid(Object.fromEntries(free)), ...said],
+  };
+};
+
 /** A shorter value is a number or an everyday word, which would hide the rest of a sentence with it. */
 const SECRET_CHARS = 6;
 const inAddress = (url: unknown): readonly string[] => {
@@ -120,7 +134,7 @@ const formsOf = (url: string): readonly string[] => {
 };
 /** Codex's words without what the entries of the tool servers hold that may be a credential: an address is left with where
  *  the server is; the values of their variables and headers, whole and by word, and those in an address are hidden. */
-export const entriesHidden = ({ config, layers }: ConfigLayers): ((said: string) => string) => {
+export const entriesHidden = ({ config, layers }: { readonly config: unknown; readonly layers: readonly { readonly config: unknown }[] }): ((said: string) => string) => {
   const entries = [config, ...layers.map((l) => l.config)].flatMap((c) => Object.values(serversIn(c)));
   const addresses = longestFirst(entries.flatMap((entry) => { const url = valueAt(entry, ['url']); return typeof url === 'string' && URL.canParse(url) ? formsOf(url) : []; }));
   const set = entries.flatMap((entry) => [...['env', 'http_headers', 'oauth'].flatMap((key) => { const table = valueAt(entry, [key]); return isObject(table) ? Object.values(table) : []; }), ...inAddress(valueAt(entry, ['url']))]);
@@ -139,7 +153,9 @@ export const personServers = async (server: AppServer, cwd: string, o: { readonl
   const read = await configLayers(server, cwd);
   if (!read.ok) return err(`cannot inspect MCP configuration: ${read.error}`);
   const { servers, said, kept } = serversFor(read.value, o.asked ? 'asking' : 'off', o.unasked, o.folder?.on(read.value, cwd));
-  return ok({ config: { mcp_servers: servers }, said: [...said, ...kept], hidden: entriesHidden(read.value) });
+  const found = o.asked ? await o.folder?.plugins(server, read.value) ?? NO_PLUGINS : NO_PLUGINS, plugins = ofPlugins(found, { read: read.value, servers, unasked: o.unasked });
+  const config = { mcp_servers: { ...servers, ...plugins.servers } };
+  return ok({ config, said: [...said, ...plugins.said, ...kept], hidden: entriesHidden({ config, layers: [read.value, ...read.value.layers] }) });
 };
 
 /** A thread whose one hold on this computer is Briefy's tools: whatever else its settings give it is off, and what stays
