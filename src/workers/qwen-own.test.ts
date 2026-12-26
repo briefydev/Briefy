@@ -1,14 +1,13 @@
 // What a Qwen session with no sandbox starts with, on the user's own Qwen folder.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { PTY } from '../core/budgets.js';
 import { tempDir, tempRepo } from './fixture.js';
 import { roomWaitFor } from './hooks.js';
-import { roomOnlyAdapters } from './index.js';
 import { unjailed } from './jail.js';
 import { onHost } from './jail-fixture.js';
-import { boxedAsSaid, hookNames, OWN, written, type BoxedCase } from './own-fixture.js';
+import { boxedAsSaid, boxedByVersion, hookNames, OWN, settingsFolder, tabDoor, written, type BoxedCase } from './own-fixture.js';
 import { NeedsSandbox } from './own-start.js';
 import { QWEN_READS, qwenBoxes, qwenOwnStart, qwenTrust } from './qwen-own.js';
 import { qwenHome } from './qwen-room.js';
@@ -19,17 +18,9 @@ import { TerminalEnvironment } from './terminal-env.js';
 // `HOME` of the test's own is the home: the runtime may have read the real one already.
 vi.mock('node:os', async (real) => { const os = await real<typeof import('node:os')>(); return { ...os, homedir: () => process.env['HOME'] ?? os.homedir() }; });
 const NONE = '/no/such/settings.json', INTL = 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', CHINA = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
-const doorOf = () => {
-  const door = roomOnlyAdapters().find((each) => each.capability.id === 'qwen')?.room;
-  if (door === undefined) throw new Error('Qwen has no sessions');
-  return door;
-};
+const doorOf = () => tabDoor('qwen');
 /** The user's own Qwen folder with these settings, as the environment names it. */
-const theirs = async (settings: unknown, more: Readonly<Record<string, string>> = {}): Promise<{ readonly QWEN_HOME: string }> => {
-  const home = await tempDir();
-  written(home, { 'settings.json': JSON.stringify(settings), ...more });
-  return { QWEN_HOME: home };
-};
+const theirs = async (settings: unknown, more?: Readonly<Record<string, string>>): Promise<{ readonly QWEN_HOME: string }> => ({ QWEN_HOME: await settingsFolder(settings, more) });
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -126,14 +117,7 @@ describe('the sandbox it has', () => {
   });
 
   onHost('is Briefy’s for a Qwen older than the one Briefy was checked on, and the row names it', async () => {
-    const bin = await tempDir(), found: unknown[] = [];
-    vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
-    for (const version of ['0.31.0', '0.31.1']) {
-      writeFileSync(join(bin, 'qwen'), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
-      const cli = await doorOf().ready();
-      found.push(cli.ok ? cli.value.boxed : cli);
-    }
-    expect(found).toEqual([expect.stringMatching(/^Qwen 0\.31\.0 is older than 0\.31\.1/u), undefined]);
+    expect(await boxedByVersion('qwen', ['0.31.0', '0.31.1'])).toEqual([expect.stringMatching(/^Qwen 0\.31\.0 is older than 0\.31\.1/u), undefined]);
   });
 });
 

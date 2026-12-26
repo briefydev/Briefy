@@ -29,6 +29,7 @@ const said = async (tool: string, input: object, answer: Result<unknown, string>
 
 describe('a call of a session with no sandbox', () => {
   it.each([['is the CLI’s own where the daemon says nothing', ok(null), null], ['is asked about for the daemon’s reason', ok('it publishes'), { asks: 'it publishes' }],
+    ['goes on with the daemon’s yes', ok({ allowed: true }), { allowed: true }],
     ['is refused where the daemon’s card said no', ok({ refused: 'denied by user' }), { refused: 'denied by user' }],
     ['is refused once its task goes on in the sandbox', err(MOVED_CALL), { refused: MOVED_CALL }]] as const)('%s', async (_what, answer, told) => {
     const input = { command: 'ls' };
@@ -107,10 +108,25 @@ describe('a call of a session with no sandbox', () => {
     expect(asked).toBe(1);
   });
 
+  it('is the CLI’s own to ask about where the holder found something in it, over the daemon’s yes', async () => {
+    expect((await said('Bash', { command: 'cat .env' }, ok({ allowed: true }))).said).toBeNull();
+  });
+
+  it('tells the daemon where the user’s settings have the CLI ask about none, as they were at the start', async () => {
+    const asked: unknown[] = [], cwd = await tempDir();
+    let all = true;
+    const by: SessionReads = { callsIn: reads.callsIn, takesYes: ({ env }) => all && env['ALL'] === '1' }, call = { tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '', cwd: '' };
+    const callsIn = (env: NodeJS.ProcessEnv) => sessionCalls({ workerId: 'room-1', at: { cwd, env }, ask: (_method, value) => { asked.push(value); return Promise.resolve(ok(null)); }, reads: by, weigh: sessionsHeld.weigh(cwd), ...UNKNOWN, asks: () => undefined });
+    const unasked = callsIn({ ALL: '1' }), other = callsIn({});
+    all = false;
+    for (const each of [unasked, other]) await each(call);
+    expect(asked).toMatchObject([{ call: { unasked: true } }, { call: { unasked: undefined } }]);
+  });
+
   describe('and the daemon does not answer in time', () => {
     const VALUE = 'a-value-that-is-kept';
     /** The CLIs whose calls are asked about, by the tool each hands a command to. */
-    const SHELLS = new Map([['claude-code', 'Bash'], ['codex', 'Bash'], ['gemini', 'run_shell_command'], ['qwen', 'run_shell_command'], ['opencode', 'bash'], ['kilo', 'bash']]);
+    const SHELLS = new Map([['claude-code', 'Bash'], ['codex', 'Bash'], ['gemini', 'run_shell_command'], ['qwen', 'run_shell_command'], ['opencode', 'bash'], ['kilo', 'bash'], ['copilot', 'Bash']]);
     const readers = roomDoors().flatMap(({ capability: { id }, room }) => (room?.reads === undefined ? [] : [{ id, by: room.reads, tool: SHELLS.get(id) ?? '' }]));
     /** What is said of each command, and how often the row is told that Briefy is slow. */
     const late = async ({ by, tool }: { readonly by: SessionReads; readonly tool: string }, commands: readonly string[], card: Result<unknown, string> = err(LATE)): Promise<{ readonly said: readonly unknown[]; readonly slow: number }> => {

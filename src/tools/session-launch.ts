@@ -9,7 +9,7 @@ import { within } from '../core/time.js';
 import type { OwnCall } from '../providers/types.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { describePermission } from '../workers/describe.js';
-import { callsAt, eachSaid, whyAll, type CallSaid, type HandOver, type RoomPush, type SessionCall, type StartedPush } from '../workers/session-calls.js';
+import { ALLOWED, callsAt, eachSaid, whyAll, type CallSaid, type HandOver, type RoomPush, type SessionCall, type StartedPush } from '../workers/session-calls.js';
 import type { SessionLaunch } from '../workers/sandbox-for.js';
 import { projectAt } from './call-place.js';
 import { forcedSaid, pushNamed, replacedBy, spends, type Named } from './named-push.js';
@@ -52,7 +52,7 @@ const GOOD_FOR = 'your yes is for the next call that is the same, once, and ends
 /** The same, of a yes for an agent. */
 const FOR_AGENT = 'your yes is for this agent until the session ends or goes on in the sandbox, and not for one whose definition changes';
 
-const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, leaves }) => {
+const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, leaves, fullAuto }) => {
   const reading = weighSession(cwd), lasting = permit === undefined || reads.cardOutlasts !== true ? null : lastingCards(permit);
   /** What cannot be read is the CLI's to decide. */
   const weigh = async (call: OwnCall): ReturnType<typeof reading> => { const read = await tryCatch(() => reading(call)); return read.ok ? read.value : null; };
@@ -92,6 +92,8 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
     const shown = deleted.get(parent), names = shown === undefined ? [] : await Promise.all(found.map(deletes));
     return names.length > 0 && names.every((each) => each?.every((name) => shown?.has(name) === true) === true);
   };
+  /** What is said of a call that Briefy does not ask about, of which all could be read. */
+  const passes = ({ unasked }: SessionCall): CallSaid => (reads.takesYes !== undefined && (unasked === true || fullAuto?.() === true) ? ALLOWED : null);
   type By = Pick<SessionCall, 'id' | 'log'>;
   const keep = (found: readonly Found[], by: By, { allowed }: Pick<Asked, 'allowed'>): void => {
     for (const { call, push } of found) if (push !== null && call.kind === 'shell') asked = { id: by.id, log: by.log, command: call.command, push, allowed };
@@ -113,7 +115,8 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
     if (said !== 'allow') return { refused: refusedAs(said) };
     keep(found, by, { allowed: true });
     if (by.id !== '') deleted.set(by.id, new Set(names));
-    return null;
+    // A CLI that takes a yes would ask a second time without one.
+    return reads.takesYes === undefined ? null : ALLOWED;
   };
   /** Whether this push is the one a command names that the user allowed, in the CLI's prompt for it (`byUser`: that call) or
    *  on Briefy's card, and that still runs. What a hook, a rule or a mode allowed was not the user's answer. The yes is taken
@@ -133,8 +136,14 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
       const calls = begun(made);
       // Its card names the push, once the hook knows to wait for it.
       if (reads.record === undefined) {
-        const found = await eachSaid(calls, async (call) => { const said = await weigh(call); return said === null ? null : { call, why: said.why }; });
-        return found.length === 0 || await covered(found, made.parent ?? '') ? null : whyAll(found);
+        let unread = 0;
+        const found = await eachSaid(calls, async (call) => {
+          const read = await tryCatch(() => reading(call)), said = read.ok ? read.value : null;
+          if (!read.ok) unread += 1;
+          return said === null ? null : { call, why: said.why };
+        });
+        if (found.length > 0 && !await covered(found, made.parent ?? '')) return whyAll(found);
+        return unread === 0 ? passes(made) : null;
       }
       const found = await eachSaid(calls, whyOf);
       if (found.length === 0) return null;

@@ -27,7 +27,7 @@ export type OpenLaunch = {
   readonly launch: (cwd: string, onPermission: SpawnOptions['onPermission'], run?: Pick<WorkerRef, 'cliDecides' | 'hooksFolder'>) => Pick<SpawnOptions, 'asYou' | 'onPermission'>;
 };
 /** The same for a session, whose holder starts it and puts its calls and its pushes to the daemon. */
-export type SessionLaunch = OpenLaunch & { readonly session: (given: { readonly cwd: string; readonly reads: SessionReads; readonly permit: RoomSpawn['permit']; readonly told: RoomSpawn['told']; /** Aborted once its task goes on in the sandbox. */ readonly leaves?: AbortSignal | undefined }) => Pick<RoomSpawn, 'asks' | 'card' | 'push' | 'permit' | 'told'>; /** Asks about a push of what a closed session left running. */ readonly left: (onPermission: SpawnOptions['onPermission']) => RoomPush };
+export type SessionLaunch = OpenLaunch & { readonly session: (given: { readonly cwd: string; readonly reads: SessionReads; readonly permit: RoomSpawn['permit']; readonly told: RoomSpawn['told']; /** Aborted once its task goes on in the sandbox. */ readonly leaves?: AbortSignal | undefined; /** Whether full-auto is in force for it now. */ readonly fullAuto?: (() => boolean) | undefined }) => Pick<RoomSpawn, 'asks' | 'card' | 'push' | 'permit' | 'told'>; /** Asks about a push of what a closed session left running. */ readonly left: (onPermission: SpawnOptions['onPermission']) => RoomPush };
 
 type Machine = { readonly jail: JailBackend; readonly repo: string };
 const isOpen = (repo: string): boolean => ownWorkOpens(repo);

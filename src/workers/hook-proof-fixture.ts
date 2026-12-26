@@ -154,6 +154,8 @@ export type ProofRun = {
   /** Requests that the stand-in model could not read. */
   readonly unread: readonly string[];
   readonly requests: readonly Heard[];
+  /** Keys pressed on its screen. */
+  readonly types: (bytes: string) => void;
   /** What a red case prints. */
   readonly told: () => string;
 };
@@ -188,7 +190,7 @@ export const inSession = async (ctx: Parameters<typeof needs>[0], { version, cli
     if (!tab.ok) throw new Error(tab.error);
     if (cli.typed === true) await typeFirst((bytes) => { tab.value.write(bytes); }, { still: () => Date.now() - wrote >= PTY.draftQuietMs, asked: () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0) });
     await check({
-      root, hooks: told, made: isMade, over: () => over, unread, requests: model.heard,
+      root, hooks: told, made: isMade, over: () => over, unread, requests: model.heard, types: (bytes) => { tab.value.write(bytes); },
       told: () => {
         const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
         const log = join(root, SERVER_LOG), server = existsSync(log) ? readFileSync(log, 'utf8') : 'never asked';

@@ -77,7 +77,7 @@ describe('a call of an open session', () => {
 
   it('is asked about by what Briefy makes of it, where it comes with its id and its log', async () => {
     const asked: unknown[] = [], s = session({ asks: (call) => { asked.push(call); return Promise.resolve('it publishes'); } });
-    const said = { workerId: ID, tool: 'Bash', input: { command: 'git push' } }, call = { id: 'c-1', log: '/a/log', cwd: '' };
+    const said = { workerId: ID, tool: 'Bash', input: { command: 'git push' } }, call = { id: 'c-1', log: '/a/log', cwd: '', unasked: true };
     try {
       expect([await hearKeeperOn(PROTOCOL)('judge', { ...said, call }), await hearKeeperOn(PROTOCOL)('judge', said)]).toEqual([ok('it publishes'), ok(null)]);
       expect(asked).toEqual([{ tool: said.tool, input: said.input, ...call }]);

@@ -20,6 +20,7 @@ import type { Way } from './worker-git.js';
 import { branchesIn, remotePair, went } from '../tools/fixture.js';
 import { sessionsHeld } from '../tools/session-held.js';
 import { openLaunch } from '../tools/session-launch.js';
+import type { OwnCall } from '../providers/types.js';
 import type { SessionReads } from './session-calls.js';
 
 const PUSH = ['push', '-q', 'origin', 'HEAD:main'], COMMAND = 'git push -q origin HEAD:main';
@@ -191,6 +192,33 @@ describe('what the pool hands a session', () => {
     const open = { environment: undefined };
     for (const o of [{ reads, open }, { reads }, { open }]) born(o);
     expect(got.map(({ asks, push }) => [typeof asks, typeof push])).toEqual([['function', 'function'], ['undefined', 'undefined'], ['undefined', 'undefined']]);
+  });
+});
+
+describe('a yes to a CLI that asks about each call Briefy does not answer', () => {
+  type Told = { readonly tool?: string; readonly command?: string; readonly unasked?: true };
+  const ALLOWED = { allowed: true };
+  /** What is said of a call at this dial, and on Briefy's card where it is asked about. */
+  const saidOf = async (dial: { readonly full: boolean }, { tool = 'Bash', command = 'npm test', unasked }: Told = {}, takes: Pick<SessionReads, 'takesYes'> = { takesYes: () => false }): Promise<readonly unknown[]> => {
+    const cwd = await tempDir(), broken: OwnCall = { kind: 'shell', get command(): string { throw new Error('cannot be read'); } };
+    const { asks, card } = openLaunch.session({ cwd, reads: { callsIn: (name, input) => (name === 'broken' ? [broken] : readsFor({ recorded: false }).callsIn(name, input, '')), ...takes }, told: () => undefined, permit: () => Promise.resolve('allow'), fullAuto: () => dial.full });
+    const call = { tool, input: { command }, id: 'c-1', log: '', cwd: '', unasked }, why = await asks?.(call);
+    return typeof why === 'string' ? [why, await card?.(call)] : [why];
+  };
+
+  it('is given on full-auto, or where the user’s own settings have it ask about none, and to no other CLI', async () => {
+    expect(await saidOf({ full: true })).toEqual([ALLOWED]);
+    expect(await saidOf({ full: false })).toEqual([null]);
+    expect(await saidOf({ full: false }, { unasked: true })).toEqual([ALLOWED]);
+    expect(await saidOf({ full: true }, { unasked: true }, {})).toEqual([null]);
+  });
+
+  it('is not given to a call that could not be read', async () => {
+    expect(await saidOf({ full: true }, { tool: 'broken' })).toEqual([null]);
+  });
+
+  it('is given to a publish on Briefy’s card alone, at every dial', async () => {
+    for (const full of [true, false]) expect(await saidOf({ full }, { command: 'npm publish', unasked: true })).toEqual([expect.any(String), ALLOWED]);
   });
 });
 
