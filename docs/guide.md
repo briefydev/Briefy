@@ -1684,8 +1684,9 @@ in the sandbox too:
   task that a line of yours starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other
   line starts runs in the sandbox. What the other session answered reaches yours only as a report that names who sent it.
   - The CLI starts a process for each session, so your tool servers start twice in such a chat. On Cursor and Copilot a
-    session starts at its first line, so a chat that only you write in has one process. On Codex, a server that did not
-    start is named once in the chat. Where a server you marked `required` keeps your Codex session from opening, the
+    session starts at its first line, so a chat that only you write in has one process. On Codex, the second session takes
+    about 70 MB of memory on Linux while the chat is open, and what your tool servers take comes on top; a server that did
+    not start is named once in the chat. Where a server you marked `required` keeps your Codex session from opening, the
     other one answers your lines, a note says which server and why, and Briefy tries yours again when it restarts or your
     Codex settings change.
   - A card of a line you typed is answered in Briefy's own terminal window on this machine; everywhere else the card says
