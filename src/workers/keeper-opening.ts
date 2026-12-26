@@ -14,6 +14,7 @@ import { CLOSED, heardElsewhere, heardFirst, UNHEARD, Unheard, type Underway } f
 import { jailFor } from './jail.js';
 import type { LeftAsking } from './keeper-left.js';
 import { endOf, endRoom, type HeldRoom } from './keeper-operations.js';
+import type { TabNote } from '../core/board-row.js';
 import { hookOff, type HookOff } from './hook-off.js';
 import { keeperRoom } from './keeper-packet.js';
 import { pushOver } from './keeper-push.js';
@@ -61,11 +62,13 @@ const proxyListening = async (proxy: Egress): Promise<boolean> => {
 };
 
 const offOf = (off: HookOff | undefined): readonly string[] => { const line = off?.line() ?? null; return line === null ? [] : [line]; };
+/** A session's setup news as its row shows it: with Briefy's hook said to be off for as long as it is. */
+const withOff = (told: RoomNews, off: HookOff | undefined): RoomNews => (told.kind !== 'setup' || offOf(off).length === 0 ? told : { kind: 'setup', said: [told.said, ...offOf(off)].filter((line) => line !== '').join(' · '), tab: 'hook-off' });
 /** What an open is answered: `notes` are said on the row with what its setup left out, and only by this answer. */
 const status = (h: HeldRoom, notes: readonly string[] = []): unknown => {
-  const setup = h.news.get('setup'), said = [...(setup?.kind === 'setup' ? [setup.said] : []), ...notes, ...offOf(h.off)];
+  const setup = h.news.get('setup'), said = [...(setup?.kind === 'setup' ? [setup.said] : []), ...notes].join(' · '), shown = withOff({ kind: 'setup', said }, h.off);
   const news = [...h.news.values()].filter((n) => n.kind !== 'setup');
-  return { size: h.worker.screen?.size, live: h.worker.screen?.live() === true, open: h.open, asks: h.trust?.waits.undecided() === true, news: [...news, ...(said.length === 0 ? [] : [{ kind: 'setup', said: said.join(' · ') }])] };
+  return { size: h.worker.screen?.size, live: h.worker.screen?.live() === true, open: h.open, asks: h.trust?.waits.undecided() === true, news: [...news, ...(shown.kind === 'setup' && shown.said === '' ? [] : [shown])] };
 };
 /** News that a session's setup falls short, with what its start said of it: its row shows the last such news alone. */
 const withSetup = (news: HeldRoom['news'], told: RoomNews): RoomNews => {
@@ -170,13 +173,13 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     const result = await ask('egress', { ...at, workerId });
     return result.ok && result.value === true;
   };
-  const roomOf = (s: KeeperOpen, { news, trust }: Pick<HeldRoom, 'news' | 'trust'>): Parameters<RoomDoor['open']>[1] => ({
+  const roomOf = (s: KeeperOpen, { news, trust, off }: Pick<HeldRoom, 'news' | 'trust' | 'off'>): Parameters<RoomDoor['open']>[1] => ({
     ...keeperRoom(s.room, async (told) => {
       const value = withSetup(news, told);
       if (value.kind === 'session') trust?.waits.started();
       if (value.kind === 'exit') trust?.waits.ended();
       if (value.kind !== 'asked' && value.kind !== 'ended' && value.kind !== 'claimed') news.set(value.kind, value);
-      const result = await ask('news', { workerId: s.workerId, news: value });
+      const result = await ask('news', { workerId: s.workerId, news: withOff(value, off) });
       return result.ok && typeof result.value === 'string' ? result.value : undefined;
     }),
     // Its CLI's permission dialog, put to the daemon as a card (`room-terminal.ts permitted`): only a plain allow or deny
@@ -188,11 +191,11 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
   });
   /** Says it on the row, with what the row says already, and to a daemon that attaches later. */
   const slowIn = (s: KeeperOpen): void => {
-    const news = rooms.get(s.workerId)?.news;
-    if (news === undefined) return;
-    const told = withSetup(news, { kind: 'setup', said: SLOW });
-    news.set('setup', told);
-    void ask('news', { workerId: s.workerId, news: told });
+    const h = rooms.get(s.workerId);
+    if (h === undefined) return;
+    const told = withSetup(h.news, { kind: 'setup', said: SLOW });
+    h.news.set('setup', told);
+    void ask('news', { workerId: s.workerId, news: withOff(told, h.off) });
   };
   const readsIn = (door: RoomDoor, { cwd }: KeeperOpen, environment: SpawnOptions['environment']): Promise<RoomDoor['reads']> => readsAt(door.reads, { cwd, env: environment?.variables() ?? process.env });
   const openOptions = (s: KeeperOpen, { start, reads, environment, last }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'asksIn' | 'calls'> => (!start.open ? {} : {
@@ -216,8 +219,8 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
       },
     };
   };
-  type Ready = { readonly jail: SpawnOptions['jail']; readonly home: string; readonly news: HeldRoom['news']; /** Has its row say what it starts with, and `more`. */ readonly say: (more?: string) => Promise<unknown> };
-  const setup = (s: KeeperOpen, said: readonly string[]): Promise<unknown> => (said.length === 0 ? Promise.resolve() : ask('news', { workerId: s.workerId, news: { kind: 'setup', said: said.join(' · ') } }));
+  type Ready = { readonly jail: SpawnOptions['jail']; readonly home: string; readonly news: HeldRoom['news']; /** Has its row say what it starts with, and `more`. */ readonly say: (more?: string, tab?: TabNote) => Promise<unknown> };
+  const setup = (s: KeeperOpen, said: readonly string[], tab?: TabNote): Promise<unknown> => (said.length === 0 ? Promise.resolve() : ask('news', { workerId: s.workerId, news: { kind: 'setup', said: said.join(' · '), tab } }));
   const readied = async (s: KeeperOpen, { door, start, egress, environment, askedAs, unheard }: Starting, { own, through }: { readonly own: OwnStart | undefined; readonly through: boolean }): Promise<Ready> => {
     if (!(await proxyListening(egress))) throw new Error('the resident room proxy did not listen');
     // Bubblewrap binds existing homes when its profile is built, before the CLI writes its CA and hooks.
@@ -226,7 +229,7 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     await prepared(door, { home, cwd: s.cwd, file: s.room.cli.file, version: s.room.cli.version, jail, reads: jail.rules.reads, environment, own, opening: s.room }, { news, stands: start.stands });
     if (s.store !== null) await (start.open ? storeTo(s.store, s.store.takenIn ? 'yours' : 'own') : forSandbox(s.store));
     if (o.stopping()) throw new Error(STOPPING);
-    return { jail, home, news, say: (more) => setup(s, more === undefined ? early : [...early, more]) };
+    return { jail, home, news, say: (more, tab) => setup(s, more === undefined ? early : [...early, more], tab) };
   };
   /** What waits for the user's answer, in a session whose CLI may ask about trust, or more, as it starts. */
   const trustIn = async (s: KeeperOpen, { door: { trust, signedOut, hooksAwaitTrust, firstHookMs, heardHere }, environment, unheard }: Starting, { own, home, say, worker }: Pick<Ready, 'home' | 'say'> & { readonly own: OwnStart | undefined; readonly worker: () => Worker | null }): Promise<HeldRoom['trust']> => {
@@ -242,35 +245,36 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     trust.waits.keep(first);
     return first;
   };
+  type Row = { readonly say: Ready['say']; readonly hook: Pick<HeldRoom, 'off'> };
   /** A session's row with what the CLI's own start says on it and, while it is so, that Briefy's hook is switched off. */
-  const rowOf = ({ door, environment }: Starting, say: Ready['say'], own: OwnStart | undefined): { readonly say: Ready['say']; readonly off?: HookOff } => {
+  const rowOf = ({ door, environment }: Starting, say: Ready['say'], own: OwnStart | undefined): Row => {
     const { hookOff: now } = door, env = environment?.variables() ?? process.env;
-    if (own === undefined || now === undefined) return { say };
+    if (own === undefined || now === undefined) return { say, hook: {} };
     let last: string | undefined;
     const off: HookOff = hookOff(() => now({ env }), () => { void says(last); }), says: Ready['say'] = (more) => {
       last = more;
       const lines = [...(more === undefined ? [] : [more]), ...offOf(off)];
-      return say(lines.length === 0 ? undefined : lines.join(' · '));
+      return say(lines.length === 0 ? undefined : lines.join(' · '), offOf(off).length === 0 ? undefined : 'hook-off');
     };
-    return { say: says, off };
+    return { say: says, hook: { off } };
   };
   type Running = Pick<HeldRoom, 'worker' | 'news' | 'trust' | 'off'> & { readonly notes: readonly string[] };
-  const programIn = async (s: KeeperOpen, by: Starting, { home, news, say, options, own, at }: Ready & { readonly options: SpawnOptions; readonly own: OwnStart | undefined; readonly at: Underway }): Promise<Running> => {
+  const programIn = async (s: KeeperOpen, by: Starting, { home, news, say, hook, options, own, at }: Ready & Row & { readonly options: SpawnOptions; readonly own: OwnStart | undefined; readonly at: Underway }): Promise<Running> => {
     const { door, start } = by;
     let worker: Worker | null = null;
-    const trust = await trustIn(s, by, { own, home, say, worker: () => worker }), held = { news, ...(trust === undefined ? {} : { trust }) };
+    const trust = await trustIn(s, by, { own, home, say, worker: () => worker }), held = { news, ...hook, ...(trust === undefined ? {} : { trust }) };
     const kept = keptFirst(s, trust, door), room = { ...roomOf(kept === null ? s : { ...s, room: { ...s.room, first: null } }, held), ...(own === undefined ? {} : { own }) };
     const undecided = trust?.waits.undecided() === true, slow = longerIn(s, by);
-    const waits = async (): Promise<unknown> => { const longer = await slow?.() ?? null; return setup(s, [waitsFor(s.adapter, { undecided, door }), ...(longer === null ? [] : [longer.said])]); };
+    const waits = async (): Promise<unknown> => { const longer = await slow?.() ?? null; return setup(s, [waitsFor(s.adapter, { undecided, door }), ...(longer === null ? [] : [longer.said])], longer === null ? 'starting' : 'installing'); };
     const began = await tryCatch(() => programOf(door, start.open ? door.firstHookMs : undefined, { options, room, say: () => say(), waits, stopping: o.stopping, at, undecided, slow }));
     if (!began.ok) { trust?.waits.forget(); throw began.error; }
     worker = began.value;
     return { ...held, worker, notes: kept === null ? [] : [trust?.waits.line() ?? TEXT_WAITS] };
   };
-  const withRow = async (s: KeeperOpen, by: Starting, ready: Parameters<typeof programIn>[2]): Promise<Running> => {
-    const { say, off } = rowOf(by, ready.say, ready.own), ran = await tryCatch(() => programIn(s, by, { ...ready, say }));
-    if (ran.ok) return { ...ran.value, ...(off === undefined ? {} : { off }) };
-    off?.close();
+  const withRow = async (s: KeeperOpen, by: Starting, ready: Omit<Parameters<typeof programIn>[2], 'hook'>): Promise<Running> => {
+    const row = rowOf(by, ready.say, ready.own), ran = await tryCatch(() => programIn(s, by, { ...ready, ...row }));
+    if (ran.ok) return ran.value;
+    row.hook.off?.close();
     throw ran.error;
   };
   const begun = async (asked: KeeperOpen, by: Starting, at: Underway): Promise<Result<Running, string>> => {

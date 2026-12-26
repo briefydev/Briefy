@@ -10,7 +10,7 @@ import type { Leased, Pool } from '../workers/pool.js';
 import { loginAsks, runsOpen } from '../workers/own-login.js';
 import { roomScreen } from '../workers/room-screen.js';
 import { readingLine, type RoomState } from '../workers/room-signals.js';
-import { CLOSED_ROW, roomHead } from '../core/words.js';
+import { CLOSED_ROW, roomHead } from '../core/words.js'; import { tabOf, type TabNote } from '../core/board-row.js';
 import { fileRoomTask, type Checked, type DoneDeps } from './room-done.js';
 import { roomVerdicts } from './room-verdict.js';
 import { createRoomRace, repoHead } from './room-race.js';
@@ -47,7 +47,7 @@ const heeded = (h: Held, { fate, waits }: Exit): boolean => (ending(h) && waits 
  *  commits, as a worker's is (`head.ts`); `ledger`: its checkout kept at every prompt and every turn's end; `seenAt`:
  *  when you last came to it or left it, 0 before either; `line`: its reading as its row says it; `quiet`: its checks
  *  after each turn (`room-checks.ts`). */
-export type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; away?: string | null; quiet: Quiet | null; /** The pauses of it so far, and the count the last start was asked on: one asked for before the last pause is given up (`room-start.ts`). */ rests: number; due: number; /** A program of a start may be up that the room does not hold yet. */ under?: boolean; /** It is being closed for good (`letGo`). */ leaves?: boolean; /** Its next prompt is the one its start gave it. */ given?: boolean; /** The user's or another sender's text that went with its last start. */ gave?: string | undefined; /** That text, where no program answered the start: on its row until its next prompt. */ undelivered?: string | undefined; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined; /** What its home was made ready without (`RoomNews` `setup`): kept on its row while its program runs. */ setup?: string | undefined; /** Its first opening, until that is over. */ opening?: Promise<unknown> | undefined; /** Its program is to start again once it is open. */ moves?: boolean; again?: (asked: Reopening) => ReturnType<Rooms['carry']> };
+export type Held = { lease: Leased | null; adapter: AdapterId; door: RoomDoor; phase: Phase; resumes: number; since: number; readonly asked: string[]; claimed: string; /** What its CLI said at this turn's end, '' until it says it: the turn ledger keeps it (task row 113). */ said: string; /** The programs started for it so far: the last is the one it holds (task row 113). */ spawns: number; state: RoomState; checked: Checked | null; follow: { readonly stop: () => Promise<void> } | null; ledger: TurnLedger | null; seenAt: number; line: string; away?: string | null; /** What its tab waits for or lacks (`core/board-row.ts`). */ tab?: TabNote | undefined; quiet: Quiet | null; /** The pauses of it so far, and the count the last start was asked on: one asked for before the last pause is given up (`room-start.ts`). */ rests: number; due: number; /** A program of a start may be up that the room does not hold yet. */ under?: boolean; /** It is being closed for good (`letGo`). */ leaves?: boolean; /** Its next prompt is the one its start gave it. */ given?: boolean; /** The user's or another sender's text that went with its last start. */ gave?: string | undefined; /** That text, where no program answered the start: on its row until its next prompt. */ undelivered?: string | undefined; /** Its CLI showed its own login screen since it last opened or was asked anything (`room-signed-out.ts`). */ out?: boolean; /** What its CLI last said it has left (task row 115) — what the board hands a client that connects later. */ meter?: Extract<RoomNews, { kind: 'meter' }>['meter'] | undefined; /** What its program was last told of where its work lands (task row 123): its next prompt tells it again where that changed. */ told?: string | undefined; /** What its home was made ready without (`RoomNews` `setup`): kept on its row while its program runs. */ setup?: string | undefined; /** Its first opening, until that is over. */ opening?: Promise<unknown> | undefined; /** Its program is to start again once it is open. */ moves?: boolean; again?: (asked: Reopening) => ReturnType<Rooms['carry']> };
 
 export const createRooms = (o: RoomsOptions): Rooms => {
   const held = new Map<string, Held>();
@@ -57,9 +57,9 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   /** One line on the row, said to both readers: the board seeds the next client, the bus reaches the open one. A
    *  closed room's lines all start `closed`, whoever says them — its checks, `/done`, a draft's answer. */
   const say = (taskId: string, line: string): void => {
-    const said = held.get(taskId)?.state === 'closed' && roomHead(line) !== CLOSED_ROW ? `${CLOSED_ROW} · ${line}` : line;
+    const h = held.get(taskId), said = h?.state === 'closed' && roomHead(line) !== CLOSED_ROW ? `${CLOSED_ROW} · ${line}` : line;
     o.store.updateTask(taskId, { lastAction: said });
-    o.bus.emit({ type: 'task.alert', taskId, kind: 'room', detail: said });
+    o.bus.emit({ type: 'task.alert', taskId, kind: 'room', detail: said, ...tabOf(h) });
   };
   const doorOf = (cli: string): RoomDoor | undefined => o.adapters.find((a) => a.capability.id === cli)?.room;
   /** Which CLIs can open a room here, as their own check last said (on the path, new enough): asked once, in the background at
@@ -87,7 +87,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     else if (news.kind === 'session') o.store.updateTask(taskId, { room: news.id });
     else if (ownNews(news)) ownWord(taskId, h, news);
     else if (news.kind === 'move') moved(taskId, h);
-    else if (news.kind === 'setup') setUp(taskId, h, news.said);
+    else if (news.kind === 'setup') setUp(taskId, h, news);
     else if (news.kind === 'exit') {
       keptAfter(taskId);
       void ended(taskId, news);
@@ -110,7 +110,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   };
 
   /** What its home was made ready without, kept on its row while its program runs (`rowLineOf`). */
-  const setUp = (taskId: string, h: Held | undefined, said: string): void => { say(taskId, h === undefined ? said : rowLineOf(Object.assign(h, { setup: said }))); };
+  const setUp = (taskId: string, h: Held | undefined, { said, tab }: Extract<RoomNews, { kind: 'setup' }>): void => { say(taskId, h === undefined ? said : rowLineOf(Object.assign(h, { setup: said, tab }))); };
 
   /** A room's reading where you see it: its mark (the race, the study) and its row. */
   const shown = (taskId: string, state: RoomState, line: string): void => { marks.state(taskId, state); say(taskId, line); };
@@ -326,7 +326,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     clis,
     has: (taskId) => held.has(taskId), traced: o.traced,
     opening: (taskId) => held.get(taskId)?.opening !== undefined,
-    meter: (taskId) => held.get(taskId)?.meter,
+    meter: (taskId) => held.get(taskId)?.meter, tab: (taskId) => tabOf(held.get(taskId)),
     atWork: () => atWork(held), holding: () => roomsHeld(held),
     ledger: (taskId) => ledgerOf(held, taskId, RETURN),
     screen: (taskId) => roomScreen(held.get(taskId), taskId, () => { marks.typed(taskId); }),

@@ -554,7 +554,9 @@ read it, and is named on the row where not.
 While a CLI's tab is in front, everything you type goes to that CLI, a line starting with `/` included: press **^Q**
 first (or the chord `~/.briefy/keys.json` binds instead), then type Briefy's command. While a CLI, or a worker's
 terminal you opened with `^A a`, holds the keys, the bar under it says that key: `ctrl+q to Briefy`, spelled as
-`keys.json` binds it. A narrow window gives that hint up first and keeps its facts.
+`keys.json` binds it. Before the key it says what the tab waits for or lacks: that the CLI is still starting, that it
+installs something of its own first, or that Briefy's hook is switched off. A narrow window says that in fewer words,
+and keeps the key to the last.
 
 `/drive <cli> resume` lists the conversations your own CLI kept for this repo; pick one and the agent opens on a copy of
 it. Yours is only read, never changed, and what the agent adds stays in the copy. The agent works in its own checkout, so

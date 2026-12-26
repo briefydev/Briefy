@@ -166,7 +166,7 @@ export const roomStarts = ({ o, held, rowOf, tokenOf, say, closed, heard, leased
   const relaunch = async (taskId: string, h: Held, s: Relaunch): Promise<Begun<Carried>> => {
     const { row, asked, gone, to } = s, size = h.lease?.worker.screen?.size, spawn = (h.spawns += 1);
     // What the last program had left, or its home lacked, is not the next one's.
-    Object.assign(h, { meter: undefined, setup: undefined, moves: false, under: true });
+    Object.assign(h, { meter: undefined, setup: undefined, tab: undefined, moves: false, under: true });
     const over = (): boolean => isOver(taskId, h, gone);
     const ready = async (): Promise<{ readonly session: string; readonly resume: boolean }> => {
       const session = await carriedTo(o, { taskId, session: row.room }, h, to);
@@ -193,7 +193,7 @@ export const roomStarts = ({ o, held, rowOf, tokenOf, say, closed, heard, leased
     h.phase = asked ? 'closing' : 'resuming';
     if (!asked) h.resumes += 1;
     h.since = Date.now();
-    h.state = 'starting';
+    Object.assign(h, { state: 'starting', tab: undefined });
     // Text lost before is said here too, as this line takes the place of the one that said it, and last, so that the new shows.
     const lines = [first === undefined ? RESUMING_ROW : `told: ${first.split('\n')[0] ?? ''}`, h.undelivered];
     say(taskId, to?.line ?? lines.filter((line) => line !== undefined).join(' · '));

@@ -19,7 +19,7 @@ import type { Review } from '../harness/review.js';
 import type { AdapterId } from '../workers/adapter.js';
 import type { RoomCliOffer } from '../harness/rooms-api.js';
 import type { RoomWay } from '../harness/room-login.js';
-import type { RoomPick, SwitchTo } from '../core/rpc.js';
+import type { BoardRow, RoomPick, SwitchTo } from '../core/rpc.js';
 import type { Effort } from '../harness/effort.js';
 import type { effortSetter } from '../harness/effort-dial.js';
 import type { SuggestMode } from '../harness/suggest-mode.js';
@@ -142,6 +142,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly roomClose?: (taskId: string, why: string) => Promise<Result<string, string>> | null;
   /** What a room's CLI last said it has left (task row 115): the board hands it to a client that connects later. */
   readonly roomMeter?: (taskId: string) => Meter | undefined;
+  readonly roomTab?: (taskId: string) => Pick<BoardRow, 'tab'>;
   /** Whether one of this repo's rooms is mid-turn (task row 128): what an update waits on before the daemon restarts. */
   readonly roomsAtWork?: () => boolean;
   /** The tasks holding a worker or a program here now, what a stop would cut (`held-work.ts`): never the board's lanes. */

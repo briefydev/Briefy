@@ -26,7 +26,7 @@ export const greyedClis = (installed: readonly WorkerAdapter[]): readonly RoomCl
 
 /** The two controls a room adds (`TaskControls`): `/drive <cli>` — the CLI as you type its name at your own shell,
  *  opened for you to drive — and `/done`, or why neither can be. `bare`: what the form offers with no rooms here. */
-export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => readonly RoomCliOffer[]): Pick<TaskControls, 'room' | 'roomClis' | 'roomGate' | 'roomSignedIn' | 'roomClose' | 'roomMeter' | 'roomsAtWork' | 'done' | 'roomLogin' | 'roomSignIn' | 'roomRace' | 'turns' | 'undo' | 'again'> => {
+export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => readonly RoomCliOffer[]): Pick<TaskControls, 'room' | 'roomClis' | 'roomGate' | 'roomSignedIn' | 'roomClose' | 'roomMeter' | 'roomTab' | 'roomsAtWork' | 'done' | 'roomLogin' | 'roomSignIn' | 'roomRace' | 'turns' | 'undo' | 'again'> => {
   /** A CLI by the name you type it by at your own shell, and what its rooms do — or why they cannot. */
   const byName = (cli: string, unknown: string, act: (r: Rooms, adapter: AdapterId) => Promise<Result<string, string>>): Promise<Result<string, string>> => {
     const adapter = roomAdapterOf(cli);
@@ -44,7 +44,7 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
     },
     roomSignedIn: (taskId) => rooms?.signedIn(taskId) ?? Promise.resolve(err(noPool)),
     roomClose: (taskId, why) => (rooms?.has(taskId) === true ? rooms.close(taskId, why) : null),
-    roomMeter: (taskId) => rooms?.meter(taskId),
+    roomMeter: (taskId) => rooms?.meter(taskId), roomTab: (taskId) => rooms?.tab(taskId) ?? {},
     roomsAtWork: () => rooms?.atWork() ?? false,
     done: (taskId, off) => rooms?.done(taskId, off) ?? Promise.resolve(err(noPool)),
     roomLogin: (cli) => byName(cli, `no CLI called ${cli}`, (r, adapter) => r.login(adapter)),

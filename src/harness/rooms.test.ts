@@ -1,3 +1,6 @@
+import { boardHandlers } from './board-list.js';
+import { boardResult } from '../core/rpc.js';
+import { z } from 'zod';
 import { restRoom } from './rooms-api.js';
 import { forRepo } from '../memory/store-repo.js';
 // Rooms end to end on the harness (rooms P1b, task row 4): a real pool, a real checkout and its branch, the stand-in CLI
@@ -47,6 +50,15 @@ it.each([['no remote', false], ['an origin', true]] as const)('offers a pull req
   expect([said.some((line) => line.includes('/pr ')), offered.includes('open a PR'), offered.includes(TAKE)]).toEqual([origin, origin, true]);
   h.store.close();
 });
+
+/** The stand-in's door, with `first` done before each program it starts. */
+const opensAfter = (first: (room: Parameters<RoomDoor['open']>[1]) => void): { readonly mockRestore: () => void } => {
+  const real = roomFixture.standInDoor;
+  return vi.spyOn(roomFixture, 'standInDoor').mockImplementation((dir, capability) => {
+    const made = real(dir, capability);
+    return { ...made, open: (o, r) => { first(r); return made.open(o, r); } };
+  });
+};
 
 /** How often a test reads a room's screen while it waits on a line there. */
 const SCREEN_POLL_MS = 50;
@@ -177,11 +189,8 @@ describe('a room', () => {
   });
 
   it('is closed at once, and not started again by itself, where it waits for a login', async () => {
-    const real = roomFixture.standInDoor, said = 'it needs a login · send it again: fix the page', starts: string[] = [], alerts: string[] = [];
-    const door = vi.spyOn(roomFixture, 'standInDoor').mockImplementation((dir, capability) => {
-      const made = real(dir, capability);
-      return { ...made, open: (o, r) => { starts.push(r.session); void r.told({ kind: 'exit', code: null, said, waits: true }); return made.open(o, r); } };
-    });
+    const said = 'it needs a login · send it again: fix the page', starts: string[] = [], alerts: string[] = [];
+    const door = opensAfter((r) => { starts.push(r.session); void r.told({ kind: 'exit', code: null, said, waits: true }); });
     const h = await roomsOn(BACK);
     h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.startsWith(`${CLOSED_ROW} · ${said}`)) alerts.push(e.detail); });
     try {
@@ -198,11 +207,8 @@ describe('a room', () => {
 
   // The holder lays out your skills before the CLI starts (`keeper-host.ts`), and says what it left out as the room's news.
   it('says on its row what its home was made ready without, and keeps it there once its CLI speaks', async () => {
-    const standInDoor = roomFixture.standInDoor, said = 'your skill deploy comes without .env: the sandbox does not read them where they are kept';
-    const door = vi.spyOn(roomFixture, 'standInDoor').mockImplementation((dir, capability) => {
-      const real = standInDoor(dir, capability);
-      return { ...real, open: (o, r) => { void r.told({ kind: 'setup', said }); return real.open(o, r); } };
-    });
+    const said = 'your skill deploy comes without .env: the sandbox does not read them where they are kept';
+    const door = opensAfter((r) => { void r.told({ kind: 'setup', said }); });
     let h: Held | undefined;
     try {
       h = await roomsOn(BACK);
@@ -210,6 +216,31 @@ describe('a room', () => {
       h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'room') alerts.push(e.detail); });
       const id = await opened(h);
       expect([alerts.includes(said), h.row(id).lastAction]).toEqual([true, expect.stringMatching(/^idle.* · your skill deploy comes without \.env: /u)]);
+    } finally {
+      await h?.close();
+      door.mockRestore();
+    }
+  });
+
+  it('says what a tab waits for or lacks with each line of its row, until its news no longer does or it is closed', async () => {
+    const programs: Parameters<RoomDoor['open']>[1][] = [];
+    const door = opensAfter((r) => { if (programs.push(r) === 1) void r.told({ kind: 'setup', said: 'it starts', tab: 'starting' }); });
+    let h: Held | undefined;
+    try {
+      h = await roomsOn(BACK);
+      const tabs: unknown[] = [];
+      h.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'room') tabs.push(e.tab); });
+      const id = await opened(h), { rooms, store, row } = h;
+      const list = new Map(boardHandlers(store, row(id).repo ?? '', undefined, { pending: () => [], tab: rooms.tab })).get('board.list');
+      const listed = async (): Promise<unknown> => z.object({ value: boardResult }).parse(await list?.(undefined)).value.find((r) => r.id === id)?.tab;
+      const says = async (tab?: 'hook-off'): Promise<unknown> => { await programs.at(-1)?.told({ kind: 'setup', said: 'its news', tab }); return [tabs.at(-1), await listed()]; };
+      expect([tabs[0], tabs.at(-1), await listed()], 'kept as its CLI speaks').toEqual(['starting', 'starting', 'starting']);
+      expect([await says(), await says('hook-off')]).toEqual([[undefined, undefined], ['hook-off', 'hook-off']]);
+      expect((await rooms.rest(id)).ok).toBe(true);
+      expect([tabs.at(-1), await listed()], 'closed').toEqual([undefined, undefined]);
+      expect(rooms.attach(id).ok).toBe(true);
+      await expect.poll(() => programs.length).toBe(2);
+      expect([tabs.at(-1), await listed()], 'opened again').toEqual([undefined, undefined]);
     } finally {
       await h?.close();
       door.mockRestore();

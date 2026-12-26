@@ -137,7 +137,7 @@ export const taskPatch = (r: BoardRow): Partial<TaskNode> => ({
   ...factsOf(r),
   brief: r.brief,
   lastAction: whyRestored(r),
-  wait: r.wait,
+  wait: r.wait, tab: r.tab,
   state: stateOf(r.state),
   summary: r.summary,
   report: r.report,

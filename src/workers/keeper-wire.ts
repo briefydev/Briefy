@@ -1,6 +1,7 @@
 // Only data crosses the holder's socket. Callbacks and account credentials never enter its journal.
 import { z } from 'zod';
 import { MODES } from '../core/intent.js';
+import { tabNote } from '../core/board-row.js';
 import { meterSchema } from '../core/meter.js';
 import type { RoomNews } from './adapter.js';
 import type { JailSpec } from './jail.js';
@@ -77,7 +78,7 @@ const roomNews = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('claimed'), text: z.string() }), z.object({ kind: z.literal('refused'), words: z.string() }),
   z.object({ kind: z.literal('signed-out') }), z.object({ kind: z.literal('model'), model: z.string(), effort: z.string().optional() }),
   z.object({ kind: z.literal('meter'), meter: meterSchema }), z.object({ kind: z.literal('exit'), code: z.number().nullable(), said: z.string() }),
-  z.object({ kind: z.literal('setup'), said: z.string() }), z.object({ kind: z.literal('move') }),
+  z.object({ kind: z.literal('setup'), said: z.string(), tab: tabNote.optional() }), z.object({ kind: z.literal('move') }),
 ]);
 export const keeperNews = roomNews.transform((news): RoomNews => news.kind === 'model'
   ? { kind: 'model', model: news.model, ...(news.effort === undefined ? {} : { effort: news.effort }) }

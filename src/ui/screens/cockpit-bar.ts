@@ -254,6 +254,8 @@ export const actionBar = (s: StatusLine, room: number): ActionBar => {
   for (const step of ladderOf(s)) {
     const tried = laid(s, gone, width);
     if (tried.wants <= width) return cut(tried.bar, room);
+    const [text, ...fewer] = step === 'hint' ? s.hint.fewer ?? [] : [];
+    if (text !== undefined) return actionBar({ ...s, hint: { ...s.hint, text, fewer } }, room);
     if (step === 'hint' && kept(s)) return cut(narrowed(s, gone, width), room);
     gone.add(step);
   }
@@ -266,7 +268,7 @@ export const actionBar = (s: StatusLine, room: number): ActionBar => {
 const kept = (s: StatusLine): boolean => s.hint.waits === true || s.hint.last === true;
 
 /** The columns that hint wants, whole and then in its own fewer words; none where the bar would give it up. */
-export const keptCols = (s: StatusLine): readonly number[] => (kept(s) ? [widthOf(s.hint.text), widthOf(s.hint.short ?? s.hint.text)] : []);
+export const keptCols = (s: StatusLine): readonly number[] => (kept(s) ? [widthOf(s.hint.fewer?.at(-1) ?? s.hint.text), widthOf(s.hint.short ?? s.hint.text)] : []);
 
 /** The bar with nothing left but that hint: in its own fewer words where it has them and they fit, else cut at a word
  *  with an ellipsis — the key it names comes first in every hint's short form, so it is the last thing left, and

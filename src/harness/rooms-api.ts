@@ -17,7 +17,7 @@ import type { RoomWay } from './room-login.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { AsPerson, ByPhone } from '../memory/work-origin.js';
 import type { EventBus } from '../core/events.js';
-import type { Meter } from '../core/meter.js';
+import type { Meter } from '../core/meter.js'; import type { tabOf } from '../core/board-row.js';
 import type { HeldHere } from './held-work.js';
 import { board } from './task-row.js'; import type { Off } from '../core/cut-off.js';
 
@@ -195,7 +195,7 @@ export type Rooms = {
   /** Whether a room is in its first opening, which a pause waits for. */
   readonly opening: (taskId: string) => boolean;
   /** What a room's CLI last said it has left (task row 115), for the board; undefined where it has said nothing. */
-  readonly meter: (taskId: string) => Meter | undefined;
+  readonly meter: (taskId: string) => Meter | undefined; readonly tab: (taskId: string) => ReturnType<typeof tabOf>;
   /** Whether a room is mid-turn (`atWork`): what an update waits on. */
   readonly atWork: () => boolean;
   /** Its rooms whose program runs or is opening: what a stop would close (`held-work.ts`). */
