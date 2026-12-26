@@ -60,7 +60,6 @@ import { browserLink, startBrowserLink } from './clients/browser.js';
 import { RELOAD_GRACE_MS } from './clients/browser-wire.js';
 import { createDoorChrome, createOwnChrome, openDoor } from './browser/backend-chrome.js';
 import { doorStep, LOAD_WAIT_MS, startBackends } from './browser/backend.js';
-import { startEyeDoor } from './browser/eye-said.js';
 import { findChrome, installedIn, liveProfiles } from './browser/chrome-find.js';
 import { unpackExtension } from './browser/page-scripts.js';
 import { waitingNow } from './browser/read.js';
@@ -260,8 +259,6 @@ const start = async (standing: (folder: string) => number, windows: () => number
   startBackends({ extension: browserLink, own, door: { chrome: door, open: async () => (await openDoor(liveProfiles())) !== null, step: (o) => doorStep(o.open ? openInspect() : (liveProfiles()[0]?.browser ?? '')) }, config: shared.value.config, save: shared.value.save });
   // The extension pairs itself (T33): the host the browser runs to hand it the key, registered on every start.
   await registerForThisMachine(paths.home, log);
-  // The `/eye` door (T6 row 5).
-  startEyeDoor({ config: shared.value.config, save: shared.value.save });
   // Learning (2026-09-24): `/learn` and the idle pass, which does nothing until the config says the person asked.
   startLearning({ config: shared.value.config, save: shared.value.save, store: shared.value.store, binary: findChrome, log });
   // The Slack door (plan step 2c): open where its tokens are kept and a folder was connected; nothing otherwise.

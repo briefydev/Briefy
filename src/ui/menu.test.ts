@@ -4,7 +4,7 @@ import { applyMention, mentionAt, slashItems } from './menu.js';
 
 describe('slash menu and mentions', () => {
   // The registry's listed names plus the client's own five. Counted off the registry as well as written out, so
-  // the day one is added or cut both say so — `/browser` joined on 2026-09-18 (T3), `/eye` on 2026-09-19 (T6),
+  // the day one is added or cut both say so — `/browser` joined on 2026-09-18 (T3),
   // `/login` on 2026-09-21 (T43), `/linear` and `/slack` on 2026-09-27 (plan step 2c), `/audit` on 2026-09-27 (plan step 3),
   // `/turns`, `/undo` and `/again` on 2026-09-27 (rooms task row 6), `/failures` on 2026-10-01 (task row 32),
   // `/import` on 2026-10-03 (task row 52), the client's own `/tour` the same day (task row 54), `/rename` on 2026-10-06
@@ -13,7 +13,7 @@ describe('slash menu and mentions', () => {
   const LISTED = MENU_COMMANDS.length + 5;
   it('lists every command on a bare slash, filters by prefix, forgives one typo, and opens guided commands and keeps arguments for expert shortcuts', () => {
     expect(slashItems('/')).toHaveLength(LISTED);
-    expect(slashItems("/")).toHaveLength(58);
+    expect(slashItems("/")).toHaveLength(57);
     expect(slashItems('/dr').map((i) => i.label)).toEqual(['/drop', '/drive']);
     expect(slashItems('/merg').map((i) => i.label)).toEqual(['/merge']);
     expect(slashItems('/mrege').map((i) => i.label)).toEqual(['/merge']);

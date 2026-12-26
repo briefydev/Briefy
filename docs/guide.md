@@ -647,7 +647,14 @@ runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
-tab per role; `/models` prints every model and what each role runs on;
+tab per role, and `/models` prints every model and what each role runs on. Codex answers the chat on its own login,
+which runs no task, so the worker and reviewer tabs have a Codex row of their own. Until you sign in to ChatGPT in
+Briefy, that row says so and <kbd>Enter</kbd> on it signs in. After that you choose Codex there; its models are listed
+once the role is on it, or in a search (`/`). A worker you did not choose then follows a chat on the installed Codex.
+It never follows that chat onto an OpenAI key: where only a key runs Codex, the row says `API key`, and tasks go there
+if you choose it, and count toward `/budget day` as all work on a key does. Briefy asks before a task moves onto a key
+you did not choose for it, once for each role in a folder, and the task stands paused until you answer. An installed CLI
+that only answers the chat, such as Cursor or Copilot, is named in one line on those tabs.
 `/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
 type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
 name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
@@ -764,6 +771,11 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   their card fields where Briefy can read them, so there a payment is held by its declaration alone. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
+  The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
+  shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
+  beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
+  send. While Briefy is not running or this browser is not paired, the panel says what to run, and it connects by itself.
+  Its colours are the terminal's clay and paper themes and follow the browser's dark or light setting.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
   reports, and one whose worker puts an app on a simulator or emulator is checked there. What the worker did starts
   the check, never the words of the brief.
@@ -786,6 +798,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
   screen shows: done where it is met, else the line says what is still missing.
+  When you stop the chat, or Briefy restarts, in the middle of a browser goal, the ended turn names what the goal
+  pressed or may have pressed, never what it typed, and the chat is told before your next line.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture can bring it back as a file: the visible part of the page, or the phone's screen,
   drawn in the chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
@@ -1303,7 +1317,7 @@ in the sandbox too:
   price list (models.dev, else LiteLLM's file on GitHub, about 5 MB) so a key's models can show a price. In
   `~/.briefy/config.json`, `"update": { "check": false }` stops the first, `"auto": false` makes it a notice instead of
   an update, and `"prices": false` stops the second. The phone relay and push gateway are reached only after you pair
-  a phone; the local vision model and the Android helper are downloaded only when you ask for them.
+  a phone; the Android helper is downloaded only when you ask for it.
 - **What Briefy writes into your repository's git settings.** Two things, both in the repository's own `.git/config`,
   never in your global one. `briefy.id`: a random mark that ties this checkout to its memory under `~/.briefy`, written
   when Briefy first opens there. And, before a task first commits there, `user.name` and `user.email`, copied from the

@@ -22,15 +22,15 @@ export const unfinished = (calls: readonly string[]): string => {
 };
 
 const MS_PER_S = 1000;
+/** Whether a call's output is this error: the dispatcher answers a stopped call with one of its own (`dispatch.ts`). */
+export const answers = (output: unknown, error: string): boolean => typeof output === 'object' && output !== null && 'error' in output && output.error === error;
 /** **A cut turn says it was cut, and what it had done** (S55): a new line cut the chat's running turn, 54 s of work
  *  lost, and the turn ended on a bare word. `why` is how it was cut; then how long it had run, the tools it ran — by
  *  name, as `unfinished` says them — and whether the words it had said stand. */
 /** `open`: the calls the cut found still running, said apart: a call waiting on a card ran nothing, and "Ran: delegate"
  *  over one told the chat — and through it the owner — that a task had been filed (the third walk, 2026-11-28). */
-export const cut = (o: { readonly why: string; readonly ran: readonly string[]; readonly open?: readonly string[]; /** Reads the stop left running (`dispatch.ts LEFT`). */ readonly left?: readonly string[]; readonly said: boolean; readonly ms: number }): string => {
-  const ran = counted(o.ran);
-  const open = counted(o.open ?? []);
-  const left = counted(o.left ?? []);
-  const unfinishedCalls = `${open === '' ? '' : ` Not finished: ${open} — nothing came of it.`}${left === '' ? '' : ` Still running: ${left} — what it came to is not known.`}`;
-  return `${o.why}, ${String(Math.round(o.ms / MS_PER_S))} s in. Ran: ${ran === '' ? 'no tool' : ran}.${unfinishedCalls} ${o.said ? 'Its words so far stand.' : 'It had said nothing yet.'}`;
+export const cut = (o: { readonly why: string; readonly ran: readonly string[]; readonly open?: readonly string[]; /** Reads the stop left running (`dispatch.ts LEFT`). */ readonly left?: readonly string[]; readonly said: boolean; readonly ms: number; /** What its browser goals pressed (`memory/pressed.ts`), '' for nothing. */ readonly pressed?: string }): string => {
+  const ran = counted(o.ran), open = counted(o.open ?? []), left = counted(o.left ?? []), pressed = o.pressed ?? '';
+  const unfinishedCalls = `${open === '' ? '' : ` Not finished: ${open}${pressed === '' ? ' — nothing came of it' : ''}.`}${left === '' ? '' : ` Still running: ${left} — what it came to is not known.`}`;
+  return `${o.why}, ${String(Math.round(o.ms / MS_PER_S))} s in. Ran: ${ran === '' ? 'no tool' : ran}.${unfinishedCalls}${pressed === '' ? '' : ` Browser: ${pressed}.`} ${o.said ? 'Its words so far stand.' : 'It had said nothing yet.'}`;
 };

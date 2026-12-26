@@ -326,24 +326,15 @@ export const serve = (socket: Duplex, route: Route, wire: Wire, bounds: Bounds =
   socket.on('error', () => socket.destroy());
 };
 
-/** The events that reach a client whatever repo it is attached to: a card needs the developer wherever they are
- *  (17.1: a window on its repo opens it, and any other says that repo waits, by name), and the theme is the
- *  developer's, not a repo's (17.0 carried it here). Everything else — a worker's words, a task's rows — is the
- *  attached repo's only, or the tree would fill with another repo's work.
+/** The events that reach a client whatever repo it is attached to: a card needs the developer wherever they are, and the
+ *  theme is the developer's, not a repo's. Everything else — a worker's words, a task's rows — is the attached repo's
+ *  only, or the tree would fill with another repo's work.
  *
- *  **`shadow.changed` is a repo's, and does not cross** (R20 pass 6, B3). Shadow is earned per repo, and the one
- *  thing a client does with the event is offer the switch for the repo it is attached to — so another repo's
- *  rate reached the dial dialog with `mayConfirm` on it, and Enter confirmed this repo with that repo's number
- *  on the screen. The client applies what it is sent; which repo's it is gets decided here, once.
+ *  **`shadow.changed` and `profile.changed` do not cross**: shadow and the dial are kept per repo, and a client applies
+ *  what it is sent, so another repo's rate or position would read as this one's.
  *
- *  **Nor does `profile.changed`, for the same reason** (27.1 row 1.49). The dial is `attachRepo`'s, one per repo
- *  and not the developer's as §4 once had it, and the client puts the word on its bar as it arrives — so a dial
- *  moved in one repo read as this repo's position, with that repo's `shadow` beside it. A move of repo refetches
- *  `profile.get` (`engine/attach.ts`), so nothing stale is carried across either.
- *
- *  **`settings.changed` crosses, and carries nothing** (2026-10-01): most settings are the developer's — the review,
- *  the marks, a door — and the rest are a folder's, so the event is only "read yours again": each client asks
- *  `settings.get` for the folder it is attached to, and no repo's value is ever painted on another's dialog. */
+ *  **`settings.changed` crosses, and carries nothing**: it says only "read yours again", and each client asks
+ *  `settings.get` for the folder it is attached to. */
 /** What a bare folder's calls do not wait on while it grows into a repo (`reread`): the person's own, answered at once. */
 const AT_ONCE: ReadonlySet<string> = new Set(['turn.cancel', 'status', 'question.answer']);
 

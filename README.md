@@ -145,9 +145,10 @@ from, and `/forget` drops one.
 | `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; each needs its key or token first (`/drive login <cli>`), except an `opencode`, `aider` or `amp` tab with no sandbox, and a `kilo` from 7.8.43 on, which reads none |
 
 Each CLI keeps its own login: Briefy never reads, copies or forwards one, and sees a new sign-in without a restart.
-Codex tasks run on Briefy's own ChatGPT sign-in (`briefy login chatgpt`) or your OpenAI key. A model can also come from
-your own API key (`/key`, or exported in the shell you open briefy from, which wins; `/models` says which is used), a
-local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>`).
+Codex tasks run on Briefy's own ChatGPT sign-in (`briefy login chatgpt`, or the Codex row on the worker's tab in
+`/model`) or your OpenAI key. A model can also come from your own API key (`/key`, or exported in the shell you open
+briefy from, which wins; `/models` says which is used), a local model on Ollama, or any OpenAI-compatible server
+(`/model add <name> <url>`).
 
 ## Beyond the terminal
 

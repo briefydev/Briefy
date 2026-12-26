@@ -4,8 +4,10 @@ import { device } from './device.js';
 import { NO_CLIENT, UNASKED, WITHDRAWN } from '../harness/ask.js';
 import { handsSeed, noHands } from './hands.js';
 import { browser } from './browser.js';
+import * as browserGoals from '../browser/goals.js';
+import type { Stamped } from '../core/events.js';
 import { toolCtx } from './fixture.js';
-import { workerDrive } from '../drive/worker.js';
+import { workerDrive, type DriveRoute } from '../drive/worker.js';
 import { compileMemory } from '../memory/compile.js';
 import { forOwner } from '../memory/curator.js';
 import { keptHere } from '../memory/store-repo.js';
@@ -38,6 +40,22 @@ describe('browser tool', () => {
     expect(drive).toHaveBeenCalledTimes(2);
     expect(progress.mock.calls).toEqual([['queued'], ['queued']]);
     expect(sealed).toHaveBeenCalledTimes(0);
+  });
+
+  it('keeps a goal’s presses on its turn, each goal under an id of its own', async () => {
+    const goals = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => {
+      const pressing = (): Promise<ReturnType<typeof err<string>>> => { seed.pressed?.('these may have run: click "Send"'); return Promise.resolve(err('stopped')); };
+      return { do: pressing, check: pressing, read: pressing };
+    });
+    try {
+      const ctx = toolCtx(), rows: Stamped[] = [];
+      ctx.bus.subscribe((e) => rows.push(e));
+      const drive: DriveRoute = (work) => work(workerDrive()), on = { ...ctx, drive };
+      for (const line of ['send it', 'send the other']) await browser.invoke({ do: line, url: 'https://app.example/' }, on);
+      const acted = rows.flatMap((e) => (e.type === 'turn.acted' ? [e] : []));
+      expect(acted.map((e) => [e.turnId, e.said])).toEqual([['t1', 'these may have run: click "Send"'], ['t1', 'these may have run: click "Send"']]);
+      expect(new Set(acted.map((e) => e.goal)).size).toBe(2);
+    } finally { goals.mockRestore(); }
   });
 
   it('tells a goal’s card nobody answered from one the user refused', async () => {

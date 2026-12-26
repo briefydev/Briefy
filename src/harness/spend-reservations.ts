@@ -10,7 +10,7 @@ import type { Usage } from '../providers/types.js';
 import { SDK_RETRIES } from '../providers/fetch-observation.js';
 import { cachedInputRatio, outputRoom } from '../providers/models.js';
 import { dayStart, dayTokens, keyLine, spentOf, type KeyLine } from './spend.js';
-import { billedAKey, unpricedOnKey, workerOnAKey } from './key-spend.js';
+import { billedAKey, claimOnAKey, unpricedOnKey } from './key-spend.js';
 import { humanTokens } from './front-format.js';
 
 /** `proof: 'ledger'`: the route's own process books its usage, so the claim is settled by the leg's rows, not by
@@ -68,7 +68,7 @@ type Day = { readonly dayUsd: number; readonly now: number };
 /** What holds the day's tokens on a key beside what it spent: every claim on a key not yet settled but `current`, the
  *  claim of the task asking, the lost claims made that day, and every lost call. */
 const claimedOn = (store: Store, claims: Claims, now: number): number =>
-  lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, now);
+  lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(now))].filter((row) => claimOnAKey(row.workerId))) + callsToday(store, now);
 /** The day's line on a key for work asking `ask`, its lift sized for `want` (`spend.ts keyLine`), and what it has left. */
 const LEG = { ask: 1, want: LEG_SLICE };
 const roomFor = (store: Store, claims: Claims, at: Day, need: { readonly ask: number; readonly want: number }): { readonly line: KeyLine; readonly left: number } => {

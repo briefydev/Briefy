@@ -129,8 +129,9 @@ describe('the strip on the real frame, at 100 to 140 columns with two to five ta
 
   it('keeps every tab on the first row, each name whole and once, the row under it the pane’s, with arrows where they do not fit', () => {
     let overflowed = 0;
-    // Every second column, the owner's 124 among them, with two to five tabs: each is ~18 frames written and read back.
-    const sizes = Array.from({ length: 21 }, (_, i) => 100 + i * 2).flatMap((columns) => [2, 3, 4, 5].map((n) => ({ columns, n })));
+    // Both ends, and where the frame's shape changes with a column on either side: the board opens beside the
+    // conversation at 123, and only five tabs overflow here, up to 105, so each width up to there is its own strip.
+    const sizes = [2, 3, 4, 5].flatMap((n) => [...(n === 5 ? [101, 102, 103, 104, 105, 106, 107] : []), 100, 122, 123, 124, 140].map((columns) => ({ columns, n })));
     for (const { columns, n } of sizes) {
       let shown: Grid | null = null;
       const labels = MARKED.slice(0, n).map(([, label]) => label);

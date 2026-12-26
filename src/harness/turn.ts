@@ -2,7 +2,7 @@
 import { toolText } from '../core/tool-text.js';
 import { byStop, startedOf } from '../core/turn-started.js';
 import { picturesOpened } from '../providers/picture.js';
-import type { RequestIdentity } from '../memory/invocation-usage.js';
+import type { RequestIdentity } from '../memory/invocation-usage.js'; import { pressedIn, type ActedRow } from '../memory/pressed.js';
 import { z } from 'zod';
 import { LATENCY, RAW } from '../core/budgets.js'; import { letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
@@ -15,7 +15,7 @@ import { addUsage, answered, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, LEFT, type Dispatcher } from './dispatch.js';
 import { turnEnd, type TurnEnd } from '../providers/turn-check.js';
 import { receiptOf } from './turn-checked.js';
-import { cut, unfinished } from './turn-ending.js';
+import { answers, cut, unfinished } from './turn-ending.js';
 import { heldByCards, type HeldByCards } from './turn-cards.js';
 import { fuller, shownLess } from '../workers/mask.js';
 
@@ -210,7 +210,7 @@ const toolResults = async (cards: HeldByCards, calls: readonly ToolCall[], befor
 const lineOf = (t: TurnOptions): ChatMessage => ({ role: 'user', content: t.content ?? t.input, ...(t.images === undefined || t.images.length === 0 ? {} : { images: t.images }) });
 
 /** What a turn had done when it ended early (S55): the calls it ran, whether it had said a word, and how long it ran. */
-type SoFar = { readonly ran: readonly string[]; readonly open: readonly string[]; readonly left: readonly string[]; readonly said: boolean; readonly ms: number };
+type SoFar = { readonly ran: readonly string[]; readonly open: readonly string[]; readonly left: readonly string[]; readonly said: boolean; readonly ms: number; readonly pressed: string };
 /** The vendor's own word for a turn its session cut (`codex-heard.ts`), and how the chat says it. */
 const INTERRUPTED = 'interrupted';
 const CUT_BY_SESSION = 'stopped — its session interrupted it';
@@ -281,7 +281,7 @@ const policyOf = (t: TurnOptions, window: number | undefined): Pick<Extract<Stam
 const soFar = (calls: Calls, started: number, words: readonly string[]): SoFar => {
   const open = calls.open(), left = [...calls.left], apart = [...open, ...left];
   const finished = calls.ran.filter((name) => { const at = apart.indexOf(name); if (at >= 0) apart.splice(at, 1); return at < 0; });
-  return { ran: finished, open, left, said: words.some((s) => s.trim() !== ''), ms: performance.now() - started };
+  return { ran: finished, open, left, said: words.some((s) => s.trim() !== ''), ms: performance.now() - started, pressed: calls.pressed() };
 };
 
 /** A round the turn ends on: one with no calls, or a managed path's, whose vendor ran its own loop. No count of rounds
@@ -315,20 +315,20 @@ const closing = (t: TurnOptions, said: string, at: Ending): { readonly text: str
  *  the stop's own answer (`dispatch.ts CANCELLED`): a call waiting on a card when the turn is stopped ran nothing. Only
  *  Briefy's own, by the ids its dispatcher ran: a CLI's calls end where it says, a sub-agent's results are never heard
  *  here, and its Grep and Read go by Briefy's names for them. */
-const answers = (output: unknown, error: string): boolean => typeof output === 'object' && output !== null && 'error' in output && output.error === error;
 /** `left`: reads still running when the stop stopped waiting for them (`dispatch.ts LEFT`). */
-type Calls = { readonly ran: readonly string[]; readonly open: () => readonly string[]; readonly left: readonly string[]; readonly off: () => void };
+type Calls = { readonly ran: readonly string[]; readonly open: () => readonly string[]; readonly left: readonly string[]; readonly pressed: () => string; readonly off: () => void };
 const ranOf = (t: TurnOptions): Calls => {
-  const ran: string[] = [], left: string[] = [];
-  const open = new Map<string, string>();
+  const ran: string[] = [], left: string[] = [], acted: ActedRow[] = [], open = new Map<string, string>();
   const off = t.bus.subscribe((e) => {
-    if (e.type === 'tool.called' && e.turnId === t.turnId) {
+    if (!('turnId' in e) || e.turnId !== t.turnId) return;
+    if (e.type === 'tool.called') {
       ran.push(e.name);
       if (t.dispatcher.dispatched?.(t.turnId, e.callId) !== false) open.set(e.callId, e.name);
     }
-    if (e.type === 'tool.result' && e.turnId === t.turnId && !answers(e.output, CANCELLED)) { open.delete(e.callId); if (answers(e.output, LEFT)) left.push(e.name); }
+    if (e.type === 'tool.result' && !answers(e.output, CANCELLED)) { open.delete(e.callId); if (answers(e.output, LEFT)) left.push(e.name); }
+    if (e.type === 'turn.acted') acted.push(e);
   });
-  return { ran, open: () => [...open.values()], left, off };
+  return { ran, open: () => [...open.values()], left, pressed: () => pressedIn(acted), off };
 };
 
 /** **What was said to the turn since its last round**, each line part of it from here (`turn.steered`): the work goes on

@@ -1,22 +1,17 @@
 import { leftOut } from '../core/left-out.js';
 import { trustedBasis, inputResponded, type RequestBasis } from './task-completion.js';
 import { taskStopRevision } from './task-stop.js';
-// **A resumed task reopens its own session** (5a, 2026-10-29). Every resume started a cold session that read its way
-// back into the code from a written checkpoint: over the 48 h to 2026-10-29, resumed tasks spent 1.7B of 2.66B tokens,
-// and the turn after an update's resume read 1.67M cached tokens against 0.91M for an average turn. Most resumes follow
-// an update (each merge-queue landing restarts the daemon, and `safe-update.ts` pauses every running task for it).
+// **A resumed task reopens its own session**: a cold one reads its way back into the code from a written checkpoint, at
+// about twice the tokens of a turn, and every update pauses and resumes the running tasks (`safe-update.ts`).
 //
-// The leading agent CLIs take a stopped conversation up again by its id (`--resume`), and so does a task here, where
-// the session is still its own. What reopening needs is kept on the task's row when a leg stops short
-// of the task's end (`keptAt`), and the resume that follows takes it up (`reopenOf`) when the attempt is on the CLI that
-// wrote it and the checkout is the one it ran in — a rotation's fresh session is on purpose, and is kept. A long
-// context is no reason to start fresh: the CLI compacts its own session. The vendor's adapter carries the transcript into the next
-// worker's own home (`session-carry.ts takenUp`). Anything else starts fresh from the checkpoint, as before; the start
-// says once which way it went.
+// What reopening needs is kept on the task's row when a leg stops short of the task's end (`keptAt`). The resume takes it
+// up (`reopenOf`) when the attempt is on the CLI that wrote it and the checkout is the one it ran in — a rotation's fresh
+// session is on purpose, and is kept. A long context is no reason to start fresh: the CLI compacts its own session. The
+// vendor's adapter carries the transcript into the next worker's own home (`session-carry.ts takenUp`). Anything else
+// starts fresh from the checkpoint; the start says once which way it went.
 //
-// **And a finished task keeps its session for its review** (decision 22, 2026-11-16): a review's findings go back into
-// the session that wrote the work, warm and with its context, where it can still be reopened (`fix-line.ts
-// fixInSession`); a new fix task only where it cannot.
+// **And a finished task keeps its session for its review**: findings go back into the session that wrote the work, where
+// it can still be reopened (`fix-line.ts fixInSession`); a new fix task only where it cannot.
 import { err, mapOk, ok, type Result } from '../core/result.js';
 import { asMode } from '../core/intent.js';
 import { queuedReview } from '../core/limits.js';

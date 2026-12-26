@@ -8,7 +8,7 @@ import { calledOf, lineOf, rowsCalled } from './models.js';
 import { offlineCandidate } from './offline.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { asAdapterId, runsNoWorker, splitIdentity } from '../workers/adapter.js';
-import { frontPays, unavailableCliChats } from './index.js';
+import { frontPays, tasksOnly, unavailableCliChats } from './index.js';
 import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_CHAT_SETUP } from './logins.js';
 export { cliInstallation, planInstallation } from './cli-bins.js';
 export { calledOf, rowsCalled } from './models.js';
@@ -148,7 +148,7 @@ const pickedSaid = (said: Result<string, string>, next: Candidate, word: string)
 export const selectFront = (o: Selection, word: string, opts?: SelectOptions): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
   const [next, ...others] = rowsCalled(o.available(), word);
-  if (next === undefined) return Promise.resolve(err(`No chat model named ${word}`));
+  if (next === undefined) return Promise.resolve(err(tasksOnly(word, o.available()) ?? `No chat model named ${word}`));
   if (others.length > 0) return Promise.resolve(err(severalCalled(word, [next, ...others])));
   let durable = false;
   const done = selectingFront({ ...o, keep: async (chosen) => { await o.keep(chosen); durable = true; } }, next, opts).then((said) => pickedSaid(said, next, word));
@@ -373,7 +373,7 @@ export const cliChoice = (o: Selection & {
 };
 
 /** Where a candidate's family first stands in the preference order: its id up to and with the colon. */
-const familyRank = (c: Candidate): number => {
+const familyRank = (c: Pick<Candidate, 'id'>): number => {
   const own = c.id.slice(0, c.id.indexOf(':') + 1);
   // An installed CLI's models stand where its plan's own would: no preference names them, and they sank under every other.
   const family = own === 'claude-binary:' ? 'claude-session:' : own;
@@ -384,13 +384,13 @@ const familyRank = (c: Candidate): number => {
 /** The picker's order (task row 58): the families in preference order, each in its own sign-in's order. Ranked
  *  model by model, a model no dated preference names — every one a vendor adds — sank under every other family
  *  (the owner's opus-4-8 sat below the gpt rows). The sort is stable, so the order inside a family is the list's. */
-export const listCandidates = (available: readonly Candidate[]): readonly Candidate[] => [...available].sort((a, b) => PAID_FIRST[a.quota] - PAID_FIRST[b.quota] || cliRank(a) - cliRank(b) || familyRank(a) - familyRank(b));
+export const listCandidates = <T extends Pick<Candidate, 'id' | 'quota'>>(available: readonly T[]): readonly T[] => [...available].sort((a, b) => PAID_FIRST[a.quota] - PAID_FIRST[b.quota] || cliRank(a) - cliRank(b) || familyRank(a) - familyRank(b));
 
 /** **Your installed CLIs stand together, above the models of a plan** (2026-11-23): no preference names their rows, so
  *  Claude Code's sank to the foot of the list, under two CLIs whose sign-in was unknown and apart from Codex's — the
  *  owner, signed in on a max plan: "why cant i see claude, i already have claude". Claude first, as in `PREFERENCE`. */
-const INSTALLED_CLIS: readonly string[] = ['claude-binary:cli', 'codex-native-thread:cli'];
-const cliRank = (c: Candidate): number => {
+const INSTALLED_CLIS: readonly string[] = ['claude-binary:cli', 'codex-native-thread:cli', 'codex-thread:cli'];
+const cliRank = (c: Pick<Candidate, 'id'>): number => {
   const i = INSTALLED_CLIS.indexOf(c.id);
   if (i >= 0) return i;
   const [family, , model] = c.id.split(':');

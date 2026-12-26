@@ -282,15 +282,22 @@ describe('browser goal cancellation', () => {
     expect(off).toHaveBeenCalledTimes(1);
   });
 
-  it('does not remember a cancelled goal when its final decision arrives after the action', async () => {
-    const r = rig({ page: page(), plans: [CLICK_WAIT] });
+  it.each([
+    ['reads', ''],
+    ['changes', ' · these steps ran on the page, their effect not confirmed: click e2 "Add" · look at the page before doing any of them again'],
+  ] as const)('does not remember a cancelled goal when its final decision arrives after the action, and names a press that %s', async (does, acted) => {
+    const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does }, { step: 'wait', signal: 'idle' }] }] });
     const stop = new AbortController();
-    const caller = 'cancel-before-goal-record';
+    const caller = `cancel-before-goal-record-${does}`;
+    const kept: (readonly [runs: number, said: string])[] = [];
     const goals = goalsOn({
+      pressed: (said) => { kept.push([r.runs.length, said]); },
       ...r.deps, link: () => r.link, caller, mode: 'browse', zoom: null, looks: null, signal: stop.signal,
       cheap: (...args) => { if (r.runs.length > 0) stop.abort(); return r.deps.cheap(...args); },
     });
-    expect(await goals.do('read List', ask().start)).toEqual(err(TURN_STOPPED));
+    expect(await goals.do('read List', ask().start)).toEqual(err(`${TURN_STOPPED}${acted}`));
+    // Told before the run that presses starts, and again once the run says how it ended.
+    expect(kept).toEqual(does === 'reads' ? [] : [[0, 'these may have run: click e2 "Add" · look at the page before doing any of them again'], [1, acted.slice(' · '.length)]]);
     await inTurn(caller, () => Promise.resolve());
     expect(r.runs).toHaveLength(1);
     expect(r.judged).toHaveLength(1);
@@ -730,6 +737,60 @@ describe('driveGoal', () => {
     expect(r.runs.map((b) => b.map((s) => s.step))).toEqual([['click', 'wait', 'expect'], ['click', 'wait']]);
     // The wait this driver put after the last act did not come: said, and the validator judged the page anyway.
     expect(r.logged[0]).toBe('browser: after the last step, wait: idle did not come within 5000 ms');
+  });
+
+  describe('the presses an unfinished goal made', () => {
+    const add = { step: 'click', ref: 'e2', does: 'changes', outcome: 'adds milk' }, idle = { step: 'wait', signal: 'idle' };
+    const missed = { step: 'expect', fact: 'text', value: 'milk' }, ADDED = 'click e2 "Add" (meant to do: adds milk)';
+    /** Each run moves the page on, and a check never holds. */
+    const failing: NonNullable<RigOptions['run']> = (steps, screen) => {
+      screen.lines = [...screen.lines, `text "${String(screen.lines.length)}"`];
+      const at = steps.findIndex((s) => s.step === 'expect');
+      return at < 0 ? allDone(steps) : { of: 'run', done: at, error: `step ${String(at + 1)} expect: expected text milk, and it does not hold`, facts: [] };
+    };
+    const lineOf = async (steps: readonly object[], run: NonNullable<RigOptions['run']>): Promise<string> => {
+      const ended = await outcomeOf(rig({ page: page(), plans: [{ steps }, { steps: [] }], verdict: '{"pass": false, "reason": "no milk"}', run }));
+      expect(ended.done).toBe(false);
+      return ended.line;
+    };
+
+    it('are named in order with what they were meant to do, each but one declared to only read', async () => {
+      const line = await lineOf([{ step: 'click', ref: 'e1', does: 'reads' }, { step: 'key', text: 'Enter' }, { step: 'select', ref: 'e1', value: 'private words' }, add, idle, missed], failing);
+      expect(line).toContain(`these steps ran on the page, their effect not confirmed: key Enter; select e1 "New item"; ${ADDED} · look at the page before doing any of them again`);
+      expect(line).not.toContain('click e1');
+      expect(line).not.toContain('private words');
+    });
+
+    it('are the last ten where there are more, and the line says the rest are not kept', async () => {
+      const keys = Array.from({ length: 12 }, (_, i) => ({ step: 'key', text: `F${String(i + 1)}` }));
+      const line = await lineOf([...keys, idle, missed], failing);
+      expect(line).toContain('(the last 10 of 12; the ones before are not kept) key F3; key F4;');
+      expect(line).not.toContain('key F2;');
+    });
+
+    it('are said as ones that may have run where the press failed on the page', async () => {
+      const line = await lineOf([add, idle], () => ({ of: 'run', done: 0, error: 'step 1 click: the page went away', facts: [] }));
+      expect(line).toContain(`these may have run: ${ADDED} · look at the page`);
+      expect(line).not.toContain('these steps ran');
+    });
+
+    it('are none where the press was refused before any input', async () => {
+      expect(await lineOf([add, idle], () => ({ of: 'run', done: 0, error: 'step 1 click: the original target changed', facts: [], needsObservation: true }))).not.toContain('look at the page');
+    });
+  });
+
+  it.each([
+    ['done', '{"pass": true}', 0],
+    ['not done', '{"pass": false, "reason": "no milk"}', 1],
+  ] as const)('keeps the presses of a goal that is %s for whoever goes on only while they are owed, and never what it typed', async (_ending, verdict, owed) => {
+    const typedWords = 'words only the page may hold', kept: string[] = [];
+    const r = rig({ page: page(), verdict, plans: [{ steps: [{ step: 'type', ref: 'e1', text: typedWords }, { step: 'click', ref: 'e2', does: 'changes', outcome: `sends “${typedWords}”` }, { step: 'wait', signal: 'idle' }] }, { steps: [] }] });
+    const goals = goalsOn({ ...r.deps, pressed: (said) => { kept.push(said); }, link: () => r.link, caller: `owed-${String(owed)}`, mode: 'browse', zoom: null, looks: null });
+    const ended = await goals.do('add milk to the list', ask().start);
+    expect(ended.ok && ended.value.done).toBe(owed === 0);
+    expect(kept[0]).toContain('these may have run: click e2 "Add"');
+    expect(kept.slice(-1).filter((said) => said !== '')).toHaveLength(owed);
+    expect(kept.join('\n')).not.toContain(typedWords);
   });
 
   describe('a check that missed', () => {
@@ -1437,6 +1498,12 @@ describe('driveGoal', () => {
     expect(r.cards).toEqual([]);
     expect(r.judged).toEqual([]);
     if (recovery === 'changed again') expect(done.why).toContain('tried re-plan');
+  });
+
+  it('tries the same press again on the same screen where it was refused before any input', async () => {
+    const r: Rig = rig({ page: page(), plans: [CLICK_WAIT, CLICK_WAIT], run: (steps) => (r.runs.length === 1 ? { of: 'run', done: 0, error: 'step 1 click: the original target changed', facts: [], needsObservation: true } : allDone(steps)) });
+    await expectCompletion(r, { done: true });
+    expect(r.runs).toEqual([CLICK_WAIT.steps, CLICK_WAIT.steps]);
   });
 
   it.each(['steps', 'time'] as const)('a preflight refusal keeps the original %s budget', (limit) => withDateClock(async () => {

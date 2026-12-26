@@ -200,6 +200,8 @@ describe('worker admission uses the sign-in doctor', () => {
     onTestFinished(h.close);
     for (const id of ['1', '2', '3']) await h.start(id, { adapter: 'codex', model: null });
     const card = h.asker.pending()[0]?.questionId;
+    // What pays for the CLI may change while a task is held: its route is the same.
+    h.picks.set('2', { adapter: 'codex', model: null, billed: true });
     const next = await h.restored();
     expect(next.asker.pending().map((q) => q.questionId)).toEqual([card]);
     expect(h.resume).not.toHaveBeenCalled();

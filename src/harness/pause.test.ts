@@ -14,7 +14,7 @@ import type { AdapterId } from '../workers/adapter.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import type { Booted } from './boot.js';
 import { createHolds, type Holds } from './pause-hold.js';
-import { FIRST_JUDGED_MS, JUDGED_MS } from './task-fixture.js';
+import { FIRST_JUDGED_MS, JUDGED_MS, UNJUDGED_MS } from './task-fixture.js';
 import { BRANCHED, branchedRepo, fixtureRepo, gitIn, until } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import * as progress from './progress.js';
@@ -22,6 +22,8 @@ import { ok } from '../core/result.js';
 import { boardText } from '../tools/board.js';
 import { stateText } from './front-state.js';
 import { fakeDone } from './completion-fixture.js';
+
+vi.mock('../core/budgets.js', async (importOriginal) => (await import('../core/budgets-fixture.js')).quickWatch(await importOriginal()));
 
 const LEG_MS = 250;
 /** The head of the runner's own checkpoint prompt (tasks.ts), which is how a worker knows it is being asked. */
@@ -511,8 +513,8 @@ describe('a worker call still open', () => {
       return at < 0 ? [] : seen.slice(at).filter((e) => e.type === 'task.progress');
     };
     expect(await until(() => seen.some((e) => e.type === 'worker.tool'), FIRST_JUDGED_MS)).toBe(true);
-    // The tree changed under the open call: unheld, the watch judges it within a write's first verdict.
-    const held = !(await until(() => rowsSince('worker.tool').length > 0, FIRST_JUDGED_MS));
+    // The tree changed under the open call: unheld, the watch judges it well within this.
+    const held = !(await until(() => rowsSince('worker.tool').length > 0, 2 * UNJUDGED_MS));
     returns.resolve(undefined);
     await until(() => rowsSince('worker.result').length > 0, JUDGED_MS);
     const after = rowsSince('worker.result').map((e) => e.type === 'task.progress' && e.ok);
