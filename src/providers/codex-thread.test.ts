@@ -92,13 +92,16 @@ const answer = (threadId: string, line: string, tokenUsage: unknown = { total: u
   say('turn/completed', { turn: { id: 'tu1', status: 'completed', error: null } });
 };
 
+/** What a computer answers where nobody set anything. */
+const NO_SETTINGS = new Map<string, Readonly<Record<string, unknown>>>([['config/read', { config: {}, layers: [] }], ['configRequirements/read', { requirements: null }]]);
 const server: AppServer = {
   watch: () => () => undefined,
   call: (method, params) => {
     const p = isObject(params) ? params : {};
     asked.push({ method, params: p });
     const threadId = typeof p['threadId'] === 'string' ? p['threadId'] : 'th1';
-    if (method === 'config/read') return Promise.resolve(ok({ config: {}, layers: [] }));
+    const unset = NO_SETTINGS.get(method);
+    if (unset !== undefined) return Promise.resolve(ok(unset));
     if (method === 'thread/start' || method === 'thread/resume') return Promise.resolve(ok({ thread: { id: method === 'thread/resume' ? threadId : 'th1' }, model: 'gpt-x' }));
     if (method === 'turn/start') {
       const input = z.array(z.object({ text: z.string().optional() })).parse(p['input']);
@@ -849,7 +852,7 @@ await serveStdio({ name: 'there', eras: 'both', tools: [{ name: 'ready', descrip
       expect(asked).toEqual([]);
       owner = 'this-turn-has-a-private-owner-capability';
       expect(await events(p, request('hi'))).toEqual([{ type: 'error', message: 'codex-thread: cannot open the Briefy tool bridge' }]);
-      expect(asked).toEqual([{ method: 'config/read', params: { cwd: process.cwd(), includeLayers: true } }]);
+      expect(asked).toEqual([{ method: 'config/read', params: { cwd: process.cwd(), includeLayers: true } }, { method: 'configRequirements/read', params: {} }]);
       await expect(access(file)).rejects.toThrow('ENOENT');
       const running = events(p, request('ESC keep answering'));
       await opened.promise;

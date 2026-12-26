@@ -22,7 +22,7 @@ const REQUIRED = z.object({ requirements: z.object({
   autoReview: z.object({ requiredOnModels: z.array(z.string()).nullish() }).nullish(), featureRequirements: TABLE.nullish(),
 }).nullable() });
 const HOOKS = z.object({ data: z.array(z.object({ hooks: z.array(z.object({
-  key: z.string(), eventName: z.string(), source: z.string(), sourcePath: z.string(), enabled: z.boolean(), trustStatus: z.string().optional(),
+  key: z.string(), eventName: z.string(), source: z.string(), sourcePath: z.string(), enabled: z.boolean(), trustStatus: z.string().optional(), pluginId: z.string().nullish(),
 })) })) });
 
 type Layer = z.infer<typeof LAYER>;
@@ -123,17 +123,45 @@ export const asksEveryCall = (answer: Table): boolean => (answer['approvalPolicy
 /** Said where a thread answers another policy and no file is known to set it. */
 export const ANOTHER_POLICY = 'the Codex settings of this computer set when Codex asks, and it does not ask about every call';
 
+/** The older name Codex still reads for a feature. */
+const OLDER: Readonly<Record<string, string>> = { apps: 'connectors', hooks: 'codex_hooks', multi_agent: 'collab' };
 /** Whether a feature Briefy leaves off is on by a setting above a thread's, and where. */
-const requiredOn = (o: Imposed, feature: string): string | null =>
-  o.required?.featureRequirements?.[feature] === true || o.above.some((l) => valueAt(l.config, ['features', feature]) === true) ? whereSet(o, ['features', feature]) : null;
+const requiredOn = (o: Imposed, feature: string): string | null => {
+  const on = [feature, OLDER[feature] ?? feature].find((name) => o.required?.featureRequirements?.[name] === true || o.above.some((l) => valueAt(l.config, ['features', name]) === true));
+  return on === undefined ? null : whereSet(o, ['features', on]);
+};
 
+type Held = { readonly config: Table; readonly said: readonly string[] };
+const OFF = { enabled: false };
+const NOTHING: Held = { config: {}, said: [] };
 /** The account's apps, off for a thread where they are on by a setting above it: a server does not say which of their
  *  tools an administrator lets run without an ask. */
-const appsOff = (o: Imposed): { readonly config: Table; readonly said: readonly string[] } => {
+const appsOff = (o: Imposed): Held => {
   const by = requiredOn(o, 'apps');
-  if (by === null) return { config: {}, said: [] };
+  if (by === null) return NOTHING;
   const named = isObject(o.config['apps']) ? Object.keys(o.config['apps']) : [];
-  return { config: { apps: Object.fromEntries(['_default', ...named].map((app) => [app, { enabled: false }])) }, said: [`apps are off here: ${by} turns them on, and not every call of theirs would ask`] };
+  return { config: { apps: Object.fromEntries(['_default', ...named].map((app) => [app, OFF])) }, said: [`apps are off here: ${by} turns them on, and not every call of theirs would ask`] };
+};
+
+const pluginsIn = (config: unknown): readonly string[] => { const plugins = valueAt(config, ['plugins']); return isObject(plugins) ? Object.keys(plugins) : []; };
+/** Where a setting above a thread's turns this plugin on, or null: the highest file that says either way decides. */
+const pluginKept = ({ above }: Imposed, id: string): string | null => {
+  const layer = above.find((l) => typeof valueAt(l.config, ['plugins', id, 'enabled']) === 'boolean');
+  return layer !== undefined && valueAt(layer.config, ['plugins', id, 'enabled']) === true ? fileOf(layer) : null;
+};
+/** What stands for each plugin that no setting names, such as one installed for the account. */
+const UNNAMED = '_default';
+/** The plugins, off for a thread by name where a setting above it turns plugins on: the feature cannot be off there. */
+const pluginsOff = (o: Imposed): Held => {
+  const by = requiredOn(o, 'plugins');
+  if (by === null) return NOTHING;
+  const ids = [...new Set([UNNAMED, ...pluginsIn(o.config)])];
+  const kept = ids.flatMap((id) => { const file = pluginKept(o, id); return file === null ? [] : [`${id === UNNAMED ? 'Codex plugins that no setting names stay' : `the Codex plugin “${id}” stays`} on here: ${file} turns ${id === UNNAMED ? 'them' : 'it'} on, and Briefy may not be asked about every call`]; });
+  const off = ids.filter((id) => id !== UNNAMED && valueAt(o.config, ['plugins', id, 'enabled']) !== false && pluginKept(o, id) === null);
+  return {
+    config: { plugins: Object.fromEntries(ids.map((id) => [id, OFF])) },
+    said: [`${kept.length === 0 ? '' : 'other '}Codex plugins are off here with their tool servers${off.length === 0 ? '' : ` (${off.join(', ')})`}: ${by} turns plugins on, not every call of theirs would ask, and Codex does not say which of them an administrator allows; a Codex tab with no sandbox runs those`, ...kept],
+  };
 };
 
 const hooksHere = async (server: AppServer, cwd: string): Promise<Result<readonly Hook[], string>> => {
@@ -153,12 +181,12 @@ export const hookUnrun = async (server: AppServer, cwd: string, file: string): P
 const files = (hooks: readonly Hook[]): string => [...new Set(hooks.map((h) => h.sourcePath))].join(', ');
 
 /** Codex lists a hook only where hooks are on. The repository's is off for the thread; the computer's stays as it is. */
-const hooksOn = (hooks: Result<readonly Hook[], string>): { readonly config: Table; readonly said: readonly string[] } => {
+const hooksOn = (hooks: Result<readonly Hook[], string>): Held => {
   if (!hooks.ok) return { config: {}, said: [`Briefy could not read which Codex hooks run here: ${hooks.error}`] };
   const repo = hooks.value.filter((h) => h.source === 'project');
   const answering = hooks.value.filter((h) => h.source !== 'project' && h.eventName === 'permissionRequest');
   return {
-    config: repo.length === 0 ? {} : { hooks: { state: Object.fromEntries(repo.map((h) => [h.key, { enabled: false }])) } },
+    config: repo.length === 0 ? {} : { hooks: { state: Object.fromEntries(repo.map((h) => [h.key, OFF])) } },
     said: [
       ...(answering.length === 0 ? [] : [`a Codex hook of this computer can answer before Briefy is asked: ${files(answering)}`]),
       ...(repo.length === 0 ? [] : [`the repository’s own Codex hooks are off here: ${files(repo)}`]),
@@ -166,13 +194,27 @@ const hooksOn = (hooks: Result<readonly Hook[], string>): { readonly config: Tab
   };
 };
 
-/** What a thread of the native owner adds to its config under these settings, and what its reader is told of them. */
-export const nativeUnder = async (server: AppServer, cwd: string, o: Imposed): Promise<{ readonly config: Table; readonly said: readonly string[] }> => {
-  const listed = await hooksHere(server, cwd);
+/** The process lists a plugin's hooks whatever the thread sets: those of a plugin the thread has off do not run. */
+const listedHooks = async (server: AppServer, cwd: string, o: Imposed): Promise<Result<readonly Hook[], string>> => {
+  const first = await hooksHere(server, cwd);
   // Once more where it failed: a hook that is not named here cannot be turned off.
-  const apps = appsOff(o), hooks = hooksOn(listed.ok ? listed : await hooksHere(server, cwd)), agents = requiredOn(o, 'multi_agent');
-  return {
-    config: { ...apps.config, ...hooks.config },
-    said: [...apps.said, ...hooks.said, ...(agents === null ? [] : [`${agents} turns sub-agents on, and their calls are refused here`])],
-  };
+  const listed = first.ok ? first : await hooksHere(server, cwd);
+  const named = pluginsIn(o.config), on = requiredOn(o, 'plugins') !== null;
+  const runs = ({ pluginId }: Hook): boolean => typeof pluginId !== 'string' || (on && pluginKept(o, named.includes(pluginId) ? pluginId : UNNAMED) !== null);
+  return listed.ok ? ok(listed.value.filter(runs)) : listed;
 };
+const heldUnder = (o: Imposed, hooks: Held): Held => {
+  const apps = appsOff(o), plugins = pluginsOff(o);
+  return { config: { ...apps.config, ...plugins.config, ...hooks.config }, said: [...apps.said, ...plugins.said, ...hooks.said] };
+};
+
+/** What a thread of the native owner adds to its config under these settings, and what its reader is told of them. */
+export const nativeUnder = async (server: AppServer, cwd: string, o: Imposed): Promise<Held> => {
+  const { config, said } = heldUnder(o, hooksOn(await listedHooks(server, cwd, o))), agents = requiredOn(o, 'multi_agent');
+  return { config, said: [...said, ...(agents === null ? [] : [`${agents} turns sub-agents on, and their calls are refused here`])] };
+};
+
+/** `nativeUnder` for a chat, which runs its own sub-agents and turns hooks off by itself: its process lists the user's
+ *  hooks all the same, so they are read only where a setting above the thread's turns hooks on. */
+export const chatUnder = async (server: AppServer, cwd: string, o: Imposed): Promise<Held> =>
+  heldUnder(o, requiredOn(o, 'hooks') === null ? NOTHING : hooksOn(await listedHooks(server, cwd, o)));

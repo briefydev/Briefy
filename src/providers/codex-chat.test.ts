@@ -297,6 +297,8 @@ describe('the tool servers of the user’s Codex plugins in a chat on the instal
     world.config = { plugins: { [PLUGIN]: { enabled: true } } };
     return dir;
   };
+  /** The layers of a computer whose administrator's file sets `config`. */
+  const managed = (config: Table): readonly unknown[] => [{ name: { type: 'legacyManagedConfigTomlFromFile', file: '/etc/codex/managed_config.toml' }, config }, { name: { type: 'sessionFlags' }, config: {} }];
   const said = (events: readonly StreamEvent[]): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.text.includes(PLUGIN) ? [e.text] : []));
 
   it('start on both threads from the plugin’s folder, every call asked, with the plugins themselves off and what they leave out said once for them all', async () => {
@@ -322,6 +324,30 @@ describe('the tool servers of the user’s Codex plugins in a chat on the instal
     world.config = { plugins: { [PLUGIN]: { enabled: false } } };
     await c.line('mine', 'three');
     expect(newest(OWN).mcp_servers).not.toHaveProperty('notes');
+    await c.provider.close();
+  });
+
+  it.each([
+    { set: 'turns plugins on for everyone', config: { features: { plugins: true } }, why: /^Codex plugins are off here with their tool servers \(notes@team\): .*turns plugins on/u },
+    { set: 'names a plugin', config: { plugins: { 'other@team': { enabled: false } } }, why: /^the tool servers of your Codex plugins \(notes@team\) are off here: an administrator/u },
+  ])('are off and named in one line where an administrator’s file $set', async ({ config, why }) => {
+    await installed({ notes: { command: '/bin/notes' } });
+    world.layers = managed(config);
+    const c = await chat(), told = await c.line('mine', 'one');
+    expect(newest(OWN).mcp_servers).not.toHaveProperty('notes');
+    expect(said(told)).toEqual([expect.stringMatching(why)]);
+    await c.provider.close();
+  });
+
+  it('go off in an open chat once an administrator turns plugins on for everyone, which the chat says', async () => {
+    await installed({ notes: { command: '/bin/notes' } });
+    const c = await chat();
+    await c.line('mine', 'one');
+    expect(newest(OWN).mcp_servers).toHaveProperty('notes');
+    world.layers = managed({ features: { plugins: true } });
+    const told = await c.line('mine', 'two');
+    expect(newest(OWN).mcp_servers).not.toHaveProperty('notes');
+    expect(said(told)).toEqual([expect.stringContaining('plugins are off here with their tool servers (notes@team)')]);
     await c.provider.close();
   });
 
