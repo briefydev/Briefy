@@ -222,6 +222,7 @@ describe('the two threads of a chat on the installed Codex', () => {
     const between = world.asked.slice(before).filter((a) => a.on === OWN).map((a) => a.method);
     expect(between.filter((method) => method === 'thread/archive' || method === 'thread/resume')).toEqual([]);
     expect(calls(OWN, 'thread/resume').at(-1)).toMatchObject({ config: { shell_environment_policy: { set: { GIT_CONFIG_COUNT: '1' } } } });
+    await c.provider.close();
   });
 
   it('gives a line and a picture sent while an answer runs to the thread that writes it, and to no other', async () => {

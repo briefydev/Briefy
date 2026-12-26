@@ -941,8 +941,11 @@ describe('a codex chat on a computer whose settings change when Codex asks', () 
     at.typed = false;
     await p.ready?.(request('').prefix);
     expect([sent('thread/resume').length, resumed().sandbox]).toEqual([taken, 'danger-full-access']);
+    const before = asked.length;
     await events(p, request('from a phone'));
     expect([sent('thread/resume').length, resumed().sandbox]).toEqual([taken + 1, 'read-only']);
+    const methods = asked.slice(before).map((a) => a.method);
+    expect(methods.filter((m) => m === 'thread/resume' || m === 'turn/start')).toEqual(['thread/resume', 'turn/start']);
   });
 
   it('says nothing of a thread opened ahead of a line, and to that line only what holds for its own turn', async () => {
