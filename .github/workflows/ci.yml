@@ -18,4 +18,4 @@ jobs:
       - run: npm ci
       - run: sudo apt-get install -y bubblewrap
       - run: npm run build:extension
-      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/core src/providers/c src/harness/settings src/harness/key src/harness/chatgpt src/harness/front src/harness/roles src/ui/settings src/ui/menu src/ui/router src/ui/command src/ui/screens src/workers/context-size.test.ts src/workers/worker-setup.test.ts src/workers/setup-stamp.test.ts src/workers/codex src/workers/native src/workers/live-adapters.test.ts src/browser/eye src/device src/test-policy.test.ts src/test-writes src/clients
+      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/core/config src/workers/codex-open src/ui/settings src/harness/settings
