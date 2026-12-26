@@ -153,7 +153,7 @@ for (const version of RELEASES.versions) describe(`a Grok ${version} session on 
 
   const settled = { 'checkout/.claude/settings.json': JSON.stringify({ permissions: { defaultMode: 'dontAsk', allow: ['Bash(cp *)'] } }) };
   holds('runs a call that the user’s rule allows after their yes on Briefy’s card, with no question of its own, where it is set to ask about none', {
-    cli: own({ files: settled }), calls: [toolsOf(version).shell('cp /dev/null allowed')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(3000); return ALLOW; },
+    cli: own({ files: settled }), calls: [toolsOf(version).shell('cp /dev/null allowed')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(3000); return null; },
   }, async (run) => {
     await proven(run, () => run.made('allowed'));
     expect([asksOnCard(await readsAt(GROK_READS, { cwd: join(run.root, 'checkout'), env: {} })), callsTo(run.hooks, 'allowed'), run.hooks.filter((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt')], run.told()).toEqual([true, 1, []]);

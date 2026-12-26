@@ -33,9 +33,10 @@ const POLICIES = ['managed_config.toml', 'requirements.toml'] as const;
 const SYSTEM = '/etc/grok';
 /** The pin that has Grok run the hooks of an organization alone. Any value but `false` sets it. */
 const pinned = (settings: Settings): boolean => ['allow_managed_hooks_only', 'allowManagedHooksOnly'].some((key) => settings[key] !== undefined && settings[key] !== false);
-/** Whether the user turned a hook of Briefy's off, in any session before this one. */
+/** Where Grok keeps which hooks the user turned off. */
 const DISABLED = 'disabled-hooks';
 const offIn = (text: string): boolean => text.split('\n').some((line) => line.trim().startsWith(`plugin/${PLUGIN}/`));
+/** Whether the user turned a hook of Briefy's off, in any session before this one. */
 const turnedOff = (home: string): boolean => offIn(textIn(join(home, DISABLED)) ?? '');
 const HOOK_OFF = 'Briefy’s hook is switched off in your Grok, so here Briefy may not ask before a push, a publish, a read of a secret or a deletion of your files; its Hooks list turns it on';
 const hookOff: NonNullable<RoomDoor['hookOff']> = async ({ env }) => {
