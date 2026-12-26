@@ -69,16 +69,16 @@ export const readiesOwn = (called: string, key: string, box: (cwd: string, env: 
   if (why !== null) return Promise.reject(new NeedsSandbox(why));
   const anew = opening !== undefined && startsAnew(home, { ...opening, own });
   return Promise.resolve([
-    ...(!anew ? [] : [own === undefined ? `this is a new conversation: the one before stays in your own ${called}` : 'this is a new conversation: the one before stays with the sandbox it ran in and cannot be reached from this tab']),
+    ...(!anew ? [] : [own === undefined ? `this is a new conversation: the one before stays in your own ${called}` : 'this is a new conversation: the one before stays in the sandbox and cannot be opened here']),
     ...(own === undefined || opening === undefined ? [] : [opening.token === null ? `runs on your own ${called} sign-in, as in your terminal` : `${called} runs here on the ${key} you gave Briefy`]),
   ]);
 };
 /** Why a session of a version before the oldest checked one has the sandbox, or null. */
-export const tooOld = (called: string, version: string, from: string): string | null =>
-  newer(from, version) ? `${called} ${version} is older than ${from}, the oldest on which Briefy was checked to ask before a command publishes, reads a secret or deletes your files` : null;
+export const tooOld = (called: string, version: string, from: string, needs = `${from} or later`): string | null =>
+  newer(from, version) ? `${called} ${version} is too old for a tab with no sandbox: Briefy needs ${needs}` : null;
 /** What the row says of a conversation that a start leaves where it is. */
 const staysThere = ({ name, called }: ForkCli, { session, own }: { readonly session: string; readonly own: OwnStart | undefined }): string =>
-  own === undefined ? `this is a new conversation: the one before stays in your own ${called}, where \`${name} --session ${session}\` in this folder opens it` : 'this is a new conversation: the one before stays with the sandbox it ran in and cannot be reached from this tab';
+  own === undefined ? `this is a new conversation: the one before stays in your own ${called}, where \`${name} --session ${session}\` in this folder opens it` : 'this is a new conversation: the one before stays in the sandbox and cannot be opened here';
 
 /** Sessions with no sandbox are for OpenCode 1. */
 const SERVICE_FROM = '2.0.0';

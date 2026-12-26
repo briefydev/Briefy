@@ -13,7 +13,7 @@ export const KEYS_UNSENT = 'what you typed before this CLI had started was not s
 export const NOT_HEARD = 'this CLI has not told Briefy that it started here, so Briefy may not see what it does; if it shows a question, answer it';
 export const KEYS_KEPT = 'what you type is kept until this CLI has started; if it shows a question, answer it';
 export const KEYS_LOST = 'what you typed was not sent, so type it again';
-export const TEXT_KEPT = 'the text for it is kept until it has started';
+export const TEXT_KEPT = 'The text for it is kept until it has started';
 
 export type TrustAsked = {
   readonly undecided: () => boolean;
@@ -69,7 +69,7 @@ export const trustAsked = ({ said, draft, say: tell, answers = false, unheard = 
   };
   const saysKept = (): void => { if (keys.length > 0 && last === null) say(KEYS_KEPT); };
   const unheardInTime = (): void => {
-    if (heardHere === undefined) { say(kept.length === 0 ? NOT_HEARD : `${NOT_HEARD} · ${TEXT_KEPT}`); return; }
+    if (heardHere === undefined) { say(kept.length === 0 ? NOT_HEARD : `${NOT_HEARD}. ${TEXT_KEPT}`); return; }
     const text = taken(), typed = keys.splice(0).length > 0;
     heardHere.again([...(text === '' ? [] : [`${TEXT_UNSENT}: ${text}`]), ...(typed ? [KEYS_LOST] : [])]);
   };

@@ -107,14 +107,14 @@ describe('its start', () => {
   it('begins a new conversation where the one before is with the sandbox, or in the user’s own Goose', async () => {
     const tab = await tabIn(await tempRepo()), again = { session: 'room-1', resume: true };
     await prepared(tab, { own: null });
-    expect(await prepared(tab, { opening: again })).toContainEqual(expect.stringMatching(/stays with the sandbox/u));
+    expect(await prepared(tab, { opening: again })).toContainEqual(expect.stringMatching(/stays in the sandbox/u));
     expect(opened(tab, again).given.args).not.toContain('--resume');
     expect(await prepared(tab, { own: null, opening: { session: 'room-2', resume: true } })).toEqual([expect.stringContaining('`goose session --resume --name room-2`')]);
   });
 
   it.each([
     ['its provider runs another CLI', { env: { GOOSE_PROVIDER: 'claude-acp' } }, /provider claude-acp/u],
-    ['no provider is set up', { config: 'GOOSE_MODE: auto\n' }, /no provider set up/u],
+    ['no provider is set up', { config: 'GOOSE_MODE: auto\n' }, /has no provider yet/u],
     ['its config cannot be read', { config: '"a' }, /could not read/u],
   ])('has the sandbox where %s, with the reason', async (_, given, why) => {
     const tab = await tabIn(await tempRepo(), given);
@@ -136,7 +136,7 @@ describe('its start', () => {
     writeFileSync(join(file.cwd, '.agents'), '');
     await expect(prepared(file)).rejects.toThrow(/could not write its Goose plugin/u);
     await commitFiles(kept.cwd, { '.gitignore': '!.agents/plugins/*\n' }, 'kept');
-    await expect(prepared(kept)).rejects.toThrow(/has git keep/u);
+    await expect(prepared(kept)).rejects.toThrow(/git includes \.agents\/plugins/u);
     expect(existsSync(join(kept.cwd, '.agents'))).toBe(false);
   });
 });

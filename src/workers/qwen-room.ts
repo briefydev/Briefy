@@ -151,7 +151,7 @@ export const qwenHome = (o: Omit<Readied, 'token'>): Readonly<Record<string, str
 /** The oldest Qwen a session with no sandbox was checked on. 0.24.7 has no `onFailure`. */
 const OPEN_FROM = '0.31.1';
 const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> =>
-  Promise.resolve(newer(OPEN_FROM, version) ? `Qwen ${version} is older than ${OPEN_FROM}, the oldest on which Briefy was checked to ask before a command publishes, reads a secret or deletes your files` : null);
+  Promise.resolve(newer(OPEN_FROM, version) ? `Qwen ${version} is too old for a tab with no sandbox: Briefy needs ${OPEN_FROM} or later` : null);
 /** A checkout may have settings that the repository does not. */
 const prepared: NonNullable<RoomDoor['prepare']> = ({ cwd, own, environment }) => {
   const why = own === undefined ? null : settingsBox(cwd, variablesOf(environment));

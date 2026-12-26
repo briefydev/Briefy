@@ -55,7 +55,7 @@ export const settingIn = (env: NodeJS.ProcessEnv, key: string): Result<unknown, 
 export const providerSet = (env: NodeJS.ProcessEnv, key: string): Result<string | null, string> => mapOk(settingIn(env, key), (value) => (typeof value === 'string' && value !== '' ? value : null));
 
 const PROVIDER = 'GOOSE_PROVIDER';
-const NONE_SET = 'your Goose has no provider set up yet, which `goose configure` in your terminal does';
+const NONE_SET = 'your Goose has no provider yet: run `goose configure` in your terminal';
 /** The provider a new conversation of the user's runs on. */
 const chosen = (env: NodeJS.ProcessEnv): Result<string, string> => {
   const given = env[PROVIDER] ?? '', active = given === '' ? providerSet(env, 'active_provider') : ok(given);
@@ -79,7 +79,7 @@ export const startsOn = async (env: NodeJS.ProcessEnv, { session, resume }: { re
   return !on.ok || isApi(on.value, env) ? on : err(`Goose’s provider ${on.value} is not one Briefy knows to be a model API, ${UNASKED}`);
 };
 
-const DECIDE = 'It goes on when you type on, and `/model` changes the provider';
+const DECIDE = 'Type on to continue, or change it with `/model`';
 /** What the tab's row says as a prompt of a conversation comes, before Goose calls the provider: once for each provider whose
  *  own calls Briefy does not hear, and once where Goose's record does not say which it is. */
 export const providerSaid = (env: NodeJS.ProcessEnv): ((session: string) => Promise<string | null>) => {
@@ -90,6 +90,6 @@ export const providerSaid = (env: NodeJS.ProcessEnv): ((session: string) => Prom
     if (on === before || (on !== null && isApi(on, env))) return null;
     return on === null
       ? `Briefy could not read which provider Goose is on now, so it may not hear all its calls. ${DECIDE}`
-      : `Goose is now on its provider ${on}. Briefy does not hear that provider’s own calls, so it cannot ask before one publishes, reads a secret or deletes your files. ${DECIDE}`;
+      : `Goose is now on its provider ${on}. Briefy does not hear its calls, so it cannot ask before a publish, a read of a secret or a deletion. ${DECIDE}`;
   };
 };

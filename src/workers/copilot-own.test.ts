@@ -76,7 +76,7 @@ describe('its start', () => {
   });
 });
 
-it.each([[{}, /^Copilot asks by your own rules here/u], [ASSISTED, /^your settings start a new Copilot conversation in its assisted mode.*\/mode full-auto$/u], [DENIES, /^your settings deny addresses, so Copilot asks its own questions here$/u]])('says on its row whose rules Copilot asks by: %j', async (settings, row) => {
+it.each([[{}, /^Copilot asks by your own rules here/u], [ASSISTED, /^your settings start Copilot in its assisted mode\. .*\/mode full-auto has Briefy answer them with yes$/u], [DENIES, /^your settings deny addresses, so Copilot asks its own questions here$/u]])('says on its row whose rules Copilot asks by: %j', async (settings, row) => {
   expect((await doorOf().own?.('/w', await theirs(settings)))?.said).toEqual([expect.stringMatching(row)]);
 });
 
@@ -128,7 +128,7 @@ describe('the sandbox it has', () => {
   });
 
   onHost('is Briefy’s for a Copilot older than the one Briefy was checked on, and the row names it', async () => {
-    expect(await boxedByVersion('copilot', ['1.0.128', '1.0.129'])).toEqual([expect.stringMatching(/^Copilot 1\.0\.128 is older than 1\.0\.129/u), undefined]);
+    expect(await boxedByVersion('copilot', ['1.0.128', '1.0.129'])).toEqual([expect.stringMatching(/^Copilot 1\.0\.128 is too old for .*: Briefy needs 1\.0\.129 or later$/u), undefined]);
   });
 });
 

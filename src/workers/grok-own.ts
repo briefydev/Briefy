@@ -40,9 +40,9 @@ const profileOf = (checkout: string, env: NodeJS.ProcessEnv, system: string): st
 /** Why a session on the user's settings and those of `checkout` has the sandbox, or null. */
 const settingsBox = (checkout: string, env: NodeJS.ProcessEnv, system: string): string | null => {
   const home = homeIn(env), profile = profileOf(checkout, env, system);
-  if ([system, home].some((folder) => POLICIES.some((file) => pinned(configNow(join(folder, file)))))) return `your organization has Grok run its own hooks alone, ${UNASKED}`;
+  if ([system, home].some((folder) => POLICIES.some((file) => pinned(configNow(join(folder, file)))))) return `your organization has Grok run only the organization’s hooks, ${UNASKED}`;
   if (turnedOff(home)) return `Briefy’s hook is turned off in your Grok, whose Hooks list turns it on, ${UNASKED}`;
-  return profile === null ? null : `Grok is set to run in its own sandbox (${profile}), and Briefy’s question before a publish, a read of a secret or a deletion of your files is not known to work in there`;
+  return profile === null ? null : `Grok is set to use its own sandbox (${profile}), and Briefy may not be able to ask in there before a publish, a read of a secret or a deletion`;
 };
 /** Why Briefy could not ask about the calls of a session of Grok's. */
 export const boxesUnder = (system: string): NonNullable<RoomDoor['boxes']> => ({ repo, env }) => Promise.resolve(settingsBox(repo, env, system));
@@ -50,7 +50,7 @@ export const boxesUnder = (system: string): NonNullable<RoomDoor['boxes']> => ({
 /** The oldest Grok a session with no sandbox was checked on, and the first of a later line that was not. */
 const OPEN_FROM = '1.0.113', LATER = '2.0.0';
 const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> =>
-  Promise.resolve(tooOld('Grok', version, OPEN_FROM) ?? (newer(LATER, version) ? null : `Grok ${version} is newer than Briefy was checked on for a tab with no sandbox`));
+  Promise.resolve(tooOld('Grok', version, OPEN_FROM, `${OPEN_FROM} or a later Grok 1`) ?? (newer(LATER, version) ? null : `Grok ${version} is newer than Briefy was checked on for a tab with no sandbox`));
 
 /** The letters that answer Grok's question about trust: yes, and no, which quits it. A sign-in that has expired shows Grok's
  *  sign-in too, and nothing Grok keeps says so. */

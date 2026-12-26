@@ -52,7 +52,7 @@ describe('a conversation', () => {
     expect(await said(home, undefined)).toBe('');
     const boxed = await tempDir();
     written(boxed, { 'sessions/s1.jsonl': '' });
-    expect(await said(boxed, OWN)).toContain('stays with the sandbox');
+    expect(await said(boxed, OWN)).toContain('stays in the sandbox');
     expect(await said(boxed, OWN)).not.toContain('new conversation');
   });
 });

@@ -209,7 +209,7 @@ describe('its conversation', () => {
 
   it('that ran in the sandbox is not looked for in the user’s own', async () => {
     const home = await tempDir();
-    expect(await doorOf('opencode').prepare?.({ home, cwd: home, file: '/cli', jail: unjailed(), reads: () => true, own: OWN, opening: { session: 'ses_1', resume: true, token: null } })).toEqual([expect.stringMatching(/stays with the sandbox/u), OWN_SIGN_INS]);
+    expect(await doorOf('opencode').prepare?.({ home, cwd: home, file: '/cli', jail: unjailed(), reads: () => true, own: OWN, opening: { session: 'ses_1', resume: true, token: null } })).toEqual([expect.stringMatching(/stays in the sandbox/u), OWN_SIGN_INS]);
   });
 });
 

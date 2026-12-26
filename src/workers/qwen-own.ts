@@ -53,7 +53,7 @@ const ownSandbox = (all: readonly Settings[], env: NodeJS.ProcessEnv): boolean =
 export const settingsBox = (checkout: string, env: NodeJS.ProcessEnv): string | null => {
   const theirs = theirSettings(env), project = commentedIn(join(checkout, FOLDER, SETTINGS));
   if (hookless([theirs, project], env)) return `Qwen is set to start in a mode that runs no hooks, ${UNASKED}`;
-  if (ownSandbox([theirs, project], env)) return 'Qwen is set to run in its own sandbox, and Briefy’s question before a publish, a read of a secret or a deletion of your files is not known to work in there';
+  if (ownSandbox([theirs, project], env)) return 'Qwen is set to use its own sandbox, and Briefy may not be able to ask in there before a publish, a read of a secret or a deletion';
   return hooksOff(theirs) ? `your Qwen settings turn all hooks off, ${UNASKED}` : hooksOff(project) ? `the project’s Qwen settings turn all hooks off, ${UNASKED}` : null;
 };
 /** Why Briefy could not ask about the calls of a session of Qwen's, or could only by overriding settings. */

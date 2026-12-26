@@ -87,7 +87,7 @@ const hookFileIn = (home: string): string => join(home, CLI, PLUGINS, 'briefy-ro
 
 /** The oldest Goose a session with no sandbox was checked on. */
 const OPEN_FROM = '1.55.0';
-const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> => Promise.resolve(newer(OPEN_FROM, version) ? `Goose ${version} is older than ${OPEN_FROM}, the oldest on which Briefy was checked to ask before a command publishes, reads a secret or deletes your files` : null);
+const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> => Promise.resolve(newer(OPEN_FROM, version) ? `Goose ${version} is too old for a tab with no sandbox: Briefy needs ${OPEN_FROM} or later` : null);
 
 export const gooseRoom = roomDoor({
   prepare: goosePrepared,
