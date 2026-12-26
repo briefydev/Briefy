@@ -1,8 +1,8 @@
 // **The turns of a chat on the Codex you installed.** Its thread stays open from turn to turn, so your tool servers and
 // Briefy's bridge start once: archived after each turn, they started again on every line, and one slow to start was not
-// there yet when any line began. Its tools are still one turn's at a time (`tool-owner.ts`). A turn that does not end
-// whole archives its thread, which unloads its servers, and so does the chat's close; the next turn takes the thread up
-// again. One a killed Briefy left open is archived as the next starts (`archiveLeftOpen`), so none stays in your list.
+// there yet when any line began. Its tools are still one turn's at a time (`tool-owner.ts`). A stopped or failed turn
+// leaves it open too, since archiving ends every command the agent left running in it. A turn that was not heard to end
+// archives its thread, which stops what still runs in it, and so does the chat's close; the next turn takes it up again. One a killed Briefy left open is archived as the next starts (`archiveLeftOpen`), so none stays in your list.
 import { err, ok, toError, type Result } from '../core/result.js';
 import { cliInstallation } from './cli-bins.js';
 import { releaseServer, warmServer, type AppServer } from './codex-app.js';
@@ -12,10 +12,14 @@ import { leftThreads, toolOwner, type ToolOwner } from './tool-owner.js';
 import type { ChatRequest, StreamEvent } from './types.js';
 
 type Answer = Readonly<Record<string, unknown>>;
-export type Held = { readonly server: AppServer; readonly id: string; /** False or absent: open, or left so by a process that died. */ archived?: boolean };
+export type Held = { readonly server: AppServer; readonly id: string; /** False or absent: open, or left so by a process that died. */ archived?: boolean; /** False while a turn of it, or of a sub-agent it started, may still run. */ idle?: boolean };
 
 const OWNER_CHARS = 32;
 const UNREADY = 'needs an idle, open provider and this turn’s tool-owner capability';
+
+/** The thread, where it is open on the live process. */
+export const loadedOn = <T extends Held>(kept: T | null, connection: AppServer | null): T | null =>
+  kept?.server.alive() === true && kept.archived !== true && (connection === null || kept.server === connection) ? kept : null;
 
 /** A dead process has already unloaded its bridge; keep the archive state so its history can still resume. */
 export const installedArchive = async (server: AppServer, thread: Held): Promise<Result<Answer, string>> => {
@@ -87,8 +91,9 @@ export const installedTurns = <T extends Held>(o: Turns<T>): InstalledTurns => {
     await owned?.drop();
     return archived;
   };
-  const over = async ({ whole }: { readonly whole: boolean }): Promise<void> => {
-    if (whole && o.held()?.server.alive() === true && await owned?.rest() === true) return;
+  const over = async ({ opened }: { readonly opened: boolean }): Promise<void> => {
+    const thread = o.held();
+    if (opened && thread?.idle !== false && thread?.server.alive() === true && await owned?.rest() === true) return;
     const archived = await unloaded();
     if (!archived.ok) { closed = true; throw new Error(archived.error); }
   };
@@ -103,14 +108,15 @@ export const installedTurns = <T extends Held>(o: Turns<T>): InstalledTurns => {
     return thread;
   };
   async function* turn(req: ChatRequest, owner: string, signal: AbortSignal): AsyncGenerator<StreamEvent> {
-    let whole = false;
+    let opened = false;
     signal.throwIfAborted();
     try {
       const thread = await openFor(req, owner, signal);
+      opened = thread.ok;
       if (!thread.ok) { yield { type: 'error', message: `codex-thread: ${thread.error}` }; return; }
       signal.throwIfAborted();
-      for await (const e of o.run(thread.value, req, signal)) { whole = e.type === 'done'; yield e; }
-    } finally { await over({ whole: whole && !signal.aborted }); }
+      yield* o.run(thread.value, req, signal);
+    } finally { await over({ opened }); }
   }
   const begun = (): { readonly stop: AbortController; readonly ended: () => void } => {
     const done = Promise.withResolvers<undefined>(), stop = new AbortController();
@@ -130,12 +136,12 @@ export const installedTurns = <T extends Held>(o: Turns<T>): InstalledTurns => {
     const owner = o.owner();
     if (!canStart(owner)) throw new Error(UNREADY);
     const { stop, ended } = begun();
-    let whole = false;
+    let isOpen = false;
     try {
       const thread = await openFor(req, owner, stop.signal);
-      whole = thread.ok;
+      isOpen = thread.ok;
       return thread.ok ? ok(undefined) : thread;
-    } finally { await over({ whole }).finally(ended); }
+    } finally { await over({ opened: isOpen }).finally(ended); }
   };
   const ahead: Ahead = {
     ready: async (prefix) => {

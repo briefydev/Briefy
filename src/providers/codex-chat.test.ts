@@ -202,13 +202,14 @@ describe('the two threads of a chat on the installed Codex', () => {
     await c.provider.close();
   });
 
-  it('stops the turn on its own thread alone, and takes that thread up again on the next line', async () => {
+  it('stops the turn on its own thread alone, and goes on in that thread as it is, with what the agent left running in it', async () => {
     const c = await chat();
     await c.line('theirs', 'one');
     await stopped(c);
     expect([calls(OWN, 'turn/interrupt').length, calls(OTHER, 'turn/interrupt').length, calls(OTHER, 'thread/archive').length]).toEqual([1, 0, 0]);
     await c.line('mine', 'go on');
-    expect([calls(OWN, 'thread/start').length, calls(OWN, 'thread/resume').map((p) => p['threadId'])]).toEqual([1, calls(OWN, 'turn/interrupt').map((p) => p['threadId'])]);
+    expect(['thread/start', 'thread/archive', 'thread/resume'].map((method) => calls(OWN, method).length)).toEqual([1, 0, 0]);
+    expect(calls(OWN, 'turn/start').map((p) => p['threadId'])).toEqual([0, 1].map(() => calls(OWN, 'turn/interrupt')[0]?.['threadId']));
     await c.provider.close();
   });
 

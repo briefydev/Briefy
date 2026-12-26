@@ -662,6 +662,32 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
     await expect(access(dirname(file))).rejects.toThrow('ENOENT');
   });
 
+  it.each([
+    ['fails', 'SPENT plan', { archived: 0, resumed: 0 }],
+    ['is stopped and is never heard to end', 'ESC keep answering', { archived: 1, resumed: 1 }],
+  ])('goes on in the thread after a turn that %s, archived first only where it may still run', async (_how, line, { archived, resumed }) => {
+    fresh();
+    const original = server.call;
+    const wire = vi.spyOn(server, 'call').mockImplementation((method, params) => {
+      if (method !== 'turn/interrupt' || archived === 0) return original(method, params);
+      asked.push({ method, params: isObject(params) ? params : {} });
+      return Promise.resolve(ok({}));
+    });
+    const p = installedProvider();
+    try {
+      if (archived > 0) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const stop = new AbortController(), turn = events(p, request(line), stop.signal);
+      await vi.waitFor(() => { expect(sent('turn/start')).toHaveLength(1); });
+      if (archived > 0) { stop.abort(); await vi.runAllTimersAsync(); }
+      expect((await turn).at(-1)).toMatchObject({ type: 'error' });
+      vi.useRealTimers();
+      plansBack();
+      expect(sent('turn/interrupt')).toHaveLength(1);
+      expect(await collectText(p, request('go on'), AbortSignal.timeout(2000))).toMatchObject({ ok: true, value: { text: 'reply to go on' } });
+      expect([sent('thread/start').length, sent('thread/archive').length, sent('thread/resume').length]).toEqual([1, archived, resumed]);
+    } finally { vi.useRealTimers(); plansBack(); await p.close(); wire.mockRestore(); }
+  });
+
   it('archives a thread that a killed Briefy left open, starting Codex only where one was left', async () => {
     fresh();
     const started = processes.length, left = join(paths.toolOwners, 'codex-1-killed'), cli = { binary: () => '/installed/codex', ready: () => Promise.resolve() };
