@@ -1128,6 +1128,22 @@ describe('whose work a worker runs', () => {
     } finally { await pool.close(); }
   });
 
+  it('says yes for the user in a session whose CLI takes it, only on full-auto and once that was set at this machine', async () => {
+    let here = false;
+    const rooms: RoomSpawn[] = [], capability = capabilityNamed('codex', 'plan', [MODEL]), scripted = adapterOf(() => async function* (): AsyncGenerator<WorkerEvent> { await Promise.resolve(); }, capability);
+    const opens = (s: SpawnOptions, room: RoomSpawn): Worker => { rooms.push(room); return { ...scripted.spawn(s), open: () => true }; };
+    const holder = vi.spyOn(keeper, 'residentWorker').mockImplementation((_adapter, s, at) => opens(s, at.room));
+    const door = { ...standInDoor(await tempDir(), capability), resident: true as const, own: () => Promise.reject(new Error('its holder reads this')), reads: { callsIn: () => [], takesYes: true as const }, open: opens };
+    const { pool } = await ownOn({ profile: 'full-auto', dialledHere: () => here, size: () => 0, sessions: { sessionOpens: () => ok(undefined), sessionEnded: () => ok(undefined), sessionsOpened: () => ok(new Set()) } });
+    try {
+      await start(pool, OWN, { room: { door, spawn: { session: 'room-session', resume: false, cli: { file: '/stand-in', version: '1', note: '' }, told: () => undefined, token: null } } });
+      const said = () => rooms[0]?.asks?.({ tool: 'Bash', input: {}, id: 'c-1', log: '', cwd: '' });
+      expect(await said()).toBeNull();
+      here = true;
+      expect(await said()).toEqual({ allowed: true });
+    } finally { await pool.close(); holder.mockRestore(); }
+  });
+
   it('counts a session and its checks as sandboxed until its holder has answered, and lets both run open once it says so', async () => {
     let open = false;
     const kept: unknown[] = [], asks: SpawnOptions['onPermission'][] = [], rooms: RoomSpawn[] = [], capability = capabilityNamed('codex', 'plan', [MODEL]);

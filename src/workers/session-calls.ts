@@ -27,6 +27,16 @@ export type SessionReads = {
   /** The CLI ends a hook before the user can be expected to answer, so Briefy's card stays open after it, and its answer is
    *  for the next call that is the same. */
   readonly cardOutlasts?: true;
+  /** The CLI asks the user by its own rules and takes a yes of Briefy's hook, so the hook says it where full-auto is set at this
+   *  machine, and after a yes on Briefy's card. */
+  readonly takesYes?: true;
+  /** Whether the user has rules of their own that the CLI is to go by alone, read at each call: Briefy then gives it no yes. */
+  readonly keepsRules?: (at: SessionAt) => boolean;
+  /** A call that the daemon is late to judge is refused, whatever mode the CLI is in. */
+  readonly refusesLate?: true;
+  /** With `takesYes`: whether Briefy cannot tell what a call does that `callsIn` names nothing of, so that full-auto leaves it
+   *  to the CLI's own question. */
+  readonly unread?: (tool: string, input: unknown) => boolean;
   /** What a call hands to an agent that Briefy does not see, or publishes by a setting of the user's, in a session in this
    *  folder and environment, so that it is asked about on a card that outlasts the hook. Null for every other. */
   readonly handsTo?: (call: SessionCall, at: SessionAt) => Promise<HandOver | null>;
@@ -67,15 +77,18 @@ export const lastAsked = (): { readonly asks: (id: string) => void; readonly hea
   };
 };
 const refused = z.object({ refused: z.string() }).readonly();
-/** What the daemon answers of a call: null for one that is the CLI's own to decide, why the CLI is to ask about it, or why
- *  it does not go. */
-const callSaid = z.union([z.null(), z.string(), refused]);
+const allowed = z.object({ allowed: z.literal(true) }).readonly();
+/** The CLI is not to ask about a call: the daemon's word alone, and only to a CLI that takes it (`SessionReads.takesYes`). */
+export const ALLOWED: z.infer<typeof allowed> = { allowed: true };
+/** What the daemon answers of a call: null for one that is the CLI's own to decide, a yes to it, why the CLI is to ask about it,
+ *  or why it does not go. */
+const callSaid = z.union([z.null(), z.string(), refused, allowed]);
 export type CallSaid = z.infer<typeof callSaid>;
 /** A hook that waits for its answer. `signal`: it no longer does, for it gave up or its CLI ended it. `asked`: tells it that
  *  its call is taken, so it waits for the answer for as long as a question may take. */
 export type Waiting = { readonly signal: AbortSignal; readonly asked: () => void };
 /** The same, as the holder acts on it. */
-export type SessionCalls = (call: SessionCall, waiting?: Waiting) => Promise<z.infer<typeof refused> | { readonly asks: string } | null>;
+export type SessionCalls = (call: SessionCall, waiting?: Waiting) => Promise<z.infer<typeof refused> | z.infer<typeof allowed> | { readonly asks: string } | null>;
 
 /** A push as it is shown and asked about: the address as git has it stays with git. */
 export type StartedPush = Omit<Push, 'to'> & { /** Whether `url` is that address, with nothing of it left out. */ readonly whole: boolean; /** What tells it from another (`PermissionRequest.exact`). */ readonly exact: string };
@@ -127,21 +140,25 @@ const alone = (reads: SessionReads, found: Weighed): Awaited<ReturnType<SessionC
   return asksOnCard(reads) || found.some(({ held }) => held) ? { refused: `${whyAll(found)}, and ${NOBODY}` } : { asks: whyAll(found) };
 };
 const isLate = (said: Result<unknown, string>): boolean => !said.ok && said.error === LATE;
+/** Of a call that the holder did not read to its end the daemon may know what the holder does not. */
+const goesOnLate = (reads: SessionReads, { toEnd }: Reading): boolean => toEnd && reads.refusesLate !== true;
+/** Why a call the daemon has judged is asked about, or its word on one that is not. What the holder found, and the daemon did not, is
+ *  the CLI's to ask about, over a yes. */
+const weighing = (said: CallSaid, { found, handOver }: Pick<Reading, 'found'> & Pick<SessionCall, 'handOver'>): CallSaid =>
+  said === null || typeof said === 'string' || 'refused' in said ? said ?? handOver?.why ?? null : handOver?.why ?? (found.length === 0 ? said : null);
 const callAnswer = ({ workerId, ask, asks, ...by }: Given): SessionCalls => async (call, waiting) => {
   const { tool, input, id, log, cwd, parent, handOver } = call, reading = weighed(by, call, waiting);
   const put = async (method: string): Promise<CallSaid | undefined> => {
     const said = await ask(method, { workerId, tool, input, call: { id, log, cwd, parent, handOver } }, waiting?.signal), answer = callSaid.safeParse(said.ok ? said.value : undefined);
-    if (isLate(said)) {
-      const { found, toEnd } = await reading;
-      // Of a call that the holder did not read to its end the daemon may know what the holder does not.
-      if (found.length === 0 && (method !== 'judge' || !toEnd)) return { refused: NOT_ANSWERING };
-      if (found.length === 0) by.slow();
+    if (isLate(said) && (await reading).found.length === 0) {
+      if (method !== 'judge' || !goesOnLate(by.reads, await reading)) return { refused: NOT_ANSWERING };
+      by.slow();
     }
     return !said.ok && said.error === MOVED_CALL ? { refused: MOVED_CALL } : answer.data;
   };
   const [{ found }, said] = await Promise.all([reading, put('judge')]);
   if (said === undefined) return alone(by.reads, found);
-  const why = said ?? handOver?.why ?? null;
+  const why = weighing(said, { found, handOver });
   if (typeof why !== 'string') return why;
   // The daemon knows of secrets that the holder does not, so its word too has the hook wait, before there is a card.
   waiting?.asked();
@@ -152,6 +169,9 @@ const callAnswer = ({ workerId, ask, asks, ...by }: Given): SessionCalls => asyn
   asks(id);
   return { asks: why };
 };
+/** A yes, but where the user's own rules are to be gone by. */
+const unlessRules = (said: Awaited<ReturnType<SessionCalls>>, { reads, at }: Pick<Given, 'reads' | 'at'>): typeof said =>
+  (said !== null && 'allowed' in said && at !== undefined && reads.keepsRules?.(at) === true ? null : said);
 /** Its hook is told, where there is no answer yet, that the call is taken: the call then goes by its answer alone, and never
  *  by the time that took. */
 export const sessionCalls = (o: Given): SessionCalls => {
@@ -161,7 +181,7 @@ export const sessionCalls = (o: Given): SessionCalls => {
     const slow = setTimeout(() => { waiting?.asked(); }, TAKEN_MS);
     try {
       const handOver = o.at === undefined ? null : await o.reads.handsTo?.(call, o.at) ?? null;
-      const said = await answer(handOver === null ? call : { ...call, handOver }, waiting);
+      const said = unlessRules(await answer(handOver === null ? call : { ...call, handOver }, waiting), o);
       return handOver !== null && said !== null && 'refused' in said ? { refused: `${said.refused} ${handOver.instead}` } : said;
     } finally { clearTimeout(slow); }
   };
