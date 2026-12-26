@@ -24,6 +24,7 @@ import { landed, restored } from './switch.js';
 import { restoreClient, takeUpdate, updateCard, type ReloadState } from './reload.js';
 import { carriedFrom } from '../ui/card-queue.js';
 import type { Question } from '../ui/state.js';
+import { MASKED, type Stamped } from '../core/events.js';
 import { NO_KEYS } from '../ui/key-flags.js';
 
 /** A session attached to p-map on a client that answers nothing. */
@@ -548,5 +549,43 @@ describe('a key half typed into its card', () => {
     const { s } = half();
     updateDraft(s, (e) => reduceEditor(e, { type: 'set', text: 'from my editor' }));
     expect(afterTheKey(s).text).toBe('from my editor');
+  });
+});
+
+describe('↑ in a folder this window had not visited', () => {
+  const HERE = '/w/checker';
+  type Line = Pick<Extract<Stamped, { type: 'turn.started' }>, 'kind' | 'input' | 'from' | 'typed'>;
+  const said = (...lines: readonly Line[]): readonly Stamped[] => lines.map((line, i) => ({ type: 'turn.started', turnId: `t${String(i)}`, ...line, seq: i + 1, at: i + 1, repo: HERE }));
+
+  it('offers the lines typed there before, and no other sender’s, no button’s and no answer to a secret card', () => {
+    const tail: readonly Stamped[] = [
+      ...said(
+        { kind: 'chat', input: 'kept before rows said who typed them' },
+        { kind: 'chat', input: 'fix the login', typed: 'window' },
+        { kind: 'chat', input: 'from the phone', from: 'your phone' },
+        { kind: 'chat', input: 'from a script', from: 'briefy say' },
+        { kind: 'event', input: 'news of your own work', typed: 'here' },
+        { kind: 'command', input: '/status', typed: 'here' },
+        { kind: 'command', input: '!npm test', typed: 'here' },
+        { kind: 'task', input: 'add a README', typed: 'window' },
+      ),
+      { type: 'turn.steered', turnId: 't7', input: 'joined by anyone', seq: 9, at: 9, repo: HERE },
+      { type: 'question.asked', questionId: 'key', text: 'Paste your key', options: [], kind: 'question', secret: true, seq: 10, at: 10, repo: HERE },
+      { type: 'question.answered', questionId: 'key', answer: MASKED, seq: 11, at: 11, repo: HERE },
+      { type: 'turn.started', turnId: 't12', kind: 'chat', input: 'and the logout', typed: 'here', seq: 12, at: 12, repo: HERE },
+      { type: 'turn.steered', turnId: 't12', input: 'only the button', seq: 13, at: 13, repo: HERE },
+    ];
+    const s = booted();
+    landed(s, { ...attachment(HERE, 'fake:one'), tail }, []);
+    expect(s.state().editor.history).toEqual(['fix the login', '!npm test', 'add a README', 'and the logout', 'only the button']);
+  });
+
+  it('gives them to your draft under a card, and none to the card’s own line', () => {
+    const s = booted();
+    const card: Question = { questionId: 'key', text: 'Paste your key', options: [], kind: 'question', secret: true, repo: HERE };
+    landed(s, { ...attachment(HERE, 'fake:one'), pending: [card], tail: said({ kind: 'chat', input: 'fix the login', typed: 'here' }) }, []);
+    expect(s.state().editor.history).toEqual([]);
+    s.dispatch({ type: 'local.restore', questions: [] });
+    expect(s.state().editor.history).toEqual(['fix the login']);
   });
 });

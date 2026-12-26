@@ -8,7 +8,7 @@ import { repoCalled } from './repo-name.js';
 import { featureWord } from '../core/features.js';
 import type { Stamped } from '../core/events.js';
 import type { Profile } from '../harness/modes.js';
-import type { Editor } from './editor.js';
+import { recalled, type Editor } from './editor.js';
 import type { Focus, Ui } from './keymap.js';
 import type { CommandChoice } from '../core/command-options.js';
 import { historyItems, mentionAt, slashItems, type MenuItem, type Popup } from './menu.js';
@@ -161,6 +161,8 @@ export const popupOf = ({ focus, editor, menuIndex, files, commands, deck, folde
     const items = deckMenu(deckQuery(editor.text, input));
     return { kind: 'deck', items, index: Math.min(menuIndex, Math.max(0, items.length - 1)) };
   }
+  // A list opened by a line ↑ brought back would take the next ↑, and no older line could be reached.
+  if (recalled(editor)) return null;
   return inCard === true ? answerPopup({ editor, menuIndex, files, complete }) : linePopup({ editor, menuIndex, files, commands, folders, complete });
 };
 

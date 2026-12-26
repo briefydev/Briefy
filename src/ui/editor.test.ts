@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyEditor, expandPastes, keyToAction, reduceEditor, submitEditor, type Editor, type EditorAction, type KeyFlags } from './editor.js';
+import { emptyEditor, expandPastes, filled, keyToAction, reduceEditor, submitEditor, type Editor, type EditorAction, type KeyFlags } from './editor.js';
 
 const none: KeyFlags = { ctrl: false, meta: false, backspace: false, delete: false, leftArrow: false, rightArrow: false, upArrow: false, downArrow: false };
 // Spelled out rather than `reduce(reduceEditor, e)`: `reduce` hands its callback the array index, which since
@@ -75,6 +75,16 @@ describe('editor', () => {
     expect(e.text).toBe('one');
     e = run(e, { type: 'down' }, { type: 'down' });
     expect(e.text).toBe('thr');
+  });
+  it('takes earlier lines behind its own, each once, while you type and while you browse', () => {
+    const own = submitEditor(type(submitEditor(type(emptyEditor(), 'one')).editor, 'two')).editor;
+    const typing = filled(type(run(type(own, 'kept'), { type: 'stash' }), 'thr'), ['zero', 'one', 'half', 'zero']);
+    expect(typing).toMatchObject({ text: 'thr', stashed: 'kept', history: ['half', 'zero', 'one', 'two'] });
+    const browsing = filled(run(type(own, 'thr'), { type: 'up' }), ['zero', 'two']);
+    expect(browsing.text).toBe('two');
+    expect(run(browsing, { type: 'up' }).text).toBe('one');
+    expect(run(browsing, { type: 'up' }, { type: 'up' }).text).toBe('zero');
+    expect(run(browsing, { type: 'down' }).text).toBe('thr');
   });
   // F-e61 ledger: E61/M13.6 MULTILINE, e61-multiline/multiline,
   // "\\ Enter continues the line": submitEditor("one\\") must withhold

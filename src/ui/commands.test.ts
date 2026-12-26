@@ -97,6 +97,15 @@ describe('a `!` line with older lines that contain it', () => {
     expect(tabbed.ref.current.text).toBe('!npm run lint');
   });
 
+  it('opens no list over a line ↑ brought back until it is edited, so the next ↑ reaches the line before it', () => {
+    const history = ['!npm test -- a', '/status', '!npm test'];
+    const over = (editor: Editor): Popup => popupOf({ focus: 'input', editor, menuIndex: 0, files: [], commands: [], deck: { open: false, rows: [] }, folders: [], search: null, complete: EMPTY_COMPLETE });
+    const last = reduceEditor({ ...emptyEditor(), history }, { type: 'up' });
+    const before = reduceEditor(last, { type: 'up' });
+    expect([last.text, over(last), before.text, over(before)]).toEqual(['!npm test', null, '/status', null]);
+    expect(over(reduceEditor(before, { type: 'backspace' }))?.kind).toBe('menu');
+  });
+
   it('opens no list for a line that is only itself again', () => {
     expect(shellList('!npm test', ['!npm test'])).toBeNull();
   });

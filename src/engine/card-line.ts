@@ -6,7 +6,9 @@
 //
 // Words you leave in a row wait there until the card goes. A secret's never do: they go with the editor, however it goes.
 import { addressedCard, blankDraft, cardHolds, cardUp } from '../ui/card-model.js';
-import { emptyEditor, expandPastes, reduceEditor, remembered, type Editor } from '../ui/editor.js';
+import { typedLines } from '../core/turn-started.js';
+import type { Stamped } from '../core/events.js';
+import { emptyEditor, expandPastes, filled, reduceEditor, remembered, type Editor } from '../ui/editor.js';
 import { cardHere } from '../ui/card-home.js';
 import type { Question } from '../ui/state.js';
 import type { Session, State } from './session.js';
@@ -82,6 +84,11 @@ export const updateDraft = (s: Pick<Session, 'state' | 'set' | 'updateEditor'>, 
   const { aside } = s.state();
   if (aside === null) s.updateEditor(f);
   else s.set({ aside: { ...aside, draft: f(aside.draft) } });
+};
+
+/** The lines typed earlier in this chat, off its transcript, given to your draft's ↑: a window keeps its own in memory. */
+export const fillHistory = (s: Pick<Session, 'state' | 'set' | 'updateEditor'>, tail: readonly Stamped[]): void => {
+  updateDraft(s, (e) => filled(e, typedLines(tail)));
 };
 
 /** Words written elsewhere for the line that had the keys then: a card's row takes them while it still has them, your

@@ -2,6 +2,7 @@
 // the client always had — the decoder feeds the keymap, the keymap's commands are applied, the daemon's events
 // reduce the state, the planner plans, the grid composes, the emitter writes what changed. No framework: a
 // change marks the frame dirty, and the frame is painted at most once per FRAME_MS, immediately when idle.
+import { fillHistory } from './card-line.js';
 import { reloadCall, restoreClient, takeUpdate, updateCard } from './reload.js';
 import { showUpdate, updateSeen } from './update-shown.js';
 import { secretTakes } from '../ui/card-model.js';
@@ -349,6 +350,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   if (props.caps.reader) s.dispatch({ type: 'local.note', text: READER_ON });
   if (props.notice !== undefined) s.dispatch({ type: 'local.note', text: props.notice });
   if (raw.resume !== undefined) restoreClient(s, raw.resume);
+  fillHistory(s, props.tail);
   if (raw.reloadProblem !== undefined) updateCard(s, raw.reloadProblem);
   bell.turn('prompt');
   effects.start();
