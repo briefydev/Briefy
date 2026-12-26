@@ -152,10 +152,12 @@ export const PTY = {
   trustedFirstHookMs: 30_000, // one program start, and the user's settings, plugins, skills and own start hooks; from the vendor's documentation, as its source is not public
   geminiFirstHookMs: 30_000, // two program starts, its own and the one it starts itself in, and the user's instructions, skills and agents read; no wait for a tool server
   qwenFirstHookMs: 30_000, // two program starts too, and the user's extensions, skills and instructions read before the event
-  opencodeFirstHookMs: 45_000, // one program start, which waits for OpenCode's plugin package to be installed in each config folder that lacks it
+  opencodeFirstHookMs: 45_000, // one program start, with OpenCode's plugin package in each of its config folders
+  installMs: 300_000, // the same start where a config folder lacks that package, which OpenCode installs first; twice the longest install measured
   /** How long the `+` form goes by what a CLI said of its version. */
   ownLoginMs: 60_000,
   openMs: 120_000, // the holder's answer to an open: Briefy's extension linked, that wait for each program it starts, then a start in the sandbox
+  openInstallMs: 630_000, // …where OpenCode installs its package: `installMs` for each of two programs, then the rest
   askedHookS: 40, // the hook of a call that Briefy asks about in the CLI's own prompt: longer than the holder waits for the daemon (`keeper-peer.ts`), so its reason is heard
   draftQuietMs: 250, // a room's screen still this long before a draft is typed: a CLI redraws its prompt after its turn's last hook (Linux typed into that redraw, 2026-09-30)
   draftWaitMs: 3000, // …and a screen that never goes still takes the draft after this long all the same

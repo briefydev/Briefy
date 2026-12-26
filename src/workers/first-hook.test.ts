@@ -7,16 +7,17 @@ import { existsSync } from 'node:fs';
 import { CLOSED, heardElsewhere, heardFirst, Unheard, UNHEARD } from './first-hook.js';
 import { rawSpawn } from './fixture.js';
 import { OWN } from './own-fixture.js';
+import type { SlowStart } from './own-start.js';
 
 const WAIT_MS = 20_000;
-const started = (first?: string, hears = heardFirst) => {
+const started = (first?: string, hears = heardFirst, slow?: () => Promise<SlowStart | null>) => {
   const programs: { readonly options: SpawnOptions; readonly room: RoomSpawn }[] = [], closed: number[] = [], news: RoomNews[] = [], failed: unknown[] = [], shown: string[] = [], closes = new AbortController();
   const options = rawSpawn({ cwd: '/w', onPermission: () => Promise.resolve('deny') });
   const worker = hears({
     door: { open: (given, room) => { const n = programs.push({ options: given, room }) - 1; return { id: String(n), capability: capabilityNamed('copilot', 'plan'), send: () => channel(), interrupt: () => Promise.resolve(), close: () => { closed.push(n); return Promise.resolve(); } }; } },
-    waitMs: WAIT_MS, options, at: { closes: closes.signal, shows: ({ id }) => { shown.push(id); } },
+    waitMs: WAIT_MS, ...(slow === undefined ? {} : { slow }), options, at: { closes: closes.signal, shows: ({ id }) => { shown.push(id); } },
   }, { session: 's', resume: true, cli: { file: '/cli', version: '', note: '' }, token: null, own: OWN, told: (each) => { news.push(each); return undefined; }, ...(first === undefined ? {} : { first }) });
-  void worker.catch((e: unknown) => { failed.push(e instanceof Unheard ? { ran: e.ran, gave: e.gave, where: e.where } : e instanceof Error ? e.message : e); });
+  void worker.catch((e: unknown) => { failed.push(e instanceof Unheard ? { ran: e.ran, gave: e.gave, where: e.where, ...(e.message === UNHEARD ? {} : { why: e.message }) } : e instanceof Error ? e.message : e); });
   return { programs, closed, news, failed, worker, shown, closes };
 };
 const settled = (): Promise<unknown> => vi.advanceTimersByTimeAsync(0);
@@ -55,6 +56,35 @@ describe('a session whose CLI tells its start', () => {
     const { programs, news, worker, closed } = started();
     await programs[0]?.room.told(EXIT);
     expect([(await worker).id, news, closed]).toEqual(['0', [EXIT], []]);
+  });
+});
+
+describe('a start that takes longer for work of the CLI’s own', () => {
+  const SLOW: SlowStart = { waitMs: WAIT_MS * 3, said: 'it installs', cut: 'it was cut off' };
+
+  it.each([['is still to do, which is why the session has the sandbox', SLOW, { why: SLOW.cut }], ['is done, where the hook alone was not heard', null, {}]] as const)('has its own limit, at which that work %s', async (_what, then, why) => {
+    const slow = vi.fn<() => Promise<SlowStart | null>>().mockResolvedValueOnce(SLOW).mockResolvedValueOnce(then), { programs, closed, failed } = started(undefined, heardFirst, slow);
+    await vi.advanceTimersByTimeAsync(SLOW.waitMs - 1);
+    expect([programs.length, closed, failed]).toEqual([1, [], []]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([programs.length, closed, failed]).toEqual([1, [0], [{ ran: true, gave: false, where: 'checkout', ...why }]]);
+  });
+
+  it('has the usual limit again for the program with the first words, once that work is done', async () => {
+    const slow = vi.fn<() => Promise<SlowStart | null>>().mockResolvedValueOnce(SLOW).mockResolvedValue(null), { programs, closed, failed } = started('fix it', heardFirst, slow);
+    await vi.advanceTimersByTimeAsync(SLOW.waitMs - 1);
+    programs[0]?.options.hooked?.();
+    await settled();
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    expect([programs.length, closed, failed]).toEqual([2, [0, 1], [{ ran: true, gave: true, where: 'checkout' }]]);
+  });
+
+  it('starts no program where the session was closed meanwhile', async () => {
+    const asked = Promise.withResolvers<SlowStart | null>(), { programs, failed, closes } = started(undefined, heardFirst, () => asked.promise);
+    closes.abort();
+    asked.resolve(SLOW);
+    await settled();
+    expect([programs, failed, vi.getTimerCount()]).toEqual([[], [CLOSED], 0]);
   });
 });
 

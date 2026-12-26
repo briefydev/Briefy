@@ -12,7 +12,7 @@ import { lastWords } from './merge-after.js';
 import { failing, runChecks, type Proof } from './prove.js';
 import { git } from './results.js';
 import { reviewHead } from './review-state.js';
-import { blockingIn, firstNamed, leftUnfixed, mustFixLine, setDown, unfixedIn } from './severity.js';
+import { blockingIn, firstNamed, leftUnfixed, mustFixLine, shownFixed, unfixedIn } from './severity.js';
 
 /** Why a must-fix with no check is a note after its round, never settled: nothing Briefy can run shows it fixed. */
 export const NO_CHECK = 'it came with no check Briefy can run';
@@ -47,7 +47,7 @@ const outcomeOf = (f: Finding, p: Proof | undefined): Outcome => (!hasCheck(f) ?
 const noted = (f: Finding, p: Proof | undefined): Finding => {
   const did = outcomeOf(f, p);
   if (did === 'bare') return leftUnfixed(f, `${ROUND_SPENT}, and ${NO_CHECK} to show it fixed`);
-  if (did === 'passed') return setDown(f, 'its check passes after the one fix round');
+  if (did === 'passed') return shownFixed(f, 'its check passes after the one fix round');
   const said = leftUnfixed(f, `${ROUND_SPENT} and its check ${did === 'failed' ? 'is still red' : 'gave no result'}`), printed = (p?.evidence ?? '').trim().slice(-TAIL);
   return printed === '' ? said : { ...said, claim: `${said.claim}\nIts check printed:\n${printed}` };
 };
