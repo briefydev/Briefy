@@ -14,7 +14,7 @@ type Reply = Params | null;
 /** The question a tool call is asked as on 0.163.0, its call id after it; and the option that lets it run. */
 const QUESTION = 'mcp_tool_call_approval_';
 const ALLOW = 'Allow';
-const QUESTION_ASK = 'item/tool/requestUserInput';
+export const QUESTION_ASK = 'item/tool/requestUserInput';
 const SERVER_ASK = 'mcpServer/elicitation/request';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');

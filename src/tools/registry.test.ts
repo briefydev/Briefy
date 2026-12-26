@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { askPerson } from './ask_user.js';
 import { toolCtx as ctx } from './fixture.js';
 import { tools } from './index.js';
 import { createRegistry } from './registry.js';
@@ -47,6 +48,12 @@ describe('registry', () => {
     // `delegate` files through the front's own door (`ctx.file`, fix 2) and answers with the door's ack.
     expect(await reg.call('delegate', { task: 'pin node' }, c)).toEqual({ ok: true, value: '→ implement #1: pin node' });
     expect(await reg.call('ask_user', { text: 'merge?', options: ['yes', 'no'] }, c)).toEqual({ ok: true, value: { answer: 'yes' } });
+  });
+
+  it('raises a question for a secret as a card that masks its answer', async () => {
+    const ask = vi.fn<ToolContext['ask']>(() => Promise.resolve('hunter2'));
+    expect(await askPerson('The password?', [], { ctx: { ...ctx(), ask }, secret: true })).toEqual({ ok: true, value: 'hunter2' });
+    expect(ask).toHaveBeenCalledExactlyOnceWith('The password?', [], { kind: 'question', secret: true });
   });
 
   it('never gives what nobody answered as an answer', async () => {
