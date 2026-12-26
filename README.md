@@ -142,7 +142,7 @@ from, and `/forget` drops one.
 | Agent CLIs | What Briefy does with them |
 |---|---|
 | Codex, and one more vendor's CLI | run Briefy's tasks as workers, and open as a tab you drive |
-| `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; each needs its key or token first (`/drive login <cli>`), except a `copilot`, `opencode`, `aider`, `amp` or `pi` tab with no sandbox, and a `kilo` from 7.8.43 on, which reads none |
+| `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; each needs its key or token first (`/drive login <cli>`), except a `copilot`, `opencode`, `aider`, `amp`, `pi` or `goose` tab with no sandbox, and a `kilo` from 7.8.43 on, which reads none |
 
 Each CLI keeps its own login: Briefy never reads, copies or forwards one, and sees a new sign-in without a restart.
 Codex tasks run on Briefy's own ChatGPT sign-in (`briefy login chatgpt`, or the Codex row on the worker's tab in
@@ -169,7 +169,7 @@ briefy from, which wins; `/models` says which is used), a local model on Ollama,
   starts is in the sandbox, and a hook holds its file tools to the same lines.
 - **Your own work runs as you.** What you start in a terminal on this machine runs with your logins and no sandbox: a line
   to the chat on your plan's own CLI and the tasks it files, a task you file yourself, and a tab of the installed CLI
-  marked ✳, Codex, Gemini, Qwen, Copilot, OpenCode 1, Kilo, Aider, Amp or Pi. Every other agent's tab stays in the sandbox, and so does
+  marked ✳, Codex, Gemini, Qwen, Copilot, OpenCode 1, Kilo, Aider, Amp, Pi or Goose. Every other agent's tab stays in the sandbox, and so does
   work from anywhere else and work anyone else spoke to. `/settings own-work sandbox` keeps your own work there too. The
   guide says [what runs where](docs/guide.md#what-runs-with-no-sandbox-and-why), what still asks, and what is weaker.
 - **Some chats run their own commands outside the sandbox.** For every other line, the chat on your plan's own CLI, and the Codex chat on

@@ -19,7 +19,7 @@ import { pushOver } from './keeper-push.js';
 import { BOXED, NOT_TAKEN_IN, startOf, STAYS_SANDBOXED, type Environments, type SessionsHeld, type Start } from './keeper-start.js';
 import { BOUNDARY_CHANGED, NOT_STARTED, type KeeperOpen } from './keeper-wire.js';
 import { sessionMark } from './owned.js';
-import { loginMissing } from './own-login.js';
+import { keepsOwnKeys, loginMissing } from './own-login.js';
 import { NeedsSandbox, type OwnStart } from './own-start.js';
 import { roomHome } from './room-home.js';
 import { lastAsked, sessionCalls } from './session-calls.js';
@@ -248,7 +248,7 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     return { ...held, worker, notes: kept === null ? [] : [trust?.waits.line() ?? TEXT_WAITS] };
   };
   const begun = async (asked: KeeperOpen, by: Starting, at: Underway): Promise<Result<Running, string>> => {
-    const { door, start, egress } = by, s = start.open && door.asStarted === true ? { ...asked, room: { ...asked.room, token: null } } : asked, through = door.masks === true && s.room.token !== null, own = start.open ? s.open?.own ?? undefined : undefined;
+    const { door, start, egress } = by, s = start.open && keepsOwnKeys(door) ? { ...asked, room: { ...asked.room, token: null } } : asked, through = door.masks === true && s.room.token !== null, own = start.open ? s.open?.own ?? undefined : undefined;
     const ready = await beforeStart(() => readied(s, by, { own, through }));
     if (!ready.ok) return ready;
     const { jail } = ready.value, options = optionsOf(s, by, { jail, egress: start.told(egress, { through }) });
