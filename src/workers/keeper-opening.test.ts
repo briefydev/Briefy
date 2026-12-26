@@ -134,8 +134,8 @@ describe('a session on the user’s own sign-ins that has the sandbox', () => {
 });
 
 describe('a session of a CLI that starts as the user starts it', () => {
-  onHost('is not given the key kept in Briefy, which it is in the sandbox, and goes on as it is where it is opened again', async () => {
-    const h = await holderOf({ masks: true, asStarted: true, ownLogin: () => true });
+  onHost.each([['starts as the user starts it', { asStarted: true }], ['keeps to the user’s own sign-ins', { ownKeys: true }]] as const)('is not given the key kept in Briefy where it %s, which it is in the sandbox, and goes on as it is where it is opened again', async (_, door) => {
+    const h = await holderOf({ masks: true, ...door, ownLogin: () => true });
     try {
       const opens = (): ReturnType<typeof h.ask> => h.ask(inTerminal({ HTTPS_PROXY: 'http://p.test:1' }), 'a-key');
       expect([await opens(), await opens()]).toEqual(Array(2).fill({ open: true, row: [NO_SANDBOX] }));

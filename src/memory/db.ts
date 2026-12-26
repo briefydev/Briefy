@@ -7,7 +7,7 @@
 import { Database } from 'bun:sqlite';
 import { attempt } from '../core/result.js';
 
-type SqlValue = null | number | bigint | string | Uint8Array;
+export type SqlValue = null | number | bigint | string | Uint8Array;
 type SqlRow = Record<string, SqlValue>;
 
 /** The three calls Briefy makes of a prepared statement — the adapter's own contract, satisfied by the driver
@@ -65,10 +65,12 @@ const wrap = (db: Database): Db => {
 };
 
 export const openDb = (path: string): Db => wrap(new Database(path));
+/** A database of another program's, for reading alone. */
+export const openTheirs = (path: string): Db => wrap(new Database(path, { readonly: true }));
 /** The same file, for reading alone (scale step 4, one writer): a write through it throws, and a store not at `version`
  *  — one the daemon would migrate — is refused rather than read. */
 export const openDbReading = (path: string, version: number): Db => {
-  const db = wrap(new Database(path, { readonly: true }));
+  const db = openTheirs(path);
   const at = Number(db.prepare('PRAGMA user_version').get()?.['user_version'] ?? 0);
   if (at !== version) { db.close(); throw new Error(`this store is version ${String(at)}; this Briefy reads ${String(version)} — start the daemon once to bring it up to date`); }
   return db;
