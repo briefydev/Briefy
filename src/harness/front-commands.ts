@@ -46,7 +46,6 @@ import type { Front, FrontOptions } from './front.js';
 import { browserSaid } from '../clients/browser-said.js'; import { updatePill } from '../clients/update-pill.js';
 import { recordSaid } from '../browser/sessions.js';
 import { replaySaidFor } from '../browser/replay.js';
-import { eyeSaidFor } from '../browser/eye-said.js';
 import { loginSaid } from '../browser/login-said.js';
 import { linearSaid } from './linear-said.js';
 import { slackSaid } from '../clients/slack-said.js';
@@ -130,8 +129,6 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // only channel); the sidebar draws the same fact off `browser.changed`.
   '/browser': (_o, _front, rest) => browserSaid(rest),
   '/update': (_o, _front, rest) => (rest.length === 0 ? updatePill()?.answer() : updatePill()?.choose(rest[0] ?? '')) ?? 'updates are the daemon\'s: run briefy update', // the pill pressed; a word, the Updates row
-  // The local eye (T6 row 5, D18): off until it is asked for, one card before a byte, gone on `/eye off`.
-  '/eye': (o, _front, rest) => eyeSaidFor(rest, (what, options) => o.asker.ask(what, options)),
   // Learning (2026-09-24): idle search discovery and the planner's decisions kept — both off until turned on here.
   '/learn': (_o, _front, rest) => learnSaid(rest),
   // A site's login kept sealed (T43): two cards here, the password's a secret one; the planner never sees it.
@@ -319,7 +316,7 @@ export const phoneRefusal = (input: string, dial: Profile | null = null): string
 /** The commands whose answer can move a setting the settings dialog shows: after each one that worked comes
  *  `settings.changed` (R29), whichever door the line came in by — typed, the phone, or the dialog's own. A bare name
  *  only reads, and says nothing. */
-const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/suggest', '/theme', '/marks', '/github', '/settings', '/browser', '/learn', '/eye', '/linear', '/slack', '/context', '/login', '/model']);
+const MOVES: ReadonlySet<string> = new Set(['/effort', '/review', '/suggest', '/theme', '/marks', '/github', '/settings', '/browser', '/learn', '/linear', '/slack', '/context', '/login', '/model', '/budget', '/codex-login', '/update']);
 const moved = async (o: FrontOptions, name: string, answer: Promise<Answer> | Answer): Promise<Answer> => {
   const said = await answer;
   if (typeof said === 'string' || said.ok) o.bus.emit({ type: 'settings.changed', what: name });

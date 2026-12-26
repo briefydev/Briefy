@@ -1,6 +1,7 @@
 // What an agent is handed is what it can act on: said once, true now, in plain words.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { err } from '../core/result.js';
+import { holdSettings } from '../core/setting.js';
 import { freshStore, recording } from '../harness/fixture.js';
 import { segments } from '../harness/prefix-segments.js';
 import { compileMemory } from './compile.js';
@@ -130,6 +131,17 @@ describe('a compile, kept', () => {
     const { store: s, id } = await legacyMemory({ text: 'draw the sidebar for every future task', tags: ['goal:'], kind: 'rule', source: 'legacy' });
     onTestFinished(() => { s.close(); });
     expect(() => compileMemory(s, REPO)).toThrow(`m${String(id)}: invalid goal scope: goal:`);
+  });
+
+  it('is made again once the co-author setting moves, with no fact written', () => {
+    const s = freshStore();
+    onTestFinished(() => { s.close(); holdSettings({}); });
+    const rules = (): string => compileMemory(s, REPO).rules;
+    expect(rules()).toContain('never add co-author lines');
+    holdSettings({ '': { coauthor: 'on' } });
+    expect(rules()).not.toContain('never add co-author lines');
+    holdSettings({ '': { coauthor: 'on' }, [REPO]: { coauthor: 'off' } });
+    expect(rules()).toContain('never add co-author lines');
   });
 
   it('is made once while its facts stand, and again once a fact is kept', () => {

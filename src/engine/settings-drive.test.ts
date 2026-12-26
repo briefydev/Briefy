@@ -1,13 +1,21 @@
 // The settings dialog driven the way the owner drives it (2026-10-01): the real client loop on a terminal, real SGR
 // reports, and the claim every pointer case here makes (M1) — **a click and the key do the same thing**, asserted as
 // the same call reaching the daemon from two mounts, one driven each way.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { writeConfig } from '../core/config.js';
+import { paths } from '../core/paths.js';
+import { holdSettings } from '../core/setting.js';
+import { offlineFront } from '../harness/fixture.js';
+import { settingsHandlers } from '../harness/settings-handlers.js';
 import { agreed, askedFor, click, clickOn, emitted, findText, mount, settle, typeLine, type Mounted } from './drive-fixture.js';
 import { SETTINGS_DEMO } from '../ui/screens/settings-dialog.js';
+
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
 
 const ESC = String.fromCharCode(27);
 const DOWN = `${ESC}[B`;
 const RIGHT = `${ESC}[C`;
+const LEFT = `${ESC}[D`;
 const answer = (m: string): unknown => (m === 'settings.get' ? SETTINGS_DEMO.view : null);
 const screen = (m: Mounted): string => m.frame().join('\n');
 
@@ -70,6 +78,24 @@ describe('the settings dialog, driven', () => {
 
     expect(agreed(byClick, byKey, 'settings.set')).toEqual([{ line: '/effort high' }]);
     expect(askedFor(byClick, 'turn.run')).toEqual([]);
+  });
+
+  it('a setting pressed is the one the open dialog shows, read again from the daemon that kept it', async () => {
+    const b = await offlineFront(), table = new Map(settingsHandlers(b));
+    const m = mount({ answer: (method, params) => table.get(method)?.(params).then((r) => (r.ok ? r.value : null)) ?? null });
+    const off = b.bus.subscribe((e) => { emitted(m, e); });
+    onTestFinished(async () => { off(); await b.stop(); await writeConfig(paths.config, { prefer: {} }); holdSettings({}); });
+    await settle();
+    typeLine(m, '/settings rules');
+    m.term.feed(DOWN);
+    await vi.waitFor(() => { expect(screen(m)).toContain('block: agents are told not to add one'); });
+    m.term.feed(LEFT);
+    await vi.waitFor(() => { expect(screen(m)).toContain('allow: commits carry Briefy’s line'); });
+    expect(screen(m)).toContain('Settings · triage');
+    // The next press starts from the value now in force, so it takes it back.
+    m.term.feed(RIGHT);
+    await vi.waitFor(() => { expect(screen(m)).toContain('block: agents are told not to add one'); });
+    expect(askedFor(m, 'settings.set')).toEqual([{ setting: { coauthor: 'on' }, here: false }, { setting: { coauthor: 'off' }, here: false }]);
   });
 
   it('a paste goes into the dialog — a search for the words — never into the composer hidden behind it', async () => {

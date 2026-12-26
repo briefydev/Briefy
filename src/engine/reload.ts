@@ -10,7 +10,8 @@ import { closePending } from '../ui/cockpit-tree.js';
 import { draftOf } from '../ui/new-form.js';
 import { yourDraft } from './card-line.js';
 import { pickForReload, reloadPick } from './reload-form.js';
-import type { Session, State } from './session.js';
+import { nowOf, type Session, type State } from './session.js';
+import { keptLine, leftAfterAll } from '../ui/waiting.js';
 import { answeredHere } from './local-card.js';
 
 export const OLDER = 'Briefy updated — press 1 to reload';
@@ -20,7 +21,7 @@ const tab = z.object({ id: z.string(), tree: cockpitSizes.shape.tree.unwrap(), p
 const cockpit = z.object({ tabs: z.array(tab), at: z.number(), briefy: tab, front: z.boolean(), collapsed: z.boolean(), mode: z.enum(['keys', 'copy', 'resize']), dockCollapsed: z.boolean(), dockZoomed: z.boolean() });
 const draft = z.object({ text: z.string(), cursor: z.number(), anchor: z.number().nullable(), pastes: z.record(z.string(), z.string()), stashed: z.string().nullable() });
 /** `autoFor`: the daemon build a reload taken by itself was for (`reconnect.ts`), so the client it starts never takes it again. */
-export const reloadState = z.object({ version: z.literal(1), folder: z.string(), draft, selected: z.string().nullable(), cockpit, edges: z.object({ width: z.number(), repos: z.number(), workers: z.number(), dock: z.number(), diff: z.number().nullable() }), newTask: z.string().nullable(), newDraft: draft.optional(), newPick: reloadPick.optional(), queue: z.array(z.string()), autoFor: z.string().optional() });
+export const reloadState = z.object({ version: z.literal(1), folder: z.string(), draft, selected: z.string().nullable(), cockpit, edges: z.object({ width: z.number(), repos: z.number(), workers: z.number(), dock: z.number(), diff: z.number().nullable() }), newTask: z.string().nullable(), newDraft: draft.optional(), newPick: reloadPick.optional(), queue: z.array(keptLine), autoFor: z.string().optional() });
 export type ReloadState = z.infer<typeof reloadState>;
 
 /** The local card shares the ordinary card stack, focus, arrows, click and answer paths. No daemon question. */
@@ -40,8 +41,9 @@ export const restoreClient = (s: Session, kept: ReloadState): void => {
   const { aside } = s.state(), editor = { ...emptyEditor(), ...kept.draft };
   s.set(aside === null ? { editor } : { aside: { ...aside, draft: editor } });
   // A tab waiting for its task's number is gone with the call that would have named it.
-  s.patch({ selected: kept.selected, cockpit: closePending(kept.cockpit), cockpitAt: { ...s.state().ui.cockpitAt, ...kept.edges }, newTask: kept.newTask, ...(kept.newDraft === undefined ? {} : { newDraft: { ...emptyEditor(), ...kept.newDraft } }), ...(kept.newPick === undefined ? {} : { newPick: kept.newPick }) });
-  s.setExtra((x) => ({ ...x, queue: kept.queue }));
+  s.patch({ selected: kept.selected, cockpit: closePending(kept.cockpit), cockpitAt: { ...s.state().ui.cockpitAt, ...kept.edges }, newTask: kept.newTask, lastEnter: nowOf(s.props), ...(kept.newDraft === undefined ? {} : { newDraft: { ...emptyEditor(), ...kept.newDraft } }), ...(kept.newPick === undefined ? {} : { newPick: kept.newPick }) });
+  // The daemon went on while this window was replaced, and may have put one of the lines into the answer.
+  s.setExtra((x) => ({ ...x, queue: leftAfterAll(kept.queue, s.props.tail) }));
 };
 
 export type ReloadHooks = { readonly resume?: ReloadState; readonly reloadProblem?: string; readonly reload?: (kept: ReloadState) => void };

@@ -12,29 +12,36 @@ import { settingsSetParams } from '../core/rpc.js';
 import { keepSetting } from '../core/config.js';
 import { OWN_WORK_HERE } from '../core/own-work.js';
 import { asYouIn } from '../providers/index.js';
-import { EVERY, ownWorkParams } from '../core/setting.js';
+import { EVERY, ownWorkParams, type SettingPatch } from '../core/setting.js';
 import { memoryIdOf } from '../memory/rules.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { taking, type Handler } from './taking.js';
 import type { Booted } from './boot.js';
 import { readSettings } from './settings-view.js';
 
 /** The commands a choice in the dialog runs, and nothing else — `/model` for a server of yours typed in its row (task row
  *  127), whose answer the row says. */
-export const QUIET: ReadonlySet<string> = new Set(['/effort', '/review', '/github', '/suggest', '/theme', '/marks', '/settings', '/browser', '/learn', '/eye', '/model', '/codex-login', '/update']);
+export const QUIET: ReadonlySet<string> = new Set(['/effort', '/review', '/github', '/suggest', '/theme', '/marks', '/settings', '/browser', '/learn', '/model', '/codex-login', '/update']);
 /** A rule the rules tab sets back to Briefy's default, by its id: forgotten by the one curator, with no line in the chat. */
 const FORGET = /^\/forget\s+(\S+)$/u;
 
+/** A setting kept, then said on the bus: an open dialog reads its values again only when told that one moved. */
+const keptSaid = async (bus: Booted['bus'], scope: string, setting: SettingPatch): Promise<Result<string, string>> => {
+  const kept = await keepSetting(scope, setting);
+  if (!kept.ok) return kept;
+  bus.emit({ type: 'settings.changed', what: '/settings' });
+  return ok('');
+};
 
-export const settingsHandlers = (b: Pick<Booted, 'folder' | 'repo' | 'store' | 'tasks' | 'front' | 'curator'>): readonly (readonly [string, Handler])[] => [
+export const settingsHandlers = (b: Pick<Booted, 'bus' | 'folder' | 'repo' | 'store' | 'tasks' | 'front' | 'curator'>): readonly (readonly [string, Handler])[] => [
   ...commandOptionHandlers(b),
   ...commandPreviewHandlers(b),
   // Briefy's own ChatGPT plan (task row 106): its account, kept, signed out — the tokens stay in the daemon.
-  ...chatgptHandlers(b.store),
+  ...chatgptHandlers(b),
   ['settings.get', async (_params, _signal, who) => ok(await readSettings({ setsOwnWork: await who?.() === 'here', chat: asYouIn(b.front.candidate), cwd: b.folder, repo: b.repo, store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet }))],
   ['ownwork.set', taking(ownWorkParams, 'ownwork.set needs {own: sandbox|open|null, here?}', async (p, who) => (await who?.() === 'here' ? b.front.settings.ownWork(p) : err(OWN_WORK_HERE)))],
   ['settings.set', taking(settingsSetParams, 'settings.set needs {line} or {setting}', (p) => {
-    if ('setting' in p) return keepSetting(p.here && b.repo !== '' ? b.repo : EVERY, p.setting).then((kept) => (kept.ok ? ok('') : kept));
+    if ('setting' in p) return keptSaid(b.bus, p.here && b.repo !== '' ? b.repo : EVERY, p.setting);
     const forgot = memoryIdOf(FORGET.exec(p.line.trim())?.[1] ?? '');
     if (forgot !== null) return b.curator.forget(forgot, { quiet: true });
     const [name = ''] = p.line.trim().split(/\s+/u);

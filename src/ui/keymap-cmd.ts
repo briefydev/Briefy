@@ -30,6 +30,15 @@ export const dialTo = (profile: Profile): Command[] => [patch({ profile }), call
  *  stands (`QUIT_ASK_MS`). */
 export const DOUBLE_MS = 1000;
 
+/** **Enter on an empty line sends what waits, now**: the answer stops, and your waiting lines go next. Only a press of its
+ *  own: `lastEnter` moves with every Enter and every line queued, so the one that queued a line, the second of a double and
+ *  a held key stop nothing. A card up keeps Enter for itself. */
+export const sendNow = (c: Pick<KeyContext, 'busy' | 'turn' | 'queued' | 'question' | 'login' | 'now' | 'ui'>): Command[] | null => {
+  const running = c.busy && typeof c.turn === 'string';
+  if (!running || c.queued === 0 || c.question !== null || c.login !== null) return null;
+  return c.now - (c.ui.lastEnter ?? 0) < DOUBLE_MS ? null : [{ type: 'send-now' }, stopShown(c)];
+};
+
 /** **How long the next `^C` or `^D` quits: as long as its ask stands in the corner** (walk 5). The ask said "press ^C
  *  again to quit" for five seconds while only the first counted, and a press made after reading it asked again — the
  *  ask is meant to be read first, since it names the agents that keep running (`parting.ts`). */

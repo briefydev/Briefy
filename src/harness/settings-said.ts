@@ -26,7 +26,7 @@ const slackSaid = (v: SettingsView): string => (v.slack.connected ? (v.slack.pai
 /** Your rules that set how Briefy works (task row 93), in the rules tab's words: what each is with no rule saying otherwise. */
 const ruleOf = (v: SettingsView, kind: SettingsView['rules']['held'][number]['kind']): string | undefined => v.rules.held.find((h) => h.kind === kind)?.value;
 const rulesSaid = (v: SettingsView): string =>
-  `rules · new memory ${v.rules.fresh === 'here' && v.rules.here ? 'stays in its project' : 'holds everywhere'} · co-author line ${ruleOf(v, 'coauthor') ?? 'off'} · merge into ${ruleOf(v, 'into') ?? 'your checkout’s branch'} · work lands ${ruleOf(v, 'way') ?? 'squashed, planned work by merge commit'}`;
+  `rules · new memory ${v.rules.fresh === 'here' && v.rules.here ? 'stays in its project' : 'holds everywhere'} · co-author line ${ruleOf(v, 'coauthor') ?? 'off'}${v.rules.coauthorOut === undefined ? '' : `, but this project’s .briefy.json ${v.rules.coauthorOut} keeps it out`} · merge into ${ruleOf(v, 'into') ?? 'your checkout’s branch'} · work lands ${ruleOf(v, 'way') ?? 'squashed, planned work by merge commit'}`;
 
 /** The groups a line each, in the dialog's own order and words: work (the user's own on a line of its own), rules, limits, look, browser, doors, about. */
 type Now = { readonly folder: string; readonly mode: string; readonly theme: string };
@@ -38,7 +38,7 @@ const LINES: readonly ((v: SettingsView, now: Now) => string)[] = [
   (v) => `models · ${PLAN_CHAT_NAME} ${onOff(v, (x) => x.planChat)} · /settings plan-chat on|off`,
   (v) => `limits · ${usd(v.limits.goalUsd)} per planned work · ${usd(v.limits.dayUsd)} a day · ${String(v.limits.workers)} tasks at once`,
   (v, now) => `look · theme ${now.theme} · marks ${v.marks}`,
-  (v) => `browser · ${v.browser === '' ? 'automatic: the extension, else your open Chrome, else Briefy’s own' : `always ${v.browser}`} · learn sites ${onOff(v, (x) => x.learn.idle)} · keep plans ${onOff(v, (x) => x.learn.decisions)} · local eye ${onOff(v, (x) => x.eye)}`,
+  (v) => `browser · ${v.browser === '' ? 'automatic: the extension, else your open Chrome, else Briefy’s own' : `always ${v.browser}`} · learn sites ${onOff(v, (x) => x.learn.idle)} · keep plans ${onOff(v, (x) => x.learn.decisions)}`,
   (v) => `connections · Linear ${linearSaid(v)} · Slack ${slackSaid(v)} · phone ${v.relay ? 'set up' : 'not set up'} · code search: ${listed(v.context)} · site logins: ${listed(v.logins)} · ChatGPT plan: ${v.chatgpt ? 'connected' : 'not connected'} · API keys: ${listed((v.keys ?? []).filter((k) => k.state !== 'none').map((k) => `${k.name} ${k.state}`))} · agent keys in use: ${String(v.maskedLogins)}`,
   (v) => `about · Briefy ${v.about.version === '' ? 'from source' : v.about.version} · sandbox ${v.about.jail} · ${v.about.home}`,
   () => 'in the terminal, ^A s or ≡ settings at the foot of the sidebar opens them as a dialog',
