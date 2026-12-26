@@ -9,7 +9,7 @@ import { PTY } from '../core/budgets.js';
 import { quoted } from '../core/shell.js';
 import { sleep } from '../core/time.js';
 import { fireHook as fire, jailedAt, keptHooks, tempDir, until } from './fixture.js';
-import { answerJson, answersOf, commandFor, HELD, roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
+import { answerJson, answersOf, commandFor, HELD, roomHookCommand, UNTAKEN, watchHooks, type Hook, type HookAnswer } from './hooks.js';
 import { answersFor } from './vendor-home.js';
 import { shimmed } from './hook-clock-fixture.js';
 import { onHost } from './jail-fixture.js';
@@ -178,10 +178,12 @@ describe('a hook of a session with no sandbox', () => {
     expect(await fire(roomHookCommand(dir, 'PreToolUse', { reads: RECORDED }), PUSH)).toContain('could not read this call');
   });
 
-  it('refuses a call that is asked about and gets no answer', { timeout: 30_000 }, async () => {
+  it('refuses a call that is asked about and gets no answer, and says that the user has not answered it yet', { timeout: 30_000 }, async () => {
     const { dir } = await facts(), shim = await shimmed({ sleeps: true, paused: true });
     const watch = watchHooks(dir, (_hook, _at, waiting) => { waiting?.asked(); shim.start(); return new Promise(() => undefined); }, 'pass');
-    expect(held(await fire(shim.on(roomHookCommand(dir, 'PreToolUse', { reads: RECORDED })), PUSH))).toBe(true);
+    const out = await fire(shim.on(roomHookCommand(dir, 'PreToolUse', { reads: RECORDED })), PUSH);
+    expect(JSON.parse(out)).toEqual(JSON.parse(answerJson({ permissionDecision: 'deny', permissionDecisionReason: UNTAKEN.unanswered })));
+    expect([UNTAKEN.unanswered.includes('has not answered'), UNTAKEN.unanswered.includes('not said no'), held(out)]).toEqual([true, true, false]);
     watch.close();
   });
 });

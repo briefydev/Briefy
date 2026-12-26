@@ -24,7 +24,7 @@ import { sessionMark } from './owned.js';
 import { keepsOwnKeys, loginMissing } from './own-login.js';
 import { NeedsSandbox, type OwnStart } from './own-start.js';
 import { roomHome } from './room-home.js';
-import { lastAsked, sessionCalls, readsAt } from './session-calls.js';
+import { lastAsked, sessionCalls, readsAt, type SessionCalls } from './session-calls.js';
 import { TEXT_WAITS, trustAsked } from './trust-asked.js';
 
 const LISTEN_MS = 5000;
@@ -123,7 +123,7 @@ const programOf = async (door: RoomDoor, waitMs: number | undefined, { options, 
   await say();
   return door.open(options, room);
 };
-type Starting = { readonly door: RoomDoor; readonly reads: RoomDoor['reads']; readonly start: Start; readonly egress: Egress; readonly environment: SpawnOptions['environment']; readonly last: ReturnType<typeof lastAsked>; readonly askedAs?: string | undefined; readonly unheard?: After | undefined };
+type Starting = { readonly door: RoomDoor; readonly reads: RoomDoor['reads']; readonly start: Start; readonly egress: Egress; readonly environment: SpawnOptions['environment']; readonly last: ReturnType<typeof lastAsked>; /** The calls its CLI's hook told of, by id. */ readonly heard: Set<string>; readonly askedAs?: string | undefined; readonly unheard?: After | undefined };
 /** What the user reads while a CLI's hook is waited for. */
 const waitsFor = (adapter: string, { undecided, door }: Pick<Given, 'undecided'> & { readonly door: Pick<RoomDoor, 'hooksAwaitTrust'> }): string => {
   const { name } = cliFace(adapter);
@@ -142,6 +142,9 @@ const afterUnheard = (s: KeeperOpen, { ran, gave }: Pick<Unheard, 'ran' | 'gave'
   const room = { ...s.room, first: gave ? null : first, session: renamed ? randomUUID() : session };
   return { s: { ...s, room }, unread: gave && first !== null ? `${MAYBE_UNREAD}: ${first}` : null, ...(renamed ? { askedAs: session } : {}) };
 };
+
+/** The calls answered as before, each noted as heard. */
+const hearing = (heard: Set<string>, calls: SessionCalls): SessionCalls => (call, waiting) => { heard.add(call.id); return calls(call, waiting); };
 
 export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Promise<Result<unknown, string>>) => {
   const { rooms, environments, ask } = o;
@@ -198,9 +201,9 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     void ask('news', { workerId: s.workerId, news: withOff(told, h.off) });
   };
   const readsIn = (door: RoomDoor, { cwd }: KeeperOpen, environment: SpawnOptions['environment']): Promise<RoomDoor['reads']> => readsAt(door.reads, { cwd, env: environment?.variables() ?? process.env });
-  const openOptions = (s: KeeperOpen, { start, reads, environment, last }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'asksIn' | 'calls'> => (!start.open ? {} : {
+  const openOptions = (s: KeeperOpen, { start, reads, environment, last, heard }: Starting): Pick<SpawnOptions, 'environment' | 'session' | 'pushes' | 'asksIn' | 'calls'> => (!start.open ? {} : {
     environment, session: sessionMark(s.workerId), pushes: start.pushes, asksIn: start.asksIn,
-    ...(reads === undefined ? {} : { calls: sessionCalls({ workerId: s.workerId, ask, reads, at: { cwd: s.cwd, env: environment?.variables() ?? process.env }, weigh: o.held.weigh(s.cwd), whole: o.held.whole, slow: () => { slowIn(s); }, asks: last.asks }) }),
+    ...(reads === undefined ? {} : { calls: hearing(heard, sessionCalls({ workerId: s.workerId, ask, reads, at: { cwd: s.cwd, env: environment?.variables() ?? process.env }, weigh: o.held.weigh(s.cwd), whole: o.held.whole, slow: () => { slowIn(s); }, asks: last.asks })) }),
   });
   const optionsOf = (s: KeeperOpen, by: Starting, at: Pick<SpawnOptions, 'jail' | 'egress'>): SpawnOptions => {
     const bus = createBus();
@@ -232,10 +235,10 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     return { jail, home, news, say: (more, tab) => setup(s, more === undefined ? early : [...early, more], tab) };
   };
   /** What waits for the user's answer, in a session whose CLI may ask about trust, or more, as it starts. */
-  const trustIn = async (s: KeeperOpen, { door: { trust, signedOut, hooksAwaitTrust, firstHookMs, heardHere }, environment, unheard }: Starting, { own, home, say, worker }: Pick<Ready, 'home' | 'say'> & { readonly own: OwnStart | undefined; readonly worker: () => Worker | null }): Promise<HeldRoom['trust']> => {
+  const trustIn = async (s: KeeperOpen, { door: { trust, signedOut, hooksAwaitTrust, firstHookMs, heardHere, goesOnTrusted }, environment, unheard }: Starting, { own, home, say, worker }: Pick<Ready, 'home' | 'say'> & { readonly own: OwnStart | undefined; readonly worker: () => Worker | null }): Promise<HeldRoom['trust']> => {
     if (own === undefined || trust === undefined) return undefined;
     const env = environment?.variables() ?? process.env, tell = (line?: string): void => { void say(line); }, now = signedOut === undefined ? undefined : () => signedOut({ env, keyed: s.room.token !== null });
-    return { say: tell, waits: trustAsked({ answers: hooksAwaitTrust, unheard: unheard !== undefined, waitMs: firstHookMs, said: () => trust({ home, cwd: s.cwd, own, env }), signIn: now === undefined ? undefined : { out: await now(), now }, say: tell, draft: (text) => worker()?.draft?.(text) ?? false, ...(heardHere === undefined ? {} : { heardHere: { ...heardHere, type: (keys) => { worker()?.screen?.type(Buffer.from(keys)); }, again: (unsent) => { again(s.workerId, [...helpOf(heardHere), ...unsent]); } } }) }) };
+    return { say: tell, waits: trustAsked({ answers: hooksAwaitTrust, goesOn: goesOnTrusted, unheard: unheard !== undefined, waitMs: firstHookMs, said: () => trust({ home, cwd: s.cwd, own, env }), signIn: now === undefined ? undefined : { out: await now(), now }, say: tell, draft: (text) => worker()?.draft?.(text) ?? false, ...(heardHere === undefined ? {} : { heardHere: { ...heardHere, type: (keys) => { worker()?.screen?.type(Buffer.from(keys)); }, again: (unsent) => { again(s.workerId, [...helpOf(heardHere), ...unsent]); } } }) }) };
   };
   /** Its first words, where they wait for the user's answer about trust: a CLI that starts itself again after a yes would be
    *  given them twice. */
@@ -247,11 +250,12 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
   };
   type Row = { readonly say: Ready['say']; readonly hook: Pick<HeldRoom, 'off'> };
   /** A session's row with what the CLI's own start says on it and, while it is so, that Briefy's hook is switched off. */
-  const rowOf = ({ door, environment }: Starting, say: Ready['say'], own: OwnStart | undefined): Row => {
+  const rowOf = (s: KeeperOpen, { door, environment, heard }: Starting, { say, own, home, news }: Pick<Ready, 'say' | 'home' | 'news'> & { readonly own: OwnStart | undefined }): Row => {
     const { hookOff: now } = door, env = environment?.variables() ?? process.env;
     if (own === undefined || now === undefined) return { say, hook: {} };
     let last: string | undefined;
-    const off: HookOff = hookOff(() => now({ env }), () => { void says(last); }), says: Ready['say'] = (more) => {
+    const session = (): string => { const named = news.get('session'); return named?.kind === 'session' ? named.id : s.room.session; };
+    const off: HookOff = hookOff(() => now({ env, home, heard, session }), () => { void says(last); }), says: Ready['say'] = (more) => {
       last = more;
       const lines = [...(more === undefined ? [] : [more]), ...offOf(off)];
       return say(lines.length === 0 ? undefined : lines.join(' · '), offOf(off).length === 0 ? undefined : 'hook-off');
@@ -272,7 +276,7 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     return { ...held, worker, notes: kept === null ? [] : [trust?.waits.line() ?? TEXT_WAITS] };
   };
   const withRow = async (s: KeeperOpen, by: Starting, ready: Omit<Parameters<typeof programIn>[2], 'hook'>): Promise<Running> => {
-    const row = rowOf(by, ready.say, ready.own), ran = await tryCatch(() => programIn(s, by, { ...ready, ...row }));
+    const row = rowOf(s, by, ready), ran = await tryCatch(() => programIn(s, by, { ...ready, ...row }));
     if (ran.ok) return ran.value;
     row.hook.off?.close();
     throw ran.error;
@@ -297,7 +301,7 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     if (missing !== null) { start.end(); return err(missing); }
     const egress = createEgress(start.policy(policyOf(s.workerId)), undefined, start.rules);
     const closeProxy = (): void => { egress.close?.(); start.end(); };
-    const made = await tryCatch(() => begun(s, { door, reads, start, egress, environment, last, askedAs, unheard }, at));
+    const made = await tryCatch(() => begun(s, { door, reads, start, egress, environment, last, heard: new Set(), askedAs, unheard }, at));
     if (!made.ok || !made.value.ok) closeProxy();
     if (!made.ok) throw made.error;
     if (!made.value.ok) return made.value;

@@ -149,7 +149,7 @@ it('has Briefy’s card where a settings file that Grok goes by names the mode t
 });
 
 it('says on the row for as long as the user has Briefy’s hook switched off in Grok, and of no other hook', async () => {
-  const env = await theirs(), says = (): Promise<string | null> | undefined => doorOf().hookOff?.({ env }), off = (line: string): void => { written(env.GROK_HOME, { 'disabled-hooks': `${line}\n` }); };
+  const env = await theirs(), says = (): Promise<string | null> | undefined => doorOf().hookOff?.({ env, home: '', heard: new Set(), session: () => '' }), off = (line: string): void => { written(env.GROK_HOME, { 'disabled-hooks': `${line}\n` }); };
   expect(await says()).toBeNull();
   off('plugin/briefy-session/hooks:pre_tool_use[0].hooks[0]');
   expect(await says()).toMatch(/its Hooks list turns it on$/u);

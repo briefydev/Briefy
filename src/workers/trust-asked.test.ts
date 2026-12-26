@@ -4,7 +4,7 @@ import type { TrustSaid } from './own-start.js';
 import { KEYS_KEPT, KEYS_LOST, NOT_HEARD, TEXT_KEPT, TEXT_TYPED, TEXT_UNSENT, trustAsked } from './trust-asked.js';
 
 const LONG_MS = 60_000, LATE_MS = 30_000;
-const asked = ({ types = true, begins = 'asks', opens = true, here, ...o }: { readonly types?: boolean; readonly opens?: boolean; readonly begins?: TrustSaid; readonly answers?: boolean; readonly unheard?: boolean; readonly here?: true; readonly signIn?: { readonly out: boolean; readonly now: () => Promise<boolean> } } = {}) => {
+const asked = ({ types = true, begins = 'asks', opens = true, here, ...o }: { readonly types?: boolean; readonly opens?: boolean; readonly begins?: TrustSaid; readonly answers?: boolean; readonly unheard?: boolean; readonly goesOn?: boolean; readonly here?: true; readonly signIn?: { readonly out: boolean; readonly now: () => Promise<boolean> } } = {}) => {
   // A second session keeps the clock of the first, and its timers.
   if (!vi.isFakeTimers()) vi.useFakeTimers();
   const record: { said: TrustSaid } = { said: begins }, rows: string[] = [], drafts: string[] = [], typed: string[] = [], again = vi.fn(), heardHere = { answers: 'yn', type: (keys: Uint8Array) => { typed.push(Buffer.from(keys).toString()); }, again };
@@ -25,6 +25,16 @@ describe('text for a session whose CLI asks about trust', () => {
     waits.started(); waits.started();
     await vi.advanceTimersByTimeAsync(LONG_MS);
     expect([drafts, rows, vi.getTimerCount()]).toEqual([['one\n\ntwo'], [TEXT_TYPED], 0]);
+  });
+
+  it('goes there after a yes where the program goes on and tells no start', async () => {
+    const { rows, drafts, record, waits } = asked({ goesOn: true });
+    waits.keep('one');
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect(drafts).toEqual([]);
+    record.said = 'trusted';
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect([drafts, rows, vi.getTimerCount()]).toEqual([['one'], [TEXT_TYPED], 0]);
   });
 
   it.each([['goes there after a no too, which no new start follows', false, ['one'], [TEXT_TYPED]], ['goes with the next start where this one failed', true, [], []]])('%s', async (_what, failed, typed, said) => {

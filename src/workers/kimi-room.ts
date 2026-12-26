@@ -26,6 +26,8 @@
 //   key rides `authorization` to api.moonshot.ai `/v1/chat/completions`, over https through the jail's proxy, trusting
 //   the room's authority (`NODE_EXTRA_CA_CERTS`). The platform is the global one (platform.kimi.ai), or mainland
 //   China's (api.moonshot.cn) where your own config names it. Not yet proven with a turn: no Kimi key on this machine.
+// - **With no sandbox, as in your terminal** (`kimi-own.ts`): your own Kimi home, with Briefy's plugin in its list while a tab
+//   needs it.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
@@ -33,7 +35,9 @@ import { createLoginMask } from './egress-link.js';
 import { doorOnly } from './login-mask.js';
 import type { RoomVersions } from './room-cli.js';
 import { asGiven, doorLogin, resumedBy, roomDoor, type Opening, type Readied } from './room-door.js';
-import { type EventMap, hooksFor, sameNames, textIn, writeInstructionsTo, writeMade } from './room-home.js';
+import { EVENTS, KIMI_DIALECT, KIMI_OWN, LONGEST_CALL_S, onOwnHome } from './kimi-own.js';
+import { placed } from './opencode-own.js';
+import { hooksFor, textIn, writeInstructionsTo, writeMade } from './room-home.js';
 
 const CLI = 'kimi';
 const KEY = 'KIMI_API_KEY';
@@ -41,9 +45,6 @@ const OWN = '.kimi-code';
 
 /** Read from 2.1.1 (R23, dated 2026-10-03); the Python kimi-cli before it is refused as too old. */
 const ROOM_VERSIONS: RoomVersions = { oldest: '2.1.1', proven: '2.1.1' };
-
-/** Its events: the first CLI's names (`docs/en/customization/hooks.md`), each as the room hears it. */
-const EVENTS: EventMap = sameNames(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'StopFailure', 'Interrupt', 'SessionEnd']);
 
 /** Kimi's two open platforms (`oauth/src/open-platform.ts`): the provider id it refreshes, and its API. */
 const PLATFORMS = { global: { id: 'moonshot-ai', api: 'https://api.moonshot.ai/v1' }, mainland: { id: 'moonshot-cn', api: 'https://api.moonshot.cn/v1' } } as const;
@@ -68,9 +69,6 @@ const installedIn = (home: string): string => join(pluginsIn(home), 'installed.j
 /** When the room's plugin says it was installed: a fixed day, so its record never changes. */
 const INSTALLED = '2026-10-10T00:00:00.000Z';
 
-/** The most seconds Kimi's schema takes for a hook. */
-const LONGEST_CALL_S = 600;
-
 /** The room's plugin manifest: its hooks, the first CLI's events. */
 export const roomPlugin = (facts: string): Readonly<Record<string, unknown>> => ({
   name: PLUGIN,
@@ -90,7 +88,8 @@ export const roomArgs = (r: Opening): readonly string[] => resumedBy('--session'
 
 /** The room's home readied — its config, your instructions then Briefy's browser — and what Kimi is told to find it by:
  *  on a key you gave its rooms, a placeholder for it and its authority's certificate. */
-export const kimiHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>): Readonly<Record<string, string>> => {
+export const kimiHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked' | 'own'>): Readonly<Record<string, string>> => {
+  if (o.own !== undefined) return onOwnHome(o);
   const own = join(o.home, 'kimi');
   writeMade(join(own, 'config.toml'), roomConfig());
   writeMade(manifestIn(o.home), JSON.stringify(roomPlugin(o.facts)));
@@ -110,7 +109,9 @@ export const kimiRoom = roomDoor({
   versions: ROOM_VERSIONS,
   update: 'npm i -g @moonshot-ai/kimi-code',
   home: kimiHome,
-  args: (r) => roomArgs(r),
+  ...KIMI_OWN,
+  dialect: KIMI_DIALECT,
+  args: (r, home) => roomArgs(placed(r, home)),
   titles: null,
   floor: 'deny',
   toldOnResume: 'dropped',

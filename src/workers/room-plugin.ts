@@ -79,7 +79,7 @@ const tell = async (event, body) => {
     await new Promise((resolve) => setTimeout(resolve, Date.now() - began < ${String(QUICK_MS)} ? ${String(POLL_MS)} : ${String(SLOW_MS)}));
   }
   rmSync(stem + '.req', { force: true });
-  return over(held(event, taken ? undefined : cards?.silent));
+  return over(held(event, taken ? cards?.unanswered : cards?.silent));
 };
 const refusal = (answer) => {
   const said = answer === '' ? null : JSON.parse(answer).hookSpecificOutput;

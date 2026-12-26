@@ -217,6 +217,19 @@ describe('whether a worker starts open', () => {
     expect([open, notes]).toEqual([[false, true], [['1', `${SANDBOXED}its settings turn hooks off`]]]);
   });
 
+  it.each<{ readonly what: string; readonly pool?: Partial<Pool>; readonly boxed?: string; readonly git?: WorkerGitResult; readonly asked: boolean }>([
+    { what: 'would open', asked: true },
+    { what: 'ran in the sandbox before', pool: { ranSandboxed: () => true }, asked: false },
+    { what: 'has a CLI too old for it', boxed: 'too old', asked: false },
+    { what: 'has a git that cannot be read', git: { ok: false, error: 'no git' }, asked: false },
+    { what: 'goes on with a program that runs', pool: { liveAs: () => Promise.resolve(ok('open')) }, asked: false },
+  ])('gives a session’s CLI a way to ask the user only where that changes the start: one that $what', async ({ pool, boxed, git, asked }) => {
+    const permit = vi.fn(() => Promise.resolve(null)), given: unknown[] = [], cli = { file: '', version: '', note: '', ...(boxed === undefined ? {} : { boxed }) };
+    const { starts } = noted({}, pool), door = { ...ROOM.door, boxes: (at: { readonly ask?: unknown; readonly keyed?: boolean }) => { given.push([at.ask === permit, at.keyed]); return Promise.resolve(null); } };
+    await starts.readGit({ ...START, room: { door, spawn: { cli, permit, token: 'kept' } } }, reads(git));
+    expect(given).toEqual([[asked, true]]);
+  });
+
   it.each<{ readonly what: string; readonly start: Partial<Start> }>([
     { what: 'a review', start: { mode: 'review' } },
     { what: 'an answer', start: { answer: true } },

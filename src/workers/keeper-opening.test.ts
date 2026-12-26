@@ -414,6 +414,25 @@ describe('a session whose hook is waited for', () => {
     } finally { await h.end(); }
   });
 
+  onHost('says in the bar too that its CLI ran a call which the hook did not tell of, and that the hook is switched off', async () => {
+    clocked();
+    const now = { ran: 'c-1', switched: false }, seen = new Set<string>();
+    const h = await holderOf({ reads: READS, hookOff: ({ heard, home, session }) => { seen.add(`${session()} ${home}`); return Promise.resolve(now.switched ? 'switched off' : heard.has(now.ran) ? null : 'a call was not told of'); } });
+    try {
+      const { w } = sideOf(h);
+      await programs(h, 1);
+      await h.spawns[0]?.told({ kind: 'session', id: 'named' });
+      const last = async (): Promise<unknown> => { await vi.advanceTimersByTimeAsync(2000); return [h.did.findLast((each) => each.startsWith('told')), h.tabs.at(-1)]; };
+      expect(await last()).toEqual([`told ${NO_SANDBOX} · a call was not told of`, 'hook-off']);
+      await h.given[0]?.calls?.({ tool: 'Read', input: {}, id: 'c-1', log: '', cwd: '' });
+      expect(await last()).toEqual([`told ${NO_SANDBOX}`, undefined]);
+      now.switched = true;
+      expect(await last()).toEqual([`told ${NO_SANDBOX} · switched off`, 'hook-off']);
+      expect([...seen].at(-1)).toBe(`named ${h.vendorHome}`);
+      await w.close();
+    } finally { await h.end(); }
+  });
+
   onHost('is not waited for in a session that has the sandbox', async () => {
     const h = await holderOf({ firstHookMs: 60_000 });
     try { expect(await h.ask()).toEqual({ open: false, row: [] }); } finally { await h.end(); }

@@ -142,7 +142,7 @@ from, and `/forget` drops one.
 | Agent CLIs | What Briefy does with them |
 |---|---|
 | Codex, and one more vendor's CLI | run Briefy's tasks as workers, and open as a tab you drive |
-| `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; each needs its key or token first (`/drive login <cli>`), except a `copilot`, `grok`, `opencode`, `crush`, `aider`, `amp`, `pi` or `goose` tab with no sandbox, and a `kilo` from 7.8.43 on, which reads none |
+| `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; each needs its key or token first (`/drive login <cli>`), except a `copilot`, `grok`, `opencode`, `crush`, `aider`, `amp`, `pi`, `goose` or `kimi` tab with no sandbox, and a `kilo` from 7.8.43 on, which reads none |
 
 Each CLI keeps its own login: Briefy never reads, copies or forwards one, and sees a new sign-in without a restart.
 Codex tasks run on Briefy's own ChatGPT sign-in (`briefy login chatgpt`, or the Codex row on the worker's tab in

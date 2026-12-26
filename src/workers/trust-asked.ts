@@ -38,6 +38,8 @@ type Asked = {
   readonly answers?: boolean | undefined;
   /** Its CLI told no start in the checkout, and does elsewhere: a question other than about trust may be open. */
   readonly unheard?: boolean | undefined;
+  /** After a yes the open program goes on, and tells no start of it. */
+  readonly goesOn?: boolean | undefined;
   /** How long a start may take, from the user's yes in the open program, before the row says that none was told. */
   readonly waitMs?: number | undefined;
   readonly draft: NonNullable<Worker['draft']>;
@@ -49,7 +51,7 @@ type Asked = {
   readonly say: (line?: string) => void;
 };
 /** `said`: what the CLI's record says now. A yes has the CLI start itself again, so text waits for that start; a no does not. */
-export const trustAsked = ({ said, draft, say: tell, answers = false, unheard = false, waitMs, heardHere, signIn }: Asked): TrustAsked => {
+export const trustAsked = ({ said, draft, say: tell, answers = false, unheard = false, goesOn = false, waitMs, heardHere, signIn }: Asked): TrustAsked => {
   let out = signIn?.out === true, looking = false;
   const kept: string[] = [], keys: Uint8Array[] = [], answer = answerKeys(heardHere?.answers ?? ''), asking = (now: TrustSaid): boolean => out || now === 'asks', holds = answers && (unheard || asking(said()));
   /** Whether the user has answered, so that a start is due. After a no, one is waited for only where it has to be heard. */
@@ -80,11 +82,13 @@ export const trustAsked = ({ said, draft, say: tell, answers = false, unheard = 
     const still = await tryCatch(signIn.now);
     [out, looking] = [!still.ok || still.value, false];
   };
+  /** Whether the answer lets the text go with no start to wait for. */
+  const settled = (now: TrustSaid): boolean => (now === 'untrusted' ? heardHere === undefined : goesOn && now === 'trusted');
   const looked = (): void => {
     void signsIn();
     const now = said();
     saysKept();
-    if (now === 'untrusted' && heardHere === undefined) void put();
+    if (settled(now)) void put();
     else if (open && holds && waitMs !== undefined && (due(now) || answer.sent())) late ??= setTimeout(unheardInTime, waitMs).unref();
   };
   /** Whether these keys may go to the program: once it was heard, and before that where they answer its question or sign in. */
