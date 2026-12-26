@@ -7,7 +7,7 @@ import { PTY } from '../core/budgets.js';
 import { claudeExecutable, cliVersion } from '../providers/cli-bins.js';
 import { claudeCodeAdapter } from './claude-code.js';
 import { heardElsewhere, heardFirst, Unheard } from './first-hook.js';
-import { tempDir } from './fixture.js';
+import { homeIn, tempDir } from './fixture.js';
 import { needs, onHost } from './jail-fixture.js';
 import { firstHook, newSession, opensIn, OWN, runsUntilClosed } from './own-fixture.js';
 import { TerminalEnvironment } from './terminal-env.js';
@@ -16,7 +16,7 @@ const RUN_MS = 3 * PTY.trustedFirstHookMs;
 
 describe('a session on the real CLI', () => {
   onHost('is heard in a trusted checkout with a tool server to approve, or in an empty folder', { timeout: RUN_MS }, async (ctx) => {
-    const { pathToClaudeCodeExecutable: file } = claudeExecutable(), door = claudeCodeAdapter.room, root = realpathSync(await tempDir()), [cwd, home] = [join(root, 'checkout'), join(root, 'home')];
+    const { pathToClaudeCodeExecutable: file } = claudeExecutable(), door = claudeCodeAdapter.room, root = realpathSync(await tempDir()), [cwd, home] = [join(root, 'checkout'), homeIn(root)];
     needs(ctx, { 'the CLI beside the installed SDK': file !== undefined });
     if (file === undefined || door === undefined) throw new Error('this CLI has no sessions');
     for (const dir of [cwd, home]) mkdirSync(dir);

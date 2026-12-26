@@ -1,6 +1,7 @@
 // Briefy's hook in the real Kimi Code, in a plugin of a session's own home.
 import { createHash } from 'node:crypto';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
+import { homeIn } from './fixture.js';
 import { provesHook, STAND, type ProvenCli } from './hook-proof-fixture.js';
 import { kimiHome } from './kimi-room.js';
 
@@ -19,7 +20,7 @@ const KIMI: ProvenCli = {
   subagent: (prompt) => ({ tool: 'Agent', args: { prompt, description: 'make files' } }),
   setUp: ({ root, cwd, facts, model, server }) => ({
     env: {
-      ...kimiHome({ home: join(root, 'home'), facts, cwd, masked: null }),
+      ...kimiHome({ home: homeIn(root), facts, cwd, masked: null }),
       KIMI_MODEL_NAME: 'model', KIMI_MODEL_API_KEY: 'none', KIMI_MODEL_PROVIDER_TYPE: 'openai', KIMI_MODEL_BASE_URL: model, KIMI_MODEL_CAPABILITIES: 'tool_use',
     },
     files: {

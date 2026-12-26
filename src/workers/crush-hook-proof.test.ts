@@ -1,5 +1,5 @@
 // Briefy's hook in the real Crush, in the config of a session's own home.
-import { join } from 'node:path';
+import { homeIn } from './fixture.js';
 import { crushHome, roomArgs } from './crush-room.js';
 import { provesHook, STAND, type ProvenCli } from './hook-proof-fixture.js';
 import { DECISION_DIALECT } from './room-home.js';
@@ -18,7 +18,7 @@ const CRUSH: ProvenCli = {
   server: (file) => ({ tool: `mcp__${STAND}__touch`, args: { file } }),
   subagent: (prompt) => ({ tool: 'agent_dispatch', args: { prompt, label: 'maker' } }),
   setUp: ({ root, cwd, facts, model, server }) => {
-    const home = join(root, 'home');
+    const home = homeIn(root);
     return {
       env: { ...crushHome({ home, facts, cwd, masked: null }), CRUSH_DISABLE_DEFAULT_PROVIDERS: '1' },
       files: {

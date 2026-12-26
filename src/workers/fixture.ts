@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { homedir, platform, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { Compiled } from '../memory/compile.js';
 import { openStore, type Store } from '../memory/store.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
@@ -41,6 +41,10 @@ export const tempDir = async (): Promise<string> => {
   made.add(dir);
   return dir;
 };
+
+/** A session's home in the folder a test made, named as no other test's is: every test file of a run shares Briefy's home, and
+ *  the answers to a session's hooks lie there under the name of the session's own (`hooks.ts answersOf`). */
+export const homeIn = (root: string): string => join(root, basename(root));
 
 /** A home of a run's own: a CLI asked anything writes its caches, logs and installs somewhere — never into yours
  *  (OpenCode installs its plugin runtime into its config folder at startup, even for `--help`). E160's, and a trace's

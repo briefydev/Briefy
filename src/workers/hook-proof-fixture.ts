@@ -7,7 +7,7 @@ import { describe, expect } from 'vitest';
 import { workerEnv } from './env.js';
 import { onPath } from '../providers/cli-bins.js';
 import { PTY } from '../core/budgets.js';
-import { standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
+import { homeIn, standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
 import { watchHooks, type Hook, type HookDialect } from './hooks.js';
 import { needs, onHost } from './jail-fixture.js';
 import { unjailed } from './jail.js';
@@ -157,7 +157,7 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
   const name = `${cli.cli}-${version}`, file = onPath(name);
   needs(ctx, { [`${cli.cli} ${version} on the PATH as ${name}`]: file !== null });
   const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), calls = callsOf(cli, cwd);
-  const { facts } = roomHome({ vendorHome: join(root, 'home'), workerId: '' });
+  const { facts } = roomHome({ vendorHome: homeIn(root), workerId: '' });
   const unread: string[] = [];
   let over = false, drawn = '', wrote = Date.now();
   const model = await standIn(turnOf(calls, cli, { over: () => { over = true; }, unread: (what) => { unread.push(what); } })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });

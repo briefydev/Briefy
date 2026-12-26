@@ -1,5 +1,5 @@
 // Briefy's hook in the real Goose, in a plugin of a session's own home.
-import { join } from 'node:path';
+import { homeIn } from './fixture.js';
 import { GOOSE_DIALECT, gooseHome } from './goose-room.js';
 import { provesHook, STAND, type ProvenCli } from './hook-proof-fixture.js';
 
@@ -16,7 +16,7 @@ const GOOSE: ProvenCli = {
   subagent: (instructions) => ({ tool: 'delegate', args: { instructions } }),
   answersWith: ['recipe__final_output', 'final_output'],
   setUp: ({ root, facts, model, server }) => ({
-    env: { ...gooseHome({ home: join(root, 'home'), facts, masked: null }), OPENAI_BASE_URL: model, OPENAI_API_KEY: 'none' },
+    env: { ...gooseHome({ home: homeIn(root), facts, masked: null }), OPENAI_BASE_URL: model, OPENAI_API_KEY: 'none' },
     files: {
       // The user's own choices, in Goose's config: JSON is YAML too.
       'home/goose/config/config.yaml': JSON.stringify({

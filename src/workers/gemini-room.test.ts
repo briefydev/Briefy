@@ -9,7 +9,7 @@ import { PTY } from '../core/budgets.js';
 import { tryCatch } from '../core/result.js';
 import { agentReads } from './agent-homes.js';
 import { listenLocal } from './env.js';
-import { rawSpawn, tempDir } from './fixture.js';
+import { homeIn, rawSpawn, tempDir } from './fixture.js';
 import { heardFirst } from './first-hook.js';
 import { egressOutside } from './forward.js';
 import { installedGemini } from './gemini-fixture.js';
@@ -59,7 +59,7 @@ const ranToEnd = async (file: string, args: readonly string[], o: Parameters<typ
 };
 
 const placed = async (): Promise<{ readonly root: string; readonly home: string; readonly cwd: string }> => {
-  const root = realpathSync(await tempDir()), home = join(root, 'home'), cwd = join(root, 'checkout');
+  const root = realpathSync(await tempDir()), home = homeIn(root), cwd = join(root, 'checkout');
   for (const dir of [home, cwd]) mkdirSync(dir);
   return { root, home, cwd };
 };

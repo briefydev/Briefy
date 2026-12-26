@@ -9,7 +9,7 @@ import { createTerminal } from '../core/vt.js';
 import { onPath } from '../providers/cli-bins.js';
 import { createEgress, onList } from './egress.js';
 import { spawnEnv, workerEnv } from './env.js';
-import { standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
+import { homeIn, standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
 import { watchHooks, type Hook } from './hooks.js';
 import { ended, hostBackend, needs, onHost, signalPid } from './jail-fixture.js';
 import { jailFor, unjailed } from './jail.js';
@@ -95,7 +95,7 @@ const askedBy = (facts: string): number => Number(readdirSync(facts).find((name)
 const placed = async () => {
   const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout'));
   vi.stubEnv('HOME', root);
-  return { root, cwd, ...roomHome({ vendorHome: join(root, 'home'), workerId: '' }) };
+  return { root, cwd, ...roomHome({ vendorHome: homeIn(root), workerId: '' }) };
 };
 /** A CLI on a terminal, the last it drew there, and whether its screen shows a text now. */
 const opened = (o: Pick<Parameters<typeof spawnPty>[0], 'file' | 'args' | 'cwd' | 'env' | 'jail'>) => {
