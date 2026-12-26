@@ -1683,10 +1683,10 @@ in the sandbox too:
   starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other line starts runs in the
   sandbox. What the other thread answered reaches yours only as a report that names who sent it.
   - Codex starts a process for each thread, so your tool servers start twice in a Codex chat. The second thread takes
-    about 70 to 85 MB of memory while the chat is open, as measured on Linux, and your own servers' share on top. A
-    server that did not start is named once in the chat. Where a server you marked `required` keeps your thread from opening, the other thread
-    answers your lines, a note says which server and why, and Briefy tries your thread again when it restarts or your
-    Codex settings change.
+    about 70 MB of memory on Linux while the chat is open, and what your tool servers take comes on top. A server that
+    did not start is named once in the chat. Where a server you marked `required` keeps your thread from opening, the
+    other thread answers your lines, a note says which server and why, and Briefy tries your thread again when it
+    restarts or your Codex settings change.
   - A card of a line you typed is answered in Briefy's own terminal window on this machine; everywhere else the card says
     so and has no buttons.
   - Full-auto is set at this computer: a phone can move the mode only toward more asking.
