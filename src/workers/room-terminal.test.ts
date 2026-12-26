@@ -118,6 +118,13 @@ const prompts = (facts: string): void => {
 
 const states = (news: readonly RoomNews[]): readonly string[] => news.flatMap((n) => (n.kind === 'reading' ? [n.state] : []));
 
+/** A key typed once the room has told idle. Two titles that come close together are read as the last one alone, so a
+ *  program whose title works next waits for this key. */
+const idleThenKey = async (heard: Listening['heard'], room: ReturnType<typeof roomTerminal>): Promise<void> => {
+  await heard((seen) => states(seen).includes('idle'));
+  room.screen?.type(Buffer.from('x'));
+};
+
 /** Whether `text` reaches the screen in time. The title that reads idle and the words after it are two writes, which
  *  a pseudo-terminal can hand over in two reads (Linux does): idle is told before the words are drawn. */
 const shows = async (screen: WorkerScreen, text: string): Promise<boolean> => {
@@ -390,7 +397,8 @@ describe('a room', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const { news, told: tell, heard } = listening();
-      const { room, facts } = await bareRoom(() => `const t=(w)=>process.stdout.write('\\x1b]0;'+w+'\\x07');t('✦  One');setTimeout(()=>t('◇  Ready'),200);setTimeout(()=>t('✦  Two'),400);setInterval(()=>{},1000);`, { titles: { working: /^✦ /u, idle: /^◇ /u }, unheard: () => Promise.resolve('no hook is heard'), told: tell });
+      const { room, facts } = await bareRoom(() => `const t=(w)=>process.stdout.write('\\x1b]0;'+w+'\\x07');process.stdin.setRawMode(true);process.stdin.once('data',()=>t('✦  Two'));t('✦  One');setTimeout(()=>t('◇  Ready'),200);setInterval(()=>{},1000);`, { titles: { working: /^✦ /u, idle: /^◇ /u }, unheard: () => Promise.resolve('no hook is heard'), told: tell });
+      await idleThenKey(heard, room);
       // The title's second turn starts no wait of its own.
       await heard((seen) => states(seen).lastIndexOf('working') > states(seen).indexOf('idle') && states(seen).includes('idle'));
       // Written well after the start: a file's time can lie a few milliseconds back.
@@ -418,7 +426,8 @@ describe('a room', () => {
     // Gemini's title says "Working…" under its quota dialog (0.62.0): the screen moves on under it, and the turn stays ended.
     const { news, told, heard } = listening();
     const after = REFUSAL_STILL_MS * 2.5;
-    const { room } = await bareRoom(() => `const t=(w)=>process.stdout.write('\\x1b]0;'+w+'\\x07');t('◇  Ready');setTimeout(()=>t('✦  Working…'),200);setTimeout(()=>process.stdout.write('│ Usage limit reached for gemini-x. │\\r\\n│ /stats model for usage details │\\r\\n'),400);setTimeout(()=>{t('✦  Working… still');process.stdout.write('.');},${String(after)});setTimeout(()=>process.exit(0),${String(after + REFUSAL_STILL_MS)});`, { refusal: QUOTA_DIALOG, titles: { working: /^✦ /u, idle: /^◇ /u }, told });
+    const { room } = await bareRoom(() => `const t=(w)=>process.stdout.write('\\x1b]0;'+w+'\\x07');process.stdin.setRawMode(true);process.stdin.once('data',()=>{t('✦  Working…');setTimeout(()=>process.stdout.write('│ Usage limit reached for gemini-x. │\\r\\n│ /stats model for usage details │\\r\\n'),200);setTimeout(()=>{t('✦  Working… still');process.stdout.write('.');},${String(after)});setTimeout(()=>process.exit(0),${String(after + REFUSAL_STILL_MS)});});t('◇  Ready');`, { refusal: QUOTA_DIALOG, titles: { working: /^✦ /u, idle: /^◇ /u }, told });
+    await idleThenKey(heard, room);
     await heard((seen) => seen.some((n) => n.kind === 'exit'));
     expect(news.filter((n) => n.kind === 'refused')).toEqual([{ kind: 'refused', words: 'Usage limit reached for gemini-x.' }]);
     expect(states(news)).toEqual(['idle', 'working', 'idle']);
