@@ -16,8 +16,8 @@ const hunkSchema = z.object({
 /** One finding, in the one shape every surface that draws one accepts: the pane, and `/report`'s modal through
  *  `findingsResult`. Everything but the claim is defaulted — the store keeps a finding for its claim
  *  (`harness/findings.ts findingsIn`), so one missing `line` used to fail the parse and empty the whole list. */
-const findingSchema = z.object({ path: z.string().default(''), line: z.number().default(0), severity: z.string().default('nit'), claim: z.string(), superseded: z.string().optional() })
-  .transform(({ superseded, ...finding }) => superseded === undefined ? finding : { ...finding, superseded });
+const findingSchema = z.object({ path: z.string().default(''), line: z.number().default(0), severity: z.string().default('nit'), claim: z.string(), superseded: z.string().optional(), unfixed: z.string().optional(), fixed: z.string().optional() })
+  .transform(({ superseded, unfixed, fixed, ...finding }) => ({ ...finding, ...(superseded === undefined ? {} : { superseded }), ...(unfixed === undefined ? {} : { unfixed }), ...(fixed === undefined ? {} : { fixed }) }));
 
 /** What `task.findings` answers: the review's own list, which no board row carries (row 2). */
 export const findingsResult = z.array(findingSchema);

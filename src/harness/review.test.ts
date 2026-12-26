@@ -1278,7 +1278,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const r = await roundOf(JSON.stringify({ findings: [{ severity: 'must-fix', claim: 'it does not do what was asked', check: check.check }] }));
     expect(r.started[0]).toMatch(/- the whole change: it does not do what was asked\n.*Briefy runs this check once this round ends/u);
     expect(r.noted).toEqual([`one fix round done: 1 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
-    expect(foundLines(r.findings)).toEqual(['nit the whole change — not a blocker, as its check passes after the one fix round — it does not do what was asked']);
+    expect(foundLines(r.findings)).toEqual(['fixed the whole change — not a blocker, as its check passes after the one fix round — it does not do what was asked']);
   });
 
   it('a must-fix with no check gets the one fix task, whose work is taken, and no second', async () => {
@@ -1322,7 +1322,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     h.store.updateTask(id, { report: reportJson(['src/slugify.js']) });
     const printed = reportOf(h.store, id);
     expect(printed.ok && printed.value).toContain('the review found');
-    expect(printed.ok && printed.value).toContain('must-fix src/slugify.js:12');
+    expect(printed.ok && printed.value).toContain('set aside src/slugify.js:12 — changed slugify, which the spec put out of scope (by the user: the spec is wrong)');
   });
 
   // The owner's pick, 2026-12-12: a finding is never reworded or set down for its words. One that says its run is host-only

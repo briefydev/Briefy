@@ -98,14 +98,14 @@ describe('the review on record', () => {
 
 // S146 (task #429): a re-check raised again a blocker the owner had decided against.
 describe('a blocker the owner overruled', () => {
-  it('is kept on the record as superseded, says so, and blocks nothing', () => {
+  it('is kept on the record as set aside, says so, and blocks nothing', () => {
     const { h, id } = reviewed(FOUND);
     expect(dismissFinding({ store: h.store, curator: h.curator }, id, 1, 'the store is meant to reset')).toContain('dismissed: remove(id)');
     expect(findingsOf(h.store, id)).toEqual([{ ...FOUND[0], superseded: 'the store is meant to reset' }, FOUND[1]]);
     expect(blockingIn(findingsOf(h.store, id))).toEqual([]);
     const said = reviewOnRecord(h.store, id) ?? '';
-    expect(said).toContain('0 must-fix · 2 notes');
-    expect(said).toContain('must-fix src/util.js:12 — remove(id) drops the whole store on a missing id (superseded — the owner: the store is meant to reset)');
+    expect(said).toContain('0 must-fix · 1 set aside · 1 note');
+    expect(said).toContain('\nset aside src/util.js:12 — remove(id) drops the whole store on a missing id (by the user: the store is meant to reset)');
   });
 
   it('dismissing older findings cannot turn an unread retry into a clean review', () => {

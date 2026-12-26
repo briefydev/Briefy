@@ -165,6 +165,8 @@ type ReviewFinding = {
   readonly claim: string;
   readonly sentence: string;
   readonly blocking: boolean;
+  /** What settled it, said in place of its lane. */
+  readonly settled?: string;
   readonly code: string;
 };
 
@@ -258,7 +260,7 @@ const inspector = (f: ReviewFinding, width: number, height: number): readonly Ro
   const proseRoom = Math.max(1, height - INSPECT_FIXED - code.length);
   return [
     row('inspect', []),
-    paired(bold(c('t1', f.claim)), c('t3', f.blocking ? 'blocking' : 'advisory'), width, row('inspect', [p(' '.repeat(TEXT_AT))])),
+    paired(bold(c('t1', f.claim)), c('t3', f.settled ?? (f.blocking ? 'blocking' : 'advisory')), width, row('inspect', [p(' '.repeat(TEXT_AT))])),
     ...limitedLines(f.sentence, 'prose', room, proseRoom).map(line),
     row('inspect', []),
     ...code,
