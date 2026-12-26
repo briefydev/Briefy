@@ -732,11 +732,12 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
     try {
       await answerOf(p, 'one');
       [command, running] = ['/my/tool', [{ processId: '7', command: 'npm run dev' }]];
-      await answerOf(p, 'two');
+      const notes = [...await events(p, request('two')), ...await events(p, request('and on'))].flatMap((e) => (e.type === 'unmodeled' && e.kind === 'setup' ? [e.text] : []));
+      expect(notes).toEqual([expect.stringContaining('once the command the agent left running has ended')]);
       expect([sent('thread/archive'), sent('thread/resume')]).toEqual([[], []]);
       running = [];
       await answerOf(p, 'three');
-      expect([sent('thread/archive').length, sent('thread/resume').length, sent('turn/start').length]).toEqual([1, 1, 3]);
+      expect([sent('thread/archive').length, sent('thread/resume').length, sent('turn/start').length]).toEqual([1, 1, 4]);
     } finally { await p.close(); wire.mockRestore(); }
   });
 
