@@ -15,16 +15,17 @@ const { toolOwner } = await import('../src/providers/tool-owner.js');
 const [, , program = ''] = process.argv;
 const REST_MS = 5000, KB_PER_MB = 1024;
 
-const bridge = async () => {
-  const owner = await toolOwner('codex', cwd);
-  await owner.give('');
+/** `plain`: as any client's CLI starts it, which starts the daemon; `turn`: as a chat thread's CLI does, beside it. */
+const bridge = async (as: 'plain' | 'turn') => {
+  const owner = as === 'plain' ? null : await toolOwner('codex', cwd);
+  await owner?.give('');
   const began = performance.now();
-  const child = spawn(program, ['mcp'], { cwd, env: { ...process.env, BRIEFY_TOOL_OWNER_FILE: owner.file, BRIEFY_OWN_TOOLS: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(program, ['mcp'], { cwd, env: { ...process.env, ...(owner === null ? {} : { BRIEFY_TOOL_OWNER_FILE: owner.file, BRIEFY_OWN_TOOLS: '1' }) }, stdio: ['pipe', 'pipe', 'inherit'] });
   const answered = new Promise<string>((resolve) => { child.stdout.once('data', (d: Buffer) => { resolve(String(d)); }); child.once('exit', (code) => { resolve(`ended with ${String(code)}`); }); });
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'weighed', version: '1' } } })}\n`);
   const said = await answered, ms = Math.round(performance.now() - began);
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })}\n`);
-  console.log(`answered in ${String(ms)} ms: ${said.slice(0, 160)}`);
+  console.log(`${as} answered in ${String(ms)} ms: ${said.slice(0, 160)}`);
   return child;
 };
 const field = (text: string, name: string): string => {
@@ -35,11 +36,11 @@ const weigh = (pid: number | undefined): string => {
   const rollup = readFileSync(`/proc/${String(pid)}/smaps_rollup`, 'utf8');
   return `RSS ${field(rollup, 'Rss')} MB · PSS ${field(rollup, 'Pss')} MB · private ${field(rollup, 'Private_Dirty')} MB`;
 };
-const one = await bridge();
-await sleep(REST_MS);
-console.log(`one bridge: ${weigh(one.pid)}`);
-const two = await bridge();
-await sleep(REST_MS);
-for (const [name, child] of [['first', one], ['second', two]] as const) console.log(`two bridges, the ${name}: ${weigh(child.pid)}`);
-one.kill(); two.kill();
+const all: { readonly as: string; readonly child: Awaited<ReturnType<typeof bridge>> }[] = [];
+for (const as of ['plain', 'plain', 'turn', 'turn'] as const) {
+  all.push({ as, child: await bridge(as) });
+  await sleep(REST_MS);
+  console.log(`${String(all.length)} started: ${all.map((b) => `${b.as} ${b.child.exitCode === null ? weigh(b.child.pid) : 'ended'}`).join(' | ')}`);
+}
+for (const { child } of all) child.kill();
 process.exit(0);
