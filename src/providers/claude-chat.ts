@@ -13,7 +13,7 @@ import { StartRefused } from './claude-start.js';
 import { PERMISSION_MODE } from '../workers/claude-code.js';
 import { claudeSessionProvider, type SessionOptions } from './claude-session.js';
 import type { Candidate, CandidateContext } from './index.js';
-import { mcpManifest, replyTo, type FrontTools, type Served } from './mcp-rpc.js';
+import { mcpManifest, mcpSession, type FrontTools, type Served } from './mcp-rpc.js';
 import type { CliTurnOptions, Dispatch, Launch, OpenedOn, Provider } from './types.js';
 import { PLAN_CHAT_SETUP } from './logins.js';
 import { discovered } from './catalog.js';
@@ -69,29 +69,28 @@ const NO_SHELL: Shell = { env: {}, said: '' };
 const savedOn = ({ on }: ChatOptions): { readonly persist: boolean; readonly resume?: string } => ({ persist: on !== undefined, ...(typeof on?.resume === 'string' ? { resume: on.resume } : {}) });
 
 const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Transport | undefined, opening: (started: Promise<unknown>) => void) => {
-  let lease: Lease | null = null;
   let shell = NO_SHELL;
   const tools = o.harness === undefined ? o.tools : o.tools.filter((t) => o.harness?.hosts(t.name) === true);
-  const call = (mine: Lease | null, name: string, input: unknown): ReturnType<Dispatch> => {
+  const call = (mine: Lease | null, name: string, input: unknown, signal: AbortSignal | undefined): ReturnType<Dispatch> => {
     // A kept plan chat's row (`index.ts sessionCandidates`): the front's dispatcher, as the SDK session's tools had it.
-    if (o.frontTools === undefined) return o.dispatch(name, input);
+    if (o.frontTools === undefined) return o.dispatch(name, input, signal);
     if (mine === null) return Promise.resolve(err(ENDED));
-    return o.frontTools.tools(mine.owner).turn !== mine.turn ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
+    return o.frontTools.tools(mine.owner).turn !== mine.turn ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input }, signal);
   };
-  const server = (mine: Lease | null, signal?: AbortSignal): Served => {
+  const server = (mine: Lease | null): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: async (name, input, signal) => {
     const over = (): boolean => signal?.aborted === true;
-    return { tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: async (name, input) => {
-      if (over()) return err(ENDED);
-      const r = await call(mine, name, input);
-      // Once it is cancelled its reply is never sent, so no news may ride on it.
-      return over() ? err(ENDED) : r;
-    } };
-  };
+    if (over()) return err(ENDED);
+    const r = await call(mine, name, input, signal);
+    // Once it is cancelled its reply is never sent, so no news may ride on it.
+    return over() ? err(ENDED) : r;
+  } });
+  // One for each turn: a call the CLI gives up on is stopped by its id, whichever way the CLI says so.
+  let session = mcpSession(server(null));
   return claudeWorkerQuery(inbox, (observer) => {
     const driver = claudeBinaryDriver({ ...(o.binary === undefined ? {} : { binary: o.binary }), cwd: o.cwd, ...savedOn(o), observer, controls: {
       ...claudeControls(o.harness?.options ?? {}),
-      // Freeze at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
-      mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => replyTo(server(lease, signal), message) } },
+      // The turn's own session at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
+      mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => session.reply(message, signal) } },
     } }, transport ?? installedWith(() => shell.env));
     const start = async (): ReturnType<typeof driver.open> => {
       const projects = o.harness === undefined ? [] : await projectsRead(o.cwd);
@@ -109,7 +108,7 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
       beforeTurn: () => {
         const owner = o.toolOwner?.();
         const turn = o.frontTools?.tools(owner).turn;
-        lease = owner === undefined || turn === undefined || turn === null ? null : { owner, turn };
+        session = mcpSession(server(owner === undefined || turn === undefined || turn === null ? null : { owner, turn }));
       },
     };
   }, { foregroundOnly: true });

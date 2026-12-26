@@ -441,9 +441,11 @@ export const BROWSER = {
  *  calls it makes — the planner's one turn, the validator's verdict, the simulator's look ahead. */
 export const GOAL = {
   steps: 25, // steps without progress, every batch counted, and the most one plan holds; progress starts the count again
-  ms: 90_000, // the same in time, waits included
+  ms: 90_000, // the same in time, the page's waits included
   mostSteps: 250, // per goal, whatever progress it makes: a page that changes by itself reads as progress for ever
   mostMs: 600_000, // the same in time, inside what a CLI waits on one tool call
+  callMs: 840_000, // from the call to the goal's end, every wait included: under the 900 s Briefy gives Codex for a call
+  rereadMs: 1000, // an answer that took this long was a person's: the page is read again before the press
   settleMs: 10_000, // a page given this long to go idle after a navigate before it is read as it stands
   plannerTokens: 2000, // one plan: twenty-five steps of JSON at most
   plannerMs: 60_000,

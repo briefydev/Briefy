@@ -5,6 +5,7 @@ import { NO_CLIENT, UNASKED, WITHDRAWN } from '../harness/ask.js';
 import { handsSeed, noHands } from './hands.js';
 import { browser } from './browser.js';
 import { toolCtx } from './fixture.js';
+import { workerDrive } from '../drive/worker.js';
 import { compileMemory } from '../memory/compile.js';
 import { forOwner } from '../memory/curator.js';
 import { keptHere } from '../memory/store-repo.js';
@@ -43,6 +44,15 @@ describe('browser tool', () => {
     const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
     const said = (answer: string): Promise<string> => handsSeed({ ...toolCtx(), ask: () => Promise.resolve(answer) }).card(press);
     expect(await Promise.all(['allow', 'deny', NO_CLIENT, WITHDRAWN].map(said))).toEqual(['allowed', 'refused', 'unanswered', 'unanswered']);
+  });
+
+  it('takes a goal’s card down with the worker that drives it, and the goal with it', async () => {
+    const worker = workerDrive(), signals: (AbortSignal | undefined)[] = [];
+    const seed = handsSeed({ ...toolCtx(), ask: (_text, _options, extra) => { signals.push(extra?.signal); return Promise.resolve(WITHDRAWN); } }, worker);
+    await seed.card({ tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false });
+    await seed.question('which plan?');
+    worker.close('the worker ended its turn');
+    expect([...signals, seed.signal].map((signal) => signal?.aborted)).toEqual([true, true, true]);
   });
 
   it('gives a goal the user’s answer to its question, and none where nobody gave one', async () => {

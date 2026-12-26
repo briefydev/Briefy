@@ -69,3 +69,5 @@ export const actedOn = (): Acted => {
     ending: (o) => (o.done || presses.length === 0 ? o : { ...o, line: `${o.line} · ${said()}` }),
   };
 };
+/** The caller's own record, or one for this goal alone. */
+export const actedIn = (given: Acted | undefined): Acted => given ?? actedOn();

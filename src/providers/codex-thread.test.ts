@@ -30,7 +30,7 @@ import { candidates } from './index.js';
 import { NOTHING_SIGNED_IN } from './auth.js';
 import { GONE, releaseServer } from './codex-app.js';
 import * as mcp from './mcp-http.js';
-import { replyTo, type Served } from './mcp-rpc.js';
+import { mcpSession, type Served } from './mcp-rpc.js';
 import { served as stdioTools } from '../clients/mcp.js';
 import { createFrontTools, frontToolsHandler } from '../harness/front-tools.js';
 import type { Client } from '../ui/client.js';
@@ -301,7 +301,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
         last: { ...usage(input, output), cachedInputTokens: cached, cacheWriteInputTokens: write }, modelContextWindow: 258_400,
       };
     };
-    const call = (service: Served, name: string, input: unknown) => replyTo(service, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } });
+    const call = (service: Served, name: string, input: unknown) => mcpSession(service).reply({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } });
     /** Each tool's argument, written from the schema this bridge serves it with: the words cannot drift from it. */
     const saysEachServed = (instructions: string, service: Served | undefined): void => {
       const listed = service?.tools ?? [];

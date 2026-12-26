@@ -16,7 +16,8 @@ import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
 import { failedKind, forgetUnrun, heal, repeated, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
-import { filesUnasked, gated, paysOf, targetOf } from './gate.js';
+import { filesUnasked, gated, landsSame, paysOf, targetOf } from './gate.js';
+import type { PersonWait } from './person-wait.js';
 import { IDLE, isRunnerStep, planSteps, refOf, settles, shownWords, stepSaid, type Before, type PlanInput, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
 import { stepConsequence } from './simulate.js';
@@ -68,7 +69,7 @@ const batchFrom = (s: State, stops: (i: number) => boolean): readonly RunStep[] 
 };
 
 /** What a run knows before its first step: the first look, and the flow kept from before, if any. */
-export type Opening = { readonly first: Look; readonly kept: Kept | null };
+export type Opening = { readonly first: Look; readonly kept: Kept | null; readonly person: Pick<PersonWait, 'ms' | 'ends' | 'long'> };
 
 /** The driver as `drive.ts` holds it: its state, the plan's two ways in, one step, the clocks. */
 export type Driver = Pick<Hands, 'look'> & {
@@ -91,7 +92,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const cards = goalCards(d, ask.goal);
   const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '', noted: '', paying: false, pays: false };
   const elapsed = (): number => Date.now() - began;
-  const allowed = allowance(s), checks = checksOf(s, hands.where);
+  const allowed = allowance(s, o.person), checks = checksOf(s, hands.where);
   const stop = (why: string): Stop => ({ why: whyLine(why, s.tried, elapsed()) });
   /** The files of step `i` the person never named and this goal never downloaded (`gate.ts`). */
   const unasked = (i: number): readonly string[] => { const st = s.steps[i]; return st === undefined ? [] : filesUnasked(ask, st, hands.downloaded?.() ?? []); };
@@ -296,22 +297,21 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
    *  the browser layer's word for a world change, and its text names the origin, so the gate can say whose site
    *  and what lifts it — never "cannot name where to" (task #81). */
   const lookAhead = async (step: RunStep): Promise<Stop | null> => {
-    const origin = siteOf(hands.where());
-    const files = unasked(s.at);
+    const origin = siteOf(hands.where()), files = unasked(s.at);
     if (files.length > 0) return filesIn(step, files, origin);
-    const line = targetOf(s.steps, s.at, s.look);
-    return pressAfterLook(step, { line, origin });
-  };
-  /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
-  const pressAfterLook = async (step: RunStep, at: { readonly line: string | null; readonly origin: string }): Promise<Stop | null> => {
-    const { line, origin } = at;
-    const does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look), asked: yourWords(ask) });
+    const line = targetOf(s.steps, s.at, s.look), does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look), asked: yourWords(ask) });
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
     return passed(await cards.press(step, { line, origin, said: does.said, reach: does.reach(origin) }));
   };
-  /** The step at hand read and let through: it runs at the head of the next batch. */
-  const cleared = (): null => { s.simulated.add(s.at); return null; };
-  const passed = (held: string | null): Stop | null => (held === null ? cleared() : stop(held));
+  /** The step at hand read and let through: it runs at the head of the next batch. A yes that took a person's time was
+   *  to the page as it was then, so the page is read again, and one that changed there is planned and asked anew. */
+  const passed = async (held: string | null): Promise<Stop | null> => {
+    if (held !== null) return stop(held);
+    const was = s.look, looked = o.person.long() ? await relook() : ok(was);
+    if (!looked.ok) return stop(looked.error);
+    if (!landsSame(s.steps, s.at, { was, now: looked.value })) return obstacle('the page changed there while the card waited for its answer, so nothing was pressed', was, { kind: 'changed', needsObservation: true });
+    s.simulated.add(s.at); return null;
+  };
   /** Files the person's words never named and this goal never downloaded, into a page — where a page's words would
    *  steer a planner to send one: one card where the dial asks; on full-auto, which asks nobody, the goal stops
    *  saying so — no other plan makes an unnamed file named. */

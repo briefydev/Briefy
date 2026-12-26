@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { err, mapErr, tryCatch } from '../core/result.js';
 import { toJsonSchema } from '../core/schema.js';
 import type { BinaryControls } from '../providers/claude-protocol.js';
-import { mcpManifest, replyTo, type Served } from '../providers/mcp-rpc.js';
+import { mcpManifest, mcpSession, type Served } from '../providers/mcp-rpc.js';
 import type { SpawnOptions } from './adapter.js';
 import { mcpResult } from './browser-schema.js';
 import { browserToolShape, BROWSER_TOOL, BROWSER_TOOL_DESCRIPTION, runBrowserTool, type BrowserAccess, type BrowserReply } from './browser-tool.js';
@@ -56,13 +56,13 @@ export const workerMcpBridge = (o: SpawnOptions): { readonly servers: Readonly<R
   });
   const context = contextForClaude(o.context ?? []).mcpServers;
   if (lease === undefined) return { servers: context, close: () => Promise.resolve() };
-  const served = (signal?: AbortSignal): Served => ({ tools: specs, name: OWN_SERVER, eras: 'both', rawArguments: true, result: mcpResult,
+  const served: Served = { tools: specs, name: OWN_SERVER, eras: 'both', rawArguments: true, result: mcpResult,
     instructions: 'These are your own tools for this task. Cards are the person’s to answer, on their screen.',
-    dispatch: (name, input) => lease.call(name, input, signal),
-  });
+    dispatch: (name, input, signal) => lease.call(name, input, signal),
+  }, session = mcpSession(served);
   return {
     servers: { ...context, [OWN_SERVER]: { type: 'sdk', name: OWN_SERVER } },
-    mcp: { [OWN_SERVER]: { manifest: mcpManifest(served()), message: (message, signal) => replyTo(served(signal), message) } },
+    mcp: { [OWN_SERVER]: { manifest: mcpManifest(served), message: (message, signal) => session.reply(message, signal) } },
     close: () => { lease.close(); return Promise.resolve(); },
   };
 };

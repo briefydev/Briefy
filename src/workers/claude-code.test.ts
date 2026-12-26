@@ -852,8 +852,14 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     const bridge = createToolBridge(folder);
     const leases: ToolLease[] = [];
     const browser: BrowserAccess = { session: () => Promise.resolve(ok(session)), goals: () => null, device: () => null, gate: () => ({ card: () => Promise.resolve(null), line: 'inspect' }) };
+    const held: (AbortSignal | undefined)[] = [];
     const worker = await onBinary({ cwd: folder, browser, toolBridge: { register: (tools, dispatch) => {
-      const lease = bridge.register(tools, dispatch); leases.push(lease); return lease;
+      const lease = bridge.register(tools, (name, input, signal) => {
+        if (name !== 'device_read') return dispatch(name, input, signal);
+        held.push(signal);
+        return new Promise(() => undefined);
+      });
+      leases.push(lease); return lease;
     } } });
     const run = await binaryRun();
     /** One MCP request the CLI sends on its control channel, and the result the worker answers it with. */
@@ -874,6 +880,12 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       expect(await ask('shot', 'tools/call', shot)).toMatchObject({ content: [{ type: 'text' }, { type: 'image', mimeType: 'image/png' }] });
       const bad = z.object({ isError: z.literal(true), content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]) }).parse(await ask('bad', 'tools/call', { name: 'browser', arguments: { action: 'unusable' } }));
       expect(bad.content[0].text).toContain('Invalid option');
+      // A call the CLI gives up on is stopped by its id.
+      const mcp = (id: string, message: Record<string, unknown>): void => { run.frame({ type: 'control_request', request_id: id, request: { subtype: 'mcp_message', server_name: 'briefy', message: { jsonrpc: '2.0', ...message } } }); };
+      mcp('held', { id: 'held', method: 'tools/call', params: { name: 'device_read', arguments: {} } });
+      await vi.waitFor(() => { expect(held.map((s) => s?.aborted)).toEqual([false]); });
+      mcp('gone', { method: 'notifications/cancelled', params: { requestId: 'held' } });
+      await vi.waitFor(() => { expect(held.map((s) => s?.aborted)).toEqual([true]); });
     } finally { await worker.close(); }
     expect(bridge.door(leases[0]?.owner)).toBeNull();
   });
