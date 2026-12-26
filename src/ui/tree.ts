@@ -68,7 +68,7 @@ export type WorkerNode = {
 };
 
 /** The canonical report is fetched separately from the board's metadata. */
-export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'unchanged' | 'tokensSpent' | 'listUsd' | /** Open until the task moves on: `lastAction` is what it waits on (`tree-board.ts openWait`). */ 'wait'>>> & {
+export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'unchanged' | 'tokensSpent' | 'listUsd' | /** Open until the task moves on: `lastAction` is what it waits on (`tree-board.ts openWait`). */ 'wait' | 'tab'>>> & {
   readonly taskId: string;
   readonly brief: string;
   readonly state: TaskState;
@@ -319,7 +319,7 @@ const waits = (t: Tree, e: Extract<TaskEvent, { type: 'task.alert' | 'task.resum
   if (was === undefined) return { ...t, early: { ...t.early, [e.taskId]: e } };
   const begins = was.state === 'queued' && isStartingRow(e.detail) && !isStartingRow(was.lastAction);
   const turned = roomHead(e.detail) !== roomHead(was.lastAction);
-  return withTask(t, e.taskId, { lastAction: e.detail, wait: openWait(was, e), ...(begins ? { startedAt: e.at, paused: fromStart(was.paused, e.at) } : {}), ...(turned ? { headAt: e.at } : {}), ...unreadPatch(was, e.detail), ...queueOf(e) });
+  return withTask(t, e.taskId, { lastAction: e.detail, wait: openWait(was, e), ...(begins ? { startedAt: e.at, paused: fromStart(was.paused, e.at) } : {}), ...(turned ? { headAt: e.at } : {}), ...unreadPatch(was, e.detail), ...queueOf(e), ...(e.kind === 'room' ? { tab: e.tab } : {}) });
 };
 
 /** A row just made takes what was said of it before it was. A row is made once, so this is said once. */

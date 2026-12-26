@@ -25,6 +25,7 @@ import type { Cell } from './paint/model.js';
 import { CLOSED_ROW, PARKED_ROW, resumeLift, RESUMING_ROW, roomHead, SIGNED_OUT_ROW, taskWord } from '../core/words.js';
 import { QUEUED } from '../core/limits.js';
 import type { FrontListResult } from '../core/rpc.js';
+import { forWord } from '../core/schema.js';
 import { momentOf, type LiveInput } from './screens/live.js';
 import type { Screen } from './state.js';
 import { offlineCandidate } from '../providers/offline.js';
@@ -74,7 +75,7 @@ export type StatusLine = {
   /** At most one hint, and never a key — news that waits for you (`waits`), which the bar gives up last, not first; `last`:
    *  the line being typed, which it gives up last too. `short`: the same in fewer words, for a bar too narrow for `text` —
    *  one such hint is never given up whole (`cockpit-bar.ts kept`). */
-  readonly hint: { readonly item: HintItem | null; readonly text: string; readonly short?: string; readonly waits?: true; readonly last?: true; /** The card it names. */ readonly card?: string; /** Shell mode's, in its ink (row 85). */ readonly shell?: true };
+  readonly hint: { readonly item: HintItem | null; readonly text: string; readonly short?: string; /** What it says in turn, with the rest of the bar back, where the text does not fit. */ readonly fewer?: readonly string[]; readonly waits?: true; readonly last?: true; /** The card it names. */ readonly card?: string; /** Shell mode's, in its ink (row 85). */ readonly shell?: true };
   /** The crew at a glance (the design, 2026-10-22): how many work and how many wait on you — the sidebar's own counts
    *  (`sidebar-crew.ts crewCounts`), set by the frame that counted them. Absent, or both nought, the bar says none. */
   readonly crew?: { readonly working: number; readonly asking: number };
@@ -180,7 +181,7 @@ const ROOM_WORDS: Readonly<Record<string, string>> = { idle: 'your turn', 'needs
  *  of its own needs you, a CLI that ended is closed — never the row's `running`, which said `working` over a CLI at
  *  its prompt (seen live 2026-09-30) and over one that was gone (2026-10-01). Working keeps the worker's word. */
 const roomWordOf = (t: Tree['tasks'][string] | undefined): string | null =>
-  t?.room !== true || t.state !== 'running' ? null : (ROOM_WORDS[roomHead(t.lastAction)] ?? null);
+  t?.room !== true || t.state !== 'running' ? null : (ROOM_WORDS[roomHead(t.lastAction)] ?? (t.tab === 'starting' || t.tab === 'installing' ? 'starting' : null));
 
 /** The task's own word outranks its worker's for these: what happened to the task after its worker finished. */
 const TASK_WORD: ReadonlySet<string> = new Set(['paused', 'stopped', 'closed', 'merged']);
@@ -348,8 +349,22 @@ const hintOf = (i: StatusInput): StatusLine['hint'] => {
  *  (`cockpit-bar.ts WAITING_LADDER`): given up first, it was on no bar of the usual layout — about 80 cells beside the
  *  sidebar and the board, filled by the gauge and a long model name (the third walk). Its short form is the key alone. */
 const leaveHint = (i: StatusInput): StatusLine['hint'] => {
-  const key = ctrlOf(i.leave ?? LEAVE);
-  return { item: 'leave', text: `${key} to Briefy`, short: key, last: true };
+  const key = ctrlOf(i.leave ?? LEAVE), back = `${key} to Briefy`;
+  const [text, ...fewer] = [...tabSaid(i).map((note) => `${note} · ${back}`), back];
+  return { item: 'leave', text, short: key, last: true, ...(fewer.length === 0 ? {} : { fewer }) };
+};
+
+/** What the tab whose keys you hold waits for or lacks, in words and in fewer; none for a note this build does not know. */
+const tabSaid = (i: StatusInput): readonly string[] => {
+  if (i.subject === null) return [];
+  const tab = i.live.tree.tasks[i.subject]?.tab;
+  if (tab === undefined) return [];
+  const id = lastWorkerOf(i.live.tree, i.subject)?.adapter, cli = i.fronts?.workers?.find((w) => w.id === id)?.name ?? 'The CLI';
+  return forWord<readonly string[]>({
+    starting: [`${cli} is starting`, 'starting'],
+    installing: [`${cli} installs first, can take minutes`, 'installs first, can take minutes', 'installing'],
+    'hook-off': ['Briefy’s hook is off', 'hook off'],
+  }, tab, []);
 };
 
 /** What the line being typed is, said while it is typed: a `!` line runs as you. */

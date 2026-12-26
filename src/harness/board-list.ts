@@ -58,12 +58,12 @@ const NEEDS = "board.list needs {limit?: a whole number above 0, after?: the las
 const asksPage = (params: unknown): boolean => typeof params === 'object' && params !== null && ('limit' in params || 'after' in params);
 
 /** What this daemon holds that no row keeps: the cards up, and the reviews it is making (`review.ts reviewing`). */
-type Held = Pick<Asker, 'pending'> & { readonly reviewing?: (taskId: string) => boolean };
+type Held = Pick<Asker, 'pending'> & { readonly reviewing?: (taskId: string) => boolean; readonly tab?: ((taskId: string) => Pick<BoardRow, 'tab'>) | undefined };
 
 const boardList = (store: Pick<Store, 'tasksIn'>, repo: string, meter: ((taskId: string) => Meter | undefined) | undefined, held: Held): Handler => (params) => {
   const metered = (rows: readonly TaskRow[]): readonly BoardWire[] => {
     const cards = cardsOf(held.pending());
-    return rows.map((row) => boardRowOf(row, meter?.(row.id), cards));
+    return rows.map((row) => ({ ...boardRowOf(row, meter?.(row.id), cards), ...held.tab?.(row.id) }));
   };
   if (!asksPage(params)) {
     const all = store.tasksIn(repo);

@@ -17,6 +17,12 @@ export const rowReview = z.object({ state: wireEnum(['none', 'reviewed', 'failed
 /** Its worker's plan: the steps done of all it holds (`worker-plan.ts`). */
 export const rowPlan = z.object({ done: count, total: count });
 export type RowChange = z.infer<typeof rowChange>;
+/** What an open tab waits for, or lacks, as its status bar says it: its CLI starts, or installs something of its own first,
+ *  or Briefy's hook is switched off in it. */
+export const tabNote = wireEnum(['starting', 'installing', 'hook-off']);
+export type TabNote = z.infer<typeof tabNote>;
+/** What a session has to say of its tab. One that is closed has nothing. */
+export const tabOf = (h: { readonly state: string; readonly tab?: TabNote | undefined } | undefined): { readonly tab?: TabNote } => (h?.tab === undefined || h.state === 'closed' ? {} : { tab: h.tab });
 /** **Whether work has nothing of its own to merge**: a review, which commits nothing, and an investigation, until files of
  *  it are on its branch — the row's count of them (`row-news.ts`), read from the same commits `/merge` lands. */
 export const nothingToMerge = (t: { readonly mode?: string | undefined; readonly change?: Pick<RowChange, 'files'> | undefined }): boolean =>
@@ -77,6 +83,8 @@ export const boardRow = z.object({
   landsOn: z.string().nullable().optional(),
   /** What its agent's CLI last said it has left (task row 115): the daemon's own, never stored — absent where none spoke. */
   meter: meterSchema.optional(),
+  /** What its tab waits for or lacks: the daemon's own as well, absent where there is nothing to say. */
+  tab: tabNote.optional(),
   /** Absent from an older daemon, and where nothing has counted it yet: unknown, never a zero. */
   change: rowChange.optional(),
   review: rowReview.optional(),

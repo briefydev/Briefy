@@ -21,7 +21,7 @@ import { residentWorker } from './keeper-client.js';
 import { SESSIONS_HELD } from './keeper-fixture.js';
 import { sessionOpener } from './keeper-opening.js';
 import { keeperOperations, type HeldRoom } from './keeper-operations.js';
-import { NEEDS_LOGIN, NOT_STARTED } from './keeper-wire.js';
+import { keeperNews, NEEDS_LOGIN, NOT_STARTED } from './keeper-wire.js';
 import { keeperPacket } from './keeper-packet.js';
 import { PROTOCOL } from './keeper-place.js';
 import { environmentsHeld, FROM_FOLDER, NO_ENVIRONMENT, NO_SANDBOX, NOT_TAKEN_IN, PASSES_PROXY, type SessionsHeld } from './keeper-start.js';
@@ -50,7 +50,7 @@ vi.mock('./keeper-link.js', async () => {
 
 const ID = 'room-1';
 const answer = z.object({ open: z.boolean(), news: z.array(z.object({ kind: z.string(), said: z.string().optional() })) });
-const toldSetup = z.object({ news: z.object({ kind: z.literal('setup'), said: z.string() }) });
+const toldSetup = z.object({ news: z.object({ kind: z.literal('setup'), said: z.string(), tab: z.string().optional() }) });
 const OWN: OwnStart = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', hooksClosed: null, said: [] };
 const READS = { callsIn: () => [], shell: '$SHELL' } as const;
 const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonly environment: TerminalEnvironment | undefined; readonly joins?: boolean } => ({ environment: TerminalEnvironment.from(variables) });
@@ -58,7 +58,7 @@ const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonl
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
  *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
 const holderOf = async ({ starting = () => undefined, judged = ok(null), held, opens: own, hears, store = null, own: setup = OWN, ...door }: Pick<RoomDoor, 'masks' | 'reads' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust' | 'heardHere' | 'hookOff' | 'brought' | 'ownLogin' | 'asStarted' | 'login' | 'signedIn'> & { /** Whether this program's hook is heard as it starts. */ readonly hears?: (n: number) => boolean; readonly store?: StoreAt | null; readonly own?: OwnStart; readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; /** What a daemon says of each call. */ readonly judged?: Result<null, string>; readonly opens?: RoomDoor['open'] } = {}) => {
-  const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
+  const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], /** What each setup news said of the tab. */ tabs: (string | undefined)[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
   mkdirSync(vendorHome);
   const jail: JailSpec = { backend: 'off', worktree: home, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
   /** How each program it started ends: at once, unless a test holds it. */
@@ -79,7 +79,7 @@ const holderOf = async ({ starting = () => undefined, judged = ok(null), held, o
     left: { keep: (_id, done) => { kept.push(done); }, closing: () => Promise.resolve() },
     rooms, environments, tell: () => undefined, attached: () => true, stopping: () => false, ready: () => Promise.resolve(), held: { ...SESSIONS_HELD, ...held },
     doorOf: () => ({ ...door, ready: () => Promise.resolve(err('not asked')), prepare: (room) => { starting('prepare'); owns.push(room.own); return Promise.resolve([]); }, open: (o, r) => { starting('open'); given.push(o); spawns.push(r); owns.push(r.own); if (hears?.(given.length - 1) === true) o.hooked?.(); return own === undefined ? program() : own(o, r); } }),
-    ask: (method, value, signal) => { if (method === 'push') asks.push(signal); const told = method === 'news' ? toldSetup.safeParse(value) : null; if (told?.success === true) did.push(`told ${told.data.news.said}`); return Promise.resolve(method === 'judge' ? judged : ok(null)); },
+    ask: (method, value, signal) => { if (method === 'push') asks.push(signal); const told = method === 'news' ? toldSetup.safeParse(value) : null; if (told?.success === true) { did.push(`told ${told.data.news.said}`); tabs.push(told.data.news.tab); } return Promise.resolve(method === 'judge' ? judged : ok(null)); },
   });
   const operate = keeperOperations(rooms, opens, { closed: environments.drop, moved: () => undefined });
   const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null, adapter: AdapterId = 'copilot') => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, own: setup, ...(open === undefined ? {} : { open }) }, { adapter, jail, protocol: PROTOCOL, store });
@@ -89,7 +89,7 @@ const holderOf = async ({ starting = () => undefined, judged = ok(null), held, o
     const read = answer.parse(said.value);
     return { open: read.open, row: read.news.map((n) => n.said) };
   };
-  return { did, typed, home, vendorHome, ends, given, spawns, drafts, owns, kept, asks, rooms, operate, packet, ask, end: async () => { for (const h of rooms.values()) await h.end(); } };
+  return { did, tabs, typed, home, vendorHome, ends, given, spawns, drafts, owns, kept, asks, rooms, operate, packet, ask, end: async () => { for (const h of rooms.values()) await h.end(); } };
 };
 
 describe('a session that could not start', () => {
@@ -200,7 +200,9 @@ describe('a session whose hook is waited for', () => {
     try {
       const { w } = sideOf(h);
       await programs(h, 1);
-      expect(h.did.slice(0, 2)).toEqual([`told ${WAITING}`, 'program 0 started']);
+      expect([h.did.slice(0, 2), h.tabs]).toEqual([[`told ${WAITING}`, 'program 0 started'], ['starting']]);
+      h.given[0]?.hooked?.();
+      await vi.waitFor(() => { expect(h.tabs, 'the first start heard').toEqual(['starting', undefined]); });
       await w.close();
     } finally { await h.end(); }
   });
@@ -211,7 +213,7 @@ describe('a session whose hook is waited for', () => {
     try {
       const { w, said } = sideOf(h);
       await programs(h, 1);
-      expect(h.did.slice(0, 2)).toEqual([`told ${WAITING} · it installs`, 'program 0 started']);
+      expect([h.did.slice(0, 2), h.tabs]).toEqual([[`told ${WAITING} · it installs`, 'program 0 started'], ['installing']]);
       await vi.advanceTimersByTimeAsync(WAIT_MS);
       expect([h.given.length, h.did.includes('program 0 closed')]).toEqual([1, false]);
       await vi.advanceTimersByTimeAsync(WAIT_MS);
@@ -395,11 +397,16 @@ describe('a session whose hook is waited for', () => {
       now.said = 'switched off';
       await vi.advanceTimersByTimeAsync(2000);
       expect(h.did.filter((each) => each.startsWith('told'))).toEqual([`told ${NO_SANDBOX}`, `told ${NO_SANDBOX} · switched off`]);
+      const later = z.object({ value: z.object({ news: z.array(keeperNews) }) }).parse(await h.operate('open', h.packet(inTerminal(), null, 'gemini')));
+      expect(later.value.news, 'to a daemon that connects later').toContainEqual({ kind: 'setup', said: `${NO_SANDBOX} · switched off`, tab: 'hook-off' });
+      await h.spawns[0]?.told({ kind: 'setup', said: 'its own news' });
+      expect(h.did.at(-1), 'news of the program leaves it on the row').toBe(`told ${NO_SANDBOX} · its own news · switched off`);
       w.screen?.type(Buffer.from('/hooks\r'));
       await vi.waitFor(() => { expect(h.typed).toEqual([[0, '/hooks\r']]); });
       now.said = null;
       await vi.advanceTimersByTimeAsync(2000);
-      expect(h.did.filter((each) => each.startsWith('told'))).toEqual([`told ${NO_SANDBOX}`, `told ${NO_SANDBOX} · switched off`, `told ${NO_SANDBOX}`]);
+      expect(h.did.filter((each) => each.startsWith('told'))).toEqual([`told ${NO_SANDBOX}`, `told ${NO_SANDBOX} · switched off`, `told ${NO_SANDBOX} · its own news · switched off`, `told ${NO_SANDBOX}`]);
+      expect(h.tabs).toEqual([undefined, 'hook-off', 'hook-off', undefined]);
       await w.close();
       const times = looks.mock.calls.length;
       await vi.advanceTimersByTimeAsync(5000);

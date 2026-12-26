@@ -3,7 +3,7 @@ import type { CliRelease } from '../providers/cli-news.js'; import type { Worker
 import type { ContextServer } from './context-servers.js';
 import type { TextFate } from '../core/words.js'; import type { Size } from '../core/cell.js'; import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import type { Ground } from '../core/vt-talk.js';
-import type { EventBus, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
+import type { EventBus, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { TabNote } from '../core/board-row.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
 import type { BrowserAccess } from './browser-tool.js'; import type { Profile } from '../core/profile.js'; import type { Result } from '../core/result.js';
 import { bareModel, ownCodexChat } from '../providers/models.js';
 import type { StreamEvent, Usage } from '../providers/types.js';
@@ -594,7 +594,7 @@ export type RoomNews =
    *  in, so it is not started again by itself. */
   | { readonly kind: 'exit'; readonly code: number | null; readonly said: string; readonly fate?: TextFate; readonly waits?: true }
   /** What its home was made ready without (`RoomDoor.prepare`): kept on its row while its CLI runs. */
-  | { readonly kind: 'setup'; readonly said: string }
+  | { readonly kind: 'setup'; readonly said: string; /** What its tab waits for or lacks from here on; absent, nothing. */ readonly tab?: TabNote | undefined }
   /** The room is closed where it runs and opened again on its session: it is idle on a holder of an older protocol
    *  (`keeper-move.ts`), or its holder starts it in the sandbox next, as its hook was not heard (`trust-asked.ts`). */
   | { readonly kind: 'move' };

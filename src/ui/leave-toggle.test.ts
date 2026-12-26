@@ -7,7 +7,10 @@ import { asStamped } from '../core/events.js';
 import type { KeyContext, Ui } from './keymap.js';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import { openingCockpit, type Cockpit } from './cockpit-tree.js';
-import { emptyTree, reduceTree, type Tree } from './tree.js';
+import { emptyTree, reduceTree, restoreTree, type Tree } from './tree.js';
+import { boardRow } from '../core/board-row.js';
+import { actionBar } from './screens/cockpit-bar.js';
+import type { StatusLine } from './status.js';
 
 describe('ctrl+q in a CLI you drive', () => {
   // A room's tab is its CLI (2026-10-05): the key opens Briefy's line over it, the CLI still addressed and running.
@@ -111,6 +114,30 @@ describe('the bar names ctrl+q only where a CLI holds the keys', () => {
   it('in a CLI, the bound key back to Briefy; on the Briefy tab with that CLI open, no way out and no tab label', () => {
     expect([hint(holding), hint({ ...holding, leave: 'e' })]).toEqual(['ctrl+q to Briefy', 'ctrl+e to Briefy']);
     for (const ui of [{ cockpit: BRIEFY, leftRoom: '57' }, { cockpit: BRIEFY, leftRoom: '57', leave: 'e' }]) expect(hint(ui)).toBe('');
+  });
+
+  // The 80 and 120 columns of a window with its sidebar and board open leave the bar about 29 and 54.
+  const barAt = (s: StatusLine, cols: number): string => actionBar(s, cols).cells.map((cell) => cell.text).join('').trim();
+  const alerted = (t: Tree, detail: string, tab?: string): Tree => reduceTree(t, asStamped({ type: 'task.alert', taskId: '57', kind: 'room', detail, tab }, { seq: 3, at: 2, repo: '' }));
+  const statusOn = (t: Tree): StatusLine => {
+    const f = frameInput();
+    return frameInput({ ui: { ...f.ui, ...holding }, live: { ...f.live, tree: t }, fronts: { chosen: true, fronts: [], roles: [], workers: [{ id: 'gemini', name: 'Gemini', mark: '◇', paid: '' }] } }).status;
+  };
+  it.each([
+    ['starting', 'starting', 'Gemini is starting · ctrl+q to Briefy', 'Gemini is starting · ctrl+q to Briefy', 'starting · ctrl+q to Briefy'],
+    ['installing', 'starting', 'Gemini installs first, can take minutes · ctrl+q to Briefy', 'installs first, can take minutes · ctrl+q to Briefy', 'installing · ctrl+q to Briefy'],
+    ['hook-off', 'working', 'Briefy’s hook is off · ctrl+q to Briefy', 'Briefy’s hook is off · ctrl+q to Briefy', 'hook off · ctrl+q to Briefy'],
+  ] as const)('says %s before the way back, in fewer words where it has less room, and never without the way back', (...[tab, word, whole, at54, at29]) => {
+    const noted = alerted(tree(), 'it starts', tab), s = statusOn(noted);
+    expect([s.hint.text, s.subject.head.endsWith(word), noted.tasks['57']?.state]).toEqual([whole, true, 'running']);
+    expect([barAt(s, 54).includes(at54), barAt(s, 29), barAt(s, 26), barAt(s, 10)]).toEqual([true, at29, 'ctrl+q to Briefy', 'ctrl+q']);
+    expect(statusOn(alerted(noted, 'idle · your turn')).hint.text, 'gone with the next line without it').toBe('ctrl+q to Briefy');
+  });
+
+  it('says it to a client that reads the board first, and nothing for a note it does not know', () => {
+    const row = boardRow.parse({ id: '57', at: 1, updatedAt: 1, brief: 'Gemini', mode: 'implement', state: 'running', workerId: 'room-57', adapter: 'gemini', model: null, contextTokens: 0, costUsd: 0, lastAction: 'it starts', rulesHash: '', cardHash: '', summary: '', room: 's', tab: 'starting' });
+    expect(statusOn(restoreTree([row])).hint.text).toBe('Gemini is starting · ctrl+q to Briefy');
+    expect(statusOn(alerted(tree(), 'it starts', 'a later word')).hint.text).toBe('ctrl+q to Briefy');
   });
 
   it('on the Briefy tab with nothing to go back to: no `? for shortcuts` either', () => {
