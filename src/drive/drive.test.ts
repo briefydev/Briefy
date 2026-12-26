@@ -774,6 +774,18 @@ describe('driveGoal', () => {
       expect(line).not.toContain('these steps ran');
     });
 
+    it('are told to a new plan in the words of the ending, and a new plan after none is asked as before', async () => {
+      const asked = async (step: object): Promise<string> => {
+        const r = rig({ page: page(), plans: [{ steps: [step, idle] }, { steps: [] }], run: () => ({ of: 'run', done: 0, error: 'step 1 click: the page went away', facts: [] }) });
+        await outcomeOf(r);
+        expect(r.prompts).toHaveLength(2);
+        return /Then it stopped: .*?(?=\n\nThe screen changed like this)/su.exec(r.prompts[1] ?? '')?.[0] ?? '';
+      };
+      const stopped = 'Then it stopped: click e2 "Add": step 1 click: the page went away';
+      expect(await asked(add)).toBe(`${stopped}\n\nthese may have run: ${ADDED} · look at the page before doing any of them again`);
+      expect(await asked({ ...add, does: 'reads' })).toBe(stopped);
+    });
+
     it('are none where the press was refused before any input', async () => {
       expect(await lineOf([add, idle], () => ({ of: 'run', done: 0, error: 'step 1 click: the original target changed', facts: [], needsObservation: true }))).not.toContain('look at the page');
     });

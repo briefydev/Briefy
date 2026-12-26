@@ -68,8 +68,8 @@ const batchFrom = (s: State, stops: (i: number) => boolean): readonly RunStep[] 
   return last === undefined || settles(last) || last.step === 'expect' ? out : [...out, IDLE];
 };
 
-/** What a run knows before its first step: the first look, and the flow kept from before, if any. */
-export type Opening = { readonly first: Look; readonly kept: Kept | null; readonly person: Pick<PersonWait, 'ms' | 'ends' | 'long'> };
+/** What a run knows before its first step: the first look, the flow kept from before, if any, and where its presses are said. */
+export type Opening = { readonly first: Look; readonly kept: Kept | null; readonly person: Pick<PersonWait, 'ms' | 'ends' | 'long'>; readonly pressed: () => string };
 
 /** The driver as `drive.ts` holds it: its state, the plan's two ways in, one step, the clocks. */
 export type Driver = Pick<Hands, 'look'> & {
@@ -110,7 +110,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** A new program owns its observation request and must earn its own action clearances. */
   const replaceSteps = (steps: readonly PlanStep[], observe = false): void => { s.steps = steps; s.at = 0; s.observe = observe; s.simulated.clear(); checks.replanned(); };
   /** What the planner is shown: the goal, the site's memory and workflows, the screen, and the last try. */
-  const planInput = (before?: Before): PlanInput => ({ goal: ask.goal, start: ask.start, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, memory: d.memory(siteOf(hands.where())), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text, ...(before === undefined ? {} : { before }) });
+  const planInput = (before?: Before): PlanInput => ({ goal: ask.goal, start: ask.start, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, memory: d.memory(siteOf(hands.where())), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text, ...(before === undefined ? {} : { before, pressed: o.pressed() }) });
   const plan = async (before?: Before): Promise<Result<null, string>> => {
     s.turns += 1;
     const planned = await planSteps(d.once, d.words, planInput(before));
