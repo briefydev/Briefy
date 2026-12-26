@@ -23,6 +23,8 @@ const world = {
   config: {} as Table,
   /** Why a call is refused, by its process and method. */
   refuses: new Map<string, string>(),
+  /** When Codex asks, where this computer's settings decide it and not the thread's. */
+  asks: null as string | null,
   /** Tool servers that fail as a thread starts, with Codex's words. */
   fails: new Map<string, string>(),
   threads: 0,
@@ -41,14 +43,17 @@ const startServer = (on: string): AppServer => {
     say('thread/tokenUsage/updated', { tokenUsage: { total: usage(n), last: usage(1), modelContextWindow: 258_400 } });
     say('turn/completed', { turn: { id: 'tu1', status: 'completed', error: null } });
   };
+  const asking = (): Table => (world.asks === null ? {} : { approvalPolicy: world.asks });
   const replies: Readonly<Record<string, (params: Table, threadId: string) => Table>> = {
     'config/read': () => ({ config: world.config, layers: [] }),
+    'configRequirements/read': () => ({ requirements: world.asks === null ? null : { allowedApprovalPolicies: [world.asks] } }),
+    'hooks/list': () => ({ data: [{ hooks: [] }] }),
     'thread/start': () => {
       const id = `${on}-${String(world.threads += 1)}`;
       for (const [name, error] of world.fails) for (const watch of watchers) watch({ method: 'mcpServer/startupStatus/updated', params: { threadId: id, name, status: 'failed', error } });
-      return { thread: { id }, model: 'gpt-x' };
+      return { thread: { id }, model: 'gpt-x', ...asking() };
     },
-    'thread/resume': (_params, threadId) => ({ thread: { id: threadId }, model: 'gpt-x' }),
+    'thread/resume': (_params, threadId) => ({ thread: { id: threadId }, model: 'gpt-x', ...asking() }),
     'turn/start': (params, threadId) => {
       const line = z.array(z.object({ text: z.string().optional() })).parse(params['input']).map((i) => i.text ?? '').join('');
       setTimeout(() => { answer(threadId, line); }, 0);
@@ -90,6 +95,7 @@ beforeEach(() => {
   world.asked.length = 0;
   world.threads = 0;
   world.config = {};
+  world.asks = null;
   for (const kept of [world.alive, world.refuses, world.fails]) kept.clear();
 });
 
@@ -108,8 +114,8 @@ const chat = async () => {
   let turn = 0;
   const door: OwnDoor = {
     permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined,
-    asYou: { start: () => Promise.reject(new Error('not read by this path')), dial: () => 'full-auto', turn: () => `t${String(turn)}`, first: () => Promise.resolve(false) },
-    apart: (its, launch) => { mine.set(launch, its); return door; },
+    asYou: { start: () => (world.asks === null ? Promise.reject(new Error('not read by this path')) : Promise.resolve({ env: { GIT_CONFIG_COUNT: '1' }, done: () => undefined })), dial: () => 'full-auto', turn: () => `t${String(turn)}`, first: () => Promise.resolve(false) },
+    apart: (its, launch) => { mine.set(launch, its); return { ...door, typed: () => launch === 'yours' && its() }; },
   };
   const ctx: CandidateContext = {
     prefix: 'told to everyone', prefixFor: (launch) => (launch === 'yours' ? 'told by the user' : 'told to everyone'), cwd, tools: [],
@@ -203,6 +209,19 @@ describe('the two threads of a chat on the installed Codex', () => {
     expect([calls(OWN, 'turn/interrupt').length, calls(OTHER, 'turn/interrupt').length, calls(OTHER, 'thread/archive').length]).toEqual([1, 0, 0]);
     await c.line('mine', 'go on');
     expect([calls(OWN, 'thread/start').length, calls(OWN, 'thread/resume').map((p) => p['threadId'])]).toEqual([1, calls(OWN, 'turn/interrupt').map((p) => p['threadId'])]);
+    await c.provider.close();
+  });
+
+  it('keeps the thread open from one of the user’s lines to the next where this computer’s settings decide when Codex asks', async () => {
+    world.asks = 'never';
+    const c = await chat();
+    await c.line('mine', 'one');
+    const before = world.asked.length;
+    await c.line('mine', 'two');
+    expect(lines(OWN)).toEqual(['one', 'two']);
+    const between = world.asked.slice(before).filter((a) => a.on === OWN).map((a) => a.method);
+    expect(between.filter((method) => method === 'thread/archive' || method === 'thread/resume')).toEqual([]);
+    expect(calls(OWN, 'thread/resume').at(-1)).toMatchObject({ config: { shell_environment_policy: { set: { GIT_CONFIG_COUNT: '1' } } } });
     await c.provider.close();
   });
 
