@@ -5,6 +5,7 @@ import { NO_CLIENT, UNASKED, WITHDRAWN } from '../harness/ask.js';
 import { handsSeed, noHands } from './hands.js';
 import { browser } from './browser.js';
 import * as browserGoals from '../browser/goals.js';
+import * as deviceGoals from '../device/goals.js';
 import type { Stamped } from '../core/events.js';
 import { toolCtx } from './fixture.js';
 import { workerDrive, type DriveRoute } from '../drive/worker.js';
@@ -43,19 +44,21 @@ describe('browser tool', () => {
   });
 
   it('keeps a goal’s presses on its turn, each goal under an id of its own', async () => {
-    const goals = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => {
+    const stopped = (seed: { readonly pressed?: (said: string) => void }): Record<'do' | 'check' | 'read', () => Promise<ReturnType<typeof err<string>>>> => {
       const pressing = (): Promise<ReturnType<typeof err<string>>> => { seed.pressed?.('these may have run: click "Send"'); return Promise.resolve(err('stopped')); };
       return { do: pressing, check: pressing, read: pressing };
-    });
+    };
+    const onPage = vi.spyOn(browserGoals, 'goalsFor').mockImplementation(stopped), inApp = vi.spyOn(deviceGoals, 'deviceGoalsOn').mockImplementation(stopped);
     try {
       const ctx = toolCtx(), rows: Stamped[] = [];
       ctx.bus.subscribe((e) => rows.push(e));
       const drive: DriveRoute = (work) => work(workerDrive()), on = { ...ctx, drive };
       for (const line of ['send it', 'send the other']) await browser.invoke({ do: line, url: 'https://app.example/' }, on);
+      await device.invoke({ do: 'send it', app: 'dev.example.app' }, on);
       const acted = rows.flatMap((e) => (e.type === 'turn.acted' ? [e] : []));
-      expect(acted.map((e) => [e.turnId, e.said])).toEqual([['t1', 'these may have run: click "Send"'], ['t1', 'these may have run: click "Send"']]);
-      expect(new Set(acted.map((e) => e.goal)).size).toBe(2);
-    } finally { goals.mockRestore(); }
+      expect(acted.map((e) => [e.turnId, e.said])).toEqual(Array.from({ length: 3 }, () => ['t1', 'these may have run: click "Send"']));
+      expect(new Set(acted.map((e) => e.goal)).size).toBe(3);
+    } finally { onPage.mockRestore(); inApp.mockRestore(); }
   });
 
   it('tells a goal’s card nobody answered from one the user refused', async () => {

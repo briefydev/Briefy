@@ -41,7 +41,7 @@ export type Reader = {
   readonly settled: (ms: number) => Promise<Result<boolean, string>>;
 };
 
-export type OpenDeps = { readonly device: Device; readonly platform: Platform; readonly app: string; readonly eye: Eye; /** Where the pictures this caller's goals take are kept. */ readonly pictures?: string | undefined; readonly log: (line: string) => void };
+export type OpenDeps = { readonly device: Device; readonly platform: Platform; readonly app: string; readonly eye: Eye; /** Where the pictures this caller's goals take are kept. */ readonly pictures?: string | undefined; /** The caller's stop: no step starts after it. */ readonly signal?: AbortSignal | undefined; readonly log: (line: string) => void };
 
 const ID = 1;
 
@@ -152,7 +152,7 @@ export const openApp = async (o: OpenDeps): Promise<Result<Hands, string>> => {
       return went.ok ? r.settled(GOAL.settleMs) : went;
     },
     look,
-    run: (steps) => runSteps(r, steps),
+    run: (steps) => runSteps(r, steps, d.signal),
     facts: () => r.heard.map(factSaid),
     pictures: () => r.heard.flatMap((f) => (f.kind === 'picture' ? [f.data.path] : [])),
     calls: () => made,

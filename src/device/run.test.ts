@@ -115,6 +115,14 @@ describe('the device hands', () => {
   });
 });
 
+it('ends a run before its next step once the goal is stopped, and that step counts as not sent', async () => {
+  const stop = new AbortController(), s = scripted(() => { stop.abort(); });
+  const h = await openApp({ device, platform: s.platform, app: 'dev.fixture', eye: () => Promise.resolve(null), signal: stop.signal, log: () => undefined });
+  if (!h.ok) throw new Error(h.error);
+  expect(await h.value.run([{ step: 'tap', name: 'Alert' }, { step: 'tap', name: 'Add' }])).toEqual(ok({ done: 1, error: 'step 2 tap: the goal was stopped before it', needsObservation: true }));
+  expect(s.acts.filter((act) => act.startsWith('tap'))).toHaveLength(1);
+});
+
 describe('a picture a phone goal takes', () => {
   const PLAN = { steps: [{ step: 'expect', fact: 'screen', value: 'Home' }, { step: 'picture' }], note: 'the home screen is open' };
   const CHECKS_ONLY = { steps: [{ step: 'expect', fact: 'screen', value: 'Home' }] };

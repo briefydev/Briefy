@@ -203,12 +203,16 @@ const oneStep = async (r: Reader, s: Exclude<DeviceStep, { step: 'picture' }>, s
   return acted({ r, now: now.value, from }, s);
 };
 
-/** The program, act by act, to its end or its first failure — or the crash, which is the run's own error. */
-export const runSteps = async (r: Reader, steps: readonly RunStep[]): Promise<Result<Ran, string>> => {
+const stopped = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
+
+/** The program, act by act, to its end or its first failure — or the crash, which is the run's own error. A stop ends it
+ *  before the next step, which is then not one that may have run. */
+export const runSteps = async (r: Reader, steps: readonly RunStep[], signal?: AbortSignal): Promise<Result<Ran, string>> => {
   let done = 0;
   const from = r.heard.length;
   let since = from;
   for (const s of steps) {
+    if (stopped(signal)) return ok({ done, error: `step ${String(done + 1)} ${s.step}: the goal was stopped before it`, needsObservation: true });
     if (s.step === 'picture') {
       const taken = await r.picture();
       // A picture is what was asked for, not a way to it: no other plan makes up for one, so the goal ends here.

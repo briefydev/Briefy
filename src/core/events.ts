@@ -155,7 +155,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** **The lines waiting for the conversation's turn, now** (front-door E2): on 2026-10-27 13 lines sat behind one chat turn
    *  for 26 min and no screen said so. The whole list each time it changes, so a screen holds the newest; live only. */
   z.object({ type: z.literal('front.waiting'), lines: z.array(waitingLine) }),
-  /** **What a browser goal of the turn has pressed so far**, in words, each row in place of the goal's last: kept before the
+  /** **What a goal of the turn has pressed so far, on a page or in a phone app**, in words, each row in place of the goal's last: kept before the
    *  run that presses, '' once the goal is done. The next line is told of it where the turn never finished (`memory/pressed.ts`). */
   z.object({ type: z.literal('turn.acted'), turnId: z.string(), goal: z.string(), said: z.string() }),
   z.object({ type: z.literal('tool.called'), turnId: z.string(), callId: z.string(), name: z.string(), input: z.unknown(), /** A turn's own bookkeeping call (the old ledger and next-line guess, on rows stored before 2026-12-13): the chat draws no row for it (`ui/said-once.ts`). */ record: z.literal(true).optional() }),

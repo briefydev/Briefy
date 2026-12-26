@@ -7,6 +7,7 @@
 // the same rungs, budgets, stoppers and cards, on other hands.
 import { oneAtATime } from '../core/serialize.js';
 import { err, ok, type Result } from '../core/result.js';
+import { actedOn } from '../drive/acted.js';
 import { driveGoal, type DriveDeps, type Outcome } from '../drive/drive.js';
 import { androidOn, clearCrashes } from './android.js';
 import { pickTarget, rememberScreen, shell, targets, tools, type Shell, type Tools } from './channel.js';
@@ -34,6 +35,10 @@ export type DeviceGoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay' | 'site
   /** Where the pictures this caller's goals take are kept: a folder it can read and no other caller can. */
   readonly pictures?: string | undefined;
   readonly choose: (what: string, options: readonly string[]) => Promise<string>;
+  /** The caller's stop: no step of the goal starts after it. */
+  readonly signal?: AbortSignal;
+  /** Hears the goal's presses in words before each run that makes them, and '' once the goal is done (`drive/acted.ts`). */
+  readonly pressed?: (said: string) => void;
   readonly sh?: Shell;
   readonly tools?: Tools;
   readonly eye?: Eye;
@@ -78,7 +83,11 @@ export const deviceGoalsOn = (d: DeviceGoalDeps): DeviceGoals => {
       const start = await appOf(a.value, app);
       if (!start.ok) return start;
       const { device, platform } = a.value;
-      return driveGoal({ ...d, open: (id) => openApp({ device, platform, app: id, eye, pictures: d.pictures, log: d.log }), words: DEVICE_WORDS, replay: null, sites: null }, { goal, start: start.value, kind, mode: d.mode });
+      const acted = actedOn(d.pressed);
+      const ended = await driveGoal({ ...d, acted, open: (id) => openApp({ device, platform, app: id, eye, pictures: d.pictures, signal: d.signal, log: d.log }), words: DEVICE_WORDS, replay: null, sites: null }, { goal, start: start.value, kind, mode: d.mode });
+      // The answer of a stopped call reaches nobody, so its presses stay to be told.
+      if (ended.ok && ended.value.done && d.signal?.aborted !== true) acted.over();
+      return ended;
     });
   return {
     do: (goal, app) => drive('do', goal, app),
