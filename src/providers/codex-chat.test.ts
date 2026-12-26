@@ -136,6 +136,8 @@ const chat = async () => {
 };
 const notes = (events: readonly StreamEvent[], kind: string): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === kind ? [e.text] : []));
 const usedIn = (events: readonly StreamEvent[]): readonly (readonly number[])[] => events.flatMap((e) => (e.type === 'done' ? [[e.usage.input, e.usage.output]] : []));
+/** Longer than a stopped turn is waited for. */
+const DRAINED_MS = 11_000;
 /** A line of the user's stopped once Codex has it. */
 const stopped = async (c: Awaited<ReturnType<typeof chat>>, before: () => Promise<void> = () => Promise.resolve()): Promise<void> => {
   const stop = new AbortController(), turn = c.stream('ESC and wait', await c.sit('mine'), { signal: stop.signal });
@@ -202,13 +204,14 @@ describe('the two threads of a chat on the installed Codex', () => {
     await c.provider.close();
   });
 
-  it('stops the turn on its own thread alone, and takes that thread up again on the next line', async () => {
+  it('stops the turn on its own thread alone, and goes on in that thread as it is, with what the agent left running in it', async () => {
     const c = await chat();
     await c.line('theirs', 'one');
     await stopped(c);
     expect([calls(OWN, 'turn/interrupt').length, calls(OTHER, 'turn/interrupt').length, calls(OTHER, 'thread/archive').length]).toEqual([1, 0, 0]);
     await c.line('mine', 'go on');
-    expect([calls(OWN, 'thread/start').length, calls(OWN, 'thread/resume').map((p) => p['threadId'])]).toEqual([1, calls(OWN, 'turn/interrupt').map((p) => p['threadId'])]);
+    expect(['thread/start', 'thread/archive', 'thread/resume'].map((method) => calls(OWN, method).length)).toEqual([1, 0, 0]);
+    expect(calls(OWN, 'turn/start').map((p) => p['threadId'])).toEqual([0, 1].map(() => calls(OWN, 'turn/interrupt')[0]?.['threadId']));
     await c.provider.close();
   });
 
@@ -275,8 +278,14 @@ describe('the two threads of a chat on the installed Codex', () => {
     const c = await chat();
     await c.line('mine', 'one');
     const told = c.provider.threadOf?.('yours');
-    world.refuses.set(`${OWN} thread/archive`, 'busy');
-    await stopped(c);
+    for (const method of ['turn/interrupt', 'thread/archive']) world.refuses.set(`${OWN} ${method}`, 'busy');
+    // Given up on, its end unheard: only such a turn has its thread archived.
+    await stopped(c, () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      setImmediate(() => { void vi.advanceTimersByTimeAsync(DRAINED_MS); });
+      return Promise.resolve();
+    });
+    vi.useRealTimers();
     world.refuses.clear();
     expect((await c.sit('mine'))?.holds).toBe(false);
     await c.line('mine', 'go on');
