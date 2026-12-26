@@ -1692,8 +1692,8 @@ in the sandbox too:
   task that a line of yours starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other
   line starts runs in the sandbox. What the other session answered reaches yours only as a report that names who sent it.
   - The CLI starts a process for each session, so your tool servers start twice in such a chat. On Cursor and Copilot a
-    session starts at its first line, so a chat that only you write in has one process. Your saved session is opened as
-    your terminal connects. On Codex, the second session takes
+    session starts at its first line, so a chat that only you write in has one process. Your saved session is opened
+    again as your terminal connects. On Codex, the second session takes
     about 70 MB of memory on Linux while the chat is open, and what your tool servers take comes on top; a server that did
     not start is named once in the chat. Where a server you marked `required` keeps your Codex session from opening, the
     other one answers your lines, a note says which server and why, and Briefy tries yours again when it restarts or your
@@ -1702,15 +1702,16 @@ in the sandbox too:
     so and has no buttons.
   - Full-auto is set at this computer: a phone can move the mode only toward more asking.
   - Where you have Codex's own memory on, it learns from your session and not from the other one.
-  - A restart of Briefy opens both sessions new, on a summary of the chat's newest turns. Where Cursor or
-    Copilot can open a saved session again, each of the two goes on with its whole conversation instead, after a restart
-    and after its process has ended, on the folder, model, mode and tool servers of today. Where the CLI cannot, or has
-    the session no longer, that session starts new on the summary and a note says so. Where a session that has answered refuses a line
-    before anything came of it, the line is asked once more in a new session, on that summary, with the reason shown: the
-    chat goes on there if the new session takes the line, and stays on the old one if it does not. When
-    a command it left running ends and the CLI goes on by itself, the chat shows what it says. A call it asks you about
-    then is refused, since no line of yours is open. The summary names the
+  - A restart of Briefy opens both sessions new, on a summary of the chat's newest turns. The summary names the
     pictures of earlier lines and does not send them again: attach one once more if the chat needs it.
+  - Where Cursor or Copilot can open a saved session again, each of the two goes on with its whole conversation instead,
+    after a restart and after its process has ended, on the folder, model, mode and tool servers of today. Where the CLI
+    cannot, or has the session no longer, that session starts new on the summary and a note says so.
+  - Where a Cursor or Copilot session that has answered refuses a line before anything came of it, the line is asked once
+    more in a new session on the summary, and a note gives the reason. The chat goes on there if the new session takes
+    the line, and stays on the old one if it does not.
+  - When a command Cursor or Copilot left running ends and the CLI goes on by itself, the chat shows what it says. A call
+    it asks about then is refused, since no line is open.
 
 ### What runs with no sandbox, and why
 
