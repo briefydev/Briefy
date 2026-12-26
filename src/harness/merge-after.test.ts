@@ -27,7 +27,7 @@ import { osShuts } from '../workers/jail-net-fixture.js';
 import { unjailed } from '../workers/jail.js';
 import { listenDoor, listenLocal } from '../workers/env.js';
 import type { DeclaredCheck } from './checks.js';
-import { useReceipts } from './receipts.js';
+import { receiptsIn } from './receipts.js';
 import { isFlaky } from './steady.js';
 import { fakeDone } from './completion-fixture.js';
 import { restoreTaskCompletion } from './task-completion.js';
@@ -65,6 +65,18 @@ it('keeps the failing file a cut run had named in the words of a verdict that ti
   expect(verdictSaid({ passed: false, checks: [late()] })).toEqual({ passed: true, words: `${queue})` });
   expect(verdictSaid({ passed: false, checks: [late(['cli-trace.test.ts'])] })).toEqual({ passed: true, words: `${queue}; before it was stopped it named failing: cli-trace.test.ts)` });
 });
+/** The runner ends a case that timed out while its body still runs, so what a case sets up goes with the case, never in a
+ *  `finally` that would clear the next one's. */
+const unjailedCase = (): void => {
+  vi.stubEnv('BRIEFY_JAIL', 'off');
+  onTestFinished(() => { vi.unstubAllEnvs(); });
+};
+/** A receipt store for this case alone; what it returns lets go of that store and no other. */
+const receiptsOfCase = (): (() => void) => {
+  const forget = receiptsIn(freshStore());
+  onTestFinished(forget);
+  return forget;
+};
 /** When the gate's record was made: a time, whichever. */
 const AT: unknown = expect.any(Number);
 
@@ -97,100 +109,91 @@ describe('the gate on the merged tree', () => {
     landWhere({ gits: { repo: read, checkout: inCheckout }, repo, into: null, message: 'Merge task #1', still: () => null }, { branch: 'briefy/task-1', worktree: null, kind, label: 'task #1', id: '1' });
 
   it('names the packages below the top its checkout lacks, beside the checks that passed, and records only the checks', async () => {
-    vi.stubEnv('BRIEFY_JAIL', 'off');
-    try {
-      const repo = await branched({ 'client/package.json': '{}' });
-      gitIn(repo, ['checkout', '-q', '-b', 'kept', 'briefy/task-1']);
-      await installBelow(repo);
-      const sha = gitIn(repo, ['rev-parse', 'HEAD']);
-      const ran = await ranIn(git, repo, { sha, from: gitIn(repo, ['rev-parse', 'main']), checks: [{ name: 'guard', run: 'sh guard.sh' }] });
-      expect(checksLine(ran)).toBe('guard ✓ · nested packages △ (client) · the checks ran on the main checkout\'s node_modules, which may not be the one this work names');
-      expect((await gatedRecord(git, repo, { sha, contractAt: sha, ran }))?.checks).toEqual([{ name: 'guard', verdict: 'pass' }]);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    unjailedCase();
+    const repo = await branched({ 'client/package.json': '{}' });
+    gitIn(repo, ['checkout', '-q', '-b', 'kept', 'briefy/task-1']);
+    await installBelow(repo);
+    const sha = gitIn(repo, ['rev-parse', 'HEAD']);
+    const ran = await ranIn(git, repo, { sha, from: gitIn(repo, ['rev-parse', 'main']), checks: [{ name: 'guard', run: 'sh guard.sh' }] });
+    expect(checksLine(ran)).toBe('guard ✓ · nested packages △ (client) · the checks ran on the main checkout\'s node_modules, which may not be the one this work names');
+    expect((await gatedRecord(git, repo, { sha, contractAt: sha, ran }))?.checks).toEqual([{ name: 'guard', verdict: 'pass' }]);
   });
 
   it('reuses a checked tip, checks only the target-side difference, and holds a scoped red twice', async () => {
-    vi.stubEnv('BRIEFY_JAIL', 'off');
-    useReceipts(freshStore());
-    try {
-      const repo = await tempRepo();
-      const log = join(await tempDir(), 'runs');
-      const append = (text: string): string => `echo '${text}' >> '${log}'`;
-      const checks: readonly DeclaredCheck[] = [
-        { name: 'test', run: append('whole:test'), scoped: `sh -c 'echo "test:$*" >> "${log}"; ! grep -q red src/a.ts || { echo "a is red"; exit 1; }' -- {tests}`, select: `sh -c 'echo "select:$*" >> "${log}"; if grep -q empty src/a.ts; then echo "{\\"picked\\":[],\\"left\\":1}"; else echo "{\\"picked\\":[\\"src/a.test.ts\\"],\\"left\\":1}"; fi' -- {files}`, of: ['.ts'], covers: ['src/**'] },
-        { name: 'lint', run: append('whole:lint'), scoped: `sh -c 'echo "lint:$*" >> "${log}"' -- {files}`, covers: ['src/**'] },
-        { name: 'types', run: append('whole:types'), covers: ['src/**'] },
-        { name: 'docs', run: append('whole:docs'), covers: ['docs/**'] },
-      ];
-      await mkdir(join(repo, 'src'));
-      for (const file of ['a.ts', 'a.test.ts', 'b.ts', 'b.test.ts']) await writeFile(join(repo, 'src', file), 'green\n');
-      await writeFile(join(repo, '.briefy.json'), `${JSON.stringify({ checks })}\n`);
-      commitAll(repo, 'declare checks');
-      gitIn(repo, ['checkout', '-q', '-b', 'briefy/task-1']);
-      const worker = async (text: string): Promise<void> => {
-        gitIn(repo, ['checkout', '-q', 'briefy/task-1']);
-        await writeFile(join(repo, `src/task-${text.trim()}.ts`), text);
-        commitAll(repo, 'worker change');
-        const tip = gitIn(repo, ['rev-parse', 'HEAD']).trim(), verified = await ranIn(git, repo, { sha: tip, from: tip, checks });
-        expect(verified.map((c) => c.ok), JSON.stringify(verified)).toEqual([true, true, true, true]);
-        gitIn(repo, ['checkout', '-q', 'main']);
-      };
-      const runs = (): readonly string[] => readFileSync(log, 'utf8').trim().split('\n');
-      await worker('first\n');
-      const firstTip = gitIn(repo, ['rev-parse', 'briefy/task-1']).trim();
-      const read = vi.fn(git);
-      const fast = await landed(repo, 'goal', read);
-      expect(fast.ok ? fast.value.gated : fast.error).toMatchObject({ tree: gitIn(repo, ['rev-parse', `${firstTip}^{tree}`]).trim(), proof: { kind: 'full' } });
-      expect(runs()).toEqual(['whole:test', 'whole:lint', 'whole:types', 'whole:docs']);
+    unjailedCase();
+    const forget = receiptsOfCase();
+    const repo = await tempRepo();
+    const log = join(await tempDir(), 'runs');
+    const append = (text: string): string => `echo '${text}' >> '${log}'`;
+    const checks: readonly DeclaredCheck[] = [
+      { name: 'test', run: append('whole:test'), scoped: `sh -c 'echo "test:$*" >> "${log}"; ! grep -q red src/a.ts || { echo "a is red"; exit 1; }' -- {tests}`, select: `sh -c 'echo "select:$*" >> "${log}"; if grep -q empty src/a.ts; then echo "{\\"picked\\":[],\\"left\\":1}"; else echo "{\\"picked\\":[\\"src/a.test.ts\\"],\\"left\\":1}"; fi' -- {files}`, of: ['.ts'], covers: ['src/**'] },
+      { name: 'lint', run: append('whole:lint'), scoped: `sh -c 'echo "lint:$*" >> "${log}"' -- {files}`, covers: ['src/**'] },
+      { name: 'types', run: append('whole:types'), covers: ['src/**'] },
+      { name: 'docs', run: append('whole:docs'), covers: ['docs/**'] },
+    ];
+    await mkdir(join(repo, 'src'));
+    for (const file of ['a.ts', 'a.test.ts', 'b.ts', 'b.test.ts']) await writeFile(join(repo, 'src', file), 'green\n');
+    await writeFile(join(repo, '.briefy.json'), `${JSON.stringify({ checks })}\n`);
+    commitAll(repo, 'declare checks');
+    gitIn(repo, ['checkout', '-q', '-b', 'briefy/task-1']);
+    const worker = async (text: string): Promise<void> => {
+      gitIn(repo, ['checkout', '-q', 'briefy/task-1']);
+      await writeFile(join(repo, `src/task-${text.trim()}.ts`), text);
+      commitAll(repo, 'worker change');
+      const tip = gitIn(repo, ['rev-parse', 'HEAD']).trim(), verified = await ranIn(git, repo, { sha: tip, from: tip, checks });
+      expect(verified.map((c) => c.ok), JSON.stringify(verified)).toEqual([true, true, true, true]);
+      gitIn(repo, ['checkout', '-q', 'main']);
+    };
+    const runs = (): readonly string[] => readFileSync(log, 'utf8').trim().split('\n');
+    await worker('first\n');
+    const firstTip = gitIn(repo, ['rev-parse', 'briefy/task-1']).trim();
+    const read = vi.fn(git);
+    const fast = await landed(repo, 'goal', read);
+    expect(fast.ok ? fast.value.gated : fast.error).toMatchObject({ tree: gitIn(repo, ['rev-parse', `${firstTip}^{tree}`]).trim(), proof: { kind: 'full' } });
+    expect(runs()).toEqual(['whole:test', 'whole:lint', 'whole:types', 'whole:docs']);
 
-      await worker('second\n');
-      const checkedTip = gitIn(repo, ['rev-parse', 'briefy/task-1']).trim();
-      await writeFile(join(repo, 'src/a.ts'), 'target change\n');
-      commitAll(repo, 'target changes a');
-      // Stale task branches have no green head; none deserves a merge simulation.
-      const target = gitIn(repo, ['rev-parse', 'HEAD']).trim();
-      const tree = gitIn(repo, ['rev-parse', 'HEAD^{tree}']).trim();
-      for (let n = 0; n < 8; n += 1) {
-        const tip = gitIn(repo, ['commit-tree', tree, '-p', target, '-m', `unverified task ${String(n)}`]).trim();
-        gitIn(repo, ['update-ref', `refs/heads/briefy/task-stale-${String(n)}`, tip]);
-      }
-      read.mockClear();
-      const before = runs().length;
-      const small = await landed(repo, 'task', read);
-      expect(small.ok ? small.value.gated?.proof : small.error).toMatchObject({ kind: 'merge', baseline: { sha: checkedTip }, checks: [{ name: 'test', scoped: true }, { name: 'lint', scoped: true }, { name: 'types', scoped: false }, { name: 'docs', scoped: false }] });
-      expect(runs().slice(before)).toEqual(['select:src/a.ts', 'test:src/a.test.ts', 'lint:src/a.ts', 'whole:types']);
-      expect(read.mock.calls.filter(([, args]) => args[0] === 'merge-tree').map(([, args]) => args.at(-1))).toEqual([checkedTip]);
-      const walks = read.mock.calls.filter(([, args]) => args[0] === 'log' && args.includes('--first-parent'));
-      expect(walks.map(([, args]) => args.includes('--max-count=2000'))).toEqual([true]);
-
-      await worker('third\n');
-      await writeFile(join(repo, 'src/a.ts'), 'red\n');
-      commitAll(repo, 'target turns a red');
-      const main = gitIn(repo, ['rev-parse', 'main']);
-      const redAt = runs().length;
-      const red = await landed(repo, 'goal');
-      expect(red.ok ? '' : red.error).toMatch(/test ✗ \([^)]*a is red/u);
-      expect(gitIn(repo, ['rev-parse', 'main'])).toBe(main);
-      expect(runs().slice(redAt)).toEqual(['select:src/a.ts', 'test:src/a.test.ts', 'lint:src/a.ts', 'whole:types', 'select:src/a.ts', 'test:src/a.test.ts']);
-
-      await writeFile(join(repo, 'src/a.ts'), 'empty\n');
-      commitAll(repo, 'no test fits the budget');
-      const emptyAt = runs().length;
-      const empty = await landed(repo, 'goal');
-      expect(empty.ok ? '' : empty.error).toContain('no test files fit the near budget');
-      expect(runs().slice(emptyAt)).toEqual(['select:src/a.ts', 'lint:src/a.ts', 'whole:types', 'select:src/a.ts']);
-
-      // With no validated baseline, covers and scoped forms cannot skip the whole gate.
-      useReceipts();
-      const fullAt = runs().length;
-      expect((await ranIn(git, repo, { sha: main.trim(), from: main.trim(), checks })).map((c) => c.ok)).toEqual([true, true, true, true]);
-      expect(runs().slice(fullAt)).toEqual(['whole:test', 'whole:lint', 'whole:types', 'whole:docs']);
-    } finally {
-      useReceipts();
-      vi.unstubAllEnvs();
+    await worker('second\n');
+    const checkedTip = gitIn(repo, ['rev-parse', 'briefy/task-1']).trim();
+    await writeFile(join(repo, 'src/a.ts'), 'target change\n');
+    commitAll(repo, 'target changes a');
+    // Stale task branches have no green head; none deserves a merge simulation.
+    const target = gitIn(repo, ['rev-parse', 'HEAD']).trim();
+    const tree = gitIn(repo, ['rev-parse', 'HEAD^{tree}']).trim();
+    for (let n = 0; n < 8; n += 1) {
+      const tip = gitIn(repo, ['commit-tree', tree, '-p', target, '-m', `unverified task ${String(n)}`]).trim();
+      gitIn(repo, ['update-ref', `refs/heads/briefy/task-stale-${String(n)}`, tip]);
     }
+    read.mockClear();
+    const before = runs().length;
+    const small = await landed(repo, 'task', read);
+    expect(small.ok ? small.value.gated?.proof : small.error).toMatchObject({ kind: 'merge', baseline: { sha: checkedTip }, checks: [{ name: 'test', scoped: true }, { name: 'lint', scoped: true }, { name: 'types', scoped: false }, { name: 'docs', scoped: false }] });
+    expect(runs().slice(before)).toEqual(['select:src/a.ts', 'test:src/a.test.ts', 'lint:src/a.ts', 'whole:types']);
+    expect(read.mock.calls.filter(([, args]) => args[0] === 'merge-tree').map(([, args]) => args.at(-1))).toEqual([checkedTip]);
+    const walks = read.mock.calls.filter(([, args]) => args[0] === 'log' && args.includes('--first-parent'));
+    expect(walks.map(([, args]) => args.includes('--max-count=2000'))).toEqual([true]);
+
+    await worker('third\n');
+    await writeFile(join(repo, 'src/a.ts'), 'red\n');
+    commitAll(repo, 'target turns a red');
+    const main = gitIn(repo, ['rev-parse', 'main']);
+    const redAt = runs().length;
+    const red = await landed(repo, 'goal');
+    expect(red.ok ? '' : red.error).toMatch(/test ✗ \([^)]*a is red/u);
+    expect(gitIn(repo, ['rev-parse', 'main'])).toBe(main);
+    expect(runs().slice(redAt)).toEqual(['select:src/a.ts', 'test:src/a.test.ts', 'lint:src/a.ts', 'whole:types', 'select:src/a.ts', 'test:src/a.test.ts']);
+
+    await writeFile(join(repo, 'src/a.ts'), 'empty\n');
+    commitAll(repo, 'no test fits the budget');
+    const emptyAt = runs().length;
+    const empty = await landed(repo, 'goal');
+    expect(empty.ok ? '' : empty.error).toContain('no test files fit the near budget');
+    expect(runs().slice(emptyAt)).toEqual(['select:src/a.ts', 'lint:src/a.ts', 'whole:types', 'select:src/a.ts']);
+
+    // With no validated baseline, covers and scoped forms cannot skip the whole gate.
+    forget();
+    const fullAt = runs().length;
+    expect((await ranIn(git, repo, { sha: main.trim(), from: main.trim(), checks })).map((c) => c.ok)).toEqual([true, true, true, true]);
+    expect(runs().slice(fullAt)).toEqual(['whole:test', 'whole:lint', 'whole:types', 'whole:docs']);
   }, 60_000);
 
   onHost('holds the merge to the checks the developer’s branch declared before it — never the ones the worker’s branch brought', async () => {
@@ -329,21 +332,17 @@ describe('a check run in a throwaway checkout', () => {
     { why: 'a covered file its forms cannot take', files: ['src/notes.md'], said: { evidence: 'not applicable — no tests or files selected by this check', ungated: true } },
     { why: 'a file it does not cover', files: ['docs/x.ts'], covers: ['src/**'], said: { reused: true } },
   ])('on a green baseline leaves no covered source of a check with a wider pass untested: $why', async ({ files, covers, said }) => {
-    vi.stubEnv('BRIEFY_JAIL', 'off');
-    try {
-      const dir = await tempRepo();
-      await mkdir(join(dir, 'src'));
-      for (const file of ['a.ts', 'a.test.ts', 'b.ts', 'notes.md']) await writeFile(join(dir, 'src', file), 'x\n');
-      const sha = gitIn(dir, ['rev-parse', 'HEAD']).trim(), tree = gitIn(dir, ['rev-parse', 'HEAD^{tree}']).trim();
-      const run = runnerIn(dir, { scope: { sha, tree, files, proof: { kind: 'full', tree, contract: '', checks: [], validUntil: 0 } } });
-      if (!run.ok) throw new Error(run.error);
-      const check: DeclaredCheck = { name: 'test', run: 'echo whole', scoped: 'echo near {tests}', wider: 'echo related {files}', of: ['.ts'], ...(covers === undefined ? {} : { covers }) };
-      const ran = await run.value(check);
-      expect(ran).toMatchObject({ ok: true, ...said });
-      expect(ran.scoped).toBe('scoped' in said ? true : undefined);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    unjailedCase();
+    const dir = await tempRepo();
+    await mkdir(join(dir, 'src'));
+    for (const file of ['a.ts', 'a.test.ts', 'b.ts', 'notes.md']) await writeFile(join(dir, 'src', file), 'x\n');
+    const sha = gitIn(dir, ['rev-parse', 'HEAD']).trim(), tree = gitIn(dir, ['rev-parse', 'HEAD^{tree}']).trim();
+    const run = runnerIn(dir, { scope: { sha, tree, files, proof: { kind: 'full', tree, contract: '', checks: [], validUntil: 0 } } });
+    if (!run.ok) throw new Error(run.error);
+    const check: DeclaredCheck = { name: 'test', run: 'echo whole', scoped: 'echo near {tests}', wider: 'echo related {files}', of: ['.ts'], ...(covers === undefined ? {} : { covers }) };
+    const ran = await run.value(check);
+    expect(ran).toMatchObject({ ok: true, ...said });
+    expect(ran.scoped).toBe('scoped' in said ? true : undefined);
   });
 
   onHost('counts as red only when it fails again in a checkout of its own', async () => {
@@ -382,33 +381,28 @@ describe('a check run in a throwaway checkout', () => {
   // `BRIEFY_JAIL=off` stands the merge's jail down, so this runs inside one too; the room's gate is asked on the same
   // boundary the merge's is, and still its pass is the room's alone.
   it('runs no check an earlier merge passed on its tree again, one only the room’s gate passed once more, and a red twice each time', async () => {
-    vi.stubEnv('BRIEFY_JAIL', 'off');
-    useReceipts(freshStore());
-    try {
-      const runs = mkdtempSync(join(tmpdir(), 'briefy-runs-'));
-      const counted = (name: string, then: string): DeclaredCheck => ({ name, run: `echo ran >> ${join(runs, name)}; ${then}` });
-      const timesRan = (): readonly number[] => ['steady', 'broken', 'flaky'].map((name) => (existsSync(join(runs, name)) ? readFileSync(join(runs, name), 'utf8').split('\n').length - 1 : 0));
-      const marker = join(runs, 'red-once');
-      const checks = [counted('steady', 'exit 0'), counted('broken', 'exit 1'), counted('flaky', `test -f ${marker} || { touch ${marker}; exit 1; }`)];
-      const repo = await tempRepo();
-      await writeFile(join(repo, '.briefy.json'), `${JSON.stringify({ checks: checks.slice(0, 1) })}\n`);
-      commitAll(repo, 'declare steady');
-      const room = { ...unjailed(), forChecks: () => ({ ...unjailed(), net: 'local' as const }) };
-      expect((await repoChecks(repo, 'HEAD', room)).map((c) => [c.name, c.ok, c.reused])).toEqual([['steady', true, undefined]]);
-      expect((await repoChecks(repo, 'HEAD', room)).map((c) => c.reused)).toEqual([true]);
-      // A merge commit over an unmoved main: a new commit, the same tree.
-      gitIn(repo, ['commit', '-q', '--allow-empty', '-m', 'Merge task #1']);
-      const sha = gitIn(repo, ['rev-parse', 'HEAD']).trim();
-      const first = await ranIn(git, repo, { sha, from: sha, checks });
-      expect(first.map((c) => [c.name, c.ok, c.reused === true, isFlaky(c)])).toEqual([['steady', true, false, false], ['broken', false, false, false], ['flaky', true, false, true]]);
-      expect(timesRan()).toEqual([2, 2, 2]);
-      // The flaky check's green second run kept no receipt, so the next merge runs it; a red is run twice again.
-      await ranIn(git, repo, { sha, from: sha, checks });
-      expect(timesRan()).toEqual([2, 4, 3]);
-    } finally {
-      useReceipts();
-      vi.unstubAllEnvs();
-    }
+    unjailedCase();
+    receiptsOfCase();
+    const runs = mkdtempSync(join(tmpdir(), 'briefy-runs-'));
+    const counted = (name: string, then: string): DeclaredCheck => ({ name, run: `echo ran >> ${join(runs, name)}; ${then}` });
+    const timesRan = (): readonly number[] => ['steady', 'broken', 'flaky'].map((name) => (existsSync(join(runs, name)) ? readFileSync(join(runs, name), 'utf8').split('\n').length - 1 : 0));
+    const marker = join(runs, 'red-once');
+    const checks = [counted('steady', 'exit 0'), counted('broken', 'exit 1'), counted('flaky', `test -f ${marker} || { touch ${marker}; exit 1; }`)];
+    const repo = await tempRepo();
+    await writeFile(join(repo, '.briefy.json'), `${JSON.stringify({ checks: checks.slice(0, 1) })}\n`);
+    commitAll(repo, 'declare steady');
+    const room = { ...unjailed(), forChecks: () => ({ ...unjailed(), net: 'local' as const }) };
+    expect((await repoChecks(repo, 'HEAD', room)).map((c) => [c.name, c.ok, c.reused])).toEqual([['steady', true, undefined]]);
+    expect((await repoChecks(repo, 'HEAD', room)).map((c) => c.reused)).toEqual([true]);
+    // A merge commit over an unmoved main: a new commit, the same tree.
+    gitIn(repo, ['commit', '-q', '--allow-empty', '-m', 'Merge task #1']);
+    const sha = gitIn(repo, ['rev-parse', 'HEAD']).trim();
+    const first = await ranIn(git, repo, { sha, from: sha, checks });
+    expect(first.map((c) => [c.name, c.ok, c.reused === true, isFlaky(c)])).toEqual([['steady', true, false, false], ['broken', false, false, false], ['flaky', true, false, true]]);
+    expect(timesRan()).toEqual([2, 2, 2]);
+    // The flaky check's green second run kept no receipt, so the next merge runs it; a red is run twice again.
+    await ranIn(git, repo, { sha, from: sha, checks });
+    expect(timesRan()).toEqual([2, 4, 3]);
   }, 60_000);
 });
 
@@ -416,8 +410,8 @@ describe('a merge check on packages Briefy gave it', () => {
   const real = verifier.command;
   /** A repo whose lockfile installs, by a stand-in, and a merge check of it that says how many times it ran and installed. */
   const locked = async (o: { readonly run: string; readonly inMain: boolean }) => {
-    vi.stubEnv('BRIEFY_JAIL', 'off');
-    useReceipts(freshStore());
+    unjailedCase();
+    receiptsOfCase();
     const repo = await tempRepo(), runs = join(await tempDir(), 'runs');
     const install = async (dir: string): Promise<void> => {
       await mkdir(join(dir, 'node_modules', 'clean'), { recursive: true });
@@ -432,7 +426,7 @@ describe('a merge check on packages Briefy gave it', () => {
       await install(dir);
       return { name, ok: true, evidence: 'a stand-in' };
     });
-    onTestFinished(() => { spied.mockRestore(); useReceipts(); vi.unstubAllEnvs(); });
+    onTestFinished(() => { spied.mockRestore(); });
     await writeFile(join(repo, '.gitignore'), 'node_modules\n');
     await writeFile(join(repo, 'package-lock.json'), '{}');
     commitAll(repo, 'a lockfile');

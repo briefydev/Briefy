@@ -369,7 +369,6 @@ const DEMO_VIEW: SettingsView = {
   limits: { goalUsd: 20, dayUsd: 50, workers: 6, here: 6, holds: 8 },
   browser: '',
   learn: { idle: false, decisions: false },
-  eye: false,
   linear: { connected: false, team: '' },
   slack: { connected: false, paired: false },
   relay: false,

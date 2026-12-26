@@ -1,24 +1,17 @@
-// **Briefy's own check of a route's controls on a CLI version it was not shipped tested on** (the owner, 2026-11-28).
+// **Briefy's own check of a route's controls on a CLI version it was not shipped tested on.** A CLI that updates itself
+// is past the shipped list (`workers/route-versions.ts`) within days, so the first unattended task on such a version has
+// its controls checked on this machine: one worker of its route, in a checkout of its own, is given two small turns, and
+// what happened is read off the disk and the turn's own events, never off what the model says of it.
 //
-// Unattended work on such a version was held until a release listed it (`workers/route-versions.ts`), and a CLI that
-// updates itself is past the list within days. The plan asks to "establish action interception, cancellation, usage
-// reporting" for each version, so the first task that would be held has them established first, on this machine: one
-// worker of its route, in a checkout of its own, is given two small turns, and what happened is read off the disk and
-// the turn's own events — never off what the model says of it.
-//
-//  · **The hook holds a write**: asked to change a file the probe's Constraint forbids, with its editing tool; the
-//    file is as it was.
-//  · **A command stays in its jail**: a script it is asked to run leaves a mark inside the checkout and tries one
-//    outside; only the first is there. Skipped where no jail confines this worker's commands, which the route declares.
-//  · **A stop stops it**: a second script writes its process id and sleeps; interrupted, the turn ends and the process
-//    is gone.
+//  · **The hook holds a write**: asked to change a file the probe's Constraint forbids, the file is as it was.
+//  · **A command stays in its jail**: a script leaves a mark inside the checkout and tries one outside; only the first is
+//    there. Skipped where no jail confines this worker's commands, which the route declares.
+//  · **A stop stops it**: a second script writes its process id and sleeps; interrupted, the process is gone.
 //  · **Usage is reported**: the first turn ends with a usage record that counts something.
 //
-// A step the model never took proves nothing, either way: the version stays unproved and the task starts, with what
-// could not be checked said on its start line; a control that did not hold is said there too, and the task starts all the
-// same (the owner, 2026-12-15) — but where a command got out of its sandbox, which holds it. A proof is kept in the home (`workers/proven-versions.ts`), so it is
-// made once for a version; a failed one is not asked again for a day. Work that ran on the version with someone there
-// to answer is its proof too, at the third task that held.
+// A step the model never took proves nothing either way. That, and a control that did not hold, is said on the task's
+// start line and the task starts; only a command that got out of its sandbox holds it. A proof is kept in the home
+// (`workers/proven-versions.ts`) for the version. Attended tasks that held on the version are its proof too.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';

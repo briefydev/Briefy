@@ -25,7 +25,7 @@ export type BrowseWorkers = {
   readonly slots: Pick<Semaphore, 'take' | 'release' | 'cancel' | 'stepAside' | 'stepBack' | 'state' | 'here' | 'positionOf' | 'blockedBy'>;
   readonly limits: Pick<Fleet, 'holds' | 'slowed'>;
   readonly browsers: Pick<Browsers, 'accessFor' | 'close' | 'bind'>;
-  readonly assign: Pick<Assign, 'rank'>;
+  readonly assign: Pick<Assign, 'rank' | 'onKey'>;
   readonly adapters: () => readonly WorkerAdapter[];
   readonly bus: EventBus;
   readonly channels: (ref: WorkerRef) => Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
@@ -127,7 +127,7 @@ const requestForChat = (store: Store, id: string, lease: Leased): Result<NativeR
 const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promise<Result<T, string>> => {
   let lease: Leased | null = null;
   try {
-    const acquired = await claimChat({ o, turn, id, pick });
+    const asked = performance.now(), acquired = await claimChat({ o, turn, id, pick }), borrowedMs = performance.now() - asked;
     if (!acquired.ok) return acquired;
     lease = acquired.value;
     if (chatStopped(turn)) return err(stopLine);
@@ -136,7 +136,7 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
     if (drive === null || drive === undefined) return err('this browse worker cannot receive drive continuations');
     const request = requestForChat(d.store, id, lease);
     if (!request.ok) return request;
-    const result = await driveInSession(drive, () => work(drive), chatTurn(d, turn, lease, request.value), turn.signal);
+    const result = await driveInSession(drive, () => work({ ...drive, borrowedMs }), chatTurn(d, turn, lease, request.value), turn.signal);
     return result.ok ? result.value : result;
   } finally {
     await releaseChat(o, id, lease, { native: pick.adapter === 'codex-native' });
@@ -163,6 +163,8 @@ const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pic
   const id = `chat-${randomUUID()}`;
   const pick = chatPick(o, id);
   if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
+  const paid = o.assign.onKey?.({ taskId: id, mode: 'browse' }, pick.adapter) ?? null;
+  if (paid !== null) return err(`${paid.why}: \`/role ${paid.role} ${pick.adapter}\` chooses it`);
   const slot = `chat-browse:${id}`;
   const none = await placeFor({ d, o, turn, id: slot, pick, by }, tell);
   if (none !== null) return err(none);

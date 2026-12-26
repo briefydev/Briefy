@@ -1,14 +1,10 @@
-// **A goal's folder gone from the disk is no verdict on its work** (the owner's store, 2026-11-24). Every git call in
-// the missing folder failed, "is it landed" read each failure as "no" (`integrate.ts isLanded`), the landing said
-// conflict and counted the work as tried (`landing.ts`), and the task behind it was blocked as behind work that "never
-// reached the goal branch". The work was on its branch all along: the folder is only where Briefy merges.
+// **A goal's folder gone from the disk is no verdict on its work.** Every git call in a missing folder fails, which reads
+// as "not landed" (`integrate.ts isLanded`), while the work is on its branch: the folder is only where Briefy merges.
 //
-// So the folder is cut again where the goal needs it, on the goal's own branch — the way a task whose checkout is gone
-// gets a new one of its own branch (`workers/pool.ts cold`, `worktree.ts checkoutAt`): the branch is taken up where it
-// stands, never made, moved or renamed, and the goal keeps the base it was filed with. A goal that goes nowhere by
-// itself and has nothing to land gets none. Where the branch is gone too, or git will not hand it over — it is checked
-// out in another folder — this throws, and the goal is held for the owner in `goals.ts advance`'s own words. Nothing is
-// blocked, failed or removed for a folder.
+// So the folder is cut again where the goal needs it, on the goal's own branch: taken up where it stands, never made, moved
+// or renamed, and the goal keeps the base it was filed with. A goal that goes nowhere by itself and has nothing to land
+// gets none. Where the branch is gone too, or git will not hand it over, this throws, and the goal is held for the owner in
+// `goals.ts advance`'s own words. Nothing is blocked, failed or removed for a folder.
 import { access } from 'node:fs/promises';
 import { tryCatch } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';

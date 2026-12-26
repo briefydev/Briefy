@@ -6,7 +6,9 @@ import { z } from 'zod';
 import type { ThreadEvent } from '@openai/codex-sdk';
 import { tryCatch } from '../core/result.js';
 import { recordOf } from '../core/schema.js';
+import { costUsd } from '../providers/models.js';
 import { EMPTY_USAGE, type Usage } from '../providers/types.js';
+import type { WorkerEvent } from './adapter.js';
 import { openWritten, writtenUnder } from './jail-written.js';
 import { scanBack } from './session-log.js';
 import type { Relayed } from './codex-events.js';
@@ -86,6 +88,11 @@ const newlyUsed = (before: Reading | null, after: Reading): Usage | null => {
   const initial = before?.total ?? after.initial;
   return initial === null ? null : delta(after.total, initial);
 };
+
+/** **A turn's use, priced where a key paid for it**: `paid`, what paid as it began and as it ended, since a plan can come or
+ *  go between them. A plan's turn bills nothing. A model nobody prices books 0, and the day counts its tokens. */
+export const pricedOnKey = (e: WorkerEvent, paid: readonly ('plan' | 'api' | undefined)[]): WorkerEvent =>
+  e.type !== 'usage' || !paid.includes('api') ? e : { ...e, costUsd: costUsd(e.model ?? e.asked ?? '', e.usage) ?? 0 };
 
 const ranOn = (r: Reading): { readonly model: null; readonly asked?: string } => ({ model: null, ...(r.asked === null ? {} : { asked: r.asked }) });
 const unknownUsage = (): Relayed => ({ type: 'relayed', events: [{ type: 'error', message: UNKNOWN }] });

@@ -24,7 +24,9 @@ import { forbidHook } from './claude-stream.js';
 import { heldRefusal } from './codex-hooks.js';
 import { describePermission } from './describe.js';
 import { rawSpawn, tempDir, tempRepo } from './fixture.js';
+import { codexNativeAdapterFor } from './codex-native.js';
 import { adaptersFor, signedOutWorkers } from './index.js';
+import { useOpenaiToken } from './openai-plan.js';
 import type { Leased, Pool } from './pool.js';
 import { executorFor, nativeCalled, nativeCommand, nativeEdit, nativeOwner, nativeTool } from './native-runtime-fixture.js';
 import { collectedWorkerEvents } from './native-fixture.js';
@@ -216,6 +218,25 @@ describe('the worker on your API key', () => {
       adaptersFor({ ...NOTHING_SIGNED_IN, sessionLogin, messagesKey: CLAUDE_KEY }, { planInstalled }).map((a) => a.capability.id);
     expect(routes({ sessionLogin: false, planInstalled: true })).toEqual(['claude-code', 'claude-code-key', 'raw-anthropic']);
     expect(routes({ sessionLogin: true, planInstalled: false })).toEqual(['claude-code-key', 'raw-anthropic']);
+  });
+  it('says what pays for Codex as it stands now, on one worker kept throughout: the plan before the key, a lapsed plan still the plan', () => {
+    vi.stubEnv('OPENAI_API_KEY', '');
+    const found = adaptersFor({ ...NOTHING_SIGNED_IN, codexLogin: true }).find((a) => a.capability.id === 'codex');
+    const plan = (o: { readonly held: boolean; readonly lapsed?: boolean }): void => { useOpenaiToken({ token: () => Promise.resolve(null), held: () => o.held, lapsed: () => o.lapsed === true }); };
+    const paid = (): string | undefined => found?.capability.quota;
+    try {
+      plan({ held: true });
+      expect(paid(), 'plan only').toBe('plan');
+      sealed.set('api-key:openai', 'sk-kept-in-briefy-0123456789');
+      ringOn();
+      expect(paid(), 'both').toBe('plan');
+      plan({ held: true, lapsed: true });
+      expect(paid(), 'a lapsed plan with a key').toBe('plan');
+      plan({ held: false });
+      expect(paid(), 'key only').toBe('api');
+      // The installed Codex runs on a login of its own, whatever Briefy holds.
+      expect(codexNativeAdapterFor(null).capability.quota).toBe('plan');
+    } finally { useOpenaiToken(null); vi.unstubAllEnvs(); }
   });
   // The role table says why a chosen Codex worker is absent: it waits on Briefy's own ChatGPT sign-in.
   it('names Codex as waiting on a sign-in exactly while it is not among the workers', () => {

@@ -1,8 +1,9 @@
 // A worker chosen but signed out inside Briefy: workers ran on another plan, the quota the person was saving, with no word.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { err } from '../core/result.js';
-import { reportEvent } from '../evals/kit.js';
+import { adapterOf, capabilityNamed, checkpointEvent, mustBoot, NO_AUTH, reportEvent, rowOf } from '../evals/kit.js';
+import { tempRepo } from '../workers/fixture.js';
 import { bootHarness } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { MOVE_ON, planMoves, WAIT_FOR } from './plan-move.js';
@@ -21,6 +22,12 @@ const folder = (answers: readonly string[], kept: Config['planMoves'] = {}) => {
   const save = vi.fn((patch: (now: Config) => Partial<Config>) => { config = { ...config, ...patch(config) }; return Promise.resolve(); });
   const may = planMoves({ asker: { ask }, repo: '/r', config: () => config, save });
   return { may, ask, kept: () => config.planMoves };
+};
+
+/** A runner whose one worker nothing should lease. */
+const unused = () => {
+  const h = bootHarness();
+  return { h, f: answerRunner(h, answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); })) };
 };
 
 describe('work moves off the worker you chose only on your word, asked once for each move in a folder', () => {
@@ -55,11 +62,77 @@ describe('work moves off the worker you chose only on your word, asked once for 
   });
 
   it('pauses a task of a folder that waits, starting no worker, and says the way out', async () => {
-    const h = bootHarness();
-    const f = answerRunner(h, answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); }));
+    const { h, f } = unused();
     const runner = createTaskRunner({ ...f.options, asker: { ...h.asker, ask: () => Promise.resolve(WAIT_FOR) }, assign: { ...f.options.assign, lost: () => LOST } });
     expect(await runner.run('1', 'add auth', 'investigate')).toEqual(err(expect.stringContaining(`${LOST.why}; this folder waits for it — /role worker clear runs it on what is here`)));
     expect(f.acquire).not.toHaveBeenCalled();
     h.store.close();
+  });
+});
+
+/** Tasks on the plan's own CLI, which `pays` moves onto a key: each turn sent counts, and `onTurn` runs inside it. */
+const onePlanCli = async (o: { readonly pays?: 'plan' | 'api'; readonly onTurn?: (turn: number, move: (to: 'plan' | 'api') => void) => Promise<void> } = {}) => {
+  let pays = o.pays ?? 'plan', turns = 0;
+  const move = (to: 'plan' | 'api'): void => { pays = to; };
+  const capability = { ...capabilityNamed('codex', 'plan'), get quota() { return pays; } };
+  const codex = adapterOf(() => async function* () {
+    turns += 1;
+    await o.onTurn?.(turns, move);
+    yield turns === 1 ? checkpointEvent('read the code', ['read one file'], ['read the rest']) : reportEvent('read it');
+  }, capability);
+  const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', adapters: [codex], auth: NO_AUTH, preferred: null, workers: 'cold', dial: 'auto-edits' });
+  onTestFinished(() => b.stop());
+  await b.tasks.setReviewMode('off');
+  if (b.runner === null) throw new Error('no runner');
+  const cards = () => b.asker.pending().filter((q) => q.options.includes(MOVE_ON));
+  return { b, runner: b.runner, move, cards, turns: () => turns, state: (id: string) => rowOf(b, id)?.state };
+};
+const ASKS = err(expect.stringContaining('would be billed to your'));
+
+describe('work asks before a task moves onto a key the user did not choose', () => {
+  it('stops the next leg at one question, holds a resume and a second task on it, and goes on once it is answered', async () => {
+    const f = await onePlanCli({ onTurn: (turn, move) => { if (turn === 1) move('api'); return Promise.resolve(); } });
+    expect(await f.runner.run('1', 'read the code', 'investigate')).toEqual(ASKS);
+    expect([f.turns(), f.state('1'), f.cards().length]).toEqual([1, 'paused', 1]);
+    expect(await f.runner.resume('1')).toEqual(ASKS);
+    f.b.store.ensureTask('2', 'read the tests', 'investigate');
+    f.b.store.updateTask('2', { workerId: 'codex-9', adapter: 'codex' });
+    expect(await f.runner.resume('2')).toEqual(ASKS);
+    expect([f.turns(), f.cards().length]).toEqual([1, 1]);
+    f.b.asker.answer(f.cards()[0]?.questionId ?? '', MOVE_ON);
+    await vi.waitFor(() => { expect(f.turns()).toBeGreaterThan(1); }, 10_000);
+    expect(f.cards()).toEqual([]);
+  }, 30_000);
+
+  it('interrupts a turn already open once a sign-out leaves only the key, and goes on once the plan is back', async () => {
+    const f = await onePlanCli({ onTurn: async (turn, move) => {
+      if (turn !== 1) return;
+      move('api');
+      f.b.bus.emit({ type: 'settings.changed', what: '/chatgpt' });
+      await vi.waitFor(() => { expect(f.cards()).toHaveLength(1); });
+    } });
+    expect(await f.runner.run('1', 'read the code', 'investigate')).toEqual(ASKS);
+    expect([f.turns(), f.state('1')]).toEqual([1, 'paused']);
+    f.move('plan');
+    f.b.bus.emit({ type: 'settings.changed', what: '/chatgpt' });
+    await vi.waitFor(() => { expect(f.turns()).toBeGreaterThan(1); }, 10_000);
+  }, 30_000);
+
+  it('asks nothing of a task whose role the user put on it', async () => {
+    const f = await onePlanCli({ onTurn: (turn, move) => { if (turn === 1) move('api'); return Promise.resolve(); } });
+    await f.b.front.chooseRole('worker', 'codex');
+    await f.runner.run('1', 'read the code', 'investigate');
+    expect([f.turns() > 1, f.cards()]).toEqual([true, []]);
+  }, 30_000);
+
+  it.each(['review', 'implement'] as const)('leases no worker for a %s task before the answer', async (mode) => {
+    const { h, f } = unused();
+    const ask = vi.fn(() => Promise.resolve(WAIT_FOR));
+    const runner = createTaskRunner({ ...f.options, asker: { ...h.asker, ask }, assign: { ...f.options.assign, onKey: () => ({ ...LOST, model: 'codex with a key', why: 'codex would be billed to your key' }) } });
+    f.compile.mockResolvedValue({ brief: 'read it', refused: '' });
+    expect(await runner.run('1', 'read it', mode)).toEqual(ASKS);
+    expect(await runner.run('2', 'read it', mode)).toEqual(ASKS);
+    expect([f.acquire.mock.calls.length, ask.mock.calls.length]).toEqual([0, 1]);
+    runner.stop(); f.runner.stop(); h.store.close();
   });
 });
