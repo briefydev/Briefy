@@ -1322,7 +1322,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     h.store.updateTask(id, { report: reportJson(['src/slugify.js']) });
     const printed = reportOf(h.store, id);
     expect(printed.ok && printed.value).toContain('the review found');
-    expect(printed.ok && printed.value).toContain('must-fix src/slugify.js:12');
+    expect(printed.ok && printed.value).toContain('set aside src/slugify.js:12 — changed slugify, which the spec put out of scope (by the user: the spec is wrong)');
   });
 
   // The owner's pick, 2026-12-12: a finding is never reworded or set down for its words. One that says its run is host-only
