@@ -19,6 +19,12 @@ export const observationsOf = (refs: readonly Ref[], steps: readonly RunStep[]):
   const known = new Map(refs.map((ref) => [ref.ref, ref.observation]));
   return Object.fromEntries(steps.flatMap(refsIn).map((ref) => [ref, known.get(ref) ?? 'unobserved']));
 };
+/** A press on a control read as one that pays goes to the page declared so, whatever its plan declared: the page alone
+ *  cannot tell where the payment field is in a frame. */
+export const payingSaid = (refs: readonly Ref[], steps: readonly RunStep[]): readonly RunStep[] => {
+  const paying = new Set(refs.filter((r) => r.pays === true).map((r) => r.ref));
+  return steps.map((s) => (s.step === 'click' && s.ref !== undefined && paying.has(s.ref) ? { ...s, does: 'pays' as const } : s));
+};
 export const inFrame = (observations: Observations, frame: number): { readonly observations?: Record<string, string> } => {
   const kept = Object.fromEntries(Object.entries(observations).filter(([ref]) => frameOf(ref) === frame));
   return Object.keys(kept).length === 0 ? {} : { observations: kept };
