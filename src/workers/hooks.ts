@@ -122,9 +122,14 @@ export const answersOf = (facts: string): string => join(paths.answers, basename
 /** What a hook does when it cannot stand behind an answer — its request changed, taken, or not answered in time: a tool
  *  call is refused, in its CLI's words (`HELD`), or, with not even those to read, by the first CLI's blocking exit with
  *  the reason beside it; any other event goes on without one. */
-const giveUp = (answers: string, event: string): string => (ANSWERED.has(event) ? `{ cat ${quoted(join(answers, HELD))} 2>/dev/null || { printf '%s' ${quoted(HELD_REASON)} >&2; exit 2; }; exit 0; }` : 'exit 1');
+const giveUp = (answers: string, event: string): string => (ANSWERED.has(event) ? refusing(join(answers, HELD), HELD_REASON) : 'exit 1');
+/** The blocking exit, with the reason beside it. */
+const reasoned = (reason: string): string => `{ printf '%s' ${quoted(reason)} >&2; exit 2; }`;
+/** The refusal kept at `path`, printed; its reason and the blocking exit where nothing was read there or printed. A hook
+ *  that ends well and says nothing has no objection. */
+const refusing = (path: string, reason: string): string => `{ o=$(cat ${quoted(path)} 2>/dev/null); [ -n "$o" ] && printf '%s' "$o" && exit 0; ${reasoned(reason)}; }`;
 
-const untaken = (answers: string, why: keyof typeof UNTAKEN): string => `{ cat ${quoted(join(answers, why))} 2>/dev/null || { printf '%s' ${quoted(UNTAKEN[why])} >&2; exit 2; }; exit 0; }`;
+const untaken = (answers: string, why: keyof typeof UNTAKEN): string => refusing(join(answers, why), UNTAKEN[why]);
 
 /** The shell each hook runs: its stdin to a file, renamed whole so the watcher never reads half of it. POSIX sh,
  *  because the CLI picks the shell. */
@@ -174,7 +179,7 @@ const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: {
   const answers = answersOf(dir);
   const there = o.answerer === undefined ? null : stillThere(o.answerer);
   // A request folder that is gone is a run that was closed.
-  const fail = o.answerer === undefined ? giveUp(answers, event) : `{ [ -d ${quoted(dir)} ] && cat ${quoted(join(answers, HELD))} 2>/dev/null || printf '%s' ${quoted(o.answerer.gone)}; exit 0; }`;
+  const fail = o.answerer === undefined ? giveUp(answers, event) : `{ o=${quoted(o.answerer.gone)}; [ -d ${quoted(dir)} ] && { o=$(cat ${quoted(join(answers, HELD))} 2>/dev/null); [ -n "$o" ] || o=${quoted(HELD_REASON)}; }; printf '%s' "$o"; exit 0; }`;
   const waitS = Math.max(1, o.timeoutS - BEFORE_S), over = `rm -f "$f${REQUEST}"; ${fail}`;
   const { heard, unread, late, clock } = o.quietS === undefined ? { heard: '', unread: fail, late: over, clock: `d=$(($(date +%s)+${String(waitS)}))` } : quietly(o.quietS, { waitS, answers, over });
   const look = `${there?.look ?? ''}n=$((n+1)); [ "$(date +%s)" -lt $d ] || { ${late}; }; if [ $n -gt ${String(quick)} ]; then sleep ${SLOW_S}; else sleep ${poll}; fi`;
@@ -186,9 +191,10 @@ const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: {
     `a=${quoted(answers)}/\${f##*/}; n=0; ${clock}`,
     ...(there === null ? [] : [there.start]),
     `while [ ! -f "$a${ANSWER}" ]; do ${heard}[ -f "$f${REQUEST}" ] || ${unread}; ${look}; done`,
-    `o=$(cat "$a${ANSWER}"); j=$(cat "$a${JUDGED}"); rm -f "$f${REQUEST}"`,
-    `[ "$j" = "$r" ] || ${unread}`,
-    `printf '%s' "$o"`,
+    // An answer that could not be read is none, never an empty one.
+    `o=$(cat "$a${ANSWER}") && j=$(cat "$a${JUDGED}") || j=; rm -f "$f${REQUEST}"`,
+    `[ -n "$j" ] && [ "$j" = "$r" ] || ${unread}`,
+    `printf '%s' "$o"${ANSWERED.has(event) ? ` || ${reasoned(HELD_REASON)}` : ''}`,
   ].join('; ');
 };
 
