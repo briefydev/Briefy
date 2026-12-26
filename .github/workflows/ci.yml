@@ -6,22 +6,48 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Look
-        run: |
-          set +e +o pipefail
-          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"; export PATH="$HOME/.local/bin:$PATH"; mkdir "$RUNNER_TEMP/work"; cd "$RUNNER_TEMP/work"; git init -q .
-          curl -fsSL https://cursor.com/install -o "$RUNNER_TEMP/one.sh"; curl -fsSL https://x.ai/cli/unified/install.sh -o "$RUNNER_TEMP/two.sh"
-          timeout 120 bash "$RUNNER_TEMP/one.sh" < /dev/null > /dev/null 2>&1; echo "old: $(agent --version)"
-          timeout 180 bash "$RUNNER_TEMP/two.sh" < /dev/null 2>&1 | tail -20
-          ls -la "$HOME/.local/bin"
-          for cli in agent cursor-agent grok; do
-            echo "=== $cli -> $(readlink -f "$(command -v "$cli")")"
-            for flag in --version -v; do echo "--- $flag"; timeout 40 "$cli" $flag < /dev/null 2>&1 | head -5; done
-            echo "--- version --json"; timeout 40 "$cli" version --json < /dev/null 2>&1 | head -12
-            echo "--- about"; timeout 40 "$cli" about < /dev/null 2>&1 | head -20
-            echo "--- acp --help"; timeout 40 "$cli" acp --help < /dev/null 2>&1 | head -30
-            for start in "acp" "agent stdio"; do
-              echo "--- $start, greeted"
-              { echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}'; sleep 6; echo '{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"'"$PWD"'","mcpServers":[]}}'; sleep 6; } | timeout 20 "$cli" $start 2>&1 | head -c 3500; echo
-            done
-          done
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - run: |
+          curl -fsSL https://x.ai/cli/unified/install.sh -o "$RUNNER_TEMP/install.sh"; mkdir "$RUNNER_TEMP/two"
+          HOME="$RUNNER_TEMP/two" timeout 180 bash "$RUNNER_TEMP/install.sh" < /dev/null
+          cat > "$RUNNER_TEMP/look.mjs" <<'LOOK'
+          import { spawn } from 'node:child_process'; import { createServer } from 'node:http'; import { createInterface } from 'node:readline';
+          import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'; import { join } from 'node:path'; import { tmpdir } from 'node:os';
+          const cli = process.argv[2];
+          const look = async (label, { mode, answer }) => {
+            const home = mkdtempSync(join(tmpdir(), 'look-')), cwd = join(home, 'work'); mkdirSync(join(cwd, '.git'), { recursive: true }); mkdirSync(join(home, '.grok'));
+            const calls = [['Shell', { command: 'cp /dev/null by-shell', description: 'make a file' }], ['Write', { path: join(cwd, 'by-edit'), contents: 'made\n' }], ['Delete', { path: join(cwd, 'kept') }]];
+            writeFileSync(join(cwd, 'kept'), 'x'); let offered = null; const results = [];
+            const server = createServer((q, r) => { let b = ''; q.on('data', (d) => b += d).on('end', () => {
+              let j = {}; try { j = JSON.parse(b); } catch {}
+              if (!q.url.includes('completions')) { r.writeHead(404).end('{}'); return; }
+              const tools = (j.tools ?? []).map((t) => t.function), ran = (j.messages ?? []).filter((m) => m.role === 'tool'); if (tools.length) offered = tools.map((t) => t.name); results.splice(0, 99, ...ran.map((m) => JSON.stringify(m.content).slice(0, 160)));
+              const c = tools.length ? calls[ran.length] : undefined;
+              const takes = c && tools.find((t) => t.name === c[0])?.parameters?.properties;
+              const delta = c ? { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call-${ran.length}`, type: 'function', function: { name: c[0], arguments: JSON.stringify(Object.fromEntries(Object.entries(c[1]).filter(([k]) => !takes || k in takes))) } }] } : { role: 'assistant', content: 'done' };
+              const chunk = (x) => `data: ${JSON.stringify({ id: 't', created: 0, model: 'model', object: 'chat.completion.chunk', choices: [{ index: 0, ...x }] })}\n\n`;
+              r.writeHead(200, { 'content-type': 'text/event-stream' }).end(`${chunk({ delta, finish_reason: null })}${chunk({ delta: {}, finish_reason: c ? 'tool_calls' : 'stop' })}data: [DONE]\n\n`); }); });
+            await new Promise((d) => server.listen(0, '127.0.0.1', d));
+            writeFileSync(join(home, '.grok', 'config.toml'), `[cli]\nauto_update = false\n[features]\ntelemetry = false\n${mode ? `[ui]\npermission_mode = "${mode}"\n` : ''}[models]\ndefault = "stand"\n[model.stand]\nmodel = "model"\nbase_url = "http://127.0.0.1:${server.address().port}/v1"\napi_key = "none"\napi_backend = "chat_completions"\n`);
+            const child = spawn(cli, ['acp'], { cwd, env: { PATH: process.env.PATH, HOME: home, TERM: 'dumb', HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }, stdio: ['pipe', 'pipe', 'pipe'] });
+            let id = 0; const open = new Map(), asked = [], kinds = new Set(); let err = ''; child.stderr.on('data', (d) => err += d); child.stdin.on('error', () => {});
+            const send = (m) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
+            const call = (method, params) => new Promise((ok) => { id += 1; open.set(id, ok); send({ id, method, params }); });
+            createInterface({ input: child.stdout }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { return; }
+              if (m.method === undefined) { open.get(m.id)?.(m); return; }
+              if (m.method === 'session/request_permission') { asked.push({ kind: m.params.toolCall.kind, title: m.params.toolCall.title, input: m.params.toolCall.rawInput, options: m.params.options.map((o) => o.kind), before: [existsSync(join(cwd, 'by-shell')), existsSync(join(cwd, 'by-edit')), !existsSync(join(cwd, 'kept'))] });
+                const o = m.params.options.find((x) => x.kind === answer); send({ id: m.id, result: { outcome: o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' } } }); return; }
+              if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: 'not here' } }); else kinds.add(m.params?.update?.sessionUpdate ?? m.method); });
+            const within = (p, ms) => Promise.race([p, new Promise((ok) => setTimeout(() => ok({ late: true }), ms))]);
+            const init = await within(call('initialize', { protocolVersion: 1, clientInfo: { name: 'look', version: '1' }, clientCapabilities: {} }), 40000);
+            const made = await within(call('session/new', { cwd, mcpServers: [] }), 40000);
+            const said = made.result ? await within(call('session/prompt', { sessionId: made.result.sessionId, prompt: [{ type: 'text', text: 'go' }] }), 60000) : null;
+            console.log(`\n=== ${label}`); console.log(JSON.stringify({ init: init.late ?? Object.keys(init.result ?? {}), auth: made.error, modes: made.result?.modes, config: made.result?.configOptions?.map?.((c) => [c.id, c.category, c.currentValue]), ended: said?.result ?? said?.error ?? said }, null, 1));
+            console.log('asked', JSON.stringify(asked, null, 1)); console.log('made', { shell: existsSync(join(cwd, 'by-shell')), edit: existsSync(join(cwd, 'by-edit')), deleted: !existsSync(join(cwd, 'kept')) }); console.log('offered', JSON.stringify(offered), '\nresults', results, '\nupdates', [...kinds].join(' '), '\nstderr', err.slice(0, 500));
+            child.kill('SIGKILL'); server.close(); server.closeAllConnections();
+          };
+          await Promise.all([look('no mode set, refused', { answer: 'reject_once' }), look('no mode set, allowed once', { answer: 'allow_once' }), look('ask, refused', { mode: 'ask', answer: 'reject_once' }), look('auto, refused', { mode: 'auto', answer: 'reject_once' }), look('always-approve, refused', { mode: 'always-approve', answer: 'reject_once' })]);
+          process.exit(0);
+          LOOK
+          node "$RUNNER_TEMP/look.mjs" "$RUNNER_TEMP/two/.local/bin/agent"
