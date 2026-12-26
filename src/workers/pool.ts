@@ -183,10 +183,12 @@ export const createPool = (o: PoolOptions): Pool => {
 
   /** Work the pool started and nobody waits on — a refill, a release — kept so `close` can wait on it. */
   const track = (work: Promise<unknown>): void => { const held = tryCatch(() => work).then((result) => { refills.delete(held); if (!result.ok) log(cleanupHold(result.error)); }); refills.add(held); };
+  /** A checkout gone with whatever it holds; one that could not go is said, as nobody else hears of it. */
+  const removedOrSaid = async (w: Worktree): Promise<void> => { const gone = await removeWorktree(w); if (!gone.ok) log(`${w.path} could not be removed: ${gone.error.message}`); };
   /** A spare nobody will claim: its worker and its checkout go — and a branch, where one was cut before slots had none. */
   const discard = async (l: Leased): Promise<void> => {
     forget(l.worker.id); parked.add(l); await closeLeg(l); parked.delete(l); scratch.drop(l.worktree.path);
-    await removeWorktree(l.worktree);
+    await removedOrSaid(l.worktree);
     if (l.worktree.branch !== '') await gitIn(o.repo, ['branch', '-D', l.worktree.branch]);
   };
   /** The daemon took the warmth elsewhere, or this repo's idle clock ran out (P15). **Spares only**: a worker on
@@ -439,7 +441,7 @@ export const createPool = (o: PoolOptions): Pool => {
   const reconciled = async ({ taskId }: Pick<Acquire, 'taskId'>): Promise<string | null> => { for (const l of parked) if (l.taskId === taskId) { const ended = await tryCatch(() => retire(l)); if (!ended.ok) return cleanupHold(ended.error); } const stopped = await cleared(taskId); return stopped.ok ? null : stopped.error; };
   const fenced = async (a: Acquire): Promise<Result<Leased, string>> => { const held = await reconciled(a); if (held !== null) return err(held); const git = await gitFor({ ...a, adapter: byId.get(a.adapter) }); if (!git.ok && git.missing !== 'git') return err(git.error); const from = a.room !== undefined ? undefined : checkouts.earlier(a.taskId); const refused = from === undefined || o.fence === undefined ? null : await o.fence(from.path); return refused === null ? claim(a) : err(refused); };
 
-  const spent = async (w: Worktree): Promise<void> => { scratch.drop(w.path); await removeWorktree(w); };
+  const spent = async (w: Worktree): Promise<void> => { scratch.drop(w.path); await removedOrSaid(w); };
   const close = async (): Promise<void> => {
     closed = true; closes.abort(); for (const timer of timers) clearTimeout(timer); seat.leave(); left.letBe();
     await o.browsers.closeAll(); await Promise.all([...refills]);
