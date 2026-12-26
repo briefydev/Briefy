@@ -827,9 +827,9 @@ Briefy's sandbox is not confined or held to the proxy either.
 | The fourteen CLIs that open only as yours | jail | proxied |
 
 - **Your own work** starts with no sandbox of Briefy's and no proxy, with `/settings own-work` at `no-sandbox` or never
-  set, on every worker and in a tab of the installed CLI marked ✳, Codex, Gemini, Qwen, Copilot, OpenCode 1, Kilo, Aider or Amp
+  set, on every worker and in a tab of the installed CLI marked ✳, Codex, Gemini, Qwen, Copilot, OpenCode 1, Kilo, Aider, Amp or Pi
   (`src/workers/sandbox-for.ts` decides it at each start). Codex's own sandbox stays as you set it on the worker of the
-  Codex you installed and in a Codex tab. A tab of the other seven runs as other work does. So does your own work where
+  Codex you installed and in a Codex tab. A tab of the other six runs as other work does. So does your own work where
   its git could not ask at a push, for a review or an answer read off the checkout, and once another sender's input
   reached it: its worker then closes, and the task goes on in the sandbox.
   [The guide](guide.md#what-runs-with-no-sandbox-and-why) has the whole table and the limits.
