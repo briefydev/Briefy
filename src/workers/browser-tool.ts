@@ -49,6 +49,8 @@ export type BrowserAccess = {
   readonly device: (signal?: AbortSignal) => DeviceGoals | null;
   readonly gate: (signal?: AbortSignal) => Gate | null;
   readonly worker?: () => WorkerDrive | null;
+  /** What a goal of the task pressed that was cut off before its answer, said once; null for none. */
+  readonly cutOff?: () => string | null;
   readonly pairedScreenshot?: () => Promise<Result<Image, string>>;
   readonly timing?: () => ((sample: BrowserTiming) => void) | undefined;
   /** One command run outside the sandbox in the task's folder, decided on the worker's own channels (`outside.ts`). */

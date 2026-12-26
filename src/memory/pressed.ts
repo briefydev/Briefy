@@ -10,7 +10,7 @@ type Started = Extract<Stamped, { readonly type: 'turn.started' }>;
 export type ActedRow = Extract<Stamped, { readonly type: 'turn.acted' }>;
 
 /** The newest words of each goal in these rows, '' for none. */
-export const pressedIn = (rows: readonly ActedRow[]): string =>
+export const pressedIn = (rows: readonly Pick<ActedRow, 'goal' | 'said'>[]): string =>
   [...new Map(rows.map((e) => [e.goal, e.said])).values()].filter((said) => said !== '').join(' · ');
 
 const PRESS_ROWS: readonly string[] = ['turn.started', 'turn.acted', 'turn.done'];

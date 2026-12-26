@@ -156,8 +156,9 @@ const eventSchema = z.discriminatedUnion('type', [
    *  for 26 min and no screen said so. The whole list each time it changes, so a screen holds the newest; live only. */
   z.object({ type: z.literal('front.waiting'), lines: z.array(waitingLine) }),
   /** **What a goal of the turn has pressed so far, on a page or in a phone app**, in words, each row in place of the goal's last: kept before the
-   *  run that presses, '' once the goal is done. The next line is told of it where the turn never finished (`memory/pressed.ts`). */
-  z.object({ type: z.literal('turn.acted'), turnId: z.string(), goal: z.string(), said: z.string() }),
+   *  run that presses, '' once the goal is done. The next line is told of it where the turn never finished (`memory/pressed.ts`).
+   *  A task's goals keep theirs the same way, '' too once an answer named them or the worker was told. */
+  z.object({ type: z.literal('turn.acted'), turnId: z.string(), goal: z.string(), said: z.string() }), z.object({ type: z.literal('task.acted'), taskId: z.string(), goal: z.string(), said: z.string() }),
   z.object({ type: z.literal('tool.called'), turnId: z.string(), callId: z.string(), name: z.string(), input: z.unknown(), /** A turn's own bookkeeping call (the old ledger and next-line guess, on rows stored before 2026-12-13): the chat draws no row for it (`ui/said-once.ts`). */ record: z.literal(true).optional() }),
   z.object({ type: z.literal('tool.result'), turnId: z.string(), callId: z.string(), name: z.string(), output: z.unknown(), ms: z.number(), /** As its call's. */ record: z.literal(true).optional() }),
   /** **A long call's own step, as it goes** (task row 100): a browser goal's — `open /search · type "evals"` — said under

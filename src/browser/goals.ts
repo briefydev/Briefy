@@ -5,7 +5,8 @@
 // their turn on the one reader tab.
 import type { Backend } from './backend.js';
 import { GOAL } from '../core/budgets.js';
-import { err, ok, type Result } from '../core/result.js';
+import type { Stamped } from '../core/events.js';
+import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { actedOn, type Acted } from '../drive/acted.js';
 import { driveGoal, type DriveDeps, type Outcome } from '../drive/drive.js';
 import { flowsOn } from '../drive/flows.js';
@@ -88,7 +89,7 @@ const SITE_TAG = 'site';
 /** What the store lends a goal: this repo's memories that name a site, for the planner (`GOAL.memoryLines` at
  *  most), the flows kept from goals done before (T8), the logins kept sealed (T43), and what the model calls
  *  have cost since `since` — the front's tool and the workers' goals alike. */
-export const storeSeed = (store: Pick<Store, 'task' | 'recall' | 'usage' | 'flowOf' | 'keepFlow' | 'flowRan' | 'retireFlow' | 'setFlowModule' | 'flowsOf' | 'flowsOfGoal' | 'looksOf' | 'keepLook' | 'loginOf' | 'loginOrigins'>, repo: string, since: number): Pick<GoalDeps, 'spent' | 'flows' | 'looks' | 'secrets' | 'login'> & { readonly memory: (origin: string, taskId?: string) => readonly string[] } => ({
+export const storeSeed = (store: Pick<Store, 'events' | 'task' | 'recall' | 'usage' | 'flowOf' | 'keepFlow' | 'flowRan' | 'retireFlow' | 'setFlowModule' | 'flowsOf' | 'flowsOfGoal' | 'looksOf' | 'keepLook' | 'loginOf' | 'loginOrigins'>, repo: string, since: number): Pick<GoalDeps, 'spent' | 'flows' | 'looks' | 'secrets' | 'login'> & { /** The presses kept for a task's goals, oldest first. */ readonly actedOf: (taskId: string) => readonly Extract<Stamped, { readonly type: 'task.acted' }>[]; readonly memory: (origin: string, taskId?: string) => readonly string[] } => ({
   flows: flowsOn(store),
   looks: store,
   ...loginSeed(store),
@@ -99,6 +100,7 @@ export const storeSeed = (store: Pick<Store, 'task' | 'recall' | 'usage' | 'flow
     const known = hits.filter((m) => !m.tags.includes(SITE_TAG) || m.tags.includes(hostOf(origin))).map((m) => m.text);
     return store.loginOrigins().includes(origin) ? [LOGIN_KNOWN, ...known] : known;
   },
+  actedOf: (taskId) => valuesOf(store.events(taskId, Number.MAX_SAFE_INTEGER, ['task.acted'])).filter((e) => e.type === 'task.acted'),
   spent: () => {
     const rows = store.usage({ since });
     return rows.ok ? dollars(rows.value) : 0;
