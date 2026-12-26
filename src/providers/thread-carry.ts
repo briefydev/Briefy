@@ -22,13 +22,13 @@ export const ACCOUNT_ASK = [
 ].join(' ');
 
 /** One turn in words: the line and its answer. `at`: where its line stands in a history kept here. */
-export type Carried = { readonly asked: string; readonly said: string; readonly at?: number | undefined; /** Who sent the line, when not the person's own composer. */ readonly from?: string | undefined; /** Which of the chat's two sessions answered it, where it has two. */ readonly launch?: Launch | undefined; /** A turn of the chat's own, told nothing of the other session's. */ readonly unasked?: true };
+export type Carried = { readonly asked: string; readonly said: string; readonly at?: number | undefined; /** Who sent the line, when not the person's own composer. */ readonly from?: string | undefined; /** Which of the chat's two sessions answered it, where it has two. */ readonly launch?: Launch | undefined; /** A turn of the chat's own, told nothing of the other session's. */ readonly unasked?: true; /** It ended on an error, maybe before its session had its line or what stood in front of it. */ readonly failed?: true; /** How many pictures its line brought. */ readonly pictures?: number | undefined };
 
 /** Tokens a picture and a PDF's page may cost: the vendors bill them by their size on screen, never by their bytes. */
 const PICTURE = 5_000;
 const filesIn = (m: ChatMessage): number => (m.role !== 'user' ? 0 : (m.images?.length ?? 0) * PICTURE + (m.pdf === undefined ? 0 : (m.pdf.pages ?? Infinity) * PICTURE));
 const wordsIn = (m: ChatMessage): string => (m.role === 'user' ? m.content : JSON.stringify(m));
-const sizeOf = (messages: readonly ChatMessage[]): number => messages.reduce((n, m) => n + approxTokens(wordsIn(m)) + filesIn(m), 0);
+export const sizeOf = (messages: readonly ChatMessage[]): number => messages.reduce((n, m) => n + approxTokens(wordsIn(m)) + filesIn(m), 0);
 
 /** An answer without what its vendor sealed in it: a seal holds only after the history it was made in. One that held
  *  nothing else is nothing now, and no vendor takes an empty answer. */
@@ -60,9 +60,11 @@ const saidOf = (why: string, account: string, turns: readonly string[]): string 
   const newest = turns.length === 0 ? [] : ['Its newest turns, oldest first, for context only:', ...turns];
   return held.length + newest.length === 0 ? null : [`This conversation was restarted ${why}.`, ...held, ...newest].join('\n');
 };
+/** A line's pictures are named, never sent again: the model can ask for one. */
+const picturesOf = ({ pictures = 0 }: Carried): string => (pictures === 0 ? '' : ` (with ${String(pictures)} ${pictures === 1 ? 'picture' : 'pictures'}, not sent again)`);
 /** The newest turns in words, inside `room`: the oldest cut first. */
 const inWords = (recent: readonly Carried[], room: number): readonly string[] =>
-  fitted(recent.slice(-FRONT.recapTurns).map((r) => `- asked${r.from === undefined ? '' : ` (from ${r.from})`}: ${r.asked}\n  you said: ${r.said}`), Math.min(FRONT.carryTokens, room));
+  fitted(recent.slice(-FRONT.recapTurns).map((r) => `- asked${r.from === undefined ? '' : ` (from ${r.from})`}${picturesOf(r)}: ${r.asked}\n  you said: ${r.said}`), Math.min(FRONT.carryTokens, room));
 
 /** The rows a turn is read back from. */
 export const TURN_ROWS: readonly string[] = ['turn.started', 'turn.delta', 'turn.done', 'turn.error'];
@@ -80,7 +82,7 @@ const readRow = (open: Reading | null, e: Stamped, keep: (turn: Carried) => void
   if (!afterStart(e) || open?.turnId !== e.turnId) return open;
   if (e.type === 'turn.delta') return { ...open, said: open.said + e.text };
   if (e.type === 'turn.done') keep(open);
-  else if (e.moved !== true) keep({ ...open, said: `${open.said}${open.said === '' ? '' : ' '}(this turn failed: ${e.message})` });
+  else if (e.moved !== true) keep({ ...open, failed: true, said: `${open.said}${open.said === '' ? '' : ' '}(this turn failed: ${e.message})` });
   return null;
 };
 
@@ -92,14 +94,18 @@ export const answeredIn = (rows: readonly Stamped[]): Carried[] => {
   return turns;
 };
 
-/** **What one of the chat's two sessions was not told of the other's turns**: all since the last line it answered itself,
+const BESIDE = 'This chat also answered these lines, in its other session. Oldest first, for context only:';
+const ANEW = 'This session of the chat is new and holds none of its earlier lines. Its newest turns, oldest first, for context only:';
+/** In a session that holds nothing, its own lines and the other session's stand side by side, so the other's say so. */
+const placed = (t: Carried, launch: Launch): Carried => (t.from === undefined && (t.launch === 'yours') !== (launch === 'yours') ? { ...t, from: 'the chat’s other session' } : t);
+/** **What one of the chat's two sessions was not told of the other's turns**: all since the last line it answered itself, a failed one not counted,
  *  or every one where its conversation holds none (`holds`). Null where there is none. */
 const besides = (turns: readonly Carried[], { launch, holds }: { readonly launch: Launch; readonly holds: boolean }): string | null => {
-  const from = holds ? turns.findLastIndex((t) => t.launch === launch && t.unasked !== true) + 1 : 0;
+  const from = holds ? turns.findLastIndex((t) => t.launch === launch && t.unasked !== true && t.failed !== true) + 1 : 0;
   const missed = turns.slice(from).filter((t) => !holds || (t.launch === 'yours') !== (launch === 'yours'));
   if (missed.length === 0) return null;
-  const said = inWords(missed, FRONT.carryTokens), left = missed.length - said.length;
-  return ['This chat also answered these lines, in its other session. Oldest first, for context only:', ...(left > 0 ? [`(${String(left)} older left out: the user has them on screen)`] : from === 0 && turns.length >= FRONT.recapTurns ? ['(any older ones are left out: the user has them on screen)'] : []), ...said].join('\n');
+  const said = inWords(holds ? missed : missed.map((t) => placed(t, launch)), FRONT.carryTokens), left = missed.length - said.length;
+  return [holds ? BESIDE : ANEW, ...(left > 0 ? [`(${String(left)} older left out: the user has them on screen)`] : from === 0 && turns.length >= FRONT.recapTurns ? ['(any older ones are left out: the user has them on screen)'] : []), ...said].join('\n');
 };
 
 /** What goes in front of a line: a new thread's recap, or what this session was not told of the other's turns. A turn the
