@@ -216,6 +216,17 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(more).toContain('this chat runs its commands as you in Copilot; the switch does not change that');
   });
 
+  it('sets the context size for every project, and names what wins over it instead of claiming it', () => {
+    const at = rowAt('work', 'context-size'), sets = (size: number | null): Command => ({ type: 'call', method: 'settings.set', params: { setting: { contextSize: size }, here: false } });
+    const set = (wins: string): SettingsInput => answered({ contextSize: { tokens: 200_000, wins } });
+    expect(acts(press({ at, key: { rightArrow: true } }))).toEqual([sets(200_000)]);
+    expect(acts(press({ at, key: { rightArrow: true }, s: set('') }))).toEqual([sets(100_000)]);
+    expect(acts(press({ at, key: { leftArrow: true }, s: set('') }))).toEqual([sets(null)]);
+    expect(dialogText(set(''), at)).toContain('compact a conversation near 200k tokens');
+    expect(dialogText(set('your settings win'), at)).toContain('200k: your settings win');
+    expect(dialogText(set('your settings win'), at)).not.toContain('near 200k');
+  });
+
   it('goes on setting this project’s own for as long as it is open, though the project keeps none after the first press', () => {
     const at = rowAt('work', 'own-work'), every = (value: 'sandbox' | 'open' | null): SettingsView['ownWork']['held'] => (value === null ? null : { value, here: false });
     const clicked = (open: Partial<At>, tab: string): Partial<At> => {

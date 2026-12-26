@@ -7,6 +7,7 @@
 // comes at the value that turns something off alone (`SWITCHES`), and a few are Briefy's to set whatever yours say (`FORCED`).
 import type { Settings } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
+import { WINDOW, windowGiven } from '../providers/context-size.js';
 
 /** The keys the CLI publishes, less the index signature that stands for any other. */
 type Published = keyof { [K in keyof Settings as string extends K ? never : number extends K ? never : K]: Settings[K] };
@@ -105,8 +106,22 @@ const UNKNOWN = 'Briefy does not know what it does';
 export type Open = { readonly open: boolean };
 const BOXED: Open = { open: false };
 const OPENS: ReadonlySet<string> = new Set<Published>(['sandbox', 'autoMode']);
+/** The size each model's conversation is compacted at, as the user's own `modelSettings` set it: all of them that comes, since
+ *  Briefy chooses the effort. */
+export const windowsIn = (models: unknown): Readonly<Record<string, Readonly<Record<string, unknown>>>> =>
+  Object.fromEntries(Object.entries(isObject(models) ? models : {}).flatMap(([model, set]) => {
+    const size = isObject(set) ? set[WINDOW] : undefined;
+    return typeof size === 'number' || size === 'auto' ? [[model, { [WINDOW]: size }]] : [];
+  }));
+const windowsAlone = (models: unknown): boolean => {
+  const taken = windowsIn(models);
+  return isObject(models) && Object.entries(models).every(([model, set]) => model in taken && isObject(set) && Object.keys(set).length === 1);
+};
+/** A setting that stays out, named: of one that comes in part, what came. */
+const outNamed = (key: string, value: unknown): string => (key === 'modelSettings' && Object.keys(windowsIn(value)).length > 0 ? `${key} but its ${WINDOW}` : key);
 const rulingOn = (key: string, value: unknown, { open }: Open): string => {
   if (open && OPENS.has(key)) return COMES;
+  if (key === 'modelSettings' && windowsAlone(value)) return APART;
   if (key in FORCED && value === FORCED[key]) return APART;
   return SWITCHES.has(key) && value !== SWITCHES.get(key) ? TURNS_ON : rulings.get(key) ?? UNKNOWN;
 };
@@ -147,6 +162,8 @@ export const joinedRules = (repo: Rules, own: Rules): Rules | undefined => {
  *  kept, so a path rule holds for the paths it does there. */
 export const settingsCarried = (own: Readonly<Record<string, unknown>>, open: Open, folder: string): Readonly<Record<string, unknown>> => ({
   ...Object.fromEntries(Object.entries(own).filter(([key, value]) => rulingOn(key, value, open) === COMES)),
+  // In one file a model's own size wins over the one for all.
+  ...windowGiven(), ...(Object.keys(windowsIn(own['modelSettings'])).length === 0 ? {} : { modelSettings: windowsIn(own['modelSettings']) }),
   ...FORCED,
   permissions: Object.fromEntries(Object.entries(permissionsFrom(own['permissions'], folder)).filter(([key]) => ruleTaken(key, open))),
 });
@@ -154,6 +171,6 @@ export const settingsCarried = (own: Readonly<Record<string, unknown>>, open: Op
 /** A line for each reason a setting of yours stays out, naming every one it holds back. */
 export const settingsLeftOut = (own: Readonly<Record<string, unknown>>, open = BOXED): readonly string[] => {
   const permissions = isObject(own['permissions']) ? Object.keys(own['permissions']).filter((key) => !ruleTaken(key, open)).map((key) => [`permissions.${key}`, ANSWERS] as const) : [];
-  const out = [...Object.entries(own).map(([key, value]) => [key, rulingOn(key, value, open)] as const).filter(([, why]) => why !== COMES && why !== APART), ...permissions];
+  const out = [...Object.entries(own).map(([key, value]) => [outNamed(key, value), rulingOn(key, value, open)] as const).filter(([, why]) => why !== COMES && why !== APART), ...permissions];
   return [...new Set(out.map(([, why]) => why))].map((why) => `your settings ${out.filter(([, w]) => w === why).map(([key]) => key).join(', ')} left out: ${why}`);
 };

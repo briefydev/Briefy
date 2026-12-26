@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tryCatch } from '../core/result.js';
+import { contextSize } from '../core/setting.js';
 import type { WorkerAdapter } from './adapter.js';
 
 /** A folder of your setup, and how many levels of it a worker's home is laid out from: what lies deeper is read live. */
@@ -23,9 +24,10 @@ const filesAt = async ({ at, deep }: Laid): Promise<readonly string[]> => {
   return [at, ...(await Promise.all(below.map((name) => filesAt({ at: join(at, name), deep: deep - 1 })))).flat()];
 };
 
-/** One word for a setup: what was read of it, which may hold a key and is kept only as this digest, and its files. */
+/** One word for a setup: what was read of it, which may hold a key and is kept only as this digest, the context size a worker
+ *  is started on, and its files. */
 export const stampOf = async (read: unknown, laid: readonly Laid[]): Promise<string> =>
-  createHash('sha256').update(JSON.stringify([read, await Promise.all(laid.map(filesAt))])).digest('hex');
+  createHash('sha256').update(JSON.stringify([read, contextSize(), await Promise.all(laid.map(filesAt))])).digest('hex');
 
 /** The stamp of an adapter's setup for a checkout; '' for one that lays none out, or whose setup cannot be read. */
 export const setupNow = async ({ setup }: Pick<WorkerAdapter, 'setup'>, cwd: string): Promise<string> => {
