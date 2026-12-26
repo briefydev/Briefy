@@ -31,6 +31,8 @@ const world = {
   layers: [] as readonly unknown[],
   /** Why a call is refused, by its process and method. */
   refuses: new Map<string, string>(),
+  /** Processes that answer nothing. */
+  silent: new Set<string>(),
   /** When Codex asks, where this computer's settings decide it and not the thread's. */
   asks: null as string | null,
   /** Tool servers that fail as a thread starts, with Codex's words. */
@@ -52,6 +54,7 @@ const usage = (n: number): Table => ({ totalTokens: 110 * n, inputTokens: 100 * 
 
 const startServer = (on: string): AppServer => {
   let up = true;
+  const unanswered: ((r: Result<Table, string>) => void)[] = [];
   const listeners = new Map<string, (n: Notice) => void>(), watchers = new Set<(n: Notice) => void>();
   const answer = (threadId: string, line: string): void => {
     const say = (method: string, params: Table): void => { listeners.get(threadId)?.({ method, params: { threadId, turnId: 'tu1', ...params } }); };
@@ -90,21 +93,24 @@ const startServer = (on: string): AppServer => {
       return {};
     },
   };
+  const replied = (method: string, p: Table): Promise<Result<Table, string>> => {
+    const missing = world.gone.has(String(p['threadId'])) ? 'no rollout found' : undefined;
+    const refused = up ? world.refuses.get(`${on} ${method}`) ?? missing : 'the process ended';
+    if (refused !== undefined) return Promise.resolve(err(refused));
+    return Promise.resolve(ok(replies[method]?.(p, typeof p['threadId'] === 'string' ? p['threadId'] : '') ?? {}));
+  };
   const server: AppServer = {
     watch: (listener) => { watchers.add(listener); return () => { watchers.delete(listener); }; },
     call: (method, params) => {
       const p = isObject(params) ? params : {};
       world.asked.push({ on, method, params: p });
-      const missing = world.gone.has(String(p['threadId'])) ? 'no rollout found' : undefined;
-      const refused = up ? world.refuses.get(`${on} ${method}`) ?? missing : 'the process ended';
-      if (refused !== undefined) return Promise.resolve(err(refused));
-      return Promise.resolve(ok(replies[method]?.(p, typeof p['threadId'] === 'string' ? p['threadId'] : '') ?? {}));
+      return up && world.silent.has(on) ? new Promise((resolve) => { unanswered.push(resolve); }) : replied(method, p);
     },
     listen: (threadId, listener) => { listeners.set(threadId, listener); return () => { listeners.delete(threadId); }; },
     alive: () => up,
     asks: () => () => undefined,
   };
-  world.alive.set(on, { server, end: () => { up = false; world.alive.delete(on); } });
+  world.alive.set(on, { server, end: () => { up = false; world.alive.delete(on); for (const settle of unanswered) settle(err('the process ended')); } });
   return server;
 };
 
@@ -115,6 +121,11 @@ vi.mock('./codex-app.js', async (real) => ({
     return Promise.resolve(ok(world.alive.get(on)?.server ?? startServer(on)));
   },
   releaseServer: vi.fn(),
+  endSilent: (server: AppServer): Promise<void> => {
+    const [on, held] = [...world.alive].find(([, at]) => at.server === server) ?? [];
+    if (on !== undefined && world.silent.delete(on)) held?.end();
+    return Promise.resolve();
+  },
 }));
 
 beforeEach(() => {
@@ -129,7 +140,7 @@ beforeEach(() => {
   world.skills = [];
   world.modes = [];
   setCatalog(EMPTY_CATALOG);
-  for (const kept of [world.alive, world.refuses, world.fails, world.turns, world.gone, world.left]) kept.clear();
+  for (const kept of [world.alive, world.refuses, world.fails, world.turns, world.gone, world.left, world.silent]) kept.clear();
 });
 
 const calls = (on: string, method: string): readonly Table[] => world.asked.filter((a) => a.on === on && a.method === method).map((a) => a.params);
@@ -467,6 +478,21 @@ describe('the two threads of a chat on the installed Codex', () => {
       expect([lines(on), calls(on, 'thread/resume').length, calls(on, 'thread/start').length, calls(beside, 'thread/resume').length]).toEqual([['go on'], 1, 0, 0]);
       await c.provider.close();
     }
+  });
+
+  it.each([['mine', OWN], ['theirs', OTHER]] as const)('ends a stopped line that Codex never took, and takes the next (%s)', async (whose, on) => {
+    const c = await chat(), stop = new AbortController();
+    await c.line(whose, 'one');
+    const sat = await c.sit(whose);
+    world.silent.add(on);
+    const turn = c.stream('two', sat, { signal: stop.signal }), sent = world.asked.length;
+    await vi.waitFor(() => { expect(world.asked.length).toBeGreaterThan(sent); });
+    stop.abort();
+    expect((await turn).at(-1)?.type).toBe('error');
+    world.asked.length = 0;
+    expect((await c.line(whose, 'three')).at(-1)?.type).toBe('done');
+    expect([lines(on), calls(on, 'thread/resume').length]).toEqual([['three'], 1]);
+    await c.provider.close();
   });
 
   it('archives both as the chat closes, so none stays in the user’s own list', async () => {

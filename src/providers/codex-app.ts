@@ -55,7 +55,7 @@ const NOT_FOUND = -32601;
 const TAIL_CHARS = 300;
 
 /** One entry a binary and its process config, its own identity: a process that stops forgets its entry, never a newer one's. */
-type Entry = { promise: Promise<Result<AppServer, string>>; readonly owners: Set<object>; stop?: () => void };
+type Entry = { promise: Promise<Result<AppServer, string>>; readonly owners: Set<object>; server?: AppServer; stop?: () => void };
 const servers = new Map<string, Entry>();
 /** Every process this daemon started: none outlives it. */
 const children = new Set<ChildProcessWithoutNullStreams>();
@@ -261,7 +261,8 @@ export const warmServer = (bin: string, config: Readonly<Record<string, unknown>
   entry.promise = started(bin, config, forget, { ...o, onStart: (stop) => { entry.stop = stop; } });
   servers.set(key, entry);
   void entry.promise.then((r) => {
-    if (!r.ok) forget();
+    if (r.ok) entry.server = r.value;
+    else forget();
   });
   return entry.promise;
 };
@@ -273,4 +274,14 @@ export const releaseServer = (owner: object): void => {
     servers.delete(key);
     entry.stop?.();
   }
+};
+
+/** How long a process may leave a small question unanswered while a stopped turn waits for it. */
+const SILENT_S = 10;
+/** Ends the process where it answers nothing and the stopped turn is not `over`: every request it was sent ends with it.
+ *  One that answers serves other threads too, and is left to them. */
+export const endSilent = async (server: AppServer, over: Promise<void>): Promise<void> => {
+  const answered = server.call('config/read', {}).then(() => ok(undefined));
+  if ((await inTime(SILENT_S, Promise.race([answered, over.then(() => ok(undefined))]))).ok) return;
+  for (const entry of servers.values()) if (entry.server === server) entry.stop?.();
 };
