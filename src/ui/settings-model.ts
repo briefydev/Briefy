@@ -86,6 +86,9 @@ export type ChoiceRow = Named & {
   /** Why the environment holds the row at its value — `BRIEFY_MOTION=off` — or ''. Held, a key changes nothing and the
    *  row is not marked as changed by you. */
   readonly held?: (s: SettingsInput) => string;
+  /** Why the choice in force does nothing in this project, in a few words beside the choices, or ''. The row still
+   *  changes, unlike a held one: its value holds for other projects. */
+  readonly idle?: (s: SettingsInput) => string;
 };
 
 /** Whether a choice row holds a word other than its default: what the row's mark says. */
@@ -218,7 +221,8 @@ export const valueSaid = (row: SettingRow, s: SettingsInput): string => {
     return v.detail === undefined || v.detail === '' ? text : `${text}, ${v.detail}`;
   }
   const now = row.choices.find((x) => x.word === row.current(s))?.label ?? 'not read yet';
-  return `${now}, one of ${row.choices.map((x) => x.label).join(', ')}`;
+  const idle = row.idle?.(s) ?? '';
+  return `${now}${idle === '' ? '' : `, ${idle}`}, one of ${row.choices.map((x) => x.label).join(', ')}`;
 };
 
 /** A door's state as a row says it: ● connected, ○ not. */
