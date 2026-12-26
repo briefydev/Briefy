@@ -56,6 +56,7 @@ export default defineConfig({
     hookTimeout: 120_000,
     env: { ...runDirs(root), ...NO_LOGIN },
     globalSetup: ['src/test-home.ts', 'src/test-extension.ts'],
+    setupFiles: ['src/test-own-home.ts'],
     server: { deps: { inline: ['zod'] } },
   },
 });
