@@ -681,6 +681,14 @@ describe('a chat whose CLI saves its own conversation', () => {
     expect(at.answered.at(-1)).toEqual({ model: 'model-b', held: whole, line: 'go on' });
   });
 
+  it('holds every turn after another CLI saved a conversation of its own in between', async () => {
+    const at = cli(), { first } = await talked(at);
+    first.s.o.bus.emit({ type: 'front.saved', by: 'plan-b', id: 'another conversation' });
+    open(first.s, at.row('model-a'), 'picked');
+    await modelTurn(first.s, typed('go on'));
+    expect(at.answered.at(-1)).toEqual({ model: 'model-a', held: whole, line: 'go on' });
+  });
+
   it('holds none after a clear, in this daemon and the next', async () => {
     const at = cli(), { store, first } = await talked(at);
     await reopen(first.s, 'a new conversation', { blank: true });

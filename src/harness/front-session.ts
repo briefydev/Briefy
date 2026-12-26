@@ -99,10 +99,10 @@ const guessed = (s: Session, line: string): void => {
   s.o.bus.emit({ type: 'front.suggested', turnId: s.last, line });
 };
 
-/** The chat on `c`, on the conversation its CLI last saved for this folder since it started, or a new one. */
+/** The chat on `c`, on the conversation its CLI last saved for this folder since it started, whatever another CLI saved after it, or a new one. */
 export const chatOn = (o: SessionDeps, c: Candidate, blank = false): Provider => {
-  const read = blank || c.saves === undefined ? null : o.store.recent(['front.saved'], 1, undefined, sinceStart(o.store, folderKey(o.cwd, o.repo)));
-  return c.open(openedOn(read?.ok === true ? read.value.at(-1) : undefined, c.saves));
+  const read = blank || c.saves === undefined ? null : o.store.recent(['front.saved'], RECAP_ROWS, undefined, sinceStart(o.store, folderKey(o.cwd, o.repo)));
+  return c.open(openedOn(read?.ok === true ? read.value.findLast((e) => e.type === 'front.saved' && e.by === c.saves) : undefined, c.saves));
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string, blank = false): void => {
