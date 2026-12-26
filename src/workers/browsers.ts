@@ -51,9 +51,11 @@ export type BrowsersOptions = {
 
 type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'> & { /** The worker runs with no sandbox, so its goals read the dial as it does. */ readonly open?: true | undefined };
 const cardSaid = (refusal: string | null): CardSaid => (refusal === null ? 'allowed' : refusal === UNANSWERED_CALL ? 'unanswered' : 'refused');
+/** The goal's stop, or the end of its wait for this answer. */
+const eitherOf = (signal: AbortSignal | undefined, over: AbortSignal | undefined): AbortSignal | undefined => (signal === undefined || over === undefined ? signal ?? over : AbortSignal.any([signal, over]));
 /** The one place the two answers a goal needs are made from a worker's channels: a card allowed is one the gate
  *  did not refuse; a question answered with nothing is no answer. */
-const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req) => cardSaid(denialOf(await channels.onPermission(req, signal))), question: async (what) => wordsOf(await channels.onAsk(what, [], signal, 'owner')), choose: async (what, options) => wordsOf(await channels.onAsk(what, options, signal)) });
+const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req, over) => cardSaid(denialOf(await channels.onPermission(req, eitherOf(signal, over)))), question: async (what, over) => wordsOf(await channels.onAsk(what, [], eitherOf(signal, over), 'owner')), choose: async (what, options) => wordsOf(await channels.onAsk(what, options, signal)) });
 /** The goal's model doors, on the task's own worker: a cancelled goal cannot submit another decision into a newer drive
  *  while its old work unwinds. */
 const driveSeed = (worker: WorkerDrive, signal?: AbortSignal): Pick<GoalDeps, 'signal' | 'once' | 'cheap' | 'zoom'> => {
@@ -121,13 +123,13 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
       return opening;
   };
   /** What a task's goals run with, on its worker's channels — or null for a task that holds no goals. */
-  const seedFor = (taskId: string, channels: Channels, signal?: AbortSignal): (GoalSeed & Pick<GoalDeps, 'card' | 'question' | 'mode' | 'caller' | 'signal' | 'once' | 'cheap' | 'zoom'> & Required<Pick<GoalDeps, 'choose'>>) | null => {
+  const seedFor = (taskId: string, channels: Channels, signal?: AbortSignal): (GoalSeed & Pick<GoalDeps, 'card' | 'question' | 'mode' | 'caller' | 'signal' | 'once' | 'cheap' | 'zoom' | 'calledAt'> & Required<Pick<GoalDeps, 'choose'>>) | null => {
     const task = heldTask(taskId);
     // The task is the caller (T42): its own tab, its own lane, beside the other tasks' and the front's.
     if (task === null || o.seed === undefined || !HOLDS.has(task.mode)) return null;
     const seed = o.seed(taskId, channels);
     const drive = driveSeed(driveFor(taskId), signal);
-    return { ...seed, ...drive, memory: (origin) => seed.memory(origin, taskId), ...answersOn(channels, drive.signal), mode: task.mode, caller: callerOf(taskId) };
+    return { ...seed, ...drive, memory: (origin) => seed.memory(origin, taskId), ...answersOn(channels, drive.signal), mode: task.mode, caller: callerOf(taskId), calledAt: Date.now() };
   };
   /** What judges a press on the task's headless page (task #81): the gate's own answer on the worker's channels, and
    *  the owner's line — the brief's first. */

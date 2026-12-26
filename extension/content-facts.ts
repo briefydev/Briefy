@@ -5,7 +5,8 @@
 // moves without a load, `dialog` when a modal opens or closes, `idle` after `IDLE_MS` with no mutation and
 // nothing in flight — what `quiet` waits on and the ceiling of `idle` (T45), never a sleep — `loaded` when the
 // document is complete with nothing in flight and a frame has been drawn since — what a navigate settles on
-// (T45): the page as a person first sees it whole, with the data it fetched as it loaded — `count` when a
+// (T45): the page as a person first sees it whole, with the data it fetched as it loaded. A load waits for each request
+// for `STANDING_MS` from its start: one open longer is a page listening for news, which never ends. `count` when a
 // watched selector's count changes, `console` at error or warn. The seventh, `network`, is the service
 // worker's (`pages.ts`, T8): a hook here misses what a page fetches before the hook is in, and the worker sees
 // every request from the first byte; the hook keeps counting what is in flight, which is what idle needs — and
@@ -28,7 +29,11 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   /** The mark a native box leaves on the document (T40); the runner spells it the same. */
   const BOX = 'data-briefy-box';
 
-  let inflight = 0;
+  /** Longer than a slow list takes, and well under the time a navigate is given. */
+  const STANDING_MS = 4000;
+  type Flight = { readonly id: number; /** Method and address, without the query: a page that listens asks the same one again. Its own number when not known, so no other is taken for it. */ readonly key: string; standing: boolean };
+  const open = new Map<number, Flight>();
+  let flights = 0;
   let last = performance.now();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let idleSaid = false;
@@ -63,7 +68,7 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   /** The idle check: the page loaded, nothing in flight, and this is the first quiet since the last activity. */
   const check = (): void => {
     timer = null;
-    if (inflight > 0 || idleSaid || document.readyState !== 'complete') return;
+    if (open.size > 0 || idleSaid || document.readyState !== 'complete') return;
     idleSaid = true;
     post({ kind: 'idle', data: { ms: Math.round(performance.now() - last) } });
   };
@@ -98,11 +103,12 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   /** The document complete, nothing in flight, and a frame drawn since (T45): what a navigate settles on. Said
    *  once the load's own requests are answered — a request still going at the frame owes it to the next — and
    *  again after a route the page changed by hand, where the document is complete already. */
+  const awaited = (): boolean => [...open.values()].some((f) => !f.standing);
   const loaded = (): void => {
-    if (!loadOwed || document.readyState !== 'complete' || inflight > 0) return;
+    if (!loadOwed || document.readyState !== 'complete' || awaited()) return;
     loadOwed = false;
     afterFrame(() => {
-      if (inflight === 0) post({ kind: 'loaded', data: { url: location.href } });
+      if (!awaited()) post({ kind: 'loaded', data: { url: location.href } });
       else loadOwed = true;
     });
   };
@@ -125,33 +131,65 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
 
   /** What is in flight, said on the window for the settle script (T45) — never a fact, never sent up. */
   const busy = (): void => {
-    window.postMessage({ briefy: 'busy', n: inflight }, '*');
+    window.postMessage({ briefy: 'busy', open: [...open.values()] }, '*');
   };
-  const started = (): void => {
-    inflight += 1;
+  /** What the page passes is its own: a string, or any object with a string form, of this window or a frame's. '' for one
+   *  with no address to read. */
+  const keyOf = (method: unknown, asked: unknown): string => {
+    try {
+      const url: unknown = typeof asked === 'object' && asked !== null && 'url' in asked ? asked.url : asked;
+      const address = String(url).split(/[?#]/u)[0] ?? '';
+      return address === '' ? '' : `${String(method).toUpperCase()} ${address}`;
+    } catch { return ''; }
+  };
+  const methodOf = (asked: unknown, init: unknown): unknown => {
+    for (const from of [init, asked]) if (typeof from === 'object' && from !== null && 'method' in from && from.method !== undefined) return from.method;
+    return 'GET';
+  };
+  /** Counting is Briefy's, the request the page's: nothing that fails here reaches it. */
+  const quietly = <T>(count: () => T, otherwise: T): T => {
+    try { return count(); } catch { return otherwise; }
+  };
+  /** A request counted from its start; what ends it is handed back. */
+  const started = (key: string): (() => void) => {
+    const id = flights += 1, flight: Flight = { id, key: key === '' ? `request ${String(id)}` : key, standing: false };
+    open.set(flight.id, flight);
     active();
     busy();
-  };
-  const finished = (): void => {
-    inflight = Math.max(0, inflight - 1);
-    active();
-    busy();
-    loaded();
+    const stands = setTimeout(() => {
+      flight.standing = true;
+      busy();
+      loaded();
+    }, STANDING_MS);
+    return () => {
+      clearTimeout(stands);
+      open.delete(flight.id);
+      active();
+      busy();
+      loaded();
+    };
   };
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    started();
+    const finished = quietly(() => started(keyOf(quietly(() => methodOf(input, init), ''), input)), () => undefined);
     try {
       return await nativeFetch(input, init);
     } finally {
-      finished();
+      quietly(finished, undefined);
     }
   };
+  const addressed = new WeakMap<XMLHttpRequest, string>();
+  const openXhr: unknown = Reflect.get(XMLHttpRequest.prototype, 'open');
+  if (typeof openXhr === 'function') {
+    Reflect.set(XMLHttpRequest.prototype, 'open', function (this: XMLHttpRequest, ...args: unknown[]): void {
+      quietly(() => { addressed.set(this, keyOf(args[0], args[1])); }, undefined);
+      Reflect.apply(openXhr, this, args);
+    });
+  }
   const send: unknown = Reflect.get(XMLHttpRequest.prototype, 'send');
   if (typeof send === 'function') {
     Reflect.set(XMLHttpRequest.prototype, 'send', function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null): void {
-      started();
-      this.addEventListener('loadend', finished);
+      quietly(() => { this.addEventListener('loadend', started(addressed.get(this) ?? ''), { once: true }); }, undefined);
       Reflect.apply(send, this, [body]);
     });
   }

@@ -183,9 +183,9 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
   return {
     dispatched: (turnId, callId) => ran.turnId === turnId && ran.ids.has(callId),
     call: async (callId, name, input, parent) => {
-      const waiting = opts.ready?.() ?? null;
+      const calledAt = Date.now(), waiting = opts.ready?.() ?? null;
       if (waiting !== null) await waiting;
-      const ctx = forCall(opts.context(parent), callId);
+      const ctx = { ...forCall(opts.context(parent), callId), calledAt };
       if (stopped(ctx)) return err(CANCELLED);
       const tool = opts.registry.get(name);
       if (!tool) return err(`unknown tool: ${name}`);

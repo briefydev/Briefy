@@ -23,6 +23,7 @@ import { keyRows } from '../providers/keys.js';
 import { nativeUsage } from '../providers/native-control.js';
 import { nativeLoginCommand } from './native-settings.js';
 import { LINEAR_DOOR } from './linear.js';
+import { coauthorOut } from './credit.js';
 import { SLACK_BOT } from '../clients/slack.js';
 import { buildStamp, runningVersion } from './install.js';
 import type { FleetStatus } from './limits.js';
@@ -49,13 +50,14 @@ const whereOf = (h: { readonly here: boolean }): 'here' | 'everywhere' => (h.her
 const RULE_KINDS = ['fresh', 'coauthor', 'into', 'way'] as const;
 
 /** Your settings that set how Briefy works, each with where it holds (`core/setting.ts`). */
-const rulesOf = (repo: string | undefined): SettingsView['rules'] => ({
+const rulesOf = async (repo: string | undefined): Promise<SettingsView['rules']> => ({
   fresh: settingIn('fresh', repo ?? '')?.value ?? DEFAULT_FRESH,
   here: repo !== '',
   held: RULE_KINDS.flatMap((kind) => {
     const h = settingIn(kind, repo ?? '');
     return h === null ? [] : [{ kind, value: h.value, where: whereOf(h) }];
   }),
+  coauthorOut: (await coauthorOut(repo ?? '')) ?? undefined,
 });
 
 /** The jail backend, asked once: it cannot change under a running daemon, and on Linux the question is a spawn. */
@@ -88,7 +90,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     chatgpt: holdsPlan(d.store),
     nativeCodex: { ...config.nativeCodex, command: await nativeLoginCommand(), usage: await nativeUsage() },
     keys: [...keyRows()],
-    rules: rulesOf(d.repo), ownWork: { held: settingIn('ownWork', d.repo ?? ''), sets: d.setsOwnWork === true, chat: d.chat },
+    rules: await rulesOf(d.repo), ownWork: { held: settingIn('ownWork', d.repo ?? ''), sets: d.setsOwnWork === true, chat: d.chat },
     drives: ((await d.tasks.roomClis?.()) ?? []).map((c) => ({ name: c.name ?? c.id, login: c.login ?? 'ready', ...(c.signIn?.plan === undefined ? {} : { plan: c.signIn.plan }) })),
     about: { version: runningVersion() ?? '', build: buildStamp(), bootAt: BOOT_AT, home: paths.home, jail: jailWord(), latest: config.update.latest, checkedAt: config.update.checkedAt, checks: config.update.check, auto: config.update.auto, skipped: [...unreadFields(config)] },
   };

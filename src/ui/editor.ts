@@ -440,6 +440,18 @@ export const submitSecret = (e: Editor): { readonly editor: Editor; readonly tex
 /** A line sent, kept newest in the history for ↑ — once, however often it was sent. */
 export const remembered = (e: Editor, text: string): Editor => ({ ...e, history: [...e.history.filter((h) => h !== text), text].slice(-HISTORY_MAX) });
 
+/** Lines sent before this editor was made, oldest first, put behind its own for ↑, each once. The line being browsed
+ *  stays the one shown. */
+export const filled = (e: Editor, lines: readonly string[]): Editor => {
+  const older = [...new Set(lines.toReversed())].reverse().filter((l) => !e.history.includes(l));
+  if (older.length === 0) return e;
+  const history = [...older, ...e.history].slice(-HISTORY_MAX);
+  return { ...e, history, index: e.index === null ? null : e.index + history.length - e.history.length };
+};
+
+/** Whether the draft is a line ↑ brought back, not edited since. */
+export const recalled = (e: Editor): boolean => e.index !== null && e.text === e.history[e.index];
+
 export const submitEditor = (e: Editor): { readonly editor: Editor; readonly text: string | null } => {
   if (e.text.endsWith('\\')) return { editor: reduceEditor(at(e, e.text.slice(0, -1), e.text.length - 1), { type: 'newline' }), text: null };
   const text = expandPastes(e).trim();

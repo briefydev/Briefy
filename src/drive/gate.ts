@@ -120,6 +120,18 @@ export const paysOf = (steps: readonly PlanStep[], at: number, look: Look): bool
   return hit.length === 0 || hit.includes(undefined) ? look.kept.payment === true : hit.some((r) => r?.pays === true);
 };
 
+/** Whether the step at hand still lands on what its card named, on the page read again: the same address, the same
+ *  payment fact, the same element. A page that drew the element anew gave it another ref, so one gone by its ref is
+ *  the same where exactly one has its role and name. */
+export const landsSame = (steps: readonly PlanStep[], at: number, { was, now }: { readonly was: Look; readonly now: Look }): boolean => {
+  if (was.where !== now.where || paysOf(steps, at, was) !== paysOf(steps, at, now)) return false;
+  const said = (line: string): string => JSON.stringify(elementOf(line));
+  const named = targetLines(steps, at, was).map(said), hit = targetLines(steps, at, now).map(said);
+  if (hit.length > 0 || named.length === 0) return named.join() === hit.join();
+  const listed = now.kept.lines.map(said);
+  return named.every((el) => el !== said('') && listed.filter((l) => l === el).length === 1);
+};
+
 /** Whether a step is read before it runs: a press its model declared to remove something, on any page, and — off this
  *  machine (`own`: a page on loopback, the task's own app, #81) — a press its model did not declare reads only, or one
  *  that submits a payment field. */

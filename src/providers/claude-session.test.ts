@@ -1351,7 +1351,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     expect(await binaryControl(run, 'board-call', chatMcp('tools/call', { name: 'board', arguments: {} }))).toMatchObject({ response: { mcp_response: { result: { isError: false, content: [{ type: 'text', text: '{"tasks":["42"]}' }] } } } });
     turn = { id: 'two', owner: 'front-owner-two' };
     expect(await binaryControl(run, 'stale', chatMcp('tools/call', { name: 'board', arguments: {} }))).toMatchObject({ response: { mcp_response: { result: { isError: true, content: [{ text: over }] } } } });
-    expect(dispatch).toHaveBeenCalledExactlyOnceWith('board', {});
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith('board', {}, expect.any(AbortSignal));
     expect(await binaryControl(run, 'unknown', { ...chatMcp('tools/list'), server_name: 'configured' })).toMatchObject({ subtype: 'error', error: 'Unknown installed CLI MCP server: configured' });
     run.emit(chatResult());
     expect((await events).at(-1)).toEqual({ ...BINARY_DONE, providerTtftMs: 1 });
@@ -1366,6 +1366,28 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     expect(dispatch).toHaveBeenCalledTimes(2);
     expect(fixture.transport.start).toHaveBeenCalledOnce();
     await provider.close();
+  });
+
+  const givenUp = [
+    { how: 'its control request', packet: { type: 'control_cancel_request', request_id: 'held' } },
+    { how: 'an MCP notification', packet: { type: 'control_request', request_id: 'gone', request: { subtype: 'mcp_message', server_name: 'briefy', message: { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } } } } },
+  ];
+  it.each(givenUp)('stops a tool call the CLI gives up on by $how', async ({ packet }) => {
+    const fixture = binaryFixture(), signals: (AbortSignal | undefined)[] = [];
+    const board: ManagedTool = { name: 'board', description: 'Read the board', inputSchema: { type: 'object' }, shape: {} };
+    const answer = Promise.withResolvers<ReturnType<typeof ok<string>>>();
+    const dispatch = (_name: string, _input: unknown, signal?: AbortSignal): typeof answer.promise => { signals.push(signal); return answer.promise; };
+    const { provider } = binarySession(fixture, () => undefined, { tools: [board], dispatch });
+    onTestFinished(() => provider.close());
+    const events = binaryEvents(provider.stream(asked('auto', 'read it')));
+    const run = await fixture.next();
+    run.emit({ type: 'control_request', request_id: 'held', request: chatMcp('tools/call', { name: 'board', arguments: {} }) });
+    await vi.waitFor(() => { expect(signals.map((s) => s?.aborted)).toEqual([false]); });
+    run.emit(packet);
+    await vi.waitFor(() => { expect(signals.map((s) => s?.aborted)).toEqual([true]); });
+    answer.resolve(ok('late'));
+    run.emit(chatResult());
+    expect((await events).at(-1)).toMatchObject({ type: 'done' });
   });
 
   it('keeps the production first word immediate, serializes image turns, drains aborts and hears retries and suggestions', async () => {
@@ -1609,7 +1631,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const run = await fixture.next();
     const reply = await binaryControl(run, 'delegate', chatMcp('tools/call', { name: 'delegate', arguments: { brief: 'add a regression' } }));
     expect(reply).toMatchObject({ subtype: 'success', response: { mcp_response: { result: { content: [{ type: 'text', text: '{"task":"42","brief":"add a regression"}' }], isError: false } } } });
-    expect(dispatch).toHaveBeenCalledExactlyOnceWith('delegate', { brief: 'add a regression' });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith('delegate', { brief: 'add a regression' }, expect.any(AbortSignal));
     run.emit(binaryDelta('Filed #42'));
     run.emit(binaryResult());
     run.finish();

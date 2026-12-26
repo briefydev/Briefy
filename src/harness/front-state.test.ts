@@ -1,6 +1,9 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { offlineFront } from './fixture.js';
-import { tempDir, tempRepo } from '../workers/fixture.js';
+import { fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
+import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
+import { DECLARATION } from '../core/prefer.js';
+import { holdSettings } from '../core/setting.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { attachRepo, bootShared } from './boot.js';
 import { answeredHere } from './front-local.js';
@@ -78,6 +81,37 @@ describe('a line whose repository is busy with another git command', () => {
     expect((await second).content).toContain('read at this turn: main at');
     expect((await typed('t3', 'and 6?')).content).toContain('read at this turn: main at');
     expect(checkoutLine).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the co-author line of the commits the chat makes itself', () => {
+  /** What the model is sent for a line typed in `repo`, in a conversation that began with the setting never set. */
+  const sent = async (repo: string, coauthor: 'on' | 'off'): Promise<string> => {
+    const b = await offlineFront();
+    onTestFinished(async () => { holdSettings({}); await b.stop(); });
+    const began = segments(repo, b.store, repo);
+    expect(began.find((s) => s.name === 'rules')?.text).toContain('never add co-author lines');
+    holdSettings({ '': { coauthor } });
+    const input = await frontInput({ options: { store: b.store, asker: b.asker, cwd: repo, repo, bus: createBus(), segments: began }, news: [] }, { turnId: 't1', kind: 'chat', input: 'commit it', signal: new AbortController().signal }, {});
+    return input.content ?? '';
+  };
+  const LET_GO = 'they no longer hold:\n- never add co-author lines';
+
+  it('is told once with the next message where the setting is on, and the rule against it is let go', async () => {
+    const content = await sent(await tempRepo(), 'on');
+    expect(content.split(BRIEFY_COAUTHOR)).toHaveLength(2);
+    expect(content).toContain(LET_GO);
+  });
+
+  it('is not told with the setting off, and the rule against it stands', async () => {
+    const content = await sent(await tempRepo(), 'off');
+    expect(content).not.toContain(BRIEFY_COAUTHOR);
+    expect(content).not.toContain(LET_GO);
+  });
+
+  it('is not told where the repo’s own file says none, with the setting on', async () => {
+    const repo = await fixtureRepo({ [DECLARATION]: JSON.stringify({ checks: [], attribution: 'none' }) }, 'declares none');
+    expect(await sent(repo, 'on')).not.toContain(BRIEFY_COAUTHOR);
   });
 });
 
