@@ -2,10 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import { FRONT } from '../core/budgets.js';
 import { asStamped } from '../core/events.js';
+import { EMPTY_USAGE } from './types.js';
 import { answeredIn, carriedTo, type Carried } from './thread-carry.js';
 
 const turn = (asked: string, launch?: Carried['launch'], over: Partial<Carried> = {}): Carried => ({ asked, said: `answer to ${asked}`, launch, ...over });
 const to = (turns: readonly Carried[], launch: 'sandbox' | 'yours', over: { readonly holds?: boolean; readonly kind?: 'chat' | 'event' } = {}): string => carriedTo({ carry: null, recent: turns }, { kind: 'chat', launch, ...over }) ?? '';
+const answered = (turnId: string, input: string) => [{ type: 'turn.started', turnId, kind: 'chat', input, launch: 'yours' }, { type: 'turn.delta', turnId, text: 'ok' }, { type: 'turn.done', turnId, usage: EMPTY_USAGE, ttftMs: 1, totalMs: 2 }];
 
 describe('what one session of the chat is told of the other', () => {
   it('is the lines the other answered since this one’s last, with who sent each, and nothing where there are none', () => {
@@ -46,6 +48,24 @@ describe('what one session of the chat is told of the other', () => {
       expect(failed.map((t) => [t.asked, t.launch])).toEqual([['mine', 'yours']]);
       expect(to([turn('first', 'yours'), theirs, ...failed], 'yours')).toContain('- asked: theirs');
     }
+  });
+
+  it('is the lines another CLI answered since this one’s last, with its name, on any model of this one', () => {
+    const chosen = { id: 'acp:cursor:deep', saves: 'cursor' }, rows = [
+      { type: 'front.selected', candidate: 'acp:cursor', reason: 'picked' }, ...answered('t1', 'one'), { type: 'front.saved', by: 'cursor', id: 'c1' },
+      { type: 'front.selected', candidate: 'raw:small', reason: 'picked' }, ...answered('t2', 'two'),
+      { type: 'front.selected', candidate: 'acp:cursor', reason: 'picked' }, ...answered('t3', 'three'),
+      { type: 'front.selected', candidate: 'claude-session:big', reason: 'picked' }, ...answered('t4', 'four'),
+    ].map((e, i) => asStamped(e, { seq: i + 1 }));
+    const told = carriedTo({ carry: null, recent: answeredIn(rows, chosen), candidate: chosen }, { kind: 'chat', launch: 'yours' });
+    expect(told).toMatch(/on another CLI or model[^\n]*\n- asked: four\n {2}claude-session:big said: ok$/u);
+  });
+
+  it('is the newest lines, marked as perhaps known, where the rows do not say who answered', () => {
+    const recent = [turn('one', 'yours'), turn('two', 'yours')];
+    const told = carriedTo({ carry: null, recent, candidate: { id: 'acp:cursor', saves: 'cursor' } }, { kind: 'chat', launch: 'yours' });
+    expect(['you may have them already', '- asked: one', '- asked: two'].filter((words) => told?.includes(words) !== true)).toEqual([]);
+    expect(carriedTo({ carry: null, recent: [...recent, turn('three', 'yours', { by: 'cursor' })], candidate: { id: 'acp:cursor', saves: 'cursor' } }, { kind: 'chat', launch: 'yours' })).toBeNull();
   });
 
   it('says how many it left out', () => {

@@ -5,6 +5,9 @@ import { lineSplitter } from '../core/rpc.js';
 
 /** An agent's own error answer, with its code: the protocol keeps one for an agent that must sign in first. */
 export class AcpError extends Error { constructor(said: string, readonly code: number | undefined) { super(said); this.name = 'Error'; } }
+const AUTH_REQUIRED = -32000;
+/** The agent's login is gone, as its own code says. */
+export const signedOut = (error: unknown): boolean => error instanceof AcpError && error.code === AUTH_REQUIRED;
 const object = z.record(z.string(), z.unknown());
 const message = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string().optional(), params: object.optional(), result: object.optional(), error: z.object({ code: z.number().optional(), message: z.string() }).optional() });
 const STDERR_CHARS = 300;
