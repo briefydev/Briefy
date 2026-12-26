@@ -1621,6 +1621,7 @@ in the sandbox too:
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
   before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
+  A chat on Cursor or Copilot starts a new session at 120,000 tokens, since neither CLI tells Briefy its window.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 24 hours, which the card says. It is your card on every dial, full-auto too, even for a command that only reads, and that
