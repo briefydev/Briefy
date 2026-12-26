@@ -589,7 +589,8 @@ client you close and open again no longer shows earlier pictures.
 
 In your own chat on Codex, Codex makes pictures too where it is signed in with a ChatGPT plan: the row says where the file
 is, and the picture is drawn under it. On an API key each picture is billed, so Codex makes none there and the chat says so
-once.
+once. Sign Codex in with a key while the chat is open and it stops from your next line, also where that ends a command
+the agent left running.
 
 Ghostty's `xterm-ghostty` identity enables full colour and compact brand images even when `COLORTERM`
 or `TERM_PROGRAM` is missing. Terminal.app keeps its 256-colour palette and readable text icons.

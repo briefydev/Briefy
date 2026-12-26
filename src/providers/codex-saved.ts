@@ -21,10 +21,13 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** The level a thread was opened at. One taken up again keeps what it had: Codex then names the last one asked for. */
 const openedAt = (answer: Settings, o: { readonly kept: boolean; readonly was: Thread | null }): string | null => (o.kept ? o.was?.level : null) ?? named(answer['reasoningEffort']);
 
+/** That opening the thread again ended a command in it, which its next turn says. */
+const stillUntold = (was: Thread | null): Pick<Held, 'settingsWait'> => (typeof was?.settingsWait === 'object' ? { settingsWait: was.settingsWait } : {});
+
 /** The thread an answer names, with its known usage baseline; installed turns retain it across archive/resume. */
 export const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly way: Way; readonly was: Thread | null }): Result<Thread, string> => {
   const id = isObject(answer['thread']) ? text(answer['thread']['id']) : '', had = o.kept ? o.gone : null;
-  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? had?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, way: o.way, answer, picked: had?.picked, agents: new Map(had?.agents) });
+  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? had?.before ?? null : NO_TOKENS, settings: o.base, ...stillUntold(o.was), native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, way: o.way, answer, picked: had?.picked, agents: new Map(had?.agents) });
 };
 
 /** The row's totals are by model; a thread counts all of its own as one. */

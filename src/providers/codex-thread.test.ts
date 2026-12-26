@@ -783,6 +783,30 @@ await serveStdio({ name: 'there', eras: 'both', tools: [{ name: 'ready', descrip
     } finally { await p.close(); wire.mockRestore(); }
   });
 
+  it.each([
+    { login: 'apiKey', ends: true, said: 'signed in with an API key now' },
+    { login: 'amazonBedrock', ends: true, said: 'another sign-in now (amazonBedrock), which may bill' },
+    { login: null, ends: false, said: 'once the command the agent left running has ended' },
+  ])('makes no picture from the next line on a login that can bill it, whatever the agent left running, and lets that run where none is named ($login)', async ({ login, ends, said }) => {
+    fresh();
+    const original = server.call;
+    let type: string | null = 'chatgpt';
+    const wire = vi.spyOn(server, 'call').mockImplementation((method, params) => {
+      if (method === 'thread/backgroundTerminals/list') return Promise.resolve(ok({ data: [{ processId: '7', command: 'npm run dev' }] }));
+      if (method !== 'account/read') return original(method, params);
+      return Promise.resolve(type === null ? err('not now') : ok({ account: { type }, requiresOpenaiAuth: true }));
+    });
+    const p = codexThreadProvider({ model: null, prefix: 'p', cwd: process.cwd(), tools: [], dispatch: () => Promise.resolve(ok(null)), own: OPEN_DOOR, ...onInstalled() });
+    try {
+      await answerOf(p, 'one');
+      type = login;
+      const notes = [...await events(p, request('two')), ...await events(p, request('three'))].flatMap((e) => (e.type === 'unmodeled' && e.text.includes('command the agent left running') ? [e.text] : []));
+      expect(sent('thread/resume')).toMatchObject(ends ? [{ config: { features: { image_generation: false } } }] : []);
+      expect(sent('thread/archive')).toHaveLength(ends ? 1 : 0);
+      expect(notes).toEqual([expect.stringContaining(said)]);
+    } finally { await p.close(); wire.mockRestore(); }
+  });
+
   it('archives a thread that a killed Briefy left open, starting Codex only where one was left that no chat goes on in', async () => {
     fresh();
     const started = processes.length, left = join(paths.toolOwners, 'codex-1-killed'), cli = { binary: () => '/installed/codex', ready: () => Promise.resolve() }, none = new Set<string>();

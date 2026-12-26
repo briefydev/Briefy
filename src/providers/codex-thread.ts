@@ -313,7 +313,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const openedOn = async (req: ChatRequest, kept: Thread | null, { connection, ownerFile, way }: At & { readonly way: Way }): Promise<Result<Thread, string>> => {
     const on = way.alone ? { opts: bare, hosting: host.bare(), harness: null } : { opts, hosting, harness };
     const given = ownerFile === undefined || connection === null ? null : await installedBase(on.opts, req, { file: ownerFile, kept, server: connection, way, heard });
-    const current = currentThread(kept, connection, { given, way }) ?? await busyThread(kept, connection, way);
+    const current = currentThread(kept, connection, { given, way }) ?? await busyThread(kept, connection, { way, given });
     if (current !== null) return ok(current);
     const unloaded = await unloadedFor(kept, { given, way });
     if (!unloaded.ok) return unloaded;
