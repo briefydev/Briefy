@@ -149,7 +149,7 @@ const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly c
   await Promise.all([cli.ready(), planInstallation.ready(), acp.ready()]);
   const available = candidates(auth, { cwd, prefix: '', tools: [], dispatch: () => Promise.resolve(err('diagnostics do not dispatch tools')), planChat: () => config.planChat, cliBin: cli.binary, planBin: planInstallation.binary, acpBin: acp.binary });
   const front = startingFront(available, rolesIn(config, folder)['front'] ?? null)?.candidate.id ?? '';
-  const adapters = adaptersFor(auth, { planInstalled: planInstallation.binary() !== null });
+  const adapters = adaptersFor(auth, { planInstalled: planInstallation.binary() !== null, codexPays: held.plan ? 'plan' : 'api' });
   const parked = KEYS.filter((k) => config.keys[k.vendor] === 'off').flatMap((k) => [k.worker, ...(k.cli === undefined ? [] : [k.cli])]);
   const input = assignmentInput({
     chosen: () => rolesIn(config, folder), front: () => front, fronts: () => available.map((c) => c.id),

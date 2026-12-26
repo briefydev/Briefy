@@ -17,7 +17,9 @@ import { switchDoor } from './switch-door.js';
 import { resumeOn } from './goal-waits.js';
 import { resumeWithWords } from './task-stop.js';
 import { reviewRead } from './findings.js';
-import { tableRows, type RoleRow } from './roles.js';
+import { KEYS } from '../providers/keys.js';
+import type { Mode } from '../core/intent.js';
+import { roleOfMode, tableRows, type RoleRow } from './roles.js';
 import { assignmentInput } from './assign.js';
 import type { Goals } from './goals.js';
 import type { Review } from './review.js';
@@ -38,6 +40,13 @@ type TaskDeps = { readonly store: Store; readonly bus: EventBus; readonly dial: 
  *  is going onto the Short", resumed #2 under plan, and learnt only a turn later that plan refused every edit
  *  (`modes.ts underPlan`). The resume's own answer carries the fact, so the chat promises nothing the dial forbids. */
 export const UNDER_PLAN = 'the dial is on plan, so it runs read only: its edits are refused until the dial moves off plan';
+
+/** Whether a task the chat files would start on a key paid per call. Codex runs on the plan or on the key under one name:
+ *  a user who chose it, and saw what pays, is asked nothing more; a worker that only follows the chat is. */
+const keyStart = (assign: NonNullable<Workers>['assign'], mode: Mode): boolean => {
+  const first = assign.rank({ taskId: '', mode })[0], by = assign.roles().find((r) => r.role === roleOfMode(mode))?.by;
+  return first?.billed === true && (by === 'follows the model you chose' || !KEYS.some((k) => k.plan.adapter === first.adapter));
+};
 
 export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   const { store, bus, dial, noPool } = d;
@@ -70,7 +79,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   profile: () => dial.profile, dialledHere: () => dial.here, dialMoves: () => dial.moves, setProfile: d.setProfile,
   shadow: d.shadow, confirmFullAuto: d.confirmFullAuto,
   capabilities: async () => ({ browser: (await workers?.browser()) ?? false }),
-  billedStart: (mode) => workers?.assign.rank({ taskId: '', mode })[0]?.billed === true,
+  billedStart: (mode) => workers !== null && keyStart(workers.assign, mode),
   warm: () => {
     void workers?.pool.warm();
   },
