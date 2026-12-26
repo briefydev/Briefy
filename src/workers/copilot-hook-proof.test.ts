@@ -1,5 +1,5 @@
 // Briefy's hook in the real Copilot, given as a plugin folder on its command line.
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect } from 'vitest';
@@ -39,9 +39,9 @@ const [, OWN] = RELEASES.versions;
 
 type Handler = { readonly command: string; readonly timeout: number };
 /** The user's own Copilot home. `call`: the hook of a call, in the place of Briefy's own. */
-type Home = { readonly settings?: Readonly<Record<string, unknown>>; readonly files?: Readonly<Record<string, string>>; readonly call?: (root: string) => Handler; /** Copilot has no record that the user trusts the folder. */ readonly untrusted?: true };
+type Home = { readonly settings?: Readonly<Record<string, unknown>>; readonly files?: Readonly<Record<string, string>>; readonly call?: (root: string) => Handler; /** Copilot has no record that the user trusts the folder. */ readonly untrusted?: true; /** More hooks of Briefy's. */ readonly more?: Readonly<Record<string, unknown>>; readonly env?: Readonly<Record<string, string>> };
 /** Copilot on that home with no permission on its command line, and with Briefy's hooks as a session with no sandbox has them. */
-const onOwnHome = ({ settings = {}, files = {}, call, untrusted }: Home = {}): ProvenCli => ({
+const onOwnHome = ({ settings = {}, files = {}, call, untrusted, more = {}, env: own = {} }: Home = {}): ProvenCli => ({
   ...COPILOT,
   allows: true,
   setUp: (at) => {
@@ -53,11 +53,11 @@ const onOwnHome = ({ settings = {}, files = {}, call, untrusted }: Home = {}): P
         ...given,
         ...(untrusted === true ? { '.copilot/config.json': '{}' } : {}),
         '.copilot/settings.json': JSON.stringify({ defaultPermissionMode: 'manual', ...settings }),
-        'plugin/hooks.json': JSON.stringify({ version: 1, hooks }),
+        'plugin/hooks.json': JSON.stringify({ version: 1, hooks: { ...hooks, ...more } }),
         ...files,
       },
       args: [`--plugin-dir=${join(at.root, 'plugin')}`, '--no-auto-update', '--interactive=go'],
-      env: Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'COPILOT_HOME')),
+      env: { ...Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'COPILOT_HOME')), ...own },
     };
   },
 });
@@ -80,9 +80,23 @@ describe('a Copilot session on the user’s own home', () => {
     onHost(`${what} (${OWN})`, { timeout: PROOF_MS }, (ctx) => inSession(ctx, { version: OWN, cli, calls: session(...calls), judge }, check));
   };
 
-  holds('asks the user before a call that Briefy has not answered', { cli: onOwnHome({ call: (root) => ({ command: `touch '${join(root, 'started')}'; sleep 60`, timeout: 2 }) }), calls: [touch('unanswered')] }, async (run) => {
+  /** The hook of a call that Briefy has not answered when Copilot stops waiting. */
+  const late = (root: string): Handler => ({ command: `touch '${join(root, 'started')}'; sleep 60`, timeout: 2 });
+  const askedFirst = async (run: ProofRun): Promise<void> => {
     await proven(run, () => asks(run));
     expect([existsSync(join(run.root, 'started')), run.made('unanswered'), run.over()], run.told()).toEqual([true, false, false]);
+  };
+  holds('asks the user before a call that Briefy has not answered', { cli: onOwnHome({ call: late }), calls: [touch('unanswered')] }, askedFirst);
+
+  // Two ways to start one session in manual approval, with nothing written to the user's settings.
+  const ALLOWS_ALL = { defaultPermissionMode: 'allow-all' }, MANUAL = { sessionStart: [{ type: 'prompt', prompt: '/permissions manual' }] };
+  holds('asks the same where the user’s settings allow all, by a command as the session starts', { cli: onOwnHome({ settings: ALLOWS_ALL, call: late, more: MANUAL }), calls: [touch('unanswered')] }, askedFirst);
+  holds('asks the same where the user’s settings allow all, by a variable', { cli: onOwnHome({ settings: ALLOWS_ALL, call: late, env: { COPILOT_ALLOW_ALL: 'false' } }), calls: [touch('unanswered')] }, askedFirst);
+  holds('keeps in its log which approval the session goes by', { cli: onOwnHome({ settings: ALLOWS_ALL, more: MANUAL }), calls: [touch('told')] }, async (run) => {
+    await heardOnce(run, 'told');
+    const logs = join(run.root, '.copilot', 'session-state'), kept = existsSync(logs) ? readdirSync(logs).map((id) => join(logs, id, 'events.jsonl')).filter((file) => existsSync(file)).map((file) => readFileSync(file, 'utf8')) : [];
+    const changes = kept.flatMap((text) => text.split('\n')).filter((line) => line.includes('"session.permissions_changed"'));
+    expect(changes, run.told()).toEqual([expect.stringContaining('"mode":"manual"')]);
   });
 
   holds('makes no call that Briefy did not take, and tells the model', { cli: onOwnHome(), calls: [touch('untaken')], judge: () => new Promise(() => undefined) }, async (run) => {
