@@ -74,6 +74,7 @@ type InstalledTurns = {
 
 /** A request that only opens the thread. */
 export const opensOn = (prefix: string): ChatRequest => ({ model: '', prefix, messages: [], tools: [], maxOutputTokens: 0, effort: 'none' });
+export const onlyOpens = (req: ChatRequest): boolean => req.messages.length === 0;
 
 export const installedTurns = <T extends Held>(o: Turns<T>): InstalledTurns => {
   let closed = false;

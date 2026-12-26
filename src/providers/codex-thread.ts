@@ -22,7 +22,7 @@ import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
-import { installedArchive, installedResume, installedTurns, opensOn, type Ahead, type Held } from './codex-installed.js';
+import { installedArchive, installedResume, installedTurns, onlyOpens, opensOn, type Ahead, type Held } from './codex-installed.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
 import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
 import { toolsAlone } from './codex-servers.js';
@@ -292,10 +292,13 @@ const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Openin
 };
 
 type Wanted = { readonly given: Given | null; readonly way: Way };
+/** The thread, where it is open on the live process. */
+const loadedOn = (kept: Thread | null, connection: AppServer | null): Thread | null =>
+  kept?.server.alive() === true && kept.archived !== true && (connection === null || kept.server === connection) ? kept : null;
 /** The open thread, where it still serves: on the live process, and — an installed chat's — opened on what it would be
  *  opened on now. */
 const currentThread = (kept: Thread | null, connection: AppServer | null, { given, way }: Wanted): Thread | null =>
-  kept?.server.alive() === true && kept.way === way && kept.archived !== true && (connection === null || kept.server === connection) && (given === null || isDeepStrictEqual(given.base, kept.settings)) ? kept : null;
+  kept?.way === way && (given === null || isDeepStrictEqual(given.base, kept.settings)) ? loadedOn(kept, connection) : null;
 /** Unloads a thread that is to be opened again on other settings: loaded, it keeps the ones it has. */
 const unloadedFor = async (kept: Thread | null, { given, way }: Wanted): Promise<Result<unknown, string>> =>
   kept === null || (given === null && kept.way === way) || kept.archived === true || !kept.server.alive() ? ok(undefined) : installedArchive(kept.server, kept);
@@ -326,7 +329,9 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
     return openThread(on.opts, on.hosting, { req, gone: kept, harness: on.harness, given, ...(connection === null ? {} : { connection }), jailing: host.jailing(), way, heard });
   };
   const opened = async (req: ChatRequest, kept: Thread | null, at: At): Promise<Result<Thread, string>> => {
-    const thread = await openedOn(req, kept, { ...at, way: await policy.way() });
+    // Opened ahead, it has no turn yet to read a way from: an open thread stays on its own, and the turn reads one as it begins.
+    const stays = onlyOpens(req) ? loadedOn(kept, at.connection) : null;
+    const thread = await openedOn(req, kept, { ...at, way: stays?.way ?? await policy.way() });
     if (!thread.ok || policy.known() || !(await policy.changed(thread.value.server, thread.value.answer))) return thread;
     // Opened again before its first turn, on what this computer's settings leave it.
     const left = await installedArchive(thread.value.server, thread.value);

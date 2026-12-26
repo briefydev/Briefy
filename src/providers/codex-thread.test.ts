@@ -933,6 +933,18 @@ describe('a codex chat on a computer whose settings change when Codex asks', () 
     expect(sent('turn/start').at(-1)).not.toHaveProperty('environments');
   });
 
+  it('leaves an open thread as it is when opened ahead of a line, and still gives a turn that is not typed Briefy’s tools alone', async () => {
+    managed(NEVER);
+    const { at, p } = chat('installed');
+    await events(p, request('typed'));
+    const taken = sent('thread/resume').length;
+    at.typed = false;
+    await p.ready?.(request('').prefix);
+    expect([sent('thread/resume').length, resumed().sandbox]).toEqual([taken, 'danger-full-access']);
+    await events(p, request('from a phone'));
+    expect([sent('thread/resume').length, resumed().sandbox]).toEqual([taken + 1, 'read-only']);
+  });
+
   it('says nothing of a thread opened ahead of a line, and to that line only what holds for its own turn', async () => {
     managed(NEVER);
     const { at, p } = chat('plan');
