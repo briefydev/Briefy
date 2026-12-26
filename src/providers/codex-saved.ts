@@ -15,7 +15,7 @@ import type { ModelTotals, OpenedOn, Provider } from './types.js';
 
 export type Settings = Readonly<Record<string, unknown>>;
 /** A thread on its process: the model it answers on, and its usage so far, which prices each turn on it. */
-export type Thread = Held & { readonly model: string | null; /** The level it was opened at, as Codex said it: your own, where nothing here names one. */ readonly level: string | null; before: Breakdown | null; readonly settings: Settings; readonly native: boolean; readonly bridge: string; readonly way: Way; /** What Codex said of it as it opened. */ readonly answer: Settings; /** Stops its own harness answering for it (task row 99). */ unasked?: () => void; /** What each sub-agent its turns started came to (`codex-agents.ts`). */ readonly agents: Map<string, Breakdown>; /** Known by the id it was saved under alone, and not opened yet. */ readonly saved?: true };
+export type Thread = Held & { model: string | null; /** The model you chose for it, where its last turn named one. */ picked?: string | undefined; /** The level it was opened at, as Codex said it: your own, where nothing here names one. */ readonly level: string | null; before: Breakdown | null; readonly settings: Settings; readonly native: boolean; readonly bridge: string; readonly way: Way; /** What Codex said of it as it opened. */ readonly answer: Settings; /** Stops its own harness answering for it (task row 99). */ unasked?: () => void; /** What each sub-agent its turns started came to (`codex-agents.ts`). */ readonly agents: Map<string, Breakdown>; /** Known by the id it was saved under alone, and not opened yet. */ readonly saved?: true };
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** The level a thread was opened at. One taken up again keeps what it had: Codex then names the last one asked for. */
@@ -23,8 +23,8 @@ const openedAt = (answer: Settings, o: { readonly kept: boolean; readonly was: T
 
 /** The thread an answer names, with its known usage baseline; installed turns retain it across archive/resume. */
 export const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly way: Way; readonly was: Thread | null }): Result<Thread, string> => {
-  const id = isObject(answer['thread']) ? text(answer['thread']['id']) : '';
-  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? o.gone?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, way: o.way, answer, agents: new Map(o.kept ? o.gone?.agents : undefined) });
+  const id = isObject(answer['thread']) ? text(answer['thread']['id']) : '', had = o.kept ? o.gone : null;
+  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? had?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, way: o.way, answer, picked: had?.picked, agents: new Map(had?.agents) });
 };
 
 /** The row's totals are by model; a thread counts all of its own as one. */

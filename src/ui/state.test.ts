@@ -139,6 +139,9 @@ describe('screen reducer', () => {
     expect(seen.contextPolicy).toEqual({ kind: 'checkpoint', limit: 120000 });
     const next = reduce(seen, { type: 'front.selected', candidate: 'model-b', reason: 'picked', seq: 2, at: 0, repo: '' });
     expect([next.held, next.window, next.served, next.contextPolicy, next.lastTtftMs]).toEqual([null, null, null, null, null]);
+    // The same conversation on another of its models: what it holds, and how it runs, stand.
+    const kept = reduce({ ...seen, launch: 'yours' }, { type: 'front.selected', candidate: 'model-b', reason: 'picked', kept: true, seq: 2, at: 0, repo: '' });
+    expect([kept.candidate, kept.held, kept.launch, kept.window, kept.contextPolicy]).toEqual(['model-b', seen.held, 'yours', null, null]);
   });
   it('says every move to another chat model, and why, and nothing where the model stays', () => {
     const moved = reduce(initial('none:no-model'), { type: 'front.selected', candidate: 'raw-ollama:qwen3:8b', reason: 'the chat model you chose', seq: 1, at: 0, repo: '' });

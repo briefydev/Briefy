@@ -14,7 +14,7 @@ import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type 
 import { tools } from '../tools/index.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
 import { FRONT, RAW } from '../core/budgets.js';
-import { asideFor, chatOn, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
+import { asideFor, chatOn, managedDoor, modelTurn, moved, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
@@ -219,6 +219,24 @@ describe('a turn that failed on its login', () => {
     const r = await settled(s, [mine, other], TURN, lapsed);
     expect(!r.ok && r.error).toContain('First CLI is not signed in');
     expect(seen.find((e) => e.type === 'login.lapsed')).toMatchObject({ candidate: 'cli-a:cli', model: 'First CLI', alternative: { id: 'cli-b:cli', model: 'Second CLI' } });
+  });
+
+  it('goes on in the open chat on another of its models, and closes it for any other row or the same one afresh', async () => {
+    let opened = 0;
+    const closed: string[] = [];
+    const row = (id: string, chat?: string): Candidate => ({ ...candidate(id, () => { opened += 1; return { ...answering('hello'), close: () => { closed.push(id); return Promise.resolve(); } }; }), ...(chat === undefined ? {} : { chat }) });
+    const { s, seen } = session(row('cli-a:cli', 'cli-a:cli'));
+    const provider = s.provider, before = opened;
+    await moved(s, row('cli-a:cli:big', 'cli-a:cli'), 'chosen by the user');
+    expect([s.candidate.id, s.provider === provider, opened - before, closed, seen.filter((e) => e.type === 'front.selected')]).toMatchObject(['cli-a:cli:big', true, 0, [], [{ candidate: 'cli-a:cli:big', reason: 'chosen by the user', kept: true }]]);
+    // The same model name on another login of that CLI, on another CLI, and the same row signed in again.
+    for (const next of [row('cli-a:big'), row('cli-b:cli:big', 'cli-b:cli'), row('cli-b:cli:big', 'cli-b:cli')]) {
+      const was = s.provider;
+      await moved(s, next, 'chosen by the user');
+      expect([s.provider === was, s.candidate.id]).toEqual([false, next.id]);
+    }
+    expect(seen.flatMap((e) => (e.type === 'front.selected' ? [e.kept] : []))).toEqual([true, undefined, undefined, undefined]);
+    expect([opened - before, closed]).toEqual([3, ['cli-a:cli', 'cli-a:big', 'cli-b:cli:big']]);
   });
 
   it('offers no alternative when every other model shares the lapsed login', async () => {
