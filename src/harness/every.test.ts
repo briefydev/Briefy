@@ -5,14 +5,9 @@ import * as configFile from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { err } from '../core/result.js';
 import { writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { NO_CLIENT, WITHDRAWN } from './ask.js';
 import { dueWithin, lastDue, runSchedules, scheduleCommand, schedulePreview, whenOf } from './every.js';
-
-vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
-
-// A config of this file's own: what it archives is no other test's to meet.
-Object.assign(paths, { config: join(paths.home, 'config-every-test.json') });
 
 /** 2026-09-26 (a Saturday) at local hh:mm. */
 const at = (hh: number, mm = 0, day = 26): number => new Date(2026, 8, day, hh, mm).getTime();

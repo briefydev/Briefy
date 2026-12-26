@@ -89,7 +89,6 @@ const twoSessions = (turns: NonNullable<typeof seated>, turn: () => string): Pro
     },
   } }; },
 }, { resume: null });
-vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
 vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: (_auth, ctx) => onlyModel(MODEL, () => (seated !== null ? twoSessions(seated, () => ctx.own?.asYou?.turn() ?? '') : handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID)))
   // The question that proves a picked model answers is no turn of the chat's two sessions.
   .map((c) => (seated === null ? c : { ...c, proof: () => listeningModel([], () => MODEL_SAID) })) }));

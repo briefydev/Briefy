@@ -10,8 +10,6 @@ import { settingsHandlers } from '../harness/settings-handlers.js';
 import { agreed, askedFor, click, clickOn, emitted, findText, mount, settle, typeLine, type Mounted } from './drive-fixture.js';
 import { SETTINGS_DEMO } from '../ui/screens/settings-dialog.js';
 
-vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
-
 const ESC = String.fromCharCode(27);
 const DOWN = `${ESC}[B`;
 const RIGHT = `${ESC}[C`;

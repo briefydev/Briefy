@@ -35,8 +35,6 @@ import * as renewDeps from './renew.js';
 import { router } from './serve.js';
 import * as spillDeps from './spill.js';
 
-vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
-
 const yes = (): Promise<string> => Promise.resolve('schedule');
 
 // These attachments run no workers or logins; shutdown needs no host forwarding ports.
