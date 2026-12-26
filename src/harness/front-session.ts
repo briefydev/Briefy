@@ -5,12 +5,12 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, answeredIn, RECAP_ROWS, TURN_ROWS, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
+import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, RECAP_ROWS, turnsKept, wordOf, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf, searchOpens, toldFirst, type SearchAllowance } from '../providers/search.js'; import { spentToday } from './spend.js';
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { TurnKind } from '../core/events.js';
-import { err, tryCatch, valuesOf, type Result } from '../core/result.js';
+import { err, tryCatch, type Result } from '../core/result.js';
 import { folderKey } from '../core/same-path.js';
 import { factsOf } from '../providers/catalog.js';
 import { ownWorkOpens } from '../core/setting.js';
@@ -185,7 +185,7 @@ const restart = async (s: Session, { held = 0, window }: TurnResult, parent: Req
  *  the first turn to open with. Nothing a card masked is read: a secret is never a turn row (`ask.ts`). */
 export const resumed = (s: Session): number => {
   // From where the conversation starts: a `/clear` before this boot is a clear after it too.
-  const turns = answeredIn(valuesOf(s.o.store.recent(TURN_ROWS, RECAP_ROWS, undefined, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)))));
+  const turns = turnsKept(s.o.store, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)), s.candidate);
   return starting(s, { ...carriedInWords('in a new session', turns), recent: turns }).carried;
 };
 
@@ -295,7 +295,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   s.inbox.length = 0;
   const at = s.history.length;
   const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined && t.launch !== 'yours') s.carry = null; (s.starts ??= []).push(at); s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
-  const remember = (said: string, how: Pick<Carried, 'failed'> = {}): void => { s.recent.push({ ...how, asked: t.input, said, at, from: t.from, launch: t.launch, pictures: t.images?.length, ...(t.bare !== undefined || t.kind === 'event' ? { unasked: true } : {}) }); s.recent.splice(0, s.recent.length - FRONT.recapTurns); };
+  const remember = (said: string, how: Pick<Carried, 'failed'> = {}): void => { s.recent.push({ ...how, asked: t.input, said, at, by: wordOf(s.candidate), from: t.from, launch: t.launch, pictures: t.images?.length, ...(t.bare !== undefined || t.kind === 'event' ? { unasked: true } : {}) }); s.recent.splice(0, s.recent.length - FRONT.recapTurns); };
   const turn = takeModel(s.provider, s.candidate.model, base.signal);
   try {
     const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.filed === undefined ? {} : { filed: t.filed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
