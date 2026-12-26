@@ -10,6 +10,7 @@ import { CHECKOUT_UNREAD, FRONT_ONLY, taskWord } from '../core/words.js';
 import { taskIn, taskRows, type TaskRow } from '../memory/store.js';
 import { liveText, stateSaid, type Runs } from '../tools/board.js';
 import type { FrontOptions } from './front.js';
+import { creditTold } from './credit.js';
 import { clip } from './landing.js';
 import { notesChanged, rulesChanged } from './prefix-segments.js';
 import { foldersText } from './front-folders.js';
@@ -64,7 +65,7 @@ const rowNow = (line: string, { rows, runs }: { readonly rows: ReadonlyMap<strin
 };
 
 /** What the state reads of the front: the rows, the cards, and the prefix with the folder it was built for. */
-type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly tasks?: Runs; readonly checkout?: string; /** The work this turn is told of in full, any other in brief; absent, all of it. */ readonly whole?: ((id: string) => boolean) | undefined };
+type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly tasks?: Runs; readonly checkout?: string; /** What the chat's own commits carry of Briefy's (`credit.ts creditTold`). */ readonly credit?: string; /** The work this turn is told of in full, any other in brief; absent, all of it. */ readonly whole?: ((id: string) => boolean) | undefined };
 
 /** Where the checkout stands, read at this turn: the thread's own git lines go stale. Nothing where no repo was read. */
 const checkoutText = (o: Facts): readonly string[] => {
@@ -101,7 +102,7 @@ const boardNow = ({ store, tasks, whole }: Pick<Facts, 'store' | 'tasks' | 'whol
 /** **What changed, and what waits: no more** (2026-12-16). Some 2,200 characters rode on every line the user typed, "hi"
  *  included, and stayed in the agent's thread: the fleet, the limits, the spend, finished tasks, a file listing. */
 export const stateText = (o: Facts, context?: TabContext | null, news: readonly string[] = []): string =>
-  [HEAD, ...tabText(context), ...boardNow(o), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o)].join('\n');
+  [HEAD, ...tabText(context), ...boardNow(o), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...(o.credit === undefined || o.credit === '' ? [] : [o.credit]), ...checkoutText(o), nowText(), ...newsText(news, o)].join('\n');
 
 /** **The news the chat has yet to read**: the newest `FRONT.newsLines`, each with whether it was routine and with the
  *  front's own line under it, which takes no place of its own. Over the bound a routine line goes first, oldest first; a
@@ -127,8 +128,10 @@ export const digested = (was: Digest, said: { readonly lines: readonly string[];
 /** Lines sent while git is awaited share one read, so none adds to git's queue. */
 const checkoutIn = sharedWithin(checkoutLine, FRONT.checkout);
 /** `slow` hears that git is still awaited. A checkout not read in time is said as unread, never left out. */
-export const stateNow = async (o: Facts, context?: TabContext | null, news: readonly string[] = [], slow = (): void => undefined): Promise<string> =>
-  stateText({ ...o, checkout: (await checkoutIn(o.repo ?? '', slow)) ?? CHECKOUT_UNREAD }, context, news);
+export const stateNow = async (o: Facts, context?: TabContext | null, news: readonly string[] = [], slow = (): void => undefined): Promise<string> => {
+  const [checkout, credit] = await Promise.all([checkoutIn(o.repo ?? '', slow), creditTold(o.repo ?? '')]);
+  return stateText({ ...o, checkout: checkout ?? CHECKOUT_UNREAD, credit }, context, news);
+};
 
 /** The message the model is sent: the state, a blank line, then the line as typed. Only the model ever sees the
  *  first half — the transcript keeps the line, and the history the next turn is built on keeps the line. */
