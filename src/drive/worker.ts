@@ -28,8 +28,9 @@ export type WorkerDrive = {
 };
 
 /** One chat tool call borrows a worker session while its original call owns the hands and result. `tell` hears what the
- *  call waits for until the worker has it; `callId` is that call's, which the cards the goal raises name. */
-export type DriveRoute = <T>(work: (drive: WorkerDrive) => Promise<Result<T, string>>, tell?: (text: string) => void, callId?: string) => Promise<Result<T, string>>;
+ *  call waits for until the worker has it; `callId` is that call's, which the cards the goal raises name; `by`: when
+ *  the wait for a worker ends with nothing run, in ms. */
+export type DriveRoute = <T>(work: (drive: WorkerDrive) => Promise<Result<T, string>>, tell?: (text: string) => void, callId?: string, by?: number) => Promise<Result<T, string>>;
 
 const failure = (text: string): BrowserReply => ({ workerDrive: true, isError: true, content: [{ type: 'text', text }] });
 

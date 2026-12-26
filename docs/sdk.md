@@ -397,7 +397,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   `source` and `bytes` in `files`, and the `line` (its `id` and `text`, as on `task.created`), by which `^Z` on the line takes back the copies still as they were copied),
   `repo.joined`, `repo.left`, `repo.renewed`,
   `browser.changed`, `update.changed` (where this copy's update stands, as `status` says it in `update`: `shown` is
-  `out`, `getting`, `restart`, `updated` or `failed` with its `version` and `how`, or null), `browser.recorded`, `login.kept`, `login.forgotten`, `login.lapsed`, `relay.changed`,
+  `out`, `getting`, `restart`, `updated` or `failed` with its `version` and `how`; `agents`, with what is new for the
+  agent CLIs in `version` and the line a press on the pill runs in `how`; or null), `browser.recorded`, `login.kept`, `login.forgotten`, `login.lapsed`, `relay.changed`,
   `store.degraded`, `daemon.up` (the daemon is up, as it has been `since` its process started: at boot and every ten
   minutes, kept and never replayed, so a gap between one life's last mark and the next one's start reads as down).
   A stop you asked for is no event: it is the stop record in the home (the file `<home>/daemon.stopped`), there from
