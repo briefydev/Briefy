@@ -141,9 +141,9 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(`(() => { const start = document.querySelector('[data-start]'); const before = document.querySelector('#welcome').checkVisibility(); start.click(); return [before, document.querySelector('#input').value, document.activeElement.id]; })()`)).toEqual([true, 'Sum up this page', 'input']);
       expect(daemon.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
 
-      // One line high with one line in it, higher with more, and never past a third of the panel.
+      // One line high with nothing or one line in it, higher with more, and never past a third of the panel.
       const heights = [await panel.read(typedIn('one')), await panel.read(typedIn('1\n2\n3')), await panel.read(typedIn('1\n'.repeat(60)))].map(Number);
-      expect(heights[0]).toBe(44);
+      expect([await panel.read(typedIn('')), heights[0]]).toEqual([44, 44]);
       expect(heights[1]).toBeGreaterThan(44);
       expect(heights[2]).toBeGreaterThan(heights[1] ?? 0);
       expect(heights[2]).toBeLessThanOrEqual(820 / 3);
