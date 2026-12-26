@@ -2,11 +2,12 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { culpritsOf, evalsReached, importersOf, JAIL_LOG, keepDurations, nearTests, reaching, suspects, testDurations } from './test-near.js';
+import { browserLane, culpritsOf, evalsReached, hookProofs, importersOf, JAIL_LOG, keepDurations, nearTests, reaching, suspects, testDurations } from './test-near.js';
 import { planned } from './harness/verify-scope.js';
 import { commitFiles, fixtureRepo, tempDir } from './workers/fixture.js';
 import { insideJail } from './workers/jail-fixture.js';
 import { taskTests } from '../scripts/near.mjs';
+import ShardsByTime, { jobsOf, ofJob, TIMES_FILE, timesIn } from '../scripts/test-shards.js';
 
 /** A small repo: a hub, a leaf, the leaf's own test, and tests one and two steps out. */
 const FILES: Readonly<Record<string, string>> = {
@@ -331,6 +332,53 @@ describe('a wider pass’s related tests', () => {
     const { out, ran } = await related(['src/lone.ts']);
     expect(ran).toEqual(['src/lone.ts']);
     expect(out).not.toContain('near:');
+  });
+});
+
+describe('the suite cut into jobs by time', () => {
+  const root = join(import.meta.dirname, '..');
+  const all = readdirSync(import.meta.dirname, { recursive: true, encoding: 'utf8' }).filter((f) => /\.test\.tsx?$/u.test(f)).map((f) => `src/${f}`);
+  const lane = browserLane(all, (f) => readFileSync(join(root, f), 'utf8')), apart = new Set([...lane, ...hookProofs(all)]);
+  const passes = [all.filter((f) => !apart.has(f)), lane];
+  const committed = timesIn(readFileSync(join(root, TIMES_FILE), 'utf8'));
+  const jobs = (files: readonly string[], count: number, times: ReadonlyMap<string, number>): readonly (readonly string[])[] => {
+    const specs = files.map((f) => ({ moduleId: join(root, f) }));
+    return Array.from({ length: count }, (_, i) => ofJob(specs, root, { index: i + 1, count }, times).map((s) => s.moduleId.slice(root.length + 1)));
+  };
+
+  it('is what vitest runs, on times that name test files', async () => {
+    const { default: config } = await import('../vitest.config.js');
+    expect(config.test?.sequence?.sequencer).toBe(ShardsByTime);
+    expect(committed.size).toBeGreaterThan(0);
+    expect([...committed.keys()].filter((f) => !f.endsWith('.test.ts') && !f.endsWith('.test.tsx'))).toEqual([]);
+  });
+
+  it.each([
+    ['the committed times', committed],
+    ['no times file', timesIn('')],
+    ['times of other files alone', timesIn('# a line that is no time\n40 src/gone.test.ts\nx src/cli.test.ts\n')],
+    ['one file far above the rest', new Map([[all[0] ?? '', 100_000]])],
+  ])('puts every file of both passes in exactly one of 4 and of 8 jobs: %s', (_, times) => {
+    expect(lane.length).toBeGreaterThan(0);
+    for (const files of passes) for (const count of [4, 8]) expect(jobs(files, count, times).flat().sort()).toEqual([...files].sort());
+  });
+
+  it('puts a new file in exactly one job too, and cuts the same whatever order the files come in', () => {
+    for (const files of passes) {
+      const more = [...files, 'src/brand-new.test.ts'];
+      for (const count of [4, 8]) {
+        const cut = jobs(more, count, committed);
+        expect(cut.filter((job) => job.includes('src/brand-new.test.ts'))).toHaveLength(1);
+        expect(jobs([...more].reverse(), count, committed).map((job) => [...job].sort())).toEqual(cut.map((job) => [...job].sort()));
+      }
+    }
+  });
+
+  it('gives each job as near the same time as its files allow, a file with no time counted as the median', () => {
+    const times = timesIn('90 long\n40 b\n30 a\n20 c\n');
+    expect([...jobsOf(['a', 'b', 'c', 'long'], 2, times)]).toEqual([['long', 1], ['b', 2], ['a', 2], ['c', 2]]);
+    // 30 s, the median by nearest rank, puts the new file before `c` and after `b`.
+    expect([...jobsOf(['c', 'new', 'b', 'long'], 2, times)]).toEqual([['long', 1], ['b', 2], ['new', 2], ['c', 2]]);
   });
 });
 
