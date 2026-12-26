@@ -1278,7 +1278,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const r = await roundOf(JSON.stringify({ findings: [{ severity: 'must-fix', claim: 'it does not do what was asked', check: check.check }] }));
     expect(r.started[0]).toMatch(/- the whole change: it does not do what was asked\n.*Briefy runs this check once this round ends/u);
     expect(r.noted).toEqual([`one fix round done: 1 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
-    expect(foundLines(r.findings)).toEqual(['nit the whole change — not a blocker, as its check passes after the one fix round — it does not do what was asked']);
+    expect(foundLines(r.findings)).toEqual(['fixed the whole change — not a blocker, as its check passes after the one fix round — it does not do what was asked']);
   });
 
   it('a must-fix with no check gets the one fix task, whose work is taken, and no second', async () => {
