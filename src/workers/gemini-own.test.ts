@@ -169,6 +169,19 @@ describe('the user’s own login', () => {
     for (const token of [null, 'a-key']) await expect(opens(token, { cwd })).rejects.toThrow(NEEDED);
   });
 
+  onHost('is what the machine’s settings choose, before the project’s and a key given to Briefy', async () => {
+    const google = await tempDir(), plain = await tempDir(), at = await tempDir(), KEY: unknown = expect.stringMatching(/GEMINI_API_KEY .*GOOGLE_GEMINI_BASE_URL/u);
+    await theirs({});
+    written(google, { '.gemini/settings.json': chosen(GOOGLE) });
+    written(at, { 'google.json': chosen(GOOGLE), 'key.json': chosen('gemini-api-key') });
+    const on = (cwd: string, file: string): Promise<unknown> => opens('a-key', { cwd, env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(at, file) } });
+    for (const cwd of [plain, google]) {
+      expect(await on(cwd, 'google.json')).toEqual([expect.stringMatching(/settings of this computer choose the sign-in with Google, .* does not use the key .*check that Google’s terms allow it/u), KEY]);
+      expect(await on(cwd, 'key.json')).toEqual([KEY]);
+    }
+    expect(await on(plain, 'none.json')).toEqual([KEY]);
+  });
+
   onHost('says that a key saved inside Gemini is asked for once more, only where Gemini would look for one', async () => {
     await theirs({ 'settings.json': chosen('gemini-api-key') });
     expect([await opens(null), await opens(null, { env: { GEMINI_API_KEY: 'theirs' } })]).toEqual([[expect.stringMatching(/asks for it here once$/u)], []]);
