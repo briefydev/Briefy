@@ -111,8 +111,8 @@ export type AcpProvider = Provider & { readonly holds: () => Promise<boolean> };
 type Active = { readonly stop: AbortController; readonly finished: Promise<void> };
 
 /** Why the chat goes on in a new session, said once as it does. */
-const ENDED = 'The session with this CLI had ended, so the chat goes on in a new one, on its newest turns.';
-const FULL = 'The session with this CLI had grown long, so the chat goes on in a new one, on its newest turns.';
+const ENDED = 'The session with this CLI had ended, so the chat goes on in a new one, on its newest turns. Commands it left running may have ended with it.';
+const FULL = 'The session with this CLI had grown long, so the chat goes on in a new one, on its newest turns. Commands it left running may have ended with it.';
 /** A session whose newest prompts failed this many times in a row is let go, so what it holds never keeps a chat from going on. */
 const FAILS = 2;
 const ended = async (live: Live | null): Promise<void> => {

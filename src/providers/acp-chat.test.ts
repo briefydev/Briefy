@@ -146,7 +146,7 @@ describe.each(['acp:cursor', 'acp:copilot'])('the two sessions of a chat on %s',
     await c.says([SECOND, HERE]);
     expect(c.chats()[0]?.child.kill).toHaveBeenCalledOnce();
     expect([c.chats().length, c.heard(1, RECAP, FIRST, SECOND)]).toEqual([2, [1, 1, 1]]);
-    expect(c.notes()).toEqual([expect.stringContaining('had grown long')]);
+    expect(c.notes()).toEqual([expect.stringMatching(/had grown long.*Commands it left running may have ended with it/u)]);
   });
 
   it('are told that an earlier line had a picture, and are not sent it again', async () => {
