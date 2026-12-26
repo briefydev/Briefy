@@ -1,5 +1,6 @@
 // A chat's Send is off until something is written, and the words a goal writes stand beside it. The goal's own typing is
 // not a change it stops for: the message goes out once, on one plan and one card. Whom it goes to is.
+// A goal that ends unfinished after its send says so, for whoever would ask again.
 import { expect } from 'vitest';
 import { serveApp } from '../evals/app-fixture.js';
 import { evaluate } from '../evals/browser-fixture.js';
@@ -24,32 +25,34 @@ at('box').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preven
 at('send').addEventListener('click', () => { void send(); });
 </script>`;
 
+/** How a plan sends, and the words it checks for at its end. */
+type How = { readonly by?: 'button' | 'key'; readonly check?: string };
 /** The planner's one plan for the page, by the refs its prompt lists: written, sent, and checked at the end. */
-const planOf = (prompt: string, by: 'button' | 'key'): string => {
+const planOf = (prompt: string, { by = 'button', check = `You: ${WORDS}` }: How): string => {
   const ref = (line: string): string => new RegExp(`${line}[^\\n]*?\\[(e\\d+)\\]`, 'u').exec(prompt)?.[1] ?? 'none';
   const box = ref('textbox "Message"'), sends = { does: 'changes', outcome: 'sends the message' };
   return JSON.stringify({ steps: [
     { step: 'click', ref: box, does: 'reads' }, { step: 'type', ref: box, text: WORDS },
     by === 'key' ? { step: 'key', text: 'Enter', ...sends } : { step: 'click', ref: ref('button "Send now"'), ...sends },
-    { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: `You: ${WORDS}` },
+    { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: check },
   ] });
 };
 
 onHost('a goal sends a chat message once, on one plan and one card, and none to somebody it was not shown', async () => {
   const sent: string[] = [];
   const served = () => serveApp({
-    routes: { '/form': chatPage('form'), '/plain': chatPage('div'), '/enter': chatPage('form'), '/renamed': chatPage('form') },
+    routes: { '/form': chatPage('form'), '/plain': chatPage('div'), '/enter': chatPage('form'), '/renamed': chatPage('form'), '/unseen': chatPage('form') },
     apis: { '/send': ({ query }) => { sent.push(`${query.get('to') ?? ''}: ${query.get('text') ?? ''}`); return { status: 200, body: {} }; } },
   });
   const groups = await onStand('goal-sends', served, (s, chrome, f) => {
     const site = f.origin.replace('127.0.0.1', HOST);
-    const goal = async (path: string, o: { readonly by?: 'button' | 'key'; readonly underCard?: () => Promise<unknown> } = {}) => {
+    const goal = async (path: string, o: How & { readonly underCard?: () => Promise<unknown> } = {}) => {
       sent.length = 0;
       const told = { plans: 0, verdicts: 0, cards: 0 };
       const goals = goalsOn({
         link: () => s.link(), caller: `sends${path}`, mode: 'browse', zoom: null, looks: null, sites: null, workflows: null,
         flows: { get: () => null, onSite: () => [], everywhere: () => [], put: () => 1, ran: () => undefined, drop: () => undefined, module: () => undefined },
-        once: (prompt) => { told.plans += 1; return Promise.resolve(ok(told.plans === 1 ? planOf(prompt, o.by ?? 'button') : '{"steps":[]}')); },
+        once: (prompt) => { told.plans += 1; return Promise.resolve(ok(told.plans === 1 ? planOf(prompt, o) : '{"steps":[]}')); },
         cheap: () => { told.verdicts += 1; return Promise.resolve(ok(JSON.stringify({ pass: false, reason: 'no message was sent' }))); },
         profile: () => 'full-auto', memory: () => [], question: () => Promise.resolve(''), spent: () => 0, log: () => undefined,
         card: async () => { told.cards += 1; await o.underCard?.(); return 'allowed'; },
@@ -72,9 +75,16 @@ onHost('a goal sends a chat message once, on one plan and one card, and none to 
           await evaluate(chrome, page, `document.getElementById('to').textContent = 'Bob'`);
         } });
         expect(got, got.line).toMatchObject({ done: false, sent: [], cards: 1 });
+        expect(got.line).not.toContain('meant to do');
         return held([['nothing was sent', true]]);
+      }],
+      ['/unseen', async () => {
+        const got = await goal('/unseen', { check: 'Delivered' });
+        expect(got, got.line).toMatchObject({ done: false, sent: [`Ada: ${WORDS}`], cards: 1 });
+        expect(got.line).toContain('"Send now" (meant to do: sends the message) · look at the page before doing any of them again');
+        return held([['the send is named', true]]);
       }],
     ];
   }, { args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`] });
-  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['/form', true], ['/plain', true], ['/enter', true], ['/renamed', true]]);
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['/form', true], ['/plain', true], ['/enter', true], ['/renamed', true], ['/unseen', true]]);
 }, 120_000);
