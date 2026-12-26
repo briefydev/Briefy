@@ -1,5 +1,6 @@
 // Stop: in the send button's place while a turn runs and the field holds nothing to send. It names the turn it stops, by
-// its line, and stops that one by its id; pressed, it is quiet until the daemon says that the turn ended.
+// its line, and stops that one by its id; pressed, it is quiet until the daemon says that the turn ended,
+// or that the press stopped nothing.
 import { cutAt } from '../src/core/fit.js';
 import { must } from './page.js';
 
@@ -17,6 +18,8 @@ export type Stop = {
   /** A turn runs; one known to run already stays as it is. */
   readonly runs: (turnId: string, input: string) => void;
   readonly ended: (turnId: string) => void;
+  /** A press that stopped nothing: the button of a turn that still runs can be pressed again. */
+  readonly missed: (turnId: string) => void;
   /** No turn is known to run: the connection is gone. */
   readonly clear: () => void;
   readonly draw: () => void;
@@ -54,6 +57,11 @@ export const installStop = ({ onStop, empty }: Options): Stop => {
     },
     ended: (turnId) => {
       running.delete(turnId);
+      draw();
+    },
+    missed: (turnId) => {
+      const turn = running.get(turnId);
+      if (turn !== undefined) turn.pressed = false;
       draw();
     },
     clear: () => {

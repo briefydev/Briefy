@@ -88,7 +88,7 @@ const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
 
 /** The daemon's side of a side panel: five finished tasks on the board, what it is made to say, and what it was asked. */
-const panelDaemon = (): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {}, 'turn.run': {}, 'turn.cancel': true });
+const panelDaemon = (stops: () => boolean): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {}, 'turn.run': {}, get 'turn.cancel'() { return stops(); } });
 const fromDaemon = { seq: 1, at: 0, repo: '' };
 /** What each state with no connection says: the header's word, whether the screen is up, its title, and whether `briefy` is there to copy. */
 const AWAY = {
@@ -116,7 +116,8 @@ const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.st
 const AWAY_SHOWN = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
 onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
-  const daemon = panelDaemon();
+  let onStop = (): boolean => true;
+  const daemon = panelDaemon(() => onStop());
   let front: Result<Client, string> = ok(daemon.client);
   let tries = 0;
   const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
@@ -314,13 +315,19 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(`document.querySelectorAll('.steps img, .steps b').length`)).toBe(0);
       back('c2', 'browser', { error: 'no such page' });
 
+      // A press that stopped nothing leaves the button to press again.
+      onStop = () => false;
       await panel.read(`document.querySelector('#stop').click()`);
       await untilMs(() => stops().length > 0, SETTLE_MS);
+      await shows(STOP, [true, false, false, 'Stop “what changed?”']);
+      onStop = () => true;
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => stops().length > 1, SETTLE_MS);
       expect(await panel.read(`[...${STOP}, document.activeElement.id]`)).toEqual([true, false, true, 'Stopping “what changed?”', 'input']);
       await panel.read(`document.querySelector('#stop').click()`);
       daemon.emit({ type: 'turn.error', turnId: 's1', message: 'interrupted', stopped: true, ...fromDaemon });
       await panel.until(`!document.querySelector('#stop').checkVisibility()`);
-      expect(stops()).toEqual([{ turnId: 's1' }]);
+      expect(stops()).toEqual([{ turnId: 's1' }, { turnId: 's1' }]);
       const folded = [['done', 'Read upload.ts'], ['failed', 'Could not work in your browser'], ['left', 'Running <img src=x onerror=alert(1)>']];
       await shows(STEPS, [false, '3 steps', ...folded]);
       expect(await panel.read(`(() => { const r = [...document.querySelectorAll('.steps summary')].at(-1).getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })()`)).toBe(true);
@@ -334,6 +341,17 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       daemon.emit(turnDone('s2'));
       await panel.until(`!document.querySelector('#stop').checkVisibility() && document.querySelector('#send').checkVisibility()`);
       expect(await panel.read(`[...document.querySelectorAll('.steps')].at(-1).checkVisibility()`)).toBe(false);
+      // Words that come after its end join its reply and bring nothing back; nor does a stop that came too late.
+      const ENDED = `[[...document.querySelectorAll('.line.briefy')].at(-1).textContent, document.querySelector('.line.open') === null, ...${STOP}.slice(0, 2)]`;
+      daemon.emit({ type: 'turn.delta', turnId: 's2', text: 'late', ...fromDaemon });
+      await shows(ENDED, ['late', true, false, true]);
+      daemon.emit({ type: 'turn.started', turnId: 's3', kind: 'chat', input: 'one more', ...fromDaemon });
+      await shows(STOP, [true, false, false, 'Stop “one more”']);
+      onStop = () => { daemon.emit(turnDone('s3')); return false; };
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => stops().length > 2, SETTLE_MS);
+      daemon.emit({ type: 'turn.delta', turnId: 's3', text: 'end', ...fromDaemon });
+      await shows(ENDED, ['end', true, false, true]);
       await panel.close();
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],

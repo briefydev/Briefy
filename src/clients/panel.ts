@@ -142,10 +142,16 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     // Where its text went instead of to the card, which only this reply says.
     if (r.ok && method === 'question.answer' && typeof r.value === 'string') tell(peer, { type: 'line', text: r.value });
   };
+  /** The end of a turn that was stopped is the bus's to say; a stop that reached none is said here. */
+  const stop = async (turnId: string): Promise<void> => {
+    const stopped = await client.call('turn.cancel', { turnId });
+    said('turn.cancel', stopped);
+    if (!stopped.ok || stopped.value !== true) tell(peer, { type: 'unstopped', turnId });
+  };
   const receive = async (m: FromPanel): Promise<void> => {
     if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));
     else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer }));
-    else if (m.type === 'stop') said('turn.cancel', await client.call('turn.cancel', { turnId: m.turnId }));
+    else if (m.type === 'stop') await stop(m.turnId);
     else if (m.type === 'context') context = m.context;
     else if (m.type === 'finished') {
       finished = m.rows;

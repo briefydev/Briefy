@@ -328,8 +328,8 @@ export type PanelRow = z.infer<typeof panelRow>;
  *  carries `options` and a `questionId`, and then the buttons; `answered` is a card taken, here or anywhere;
  *  `turn` is a turn begun, by whoever typed it — the panel draws the line as the user's, or as the daemon's
  *  news when its `kind` is `event`; `delta` and `done` are the reply as it streams; `step` is a call of the turn,
- *  sent again as it changes, and `doing` what the turn is at between them; `rows` is the board, on hello and after
- *  every task event. */
+ *  sent again as it changes, and `doing` what the turn is at between them; `unstopped` answers a `stop` that
+ *  stopped nothing; `rows` is the board, on hello and after every task event. */
 export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), questionId: z.string().optional() }),
   z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string() }),
@@ -339,6 +339,7 @@ export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('done'), turnId: z.string() }),
   z.object({ type: z.literal('step'), turnId: z.string(), callId: z.string(), state: z.string(), text: z.string(), now: z.string().optional() }),
   z.object({ type: z.literal('doing'), turnId: z.string(), text: z.string() }),
+  z.object({ type: z.literal('unstopped'), turnId: z.string() }),
   /** `finished`: how many finished tasks the rows hold and how many the board has, said where that is not all. */
   z.object({ type: z.literal('rows'), rows: z.array(panelRow), finished: z.object({ shown: z.number(), total: z.number() }).optional() }),
   errorMessage,

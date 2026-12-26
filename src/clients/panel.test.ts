@@ -288,6 +288,17 @@ describe('panelDoor', () => {
     expect(p.said).toHaveLength(before);
   });
 
+  it.each([
+    ['that found no such turn', { 'turn.cancel': false }, []],
+    ['that failed', {}, [{ type: 'line', text: 'error: unknown method: turn.cancel' }]],
+  ])('says of a stop %s that the turn was not stopped', async (_, answers, said) => {
+    const { p } = await onDaemon(answers);
+    const before = p.said.length;
+    p.speak({ type: 'stop', turnId: 't1' });
+    await tick();
+    expect(p.said.slice(before)).toEqual([...said, { type: 'unstopped', turnId: 't1' }]);
+  });
+
   it('says a turn\'s calls as steps in the terminal\'s words, and its end by id where it failed', async () => {
     const { c, p } = await onDaemon();
     const before = p.said.length;
