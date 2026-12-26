@@ -61,7 +61,7 @@ describe('the agents form, opened', () => {
     for (const line of ['/drive', '/agents']) {
       const { s, fake } = standing();
       const quiet = (): void => undefined;
-      const d: LineDeps = { call: quiet, quit: quiet, answerCard: quiet, switchRepo: () => Promise.resolve(), takes: () => false, say: quiet, echo: quiet, changed: quiet, addRepo: quiet, sent: quiet, dismiss: quiet };
+      const d: LineDeps = { call: quiet, quit: quiet, answerCard: quiet, switchRepo: () => Promise.resolve(), takes: () => false, say: quiet, echo: quiet, changed: quiet, settle: quiet, addRepo: quiet, sent: quiet, dismiss: quiet };
       createLines(s, d).runLine(line);
       expect(s.state().ui.newPick?.agents).toBe(true);
       expect(fake.calls.includes('task.room')).toBe(false);
