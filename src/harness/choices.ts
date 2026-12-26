@@ -14,7 +14,7 @@ import type { BootOptions } from './booted.js';
 import type { CockpitSizes } from '../core/rpc.js';
 import { LOST_BY, spawns, type Role, type RoleRow } from './roles.js';
 import { err, ok, type Result } from '../core/result.js';
-import { asAdapterId, onModelServer, retiredAdapterNotice, runsNoWorker, splitIdentity, workerOfCliRow, workerOfFront } from '../workers/adapter.js';
+import { asAdapterId, onModelServer, retiredAdapterNotice, runsNoWorker, splitIdentity, workerOfCliRow, workerOfFront } from '../workers/adapter.js'; import { ownCodexChat } from '../providers/models.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import type { Front } from './front.js';
 import { EVENT_PREFIX } from './front-state.js';
@@ -215,7 +215,7 @@ const spawnedWord = (role: Role, word: string): Result<string, string> => {
 /** An installed CLI's own row, picked for a role that spawns: the worker that CLI runs (`workerOfCliRow`), or a refusal
  *  in one line where no worker runs on it — said as every refused pick is (`picks.ts`); null for any other word. */
 const cliRowWord = (word: string, now: RoleRow | undefined): Result<string, string> | null => {
-  if (word === 'codex-native-thread:cli') return err('Installed Codex is a chat connection, and its own login runs no task. `/chatgpt sign in` lets Codex run tasks on your ChatGPT plan; or choose a named native Codex model for workers and reviewers, whose login is separate.');
+  if (ownCodexChat(word)) return err('Installed Codex is a chat connection, and its own login runs no task. `/chatgpt sign in` lets Codex run tasks on your ChatGPT plan; or choose a named native Codex model for workers and reviewers, whose login is separate.');
   if (onModelServer(word)) return err(`${word} is a model server of yours: it answers the chat, and no task runs on one — choose an installed CLI, a model on your key or a local model here`);
   if (runsNoWorker(word)) return err(`${word} runs no worker — that CLI opens only as your own agent, in a room of its own`);
   const worker = workerOfCliRow(word, now === undefined ? '' : runsNow(now));
