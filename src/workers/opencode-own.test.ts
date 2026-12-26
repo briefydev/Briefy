@@ -1,15 +1,18 @@
 // What a session of OpenCode or Kilo with no sandbox starts with, on the user's own setup.
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { PTY } from '../core/budgets.js';
 import { ok } from '../core/result.js';
 import { rawSpawn, tempDir } from './fixture.js';
 import { roomOnlyAdapters } from './index.js';
 import { onHost } from './jail-fixture.js';
 import { unjailed } from './jail.js';
 import { kiloHome } from './kilo-room.js';
+import { CUT_OFF, INSTALLS, LOCKED } from './opencode-install.js';
 import { opencodeUnheld } from './opencode-own.js';
 import { opencodeHome } from './opencode-room.js';
 import { OWN } from './own-fixture.js';
@@ -92,6 +95,77 @@ describe('its start', () => {
       }
     } finally { vi.unstubAllEnvs(); }
     expect(reads).toEqual([true, false, true]);
+  });
+});
+
+describe('OpenCode’s install of its plugin package', () => {
+  const PACKAGE = '@opencode-ai/plugin';
+  /** A config folder as OpenCode leaves it once the package is installed. */
+  const installed = (dir: string, { declared = [], locked = [PACKAGE] }: { readonly declared?: readonly string[]; readonly locked?: readonly string[] } = {}): string => {
+    mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    const named = (names: readonly string[]): object => Object.fromEntries(names.map((name) => [name, '1.0.0']));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: named([PACKAGE]), devDependencies: named(declared) }));
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages: { '': { dependencies: named(locked) } } }));
+    return dir;
+  };
+  /** A user whose own config folder has the package, and a checkout with a folder in it that a tab is opened in. */
+  const setUp = async () => {
+    const home = realpathSync(await tempDir()), above = realpathSync(await tempDir()), checkout = join(above, 'repo'), cwd = join(checkout, 'sub'), own = installed(join(home, '.config', 'opencode'));
+    mkdirSync(cwd, { recursive: true });
+    mkdirSync(join(checkout, '.git'));
+    const said = async (env: NodeJS.ProcessEnv = {}): Promise<unknown> => doorOf('opencode').slowStart?.({ cwd, env: { HOME: home, ...env } });
+    return { home, above, checkout, cwd, own, said };
+  };
+  const LONG = { waitMs: PTY.installMs, said: INSTALLS, cut: CUT_OFF };
+
+  it('gives a start the usual limit where each folder has the package, or one above the checkout lacks it', async () => {
+    const { home, above, checkout, cwd, said } = await setUp();
+    for (const dir of [home, checkout, cwd]) installed(join(dir, '.opencode'));
+    mkdirSync(join(above, '.opencode'));
+    expect(await said()).toBe(null);
+  });
+
+  it('gives it the long one, and the row its words, where one folder that is read lacks it', async () => {
+    const { home, checkout, cwd, own, said } = await setUp(), named = join(home, 'named');
+    for (const dir of [home, checkout, cwd]) {
+      mkdirSync(join(dir, '.opencode'));
+      expect(await said()).toEqual(LONG);
+      rmSync(join(dir, '.opencode'), { recursive: true });
+    }
+    expect([await said({ OPENCODE_CONFIG_DIR: named }), await said({ XDG_CONFIG_HOME: named }), await said()]).toEqual([LONG, LONG, null]);
+    rmSync(own, { recursive: true });
+    expect(await said()).toEqual(LONG);
+  });
+
+  it('reads no folder of the project where the terminal leaves the project’s config out', async () => {
+    const { checkout, said } = await setUp();
+    mkdirSync(join(checkout, '.opencode'));
+    expect([await said({ OPENCODE_DISABLE_PROJECT_CONFIG: 'true' }), await said({ OPENCODE_DISABLE_PROJECT_CONFIG: '0' })]).toEqual([null, LONG]);
+  });
+
+  it.each([['another package it names', { declared: ['left-pad'] }, true], ['the plugin package', { locked: [] }, true], ['none', { declared: ['left-pad'], locked: [PACKAGE, 'left-pad'] }, false]] as const)('goes by the folder’s lock file, which lacks %s', async (_what, files, installs) => {
+    const { own, said } = await setUp();
+    installed(own, files);
+    expect(await said()).toEqual(installs ? LONG : null);
+  });
+
+  it('that a start before this one holds or left has the row say that it is waited for, until OpenCode takes its lock over', async () => {
+    const { home, own, said } = await setUp(), state = join(home, 'state'), lockIn = (locks: string): string => join(locks, 'opencode', 'locks', `${createHash('sha1').update(`npm-install:${own}`).digest('hex')}.lock`);
+    const [usual, moved] = [lockIn(join(home, '.local', 'state')), lockIn(state)];
+    mkdirSync(usual, { recursive: true });
+    writeFileSync(join(usual, 'heartbeat'), '');
+    expect(await said()).toBe(null);
+    rmSync(join(own, 'package-lock.json'));
+    const waits = { ...LONG, said: `${INSTALLS} · ${LOCKED}` };
+    expect([await said(), await said({ XDG_STATE_HOME: state })]).toEqual([waits, LONG]);
+    mkdirSync(moved, { recursive: true });
+    expect(await said({ XDG_STATE_HOME: state })).toEqual(waits);
+    utimesSync(join(usual, 'heartbeat'), new Date(0), new Date(0));
+    expect(await said()).toEqual(LONG);
+  });
+
+  it('is not looked for before a start of Kilo, which installs only for a plugin file of the user’s', () => {
+    expect(doorOf('kilo').slowStart).toBe(undefined);
   });
 });
 

@@ -30,7 +30,8 @@ type Answer = Result<unknown, string>;
 type Handler = (method: string, value: unknown, signal?: AbortSignal) => Promise<Answer>;
 /** What one end asks the other and what it only says. */
 type Link = {
-  readonly call: (method: string, value?: unknown, signal?: AbortSignal) => Promise<Answer>;
+  /** `mostMs`: how long the answer may take, where that is not the usual time. */
+  readonly call: (method: string, value?: unknown, signal?: AbortSignal, mostMs?: number) => Promise<Answer>;
   readonly tell: (method: string, value: unknown) => void;
 };
 export type KeeperPeer = Link & {
@@ -109,12 +110,12 @@ const peerOver = (channel: Channel, handle: Handler, gone: () => void, o: PeerOp
     if (!pending.has(id)) detach();
   };
   const peer: KeeperPeer = {
-    call: (method, value = null, signal) => {
+    call: (method, value = null, signal, mostMs) => {
       if (closed) return Promise.resolve(err(o.closed));
       if (signal?.aborted === true) return Promise.resolve(err(CANCELLED));
       return new Promise((resolve) => {
         const id = next++;
-        wait(id, resolve, { answerMs: YOURS.has(method) || o.answerMs === null ? null : method === OPEN ? PTY.openMs : o.answerMs, late: o.late, signal });
+        wait(id, resolve, { answerMs: YOURS.has(method) || o.answerMs === null ? null : mostMs ?? (method === OPEN ? PTY.openMs : o.answerMs), late: o.late, signal });
         if (pending.has(id)) send({ kind: 'ask', id, method, value });
       });
     },
