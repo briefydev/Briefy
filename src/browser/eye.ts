@@ -22,7 +22,7 @@ import { refOfLine } from './frames.js';
 import type { Box, Ref } from './protocol.js';
 
 /** What a look found: the element's name, where it pointed in the crop's own 0–1000, and which eye answered. */
-export type Seen = { readonly name: string; readonly x: number; readonly y: number; readonly source: 'cloud' | 'local' | 'kept' };
+export type Seen = { readonly name: string; readonly x: number; readonly y: number; readonly source: 'cloud' | 'kept' };
 
 /** What an eye is built from besides the picture: the doors it may ask, what it already knows, and the log.
  *  A tab's own `crops` is bound where the tab is (`execute.ts`), so nothing here knows a tab. */

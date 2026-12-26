@@ -3,7 +3,6 @@
   "src/browser/cdp.ts": {"fs": 6},
   "src/browser/chrome-find.ts": {"fs": 14},
   "src/browser/default-browser.ts": {"subprocess": 2},
-  "src/browser/eye-install.ts": {"fs": 11},
   "src/browser/page-scripts.ts": {"fs": 5},
   "src/browser/pixels.ts": {"fs": 4},
   "src/browser/sites-repo.ts": {"fs": 5},

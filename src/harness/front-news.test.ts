@@ -90,6 +90,7 @@ const twoSessions = (turns: NonNullable<typeof seated>, turn: () => string): Pro
     },
   } }; },
 }, { resume: null });
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
 vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: (_auth, ctx) => onlyModel(MODEL, () => (seated !== null ? twoSessions(seated, () => ctx.own?.asYou?.turn() ?? '') : handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID))) }));
 
 describe('the front on a model, woken by news', () => {

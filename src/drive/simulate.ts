@@ -37,7 +37,7 @@ const REMOVES: Consequence = { said: 'it removes something, and only you can all
 export const consequenceOf = ({ does, pays }: Pick<Press, 'does' | 'pays'>): Consequence => (pays || does === 'pays' ? PAYS : does === 'removes' ? REMOVES : DECIDES);
 
 /** What the plan says a step will do (T48), '' when it says nothing. */
-const outcomeOf = (s: PlanStep): string => ('outcome' in s && typeof s.outcome === 'string' ? s.outcome : '');
+export const outcomeOf = (s: PlanStep): string => ('outcome' in s && typeof s.outcome === 'string' ? s.outcome : '');
 /** A planned press's consequence, as declared, its card saying the plan's own outcome first — and, for a removal,
  *  the person's own words after it (`asked`, `removal.ts yourWords`). */
 export const stepConsequence = (s: PlanStep, at: Pick<Press, 'pays'> & { readonly asked: string }): Consequence => {

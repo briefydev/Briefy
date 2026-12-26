@@ -100,6 +100,9 @@ const bindAlias = (r: Reading, d: ts.VariableDeclaration): void => {
   else if (hosted(d.initializer, r.sockets)) r.sockets.add(d.name.text);
 };
 
+/** Files a program reads besides the test itself, parsed once: every program here has the same options. */
+const parsed = new Map<string, ts.SourceFile | undefined>();
+
 /** Only socket-marked files need types: resolve computed paths and server bindings with the compiler. */
 const checkerFor = (source: ts.SourceFile): (() => ts.TypeChecker) => {
   let checker: ts.TypeChecker | undefined;
@@ -108,7 +111,11 @@ const checkerFor = (source: ts.SourceFile): (() => ts.TypeChecker) => {
     const options: ts.CompilerOptions = { target: ts.ScriptTarget.Latest, module: ts.ModuleKind.NodeNext, types: ['node'], skipLibCheck: true };
     const host = ts.createCompilerHost(options);
     const load = host.getSourceFile.bind(host);
-    host.getSourceFile = (file, ...args) => file === source.fileName ? source : load(file, ...args);
+    host.getSourceFile = (file, ...args) => {
+      if (file === source.fileName) return source;
+      if (!parsed.has(file)) parsed.set(file, load(file, ...args));
+      return parsed.get(file);
+    };
     checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
     return checker;
   };

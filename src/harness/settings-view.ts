@@ -79,7 +79,6 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     limits: { goalUsd: limits.goalUsd, dayUsd: limits.dayUsd, workers: limits.workers, here: limits.here, holds },
     browser: config.browser.always,
     learn: { idle: config.learn.idle, decisions: config.learn.decisions },
-    eye: config.eye.local,
     linear: { connected: d.store.hasDoor(LINEAR_DOOR), team: config.linearTeams[folder] ?? '' },
     slack: { connected: d.store.hasDoor(SLACK_BOT), paired: config.slack.user !== '' },
     relay: config.relay.url !== '', off: config.off,

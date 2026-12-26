@@ -47,7 +47,7 @@ describe('the router', () => {
       '/use strict mode in all files', '/audit log is empty', '/checks are failing on main', '/agents are slow', '/import path is wrong', '/done with this, next fix auth',
       '/first fix the test', '/key is missing from env', '/context menu does not open', '/record button is stuck', '/replay attack on the token', '/mode switch fails',
       '/effort estimate is off for this', '/theme colors are wrong', '/pin the dependency', '/trace shows nothing', '/diff is empty', '/learn from this mistake',
-      '/eye of the tiger', '/slack is down', '/linear issue 5 is wrong', '/browser tab crashes', '/github actions are red', '/relay is down', '/study this file',
+      '/slack is down', '/linear issue 5 is wrong', '/browser tab crashes', '/github actions are red', '/relay is down', '/study this file',
       '/room for improvement', '/drive me crazy', '/dismiss the dialog on load', '/decisions are in the doc', '/models are slow', '/marks are wrong', '/chatgpt is better',
       '/switch statement is wrong', '/into the void', '/rename the function foo to bar', '/again and again it fails', '/turns out it is broken', '/undo the last change please',
       '/failures in CI today', '/suggest a fix for this', '/remove the old file', '/recheck all of them', '/pause for a second', '/report on the outage',

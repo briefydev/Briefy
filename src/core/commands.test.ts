@@ -8,7 +8,7 @@ import { slashItems } from '../ui/menu.js';
 /** Every name pass 4 cut, `/quit` among them: listed here, so the day one comes back the registry test says so. */
 /** The longest a command's one line may be: a menu row's help column, and the bound the research suggests. */
 const HELP_LINE = 60;
-const GONE = ['/commit', '/stash', '/hunks', '/reject', '/open', '/board', '/grants', '/revoke', '/policy', '/sessions', '/adopt', '/rescan', '/cost', '/quit'];
+const GONE = ['/commit', '/stash', '/hunks', '/reject', '/open', '/board', '/grants', '/revoke', '/policy', '/sessions', '/adopt', '/rescan', '/cost', '/quit', '/eye'];
 
 // 2.1c iii: forty-three commands arriving as one flat list stop helping after the name. The menu draws them in
 // registry order, so the registry *is* the grouping — and a command appended in the wrong place would quietly
@@ -28,8 +28,6 @@ describe('the registry is in group order', () => {
   // `/models` came back typed on 2026-09-18 (D18, the owner's word: "`/models` says which and why") — off the
   // menu like its siblings, because the picker is still where a choice is made. `/browser` joined the menu with
   // the paired Chrome (T3, 2026-09-18): pairing is a thing to do, and the row it explains is on every sidebar.
-  // `/eye` joined the menu with the local eye (T6, 2026-09-19): turning one on is a thing to do, it costs a
-  // gigabyte, and a person who wants no picture of their screen to leave the machine has to be able to find it.
   // `/login` joined with the sealed login (T43, 2026-09-21): keeping a site's password is a thing to do, and the
   // one place the password is typed has to be findable.
   // `/race` and `/every` joined on 2026-09-26: the best of every model at once, and a line on a clock.
@@ -61,9 +59,9 @@ describe('the registry is in group order', () => {
   // `/ledger` went from the menu on 2026-12-13, with the chat's ledger: the conversation is the chat CLI's own.
   // `/own-calls` left on 2026-12-13: Briefy's own calls always run in workers, code rules and the chat's turn.
   // `/tests` left on 2026-12-16: a worker writes its own tests.
-  it('is seventy, of which the menu lists fifty-three', () => {
-    expect(COMMANDS).toHaveLength(70);
-    expect(MENU_COMMANDS).toHaveLength(53);
+  it('is sixty-nine, of which the menu lists fifty-two', () => {
+    expect(COMMANDS).toHaveLength(69);
+    expect(MENU_COMMANDS).toHaveLength(52);
     // …plus `/exit` and `/clear`, which the client answers itself, for the twenty-five the audit kept.
     expect(COMMANDS.filter((c) => c.menu === false).map((c) => c.name)).toEqual(['/show', '/github', '/use', '/role', '/models', '/pin', '/room', '/remove', '/theme', '/marks', '/context', '/relay', '/chatgpt', '/codex-login', '/decisions', '/export', '/dismiss']);
     expect(MENU_COMMANDS.map((c) => c.name)).toContain('/drive');
@@ -158,7 +156,7 @@ describe('the words a command takes', () => {
       '/browser pair', '/browser open', '/browser close', '/browser always own', '/browser always off', '/login github.com', '/login forget github.com', '/key openai', '/key openai on', '/key openai off', '/key gpt forget', '/key openai pick', '/key off', '/key on',
       '/context add docs https://docs.example/mcp', '/context add local npx -y some-server --stdio', '/context drop docs', '/model add mine http://localhost:8080 MY_KEY', '/model worker', '/model turbo9', '/chatgpt sign in', '/drive codex', '/drive login codex', '/drive keys 4',
       '/drive revoke 4', '/drive revoke all', '/drive race codex gemini fix the flaky test', '/room codex', '/status details', '/memory rule', '/help /merge', '/help work', '/help all', '/update agents', '/settings chat keep', '/settings phone on', '/settings plan-chat off',
-      '/settings models', '/settings fast mode', '/effort high', '/effort fast ask', '/suggest off', '/review on', '/theme paper', '/marks symbols', '/github ask', '/eye on', '/eye status', '/learn idle on', '/codex-login native', '/codex-login stop off', '/codex-login stop 80',
+      '/settings models', '/settings fast mode', '/effort high', '/effort fast ask', '/suggest off', '/review on', '/theme paper', '/marks symbols', '/github ask', '/learn idle on', '/codex-login native', '/codex-login stop off', '/codex-login stop 80',
       '/codex-login keep-going', '/mode full-auto', '/budget 5', '/budget day 20', '/into 4 release', '/rename 4 auth fix', '/switch 4 codex high keep the tests', '/tell 4 rebase onto main', '/show src/core', '/show My Notes/plan.md', '/use codex-thread:gpt-5.6-luna',
     ];
     expect(built.filter((line) => !fits(line, CREW))).toEqual([]);

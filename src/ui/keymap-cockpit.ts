@@ -22,7 +22,7 @@ import { LEAVE } from './keymap-config.js';
 import { edgeBy, edgesReset, nearestEdge, type Arrow } from './edges.js';
 import { browseCommands } from './keymap-dialogs.js';
 import { boardHasKeys, leaveBoard } from './keymap-board.js';
-import { patch } from './keymap-cmd.js';
+import { patch, sendNow } from './keymap-cmd.js';
 import { turnLines } from './screens/overlay.js';
 import type { Watched } from './screens/live-worker.js';
 import type { Command, Focus, KeyContext, Ui } from './keymap.js';
@@ -494,12 +494,14 @@ const selectionEscape = (c: KeyContext): readonly Command[] | null => {
 };
 
 /** **Enter with nothing typed** sends what the empty composer offers, and is the submit it always was where it offers
- *  nothing (null): the call the pointer rests on opens or shuts — the press a click would be (T18 rows 2–3) — the
- *  welcome card's default is its dry run (task row 54), and the option you walked to on an offer is taken. **A guess at
+ *  nothing (null): the lines waiting on the answer go now (`keymap-cmd.ts sendNow`), the call the pointer rests on
+ *  opens or shuts — the press a click would be (T18 rows 2–3) — the welcome card's default is its dry run (task row 54), and the option you walked to on an offer is taken. **A guess at
  *  your next line is never sent by Enter alone** (the owner, 2026-11-12): Tab takes it into the line, and Enter sends
  *  the line. A popup takes Enter for itself. */
-export const emptyEnter = (c: Pick<KeyContext, 'editor' | 'popup' | 'ui' | 'focus' | 'busy' | 'chips'>): Command[] | null => {
+export const emptyEnter = (c: KeyContext): Command[] | null => {
   if (c.editor.text !== '' || c.popup !== null) return null;
+  const now = sendNow(c);
+  if (now !== null) return now;
   if (c.ui.hover?.hit?.kind === 'call') return [{ type: 'press-hovered' }];
   if (c.ui.welcome !== null) return [{ type: 'tour', action: 'start' }];
   return decisionEnter(c);

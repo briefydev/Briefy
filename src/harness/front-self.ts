@@ -6,7 +6,6 @@ import { fleetLine, limitLines } from '../core/limits.js';
 import { PROFILES } from './modes.js';
 import { dialSaid } from './shadow.js';
 import { humanTokens } from './front-format.js';
-import { eyeModelRow } from '../browser/eye-said.js';
 import { goalRows, type TaskRow, type UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid } from '../providers/keys.js';
@@ -99,10 +98,9 @@ export const modelsText = (o: FrontOptions, front: Front): string => {
   const all = o.tasks.roles();
   const roles = all.filter((r) => r.role !== 'supervisor').map((r) => rowOf(o, front, r, { rows: all }));
   const endpoints = [...keysFromSaid(), ...endpointsNow().map((e) => `endpoint ${e.name} · ${e.url}`)];
-  const eye = [eyeModelRow()].filter((l) => l !== '');
   const rows = front.list().map((c) => `${c.selected ? '✔' : ' '} ${c.mark} ${c.id} · ${costOf(c)}`);
   const none = rows.length === 0 ? ['nothing to run on: no key, no plan login, no local model, no endpoint — `briefy doctor` says what it can see'] : [];
-  return [...roles, ...endpoints, ...eye, ...rows, ...none, '/use <id> changes Briefy’s model · /role <role> <id> chooses for one role · /model add <name> <url> [KEY_ENV] names an endpoint of yours'].join('\n');
+  return [...roles, ...endpoints, ...rows, ...none, '/use <id> changes Briefy’s model · /role <role> <id> chooses for one role · /model add <name> <url> [KEY_ENV] names an endpoint of yours'].join('\n');
 };
 
 /** A word that names no role, read as `/use` reads it, so what this says to type is what `/use` takes. */
