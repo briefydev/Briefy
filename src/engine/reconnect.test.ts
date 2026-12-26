@@ -296,7 +296,8 @@ describe('createReconnect', () => {
   });
 
   it('the socket dies: the bar says so, the draft stays, a line typed queues; the daemon back: rebuilt, queue kept', async () => {
-    const second = mortal({ pending: [CARD], tail: TAIL });
+    // Of two lines of the same words, the answer took the second while the socket was down.
+    const second = mortal({ pending: [CARD], tail: [...TAIL, { type: 'turn.steered', turnId: 't', input: 'typed while away', ref: 'r2', seq: 2, at: 2 }] });
     let up = false;
     const { first, s, said, stop } = rig(() => (up ? ok(second.client) : err('ECONNREFUSED')));
     s.updateEditor((e) => reduceEditor(e, { type: 'set', text: 'open linkedin.com' }));
@@ -305,7 +306,7 @@ describe('createReconnect', () => {
     first.die();
     expect(s.state().extra.gone).toBe(true);
     expect(bar(s)).toBe(GONE);
-    s.setExtra((x) => ({ ...x, queue: [...x.queue, 'typed while away'] }));
+    s.setExtra((x) => ({ ...x, queue: [...x.queue, ...['r1', 'r2'].map((ref) => ({ ref, text: 'typed while away' }))] }));
     await sleep(20);
     // Not back yet: still gone, nothing said, the draft and the queue untouched.
     expect(s.state().extra.gone).toBe(true);
@@ -317,7 +318,7 @@ describe('createReconnect', () => {
     // The daemon's state, never the ghost's: its card, its task, and the queue and draft this side kept.
     expect(s.state().screen.questions.map((q) => q.questionId)).toEqual(['q9']);
     expect(s.state().tree.order).toEqual(['7']);
-    expect(s.state().extra.queue).toEqual(['typed while away']);
+    expect(s.state().extra.queue).toEqual([{ ref: 'r1', text: 'typed while away' }]);
     // Its card is up, so the draft waits under it; put away, the draft is in the line.
     expect(s.state().aside?.draft.text).toBe('open linkedin.com');
     s.patch({ cardHidden: 'q9' });
@@ -621,6 +622,14 @@ describe('createReconnect', () => {
       await backAgain({ first, s, stop });
       return { busy: s.state().screen.busy, next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
     };
+    it('keeps no line the answer took while the socket was down, and keeps the one of the same words it did not', async () => {
+      const next = resuming({ more: false, kept: [{ type: 'turn.steered', turnId: 't', input: 'and the docs', ref: 'r2', seq: 5, at: 5 }] });
+      const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
+      first.emit(CREATED);
+      s.setExtra((x) => ({ ...x, queue: ['r1', 'r2'].map((ref) => ({ ref, text: 'and the docs' })) }));
+      await backAgain({ first, s, stop });
+      expect(s.state().extra.queue).toEqual([{ ref: 'r1', text: 'and the docs' }]);
+    });
     // Every line is read with the hello before it: the first word on a socket is always the hello.
     it('says hello before anything else on every socket, a call sent again when the first one died included', async () => {
       const next = resuming({ more: false });

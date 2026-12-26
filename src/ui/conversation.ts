@@ -31,7 +31,7 @@ import { DENIED } from './forms.js';
 import { pairHead, pairInk, runFoldOf } from './screens/pair-head.js';
 import { flowStep, foldAt, foldSource, shownOf } from './screens/streamed.js';
 import { calledAfter, quiet } from './screens/said-turn.js';
-import { queuedOf, queueRows } from './screens/chat.js';
+import { queuedOf, queueRows, type CardUp } from './screens/chat.js';
 import { statusRowOf } from './front-row.js';
 import type { LiveFact } from './screens/live-fact.js';
 import { counted, GLYPHS, joined, resultRows } from './screens/parts.js';
@@ -515,10 +515,11 @@ const workingRows = (i: ConversationInput): Row[] => {
  *  yours, the lines another sender has waiting there, each with who sent it (front-door E2: on 2026-10-27 13 lines
  *  waited behind one chat turn for 26 min, on no screen). A line of the person's own composer carries no sender: it is
  *  this screen's queue, or another screen's, and either way not news here. */
+const cardUp = (s: Screen): CardUp => (s.questions.some((q) => q.taskId === undefined) ? 'holds' : s.questions.length > 0 || s.login !== null ? 'another' : null);
 const queuedRows = (i: ConversationInput): readonly Row[] => {
   const theirs = (i.waiting ?? []).flatMap((w) => (w.from === undefined ? [] : [{ ...queuedOf(w.input), from: w.from }]));
   const all = [...i.queue.map(queuedOf), ...theirs];
-  return all.length === 0 ? [] : [blank(), ...queueRows(all, i.width, i.screen.questions.some((q) => q.taskId === undefined))];
+  return all.length === 0 ? [] : [blank(), ...queueRows(all, i.width, cardUp(i.screen))];
 };
 
 /** The cheap half — the dock's live edge (C1): the login card, the turn's working row and the queue, the only

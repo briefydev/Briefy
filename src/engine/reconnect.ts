@@ -31,7 +31,7 @@ import { FAILED, type Tell } from '../ui/live.js';
 import { quietUpdate, updateCard, OLDER } from './reload.js';
 import { CAN, TERMINAL_CLIENT } from '../core/hello.js';
 import { hello } from './greet.js';
-import { marked, owed, readWhole, resumeRoom, type Marks } from './resume-room.js'; import { createStopped } from './stopped.js'; import type { Wake } from '../revive.js'; import { STOPPED_ON_PURPOSE } from '../core/stop-mark.js';
+import { marked, owed, readWhole, resumeRoom, type Marks } from './resume-room.js'; import { leftAfterAll } from '../ui/waiting.js'; import { createStopped } from './stopped.js'; import type { Wake } from '../revive.js'; import { STOPPED_ON_PURPOSE } from '../core/stop-mark.js';
 
 export type Holder = Client & {
   /** The socket underneath, replaced: the listeners stay, the repo stamp is carried, the old one is let go. `held`:
@@ -202,8 +202,8 @@ export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () =>
   const rebuilt = (a: Attachment): void => {
     const { queue, held } = s.state().extra;
     landed(s, a, []);
-    readWhole(marks, [...a.tail, ...(a.heard ?? [])]);
-    s.setExtra((x) => ({ ...x, queue, held }));
+    const read = [...a.tail, ...(a.heard ?? [])]; readWhole(marks, read);
+    s.setExtra((x) => ({ ...x, queue: leftAfterAll(queue, read), held }));
     if (toldOlder) updateCard(s);
   };
   /** A refresh that missed a read keeps the room drawn (S17) and reads it again on the socket it has, until one
