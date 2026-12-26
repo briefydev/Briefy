@@ -28,6 +28,9 @@ const promptsOf = (cli: Agent) => cli.calls.filter((c) => c.method === 'session/
 /** How often `line` stands in what a process was sent. */
 const times = (cli: Agent | undefined, line: string): number => (cli === undefined ? 0 : promptsOf(cli).map(wordsIn).join('\n').split(line).length - 1);
 
+/** Whether it is the chat's own: a pick's one-word check is given no tools. */
+const isChat = (cli: Agent): boolean => JSON.stringify(cli.calls.find((c) => c.method === 'session/new')?.params?.['mcpServers'] ?? []) !== '[]';
+
 const HERE = { here: true } as const, SCRIPT = { from: 'a script' } as const;
 const FIRST = 'how do I run the parser?', SECOND = 'and the tests?', THIRD = 'what else is there?';
 const RECAP = 'holds none of its earlier lines';
@@ -39,15 +42,15 @@ afterEach(async () => {
 
 const chat = async (id: string, at: { readonly cwd?: string; readonly db?: string } = {}) => {
   const answer: { next: Answer } = { next: ends }, seen: Stamped[] = [];
-  const all = acpAgents(BIN, (m, cli) => { void answer.next(m, cli); });
+  const all = acpAgents(BIN, (m, cli) => { void (isChat(cli) ? answer.next : ends)(m, cli); });
   const cwd = at.cwd ?? await tempRepo();
   const b = await mustBoot({ cwd, db: at.db ?? ':memory:', auth: NO_AUTH, workers: 'none', preferred: id });
   const stop = async (): Promise<void> => { open.delete(stop); await b.stop(); };
   open.add(stop);
   if (b.front.candidate !== id) await b.front.select(id);
   b.bus.subscribe((e) => { seen.push(e); });
-  /** The chat's own processes, in the order they started: a pick's one-word check is given no tools. */
-  const chats = (): readonly Agent[] => all.filter((cli) => JSON.stringify(cli.calls.find((c) => c.method === 'session/new')?.params?.['mcpServers'] ?? []) !== '[]');
+  /** The chat's own processes, in the order they started. */
+  const chats = (): readonly Agent[] => all.filter(isChat);
   const notes = (): readonly string[] => seen.flatMap((e) => (e.type === 'turn.unmodeled' && e.kind === 'session' ? [e.text] : []));
   /** The lines, each after the one before is answered, and whether each was. */
   const says = async (...lines: readonly (readonly [string, typeof HERE | typeof SCRIPT])[]): Promise<readonly boolean[]> => {
@@ -149,7 +152,7 @@ describe.each(['acp:cursor', 'acp:copilot'])('the two sessions of a chat on %s',
   it('are told that an earlier line had a picture, and are not sent it again', async () => {
     const c = await chat(id);
     writeFileSync(join(c.cwd, 'shot.png'), pngOf(1, 1, () => [0, 0, 0]));
-    await c.says(['what is on @shot.png?', HERE]);
+    await c.says(['what is on @shot.png', HERE]);
     c.chats()[0]?.child.emit('close');
     await c.says([SECOND, HERE]);
     expect(c.chats().map((cli) => promptsOf(cli).map((m) => sentIn(m).map((b) => b.type)))).toEqual([[['text', 'image']], [['text']]]);
