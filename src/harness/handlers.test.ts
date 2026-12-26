@@ -50,6 +50,8 @@ import { act } from '../tools/act.js';
 import { toolCtx } from '../tools/fixture.js';
 import type { ToolContext } from '../tools/types.js';
 
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
+
 const [ONE = 'codex'] = ADAPTER_IDS;
 
 // F-e59 file ledger: run.ts + sets/e59.jsonl e59-01 ("surface"), M13.8 / plan §0f.
@@ -85,7 +87,7 @@ const PATHS: Readonly<Record<string, string>> = {
   'task.into': 'the board row menu\'s land it on another branch, and the merge box\'s third answer: the branch box\'s Enter (task row 123) · /into',
   'turn.cancel': 'Esc · ^C while a turn runs',
   'chat.clear': 'clear from the / menu, then Enter — the client empties the room itself, and the daemon starts a new conversation (task row 104)',
-  'turn.steer': 'Enter on the composer while Briefy answers: the line goes into that answer where the front can take it, else it waits in the queue (task row 81)',
+  'turn.steer': 'Enter on the composer while Briefy answers: the line goes into that answer where the front can take it, else it waits in the queue; its `ref` comes back on `turn.steered` (task row 81)',
   'turn.unsteer': '↑ on an empty composer with lines waiting (Esc stops the answer): the last of them, back in the composer, is taken back from the answer that had not read it yet',
   'action.get': '`briefy say --request-id <id>` from a shell: a script asks what became of the line it named (front-door E1) — never a developer action in the room',
   'study.get': 'a script\'s read of the study numbers as versioned data, over the socket (front-door E6) — never a developer action in the room, which says them in words with `/study`',

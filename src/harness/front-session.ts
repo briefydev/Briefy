@@ -19,7 +19,7 @@ import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
 import { causeIn } from '../core/fault.js';
 import { heardBack, heldFault, KEYS, onPlan, spentHold } from '../providers/keys.js';
-import { type ChatMessage, type Dispatch, type Effort, type Image, type Launch, type ManagedTool, type Provider } from '../providers/types.js';
+import { type ChatMessage, type Dispatch, type Effort, type Image, type Launch, type ManagedTool, type Provider, type SaidLine } from '../providers/types.js';
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
 import type { Once } from './answerer.js';
@@ -86,7 +86,7 @@ export type Session = {
   /** Set while a closing thread writes its account of itself (`restart`): `managedDoor` answers nothing then. */
   accounting?: boolean;
   /** Lines said to the running turn on a path Briefy runs the tools for (`turn.ts saidSince`): emptied as it takes them. */
-  readonly inbox: string[];
+  readonly inbox: SaidLine[];
   /** The searches the newest turn could make (`providers/search.ts`). */
   search?: SearchAllowance;
   /** The newest turn run on this thread: what a guess its path makes after the turn is a guess about. */

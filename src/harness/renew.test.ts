@@ -1,7 +1,7 @@
 // A path is not a repo. The owner deleted `~/Desktop/f_0`, made an empty folder there, and the folder inherited
 // the old project's card, its done tasks and its conversation (2026-09-15). Every row here is one row of the
 // table in `renew.ts`, driven on real repos in a temp dir.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -20,6 +20,8 @@ import { worktreeRoot } from '../workers/worktree.js';
 import { briefsUnder, freshStore, recording } from './fixture.js';
 import { sweepGone } from './gone.js';
 import { renewRepo, renewUndo, type RenewDeps } from './renew.js';
+
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
 
 /** How long a card read again after a landing may take. */
 const WAIT_MS = 5_000;

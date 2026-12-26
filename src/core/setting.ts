@@ -51,6 +51,8 @@ export const rulesView = z
     fresh: exactEnum(['here', 'everywhere']).catch('everywhere'),
     held: eachOf(z.object({ kind: exactEnum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), where: exactEnum(['here', 'everywhere']) })),
     here: z.boolean().default(true),
+    /** What in this project's `.briefy.json` keeps Briefy's co-author line out while the setting allows it. */
+    coauthorOut: exactEnum(['attribution', 'identity']).optional().catch(undefined),
   })
   .default({ fresh: 'everywhere', held: [], here: true });
 /** Its part for the user's own work (`own-work.ts`): as `held`, whether this client `sets` it, and the CLI this `chat` runs its

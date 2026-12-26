@@ -1,8 +1,8 @@
 // The daemon's half of the settings dialog (2026-10-01): what `settings.get` reads, what `/settings` says on a client
 // with no dialogs, `/marks` kept in the config, the fast-mode answer changed after its card, and the dialog's quiet
 // door — the same command table as a typed line, no turn on the bus, and `settings.changed` after every move (R29).
-import { describe, expect, it } from 'vitest';
-import { ok } from '../core/result.js';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { err, ok } from '../core/result.js';
 import { join } from 'node:path';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tempDir, tempRepo } from '../workers/fixture.js';
@@ -19,11 +19,25 @@ import { chatSaid, marksSaid, planChatSaid, settingsText } from './settings-said
 import { chatChoice, liveConfig } from './choices.js';
 import { PLAN_CHAT_NAME, isPlanChat } from '../providers/logins.js';
 import { KEYS } from '../providers/keys.js';
+import { planRecord } from '../providers/openai-fixture.js';
 import { settingsHandlers } from './settings-handlers.js';
 import { fastSetter } from './effort-dial.js';
 import { EFFORT_SAID, effortLine, fastWordOf } from './effort.js';
 import { offlineFront, turnText } from './fixture.js';
 import type { Config } from '../core/config.js';
+import { startBackends } from '../browser/backend.js';
+import { startUpdatePill } from '../clients/update-pill.js';
+import { paths } from '../core/paths.js';
+import { holdSettings } from '../core/setting.js';
+import { asTheme, DEFAULT_THEME, marksOf } from '../core/theme.js';
+import { NO_AUTH, NO_DOORS, SCRIPTED_MACHINE } from '../evals/scripted.js';
+import type { Command } from '../ui/keymap.js';
+import { SETTINGS_DEMO } from '../ui/screens/settings-dialog.js';
+import { kept, rowsOf, valueSaid, type SettingRow, type SettingsInput } from '../ui/settings-model.js';
+import { TABS } from '../ui/settings-rows.js';
+import { attachRepo, bootShared, type BootOptions, type Booted } from './boot.js';
+
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
 
 const FLEET: FleetStatus = { wip: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, reviews: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, view: { limits: DEFAULT_LIMITS, asked: DEFAULT_LIMITS.workers, holds: 8, note: '', settings: {} }, quota: '' };
 
@@ -39,9 +53,9 @@ describe('settings.get — every setting the client does not hold, for its folde
   it('reads the config file afresh, keys the folder\'s fields by the folder, and says a door is connected', async () => {
     const d = await viewOn({}, ['linear']);
     const folder = repoKey(d.cwd);
-    await writeFile(d.config, JSON.stringify({ prReviews: [folder], publishing: { [folder]: 'merge' }, fastMode: 'yes', marks: 'symbols', browser: { always: 'extension' }, learn: { idle: true }, eye: { local: true }, linearTeams: { [folder]: 'ENG' }, slack: { user: 'U1' }, relay: { url: 'https://relay.example', daemonToken: 'secret-daemon-token', phoneToken: 'secret-phone-token' }, context: [{ name: 'code', url: 'http://index' }] }));
+    await writeFile(d.config, JSON.stringify({ prReviews: [folder], publishing: { [folder]: 'merge' }, fastMode: 'yes', marks: 'symbols', browser: { always: 'extension' }, learn: { idle: true }, linearTeams: { [folder]: 'ENG' }, slack: { user: 'U1' }, relay: { url: 'https://relay.example', daemonToken: 'secret-daemon-token', phoneToken: 'secret-phone-token' }, context: [{ name: 'code', url: 'http://index' }] }));
     const v = await readSettings(d);
-    expect(v).toMatchObject({ effort: 'low', review: 'off', prReviews: true, publishing: 'merge', fast: 'yes', marks: 'symbols', browser: 'extension', learn: { idle: true, decisions: false }, eye: true });
+    expect(v).toMatchObject({ effort: 'low', review: 'off', prReviews: true, publishing: 'merge', fast: 'yes', marks: 'symbols', browser: 'extension', learn: { idle: true, decisions: false } });
     expect(v).toMatchObject({ linear: { connected: true, team: 'ENG' }, slack: { connected: false, paired: true }, relay: true, context: ['code'], logins: ['https://shop.example'] });
     expect(v.limits).toEqual({ goalUsd: DEFAULT_LIMITS.goalUsd, dayUsd: DEFAULT_LIMITS.dayUsd, workers: DEFAULT_LIMITS.workers, here: DEFAULT_LIMITS.here, holds: 8 });
     // The security floor: the relay's two tokens are in the file, and neither is in the answer.
@@ -50,7 +64,7 @@ describe('settings.get — every setting the client does not hold, for its folde
 
   it('reads a file that says nothing as every default, and a word it does not know as the default', async () => {
     const v = await readSettings(await viewOn({ marks: 'sparkles' }));
-    expect(v).toMatchObject({ planChat: false, prReviews: false, publishing: 'ask', fast: '', marks: 'dots', browser: '', eye: false, relay: false, context: [], linear: { connected: false, team: '' }, maskedLogins: 0 });
+    expect(v).toMatchObject({ planChat: false, prReviews: false, publishing: 'ask', fast: '', marks: 'dots', browser: '', relay: false, context: [], linear: { connected: false, team: '' }, maskedLogins: 0 });
   });
 });
 
@@ -325,5 +339,99 @@ describe('a ceiling moved from the dialog is a setting, and the reading moves wi
     expect((await set?.({ setting: { goalUsd: null, dayUsd: null } }))?.ok).toBe(true);
     expect(b.front.settings.fleet().view.limits).toMatchObject({ goalUsd: DEFAULT_LIMITS.goalUsd, dayUsd: DEFAULT_LIMITS.dayUsd });
     await b.stop();
+  });
+});
+
+describe('every row that keeps a value says so, and reads it back', () => {
+  /** Rows whose change needs a login or a network, which no test has. */
+  const LEFT_OUT: Readonly<Record<string, string>> = {
+    endpoints: 'asks the server for its models',
+    'native-codex': 'needs the sign-in command of an installed CLI',
+  };
+  /** What a typed row is given: the first of these it takes that it does not hold already. */
+  const TYPED = ['1', '2'];
+
+  /** How many times `bus` has said that a setting moved. */
+  const movesOn = (bus: Pick<Booted['bus'], 'subscribe'>): (() => number) => {
+    let moves = 0;
+    bus.subscribe((e) => { if (e.type === 'settings.changed') moves += 1; });
+    return () => moves;
+  };
+
+  /** A daemon that keeps its settings in the run's own config file, with the doors `daemon.ts` opens on them. */
+  const daemon = async (): Promise<{ readonly table: Map<string, Answer>; readonly heard: () => number; readonly read: () => Promise<SettingsInput> }> => {
+    const was = await readConfig(paths.config), offline = (): Promise<ReturnType<typeof err<string>>> => Promise.resolve(err('offline'));
+    const o: BootOptions = { cwd: await tempRepo(), db: join(await tempDir(), 'briefy.sqlite'), auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], machine: { totalBytes: 2 ** 34, cores: 8 }, doors: NO_DOORS, sweeper: SCRIPTED_MACHINE, gh: offline };
+    const shared = await bootShared(o);
+    if (!shared.ok) throw new Error(shared.error);
+    const { config, save, close } = shared.value, attached = await attachRepo(shared.value, o);
+    if (!attached.ok) throw new Error(attached.error);
+    const b = attached.value;
+    onTestFinished(async () => { await b.stop(); await close(); await writeConfig(paths.config, was); holdSettings(was.prefer); });
+    startBackends({ config, save, extension: () => null, own: null, door: null });
+    startUpdatePill({ config, save, version: () => null, how: () => '', emit: () => undefined, check: () => Promise.resolve('') });
+    const heard = movesOn(b.bus);
+    const table = new Map(settingsHandlers(b));
+    const read = async (): Promise<SettingsInput> => {
+      const got = await table.get('settings.get')?.({}, undefined, () => Promise.resolve('here'));
+      const view = settingsView.parse(got?.ok === true ? got.value : null);
+      return { ...SETTINGS_DEMO, view, theme: asTheme(config().theme) ?? DEFAULT_THEME, ui: { ...SETTINGS_DEMO.ui, marks: marksOf(view.marks) } };
+    };
+    return { table, heard, read };
+  };
+
+  /** A change of the row to a value it does not hold: what the dialog sends for it. */
+  const changeOf = (row: SettingRow, s: SettingsInput): readonly Command[] => {
+    if (row.kind === 'fact') return [];
+    if (row.kind === 'go') return row.go(s);
+    if (row.kind === 'choice') return row.choose(row.choices.findLast((x) => x.word !== row.current(s))?.word ?? '', s);
+    const keep = TYPED.filter((t) => t !== row.shown(s).text).map((t) => row.rule(t, s)).find((k) => k !== null);
+    if (keep === undefined) throw new Error(`${row.id} takes none of ${TYPED.join(', ')}: give it one it takes`);
+    return kept(keep);
+  };
+
+  it('on every tab, through the dialog’s own calls', async () => {
+    const d = await daemon(), walked: string[] = [];
+    const rows = TABS.flatMap(rowsOf);
+    expect(rows.map((r) => r.id)).toEqual(expect.arrayContaining(Object.keys(LEFT_OUT)));
+    for (const row of rows.filter((r) => LEFT_OUT[r.id] === undefined)) {
+      const before = await d.read();
+      // A row that opens a list, runs a line in the chat or holds for this window alone calls none of these.
+      for (const c of changeOf(row, before)) {
+        const door = c.type === 'call' ? d.table.get(c.method) : undefined;
+        if (c.type !== 'call' || door === undefined) continue;
+        const heard = d.heard();
+        expect(await door(c.params, undefined, () => Promise.resolve('here')), row.id).toMatchObject({ ok: true });
+        expect(d.heard(), row.id).toBeGreaterThan(heard);
+        expect(valueSaid(row, await d.read()), row.id).not.toBe(valueSaid(row, before));
+        walked.push(row.id);
+      }
+    }
+    expect(walked).toEqual(expect.arrayContaining(['own-work', 'rules-coauthor', 'rules-into', 'goal', 'day', 'updates', 'native-codex-stop']));
+  });
+
+  it('is said once when a ChatGPT sign-in is kept and once when it is signed out, naming no account', async () => {
+    const b = await offlineFront(), said: Stamped[] = [];
+    b.bus.subscribe((e) => said.push(e));
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 200 })));
+    onTestFinished(async () => { vi.unstubAllGlobals(); await b.stop(); });
+    const table = new Map(settingsHandlers(b)), moves = (): readonly unknown[] => said.flatMap((e) => (e.type === 'settings.changed' ? [e.what] : []));
+    expect((await table.get('chatgpt.signOut')?.({}))?.ok).toBe(true);
+    expect(moves()).toEqual([]);
+    expect((await table.get('chatgpt.keep')?.({ record: planRecord() }))?.ok).toBe(true);
+    expect(moves()).toEqual(['/chatgpt']);
+    expect((await table.get('chatgpt.signOut')?.({}))?.ok).toBe(true);
+    expect(moves()).toEqual(['/chatgpt', '/chatgpt']);
+    expect(JSON.stringify(said)).not.toContain(planRecord().email);
+  });
+
+  it('is said after a typed /budget too, and not after one it refuses', async () => {
+    const b = await offlineFront();
+    const heard = movesOn(b.bus);
+    onTestFinished(async () => { await b.stop(); await writeConfig(paths.config, { prefer: {} }); holdSettings({}); });
+    await b.front.run('/budget day none');
+    expect(heard()).toBe(0);
+    await b.front.run('/budget day 30');
+    expect(heard()).toBe(1);
   });
 });

@@ -28,6 +28,7 @@ import { goToRoom } from './room-open.js';
 import type { KeyFlags } from '../ui/key-flags.js';
 import { reviewFull } from '../ui/screens/frame.js';
 import { clampBack } from '../ui/screens/scroll.js';
+import { askedNow } from '../ui/waiting.js';
 
 /** One row of the transcript's own chrome: the header it keeps above the lines. */
 const TRANSCRIPT_CHROME = 1;
@@ -115,9 +116,10 @@ export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
       if (last === undefined) return;
       s.setExtra((x) => ({ ...x, queue: x.queue.slice(0, -1) }));
       // The answer in flight may hold it for its next round (`lines.ts queue`): taken back there too.
-      void d.client.call('turn.unsteer', { input: last });
-      d.update((e) => reduceEditor(e, { type: 'set', text: last }));
+      void d.client.call('turn.unsteer', { input: last.text });
+      d.update((e) => reduceEditor(e, { type: 'set', text: last.text }));
     },
+    sendNow: () => { s.setExtra((x) => ({ ...x, queue: askedNow(x.queue) })); },
     editPlan: () => {
       const goalId = s.derived().question?.goalId;
       void openPlan({ ...(goalId === undefined ? {} : { goalId }), client: d.client, say: d.say, io: d.io, env: process.env, ...(d.there === undefined ? {} : { there: d.there }) });

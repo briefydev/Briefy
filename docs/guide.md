@@ -209,6 +209,11 @@ your line
 
 The reviewer must treat a concrete way around a requested guard as must-fix, even when it is rare. Its one independent check should target an input or lifecycle state the worker did not cover, prefer a concrete finding, and test the production caller when the request is end to end. The check source names the request sentence it tests; speculative risks and missing tests alone remain notes.
 
+- **A line you type while an answer runs waits in the follow-ups box.** The answer takes it in where it can; otherwise
+  it goes when the answer ends. <kbd>Enter</kbd> on an empty line, a second or more after your last <kbd>Enter</kbd>,
+  stops the answer and sends your waiting lines at once: words together as one message, a command or a `!` line in its
+  place and in a turn of its own. <kbd>↑</kbd> takes the last line back to edit, and <kbd>Esc</kbd> stops the answer.
+  While a card is up, <kbd>Enter</kbd> answers the card.
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
@@ -693,7 +698,7 @@ remember: answer in plain words and say the result first
 The chat's model keeps a rule when you ask it to, in your words. Every rule is pinned, as you wrote it, into each brief
 it applies to and into the chat's own instructions. Briefy never reads a rule's words to refuse, hold or allow
 anything. What must hold is a check declared in `.briefy.json`, which the gate runs. What Briefy itself does (the branch
-work lands on, [how it merges](#how-work-merges), how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
+work lands on, [how it merges](#how-work-merges), whether commits carry Briefy's co-author line, how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
 Whatever is kept new — a rule, a note on how you like things, a fact about you, a reviewer's line you keep from a pull
 request, a lesson you say yes to — applies to this repo, or to every repo if `/settings` says so; a note stays a note,
 and is never turned into a rule. A team's rules are the `ask` lines of its committed
@@ -764,6 +769,11 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   their card fields where Briefy can read them, so there a payment is held by its declaration alone. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
+  The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
+  shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
+  beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
+  send. While Briefy is not running or this browser is not paired, the panel says what to run, and it connects by itself.
+  Its colours are the terminal's clay and paper themes and follow the browser's dark or light setting.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
   reports, and one whose worker puts an app on a simulator or emulator is checked there. What the worker did starts
   the check, never the words of the brief.
@@ -1303,7 +1313,7 @@ in the sandbox too:
   price list (models.dev, else LiteLLM's file on GitHub, about 5 MB) so a key's models can show a price. In
   `~/.briefy/config.json`, `"update": { "check": false }` stops the first, `"auto": false` makes it a notice instead of
   an update, and `"prices": false` stops the second. The phone relay and push gateway are reached only after you pair
-  a phone; the local vision model and the Android helper are downloaded only when you ask for them.
+  a phone; the Android helper is downloaded only when you ask for it.
 - **What Briefy writes into your repository's git settings.** Two things, both in the repository's own `.git/config`,
   never in your global one. `briefy.id`: a random mark that ties this checkout to its memory under `~/.briefy`, written
   when Briefy first opens there. And, before a task first commits there, `user.name` and `user.email`, copied from the

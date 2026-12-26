@@ -12,6 +12,7 @@ import type { SentLine } from './live-line.js';
 import type { Peek } from './screens/task-card.js';
 import type { Recent } from './complete.js';
 import type { UpdateShown } from '../core/update-check.js';
+import { leftAfter, type Waiting } from './waiting.js';
 
 /** Client-side state that is not a reducer: what is queued, when the turn began, the pool, the repo's files. */
 /** One changed file as git counts it (`task.hunks` `files`). */
@@ -31,7 +32,8 @@ export type Extra = {
   /** Where this copy's update stands, as the daemon last said it (`core/update-check.ts`): the status line's pill. Kept
    *  across folders — one machine runs one Briefy. */
   readonly update?: UpdateShown | null;
-  readonly queue: readonly string[];
+  /** The lines you typed while an answer runs, oldest first (`waiting.ts`). */
+  readonly queue: readonly Waiting[];
   /** The lines another sender's `briefy say`, agent or phone has waiting for the conversation's turn (front-door E2):
    *  drawn in the follow-ups box beside your own, with who sent each (`front.waiting`). */
   readonly waiting: readonly WaitingLine[];
@@ -135,7 +137,7 @@ const WAITS: ReadonlySet<string> = new Set(['turn.steered', 'front.waiting']);
 /** What waits once one is heard. A queued line the answer in flight took (task row 81) is no longer waiting: it stands in
  *  the conversation now. And the daemon's list of the lines waiting its turn is the newest one (front-door E2). */
 const waitingAfter = (x: Extra, e: Stamped): Extra => {
-  if (e.type === 'turn.steered') return { ...x, queue: x.queue.filter((_q, n) => n !== x.queue.indexOf(e.input)) };
+  if (e.type === 'turn.steered') return { ...x, queue: leftAfter(x.queue, e) };
   return e.type === 'front.waiting' ? { ...x, waiting: e.lines } : x;
 };
 

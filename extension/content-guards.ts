@@ -25,7 +25,9 @@ export const installGuards = (): void => {
   const changed = (ref: string, now: Guard, observation?: string): string | null => {
     const was = (observation === undefined ? latest : history.get(observation))?.get(ref);
     if (was === undefined) return observation === undefined ? null : 'the original observation is missing, expired, or belongs to another document';
-    const field = Object.keys(was).find((key) => was[key] !== now[key]);
+    // Turned on since it was read is the same control: words typed in a chat's box turn its Send on. The click itself
+    // refuses one that is off.
+    const field = Object.keys(was).find((key) => was[key] !== now[key] && !(key === 'disabled' && now[key] === 'no'));
     if (field === undefined) return null;
     const a = was[field] ?? '', b = now[field] ?? '';
     let at = 0;

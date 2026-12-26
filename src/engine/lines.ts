@@ -7,7 +7,7 @@ import { noted } from '../ui/complete.js';
 import { asking } from '../ui/review.js';
 import { KEY } from '../ui/keys.js';
 import { updateDraft } from './card-line.js';
-import type { Session } from './session.js';
+import { nowOf, type Session } from './session.js';
 import { addressOf } from '../ui/breakpoint.js';
 import { addressedCard } from '../ui/card-model.js';
 import { openAgents, openForm, openFromForm, openRoomOn, type RoomDeps } from './room-open.js';
@@ -19,6 +19,8 @@ import { handedThere, type Handed } from '../ui/handover.js';
 import type { There } from '../ui/client.js';
 import { openCommandFlow } from './command-flow.js';
 import { keysIn } from '../providers/key-in-line.js';
+import { FAILED, type Tell } from '../ui/live.js';
+import { answered, isWords, waitingLine, type Waiting } from '../ui/waiting.js';
 
 /** `tell #60 ` — the address the router read, cut off the words that go to the worker. It is written here
  *  rather than returned by `routeLine` because the route says *where*, and this is *what* (R7: the router owns
@@ -45,13 +47,15 @@ export type LineDeps = {
   readonly switchRepo: (target: string) => Promise<void>;
   /** A line the dry run takes before it is routed (task row 54): `/tour`, and a plain line typed in the run. */
   readonly takes: (text: string) => boolean;
-  readonly say: (text: string) => void;
+  readonly say: Tell;
   /** The line, printed the moment it is sent (C2): the daemon's own `turn.started` confirms it, never doubles it. */
   readonly echo: (text: string) => void;
   /** A frame is due: the line changed what is on the screen. */
   readonly changed: () => void;
   /** The daemon's list of models read again: a sign-in run here changes its rows, and an open picker draws them. */
   readonly fronts?: () => Promise<void>;
+  /** What waits is looked at again: a line may go out now (`loop.ts settle`). */
+  readonly settle: () => void;
   /** `/repo add` with nothing after it: the machine's own folder picker (§C11). With a path after it the line
    *  goes to the daemon as it always did — the picker is for when you do not have the path in your head. */
   readonly addRepo: () => void;
@@ -107,6 +111,16 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
     if (cli === undefined) return false;
     openRoom(shown, cli, chat);
     return true;
+  };
+
+  /** The line offered to the answer in flight. Until the daemon says whether it took it, no waiting line goes out as a
+   *  turn: the offer could land in the very turn that line starts, and be answered twice. */
+  const offer = ({ ref, text }: Waiting): void => {
+    void s.props.client.call('turn.steer', { input: text, ref }).then((r) => {
+      if (!r.ok) d.say(`rejected: ${r.error}`, '', FAILED);
+      s.setExtra((x) => ({ ...x, queue: answered(x.queue, ref) }));
+      d.settle();
+    });
   };
 
   const reviewLine = (line: string): boolean => {
@@ -209,12 +223,15 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
       },
       repo: () => void d.switchRepo(to.id),
       queue: () => {
-        s.setExtra((x) => ({ ...x, queue: [...x.queue, text] }));
         // Words for the answer in flight go into it where the front can take them (task row 81); a command, a shell
         // line, or a front that cannot, waits its turn in the queue.
         // A line with an API key in it waits for its own turn, where its card is asked (`providers/key-in-line.ts`).
         // With the daemon gone there is no answer to go into: the line waits, and nothing was refused.
-        if (!s.state().extra.gone && !text.startsWith('/') && !text.startsWith('!') && keysIn(text).length === 0) d.call('turn.steer', { input: text });
+        const line = waitingLine(text), offered = !s.state().extra.gone && isWords(text);
+        s.setExtra((x) => ({ ...x, queue: [...x.queue, offered ? { ...line, asked: true } : line] }));
+        // The Enter that queued it is not the one that sends it (`keymap-cmd.ts sendNow`).
+        s.patch({ lastEnter: nowOf(s.props) });
+        if (offered) offer(line);
       },
       turn: () => {
         // Nothing is kept to send again (piece 10 of the cards step): a card the line raises is answered inside its own

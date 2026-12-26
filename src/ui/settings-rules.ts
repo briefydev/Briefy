@@ -42,20 +42,29 @@ const fresh: ChoiceRow = {
   },
 };
 
+const OUT_SAID = {
+  attribution: 'not in this project · its .briefy.json attribution rules it out',
+  identity: 'not here · the identity in .briefy.json is not Name <address>',
+} as const;
+/** Why this project's file keeps out the line the setting allows, or ''. */
+const outSaid = (s: SettingsInput): string => ((out) => (out === undefined ? '' : OUT_SAID[out]))(s.view?.rules.coauthorOut);
+
 const coauthor: ChoiceRow = {
   kind: 'choice',
   id: 'rules-coauthor',
   name: 'Co-author line',
   standard: 'off',
-  help: 'Whether commits by Briefy’s agents may carry a co-author line.',
-  applies: 'applies to the next commit',
+  help: 'Whether the commits agents make for you carry Briefy’s co-author line.',
+  applies: 'applies from your next message and task',
+  details: 'A task already running keeps what it was told as it started. A project’s .briefy.json can keep the line out.',
   choices: [
     { word: 'on', label: 'allow' },
     { word: 'off', label: 'block' },
   ],
   current: (s) => (s.view === null ? '' : (heldOf(s, 'coauthor')?.value ?? 'off')),
   choose: (word, s) => placed({ coauthor: word === 'on' ? 'on' : 'off' }, heldOf(s, 'coauthor')),
-  means: (word) => (word === 'on' ? 'allow: agents may add a co-author line, as their CLI does' : 'block: agents are told not to add one, and Briefy adds none'),
+  idle: (s) => (outSaid(s) === '' ? '' : 'not in this project'),
+  means: (word, s) => (word === 'on' ? `allow: ${outSaid(s) || 'commits carry Briefy’s line, beside any the agent’s CLI adds'}` : 'block: agents are told not to add one, and Briefy adds none'),
 };
 
 /** A branch as it is typed: one word, as long as a branch name gets. */
