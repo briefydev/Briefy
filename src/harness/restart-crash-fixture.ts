@@ -10,7 +10,7 @@ import { PROCESS_CUTS, processProof, invariantCounts, stepsOf, type Step } from 
 
 type Proof = z.infer<typeof processProof>;
 const HANDSHAKE_MS = 30_000;
-export const RESTARTS = 100;
+const RESTARTS = 100;
 const INITIAL_SEED = 288;
 const PROGRESS_EVERY = 25;
 // Two pairs at a time (2026-11-19): a full run's CI machine has two processors and one test worker, so one pair after
@@ -68,7 +68,7 @@ export const daemonRound = async (phase: Proof['phase'], at: { readonly path: st
   finally { clearTimeout(timeout); }
 };
 
-type Run = { readonly seed: number; readonly cut: Proof['cut'] };
+export type Run = { readonly seed: number; readonly cut: Proof['cut'] };
 export type RestartProof = {
   readonly initialSeed: number; readonly completedRestarts: number;
   readonly cuts: Readonly<Record<string, number>>;
@@ -94,7 +94,7 @@ const daemonPair = async (path: string, cut: Proof['cut'], seed: number): Promis
 };
 
 /** The whole seeded order, drawn before a daemon starts: the same seeds and cuts however the pairs overlap. */
-const plannedRuns = (): Run[] => {
+export const seededRuns = (): readonly Run[] => {
   const random = restartRandom(INITIAL_SEED);
   const runs: Run[] = [];
   while (runs.length < RESTARTS) {
@@ -103,16 +103,11 @@ const plannedRuns = (): Run[] => {
   return runs;
 };
 
-/** One of `of` equal cuts of the seeded order: a test file each, so CI's jobs run them side by side. */
-export type Part = { readonly part: number; readonly of: number };
-export const runsIn = ({ part, of }: Part): readonly Run[] => plannedRuns().slice(((part - 1) * RESTARTS) / of, (part * RESTARTS) / of);
-
-/** Exactly 100 SIGKILL/reboot/awaited-close pairs, with a balanced, seeded order of transition boundaries, or one part of them.
+/** One SIGKILL/reboot/awaited-close pair for each run given; the whole seeded hundred where none are named.
  *
  *  `LANES` pairs run side by side, each on a store, repo and home of its own, so the order they end in changes no
  *  count. After a failure no lane takes another pair, and a pair under way is awaited before the failure is thrown. */
-export const proveRestarts = async (root: string, part: Part = { part: 1, of: 1 }): Promise<RestartProof> => {
-  const runs = runsIn(part);
+export const proveRestarts = async (root: string, runs = seededRuns()): Promise<RestartProof> => {
   const counts = invariantCounts.parse(Object.fromEntries(Object.keys(invariantCounts.shape).map((key) => [key, 0])));
   const cuts = Object.fromEntries(PROCESS_CUTS.map((cut) => [cut, 0]));
   let next = 0, completedRestarts = 0, failure: Error | undefined;
