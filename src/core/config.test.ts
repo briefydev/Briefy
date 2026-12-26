@@ -24,7 +24,7 @@ const heldMarks = async (path: string): Promise<readonly [string, number]> => [(
 describe('config', () => {
   it('reads an absent or broken file as "not chosen" and round-trips a choice', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-')), 'config.json');
-    const defaults = { version: VERSION, nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, dialsHere: {}, efforts: {}, workerModels: {}, planMoves: {}, publishing: {}, prefer: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], issuesOff: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, envSecrets: {}, workerReads: [], keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, eye: { local: false }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
+    const defaults = { version: VERSION, nativeCodex: { enabled: false, stopAt: null, noticeReset: 0, noticeChoice: '', ordinaryAllowed: null, spendStopped: false }, front: null, policy: 'balanced', pin: '', pins: {}, roles: {}, review: 'on', suggest: 'on', theme: 'clay', repos: [], archived: [], fullAuto: [], dials: {}, dialsHere: {}, efforts: {}, workerModels: {}, planMoves: {}, publishing: {}, prefer: {}, fastMode: '', modelFallback: '', keepChat: '', prReviews: [], issuesOff: [], linearTeams: {}, marks: 'dots', slack: { folder: '', user: '', channel: '' }, schedules: [], sizes: {}, limits: {}, relay: { url: '', id: '', pushTickets: [], activityTickets: [], activityEndedAt: 0, summaryAt: '', summarySent: 0 }, endpoints: [], keys: {}, envSecrets: {}, workerReads: [], keyLimits: {}, context: [], browser: { port: 0, token: '', always: '' }, onboarding: { toured: '', tips: [] }, learn: { idle: false, decisions: false }, update: { check: true, auto: true, prices: true, latest: '', checkedAt: 0, snoozedUntil: 0, snoozes: 0, ran: '' }, whenOut: {}, scale: { egressThread: true, egressTokens: true, tunnels: null, pinLocal: true, releaseRooms: true, holderBundle: true, holderTolerant: true, rollingUpdate: true, weighFootprint: true, countFollowsMemory: false, subscriptions: true, keptCards: true }, off: [] };
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false });
     expect((await writeConfig(path, { front: 'x:y' })).ok).toBe(true);
     expect(await readConfig(path)).toEqual({ ...defaults, planChat: false, front: 'x:y' });
@@ -147,6 +147,15 @@ describe('config', () => {
     expect([saved.repos, saved.limits, unreadFields(saved)]).toEqual([['/a'], { workers: 3 }, []]);
     expect((await writeConfig(path, saved)).ok).toBe(true);
     expect(JSON.parse(await readFile(path, 'utf8'))).not.toHaveProperty('limits.legs');
+  });
+
+  // Every config written while the choice stood holds it, off or on: named as unread, it would mark every user's settings.
+  it.each([false, true])('takes the local vision model’s choice (%s) out of a config as it reads it, and names nothing unread', async (local) => {
+    const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-eye-')), 'config.json');
+    await writeFile(path, JSON.stringify({ version: 4, repos: ['/a'], marks: 'symbols', eye: { local } }));
+    const read = await readConfig(path);
+    expect([read.repos, read.marks, unreadFields(read)]).toEqual([['/a'], 'symbols', []]);
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ version: VERSION, repos: ['/a'], marks: 'symbols' });
   });
 
   // The developer drive, 2026-12-10: a second repo asked "choose who answers" again.

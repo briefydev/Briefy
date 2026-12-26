@@ -1301,7 +1301,7 @@ in the sandbox too:
   price list (models.dev, else LiteLLM's file on GitHub, about 5 MB) so a key's models can show a price. In
   `~/.briefy/config.json`, `"update": { "check": false }` stops the first, `"auto": false` makes it a notice instead of
   an update, and `"prices": false` stops the second. The phone relay and push gateway are reached only after you pair
-  a phone; the local vision model and the Android helper are downloaded only when you ask for them.
+  a phone; the Android helper is downloaded only when you ask for it.
 - **What Briefy writes into your repository's git settings.** Two things, both in the repository's own `.git/config`,
   never in your global one. `briefy.id`: a random mark that ties this checkout to its memory under `~/.briefy`, written
   when Briefy first opens there. And, before a task first commits there, `user.name` and `user.email`, copied from the

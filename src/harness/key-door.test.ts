@@ -237,6 +237,27 @@ describe('a key switched and forgotten', () => {
     expect([m.doors.get(FIRST.door), keyNow(FIRST.vendor)]).toEqual([undefined, null]);
   });
 
+  it('tells every window once for each change, and nothing where none was made', async () => {
+    const m = await holding();
+    const moves = (): number => m.said.filter((e) => e.type === 'settings.changed').length;
+    const says = async (words: readonly string[], moved: number, paste = ''): Promise<void> => {
+      const before = moves();
+      await keySaid({ keys: m.door, asker: asking(paste) }, words);
+      expect(moves() - before, words.join(' ')).toBe(moved);
+    };
+    expect(moves()).toBe(1);
+    await says([], 0);
+    await says([FIRST.vendor], 0);
+    await says([FIRST.vendor], 0, WRONG);
+    await says([FIRST.vendor, 'off'], 1);
+    await says([FIRST.vendor, 'off'], 0);
+    await says([FIRST.vendor, 'on'], 1);
+    await says([FIRST.vendor, 'forget'], 1);
+    await says([FIRST.vendor, 'forget'], 0);
+    expect(m.said.flatMap((e) => (e.type === 'settings.changed' ? [e.what] : []))).toEqual(['/key', '/key', '/key', '/key']);
+    expect(JSON.stringify(m.said)).not.toContain(GOOD);
+  });
+
   it('says each key, and switches none where there is none', async () => {
     process.env[FIRST.env] = '';
     const m = made();
