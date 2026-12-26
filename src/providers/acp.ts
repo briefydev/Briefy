@@ -6,8 +6,9 @@ import { tryCatch } from '../core/result.js';
 import { within } from '../core/time.js';
 import { modelsOf } from './acp-models.js';
 import { acpOwn } from './acp-own.js';
-import { agree, blocks, ended, opened, opening, pictured, saidOf, type AcpOptions, type Live, type Said, type Turn } from './acp-session.js';
+import { agree, ended, opened, opening, pictured, saidOf, type AcpOptions, type Live, type Said, type Shown, type Turn } from './acp-session.js';
 import { AcpError, signedOut } from './acp-wire.js';
+import { prompted, type Line } from './acp-prompt.js';
 import { resumesBy, SessionLost } from './acp-resume.js';
 import { onPathAsync } from './cli-bins.js';
 import { heartbeat } from './heartbeat.js';
@@ -87,7 +88,8 @@ const RESUME_MS = 25_000;
  *  turn opens a new one: on the conversation the agent saved, where it takes that up again.
  *  `holds`: whether the session still has the chat, asked as a turn sits: where it has not, the turn's line brings the
  *  newest turns with it. */
-export const acpProvider = (o: AcpOptions): AcpProvider => {
+export const acpProvider = (given: AcpOptions): AcpProvider => {
+  const shown: Shown = given.shown ?? { commands: [] }, o = { ...given, shown };
   let active: Active | null = null;
   /** The session the chat is on, and the one it was on while a line that one refused is asked in a new one. */
   let live: Live | null = null, spare: Live | null = null;
@@ -144,34 +146,38 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     // Told that its session has the chat, the line brings none of it.
     if (held) await rejoined(); else mind();
     if (stuck !== null) throw stuck;
-    const kept = live, said = saidOf(lines, kept?.begun === true ? '' : opening(req));
+    const kept = live, words = saidOf(lines, '');
     if (kept !== null) {
-      agree(kept.initialized, pictured(said));
+      agree(kept.initialized, pictured(words));
       await kept.owned.give(owner);
       kept.between.flush();
       [kept.turn, kept.idle] = [turn, false];
     } else fails = 0;
-    const at = live = kept ?? await opened(o, { owner, turn, signal: turn.abort, speak, ...pictured(said) });
-    at.begun = true;
+    const at = live = kept ?? await opened(o, { owner, turn, signal: turn.abort, speak, ...pictured(words) });
+    // A command goes as it was typed; the first line after it brings the opening.
+    const said = at.begun || req.bare === true ? words : saidOf(lines, opening(req));
+    at.begun ||= req.bare !== true;
     for (const m of lines) sent.add(m);
     return { at, said };
   };
   /** Kept from its first answer on: an agent may save no session that had none. Said again by each provider, so the rows
    *  say whose conversation the turns of this model are in (`thread-carry.ts`). */
-  const keep = ({ initialized, session }: Live): void => {
-    if (o.on === undefined || (told && resume === session) || resumesBy(initialized) === null) return;
+  const keep = ({ initialized, session, begun }: Live): void => {
+    if (o.on === undefined || !begun || (told && resume === session) || resumesBy(initialized) === null) return;
     [resume, told] = [session, true];
     named(session);
   };
   /** The session sent its prompt: null once it answered, else why it did not. */
-  const put = async (at: Live, said: Said, { feed, abort }: Turn): Promise<Error | null> => {
+  const put = async (at: Live, line: Line): Promise<Error | null> => {
+    const { req: { bare }, turn: { feed, abort } } = line;
     // A session opened after this turn was told it had the chat holds none of it: its next line says so.
-    at.told ||= !held;
+    if (bare !== true) at.told ||= !held;
     held = true;
     if (anew !== null) feed.push({ type: 'unmodeled', kind: 'session', text: anew });
     anew = null;
-    const answer = await tryCatch(() => at.wire.call('session/prompt', { sessionId: at.session, prompt: blocks(said) }));
+    const answer = await prompted(at, line);
     [at.turn, at.idle] = [null, !abort.aborted];
+    if (answer === null) return null;
     if (!answer.ok) return answer.error;
     const { stopReason } = answer.value;
     fails = 0;
@@ -179,7 +185,6 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     feed.push({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: stopReason === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
     return null;
   };
-  type Line = { readonly req: ChatRequest; readonly owner: string; readonly said: Said; readonly turn: Turn };
   /** **A line its session refused before anything came of it**, asked once in a new session on the chat's newest turns:
    *  whether the chat goes on there. Where the new one gives nothing either, the chat stays on the session it had. */
   const askedAnew = async (old: Live, { req, owner, said, turn }: Line, recap: string): Promise<boolean> => {
@@ -190,7 +195,7 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     if (turn.abort.aborted) { await ended(next); return false; }
     [live, spare] = [next, old];
     [next.told, next.begun] = [true, true];
-    const failed = await put(next, { ...said, content: `${opening(req)}${recap}\n\n${said.content}` }, turn);
+    const failed = await put(next, { req, owner, turn, said: { ...said, content: `${opening(req)}${recap}\n\n${said.content}` } });
     // Let go already, at a stop it did not answer.
     if (live !== next) return false;
     const stays = next.answered || turn.came;
@@ -208,7 +213,7 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     (at.answered && !turn.came && error instanceof AcpError && !signedOut(error) ? req.anew?.() ?? null : null);
   /** The line put to its session, and whether that one can go on after it. */
   const asked = async (at: Live, line: Line): Promise<boolean> => {
-    const { turn: { abort, feed } } = line, error = await put(at, line.said, line.turn);
+    const { turn: { abort, feed } } = line, error = await put(at, line);
     if (error === null) return true;
     const lost = signedOut(error), recap = recapFor(at, line, error);
     // An agent may answer a stop with an error: it has answered.
@@ -275,7 +280,7 @@ export const acpProvider = (o: AcpOptions): AcpProvider => {
     named: (listener) => { named = listener; },
     kept: async () => { if (stuck === null) await rejoined(); return live?.resumed === true ? 'held' : 'new'; },
   };
-  return { id: 'acp', toolMode: 'managed', keepsHistory: true, ownEffort: true, holds, threadOf: mind, stream, speaks: (listener) => { spoke = listener; }, ...(o.on === undefined ? {} : { saved }), close: async () => {
+  return { id: 'acp', toolMode: 'managed', keepsHistory: true, ownEffort: true, commands: () => Promise.resolve(shown.commands), holds, threadOf: mind, stream, speaks: (listener) => { spoke = listener; }, ...(o.on === undefined ? {} : { saved }), close: async () => {
     closed = true;
     shut.abort();
     const turn = active;

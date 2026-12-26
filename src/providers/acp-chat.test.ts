@@ -245,6 +245,11 @@ const keeping = (method: Method, over: Parameters<typeof acpAgents>[2] = () => u
     return m.method === method || m.method === 'session/options' ? { result: {} } : undefined;
   };
 };
+/** An agent that answers each method as `says` has it. */
+const saying = (says: ReadonlyMap<string | undefined, (m: AcpMessage, cli: Agent) => object>): NonNullable<Parameters<typeof acpAgents>[2]> => (m, cli) => {
+  const said = says.get(m.method);
+  return said === undefined ? undefined : { result: said(m, cli) };
+};
 const callsOf = (cli: Agent | undefined, method: string): readonly AcpMessage[] => cli?.calls.filter((m) => m.method === method) ?? [];
 
 describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its sessions', (id) => {
@@ -306,10 +311,7 @@ describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its
         return stands();
       }],
     ]);
-    return (m) => {
-      const said = says.get(m.method);
-      return said === undefined ? undefined : { result: said(m) };
-    };
+    return saying(says);
   };
 
   it.each([
@@ -366,4 +368,103 @@ describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its
     expect(c.heard(1, RECAP, FIRST, SECOND, THIRD)).toEqual([0, 0, 1, 1]);
     expect(c.notes()).toEqual([expect.stringContaining('opened again with its whole conversation')]);
   });
+});
+
+type Setting = { readonly id: string; readonly category?: string; readonly type: 'select'; currentValue: string; readonly options: readonly { readonly value: string; readonly name: string }[] };
+const pick = (id: string, category: string, values: readonly string[]): Setting => ({ id, category, type: 'select', currentValue: values[0] ?? '', options: values.map((value) => ({ value, name: value })) });
+/** An agent whose sessions list `commands` as they open, and stand on settings of their own: a mode. */
+const offering = (o: { readonly commands?: readonly object[]; readonly stuck?: string } = {}) => {
+  const sessions = new Map<string, readonly Setting[]>();
+  const fresh = (): readonly Setting[] => [pick('mode', 'mode', ['ask', 'autopilot'])];
+  const stands = (id: string) => ({ configOptions: sessions.get(id) ?? [] });
+  const says = new Map<string | undefined, (m: AcpMessage, cli: Agent) => object>([
+    ['initialize', () => ({ protocolVersion: 1, agentCapabilities: {} })],
+    ['session/new', (_m, cli) => {
+      const sessionId = randomUUID();
+      sessions.set(sessionId, fresh());
+      if (o.commands !== undefined) lists(cli, sessionId, o.commands);
+      return { sessionId, ...stands(sessionId) };
+    }],
+    ['session/set_config_option', (m) => {
+      const { configId, value } = z.object({ configId: z.string(), value: z.string() }).parse(m.params), one = sessions.get(sessionIn(m))?.find((s) => s.id === configId);
+      if (one !== undefined && configId !== o.stuck) one.currentValue = value;
+      return stands(sessionIn(m));
+    }],
+  ]);
+  /** The agent moves a setting by itself, and says so. */
+  const moves = (cli: Agent, id: string, configId: string, value: string): void => {
+    const one = sessions.get(id)?.find((s) => s.id === configId);
+    if (one !== undefined) one.currentValue = value;
+    cli.tool({ sessionUpdate: 'config_option_update', ...stands(id) }, id);
+  };
+  return { answers: saying(says), moves };
+};
+const lists = (cli: Agent, session: string, availableCommands: unknown): void => { cli.tool({ sessionUpdate: 'available_commands_update', availableCommands }, session); };
+const TIDY = { name: 'tidy', description: 'tidies the code', input: { hint: '<folder>' } }, SHIP = { name: 'shipit', description: 'ships it' };
+const setsIn = (cli: Agent | undefined) => callsOf(cli, 'session/set_config_option').map((m) => [m.params?.['configId'], m.params?.['value']]);
+
+describe.each(['acp:cursor', 'acp:copilot'])('the slash commands of the CLI in a chat on %s', (id) => {
+  const listing = async (commands: readonly object[] = [TIDY, SHIP]) => { const agent = offering({ commands }), c = await chat(id, { answers: agent.answers }); await c.says([FIRST, HERE]); return { c, agent }; };
+  const menu = async (c: Awaited<ReturnType<typeof chat>>) => (await c.b.front.cliMenu()).map((row) => row.label);
+
+  it('stand in the menu and in the help as the CLI describes them, from its session’s opening on', async () => {
+    const { c } = await listing();
+    expect(await c.b.front.cliMenu()).toEqual([{ value: '/tidy', label: '/tidy <folder>', description: expect.stringMatching(/tidies the code$/u) as unknown }, { value: '/shipit', label: '/shipit', description: expect.stringMatching(/ships it$/u) as unknown }]);
+    expect(await c.b.front.help('all')).toContain('/tidy <folder> — tidies the code');
+  });
+
+  it('follow a new list in the middle of the conversation, and keep the last one where a list has another shape', async () => {
+    const { c } = await listing(), [cli] = c.chats();
+    if (cli === undefined) throw new Error('no chat started');
+    const session = sessionIn(promptsOf(cli)[0]);
+    lists(cli, session, [SHIP, { title: 'no name' }]);
+    await vi.waitFor(async () => { expect(await menu(c)).toEqual(['/shipit']); });
+    lists(cli, session, 'none');
+    await c.says([SECOND, HERE]);
+    expect(await menu(c)).toEqual(['/shipit']);
+  });
+
+  it('go to the agent as they were typed here, and as words from anyone else', async () => {
+    const { c } = await listing();
+    await c.says(['/tidy src now', HERE], ['/tidy src now', SCRIPT], ['/nothing here', HERE]);
+    expect(c.chats().map((cli) => promptsOf(cli).map(wordsIn).map((said) => said.startsWith('/')))).toEqual([[false, true, false], [false]]);
+    expect(c.chats()[0]?.calls.filter((m) => m.method === 'session/prompt').map(sentIn)[1]).toEqual([{ type: 'text', text: '/tidy src now' }]);
+  });
+
+  it('go alone as the first line of a new session too, and the next line brings it the chat', async () => {
+    const { c } = await listing();
+    c.chats()[0]?.child.emit('close');
+    await c.says(['/tidy', HERE], [SECOND, HERE], [THIRD, HERE]);
+    const said = c.chats().slice(1).flatMap(promptsOf).map(wordsIn);
+    expect([said.length, said[0]]).toEqual([3, '/tidy']);
+    expect(c.heard(1, 'The conversation starts here:', RECAP, FIRST, SECOND, THIRD)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it('never include one that changes the sign-in, the guards or the conversation Briefy holds', async () => {
+    const { c } = await listing([SHIP, ...['logout', 'permissions', 'sandbox', 'clear', 'resume'].map((name) => ({ name, description: `does ${name}` }))]);
+    expect(await menu(c)).toEqual(['/shipit']);
+    await c.says(['/cli permissions', HERE], ['/cli clear', HERE]);
+    expect(c.chats().flatMap(promptsOf).map(wordsIn).filter((said) => said.startsWith('/'))).toEqual([]);
+  });
+
+  it.each([
+    { how: 'is put back, and said', stuck: undefined, opened: 1, says: 'Briefy put it back' },
+    { how: 'ends the session where the CLI does not take it back', stuck: 'mode', opened: 2, says: 'its session ends here' },
+  ])('leave the session’s mode as it was: a change of it $how', async ({ stuck, opened, says }) => {
+    const agent = offering({ commands: [TIDY], ...(stuck === undefined ? {} : { stuck }) }), c = await chat(id, { answers: agent.answers });
+    await c.says([FIRST, HERE]);
+    c.answer.next = (m, cli) => { agent.moves(cli, sessionIn(m), 'mode', 'autopilot'); return ends(m, cli); };
+    await c.says(['/tidy', HERE]);
+    expect(setsIn(c.chats()[0])).toEqual([['mode', 'ask']]);
+    expect(c.notes()).toEqual([expect.stringContaining(says)]);
+    c.answer.next = ends;
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect(c.chats().length).toBe(opened);
+  });
+});
+
+it('Copilot’s other names for what a chat keeps out are kept out too', async () => {
+  const c = await chat('acp:copilot', { answers: offering({ commands: ['yolo', 'allow-all', 'new', 'models', 'shipit'].map((name) => ({ name, description: 'x' })) }).answers });
+  await c.says([FIRST, HERE]);
+  expect((await c.b.front.cliMenu()).map((row) => row.value)).toEqual(['/shipit']);
 });

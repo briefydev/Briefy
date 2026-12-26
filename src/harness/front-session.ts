@@ -234,7 +234,7 @@ const shared = (s: Session, { turnId, kind, input, bare, from, here, launch, con
     // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
     maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
-    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }) }),
+    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }), ...(bare === undefined ? {} : { bare: true }) }),
     ...searchOf(s.search),
   },
   dispatcher: s.dispatcher,

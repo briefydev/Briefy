@@ -1592,7 +1592,10 @@ in the sandbox too:
   and your CLI's own is typed `/cli init`; the menu lists it so. `/model`, `/effort`, `/resume`, `/clear` and `/login` are always
   Briefy's, because they act on the chat Briefy holds or on a sign-in; `/cli model` says so. This is for a line typed at your own keyboard: one sent from a phone or a script reaches the chat as words.
   `/logout`, `/permissions`, `/hooks`, `/sandbox` and `/add-dir` are never passed on: they change your CLI's sign-in or
-  what guards the chat, so Briefy tells you to run them in the CLI itself.
+  what guards the chat, so Briefy tells you to run them in the CLI itself. Cursor and Copilot list their commands once a
+  session is open, so the menu has them after the chat's first line. Copilot's and Cursor's other names for commands that are kept
+  out, such as `/yolo`, are kept out too. If one of their commands changes the session's mode or permissions, Briefy puts them back
+  and says so: `/mode` is what changes them here.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is

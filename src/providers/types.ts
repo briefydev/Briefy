@@ -195,6 +195,8 @@ export type ChatRequest = {
   readonly launch?: Launch;
   /** …and what a session that holds none of the chat is told in front of this line: null where it is told nothing. */
   readonly anew?: () => string | null;
+  /** The line is a command of the CLI's own, typed at this machine: it goes alone, as it is. */
+  readonly bare?: true;
   /** The web searches the turn may make, on a path that bills each (`search.ts`); absent where none is asked for. */
   readonly search?: SearchAllowance;
 };
