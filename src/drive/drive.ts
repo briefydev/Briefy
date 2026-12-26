@@ -21,6 +21,7 @@ import { repeatKey } from './heal.js';
 import type { Flows, Kept } from './flows.js';
 import type { Hands } from './hands.js';
 import { keepFlow, type Sites, type Workflows } from './keep.js';
+import { lateStart, personWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type Words } from './plan.js';
 import { siteOf } from './scope.js';
 import { validate, verificationHandoff } from './validate.js';
@@ -73,10 +74,10 @@ export type DriveDeps = {
   /** A lasting fact the planner learned about an origin (site memory, task row 10): kept for its next goals there,
    *  as `memory` reads them back. Absent on a process with no memory to keep one in. */
   readonly learn?: (origin: string, fact: string) => void;
-  /** A card, and what came of it. */
-  readonly card: (req: PermissionRequest) => Promise<CardSaid>;
+  /** A card, and what came of it. `signal`: the goal stopped waiting, so the card comes down. */
+  readonly card: (req: PermissionRequest, signal?: AbortSignal) => Promise<CardSaid>;
   /** The planner's `ask`: the user's answer, or '' when nobody answered. */
-  readonly question: (what: string) => Promise<string>;
+  readonly question: (what: string, signal?: AbortSignal) => Promise<string>;
   /** Whether a login is kept for the site (T43): the planner is told so, and an `ask` for one is answered by
    *  the daemon — "type it as a secret" — with no card. Absent on a process with no store. */
   readonly login?: (origin: string) => boolean;
@@ -87,6 +88,8 @@ export type DriveDeps = {
    *  filled. */
   readonly stepping?: (steps: readonly PlanStep[]) => void;
   readonly log: (line: string) => void;
+  /** When the call that asked for the goal came in, in ms: the CLI behind it waits only so long (`GOAL.callMs`). */
+  readonly calledAt?: number | undefined;
 };
 
 /** `said`: the line the person typed, when one was (2026-09-24) — the goal is a model's reading of it, and what
@@ -411,6 +414,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
   const kept = d.flows.get({ hands: d.words.hands, origin: siteOf(ask.start), goal: ask.goal });
   const early = await withNoTab(d, ask, kept, began);
   if (early !== null) return ok(early);
+  const late = lateStart(d); if (late !== null) return err(late);
   const opened = await d.open(ask.start);
   if (!opened.ok) return opened;
   const raw = opened.value;
@@ -418,12 +422,12 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     // The first look is not on the clock (T49): the driver's seconds start after it, at the first planner call.
     const first = await raw.look();
     if (!first.ok) return first;
-    const clock = goalClock();
+    const clock = goalClock(), person = personWait(d);
     // The driver keeps the time, which progress moves, and its model doors are made before it is.
     const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
-    const timed: DriveDeps = { ...d, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
+    const timed: DriveDeps = { ...d, card: person.card, question: person.question, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
     const hands = told(clock.hands(raw), d.stepping);
-    const r = driver(timed, ask, hands, { first: first.value, kept });
+    const r = driver(timed, ask, hands, { first: first.value, kept, person });
     clocked.time = r.allowed.time;
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;
     const ready = filled === null ? await planned(timed, r, ask, kept) : await ran(timed, r, filled);

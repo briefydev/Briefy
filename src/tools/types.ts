@@ -251,6 +251,8 @@ export type ToolContext = {
   readonly notRun?: () => void;
   /** The call this is (`dispatch.ts forCall`). */
   readonly callId?: string;
+  /** When this call came in, in ms. */
+  readonly calledAt?: number;
   /** The turn's own stop (the front's): Esc, the next line, or the turn over. A tool that waits — the browser on an
    *  extension being loaded — stops waiting on it. Absent where there is no turn to stop. */
   readonly signal?: AbortSignal;

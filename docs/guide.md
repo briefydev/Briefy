@@ -718,11 +718,13 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). That own
   browser closes once no page is open in it: a task's page closes with the task, and the chat's page stays open. You
   stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`.
-  A goal goes on
-  while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after 250 steps or
-  10 minutes in all, and says which. A goal runs on a worker, so it can wait for a worker's place: its row says what
-  holds it, as a queued task's does, and its 10 minutes start once it has one. A plan used up faster than its time slows
-  new tasks, never a goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
+  A goal goes on while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after
+  250 steps or 10 minutes in all, and says which. The time you take over one of its cards or questions is not counted:
+  the goal goes on once you answer, and asks again if the page changed there meanwhile. Counted from when it was asked
+  for, every wait included, a goal ends after 14 minutes: a card still open then closes with nothing pressed. A goal
+  runs on a worker, so it can wait for a worker's place: its row says what holds it, as a queued task's does, and its
+  10 minutes start once it has one, its 14 when you ask. A plan used up faster than its time slows new tasks, never a
+  goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
   The model
   that plans each press (the planner of a browser or phone goal, or a worker clicking in its own browser) declares
   what the press does: it only reads, it changes the site (a send, a save, a booking), it removes something (a

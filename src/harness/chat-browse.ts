@@ -6,6 +6,7 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Semaphore } from '../core/semaphore.js';
 import { takeAloud } from '../core/slot-wait.js';
+import { TOO_LATE } from '../drive/person-wait.js';
 import { driveInSession, type DriveRoute, type WorkerDrive } from '../drive/worker.js';
 import type { Store } from '../memory/store.js';
 import { taskRequest } from '../memory/task-completion.js';
@@ -142,18 +143,29 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
   }
 };
 
+/** Waits for a worker's place as `id`: null once it has one, else why it never will. The wait ends at `by`, in ms. */
+const placeFor = async ({ d, o, turn, id, pick, by }: ChatClaim & { readonly d: ChatDeps; readonly by: number | undefined }, tell: (text: string) => void): Promise<string | null> => {
+  const late = new AbortController(), timer = by === undefined ? undefined : setTimeout(() => { late.abort(); }, Math.max(0, by - Date.now()));
+  try {
+    await takeAloud(o, { id, group: d.repo, start: (turn.line ?? '') === '' ? pick : { ...pick, asked: true }, signal: AbortSignal.any([late.signal, ...(turn.signal === undefined ? [] : [turn.signal])]) }, tell);
+    return null;
+  } catch (error) {
+    if (chatStopped(turn)) return stopLine;
+    return late.signal.aborted ? TOO_LATE : `cannot start a chat drive: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 /** A chat goal borrows the browse pool and a worker's continuation while the chat call owns its result. */
-const runChat = async <T>({ d, o, turn, work }: Omit<ChatJob<T>, 'id' | 'pick'>, tell: (text: string) => void): Promise<Result<T, string>> => {
+const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pick'> & { readonly by: number | undefined }, tell: (text: string) => void): Promise<Result<T, string>> => {
   if (chatStopped(turn)) return err(stopLine);
   const id = `chat-${randomUUID()}`;
   const pick = chatPick(o, id);
   if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
   const slot = `chat-browse:${id}`;
-  try {
-    await takeAloud(o, { id: slot, group: d.repo, start: (turn.line ?? '') === '' ? pick : { ...pick, asked: true }, signal: turn.signal }, tell);
-  } catch (error) {
-    return err(chatStopped(turn) ? stopLine : `cannot start a chat drive: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  const none = await placeFor({ d, o, turn, id: slot, pick, by }, tell);
+  if (none !== null) return err(none);
   const unwatch = freeWhileAsked(o, slot, (card) => card.taskId === id || (card.callId !== undefined && card.callId === turn.callId));
   try {
     const run = () => chatOnLease({ d, o, turn, id, pick, work });
@@ -165,7 +177,7 @@ const runChat = async <T>({ d, o, turn, work }: Omit<ChatJob<T>, 'id' | 'pick'>,
 };
 
 export const chatBrowseOn = (d: ChatDeps, o: BrowseWorkers): ((turn: ChatTurn) => DriveRoute) =>
-  (turn) => (work, tell = () => undefined, callId) => runChat({ d, o, turn: { ...turn, ...(callId === undefined ? {} : { callId }) }, work }, tell);
+  (turn) => (work, tell = () => undefined, callId, by) => runChat({ d, o, turn: { ...turn, ...(callId === undefined ? {} : { callId }) }, work, by }, tell);
 
 export const chatBrowseOption = (d: ChatDeps, o?: BrowseWorkers): { readonly chatDrive?: (turn: ChatTurn) => DriveRoute } =>
   o === undefined ? {} : { chatDrive: chatBrowseOn(d, o) };
