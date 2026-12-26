@@ -1,5 +1,5 @@
 // Pictures of the built side panel in each of its states, at two widths in both themes, for a person to look at:
-//   bun scripts/panel-shots.mts <folder>
+//   BRIEFY_HOME=$(mktemp -d) bun scripts/panel-shots.mts <folder>
 // It starts a real Chrome with the extension in it, paired with a daemon's front door whose client is a script
 // (`src/evals/panel-stand.ts`). It exits 1 where a state never came up or the page scrolls sideways.
 import { mkdirSync, writeFileSync } from 'node:fs';
