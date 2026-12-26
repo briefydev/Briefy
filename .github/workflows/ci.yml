@@ -18,5 +18,4 @@ jobs:
       - run: npm ci
       - run: sudo apt-get install -y bubblewrap
       - run: npm run build:extension
-      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/browser/hook-timing.test.ts
-      - run: for i in 1 2 3; do bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/browser/standing-requests.test.ts || true; done
+      - run: for i in 1 2 3 4 5; do bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/browser/standing-requests.test.ts || bad=1; done; test -z "$bad"

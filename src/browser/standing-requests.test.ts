@@ -1,7 +1,7 @@
 // A page that listens for news keeps a request open that never ends. A wait passes it by, and still waits for what the
 // page fetches as it loads and for what a press starts. Whatever a page may pass to its own requests still answers.
 // The page's script follows one that takes a second to come, as an app's does: Briefy counts what starts once it is in
-// the page, and the page says whether it was.
+// the page, and the page says whether it was. Each request has its own address: Chrome answers one address in turn.
 import { expect } from 'vitest';
 import { serveApp } from '../evals/app-fixture.js';
 import { onStand, ranError, tabRead, type Eyes } from '../evals/browser-stand.js';
@@ -21,8 +21,8 @@ const listen = () => {
 listen();
 fetch('/list').then(() => say('list', 'Ada: morning'));
 const frame = document.body.appendChild(document.createElement('iframe')).contentWindow;
-const link = Object.assign(document.createElement('a'), { href: '/list' });
-for (const [name, asked] of [['location', location], ['link', link], ['frame URL', new frame.URL('/list', location.href)], ['frame Request', new frame.Request(new URL('/list', location.href))]])
+const link = Object.assign(document.createElement('a'), { href: '/list?link' });
+for (const [name, asked] of [['location', location], ['link', link], ['frame URL', new frame.URL('/list?url', location.href)], ['frame Request', new frame.Request(new URL('/list?request', location.href))]])
   fetch(asked).then((r) => say('list', name + ' answered ' + r.status), (e) => say('list', name + ' failed ' + e));
 document.getElementById('save').addEventListener('click', () => { fetch('/save').then(() => say('said', 'Saved')); });
 document.getElementById('send').addEventListener('click', () => { news.abort(); listen(); say('said', 'Sent'); });
