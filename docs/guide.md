@@ -645,7 +645,13 @@ runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
-tab per role; `/models` prints every model and what each role runs on;
+tab per role, and `/models` prints every model and what each role runs on. Codex answers the chat on its own login,
+which runs no task, so the worker and reviewer tabs have a Codex row of their own. Until you sign in to ChatGPT in
+Briefy, that row says so and <kbd>Enter</kbd> on it signs in. After that you choose Codex there; its models are listed
+once the role is on it, or in a search (`/`). A worker you did not choose then follows a chat on the installed Codex.
+It never follows that chat onto an OpenAI key: where only a key runs Codex, the row says `API key`, and tasks go there
+if you choose it. An installed CLI that only answers the chat, such as Cursor or Copilot, is named in one line on those
+tabs.
 `/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
 type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
 name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key

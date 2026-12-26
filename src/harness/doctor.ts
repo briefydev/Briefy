@@ -142,8 +142,8 @@ const selectedLogins = async (statuses: readonly LoginRow[], found: readonly str
 };
 
 /** Assemble the existing role selector without booting a front, warming workers or saving a choice. */
-const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly cwd: string; readonly repo: string; readonly outcomes: Outcomes }): Promise<{ readonly rows: readonly RoleRow[]; /** The chats offered here, chosen or not, by their rows' ids. */ readonly chats: readonly string[] }> => {
-  const { cwd, repo, outcomes } = place;
+const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly cwd: string; readonly repo: string; readonly held: Pick<HeldDoors, 'plan' | 'outcomes'> }): Promise<{ readonly rows: readonly RoleRow[]; /** The chats offered here, chosen or not, by their rows' ids. */ readonly chats: readonly string[] }> => {
+  const { cwd, repo, held } = place;
   const folder = folderKey(cwd, repo);
   const cli = cliInstallation(), acp = acpInstallation();
   await Promise.all([cli.ready(), planInstallation.ready(), acp.ready()]);
@@ -153,7 +153,7 @@ const doctorRoles = async (config: Config, auth: AuthStatus, place: { readonly c
   const parked = KEYS.filter((k) => config.keys[k.vendor] === 'off').flatMap((k) => [k.worker, ...(k.cli === undefined ? [] : [k.cli])]);
   const input = assignmentInput({
     chosen: () => rolesIn(config, folder), front: () => front, fronts: () => available.map((c) => c.id),
-    workerModel: () => workerModelOf(config, folder), adapters, outcomes: () => outcomes, signedOut: () => signedOutWorkers(auth),
+    workerModel: () => workerModelOf(config, folder), adapters, outcomes: () => held.outcomes, signedOut: () => signedOutWorkers(auth), plan: { held: held.plan },
   }, '', pinFor(config, repo), parked);
   // A worker row that names nothing is not a missing route: the adapter assignment sends the task to is checked
   // (`roles.ts tableRows`, the table every surface reads).
@@ -194,7 +194,7 @@ export const loginsCheck = async (cwd: string = process.cwd()): Promise<Check> =
   // The kept model list the daemon boots from (`discovery.ts loadDiscovered`): without it this process read the dated
   // list alone, and its rows named models no spawn of the daemon's would (an older model of a line for its newest).
   await loadDiscovered(catalogPath());
-  const { rows, chats } = await doctorRoles(config, available, { cwd, repo, outcomes: held.outcomes });
+  const { rows, chats } = await doctorRoles(config, available, { cwd, repo, held });
   const statuses = await roleLogins(rows, available, { held: held.plan, signedIn: held.signedIn });
   const found = foundLogins(auth, config, held);
   if (rows.some((r) => r.model !== '' && r.model !== 'none:no-model') || held.plan || signIn !== null) {

@@ -228,6 +228,14 @@ export const keyVariables = (names?: readonly string[]): readonly string[] => {
 /** Whether Briefy holds a ChatGPT plan now — the ring's word; false before the boot set one. */
 export const planNow = (): boolean => ring?.plan() === true;
 
+/** **The worker that stands for a chat on installed Codex**, whose own login runs no task: the one on the ChatGPT plan
+ *  Briefy holds, or null without that plan. The same worker also runs on an OpenAI key, and a key runs only what the user
+ *  puts on it, so the worker's presence alone never answers this. */
+export const planWorkerOf = (chat: string, plan: { readonly held: boolean } = { held: planNow() }): string | null => {
+  const { installed, adapter } = specOf('openai').plan;
+  return plan.held && chat === `${installed.family}:cli` ? adapter : null;
+};
+
 /** The plan Claude Code says it is on (`claude auth status`, read at detection, `auth.ts`), or null. */
 let claudePlan: string | null = null;
 export const useSessionPlan = (plan: string | null): void => {

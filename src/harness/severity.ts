@@ -42,10 +42,22 @@ export const reviewFailed = (had: RowReview | undefined): RowReview => ({ state:
 
 /** A finding set down to a nit by evidence against it, the reason first: `not a blocker, as <why> — <claim>`. Every row a
  *  claim reaches clips its tail (`fix-line.ts clip`), so a reason written after a long claim would be the part cut. */
-export const setDown = <F extends { readonly severity: string; readonly claim: string }>(f: F, why: string): F => ({ ...f, severity: QUIET, claim: `not a blocker, as ${why} — ${f.claim}` });
+const setDown = <F extends { readonly severity: string; readonly claim: string }>(f: F, why: string): F => ({ ...f, severity: QUIET, claim: `not a blocker, as ${why} — ${f.claim}` });
 
 /** A must-fix set down with nothing showing it fixed: its own claim stays with it, for the merge that leaves it so. */
 export const leftUnfixed = <F extends Finding>(f: F, why: string): F => ({ ...setDown(f, why), unfixed: f.claim });
+/** A must-fix its own check showed fixed: settled, and drawn so. */
+export const shownFixed = <F extends Finding>(f: F, why: string): F => ({ ...setDown(f, why), fixed: f.claim });
+type Settled = Pick<Finding, 'severity' | 'superseded' | 'fixed'>;
+const settledWord = (f: Settled): string | null => (f.superseded !== undefined ? 'set aside' : f.fixed !== undefined ? 'fixed' : null);
+/** The word a finding is drawn with: what settled it, else how bad it is. */
+export const foundWord = (f: Settled): string => settledWord(f) ?? f.severity;
+export const openIn = <F extends Settled>(findings: readonly F[]): readonly F[] => findings.filter((f) => settledWord(f) === null);
+/** `1 fixed`, `2 set aside`: how many of these each way of settling took; none where all are open. */
+export const settledSaid = (findings: readonly Settled[]): readonly string[] => {
+  const by = Map.groupBy(findings.flatMap((f) => settledWord(f) ?? []), (word) => word);
+  return [...by].map(([word, all]) => `${String(all.length)} ${word}`);
+};
 export const unfixedIn = (findings: readonly Finding[]): readonly Finding[] => findings.filter((f) => f.superseded === undefined && f.unfixed !== undefined);
 /** What a merge says of the must-fix it carries: how many, and the first of them; '' where none. */
 export const openSaid = (findings: readonly Finding[]): string => {

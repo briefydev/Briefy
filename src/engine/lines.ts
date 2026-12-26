@@ -52,6 +52,8 @@ export type LineDeps = {
   readonly echo: (text: string) => void;
   /** A frame is due: the line changed what is on the screen. */
   readonly changed: () => void;
+  /** The daemon's list of models read again: a sign-in run here changes its rows, and an open picker draws them. */
+  readonly fronts?: () => Promise<void>;
   /** What waits is looked at again: a line may go out now (`loop.ts settle`). */
   readonly settle: () => void;
   /** `/repo add` with nothing after it: the machine's own folder picker (§C11). With a path after it the line
@@ -100,7 +102,7 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
     if (!CHATGPT_SIGN_IN.test(line)) return false;
     d.echo(shown);
     if (rooms.login === undefined) d.say('this client has no terminal for the sign-in — `briefy login chatgpt` in one');
-    else void signInChatgpt(s, { ...rooms.login, say: d.say });
+    else void signInChatgpt(s, { ...rooms.login, say: d.say }).then(d.fronts);
     return true;
   };
 

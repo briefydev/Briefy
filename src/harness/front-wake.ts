@@ -1,15 +1,12 @@
-// **The front wakes when something lands** (tasks 2026-09-17 row 1). Nothing fed `task.done`, `task.failed` or a
-// report into the front session, so it said "#76 hasn't reported back" eighty seconds after #76 was done and never
-// said #77 failed at all. Every landing on this repo's bus becomes a turn nobody typed: the daemon hands the
-// front one line of news, and the front reports first and unasked — "#76 done: 6 local branches, no remotes —
-// say `drop both` and I'll do it". A landing while a turn is running waits, and lands with whatever else landed.
+// **The front wakes when something lands.** Every landing on this repo's bus becomes a turn nobody typed: the daemon hands
+// the front one line of news, and the front reports first and unasked. A landing while a turn is running waits, and lands
+// with whatever else landed.
 //
-// **One voice for what happens** (the sixth walk, 2026-11-29: ten chat lines said one thing twice, or disagreed).
-// This line is the chat's voice for a landing; `ui/screens/news-said.ts` hides any row it repeats. Three rules keep it so:
+// **One voice for what happens.** This line is the chat's voice for a landing; `ui/screens/news-said.ts` hides any row it
+// repeats. Three rules keep it so:
 //   1. A part that decides sends a typed event, never a sentence that says again what another event said.
 //   2. A command's later answer says nothing where the work's own event already spoke.
 //   3. The chips (`ui/offer.ts`) and the news read the same typed fields and the same word builders (`core/words.ts`).
-// `ui/conversation.test.ts` replays the walk's events: each decision is exactly one drawn line, with one command.
 import { NOT_STARTED } from '../core/board.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
@@ -233,16 +230,12 @@ const racing = (): { readonly heard: (e: Stamped) => string | null | undefined }
   };
 };
 
-/** A task's done news waits for its review, and the two land as one report (the first run, 2026-09-30: "type /merge 1
- *  to land it", and a breath later "the review found 1 must-fix"). Every road a review takes ends in a verdict, a
+/** A task's done news waits for its review, and the two land as one report. Every road a review takes ends in a verdict, a
  *  review waived or off, or a word on the row that there is none (`review.ts routeDone`) — or a hold on the row, as a leg
- *  that changed nothing ends with what its review found still standing (the fifth walk, `review-size.ts standsUnchanged`):
- *  its done waited the whole hold for a verdict nothing would give. One that never ends lets the
- *  news go after `FRONT.reviewHoldMs`. **Only work a review reads waits, and never past its goal** (the third walk,
- *  2026-11-28): a goal's final check is a review itself — no review of it ever comes — so its done line waited the whole
- *  hold and was said ten minutes after the goal was merged, under an unrelated pause. A review's own done is not held;
- *  a goal that ends lets its steps' held news go just before its own line, and one merged drops what is still held:
- *  news of a step is never said after its goal landed. */
+ *  that changed nothing ends with what its review found still standing (`review-size.ts standsUnchanged`). One that never
+ *  ends lets the news go after `FRONT.reviewHoldMs`. **Only work a review reads waits, and never past its goal**: a goal's
+ *  final check is a review itself, and a review's own done is not held; a goal that ends lets its steps' held news go just
+ *  before its own line, and one merged drops what is still held: news of a step is never said after its goal landed. */
 const reviewing = (late: (news: News) => void, taskOf: TaskOf): { readonly heard: (e: Stamped, news: News | null) => News | null } => {
   const held = new Map<string, { readonly news: News; readonly timer: ReturnType<typeof setTimeout> }>();
   const letGo = (taskId: string): News | null => {

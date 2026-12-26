@@ -1,7 +1,7 @@
 // A9: every finished task already recorded which adapter ran it and how it ended, and nothing read those rows
 // back — the learning wire was built at both ends and connected at neither (R29). This is the reading half; the
 // ordering itself is E28's subject.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { adapterOf, bootScriptedMany, NO_AUTH, quotaStub, reportEvent, runOne, taskState } from '../evals/kit.js';
 import { createAssign, successRate, tasksHere, type Assign, type AssignOptions, type AssignTask, type Policy } from './assign.js';
@@ -10,7 +10,7 @@ import { freshStore, held, savedConfig } from './fixture.js';
 import { clearRole, commandNamed, formOf } from '../core/commands.js';
 import { createBus } from '../core/events.js';
 import { discovered, EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
-import { KEYS } from '../providers/keys.js';
+import { KEYS, useKeyRing } from '../providers/keys.js';
 import { tempDir } from '../workers/fixture.js';
 import { fixLineOf } from './fix-line.js';
 import type { WorkerModel } from './worker-model.js';
@@ -18,7 +18,7 @@ import type { Mode } from '../core/intent.js';
 import { asAdapterId, familyOfAdapter, NO_CONTROLS, type AdapterId, type Capability, type WorkerAdapter } from '../workers/adapter.js';
 import type { Quota } from './quota.js';
 import type { RepoPolicy } from './light.js';
-import type { Role } from './roles.js';
+import { roleRunsSaid, type Role } from './roles.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { fakeDone } from './completion-fixture.js';
 
@@ -209,6 +209,44 @@ describe('E28 assignment table', () => {
     expect(after).toEqual(placed(0, new Map()));
     expect([after.order[0]?.adapter, after.row?.by, after.row?.why]).toEqual([id, 'follows the model you chose', 'the family answering you, on the model its CLI is set to']);
   });
+  // The installed CLI's own login runs no task, so its chat names a worker only through the plan Briefy holds.
+  describe('a chat on installed Codex', () => {
+    const other = asAdapterId(KEYS.find((k) => k.plan.adapter !== 'codex')?.plan.adapter ?? '');
+    if (other === null) throw new Error('another installed CLI runs tasks');
+    const OTHER = declared(other, { models: ['x-one'] }), CODEX = declared('codex', { models: ['gpt-a', 'gpt-b'] });
+    afterEach(() => { useKeyRing(null); });
+    const on = (o: { readonly plan: boolean }, over: Partial<AssignOptions> = {}): Assign => {
+      useKeyRing({ sealed: () => (o.plan ? null : 'sk-kept-in-briefy-0123456789'), off: () => false, plan: () => o.plan });
+      return createAssign(optionsOf({ adapters: [OTHER, CODEX], front: () => 'codex-native-thread:cli', ...over }));
+    };
+    const first = (assign: Assign): string | undefined => assign.rank(taskOf(LARGE))[0]?.adapter;
+    const said = (assign: Assign): string => assign.roles().flatMap((r, _i, rows) => (r.role === 'worker' ? [roleRunsSaid(r, rows)] : [])).join('\n');
+
+    it('is followed by the worker on the ChatGPT plan, and the reviewer stays off the writer’s model', () => {
+      const assign = on({ plan: true });
+      expect(first(assign)).toBe('codex');
+      expect(said(assign)).toBe('worker: its own default model — the same as your chat');
+      expect(assign.roles().find((r) => r.role === 'worker')?.why).toBe('the family answering you, on the model its CLI is set to');
+      expect(assign.roles().find((r) => r.role === 'reviewer')?.model).toBe('codex:gpt-a');
+    });
+
+    it('is not followed onto an OpenAI key, which runs only what the user puts on it', () => {
+      const assign = on({ plan: false });
+      expect(assign.rank(taskOf(LARGE)).map((p) => p.adapter)).toEqual([other]);
+      expect(said(assign)).toMatch(/^worker: /u);
+      expect(said(assign)).not.toContain('the same as your chat');
+      expect(first(on({ plan: false }, { chosen: () => ({ worker: 'codex' }) }))).toBe('codex');
+    });
+
+    it('gives way to a chosen worker, a repo pin and a task pin', () => {
+      expect(first(on({ plan: true }, { chosen: () => ({ worker: `${other}:x-one` }) }))).toBe(other);
+      expect(first(on({ plan: true }, { saved: { policy: 'balanced', pin: other } }))).toBe(other);
+      const pinned = on({ plan: true });
+      expect(pinned.pin('1', other).ok).toBe(true);
+      expect(first(pinned)).toBe(other);
+    });
+  });
+
   it('a measured outcome is cited', () => {
     const measured = ranked({}, {}, new Map([['codex', { done: 3, failed: 1 }]]));
     expect(measured.reason('codex', { taskId: '1', mode: 'run' })).toContain('3/4 done here');
