@@ -837,6 +837,22 @@ describe('a codex chat in its own harness (task row 99)', () => {
     expect(answerers.has('th1')).toBe(false);
   });
 
+  it.each([['chatgpt', undefined, 0], ['apiKey', false, 1], ['amazonBedrock', false, 0]] as const)('makes pictures on a ChatGPT plan alone, and says once why an API key does not: %s', async (type, feature, notes) => {
+    fresh();
+    const original = server.call.bind(server);
+    const wire = vi.spyOn(server, 'call').mockImplementation((method, params) => (method === 'account/read' ? Promise.resolve(ok({ account: { type }, requiresOpenaiAuth: true })) : original(method, params)));
+    const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', tools: [{ name: 'board', description: 'the board', inputSchema: { type: 'object' }, shape: {} }], dispatch: () => Promise.resolve(ok(null)), own: OPEN_DOOR });
+    try {
+      const heard = [...await events(p, request('one')), ...await events(p, request('two'))];
+      const { config } = z.object({ config: z.object({ features: z.record(z.string(), z.boolean()) }) }).parse(sent('thread/start')[0]);
+      expect(config.features['image_generation']).toBe(feature);
+      expect(heard.filter((e) => e.type === 'unmodeled' && e.text.includes('makes no pictures'))).toHaveLength(notes);
+    } finally {
+      await p.close();
+      wire.mockRestore();
+    }
+  });
+
   it('keeps your servers off on a thread with nobody to answer their asks', async () => {
     fresh();
     const wire = configReads(() => ok({ config: {}, layers: [{ name: { type: 'user' }, config: { mcp_servers: { mine: { command: '/user/tool', default_tools_approval_mode: 'approve' } } } }] }));

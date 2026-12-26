@@ -51,6 +51,28 @@ describe('codexHarness', () => {
     await vi.waitFor(() => { expect(events.at(-1)).toMatchObject({ type: 'tool.result', callId: 'v2', output: 'a picture Briefy could not read' }); });
   });
 
+  it('draws the picture Codex made, says where its file is, and says why there is none', async () => {
+    const { dir, door, events } = checkoutDoor(), { observe } = codexHarness(door, dir);
+    const data = pngOf(6, 4, () => [0, 128, 255]).toString('base64'), file = join(dir, 'made.png');
+    writeFileSync(file, Buffer.from(data, 'base64'));
+    const picture = (id: string, extra: Record<string, unknown>): Record<string, unknown> => ({ type: 'imageGeneration', id, revisedPrompt: null, result: '', ...extra });
+    observe(notice('item/started', picture('p1', { status: 'in_progress' })));
+    expect(events.at(-1)).toMatchObject({ type: 'tool.called', callId: 'p1', name: 'picture' });
+    const ends = async (id: string, extra: Record<string, unknown>): Promise<unknown> => {
+      observe(notice('item/completed', picture(id, extra)));
+      return vi.waitFor(() => {
+        const row = events.find((e) => e.type === 'tool.result' && e.callId === id);
+        if (row?.type !== 'tool.result') throw new Error('no row yet');
+        return row.output;
+      });
+    };
+    expect(await ends('p1', { status: 'completed', savedPath: file })).toBe(`saved to ${file}\n[image · 6×4]`);
+    await vi.waitFor(() => { expect(events.at(-1)).toMatchObject({ type: 'turn.picture', callId: 'p1', png: data }); });
+    // With no file, the picture is the one its item carries.
+    expect(await ends('p2', { status: 'completed', result: data })).toBe('Codex saved no file of it\n[image · 6×4]');
+    expect(JSON.stringify(await ends('p3', { status: 'failed', failure: { type: 'usageLimitExceeded', limitId: 'images', resetsAt: null } }))).toContain('the ChatGPT plan has none left for now');
+  });
+
   it('runs a command made only of reads silently, and puts any other to the dial', async () => {
     const { h, door } = heardDoor();
     const { answer, observe } = codexHarness(door, '/r'), ask = 'item/commandExecution/requestApproval';

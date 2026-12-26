@@ -14,7 +14,7 @@
 // reaches the server. An older Codex asks the same as a question of the item; both are read by `codex-tool-asks.ts`.
 //
 // What stays off: what acts where no ask reaches (apps and plugins, whose tools ask nothing of the client), the CLI's
-// own browser, computer use and pictures, its goals (one left open starts turn after turn that nobody asked for), its
+// own browser and computer use, pictures on a login that is billed for each (`codex-pictures.ts`), its goals (one left open starts turn after turn that nobody asked for), its
 // auto-reviewer (it would answer asks in Briefy's place), its hooks, and anything a newer CLI adds until it is read here
 // (R23). Its sub-agents are no feature: the model's catalog hands them out, and `codex-agents.ts` counts and stops them.
 import { resolve } from 'node:path';
@@ -24,6 +24,7 @@ import { tryCatch } from '../core/result.js';
 import { tellRefused, tellWaited } from './codex-refused.js';
 import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
 import { commandOf, deltaOf, fromItsFolder, list, pathsOf, readsOf } from './command-actions.js';
+import { madePicture } from './codex-pictures.js';
 import { pictureAt } from './picture.js';
 import { shownPath, type FileDoing, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
 import { CODEX_SPEAKER, plainly, typeIn } from '../workers/plainly.js';
@@ -119,6 +120,12 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
     if (!done) return;
     own.seen(id, { kind: 'read', path }, { name: 'read_file', input: { path: shownPath(cwd, path) } });
     void tryCatch(() => pictureAt(path)).then((r) => { own.said(id, r.ok && r.value !== null ? [{ type: 'image', mimeType: r.value.mediaType, data: r.value.data }] : 'a picture Briefy could not read', false); });
+  },
+  // Made without an ask, and slowly: its row stands from the start.
+  imageGeneration: (own, item, { done }) => {
+    const id = text(item['id']);
+    if (!done) own.seen(id, { kind: 'other', name: 'picture', input: {} }, { name: 'picture', input: {} });
+    else void madePicture(item).then(({ blocks, failed }) => { own.said(id, blocks, failed); });
   },
   // Its query is known only once it is done.
   webSearch: (own, item, { done }) => {
