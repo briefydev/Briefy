@@ -8,7 +8,7 @@
 // interrupted a worker that was already gone; a pool that closed under the park; and an answer the resumed leg never
 // used, which outlived it. Since a kill takes its task's cards down (`ask.ts withdraw`), a kill on the card ends the
 // wait before any park, and the kill read before the wait is reached only by one that lands while a park is under way.
-import { describe, expect } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -866,6 +866,9 @@ describe('a card nobody answered, raised inside a call of a tool of Briefy’s o
     expect(r.seen.filter((e) => e.type === 'task.done' || e.type === 'task.failed' || e.type === 'task.paused').map((e) => e.type)).toEqual(['task.done']);
   }, caseMs(4));
 });
+
+// For the whole file, as every mock is; the case below is the one that waits on the watch.
+vi.mock('../core/budgets.js', async (importOriginal) => (await import('../core/budgets-fixture.js')).quickWatch(await importOriginal()));
 
 // Bench task h-56675221 (2026-11-16): the check green, then red for six runs while the worker renamed a function across
 // files, each run on a tree it had changed. Its turn was cut at the first streak to tell it the step it had just
