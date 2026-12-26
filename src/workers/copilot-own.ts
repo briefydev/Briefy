@@ -77,7 +77,11 @@ const edited = (input: unknown): readonly OwnCall[] => {
   const path = fieldOf(input, 'path');
   return path === null ? patchCalls(patchIn(input)) : [{ kind: 'edit', path }];
 };
-const typed = (input: unknown): readonly OwnCall[] => { const command = fieldOf(input, 'input'); return command === null ? [] : [{ kind: 'shell', command, asYou: true }]; };
+/** Text typed into a running terminal, as shell lines: Copilot writes Enter as `{enter}`, which ends no line for a reader of shell. */
+const typed = (input: unknown): readonly OwnCall[] => {
+  const text = fieldOf(input, 'input');
+  return text === null ? [] : [{ kind: 'shell', command: text.replaceAll(/\{enter\}|\r/giu, '\n'), asYou: true }];
+};
 const viewed = (input: unknown): readonly OwnCall[] => { const path = fieldOf(input, 'path'); return path === null ? [] : [{ kind: 'read', path }]; };
 const searched = (input: unknown): readonly OwnCall[] => searchCalls(input, { path: fieldOf(input, 'path') === null ? 'paths' : 'path', files: 'glob' });
 /** To a hook under these events' names, Copilot names its tools as the CLI does whose names they are, and the rest by its own. */

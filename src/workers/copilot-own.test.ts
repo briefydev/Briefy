@@ -146,7 +146,7 @@ describe('its calls', () => {
   const patch = '*** Begin Patch\n*** Update File: a\n@@\n-x\n+y\n*** Delete File: b\n*** End Patch';
   const patched = [{ kind: 'edit', path: '/w/a' }, { kind: 'shell', command: 'rm -- \'b\'', asYou: true }];
   it.each([
-    ['Bash', { command: 'git push' }, [{ kind: 'shell', command: 'git push', asYou: true }]], ['Bash', null, []], ['write_bash', { input: 'git push{enter}' }, [{ kind: 'shell', command: 'git push{enter}', asYou: true }]],
+    ['Bash', { command: 'git push' }, [{ kind: 'shell', command: 'git push', asYou: true }]], ['Bash', null, []], ['write_bash', { input: 'cd sub{enter}git push{enter}' }, [{ kind: 'shell', command: 'cd sub\ngit push\n', asYou: true }]],
     ['Read', { path: '.env' }, [{ kind: 'read', path: '/w/.env' }]], ['Write', { path: '/a', file_text: '' }, [{ kind: 'edit', path: '/a' }]], ['Edit', { path: '/a' }, [{ kind: 'edit', path: '/a' }]],
     ['Edit', patch, patched], ['Edit', { patch }, patched], ['Edit', { input: patch }, patched],
     ['Grep', { pattern: 'a', path: '.env' }, [{ kind: 'read', path: '/w/.env' }]], ['Grep', { pattern: 'a', paths: '.env' }, [{ kind: 'read', path: '/w/.env' }]], ['Grep', { pattern: 'a', glob: '.env*' }, [{ kind: 'read', path: '/w', files: ['/w/.env*'] }]],
