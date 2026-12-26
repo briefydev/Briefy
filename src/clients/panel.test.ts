@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { Peer, PeerEnd } from '../browser/channel.js';
 import { boardRow } from '../core/board-row.js';
-import { createBus, type Stamped } from '../core/events.js';
+import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { boardResult, encode } from '../core/rpc.js';
 import { fetchAll } from '../engine/attach.js';
@@ -15,6 +15,7 @@ import { readLine, type Client } from '../ui/client.js';
 import { emptyTree, reduceTree, restoreTree } from '../ui/tree.js';
 import { served } from './mcp.js';
 import { panelDoor, panelOf, rowsOf } from './panel.js';
+import { scriptedClient as fakeClient } from './panel-fixture.js';
 
 const stamp = { seq: 1, at: 0, repo: '' };
 const tick = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -37,22 +38,6 @@ const fakePeer = (): { readonly peer: Peer; readonly said: Said[]; readonly clos
     onClose: (l) => (ears.close = l),
   };
   return { peer, said, closed, speak: (m) => { ears.text(JSON.stringify(m)); }, hangUp: () => { ears.close({ by: 'peer', code: null }); } };
-};
-
-type Call = { readonly method: string; readonly params: unknown };
-/** A client of the daemon by script: every call kept, answered from `answers`; events on a bus of the test's. */
-const fakeClient = (answers: Readonly<Record<string, unknown>>): { readonly client: Client; readonly calls: Call[]; readonly emit: (e: Stamped) => void; readonly closed: () => boolean } => {
-  const calls: Call[] = [];
-  const bus = createBus();
-  let closed = false;
-  const answer = (method: string): Result<unknown, string> => (method in answers ? ok(answers[method]) : err(`unknown method: ${method}`));
-  const client: Client = {
-    call: (method, params) => Promise.resolve((calls.push({ method, params }), answer(method))),
-    attach: () => undefined,
-    onEvent: (l) => bus.subscribe(l),
-    close: () => void (closed = true),
-  };
-  return { client, calls, emit: (e) => bus.emit(e), closed: () => closed };
 };
 
 const STATUS = { candidate: 'c', prefixHash: 'h', busy: false, pending: [{ questionId: 'q1', text: 'merge?', options: ['yes', 'no'], consequences: { yes: 'lands it' } }], quota: {}, card: '', adapters: [], terminals: [], theme: 'clay', relay: false, profile: 'manual', shadow: { state: 'off' } };

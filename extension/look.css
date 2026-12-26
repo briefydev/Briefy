@@ -1,0 +1,87 @@
+/* The look of the extension's pages, declared once: a change of taste is an edit of these variables. The colours are
+   the terminal's clay and paper themes (`src/ui/paint/palettes.ts`); `src/clients/panel-look.test.ts` holds the two
+   equal and every text colour at 4.5 to 1 or more on each ground it is set on. */
+:root {
+  color-scheme: dark light;
+
+  --ground: #11111d;
+  --raise: #1f1e2e;
+  --well: #0a0a13;
+  --bubble: #33201a;
+  --line: #33334c;
+  --text: #e4ebe6;
+  --strong: #ebf9f2;
+  --quiet: #9ca7a2;
+  --link: #5fd7af;
+  --accent: #d97757;
+  --on-accent: #141413;
+  --busy: #f6e2a6;
+  --wait: #ffd166;
+  --good: #3fcdb0;
+  --bad: #ff6b6b;
+  --mark: #ff4fa3;
+
+  --font: -apple-system, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  --size: 15px;
+  --size-small: 13px;
+  --size-title: 24px;
+  --leading: 1.5;
+  --weight: 600;
+
+  --radius-small: 6px;
+  --radius: 10px;
+  --radius-large: 16px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --target: 44px;
+  --dot: 8px;
+  --mark-small: 24px;
+  --mark-large: 56px;
+  --ring: 2px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --ground: #f4efe6;
+    --raise: #fbf8f2;
+    --well: #e8e1d4;
+    --bubble: #f5e1d7;
+    --line: #d8d0c2;
+    --text: #2a2622;
+    --strong: #1e1b18;
+    --quiet: #645d54;
+    --link: #2b4bb5;
+    --on-accent: #1e1b18;
+    --busy: #8c7500;
+    --wait: #a66d0c;
+    --good: #0d7a8c;
+    --bad: #c43d3d;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--text); font: var(--size)/var(--leading) var(--font); overflow-wrap: anywhere; }
+h1, h2, p { margin: 0; }
+h1, h2 { color: var(--strong); font-weight: var(--weight); }
+h1 { font-size: var(--size); }
+h2 { font-size: var(--size-title); line-height: 1.2; }
+code { font-family: var(--mono); font-size: 0.93em; color: var(--strong); }
+:focus-visible { outline: var(--ring) solid var(--strong); outline-offset: var(--ring); }
+
+button { min-width: var(--target); min-height: var(--target); padding: var(--space-2) var(--space-4); background: transparent; color: var(--strong); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-weight: var(--weight); cursor: pointer; }
+button:hover { background: var(--bubble); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+.mark { flex: none; width: var(--mark-small); height: var(--mark-small); color: var(--strong); }
+.mark.large { width: var(--mark-large); height: var(--mark-large); }
+#mark rect { fill: var(--mark); }
+.dot { flex: none; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--quiet); }
+.glyph { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.quiet { color: var(--quiet); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

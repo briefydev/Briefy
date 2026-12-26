@@ -10,7 +10,10 @@
 // there, and the daemon is told whenever it changes.
 import type { FromPanel, ToPanel } from '../src/browser/protocol.js';
 import type { Named } from './context.js';
+import { isRecord, must } from './page.js';
+import { drawBoard } from './panel-board.js';
 import { installLines, type Line } from './panel-lines.js';
+import { showLink } from './panel-link.js';
 import { openDoor } from './handshake.js';
 
 const BACKOFF_MIN_MS = 1000;
@@ -18,18 +21,11 @@ const BACKOFF_MAX_MS = 30_000;
 const DOUBLE = 2;
 const NO_TAB = -1;
 
-const must = (id: string): HTMLElement => {
-  const el = document.getElementById(id);
-  if (el === null) throw new Error(`panel.html has no #${id}`);
-  return el;
-};
-const link = must('link');
 const chip = must('chip');
 const what = chip.querySelector<HTMLElement>('.what');
 const input = must('input');
 const form = must('ask');
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isNamed = (v: unknown): v is Named => isRecord(v) && typeof v['tabId'] === 'number' && isRecord(v['context']) && typeof v['context']['url'] === 'string';
 
 let socket: WebSocket | null = null;
@@ -39,6 +35,8 @@ let trusted: WebSocket | null = null;
 let backoffMs = BACKOFF_MIN_MS;
 let retry: ReturnType<typeof setTimeout> | null = null;
 let named: Named | null = null;
+/** Why the daemon turned this session away, kept past the close that follows it; '' while it has not. */
+let refused = '';
 
 const ready = (): boolean => socket !== null && socket === trusted && socket.readyState === WebSocket.OPEN;
 const send = (m: FromPanel): void => {
@@ -46,13 +44,7 @@ const send = (m: FromPanel): void => {
 };
 const lines = installLines({
   onAnswer: (questionId, answer) => { send({ type: 'answer', questionId, answer }); },
-  onMore: (rows) => { send({ type: 'finished', rows }); },
 });
-
-const state = (word: string, cls: 'on' | 'off' | ''): void => {
-  link.textContent = word;
-  link.className = cls;
-};
 
 const str = (p: Record<string, unknown>, key: string): string => (typeof p[key] === 'string' ? p[key] : '');
 const isRow = (v: unknown): v is { id: string; state: string; brief: string } => isRecord(v) && typeof v['id'] === 'string' && typeof v['state'] === 'string' && typeof v['brief'] === 'string';
@@ -116,8 +108,11 @@ const hear = (m: ToPanel): void => {
     lines.push({ who: 'briefy', text: '', turnId: m.turnId, open: true });
   } else if (m.type === 'delta') replied(m.turnId, m.text);
   else if (m.type === 'done') replied(m.turnId, null);
-  else if (m.type === 'rows') lines.rows(m);
-  else state(`the daemon says: ${m.text}`, 'off');
+  else if (m.type === 'rows') drawBoard(m, (rows) => { send({ type: 'finished', rows }); });
+  else {
+    refused = m.text;
+    showLink('refused', refused);
+  }
 };
 
 const schedule = (): void => {
@@ -142,7 +137,7 @@ const connect = async (): Promise<void> => {
   if (socket !== null) return;
   const p = await paired();
   if (p === null) {
-    state('not paired — run briefy in a terminal; briefy browser pair registers the host in this browser', 'off');
+    showLink('unpaired');
     return;
   }
   const { ws, proof } = openDoor('/front', p);
@@ -157,13 +152,14 @@ const connect = async (): Promise<void> => {
     };
     send({ type: 'hello', proof: mine });
     if (named !== null) send({ type: 'context', tabId: named.tabId, context: named.context });
-    state('connected', 'on');
+    refused = '';
+    showLink('connected');
   });
   ws.onclose = () => {
     if (socket !== ws) return;
     socket = null;
     lines.closeAll();
-    state('disconnected — reconnecting', 'off');
+    showLink(refused === '' ? 'away' : 'refused', refused);
     schedule();
   };
   ws.onerror = () => {
@@ -206,6 +202,14 @@ input.addEventListener('keydown', (e) => {
     submit();
   }
 });
+/** A starting line goes into the composer, under what is written there already, and is sent by nobody but the user. */
+for (const start of document.querySelectorAll<HTMLElement>('[data-start]')) {
+  start.addEventListener('click', () => {
+    if (!(input instanceof HTMLTextAreaElement)) return;
+    input.value = [input.value.trim(), start.dataset['start'] ?? ''].filter((l) => l !== '').join('\n');
+    input.focus();
+  });
+}
 must('tab').addEventListener('click', () => {
   void chrome.runtime.sendMessage({ type: 'this-tab' });
 });

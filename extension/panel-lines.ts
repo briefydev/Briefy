@@ -2,9 +2,10 @@
 // closed and opened again, or a daemon that went away and came back, shows what was said. A line is one of
 // three voices — what you typed, what the front replied (open while it streams), what the daemon said (a task
 // done, a card) — and a card is a line with the answers under it as buttons, until one is taken anywhere. The
-// buttons speak through `onAnswer`, to the socket the panel holds; so does the board's own, which asks for more of the
-// finished tasks where its rows are not all of them.
-import type { ToPanel } from '../src/browser/protocol.js';
+// buttons speak through `onAnswer`, to the socket the panel holds. A reply is drawn from its Markdown (`reply.ts`);
+// every other line is its text.
+import { isRecord, made, must } from './page.js';
+import { replyIn, type Reply } from './reply.js';
 
 export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; readonly turnId?: string; open?: boolean; readonly questionId?: string; readonly options?: readonly string[]; taken?: string };
 
@@ -12,22 +13,12 @@ export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; re
 const SCROLLBACK_LINES = 400;
 const KEEP = 'scrollback';
 const KEEP_DEBOUNCE_MS = 100;
-/** How many more finished tasks one press asks for. */
-const MORE_FINISHED = 20;
+/** Whose words a line is, for a reader that does not see its side or its colour. */
+const VOICE = { you: 'You', briefy: 'Briefy', daemon: 'News from Briefy' } as const;
 
-const must = (id: string): HTMLElement => {
-  const el = document.getElementById(id);
-  if (el === null) throw new Error(`panel.html has no #${id}`);
-  return el;
-};
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isLine = (v: unknown): v is Line => isRecord(v) && (v['who'] === 'you' || v['who'] === 'briefy' || v['who'] === 'daemon') && typeof v['text'] === 'string';
 
-type Board = Omit<Extract<ToPanel, { type: 'rows' }>, 'type'>;
-
-/** What the buttons say to the daemon: a card's answer, and how many finished tasks to list from now on. */
-type Said = { readonly onAnswer: (questionId: string, answer: string) => void; readonly onMore: (rows: number) => void };
+type Said = { /** A card's button pressed. */ readonly onAnswer: (questionId: string, answer: string) => void };
 
 export type Lines = {
   readonly push: (line: Line) => void;
@@ -38,16 +29,25 @@ export type Lines = {
   readonly redraw: (line: Line) => void;
   /** Every reply still open is closed — a daemon that restarted will not finish it. */
   readonly closeAll: () => void;
-  readonly rows: (board: Board) => void;
   /** What the session kept, drawn again. */
   readonly restore: () => Promise<void>;
 };
 
-export const installLines = ({ onAnswer, onMore }: Said): Lines => {
+/** A line's place on the page; a reply is drawn on from where it was. */
+type Drawn = { readonly node: HTMLElement; readonly reply?: Reply };
+
+const newlyDrawn = (line: Line): Drawn => {
+  const node = made('div');
+  node.role = 'group';
+  node.ariaLabel = line.questionId === undefined ? VOICE[line.who] : 'Briefy asks';
+  return line.who === 'briefy' ? { node, reply: replyIn(node) } : { node };
+};
+
+export const installLines = ({ onAnswer }: Said): Lines => {
   const main = must('lines');
-  const board = must('rows');
+  const heard = must('heard');
   const lines: Line[] = [];
-  const nodes = new Map<Line, HTMLElement>();
+  const nodes = new Map<Line, Drawn>();
   let keeping: ReturnType<typeof setTimeout> | null = null;
 
   /** Kept at once for a line that is whole — a page closing inside a debounce would lose it — and inside a
@@ -61,13 +61,18 @@ export const installLines = ({ onAnswer, onMore }: Said): Lines => {
     if (line.open === true) keeping ??= setTimeout(keepNow, KEEP_DEBOUNCE_MS);
     else keepNow();
   };
+  /** Said to a screen reader once a line is whole: a reply is announced as it begins and read as it ends. */
+  const announce = (line: Line, node: HTMLElement): void => {
+    if (line.who === 'you') return;
+    if (line.open === true) heard.textContent = 'Briefy is replying';
+    // A card's buttons run together in its node's text.
+    else heard.textContent = [line.questionId === undefined ? node.textContent : line.text, ...(line.options ?? [])].join('\n');
+  };
   const answers = (line: Line): HTMLElement => {
-    const box = document.createElement('div');
-    box.className = 'answers';
+    const box = made('div', 'answers');
     for (const option of line.options ?? []) {
-      const b = document.createElement('button');
+      const b = made('button', '', option);
       b.type = 'button';
-      b.textContent = option;
       b.disabled = line.taken !== undefined;
       b.addEventListener('click', () => {
         if (line.questionId !== undefined) onAnswer(line.questionId, option);
@@ -76,80 +81,59 @@ export const installLines = ({ onAnswer, onMore }: Said): Lines => {
     }
     return box;
   };
-  const draw = (line: Line, node: HTMLElement): void => {
+  /** A card's question over what its answers cost, then the answers, all alike: the daemon names none as the main one. */
+  const cardIn = (line: Line): readonly HTMLElement[] => {
+    const [asked = '', ...more] = line.text.split('\n');
+    return [
+      made('div', 'asked', asked),
+      ...(more.length === 0 ? [] : [made('div', 'more', more.join('\n'))]),
+      answers(line),
+      ...(line.taken === undefined ? [] : [made('div', 'took', `→ ${line.taken}`)]),
+    ];
+  };
+  const draw = (line: Line, { node, reply }: Drawn): void => {
     const isCard = line.questionId !== undefined;
     node.className = `line ${line.who}${line.open === true ? ' open' : ''}${isCard ? ' card' : ''}${line.taken === undefined ? '' : ' taken'}`;
-    node.replaceChildren(document.createTextNode(line.text));
-    if (!isCard) return;
-    node.append(answers(line));
-    if (line.taken !== undefined) {
-      const took = document.createElement('div');
-      took.className = 'taken';
-      took.textContent = `→ ${line.taken}`;
-      node.append(took);
-    }
+    if (reply !== undefined) reply.draw(line.text, { open: line.open === true });
+    else if (isCard) node.replaceChildren(...cardIn(line));
+    else node.textContent = line.text;
   };
   const atBottom = (): boolean => main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
-  const push = (line: Line): void => {
+  const add = (line: Line): HTMLElement => {
     const follow = atBottom();
     lines.push(line);
-    const node = document.createElement('div');
-    nodes.set(line, node);
-    draw(line, node);
-    main.append(node);
+    const drawn = newlyDrawn(line);
+    nodes.set(line, drawn);
+    draw(line, drawn);
+    main.append(drawn.node);
+    document.body.classList.add('said');
     while (lines.length > SCROLLBACK_LINES) {
       const gone = lines.shift();
       if (gone !== undefined) {
-        nodes.get(gone)?.remove();
+        nodes.get(gone)?.node.remove();
         nodes.delete(gone);
       }
     }
     if (follow) main.scrollTop = main.scrollHeight;
     keep(line);
+    return drawn.node;
   };
   const redraw = (line: Line): void => {
-    const node = nodes.get(line);
-    if (node !== undefined) draw(line, node);
+    const drawn = nodes.get(line);
+    if (drawn !== undefined) {
+      draw(line, drawn);
+      if (line.open === false) announce(line, drawn.node);
+    }
     if (atBottom()) main.scrollTop = main.scrollHeight;
     keep(line);
-  };
-  /** Above the finished rows, where they are not all: how many of how many, and the button for older ones. */
-  const older = ({ shown, total }: NonNullable<Board['finished']>): HTMLElement => {
-    const row = document.createElement('div');
-    row.className = 'row older';
-    const said = document.createElement('span');
-    said.className = 'state';
-    said.textContent = `${String(shown)} of ${String(total)} finished tasks shown`;
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.textContent = 'show more';
-    more.addEventListener('click', () => { onMore(shown + MORE_FINISHED); });
-    row.append(said, more);
-    return row;
-  };
-  const rows = ({ rows: list, finished }: Board): void => {
-    board.replaceChildren(
-      ...(finished === undefined ? [] : [older(finished)]),
-      ...list.map((r) => {
-        const row = document.createElement('div');
-        row.className = 'row';
-        for (const [cls, text] of [['id', `#${r.id}`], ['state', r.state], ['brief', r.brief]] as const) {
-          const cell = document.createElement('span');
-          cell.className = cls;
-          cell.textContent = text;
-          row.append(cell);
-        }
-        return row;
-      }),
-    );
   };
   const restore = async (): Promise<void> => {
     const got: unknown = await chrome.storage.session.get(KEEP);
     const kept = isRecord(got) ? got[KEEP] : null;
-    for (const line of Array.isArray(kept) ? kept.filter(isLine) : []) push({ ...line, open: false });
+    for (const line of Array.isArray(kept) ? kept.filter(isLine) : []) add({ ...line, open: false });
   };
   return {
-    push,
+    push: (line) => { announce(line, add(line)); },
     openReply: (turnId) => lines.findLast((l) => l.who === 'briefy' && l.turnId === turnId && l.open === true) ?? null,
     card: (questionId) => lines.findLast((l) => l.questionId === questionId) ?? null,
     redraw,
@@ -161,7 +145,6 @@ export const installLines = ({ onAnswer, onMore }: Said): Lines => {
         }
       }
     },
-    rows,
     restore,
   };
 };
