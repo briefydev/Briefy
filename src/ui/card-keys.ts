@@ -29,14 +29,12 @@ export const answerParams = (q: Question, answer: string, picked?: readonly stri
  *  secret card's words are said as dots (T43). */
 export const saidFor = (q: Question, answer: string): string => `${q.taskId === undefined ? 'briefy' : `#${q.taskId}`} · ${q.secret === true ? MASKED : forWord(q.outcomes ?? {}, answer, forWord(SAID, answer, answer))}`;
 
-export const answerWith = (q: Question, answer: string): Command[] => [rpc('question.answer', answerParams(q, answer), saidFor(q, answer)), p({ choice: 0, answering: null, cardHidden: null, modalScroll: 0 })];
+export const answerWith = (q: Question, answer: string, picked?: readonly string[]): Command[] => [rpc('question.answer', answerParams(q, answer, picked), saidFor(q, answer)), p({ choice: 0, answering: null, cardHidden: null, modalScroll: 0 })];
 
 /** Every option ticked on the card, sent as its answer; with none ticked nothing goes, and that is said. */
 const sendTicked = (c: KeyContext, q: Question): Command[] => {
   const picked = tickedOn(c.ui, q);
-  if (picked.length === 0) return [{ type: 'say', text: 'nothing is ticked yet: a number ticks its answer', note: 'hint' }];
-  const answer = pickedSaid(picked);
-  return [rpc('question.answer', answerParams(q, answer, picked), saidFor(q, answer)), p({ choice: 0, answering: null, cardHidden: null, modalScroll: 0 })];
+  return picked.length === 0 ? [{ type: 'say', text: 'nothing is ticked yet: a number ticks its answer', note: 'hint' }] : answerWith(q, pickedSaid(picked), picked);
 };
 
 /** An option of a card that takes several, ticked or unticked, with the bar on it. */

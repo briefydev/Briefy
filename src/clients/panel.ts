@@ -76,8 +76,11 @@ const keptBoard = (): { readonly fill: (raw: unknown) => void; readonly apply: (
   };
 };
 
+/** The panel ticks the options of a card that takes several. */
+const TICKS = { ticks: true };
+
 /** A message with buttons, as the panel's wire spells one. */
-const line = (out: Outbound): ToPanel => ({ type: 'line', text: out.text, ...(out.options === undefined ? {} : { options: [...out.options] }), ...(out.questionId === undefined ? {} : { questionId: out.questionId }) });
+const line = (out: Outbound): ToPanel => ({ type: 'line', text: out.text, ...(out.options === undefined ? {} : { options: [...out.options] }), ...(out.several === true ? { several: true } : {}), ...(out.questionId === undefined ? {} : { questionId: out.questionId }) });
 
 /** A line another sender typed (front-door E2: `briefy say`, an agent, the phone), as every panel draws it: in the
  *  daemon's voice under its sender's name, never as yours — a panel of any version reads `kind` and never `from`. */
@@ -90,7 +93,7 @@ export const panelOf = (e: Stamped): ToPanel | null => {
   if (e.type === 'turn.delta') return { type: 'delta', turnId: e.turnId, text: e.text };
   if (e.type === 'turn.done') return { type: 'done', turnId: e.turnId };
   if (e.type === 'question.answered') return { type: 'answered', questionId: e.questionId, answer: e.answer };
-  const out = outbound(e);
+  const out = outbound(e, TICKS);
   return out === null ? null : line(out);
 };
 
@@ -132,7 +135,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   const pending = async (): Promise<void> => {
     const status = await client.call('status');
     const read = status.ok ? statusResult.safeParse(status.value) : null;
-    for (const q of read?.success === true ? read.data.pending : []) tell(peer, line(card(q)));
+    for (const q of read?.success === true ? read.data.pending : []) tell(peer, line(card(q, TICKS)));
   };
   // A failure the **bus** will carry is not said here as well (`saidOnTheBus`): a turn that refused arrives as
   // `turn.error`, which `panelOf` already forwards as a line. Since a refused command became a `turn.error` too
@@ -150,7 +153,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   };
   const receive = async (m: FromPanel): Promise<void> => {
     if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));
-    else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer }));
+    else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer, ...(m.picked === undefined ? {} : { picked: m.picked }) }));
     else if (m.type === 'stop') await stop(m.turnId);
     else if (m.type === 'context') context = m.context;
     else if (m.type === 'finished') {

@@ -8,7 +8,7 @@ import { isRecord, made, must } from './page.js';
 import { stepsBox, type Step, type Steps } from './panel-steps.js';
 import { replyIn, type Reply } from './reply.js';
 
-export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; readonly turnId?: string; open?: boolean; readonly questionId?: string; readonly options?: readonly string[]; taken?: string; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
+export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; readonly turnId?: string; open?: boolean; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
 
 /** How much a session keeps: a day's chat, not a log. */
 const SCROLLBACK_LINES = 400;
@@ -19,7 +19,7 @@ const VOICE = { you: 'You', briefy: 'Briefy', daemon: 'News from Briefy' } as co
 
 const isLine = (v: unknown): v is Line => isRecord(v) && (v['who'] === 'you' || v['who'] === 'briefy' || v['who'] === 'daemon') && typeof v['text'] === 'string';
 
-type Said = { /** A card's button pressed. */ readonly onAnswer: (questionId: string, answer: string) => void; /** A line let go at the limit. */ readonly onGone: (line: Line) => void };
+type Said = { /** A card's button pressed, or its ticked options sent. */ readonly onAnswer: (questionId: string, answer: string, picked?: readonly string[]) => void; /** A line let go at the limit. */ readonly onGone: (line: Line) => void };
 
 export type Lines = {
   readonly push: (line: Line) => void;
@@ -80,13 +80,43 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     }
     return box;
   };
+  /** The options of a card that takes several, ticked in place so the focus stays, and the button that sends them. */
+  const ticks = (line: Line): HTMLElement => {
+    const box = made('div', 'answers'), send = made('button', 'primary', 'Send the ticked answers');
+    const picked = (): readonly string[] => (line.options ?? []).filter((o) => line.ticked?.includes(o) === true);
+    const off = line.taken !== undefined;
+    send.type = 'button';
+    send.disabled = off || picked().length === 0;
+    send.addEventListener('click', () => {
+      if (line.questionId !== undefined) onAnswer(line.questionId, picked().join(', '), picked());
+    });
+    for (const option of line.options ?? []) {
+      const b = made('button'), show = (): void => {
+        const on = picked().includes(option);
+        b.textContent = `${on ? '☑' : '☐'} ${option}`;
+        b.ariaPressed = String(on);
+      };
+      b.type = 'button';
+      b.disabled = off;
+      b.addEventListener('click', () => {
+        line.ticked = picked().includes(option) ? picked().filter((o) => o !== option) : [...picked(), option];
+        show();
+        send.disabled = picked().length === 0;
+        keep(line);
+      });
+      show();
+      box.append(b);
+    }
+    box.append(send);
+    return box;
+  };
   /** A card's question over what its answers cost, then the answers, all alike: the daemon names none as the main one. */
   const cardIn = (line: Line): readonly HTMLElement[] => {
     const [asked = '', ...more] = line.text.split('\n');
     return [
       made('div', 'asked', asked),
       ...(more.length === 0 ? [] : [made('div', 'more', more.join('\n'))]),
-      answers(line),
+      line.several === true ? ticks(line) : answers(line),
       ...(line.taken === undefined ? [] : [made('div', 'took', `→ ${line.taken}`)]),
     ];
   };

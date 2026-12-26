@@ -313,7 +313,7 @@ export type TabContext = z.infer<typeof tabContext>;
 export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), proof: z.string() }),
   z.object({ type: z.literal('turn'), input: z.string().min(1) }),
-  z.object({ type: z.literal('answer'), questionId: z.string(), answer: z.string() }),
+  z.object({ type: z.literal('answer'), questionId: z.string(), answer: z.string(), /** Each answer ticked on a card that takes several. */ picked: z.array(z.string().min(1)).min(1).optional() }),
   z.object({ type: z.literal('context'), tabId: z.number(), context: tabContext.nullable() }),
   z.object({ type: z.literal('finished'), rows: z.number().int().positive() }),
   z.object({ type: z.literal('stop'), turnId: z.string().min(1) }),
@@ -331,7 +331,7 @@ export type PanelRow = z.infer<typeof panelRow>;
  *  sent again as it changes, and `doing` what the turn is at between them; `unstopped` answers a `stop` that
  *  stopped nothing; `rows` is the board, on hello and after every task event. */
 export const toPanel = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), questionId: z.string().optional() }),
+  z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), /** The options are ticked, and sent together. */ several: z.literal(true).optional(), questionId: z.string().optional() }),
   z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string() }),
   /** `stops`: this daemon takes a `stop` for the turn and says its end by id, however it ends. */
   z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string(), stops: z.literal(true).optional() }),

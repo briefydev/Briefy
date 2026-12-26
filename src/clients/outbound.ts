@@ -14,7 +14,9 @@ import { faultOf } from '../harness/fault.js';
 import { HEADLINE_CHARS, headlineOf } from '../workers/report.js';
 
 /** What the chat should see of one event: a message, with the answers as buttons when it is a card. */
-export type Outbound = { readonly text: string; readonly options?: readonly string[]; readonly questionId?: string };
+export type Outbound = { readonly text: string; readonly options?: readonly string[]; /** The options may be ticked and sent together. */ readonly several?: true; readonly questionId?: string };
+/** Whether the place a card is shown at can send several answers; one that cannot says so on the card. */
+type Place = { readonly ticks?: boolean };
 
 /** The card's text, and under it one line per answer that says what taking it costs. */
 const withCosts = (text: string, costs: Readonly<Record<string, string>> | undefined): string => {
@@ -23,15 +25,18 @@ const withCosts = (text: string, costs: Readonly<Record<string, string>> | undef
 };
 
 
+const answersAt = (q: { readonly options: readonly string[]; readonly several?: true | undefined }, text: string, { ticks = false }: Place): Outbound =>
+  q.several !== true ? { text, options: q.options } : ticks ? { text, options: q.options, several: true } : { text: `${text}\n${CARD_SENDS_ONE}`, options: q.options };
+
 /** A card as a message with buttons — from the event that raised it, or from `status`'s pending list after a
  *  reattach (T10): the same text and the same answers either way (R29). The buttons carry a label and nothing
  *  else, so what each answer costs goes in the message — a card that names its consequences must name them
  *  wherever it can be answered. */
-export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly several?: true | undefined; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly here?: true | undefined; readonly repo?: string | undefined }): Outbound => {
+export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly several?: true | undefined; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly here?: true | undefined; readonly repo?: string | undefined }, place: Place = {}): Outbound => {
   const repo = repoCalled(q.repo);
   const text = withCosts(repo === '' ? q.text : `${repo}: ${q.text}`, q.consequences);
   if (q.here === true) return { text: `${text}\n${CARD_HERE}`, questionId: q.questionId };
-  if (q.secret !== true && q.options.length > 0) return { text: q.several === true ? `${text}\n${CARD_SENDS_ONE}` : text, options: q.options, questionId: q.questionId };
+  if (q.secret !== true && q.options.length > 0) return { ...answersAt(q, text, place), questionId: q.questionId };
   return { text: `${text}\n${q.secret === true ? CARD_SECRET : CARD_IN_WORDS}`, questionId: q.questionId };
 };
 
@@ -50,9 +55,9 @@ const failedText = (e: Extract<Stamped, { type: 'task.failed' }>): string => {
   return `task #${e.taskId} failed: ${clipWords(f.what, HEADLINE_CHARS)}${f.next === '' ? '' : ` — ${clipWords(f.next, HEADLINE_CHARS)}`}`;
 };
 
-export const outbound = (e: Stamped): Outbound | null => {
+export const outbound = (e: Stamped, place: Place = {}): Outbound | null => {
   if (e.type === 'turn.error') return { text: e.moved === true || e.stopped === true ? e.message : `error: ${e.message}` };
-  if (e.type === 'question.asked') return card(e);
+  if (e.type === 'question.asked') return card(e, place);
   if (e.type === 'task.done') return { text: doneText(e) };
   if (e.type === 'task.failed') return { text: failedText(e) };
   if (e.type === 'task.paused') return { text: `task #${e.taskId} ${pausedLine(e.why, e.lift)}` };

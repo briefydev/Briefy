@@ -71,6 +71,7 @@ const STEPS_UP = `document.querySelectorAll('.steps.running .step').length === 3
 const SCENES: Readonly<Record<string, Scene>> = {
   'first-open': { until: `document.querySelector('#welcome').checkVisibility()` },
   card: { say: working, until: `document.querySelectorAll('.answers button').length === 2` },
+  several: { say: (c) => { c.emit({ type: 'question.asked', questionId: 'q2', text: 'Which checks should run?', options: ['Lint', 'Types', 'Unit tests'], several: true, ...stamp }); }, until: `document.querySelectorAll('.answers button').length === 4`, after: (p) => p.read(`document.querySelector('.answers button').click()`) },
   answered: { say: (c) => { working(c); c.emit({ type: 'question.answered', questionId: 'q1', answer: 'Allow', ...stamp }); }, until: `document.querySelector('.took') !== null` },
   folded: { say: working, until: `document.querySelectorAll('#rows .row').length > 0 && document.querySelector('.answers') !== null`, after: (p) => p.read(`document.querySelector('#board summary').click()`) },
   reply: { say: (c) => { said(c, 't1', 'What did you change?', REPLY); }, until: `document.querySelector('.line.briefy hr') !== null`, after: (p) => p.read(`document.querySelector('#lines').scrollTop = 0`) },

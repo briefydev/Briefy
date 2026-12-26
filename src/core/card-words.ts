@@ -11,6 +11,8 @@ export const CARD_IN_WORDS = 'answer it in Briefy, in words — a message here i
 export const CARD_HERE = 'this card is for Briefy’s own terminal window on this machine, because what asks runs as you, with no sandbox: answer it there';
 /** Said on a card that takes several answers, at a door whose press sends one. */
 export const CARD_SENDS_ONE = 'several answers can be right, and a button here sends only the one you press: to choose more than one, answer it in Briefy';
+/** An answer sent as a list to a card that takes one: refused, never read as either. */
+export const NOT_SEVERAL = 'this card takes one answer, and a list was sent: nothing was answered';
 /** Several picked answers as one line: the form the question tool that allows several reads (`answers`, comma-separated). */
 export const pickedSaid = (picked: readonly string[]): string => picked.join(', ');
 /** One answer to a card that takes several, from a place that can send only one: whoever asked is told, so it is never read as all of them. */

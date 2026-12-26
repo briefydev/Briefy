@@ -108,22 +108,15 @@ it('answers the selected row’s visible choices through the card and refuses st
     { type: 'patch', patch: { summoned: 'q81', cardHidden: null, choice: 0, answering: null, modalScroll: 0 } },
     { type: 'patch', patch: { answering: 'q81', choice: 2 } },
   ]);
+  // One of several: the card opens with it ticked, and nothing is sent yet.
+  const several = routeKey({ ...context, input: '2', question: { ...question, several: true } });
+  expect(several.at(-1)).toEqual({ type: 'patch', patch: { ticks: { q81: ['cancel'] }, choice: 1, answering: null } });
+  expect(several.map((c) => c.type)).toEqual(['patch', 'patch', 'patch']);
   expect(routeKey({ ...context, input: '9' })).toEqual([{ type: 'say', text: 'that answer is no longer available' }]);
   expect(routeKey({ ...context, input: '1', question: { ...question, options: ['new choice'] } })).toEqual([{ type: 'say', text: 'that answer is no longer available' }]);
   expect(routeKey({ ...context, input: '1', question: null, focus: focusOf(ui, { question: null, login: null }, base.editor) })).toEqual([{ type: 'say', text: 'that question is no longer available' }]);
   const kindless = { questionId: question.questionId, taskId: question.taskId, options: question.options, text: question.text };
   expect(routeKey({ ...context, input: 't', question: kindless })).toEqual([{ type: 'say', text: 'this card does not take a written answer' }]);
-});
-
-it('opens a card that takes several with the picked answer ticked, and sends nothing yet', () => {
-  const question = { questionId: 'q81', taskId: '81', kind: 'question' as const, text: 'Which checks?', options: ['lint', 'types'], several: true as const };
-  const base = at({ question, board: ROWS.map((row) => row.key === '81' ? { ...row, answers: question.options } : row) });
-  const ui = { ...base.ui, cardHidden: question.questionId };
-  expect(routeKey({ ...base, ui, focus: focusOf(ui, base, base.editor), input: '2' })).toEqual([
-    { type: 'patch', patch: { cockpit: focusPane(onBoard, DOCK_PANE) } },
-    { type: 'patch', patch: { summoned: 'q81', cardHidden: null, choice: 0, answering: null, modalScroll: 0 } },
-    { type: 'patch', patch: { ticks: { q81: ['types'] }, choice: 1, answering: null } },
-  ]);
 });
 
 const sessionHere = (): ReturnType<typeof createSession> => createSession({

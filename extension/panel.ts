@@ -47,7 +47,7 @@ const send = (m: FromPanel): void => {
   if (ready()) socket?.send(JSON.stringify(m));
 };
 const lines = installLines({
-  onAnswer: (questionId, answer) => { send({ type: 'answer', questionId, answer }); },
+  onAnswer: (questionId, answer, picked) => { send({ type: 'answer', questionId, answer, ...(picked === undefined ? {} : { picked: [...picked] }) }); },
   onGone: (line) => {
     if (line.turnId !== undefined && turns.get(line.turnId)?.reply === line) turns.delete(line.turnId);
   },
@@ -64,7 +64,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 /** Each message off the wire read field by field: the shapes are the contract's, but the panel cannot import a
  *  parser (zod has no place in an extension page), so it reads what it needs and takes nothing else. */
 const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | null>> = {
-  line: (p) => ({ type: 'line', text: str(p, 'text'), ...(Array.isArray(p['options']) ? { options: strings(p['options']) } : {}), ...(typeof p['questionId'] === 'string' ? { questionId: p['questionId'] } : {}) }),
+  line: (p) => ({ type: 'line', text: str(p, 'text'), ...(Array.isArray(p['options']) ? { options: strings(p['options']) } : {}), ...(p['several'] === true ? { several: true } : {}), ...(typeof p['questionId'] === 'string' ? { questionId: p['questionId'] } : {}) }),
   answered: (p) => (typeof p['questionId'] === 'string' && typeof p['answer'] === 'string' ? { type: 'answered', questionId: p['questionId'], answer: p['answer'] } : null),
   turn: (p) => (typeof p['input'] === 'string' ? { type: 'turn', turnId: str(p, 'turnId'), kind: str(p, 'kind'), input: p['input'], ...(p['stops'] === true ? { stops: true } : {}) } : null),
   delta: (p) => ({ type: 'delta', turnId: str(p, 'turnId'), text: str(p, 'text') }),
@@ -94,7 +94,7 @@ const card = (m: Extract<ToPanel, { type: 'line' }>): void => {
   if (m.questionId === undefined && endsReplies(m.text)) lines.closeAll();
   const known = m.questionId === undefined ? null : lines.card(m.questionId);
   if (known !== null && known.taken === undefined) return;
-  const line: Line = { who: 'daemon', text: m.text, ...(m.questionId === undefined ? {} : { questionId: m.questionId, options: m.options ?? [] }) };
+  const line: Line = { who: 'daemon', text: m.text, ...(m.questionId === undefined ? {} : { questionId: m.questionId, options: m.options ?? [], ...(m.several === true ? { several: true } : {}) }) };
   lines.push(line);
 };
 

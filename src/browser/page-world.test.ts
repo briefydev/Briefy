@@ -192,6 +192,18 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(daemon.calls.filter((c) => c.method === 'question.answer').map((c) => c.params)).toEqual([{ questionId: 'q1', answer: 'yes' }]);
       daemon.emit({ type: 'question.answered', questionId: 'q1', answer: 'yes', ...fromDaemon });
       await panel.until(`document.querySelector('.took')?.textContent === '→ yes' && [...document.querySelectorAll('.answers button')].every((b) => b.disabled)`);
+
+      // One card that takes several: a press ticks or unticks and sends nothing, and the last button sends the ticked.
+      daemon.emit({ type: 'question.asked', questionId: 'q2', text: 'which checks?', options: ['lint', 'types', 'unit, fast'], several: true, ...fromDaemon });
+      const last = `[...document.querySelectorAll('.answers')].at(-1).querySelectorAll('button')`;
+      await panel.until(`${last}.length === 4`);
+      expect(await panel.read(`${last}[3].disabled`)).toBe(true);
+      expect(await panel.read(`(() => { for (const i of [2, 1, 0, 1]) ${last}[i].click(); return [...${last}].map((b) => [b.textContent, b.ariaPressed, b.disabled]); })()`))
+        .toEqual([['☑ lint', 'true', false], ['☐ types', 'false', false], ['☑ unit, fast', 'true', false], ['Send the ticked answers', null, false]]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+      await panel.read(`${last}[3].click()`);
+      await untilMs(() => daemon.calls.filter((c) => c.method === 'question.answer').length === 2, SETTLE_MS);
+      expect(daemon.calls.findLast((c) => c.method === 'question.answer')?.params).toEqual({ questionId: 'q2', answer: 'lint, unit, fast', picked: ['lint', 'unit, fast'] });
       await panel.close();
 
       for (const [door, said] of Object.entries(AWAY)) {
