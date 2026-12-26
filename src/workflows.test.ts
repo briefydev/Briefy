@@ -183,7 +183,8 @@ describe('the workflows', () => {
     expect(tests).toContain('shard: [1, 2, 3, 4, 5, 6, 7, 8]');
     expect([...tests.matchAll(/\{ os: macos-latest, shard: (\d) \}/gu)].map((left) => left[1])).toEqual(['5', '6', '7', '8']);
     expect(tests).toContain(`name: "tests ${cut} (\${{ matrix.os }})"`);
-    expect(tests).toContain(`npm test -- --shard=${cut}`);
+    // Each of the three runs the whole suite of kill/restarts; every other run is given '', which asks for the short one.
+    expect(tests).toContain(`BRIEFY_RESTARTS: "\${{ (github.event_name == 'schedule' || inputs.ref != '' || inputs.macos) && 'all' || '' }}" }\n        run: npm test -- --shard=${cut}`);
   });
 
   it('skip CLA sign for owner and bot PR authors while retaining contributor signing and comment rechecks', () => {

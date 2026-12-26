@@ -1,6 +1,6 @@
 // The daemon kill/restarts as tests, a part in each `restart-daemon-<part>.test.ts`: files are what CI runs side by side.
-// A part kills a daemon once at every point by name. With `BRIEFY_RESTARTS=all`, which CI sets weekly and for a release,
-// the parts share the seeded hundred instead.
+// A part kills a daemon once at every point by name. With `BRIEFY_RESTARTS=all` the parts share the seeded hundred instead:
+// CI sets it weekly, on a run with macOS and for a release.
 import { expect } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
