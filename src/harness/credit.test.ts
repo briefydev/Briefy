@@ -13,7 +13,7 @@ import { createWorktree } from '../workers/worktree.js';
 import { holdSettings } from '../core/setting.js';
 import { seedStore } from '../memory/fixture.js';
 import { taskRows, type Store } from '../memory/store.js';
-import { creditedWhereTaken, creditOf, leasedCredit, withCredit } from './credit.js';
+import { coauthorOut, creditedWhereTaken, creditOf, leasedCredit, withCredit } from './credit.js';
 import { openGoal } from './integrate.js';
 import { createLanding } from './landing.js';
 import { worded } from './merge-way.js';
@@ -105,6 +105,16 @@ describe('the credit a repo’s commits carry', () => {
   ] as const)('%s', async (_, coauthor, attribution, credited) => {
     const r = await landable({ attribution, coauthor });
     expect((await creditOf(r.repo)).coauthor).toBe(credited);
+  });
+
+  it.each([
+    ['its attribution', 'on', { attribution: 'none' }, 'attribution'],
+    ['its identity', 'on', { attribution: 'briefy', identity: 'no address' }, 'identity'],
+    ['nothing, where the line goes in', 'on', { attribution: undefined }, null],
+    ['nothing, where the setting is off already', 'off', { attribution: 'none' }, null],
+  ] as const)('names what in the repo’s file keeps the allowed line out: %s', async (_, coauthor, declared, out) => {
+    const r = await landable({ ...declared, coauthor });
+    expect(await coauthorOut(r.repo)).toBe(out);
   });
 
   it('where nothing falls back to a short form, asks the repo’s hook first: refused, the line is left out and said why', async () => {

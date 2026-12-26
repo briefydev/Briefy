@@ -307,6 +307,32 @@ describe('the help under the list', () => {
   });
 });
 
+describe('the co-author line', () => {
+  const on = (out?: 'attribution' | 'identity'): SettingsInput => ({
+    ...SETTINGS_DEMO,
+    view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, rules: { fresh: 'here', here: true, held: [{ kind: 'coauthor', value: 'on', where: 'everywhere' }], ...(out === undefined ? {} : { coauthorOut: out }) } },
+  });
+  const at = rowAt('rules', 'rules-coauthor');
+  /** The ink of the row's `allow`, with the bar on another row. */
+  const allowInk = (s: SettingsInput): unknown => settingsDialog(s, { ...SETTINGS_OPEN, tab: at.tab }, 120).cells.flat().find((x) => x.text === ' allow ')?.ink;
+
+  it('says Briefy’s own line goes in, and says so on the row where the project’s file keeps it out', () => {
+    expect(dialogText(on(), at)).toContain('allow: commits carry Briefy’s line');
+    expect(dialogText(on(), at)).not.toContain('not in this project');
+    expect(allowInk(on())).toEqual(inkOf('green'));
+    for (const out of ['attribution', 'identity'] as const) {
+      const lines = dialogText(on(out), at).split('\n');
+      expect(lines.find((l) => l.includes('Co-author line'))).toContain('not in this project');
+      expect(lines.find((l) => l.includes('allow: not'))).toContain(`.briefy.json`);
+      expect(allowInk(on(out))).not.toEqual(inkOf('green'));
+    }
+  });
+
+  it('can still be changed where the project’s file keeps it out: the setting holds for other projects', () => {
+    expect(acts(press({ at, key: { rightArrow: true }, s: on('attribution') }))).toEqual([{ type: 'call', method: 'settings.set', params: { setting: { coauthor: 'off' }, here: false } }]);
+  });
+});
+
 describe('a ceiling: typed, kept as the rule that sets it', () => {
   it('↵ starts it; digits and a point type; anything else does nothing; ↵ keeps it as your rule', () => {
     expect(press({ at: TASKS_HERE, key: { return: true } })).toEqual([settled({ ...TASKS_HERE, input: '' })]);
