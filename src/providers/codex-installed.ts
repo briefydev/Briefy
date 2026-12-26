@@ -5,9 +5,10 @@
 // archives its thread, which stops what still runs in it, and so does the chat's close; the next turn takes it up again.
 // One a killed Briefy left open is archived as the next starts (`archiveLeftOpen`), so none stays in your list.
 import { randomUUID } from 'node:crypto';
+import { onAbort } from '../core/abort.js';
 import { err, ok, toError, type Result } from '../core/result.js';
 import { cliInstallation } from './cli-bins.js';
-import { releaseServer, warmServer, type AppServer } from './codex-app.js';
+import { endSilent, releaseServer, warmServer, type AppServer } from './codex-app.js';
 import { configLayers } from './codex-imposed.js';
 import { picturesBilled } from './codex-pictures.js';
 import { failedEvent } from './stream.js';
@@ -155,13 +156,18 @@ export const installedTurns = <T extends Held>(o: Turns<T>): InstalledTurns => {
   async function* turn(req: ChatRequest, owner: string, signal: AbortSignal): AsyncGenerator<StreamEvent> {
     let opened = false;
     signal.throwIfAborted();
+    const ended = Promise.withResolvers<undefined>();
+    const off = onAbort(signal, () => { void o.connect().then((on) => (on.ok ? endSilent(on.value, ended.promise.then(() => undefined)) : undefined)); });
     try {
       const thread = await openFor(req, owner, signal);
       opened = thread.ok;
       if (!thread.ok) { yield { type: 'error', message: `codex-thread: ${thread.error}` }; return; }
       signal.throwIfAborted();
       yield* o.run(thread.value, req, signal);
-    } finally { await over({ opened }); }
+    } finally {
+      try { await over({ opened }); }
+      finally { off(); ended.resolve(undefined); }
+    }
   }
   const begun = (): { readonly stop: AbortController; readonly ended: () => void } => {
     const done = Promise.withResolvers<undefined>(), stop = new AbortController();

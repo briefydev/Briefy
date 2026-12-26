@@ -15,7 +15,7 @@ import { untrustedLine } from './codex-checkout.js';
 import { hookHash, hooksFileIn } from './codex-hooks.js';
 import { accessCall, codexServerFor, codexServers, patchCall, shellCall, toolCall, type CodexServer } from './codex-server-fixture.js';
 import { codexUnasked } from './codex-open.js';
-import { rawSpawn, tempDir } from './fixture.js';
+import { rawSpawn, tempDir, until } from './fixture.js';
 import { collectedWorkerEvents } from './native-fixture.js';
 import { ownStarts } from './own-starts-fixture.js';
 import { launchWith, terminalWith } from './terminal-env-fixture.js';
@@ -280,6 +280,47 @@ describe('the calls of an open Codex worker', () => {
     const { turn, servers, cards } = await opened({ by: 'thread-2', calls: [shellCall('echo ran', {})] });
     await turn();
     expect([servers[0]?.said, cards.length]).toEqual([[JSON.stringify({ decision: 'accept' }), 'ran\n'], 1]);
+  });
+});
+
+describe('an open Codex worker that is stopped', () => {
+  /** A turn whose Codex was asked `silent` and never answers it. */
+  const stuckAt = async (silent: string) => {
+    const { worker, servers } = await opened({ silent }), stop = new AbortController(), turn = collectedWorkerEvents(worker.send('go on', stop.signal));
+    expect(await until(() => (servers[0]?.named(silent).length ?? 0) > 0, 20_000)).toBe(true);
+    return { worker, servers, stop, turn };
+  };
+
+  it.each([
+    { silent: 'thread/start', next: 'thread/start' },
+    { silent: 'turn/start', next: 'thread/resume' },
+    { silent: 'thread/backgroundTerminals/clean', next: 'thread/resume' },
+  ])('ends its turn as any stopped one though its Codex never answers $silent, and goes on with $next', async ({ silent, next }) => {
+    const { worker, servers, stop, turn } = await stuckAt(silent);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // Not stopped, it is waited for however slow it is.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(servers[0]?.exitCode).toBeNull();
+      stop.abort();
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(servers[0]?.exitCode).toBeNull();
+      await vi.advanceTimersByTimeAsync(1_000);
+    } finally { vi.useRealTimers(); }
+    const events = await turn;
+    expect(events.filter((e) => e.type === 'error')).toEqual(silent === 'thread/backgroundTerminals/clean' ? [] : [{ type: 'error', message: 'interrupted' }]);
+    expect([servers.length, servers[0]?.exitCode]).toEqual([1, 0]);
+    const again = codexServers({});
+    expect((await collectedWorkerEvents(worker.send('go on'))).at(-1)).toMatchObject({ type: 'output' });
+    expect(again[0]?.named(next)).toHaveLength(1);
+  });
+
+  it('leaves the Codex of another worker alone', async () => {
+    const one = await opened({}), first = (await one.turn(), one.servers[0]), { servers, stop, turn } = await stuckAt('turn/start');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try { stop.abort(); await vi.advanceTimersByTimeAsync(10_000); } finally { vi.useRealTimers(); }
+    await turn;
+    expect([first?.exitCode, servers[0]?.exitCode]).toEqual([null, 0]);
   });
 });
 

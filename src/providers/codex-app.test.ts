@@ -2,7 +2,7 @@
 // matched to their requests, notifications to their thread's listener, a request the server makes refused at once, and
 // a process that stops failing what waited on it — and started again on the next use.
 import { describe, expect, it, vi } from 'vitest';
-import { connectCodex, GONE, releaseServer, warmServer, type AppServer, type Notice } from './codex-app.js';
+import { connectCodex, endSilent, GONE, releaseServer, warmServer, type AppServer, type Notice } from './codex-app.js';
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { unjailed } from '../workers/jail.js';
@@ -22,15 +22,18 @@ vi.mock('node:child_process', async (load) => {
 
 const STAND = `#!${process.execPath}
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
-let buf = '';
+let buf = '', mute = false;
 const started = Date.now();
 process.stdin.on('data', (d) => {
   buf += d;
   for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {
     const m = JSON.parse(buf.slice(0, i));
     buf = buf.slice(i + 1);
+    if (mute) continue;
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand', at: started } });
     else if (m.method === 'initialized') out({ method: 'test/initialized', params: { threadId: 'T' } });
+    else if (m.method === 'mute') mute = true;
+    else if (m.method === 'config/read') out({ id: m.id, result: {} });
     else if (m.method === 'echo') out({ id: m.id, result: m.params });
     else if (m.method === 'argv') out({ id: m.id, result: { argv: process.argv.slice(2) } });
     else if (m.method === 'refuse') out({ id: m.id, error: { code: -32000, message: 'not that' } });
@@ -129,6 +132,22 @@ describe('the codex CLI as one warm process', () => {
     }
     expect(forget).toHaveBeenCalledTimes(1);
     expect(childProcess.spawn).toBe((await vi.importActual<typeof import('node:child_process')>('node:child_process')).spawn);
+  });
+
+  onHost('ends a process that answers nothing while a stopped turn waits for it, and none that answers or is not waited for', async () => {
+    const { app } = await up(), waits = new Promise<void>(() => undefined);
+    await endSilent(app, waits);
+    expect(await app.call('echo', { a: 1 })).toMatchObject({ ok: true });
+    const stuck = app.call('mute', {});
+    await endSilent(app, Promise.resolve());
+    expect(app.alive()).toBe(true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const ending = endSilent(app, waits);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await ending;
+    } finally { vi.useRealTimers(); }
+    expect([(await stuck).ok, app.alive()]).toEqual([false, false]);
   });
 
   it('closes a stalled native control wire and settles every pending request once', async () => {
