@@ -16,6 +16,7 @@ const SAID = {
 export type LinkState = keyof typeof SAID;
 
 const copy = must('copy');
+const sender = must('send');
 const command = must('command');
 copy.addEventListener('click', () => {
   navigator.clipboard.writeText(command.textContent).then(
@@ -30,6 +31,9 @@ export const showLink = (state: LinkState, why = ''): void => {
   const said: Said = SAID[state];
   must('link').textContent = said.word;
   document.body.dataset['link'] = state;
+  // Nothing is sent without a connection, and nothing waits to be: the words stay in the field for the user to send.
+  sender.toggleAttribute('disabled', state !== 'connected');
+  sender.ariaLabel = state === 'connected' ? 'Send' : 'Send: Briefy is not connected';
   if (said.screen === undefined) return;
   copy.textContent = 'Copy';
   must('away-title').textContent = said.screen.title;

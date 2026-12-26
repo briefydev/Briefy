@@ -193,7 +193,7 @@ const drawChip = (): void => {
   what.replaceChildren();
   const b = document.createElement('b');
   b.textContent = c.title === '' ? c.url : c.title;
-  what.append('this tab: ', b);
+  what.append('This tab: ', b);
   if (c.ref !== null) what.append(` · ${c.ref.role} “${c.ref.name}”`);
   if (c.selection !== '') what.append(` · “${c.selection}”`);
 };
@@ -203,11 +203,18 @@ const nameTab = (v: unknown): void => {
   send({ type: 'context', tabId: named?.tabId ?? NO_TAB, context: named?.context ?? null });
 };
 
+/** The composer's words, and the copy of them that gives the field its height (`panel.css`). */
+const fitField = (): void => {
+  if (input instanceof HTMLTextAreaElement && input.parentElement !== null) input.parentElement.dataset['words'] = input.value;
+};
+input.addEventListener('input', fitField);
+
 const submit = (): void => {
   const text = input instanceof HTMLTextAreaElement ? input.value.trim() : '';
   if (text === '' || !ready()) return;
   send({ type: 'turn', input: text });
   if (input instanceof HTMLTextAreaElement) input.value = '';
+  fitField();
 };
 
 form.addEventListener('submit', (e) => {
@@ -225,6 +232,7 @@ for (const start of document.querySelectorAll<HTMLElement>('[data-start]')) {
   start.addEventListener('click', () => {
     if (!(input instanceof HTMLTextAreaElement)) return;
     input.value = [input.value.trim(), start.dataset['start'] ?? ''].filter((l) => l !== '').join('\n');
+    fitField();
     input.focus();
   });
 }
@@ -240,6 +248,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const old = socket;
     socket = null;
     old?.close();
+    showLink('connecting');
     backoffMs = BACKOFF_MIN_MS;
     void connect();
   }
