@@ -1716,6 +1716,8 @@ in the sandbox too:
     after a restart and after its process has ended, on the folder, model, mode and tool servers of today. Where the CLI
     cannot, has the session no longer, or gives Briefy no way to learn what a new session may do today, that session
     starts new on the summary and a note says so.
+  - A Cursor session goes on in Cursor's `agent` mode, the one its new sessions start in, once Cursor says it is in it. The
+    note gives the reason Cursor or Copilot gave where a saved session is not opened.
   - Where a Cursor or Copilot session that has answered refuses a line before anything came of it, the line is asked once
     more in a new session on the summary, and a note gives the reason. The chat goes on there if the new session takes
     the line, and stays on the old one if it does not.

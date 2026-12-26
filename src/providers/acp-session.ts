@@ -19,7 +19,7 @@ import { toolOwner, type ToolOwner } from './tool-owner.js';
 import type { ChatMessage, ChatRequest, CliTurnOptions, OpenedOn, OwnDoor, StreamEvent } from './types.js';
 
 /** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
-export type AcpOptions = CliTurnOptions & { readonly alone?: true; /** Whose CLI it is, and the model you chose of it; none is its own default. */ readonly front?: string; readonly pick?: string | undefined; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor; /** The conversation its agent saved, on a path opened to save one. */ readonly on?: OpenedOn; /** It is the user's own session: what it asks for with no line open is put to them as in a turn. */ readonly yours?: true; /** Kept by the chat's two sessions between them. */ readonly shown?: Shown };
+export type AcpOptions = CliTurnOptions & { readonly alone?: true; /** Whose CLI it is, and the model you chose of it; none is its own default. */ readonly front?: string; readonly pick?: string | undefined; /** The mode its new sessions start in, by name. */ readonly mode?: string | undefined; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor; /** The conversation its agent saved, on a path opened to save one. */ readonly on?: OpenedOn; /** It is the user's own session: what it asks for with no line open is put to them as in a turn. */ readonly yours?: true; /** Kept by the chat's two sessions between them. */ readonly shown?: Shown };
 /** What the chat shows of its CLI: the commands it lists, and the last word on the effort in force. */
 export type Shown = { commands: readonly CliCommand[]; effort: string | null };
 const object = z.record(z.string(), z.unknown());
@@ -59,8 +59,8 @@ export type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnTy
  *  on a chat that held nothing. `answered`: it has answered a line. `resumed`: it goes on with a conversation it saved.
  *  `begun`: it was sent its opening. `idle`: no line is open on it, so what it says is said by itself (`between`).
  *  `after`: the door of the calls it asks for then, which stays with each until it ends, past the next line.
- *  `stands`: what it says it can be set to and stands on. `ownLevel`: its effort where you chose none. */
-export type Live = { stands: Readonly<Record<string, unknown>>; readonly ownLevel: string | null; readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Readonly<Record<string, unknown>>; readonly resumed: boolean; begun: boolean; told: boolean; answered: boolean; turn: Turn | null; readonly between: Between; idle: boolean; readonly after?: { readonly own: ReturnType<typeof acpOwn>; readonly stop: AbortController } };
+ *  `stands`: what it says it can be set to and stands on. `ownLevel`: its effort where you chose none. `why`: why it is not the saved one. */
+export type Live = { stands: Readonly<Record<string, unknown>>; readonly ownLevel: string | null; readonly why: string | undefined; readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Readonly<Record<string, unknown>>; readonly resumed: boolean; begun: boolean; told: boolean; answered: boolean; turn: Turn | null; readonly between: Between; idle: boolean; readonly after?: { readonly own: ReturnType<typeof acpOwn>; readonly stop: AbortController } };
 
 export const ended = async (live: Live | null): Promise<void> => {
   live?.between.flush();
@@ -134,9 +134,9 @@ export const opened = async (o: AcpOptions, { owner = '', turn, images = false, 
     // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
     const launch = turnBridge(owned.file, { ownTools: true });
     const setup = { cwd: o.cwd, mcpServers: o.alone === true ? [] : [{ name: 'briefy', command: launch.command, args: launch.args, env: Object.entries(launch.env).map(([name, value]) => ({ name, value })) }] };
-    const { session, resumed, stands, ownLevel } = await sessionOn(wire, { initialized, setup, saved, front: o.front, pick: o.pick });
+    const { session, resumed, stands, ownLevel, why } = await sessionOn(wire, { initialized, setup, saved, front: o.front, pick: o.pick, mode: o.mode });
     signal.removeEventListener('abort', wire.close);
-    at.live = { wire, owned, session, stands, ownLevel, initialized, resumed, begun: resumed, told: resumed, answered: resumed, turn: turn ?? null, between: between(speakerOf(o.front, initialized), speak), idle: false, ...(o.yours === true ? { after: { own: acpOwn(o.own, o.cwd), stop: new AbortController() } } : {}) };
+    at.live = { wire, owned, session, stands, ownLevel, why, initialized, resumed, begun: resumed, told: resumed, answered: resumed, turn: turn ?? null, between: between(speakerOf(o.front, initialized), speak), idle: false, ...(o.yours === true ? { after: { own: acpOwn(o.own, o.cwd), stop: new AbortController() } } : {}) };
     return at.live;
   } catch (error) {
     wire?.close();

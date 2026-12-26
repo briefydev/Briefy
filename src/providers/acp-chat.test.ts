@@ -252,16 +252,19 @@ const saying = (says: ReadonlyMap<string | undefined, (m: AcpMessage, cli: Agent
 };
 const callsOf = (cli: Agent | undefined, method: string): readonly AcpMessage[] => cli?.calls.filter((m) => m.method === method) ?? [];
 
+type Again = { readonly by?: Method; readonly after?: Parameters<typeof acpAgents>[2] };
+/** The chat on `id` answered `lines`, Briefy started again, and the chat after it. */
+const restartedOn = async (id: string, lines: readonly Line[], o: Again = {}) => {
+  const by = o.by ?? 'session/resume', at = { cwd: await tempRepo(), db: join(await tempDir(), 'store.sqlite') };
+  const before = await chat(id, { ...at, answers: keeping(by) });
+  await before.says(...lines);
+  const ids = before.chats().map((cli) => sessionIn(promptsOf(cli)[0]));
+  await before.stop();
+  return { ids, cwd: at.cwd, c: await chat(id, { ...at, answers: keeping(by, o.after) }) };
+};
+
 describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its sessions', (id) => {
-  /** The chat answered `lines`, Briefy started again, and the chat after it. */
-  const restarted = async (lines: readonly Line[], o: { readonly by?: Method; readonly after?: Parameters<typeof acpAgents>[2] } = {}) => {
-    const by = o.by ?? 'session/resume', at = { cwd: await tempRepo(), db: join(await tempDir(), 'store.sqlite') };
-    const before = await chat(id, { ...at, answers: keeping(by) });
-    await before.says(...lines);
-    const ids = before.chats().map((cli) => sessionIn(promptsOf(cli)[0]));
-    await before.stop();
-    return { ids, cwd: at.cwd, c: await chat(id, { ...at, answers: keeping(by, o.after) }) };
-  };
+  const restarted = (lines: readonly Line[], o: Again = {}) => restartedOn(id, lines, o);
 
   it.each(['session/resume', 'session/load'] as const)('goes on in each of its two sessions, whole, after Briefy starts again (%s)', async (by) => {
     const { ids, cwd, c } = await restarted([[FIRST, HERE], [SECOND, SCRIPT]], { by });
@@ -470,6 +473,72 @@ it('Copilot’s other names for what a chat keeps out are kept out too', async (
   const c = await chat('acp:copilot', { answers: offering({ commands: ['yolo', 'allow-all', 'new', 'models', 'shipit'].map((name) => ({ name, description: 'x' })) }).answers });
   await c.says([FIRST, HERE]);
   expect((await c.b.front.cliMenu()).map((row) => row.value)).toEqual(['/shipit']);
+});
+
+describe('a chat on Cursor, which loads a session and offers nothing else of it', () => {
+  const LOADS = { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } };
+  type Left = { readonly mode: string; readonly takes?: false; readonly says?: 'option'; readonly also?: readonly object[] };
+  /** `mode`: the one its saved session was left in. `takes`: whether it moves to the one it is put on. `says`: it names its
+   *  mode as a setting too. */
+  const loading = (o: Left): NonNullable<Parameters<typeof acpAgents>[2]> => {
+    const now = { mode: o.mode };
+    const stands = () => ({
+      modes: { currentModeId: now.mode, availableModes: ['agent', 'plan', 'ask'].map((mode) => ({ id: mode, name: mode })) },
+      configOptions: [...(o.says === undefined ? [] : [{ ...pick('mode', 'mode', ['agent', 'plan', 'ask']), currentValue: now.mode }]), pick('model', 'model', ['fast-1']), ...(o.also ?? [])],
+    });
+    const moves = (to: unknown): void => { if (o.takes !== false) now.mode = String(to); };
+    return saying(new Map<string | undefined, (m: AcpMessage) => object>([
+      ['initialize', () => LOADS],
+      ['session/load', stands],
+      ['session/set_mode', (m) => { moves(m.params?.['modeId']); return {}; }],
+      ['session/set_config_option', (m) => { moves(m.params?.['value']); return stands(); }],
+    ]));
+  };
+  const goneOn = async (o: Left) => {
+    const { ids, c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { by: 'session/load', after: loading(o) });
+    await c.says([SECOND, HERE]);
+    const [cli] = c.chats();
+    return { c, ids, asked: cli?.calls.map((m) => m.method).filter((method) => method !== 'initialize') ?? [], cli };
+  };
+
+  it.each([
+    ['as it stands there', { mode: 'agent' }, []],
+    ['set, and said by the agent as it loads it again', { mode: 'plan' }, ['session/set_mode', 'session/load']],
+    ['set as the setting it names', { mode: 'plan', says: 'option' }, ['session/set_config_option']],
+  ] as const)('goes on whole, in the mode a new one starts in, %s, with no session beside it', async (_how, left, sets) => {
+    const { c, ids, asked, cli } = await goneOn(left);
+    expect(asked).toEqual(['session/load', ...sets, 'session/prompt']);
+    expect(callsOf(cli, 'session/prompt').map(sessionIn)).toEqual(ids);
+    expect(callsOf(cli, 'session/set_mode').map((m) => m.params?.['modeId'])).toEqual(asked.includes('session/set_mode') ? ['agent'] : []);
+    expect([c.heard(0, RECAP, FIRST, SECOND), c.notes()]).toEqual([[0, 0, 1], []]);
+  });
+
+  it.each([
+    ['does not say it is in that mode', { mode: 'plan', takes: false }, 'did not take today’s mode'],
+    ['does not take that mode as a setting', { mode: 'plan', takes: false, says: 'option' }, 'did not take today’s mode'],
+    ['names a setting nothing says today’s value of', { mode: 'agent', also: [{ id: 'allow_all', type: 'select', currentValue: 'on', options: [] }] }, 'does not say what a new session starts with'],
+  ] as const)('goes on in a new session on the summary, saying why, where it %s', async (_why, left, why) => {
+    const { c, ids, cli } = await goneOn(left);
+    expect(callsOf(cli, 'session/prompt').map(sessionIn)).not.toContain(ids[0]);
+    expect([c.heard(0, RECAP, FIRST, SECOND), c.notes()]).toEqual([[1, 1, 1], [expect.stringContaining(why)]]);
+  });
+
+  const UNTRUSTED = 'Invalid request: Workspace Trust Required: the folder is not trusted.\nRun \'agent\' in this folder to decide.';
+  const refusing = (...methods: readonly string[]): NonNullable<Parameters<typeof acpAgents>[2]> => (m, cli) =>
+    (methods.includes(m.method ?? '') ? { error: { code: -32600, message: UNTRUSTED } } : loading({ mode: 'agent' })(m, cli));
+
+  it('goes on in a new session where the agent refuses the saved one, with the reason as it gave it', async () => {
+    const { c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { by: 'session/load', after: refusing('session/load') });
+    expect(await c.says([SECOND, HERE])).toEqual([true]);
+    expect([c.heard(0, RECAP, FIRST, SECOND), c.notes()]).toEqual([[1, 1, 1], [expect.stringContaining(UNTRUSTED)]]);
+  });
+
+  it('gives that reason whole as the error where a new one is refused as well', async () => {
+    const { c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { by: 'session/load', after: refusing('session/load', 'session/new') });
+    expect(await c.says([SECOND, HERE])).toEqual([false]);
+    expect(c.chats().flatMap(promptsOf)).toEqual([]);
+    expect(c.seen.flatMap((e) => (e.type === 'turn.error' ? [e.message] : []))).toEqual([expect.stringContaining(UNTRUSTED)]);
+  });
 });
 
 describe('a command of Copilot’s that publishes', () => {

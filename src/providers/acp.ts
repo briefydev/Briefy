@@ -16,10 +16,10 @@ import { acpChat } from './acp-chat.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from './types.js';
 
-/** Later ACP fronts add data here, never another provider. Commands verified against installed help, 2026-10-25. */
+/** Later ACP fronts add data here, never another provider. `mode`: the one its new sessions start in, where that is known. */
 const FRONTS = [
-  { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'], login: ['login'] },
-  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'], login: ['login'] },
+  { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'], login: ['login'], mode: 'agent' },
+  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'], login: ['login'], mode: undefined },
 ] as const;
 export type AcpInstallation = {
   readonly binary: (front: string) => string | null;
@@ -45,7 +45,7 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
   const row = (at: Pick<Candidate, 'id' | 'model' | 'short'>, pick?: string): Candidate => ({
     ...at, mark: '◇',
     effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: f.command, args: f.login }, saves: f.id,
-    open: acpChat(ctx, (its) => acpProvider({ ...ctx, ...its, bin, args: f.args, front: f.id, pick })),
+    open: acpChat(ctx, (its) => acpProvider({ ...ctx, ...its, bin, args: f.args, front: f.id, pick, mode: f.mode })),
     proof: () => acpProvider({ bin, args: f.args, cwd: ctx.cwd, prefix: '', alone: true, front: f.id, pick }),
   });
   return [
@@ -76,7 +76,7 @@ type Active = { readonly stop: AbortController; readonly finished: Promise<void>
 /** Why the chat goes on in a new session, said once as it does. */
 const ENDED = 'The session with this CLI had ended, so the chat goes on in a new one, on its newest turns. Commands it left running may have ended with it.';
 const BACK = 'The session with this CLI had ended and was opened again with its whole conversation. Commands it left running may have ended with it.';
-const LOST = 'The chat’s saved session with this CLI could not be taken up again on today’s settings, so the chat goes on in a new one, on its newest turns.';
+const lostFor = (why: string | undefined): string => `The chat’s saved session with this CLI could not be taken up again on today’s settings${why === undefined ? '' : ` (${why})`}, so the chat goes on in a new one, on its newest turns.`;
 const refusedFor = (why: string): string => `The session with this CLI did not take this line (${why}), so the line is asked once more in a new one, on the chat’s newest turns. If that one takes it, the chat goes on there, and commands the old one left running end with it.`;
 /** A session whose newest prompts failed this many times in a row is let go, so what it holds never keeps a chat from going on. */
 const FAILS = 2;
@@ -128,7 +128,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
     const signal = AbortSignal.any([shut.signal, AbortSignal.timeout(RESUME_MS)]), back = await tryCatch(() => opened(o, { signal, saved, speak }));
     if (back.ok) live = back.value;
     if (back.ok && back.value.resumed) { anew = anew === null ? null : BACK; return; }
-    if (back.ok || signal.aborted || back.error instanceof SessionLost) [resume, anew, fails] = [null, LOST, 0];
+    if (back.ok || signal.aborted || back.error instanceof SessionLost) [resume, anew, fails] = [null, lostFor(back.ok ? back.value.why : undefined), 0];
     else stuck = back.error;
   };
   /** The saved conversation taken up, where no process has the chat. */

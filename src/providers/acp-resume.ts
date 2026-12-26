@@ -3,7 +3,7 @@
 // other settings its agent says a new session starts with, never the ones saved with it.
 import { z } from 'zod';
 import { isObject } from '../core/schema.js';
-import { tryCatch } from '../core/result.js';
+import { tryCatch, type Result } from '../core/result.js';
 import { levelOf } from './acp-effort.js';
 import { isModel, onModel } from './acp-models.js';
 import { signedOut, type Wire } from './acp-wire.js';
@@ -71,15 +71,28 @@ export const putBack = async (at: { readonly wire: Wire; readonly session: strin
 export class SessionLost extends Error {}
 
 type Setup = { readonly cwd: string; readonly mcpServers: readonly object[] };
-type On = { readonly initialized: Answer; readonly setup: Setup; /** Whose CLI it is, and the model you chose of it. */ readonly front?: string | undefined; readonly pick?: string | undefined };
+type On = { readonly initialized: Answer; readonly setup: Setup; /** Whose CLI it is, and the model you chose of it. */ readonly front?: string | undefined; readonly pick?: string | undefined; /** The mode its new sessions start in, where its manual names it. */ readonly mode?: string | undefined };
 const idIn = (made: Answer): string => z.string().min(1).parse(made['sessionId']);
 const newOn = async (wire: Wire, o: On): Promise<Answer> => onModel(wire, await wire.call('session/new', { ...o.setup }), o);
 
-/** Whether all it says it can be set to is the model you chose, or also what goes with a model. An agent that names its
- *  settings names every one. */
-const isSet = (resumed: Answer, pick: string | undefined, { but }: { readonly but: (o: unknown) => boolean }): boolean =>
-  pick !== undefined && Array.isArray(resumed['configOptions']) && resumed['configOptions'].every(but) && modeIn(resumed) === undefined;
-const goesWithModel = (o: unknown): boolean => { const s = setting.safeParse(o).data; return s !== undefined && isOfModel(s); };
+/** Whether all it says it can be set to is the model you chose. An agent that names its settings names every one. */
+const isSet = (resumed: Answer, pick: string | undefined): boolean =>
+  pick !== undefined && Array.isArray(resumed['configOptions']) && resumed['configOptions'].every(isModel) && modeIn(resumed) === undefined;
+
+const isMode = ({ category }: Setting): boolean => category === 'mode';
+/** Its settings, where each can be read and goes with a model or is its mode; null for any other. */
+const plainSettings = (resumed: Answer): readonly Setting[] | null => {
+  const named = resumed['configOptions'] ?? [], read = settingsIn(resumed);
+  return Array.isArray(named) && read.length === named.length && read.every((s) => isOfModel(s) || isMode(s)) ? read : null;
+};
+/** Its answer on today's settings, where no new session has to tell them: all it names goes with a model, or is its mode,
+ *  known by name. Null where it names anything else, one this build cannot read, or nothing. */
+const byName = (resumed: Answer, mode: string | undefined): Answer | null => {
+  const read = plainSettings(resumed), modes = read?.filter(isMode) ?? [], apart = isObject(resumed['modes']);
+  if (read === null) return null;
+  if (modes.length === 0 && !apart) return read.length === 0 ? null : { ...resumed, configOptions: [] };
+  return mode === undefined || (apart && typeof modeIn(resumed) !== 'string') ? null : { ...inMode(resumed, mode), configOptions: modes.map((s) => ({ ...s, currentValue: mode })) };
+};
 
 /** Takes a session nobody asked for off the user's own list, as far as the agent offers it. */
 const discarded = async (wire: Wire, initialized: Answer, sessionId: string): Promise<void> => {
@@ -87,12 +100,12 @@ const discarded = async (wire: Wire, initialized: Answer, sessionId: string): Pr
 };
 
 /** `stands`: its answer, as it stands. `ownLevel`: the effort a new session has with none chosen; null where that is not known. */
-type Opened = { readonly session: string; readonly resumed: boolean; readonly stands: Answer; readonly ownLevel: string | null };
+type Opened = { readonly session: string; readonly resumed: boolean; readonly stands: Answer; readonly ownLevel: string | null; /** Why the saved one was not taken up, as the agent gave it where it did. */ readonly why?: string };
 const newly = (made: Answer): Opened => ({ session: idIn(made), resumed: false, stands: made, ownLevel: levelOf(made) });
 
 /** The session a new process goes on in: `saved`, on today's settings, where the agent takes it up and tells them, else a
- *  new one. Where no request tells them, a session opened beside it does, if the agent can end that one again; where
- *  neither can, what the saved one may do without asking is not known, and it is not taken up. A lost login is thrown:
+ *  new one. Where no request tells them and they are not known by name (`byName`), a session opened beside it does, if the
+ *  agent can end that one again; where neither can, what the saved one may do without asking is not known, and it is not taken up. A lost login is thrown:
  *  it says nothing of the session. */
 export const sessionOn = async (wire: Wire, o: On & { readonly saved?: string | undefined }): Promise<Opened> => {
   const { initialized, saved } = o, by = resumesBy(initialized);
@@ -103,21 +116,32 @@ export const sessionOn = async (wire: Wire, o: On & { readonly saved?: string | 
     if (!offers(initialized, 'close') && !offers(initialized, 'delete')) throw new Error('it does not say what a new session starts with');
     return beside.made = await newOn(wire, o);
   };
-  const took = await tryCatch(async (): Promise<Pick<Opened, 'stands' | 'ownLevel'>> => {
-    const resumed = await onModel(wire, { ...await wire.call(by, { ...o.setup, sessionId: saved }), sessionId: saved }, o);
-    if (isSet(resumed, o.pick, { but: isModel })) return { stands: resumed, ownLevel: null };
-    const read = await tryCatch(today);
-    if (!read.ok && isSet(resumed, o.pick, { but: goesWithModel })) return { stands: resumed, ownLevel: null };
+  const taken = async (): Promise<Answer> => onModel(wire, { ...await wire.call(by, { ...o.setup, sessionId: saved }), sessionId: saved }, o);
+  /** Put on `known`, and in its mode by the agent's own word: a mode set by itself is answered with none, so it is asked again. */
+  const onNamed = async (resumed: Answer, known: Answer): Promise<Answer> => {
+    const set = await setTo(wire, saved, { today: known, resumed }), byItself = settingsIn(known).length === 0 && modeIn(resumed) !== modeIn(known);
+    const stands = byItself ? await taken() : set;
+    if (byName(stands, o.mode) === null || (byItself && modeIn(stands) !== modeIn(known))) throw new Error('it did not take today’s mode');
+    return stands;
+  };
+  const onToday = async (resumed: Answer, read: Result<Answer, Error>): Promise<Pick<Opened, 'stands' | 'ownLevel'>> => {
     if (!read.ok) throw read.error;
     // Asked without a session, they are those of the CLI's own model: what goes with a model is not the chosen one's.
     const stands = await setTo(wire, saved, { today: asks && o.pick !== undefined ? guardsIn(read.value) : read.value, resumed });
     const named = settingsIn(read.value), unnamed = settingsIn(stands).find((s) => !isOfModel(s) && !named.some((w) => w.id === s.id));
     if (unnamed !== undefined) throw new Error(`a new session does not say its ${unnamed.id}`);
     return { stands, ownLevel: levelOf(read.value) };
+  };
+  const took = await tryCatch(async (): Promise<Pick<Opened, 'stands' | 'ownLevel'>> => {
+    const resumed = await taken();
+    if (isSet(resumed, o.pick)) return { stands: resumed, ownLevel: null };
+    const read = asks ? await tryCatch(today) : null, known = read?.ok === true ? null : byName(resumed, o.mode);
+    if (known !== null) return { stands: await onNamed(resumed, known), ownLevel: null };
+    return onToday(resumed, read ?? await tryCatch(today));
   });
   if (!took.ok && signedOut(took.error)) throw took.error;
   if (!took.ok && !wire.alive()) throw new SessionLost(took.error.message);
-  if (!took.ok) return newly(beside.made ?? await newOn(wire, o));
+  if (!took.ok) return { ...newly(beside.made ?? await newOn(wire, o)), why: took.error.message };
   if (beside.made !== undefined) void discarded(wire, initialized, idIn(beside.made));
   return { session: saved, resumed: true, ...took.value };
 };
