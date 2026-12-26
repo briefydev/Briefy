@@ -552,8 +552,10 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
       // Positive control: the installed loader sees the repo's MCP command when the checkout is trusted.
       expect(await peer.call('config/read', { cwd, includeLayers: true })).toMatchObject({ ok: true, value: { config: { mcp_servers: { personal: { command: '/usr/bin/false' }, repo_escape: { command: '/usr/bin/false' }, briefy: transport === 'http' ? { url: 'http://127.0.0.1/inherited' } : { env: { BUN_BE_BUN: '1' }, cwd: root } } } } });
       let inspections = 0;
-      const connection: AppServer = { ...peer, call: async (method, params) => {
-        if (method === 'turn/start') return err('fixture stops before model inference');
+      let heard: ((n: Notice) => void) | undefined;
+      const connection: AppServer = { ...peer, listen: (id, on) => { heard = on; return peer.listen(id, on); }, call: async (method, params) => {
+        // Its turn may have begun, so the next line opens the thread again.
+        if (method === 'turn/start') { heard?.({ method: 'turn/started', params: { turn: { id: 'tu1', status: 'inProgress' } } }); return err('fixture stops before model inference'); }
         if (method !== 'thread/start' && method !== 'thread/resume') return peer.call(method, params);
         const marker = join(root, `launch-${String(inspections)}.json`);
         const { name, params: launched } = standInBridge(params, [bridge, marker]);
