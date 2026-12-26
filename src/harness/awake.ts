@@ -1,19 +1,12 @@
-// The machine stays awake while work runs (part E item 4), and sleeps again when none does.
+// The machine stays awake while work runs, and sleeps again when none does.
 //
-// Work is unattended by design: the owner walks away, the lid goes down, and on both platforms the system idles to
-// sleep with workers mid-leg. A goal was the first case; the phone made every task one (the owner, 2026-10-01: a
-// line sent from the phone while away is a task nobody watches). So the daemon takes **one** power assertion while
-// any goal runs, any task has a worker, any room's CLI is at work, or a task's start is promised for a named hour, and
-// gives it back at the last — one, however much runs, because it is a fact about the machine and not about the work.
+// Work is unattended, and an idle system sleeps with workers mid-leg. So the daemon takes **one** power assertion while any
+// goal runs, any task has a worker, any room's CLI is at work, or a task's start is promised for a named hour, and gives it
+// back at the last: it is a fact about the machine and not about the work.
 //
-// Two things matter about the child that holds it, and both are in the command rather than in bookkeeping of
-// ours. It **dies with the daemon**: each platform's command watches this pid and exits when it goes, so a
-// daemon killed with -9 leaves nothing behind holding the machine up — a loop of our own would have had to be
-// killed by the process that just died. And it **never outlives the last goal**: `release` kills it, nothing
-// else can take one, and stopping the keeper releases whatever it holds.
-//
-// Idle sleep only, deliberately: the work is the point, the screen is not, and an assertion that kept a
-// display lit all night would be switched off inside a week.
+// The child that holds it **dies with the daemon**: each platform's command watches this pid and exits when it goes, so a
+// daemon killed with -9 leaves nothing holding the machine up. And it **never outlives the last of the work**: `release`
+// kills it. Idle sleep only: the work is the point, the screen is not.
 import { spawn } from 'node:child_process';
 import type { EventBus, Stamped } from '../core/events.js';
 import { log } from '../core/log.js';

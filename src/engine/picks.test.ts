@@ -65,6 +65,26 @@ describe('picking a model for a role', () => {
     app.quit();
   });
 
+  it('signs in from a row that waits on it, then lists that row ready in the open picker', async () => {
+    const plan = { billing: 'plan' as const, plan: 'ChatGPT' }, task = { ...FRONTS.fronts[1], id: 'codex-thread:cli', model: 'cli', mark: '', short: 'Codex', quota: 'plan' as const, priced: false, selected: false };
+    const listed = ({ signedIn }: { readonly signedIn: boolean }): FrontListResult => ({ ...FRONTS, fronts: [...FRONTS.fronts, { ...task, taskOnly: signedIn ? 'ready' : 'sign-in', login: { signedIn, ...plan } }] });
+    const box: { signedIn: () => boolean } = { signedIn: () => false };
+    const { fake, term, app, frame } = mount({ fronts: listed({ signedIn: false }) }, (method) => (method === 'front.list' ? listed({ signedIn: box.signedIn() }) : method === 'room.clis' ? [{ id: 'codex', models: [], name: 'Codex', login: 'signs-in', signIn: { command: 'briefy', args: ['login', 'chatgpt'] } }] : null));
+    box.signedIn = () => term.handedOver.length > 0;
+    await until(() => frame() !== '');
+    term.feed('/model\r');
+    app.flush();
+    for (let i = 0; i < SHOWN_ROLES.indexOf('worker'); i += 1) term.feed('\t');
+    expect(frame()).toContain('needs a ChatGPT');
+    term.feed('3');
+    await until(() => term.handedOver.length > 0 && !frame().includes('needs a ChatGPT'));
+    expect(term.handedOver.map((p) => [p.command, p.args])).toEqual([['briefy', ['login', 'chatgpt']]]);
+    expect(frame()).toContain('model for worker');
+    expect(frame()).toMatch(/3\. Codex\s+ChatGPT plan/u);
+    expect(fake.calls.filter((m) => m === 'role.set' || m === 'front.select')).toEqual([]);
+    app.quit();
+  });
+
   it('the first-run picker still closes on its pick — it exists to choose the front', async () => {
     const { term, app, frame } = mount({ fronts: { ...FRONTS, chosen: false } });
     await until(() => frame() !== '');
