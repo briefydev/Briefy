@@ -1,15 +1,11 @@
-// **A red check runs once more before it counts** (task row 105). On express, a task's `test` went red on a correct fix:
-// another app's server, on the same port as the suite's own, answered the suite's calls. The worker spent minutes
-// chasing a failure that was never its own, and the task failed. Green on the re-run, the check holds as a warning that
-// says `flaky` and what the red run said. A timeout gets its named cases alone, never the batch again.
+// **A red check runs once more before it counts**: a red may be another program's doing, such as a server on the suite's own
+// port. Green on the re-run, the check holds as a warning that says `flaky` and what the red run said. A timeout gets its
+// named cases alone, never the batch again. A green first run stands as it is: Briefy's re-runs never turn it red.
 //
-// **A green declared check is never turned red by Briefy's own re-runs** (owner, 2026-12-05: "Briefy may add proof, never
-// replace what the agent knows"). A green first run stands as it is; a red one green on its re-run is a note, `flaky`.
-//
-// **Red in every run, so each failing file alone** (S176, the owner's rule 9.5: "a red under load — re-run the red test
-// files alone"). Where both runs leave a red the worker would hear, each test file a red run named runs alone first
-// (`Runs.alone`): a timeout green alone was the load, not the change, and the check holds as a warning that counts the
-// red runs against the runs. An assertion or a file still red alone goes back to the worker, with the lone run's words.
+// **Red in every run, so each failing file alone.** Where both runs leave a red the worker would hear, each test file a red
+// run named runs alone first (`Runs.alone`): a timeout green alone was the load, not the change, and the check holds as a
+// warning that counts the red runs against the runs. An assertion or a file still red alone goes back to the worker, with
+// the lone run's words.
 import { ALONE_RUN, ranNoTest, ranPastTime } from './check-words.js';
 import { redCasesOf } from './red-alone.js';
 import type { Check } from './verify.js';

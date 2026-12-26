@@ -1,14 +1,11 @@
-// The daemon dials out (M14.1): it never listens for a phone. It holds one WebSocket to its relay (hosted relay,
-// 2026-10-01: a relay that hibernates between messages costs nothing for a Mac that sits idle); events go up in
-// small batches, calls come down, answers go back — every one sealed (`core/seal.ts`), so the relay carries what it
-// cannot read. A relay that is down costs nothing but a log line every so often — the daemon keeps working, and the
-// phone sees "away" until the socket is back.
+// The daemon dials out: it never listens for a phone. It holds one WebSocket to its relay; events go up in small batches,
+// calls come down, answers go back — every one sealed (`core/seal.ts`), so the relay carries what it cannot read. While a
+// relay is down the daemon keeps working, and the phone sees "away" until the socket is back.
 //
-// Events go up only while a phone watches (relay cost, 2026-10-04): every batch woke a hosted relay's object, and a
-// Mac whose agents worked all day kept it awake, and billed, all day for a phone in a pocket. The relay says `watch
-// on` while a stream is open (`relay-core.ts`); the daemon keeps its last RELAY.keptEvents events meanwhile, each with
-// the seq it was given when it happened, and sends them first when a watch begins — so a phone that opens late still
-// reads the recent conversation, and a relay that holds some of them already drops those by seq.
+// Events go up only while a phone watches: every batch wakes a hosted relay, which is billed while it is awake. The relay
+// says `watch on` while a stream is open (`relay-core.ts`); the daemon keeps its last RELAY.keptEvents events meanwhile,
+// each with the seq it was given when it happened, and sends them first when a watch begins: a relay that holds some of
+// them already drops those by seq.
 import { z } from 'zod';
 import type { Once } from './once.js';
 import { LIVE_EVENTS } from '../core/events.js';

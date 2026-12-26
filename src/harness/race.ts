@@ -1,16 +1,13 @@
-// **Best of N, chosen by evidence** (the owner, 2026-09-26: "think out of the box … no limits"). Tools that run many
-// agents at once leave the choosing to a person: ten attempts, ten diffs, you pick. Briefy picks. `/race <line>` files
-// the same work once per worker adapter this machine has — one vendor's model beside another's — each pinned, each gated, reviewed and
-// fixed as any task is. When every attempt has settled, the evidence decides: one that failed is out; then the most of
-// the attempts' tests passed, its own included (`race-cross.ts`: running beats reading); then the fewest must-fix left
-// standing; then the faster; then the cheaper. The winner goes out as a lone task would (`disposition.ts wonRace`: the
-// same verdict on its review, the dial asked again, then the disposition's own merge: its PR, the merge gate); each
-// loser is told why it lost.
+// **Best of N, chosen by evidence.** `/race <line>` files the same work once per worker adapter this machine has, each
+// pinned, gated, reviewed and fixed as any task is. When every attempt has settled, the evidence decides: one that failed
+// is out; then the most of the attempts' tests passed, its own included (`race-cross.ts`); then the fewest must-fix left
+// standing; then the faster; then the cheaper. The winner goes out as a lone task would (`disposition.ts wonRace`: the same
+// verdict on its review, the dial asked again, then the disposition's own merge); each loser is told why it lost.
 //
-// **Two results to look at, and you pick** (`kept-shown.ts pickCard`). Where every finished attempt's checks kept a
-// file Briefy drew a sheet of — a film, a deck — the evidence cannot say which is the better one, so the race asks you:
-// one card, each result with where its sheet is, and your answer is the winner. Nobody answering leaves it to the
-// evidence, said as such. And a machine with one worker model signed in races two tries on it: two cuts to pick from.
+// **Two results to look at, and you pick** (`kept-shown.ts pickCard`). Where every finished attempt's checks kept a file
+// Briefy drew a sheet of — a film, a deck — the evidence cannot say which is the better one, so one card shows each and
+// your answer is the winner. Nobody answering leaves it to the evidence, said as such. A machine with one worker model
+// signed in races two tries on it.
 import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { fixesOf } from './review.js';
 import { REVIEW_FEEDBACK } from './kept-session.js';
