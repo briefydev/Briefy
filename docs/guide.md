@@ -1690,8 +1690,9 @@ in the sandbox too:
   every other line. Both run their commands as you; what differs is whose words each holds. A task that a line of yours
   starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other line starts runs in the
   sandbox. What the other thread answered reaches yours only as a report that names who sent it.
-  - Codex starts a process for each thread, so your tool servers start twice in a Codex chat. The second thread takes
-    about 70 MB of memory on Linux while the chat is open, and what your tool servers take comes on top. A server that
+  - Codex starts a process for each thread, at its first line: a chat that only you write in has one, and your tool
+    servers start once. The second thread takes about 70 MB of memory on Linux from its first line until the chat closes,
+    and what your tool servers take comes on top. A server that
     did not start is named once in the chat. Where a server you marked `required` keeps your thread from opening, the
     other thread answers your lines, a note says which server and why, and Briefy tries your thread again when it
     restarts or your Codex settings change.
@@ -1699,7 +1700,9 @@ in the sandbox too:
     so and has no buttons.
   - Full-auto is set at this computer: a phone can move the mode only toward more asking.
   - Where you have Codex's own memory on, it learns from your thread and not from the other one.
-  - A restart of Briefy opens both threads new, on a summary of the chat.
+  - Both threads go on whole after Briefy restarts, with the settings you have then. While the chat is closed they are in
+    Codex's archive, so they are not in its own list. Where Codex no longer has a thread or does not open it, the chat
+    says so and goes on in a new one, on a summary. `/clear` starts both new.
 
 ### What runs with no sandbox, and why
 

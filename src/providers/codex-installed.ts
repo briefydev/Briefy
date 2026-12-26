@@ -4,6 +4,7 @@
 // leaves it open too, since archiving ends every command the agent left running in it. A turn that was not heard to end
 // archives its thread, which stops what still runs in it, and so does the chat's close; the next turn takes it up again.
 // One a killed Briefy left open is archived as the next starts (`archiveLeftOpen`), so none stays in your list.
+import { randomUUID } from 'node:crypto';
 import { err, ok, toError, type Result } from '../core/result.js';
 import { cliInstallation } from './cli-bins.js';
 import { releaseServer, warmServer, type AppServer } from './codex-app.js';
@@ -14,6 +15,9 @@ import type { ChatRequest, StreamEvent } from './types.js';
 
 type Answer = Readonly<Record<string, unknown>>;
 export type Held = { readonly server: AppServer; readonly id: string; /** False or absent: open, or left so by a process that died. */ archived?: boolean; /** False while a turn of it, or of a sub-agent it started, may still run. */ idle?: boolean };
+
+/** The name reserved for one thread's bridge, which no server of yours has. */
+export const bridgeName = (): string => `briefy_${randomUUID().replaceAll('-', '')}`;
 
 const OWNER_CHARS = 32;
 const UNREADY = 'needs an idle, open provider and this turn’s tool-owner capability';
@@ -52,9 +56,10 @@ export const installedResume = async (server: AppServer, settings: Answer, gone:
 };
 
 /** The threads a killed Briefy left open in your own Codex, archived as this one starts. Codex is started for it only where
- *  one was left. One it cannot archive is let go; where it is not there, or died on it, the next start tries again. */
-export const archiveLeftOpen = async (cli = cliInstallation()): Promise<void> => {
-  const left = await leftThreads('codex');
+ *  one was left. One it cannot archive is let go; where it is not there, or died on it, the next start tries again. One in
+ *  `saved` is left to the chat that goes on in it. */
+export const archiveLeftOpen = async (saved: ReadonlySet<string>, cli = cliInstallation()): Promise<void> => {
+  const left = (await leftThreads('codex')).filter(({ thread }) => !saved.has(thread));
   if (left.length === 0) return;
   await cli.ready();
   const bin = cli.binary(), owner = {};

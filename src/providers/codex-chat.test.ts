@@ -10,7 +10,8 @@ import { tempDir } from '../workers/fixture.js';
 import type { AppServer, Notice } from './codex-app.js';
 import { codexChat } from './codex-chat.js';
 import type { CandidateContext } from './index.js';
-import type { Launch, OwnDoor, Provider, StreamEvent } from './types.js';
+import { openedOn as chatOpensOn } from './two-sessions.js';
+import type { Launch, OpenedOn, OwnDoor, Provider, StreamEvent } from './types.js';
 
 type Table = Readonly<Record<string, unknown>>;
 type Asked = { readonly on: string; readonly method: string; readonly params: Table };
@@ -28,17 +29,21 @@ const world = {
   /** Tool servers that fail as a thread starts, with Codex's words. */
   fails: new Map<string, string>(),
   threads: 0,
+  /** How many turns each thread has answered, which Codex counts on from in any process. */
+  turns: new Map<string, number>(),
+  /** Threads Codex has no longer. */
+  gone: new Set<string>(),
 };
 const usage = (n: number): Table => ({ totalTokens: 110 * n, inputTokens: 100 * n, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 10 * n, reasoningOutputTokens: 0 });
 
 const startServer = (on: string): AppServer => {
   let up = true;
-  const listeners = new Map<string, (n: Notice) => void>(), watchers = new Set<(n: Notice) => void>(), turns = new Map<string, number>();
+  const listeners = new Map<string, (n: Notice) => void>(), watchers = new Set<(n: Notice) => void>();
   const answer = (threadId: string, line: string): void => {
     const say = (method: string, params: Table): void => { listeners.get(threadId)?.({ method, params: { threadId, turnId: 'tu1', ...params } }); };
     if (line.includes('ESC')) return;
-    const n = (turns.get(threadId) ?? 0) + 1;
-    turns.set(threadId, n);
+    const n = (world.turns.get(threadId) ?? 0) + 1;
+    world.turns.set(threadId, n);
     say('item/completed', { item: { type: 'agentMessage', id: 'm1', text: `reply to ${line}`, phase: null } });
     say('thread/tokenUsage/updated', { tokenUsage: { total: usage(n), last: usage(1), modelContextWindow: 258_400 } });
     say('turn/completed', { turn: { id: 'tu1', status: 'completed', error: null } });
@@ -70,7 +75,8 @@ const startServer = (on: string): AppServer => {
     call: (method, params) => {
       const p = isObject(params) ? params : {};
       world.asked.push({ on, method, params: p });
-      const refused = up ? world.refuses.get(`${on} ${method}`) : 'the process ended';
+      const missing = world.gone.has(String(p['threadId'])) ? 'no rollout found' : undefined;
+      const refused = up ? world.refuses.get(`${on} ${method}`) ?? missing : 'the process ended';
       if (refused !== undefined) return Promise.resolve(err(refused));
       return Promise.resolve(ok(replies[method]?.(p, typeof p['threadId'] === 'string' ? p['threadId'] : '') ?? {}));
     },
@@ -96,7 +102,7 @@ beforeEach(() => {
   world.threads = 0;
   world.config = {};
   world.asks = null;
-  for (const kept of [world.alive, world.refuses, world.fails]) kept.clear();
+  for (const kept of [world.alive, world.refuses, world.fails, world.turns, world.gone]) kept.clear();
 });
 
 const calls = (on: string, method: string): readonly Table[] => world.asked.filter((a) => a.on === on && a.method === method).map((a) => a.params);
@@ -109,7 +115,7 @@ const openedOn = (on: string) => {
   return { said, name, file: bridge?.env?.['BRIEFY_TOOL_OWNER_FILE'] ?? '' };
 };
 
-const chat = async () => {
+const chat = async (on: OpenedOn = { resume: null }) => {
   const cwd = await tempDir(), mine = new Map<Launch, () => boolean>();
   let turn = 0;
   const door: OwnDoor = {
@@ -121,7 +127,10 @@ const chat = async () => {
     prefix: 'told to everyone', prefixFor: (launch) => (launch === 'yours' ? 'told by the user' : 'told to everyone'), cwd, tools: [],
     dispatch: () => Promise.resolve(ok({})), toolOwner: () => `the-private-capability-of-turn-${String(turn)}`, own: door,
   };
-  const provider: Provider = codexChat(ctx, '/opt/codex/bin/codex').open({ resume: null });
+  const provider: Provider = codexChat(ctx, '/opt/codex/bin/codex').open(on);
+  /** What the newest row the chat left opens the next one on. */
+  const kept: { on: OpenedOn } = { on: { resume: null } };
+  provider.saved?.named((id, totals, of) => { kept.on = chatOpensOn({ type: 'front.saved', by: 'codex', id, ...(totals === undefined ? {} : { totals }), ...of, seq: 1, at: 1 }, 'codex'); });
   const sit = (whose: 'mine' | 'theirs') => {
     turn += 1;
     return provider.sits?.({ mine: whose === 'mine' }, new AbortController().signal);
@@ -132,7 +141,7 @@ const chat = async () => {
     return events;
   };
   const line = async (whose: 'mine' | 'theirs', content: string, o: { readonly effort?: 'high' } = {}): Promise<readonly StreamEvent[]> => stream(content, await sit(whose), o);
-  return { provider, sit, stream, line, mine };
+  return { provider, sit, stream, line, mine, kept };
 };
 const notes = (events: readonly StreamEvent[], kind: string): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === kind ? [e.text] : []));
 const usedIn = (events: readonly StreamEvent[]): readonly (readonly number[])[] => events.flatMap((e) => (e.type === 'done' ? [[e.usage.input, e.usage.output]] : []));
@@ -272,16 +281,17 @@ describe('the two threads of a chat on the installed Codex', () => {
     }
   });
 
-  it('opens a new thread for the user’s lines where the old one could not be archived, and as one that was told nothing', async () => {
+  it('takes the user’s thread up again, whole, where it could not be archived', async () => {
     const c = await chat();
     await c.line('mine', 'one');
     const told = c.provider.threadOf?.('yours');
     world.refuses.set(`${OWN} thread/archive`, 'busy');
     await stopped(c);
     world.refuses.clear();
-    expect((await c.sit('mine'))?.holds).toBe(false);
+    expect((await c.sit('mine'))?.holds).toBe(true);
     await c.line('mine', 'go on');
-    expect([calls(OWN, 'thread/start').length, c.provider.threadOf?.('yours') === told]).toEqual([2, false]);
+    expect([calls(OWN, 'thread/start').length, c.provider.threadOf?.('yours') === told]).toEqual([1, true]);
+    expect(new Set(calls(OWN, 'turn/start').map((params) => params['threadId'])).size).toBe(1);
     await c.provider.close();
   });
 });
@@ -330,5 +340,119 @@ describe('the user’s tool servers on the two threads', () => {
     expect(named).toEqual([expect.stringContaining('“notes” did not start here: port in use')]);
     expect(named.join('')).not.toContain(TOKEN);
     await c.provider.close();
+  });
+});
+
+describe('the two threads after Briefy restarts', () => {
+  /** A chat that answered a line of each, closed; and what its newest row opens the next one on. */
+  const before = async (): Promise<OpenedOn> => {
+    const c = await chat();
+    await c.line('mine', 'typed here');
+    await c.line('theirs', 'from a phone');
+    await c.provider.close();
+    for (const { end } of [...world.alive.values()]) end();
+    world.asked.length = 0;
+    return c.kept.on;
+  };
+  /** The restarted chat at another sender's line, and what became of the thread it was opened on. */
+  const atTheirs = async (saved: OpenedOn) => {
+    const c = await chat(saved), kept = () => c.provider.saved?.kept?.();
+    await c.sit('theirs');
+    return { ...c, became: kept, first: await kept(), script: () => c.stream('from a script', { launch: 'sandbox' }) };
+  };
+  const threadsOf = (on: string): readonly unknown[] => calls(on, 'turn/start').map((p) => p['threadId']);
+
+  it('go on in their own conversations, which are out of the archive again, and count each turn’s tokens once', async () => {
+    const saved = await before(), c = await chat(saved);
+    const sat = await c.sit('mine'), mine = await c.stream('typed again', sat);
+    await c.sit('theirs');
+    expect([sat?.holds, await c.provider.saved?.kept?.()]).toEqual([true, 'held']);
+    const theirs = await c.stream('from a script', { launch: 'sandbox' });
+    expect([threadsOf(OWN), threadsOf(OTHER)]).toEqual([[saved.yours?.resume], [saved.resume]]);
+    expect([...world.asked.filter((a) => a.method === 'thread/start')]).toEqual([]);
+    expect([OWN, OTHER].map((on) => calls(on, 'thread/unarchive').length)).toEqual([1, 1]);
+    expect([usedIn(mine), usedIn(theirs)]).toEqual([[[100, 10]], [[100, 10]]]);
+    expect([...mine, ...theirs].filter((e) => e.type === 'unmodeled' && e.text.includes('summary'))).toEqual([]);
+    await c.provider.close();
+  });
+
+  it('are each saved with the launch they belong to, and one is not opened as the other', async () => {
+    const saved = await before();
+    expect([saved.yours?.resume, saved.resume]).toEqual([expect.stringMatching(/^own-lines-/u), expect.stringMatching(/^shared-/u)]);
+    const c = await chat({ resume: null, yours: { resume: saved.yours?.resume ?? '' } });
+    expect(await c.provider.saved?.kept?.()).toBe('new');
+    await c.line('theirs', 'from a phone');
+    expect([calls(OTHER, 'thread/start').length, calls(OTHER, 'thread/resume')]).toEqual([1, []]);
+    await c.provider.close();
+  });
+
+  it('are taken up on the settings of today and told today’s instructions, with the bridge they have now', async () => {
+    const saved = await before();
+    world.config = { model_provider: 'mine', mcp_servers: { fresh: { command: 'fresh' } } };
+    const c = await chat(saved);
+    await c.line('mine', 'typed again');
+    const again = NOTES.parse(calls(OWN, 'thread/resume')[0]), bridge = Object.keys(again.config.mcp_servers).find((name) => name.startsWith('briefy_')) ?? 'none';
+    expect(again).toMatchObject({ sandbox: 'danger-full-access', approvalPolicy: 'untrusted', config: { model_provider: 'mine' } });
+    expect(Object.keys(again.config.mcp_servers)).toContain('fresh');
+    const told = JSON.stringify(calls(OWN, 'thread/inject_items'));
+    expect([told.includes('told by the user'), told.includes(bridge)]).toEqual([true, true]);
+    await c.provider.close();
+  });
+
+  it('starts a new thread for the user’s lines with one note where Codex has the old one no longer', async () => {
+    const saved = await before();
+    world.gone.add(saved.yours?.resume ?? '');
+    const c = await chat(saved), sat = await c.sit('mine');
+    const first = await c.stream('typed again', sat), second = await c.line('mine', 'and again');
+    expect([sat?.holds, calls(OWN, 'thread/start').length, lines(OWN)]).toEqual([false, 1, ['typed again', 'and again']]);
+    expect([first, second].map((events) => notes(events, 'setup').filter((text) => text.includes('summary')).length)).toEqual([1, 0]);
+    expect(c.kept.on.yours?.resume).not.toBe(saved.yours?.resume);
+    await c.provider.close();
+  });
+
+  it('says the other thread is gone where Codex does not open it but opens a new one', async () => {
+    const saved = await before();
+    world.gone.add(saved.resume ?? '');
+    const c = await atTheirs(saved);
+    await c.provider.saved?.anew?.({ blank: true });
+    expect([c.first, await c.became(), usedIn(await c.script())]).toEqual(['gone', 'new', [[100, 10]]]);
+    await c.provider.close();
+  });
+
+  it('keeps the other thread, and answers nothing without it, where the settings keep any thread shut', async () => {
+    const saved = await before();
+    for (const method of ['thread/resume', 'thread/start']) world.refuses.set(`${OTHER} ${method}`, 'a required server did not start');
+    const c = await atTheirs(saved), events = await c.script();
+    expect([c.first, events.map((e) => e.type), lines(OTHER)]).toEqual(['failed', ['error'], []]);
+    world.refuses.clear();
+    await c.provider.saved?.anew?.({ blank: false });
+    expect(await c.became()).toBe('held');
+    await c.provider.close();
+  });
+
+  it('starts no second process until another sender’s line, whatever runs ahead of one', async () => {
+    const saved = await before(), c = await chat(saved);
+    c.provider.warm?.();
+    c.provider.expects?.();
+    await c.line('mine', 'typed again');
+    expect([...world.alive.keys()]).toEqual([OWN]);
+    await c.line('theirs', 'from a phone');
+    expect([[...world.alive.keys()], lines(OTHER)]).toEqual([[OWN, OTHER], ['from a phone']]);
+    await c.provider.close();
+  });
+
+  it('goes on in the same thread once the user has signed in again, in the open chat and in one opened after', async () => {
+    const saved = await before();
+    world.refuses.set(`${OWN} turn/start`, 'not signed in');
+    const c = await chat(saved), refused = await c.line('mine', 'one');
+    expect(refused.at(-1)?.type).toBe('error');
+    world.refuses.clear();
+    await c.line('mine', 'two');
+    await c.provider.close();
+    const after = await chat(c.kept.on);
+    await after.line('mine', 'three');
+    expect(threadsOf(OWN)).toEqual(Array.from({ length: 3 }, () => saved.yours?.resume));
+    expect(calls(OWN, 'thread/start')).toEqual([]);
+    await after.provider.close();
   });
 });
