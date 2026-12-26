@@ -1,5 +1,5 @@
 // The update pill on the whole screen (the owner, 2026-12-11: Ghostty's, "in the bottom right of the terminal"): the
-// daemon's `update.changed` drawn at the status line's right end in a real client, and a press on it sending `/update`.
+// daemon's `update.changed` drawn at the status line's right end in a real client, and a press on it sending its line.
 import { describe, expect, it, vi } from 'vitest';
 import { UI } from '../core/budgets.js';
 import { emptyExtra, type Extra } from '../ui/live.js';
@@ -12,7 +12,7 @@ describe('the update pill in a running client', () => {
   it('stands at the bottom right as the daemon says, and a press runs /update', async () => {
     const m = mount();
     try {
-      m.fake.emit(asStamped({ type: 'update.changed', shown: { kind: 'out', version: '0.2.0', how: '' } }, { seq: 9 }));
+      m.fake.emit(asStamped({ type: 'update.changed', shown: { kind: 'out', version: '0.2.0', how: 'npm i -g briefy' } }, { seq: 9 }));
       await until(() => m.frame().some((row) => row.includes('0.2.0 available')));
       const rows = m.frame();
       const at = rows.findIndex((row) => row.includes('0.2.0 available'));
@@ -24,6 +24,15 @@ describe('the update pill in a running client', () => {
       await until(() => m.fake.asked.some((a) => a.method === 'turn.run' && JSON.stringify(a.params).includes('"/update"')));
       m.fake.emit(asStamped({ type: 'update.changed', shown: null }, { seq: 10 }));
       await until(() => !m.frame().some((row) => row.includes('available')));
+    } finally { m.app.quit(); }
+  });
+
+  it('updates the agents on a press while it counts their updates', async () => {
+    const m = mount({ update: { kind: 'agents', version: '2 agent updates', how: '/update agents' } });
+    try {
+      await until(() => m.frame().some((row) => row.includes('2 agent updates')));
+      clickOn(m, '2 agent updates');
+      await until(() => m.fake.asked.some((a) => a.method === 'turn.run' && JSON.stringify(a.params).includes('"/update agents"')));
     } finally { m.app.quit(); }
   });
 
