@@ -32,7 +32,10 @@ import { CODEX_SPEAKER, plainly, typeIn } from '../workers/plainly.js';
 
 /** The features the chat's thread keeps on: its own tools, its wait (`clock.sleep`, which reaches nothing), and the host
  *  its code mode runs them in. */
-export const KEPT_ON: ReadonlySet<string> = new Set(['code_mode_host', 'shell_tool', 'unified_exec', 'unified_exec_tty', 'shell_snapshot', 'skill_search', 'sleep_tool', 'view_image']);
+const KEPT_ON: ReadonlySet<string> = new Set(['code_mode_host', 'shell_tool', 'unified_exec', 'unified_exec_tty', 'shell_snapshot', 'skill_search', 'sleep_tool', 'view_image']);
+
+/** What a front turns off: every feature the CLI has on — but, in its own harness, its own tools (`KEPT_ON`). */
+export const offFor = (off: Readonly<Record<string, boolean>>, o: { readonly own: boolean }): Readonly<Record<string, boolean>> => (o.own ? Object.fromEntries(Object.entries(off).filter(([name]) => !KEPT_ON.has(name))) : off);
 
 /** What the thread is told of the harness it runs in, beside Briefy's own tools. */
 export const HARNESS_SAID = 'You run inside Codex and use its tools.';

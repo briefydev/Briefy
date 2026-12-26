@@ -60,6 +60,22 @@ describe('createOwnDoor', () => {
     expect(decided).toEqual(['shell:read:{"command":"touch made.txt"}', 'edit:write:{"path":"README.md"}']);
   });
 
+  it('keeps an “always” for a tool server’s call to that tool in either session, and asks for a call made after the turn', async () => {
+    const { ctx } = watchedCtx('own-door'), cards: string[] = [];
+    let mine = true, answer = 'always';
+    const turn: ToolContext = { ...ctx, tasks: { ...ctx.tasks, profile: () => 'full-auto' }, turnLine: 'go on', ask: (text) => { cards.push(text); return Promise.resolve(answer); } };
+    const whole = createOwnDoor({ permits: askingPermits, context: () => turn });
+    const [yours, others] = (['yours', 'sandbox'] as const).map((launch) => whole.apart?.(() => mine, launch));
+    const asks = async (door: typeof yours, name: string): Promise<number> => { cards.length = 0; await door?.permit({ kind: 'other', name, input: {} }); return cards.length; };
+    mine = false;
+    expect([await asks(yours, 'mcp__db__late'), await asks(others, 'mcp__db__late_too')]).toEqual([1, 1]);
+    [mine, answer] = [true, 'n'];
+    expect([await asks(yours, 'mcp__db__query'), await asks(others, 'mcp__db__query'), await asks(others, 'mcp__db__drop')]).toEqual([1, 1, 1]);
+    answer = 'always';
+    // The same tool of the user's own servers and of a folder's go by one name: what holds for one holds for the other.
+    expect([await asks(yours, 'mcp__db__query'), await asks(others, 'mcp__db__query'), await asks(others, 'mcp__db__drop')]).toEqual([1, 0, 1]);
+  });
+
   it('asks the person again for a call the harness’s own check hands them, past an “always” and the dial', async () => {
     const { ctx, door, decided } = opened();
     const call = { kind: 'other', name: 'mcp__docs__create', input: {} } as const;

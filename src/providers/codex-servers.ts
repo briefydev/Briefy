@@ -6,6 +6,7 @@ import { isObject } from '../core/schema.js';
 import { credentialsHidden } from '../core/secrets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
+import { NO_FOLDER, type ChatFolder, type FolderOn, type FolderServers } from './codex-folder.js';
 import { configLayers, fileOf, imposedOn, nativeUnder, valueAt, type ConfigLayers, type Table } from './codex-imposed.js';
 
 /** Where a thread's servers run: beside Codex with each call asked, in the worker's own environment from this folder, or
@@ -21,9 +22,9 @@ const ASKS = 'prompt';
 
 /** A tool's own `approval_mode` outranks its server's default, so each tool any layer names is set
  *  too; and the ask needs a policy other than `never`. */
-const asking = (configs: readonly unknown[], server: string): Table => {
+const asking = (configs: readonly unknown[], server: string, entry: Table = {}): Table => {
   const tools = configs.flatMap((c) => keys(valueAt(c, ['mcp_servers', server, 'tools'])));
-  return { default_tools_approval_mode: ASKS, tools: Object.fromEntries(tools.map((tool) => [tool, { approval_mode: ASKS }])) };
+  return { ...entry, default_tools_approval_mode: ASKS, tools: Object.fromEntries(tools.map((tool) => { const set = valueAt(entry, ['tools', tool]); return [tool, { ...(isObject(set) ? set : {}), approval_mode: ASKS }]; })) };
 };
 
 /** What a layer above the thread's sets for a server, which no thread changes. */
@@ -58,7 +59,7 @@ const helperIn = (layers: ConfigLayers['layers'], server: string): string | null
   return layer === undefined ? null : fileOf(layer);
 };
 
-type Found = { readonly name: string; readonly above: ReturnType<typeof setAbove>; readonly helper: string | null; /** The folder's own: off, since the folder is opened untrusted. */ readonly folders: boolean };
+type Found = { readonly name: string; readonly above: ReturnType<typeof setAbove>; readonly helper: string | null; /** The folder's own, and not one the chat runs (`codex-folder.ts`): off, since the folder is opened untrusted. */ readonly folders: boolean };
 /** Why a server the thread would have is off, or null. */
 const offFor = ({ above, helper }: Found, on: ServersOn, unasked: string | null): string | null => {
   if (on === 'asking') return unasked ?? (above.unasked ? `${above.file} lets its tools run without an ask` : null);
@@ -71,22 +72,34 @@ const saidOf = ({ name, above }: Found, on: ServersOn, why: string | null): read
   return typeof on === 'object' && above.unasked ? [`your never-rules are not applied to the calls of the tool server “${name}”: ${above.file} lets its tools run without an ask`] : [];
 };
 
+/** Every config a server can be in: as Codex merged them, each layer's, and the folder's the chat runs. */
+type Configs = { readonly all: readonly unknown[]; readonly project: readonly unknown[]; readonly others: readonly unknown[] };
+const configsOf = ({ config, layers }: ConfigLayers, trusted: FolderServers): Configs => {
+  const own = { mcp_servers: Object.fromEntries(Object.entries(trusted).map(([name, { entry }]) => [name, entry])) };
+  const project = layers.filter((l) => l.name.type === 'project'), others = layers.filter((l) => l.name.type !== 'project');
+  return { all: [config, ...layers.map((l) => l.config), own], project: [own, ...project.map((l) => l.config)], others: others.map((l) => l.config) };
+};
+/** Codex refuses a thread that names a server no loaded file launches, off or not, and loads none of the folder's. */
+const launchIn = ({ project, others }: Configs, server: string): Table => (Object.keys(launchOf(others, server)).length === 0 ? launchOf(project, server) : {});
+/** A server that runs. The folder's comes with all the folder sets of it, and one that does not start leaves the chat open. */
+const runOf = (configs: Configs, server: string, { on, entry }: { readonly on: Exclude<ServersOn, 'off'>; readonly entry: Table | undefined }): Table => {
+  if (on !== 'asking') return insideOf(configs.all, server, on.inside);
+  return entry === undefined ? asking(configs.all, server) : asking(configs.all, server, { ...entry, required: false });
+};
+
 /** The servers of a thread, off where a setting above it would take them out of Briefy's hold. `unasked`: why the asks of
  *  those beside Codex do not come to Briefy, or null. */
-export const serversFor = (read: ConfigLayers, on: ServersOn, unasked: string | null = null): ThreadServers => {
-  const project = read.layers.filter((l) => l.name.type === 'project').map((l) => l.config), folder = new Set(names(project));
-  const configs = [read.config, ...read.layers.map((l) => l.config)], others = read.layers.filter((l) => l.name.type !== 'project').map((l) => l.config);
-  const each = names(configs).map((name) => {
-    const found: Found = { name, above: setAbove(read, name), helper: helperIn(read.layers, name), folders: folder.has(name) };
+export const serversFor = (read: ConfigLayers, on: ServersOn, unasked: string | null = null, { servers: trusted, said: ofFolder }: FolderOn = NO_FOLDER): ThreadServers => {
+  const configs = configsOf(read, trusted), folder = new Set(names(configs.project));
+  const each = names(configs.all).map((name) => {
+    const entry = trusted[name]?.entry, found: Found = { name, above: setAbove(read, name), helper: helperIn(read.layers, name), folders: folder.has(name) && entry === undefined };
     const why = found.folders ? null : offFor(found, on, unasked), runs = on !== 'off' && why === null && !found.folders;
-    // Codex refuses a thread that names a server no loaded file launches, off or not.
-    const launch = found.folders && Object.keys(launchOf(others, name)).length === 0 ? launchOf(project, name) : {};
-    const config = !runs ? { ...launch, ...offBy(found.above) } : on === 'asking' ? asking(configs, name) : insideOf(configs, name, on.inside);
-    return { ...found, config, kept: !runs && keptOn(found.above), said: saidOf(found, on, why) };
+    const config = runs ? runOf(configs, name, { on, entry }) : { ...launchIn(configs, name), ...offBy(found.above) };
+    return { ...found, runs, config, kept: !runs && keptOn(found.above), said: saidOf(found, on, why) };
   });
   return {
     servers: Object.fromEntries(each.map((s) => [s.name, s.config])),
-    said: each.flatMap((s) => (s.kept ? [] : s.said)),
+    said: [...ofFolder(new Set(each.flatMap((s) => (s.runs ? [s.name] : [])))), ...each.flatMap((s) => (s.kept ? [] : s.said))],
     kept: each.flatMap((s) => (s.kept ? [`the tool server “${s.name}” stays on here and its calls do not ask Briefy: ${s.above.file} sets that for every Codex on this computer`] : [])),
   };
 };
@@ -120,11 +133,12 @@ export type ThreadUnder = { readonly config: Table; readonly said: readonly stri
 
 /** **The person's MCP servers, as a chat thread runs them**, read off every layer of the config its process loads:
  *  `asked`, in its own harness, each call asks whatever that config approves, and is put to the same card as every
- *  other call; else they are off. `unasked`: why such an ask would not come to Briefy. */
-export const personServers = async (server: AppServer, cwd: string, o: { readonly asked: boolean; readonly unasked: string | null }): Promise<Result<ThreadUnder, string>> => {
+ *  other call; else they are off. `unasked`: why such an ask would not come to Briefy. `folder`: the chat's, where it runs
+ *  the servers of a folder the user trusts. */
+export const personServers = async (server: AppServer, cwd: string, o: { readonly asked: boolean; readonly unasked: string | null; readonly folder?: ChatFolder | undefined }): Promise<Result<ThreadUnder, string>> => {
   const read = await configLayers(server, cwd);
   if (!read.ok) return err(`cannot inspect MCP configuration: ${read.error}`);
-  const { servers, said, kept } = serversFor(read.value, o.asked ? 'asking' : 'off', o.unasked);
+  const { servers, said, kept } = serversFor(read.value, o.asked ? 'asking' : 'off', o.unasked, o.folder?.on(read.value, cwd));
   return ok({ config: { mcp_servers: servers }, said: [...said, ...kept], hidden: entriesHidden(read.value) });
 };
 

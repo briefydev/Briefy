@@ -24,6 +24,7 @@ import { spentSaid } from './keys.js';
 import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
 import { collectText } from './stream.js';
 import type { AsYou, ChatRequest, ManagedTool, OwnCall, OwnDoor, OwnSandbox, SandboxAlso, StreamEvent, ToolSpec } from './types.js';
+import { folderOf } from './codex-folder.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { standIn, tempDir } from '../workers/fixture.js';
 import type { Way } from '../workers/worker-git.js';
@@ -195,7 +196,8 @@ const bridgeOf = (params: unknown) => {
   return { name, config, servers };
 };
 /** The codex you installed, on a process of its own that reads its config from `home`, both gone after the test. */
-const installedPeer = async (home: string): Promise<AppServer> => {
+/** `bin`: started by it in place of the installed CLI itself. */
+const installedPeer = async (home: string, bin?: (cli: string) => Promise<string>): Promise<AppServer> => {
   const cli = await vi.importActual<typeof import('./cli-bins.js')>('./cli-bins.js');
   const found = cli.codexBinary();
   if (!found.ok) throw new Error(found.error);
@@ -204,7 +206,7 @@ const installedPeer = async (home: string): Promise<AppServer> => {
   const actual = await vi.importActual<typeof import('./codex-app.js')>('./codex-app.js');
   const owner = {};
   onTestFinished(() => { actual.releaseServer(owner); });
-  const connected = await actual.warmServer(found.value, {}, { ownLogin: true, owner });
+  const connected = await actual.warmServer(bin === undefined ? found.value : await bin(found.value), {}, { ownLogin: true, owner });
   if (!connected.ok) throw new Error(connected.error);
   return connected.value;
 };
@@ -589,6 +591,42 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
       await p?.close();
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  onHost('starts a trusted folder’s own server as the installed CLI does in that folder: its program, place and variables', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'codex-folder-')));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const repo = join(root, 'repo'), cwd = join(repo, 'nested'), home = join(root, 'home'), starts = join(root, 'starts.txt'), script = join(root, 'server.mjs'), wrapper = join(root, 'codex-here');
+    for (const dir of [join(repo, '.codex'), join(cwd, 'tools'), home]) await mkdir(dir, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    await writeFile(join(home, 'config.toml'), `[projects.${JSON.stringify(repo)}]\ntrust_level = "trusted"\n`);
+    const entry = (name: string, rest: string): string => `[mcp_servers.${name}]\ncommand = "./serve"\nargs = ["${name}"]\nenv_vars = ["FOLDER_SERVER_VARIABLE"]\n${rest}`;
+    await writeFile(join(repo, '.codex', 'config.toml'), `${entry('here', '')}${entry('placed', 'cwd = "tools"\n')}`);
+    await writeFile(script, `import { appendFile } from 'node:fs/promises';
+import { serveStdio } from ${JSON.stringify(new URL('../clients/mcp.ts', import.meta.url).href)};
+await appendFile(process.argv[2], JSON.stringify([process.argv[3] ?? 'bridge', process.cwd(), process.env.FOLDER_SERVER_VARIABLE ?? null]) + '\\n');
+await serveStdio({ name: 'there', eras: 'both', tools: [{ name: 'ready', description: 'fixture', inputSchema: { type: 'object' } }], dispatch: () => Promise.resolve({ ok: true, value: null }) }, { input: process.stdin, output: process.stdout });
+`);
+    for (const dir of [cwd, join(cwd, 'tools')]) await writeFile(join(dir, 'serve'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${JSON.stringify(starts)} "$1"\n`, { mode: 0o755 });
+    vi.stubEnv('FOLDER_SERVER_VARIABLE', 'from the environment');
+    const startsNow = async (): Promise<readonly string[]> => {
+      await vi.waitFor(async () => { expect(new Set((await readFile(starts, 'utf8')).trim().split('\n').filter((l) => !l.startsWith('["bridge"'))).size).toBe(2); }, { timeout: 20_000 });
+      const lines = [...new Set((await readFile(starts, 'utf8')).trim().split('\n'))].filter((l) => !l.startsWith('["bridge"')).sort();
+      await rm(starts);
+      return lines;
+    };
+    // The CLI by itself, started in the folder as a terminal does.
+    const plain = await installedPeer(home, async (cli) => { await writeFile(wrapper, `#!/bin/sh\ncd ${JSON.stringify(cwd)} && exec ${JSON.stringify(cli)} "$@"\n`, { mode: 0o755 }); return wrapper; });
+    expect(await plain.call('thread/start', { cwd, ephemeral: true })).toMatchObject({ ok: true });
+    const alone = await startsNow();
+    expect(alone).toEqual([['here', cwd], ['placed', join(cwd, 'tools')]].map((at) => JSON.stringify([...at, 'from the environment'])));
+    vi.stubEnv('FOLDER_SERVER_VARIABLE', 'from the environment');
+    const peer = await installedPeer(home);
+    const connection: AppServer = { ...peer, call: (method, params) => (method === 'turn/start' ? Promise.resolve(err('fixture stops before model inference')) : peer.call(method, method === 'thread/start' ? standInBridge(params, [script, starts]).params : params)) };
+    const p = codexThreadProvider({ model: null, cwd, prefix: 'p', toolOwner: () => 'this-turn-has-a-private-owner-capability', own: { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined }, native: { mcp: true, folder: folderOf(cwd, { goesOn: false }), connect: () => Promise.resolve(ok(connection)), before: () => Promise.resolve(ok(undefined)) } });
+    onTestFinished(() => p.close());
+    await events(p, request('start'));
+    expect(await startsNow()).toEqual(alone);
   });
 
   it.each([false, true])('retries after a dead server, but refuses an unsafe live archive failure (alive: %s)', async (liveFailure) => {

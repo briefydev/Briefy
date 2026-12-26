@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inTime, releaseServer, warmServer } from './codex-app.js';
+import { folderAlone, folderOf } from './codex-folder.js';
 import { modelsOn } from './codex-models.js';
 import { skillCommands } from './codex-skills.js';
 import { codexThreadProvider, type CodexOptions, type CodexThread } from './codex-thread.js';
@@ -12,7 +13,7 @@ import { filingSeats, type Seat } from './two-sessions.js';
 import type { Launch, OpenedOn, Provider } from './types.js';
 
 type Native = NonNullable<CodexOptions['native']>;
-type Given = Omit<CodexOptions, 'model' | 'cwd' | 'native'> & Pick<Native, 'mcp' | 'told' | 'unlearnt' | 'on' | 'plans'> & { /** Its process, where it is not the one every other thread shares. */ readonly process?: string };
+type Given = Omit<CodexOptions, 'model' | 'cwd' | 'native'> & Pick<Native, 'mcp' | 'told' | 'folder' | 'unlearnt' | 'on' | 'plans'> & { /** Its process, where it is not the one every other thread shares. */ readonly process?: string };
 
 /** The process of the user's own lines. */
 const OWN_LINES = 'own-lines';
@@ -33,7 +34,7 @@ const listedOn = (ctx: CandidateContext, bin: string): { readonly commands: NonN
 };
 
 /** A thread and what lets go of its process, at once where the thread is still being opened. */
-const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on, plans, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
+const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, folder, unlearnt, on, plans, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
   const owner = {}, release = (): void => { releaseServer(owner); };
   const connect = async (): ReturnType<typeof warmServer> => {
     const server = await warmServer(bin, {}, { ownLogin: true, owner, ...(process === undefined ? {} : { name: process }) });
@@ -45,7 +46,7 @@ const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on,
     model: null, cwd: ctx.cwd, ...o,
     native: {
       connect, picks: true, before: () => Promise.resolve(ok(undefined)),
-      ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(unlearnt === undefined ? {} : { unlearnt }), ...(on === undefined ? {} : { on }), ...(plans === undefined ? {} : { plans }),
+      ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(folder === undefined ? {} : { folder }), ...(unlearnt === undefined ? {} : { unlearnt }), ...(on === undefined ? {} : { on }), ...(plans === undefined ? {} : { plans }),
     },
   });
   return { ...thread, release, close: async () => { try { await thread.close(); } finally { release(); } } };
@@ -118,13 +119,14 @@ const others = (thread: ReturnType<typeof threadOn>, prefix: string, { resume }:
 export const codexChat = (ctx: CandidateContext, bin: string): Pick<Candidate, 'open'> & Required<Pick<Candidate, 'proof'>> => {
   const shared = { tools: ctx.tools, dispatch: ctx.dispatch, mcp: true, ...(ctx.toolOwner === undefined ? {} : { toolOwner: ctx.toolOwner }) } as const;
   const open = (on?: OpenedOn): Provider => {
+    const folder = on === undefined ? folderAlone() : folderOf(ctx.cwd, { goesOn: typeof on.resume === 'string' || on.yours !== undefined }), { told } = folder;
     const { own } = ctx, asYou = own?.asYou, apart = own?.apart;
-    if (on === undefined || asYou === undefined || apart === undefined) return threadOn(ctx, bin, { ...shared, prefix: ctx.prefix, ...(own === undefined ? {} : { own }) });
-    const told = new Set<string>(), prefix = (): string => ctx.prefixFor?.('yours') ?? ctx.prefix;
+    if (on === undefined || asYou === undefined || apart === undefined) return threadOn(ctx, bin, { ...shared, told, folder, prefix: ctx.prefix, ...(own === undefined ? {} : { own }) });
+    const prefix = (): string => ctx.prefixFor?.('yours') ?? ctx.prefix;
     const seat = (launch: Launch, from: OpenedOn, mine: () => boolean): Seat => {
       const door = apart(mine, launch);
-      if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, prefix: prefix(), own: door, process: OWN_LINES, on: from, plans: () => asYou.dial() === 'plan' }), prefix);
-      return others(threadOn(ctx, bin, { ...shared, told, prefix: ctx.prefix, own: door, unlearnt: true, on: from }), ctx.prefix, from);
+      if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, folder, prefix: prefix(), own: door, process: OWN_LINES, on: from, plans: () => asYou.dial() === 'plan' }), prefix);
+      return others(threadOn(ctx, bin, { ...shared, told, folder, prefix: ctx.prefix, own: door, unlearnt: true, on: from }), ctx.prefix, from);
     };
     const chat = filingSeats(asYou, seat, on), { commands, release } = listedOn(ctx, bin);
     return { ...chat, commands, close: async () => { release(); await chat.close(); } };

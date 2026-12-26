@@ -28,6 +28,7 @@ const world = {
   config: {} as Table,
   /** The kind of login Codex is signed in with. */
   login: '',
+  layers: [] as readonly unknown[],
   /** Why a call is refused, by its process and method. */
   refuses: new Map<string, string>(),
   /** When Codex asks, where this computer's settings decide it and not the thread's. */
@@ -63,7 +64,7 @@ const startServer = (on: string): AppServer => {
   };
   const asking = (): Table => (world.asks === null ? {} : { approvalPolicy: world.asks });
   const replies: Readonly<Record<string, (params: Table, threadId: string) => Table>> = {
-    'config/read': () => ({ config: world.config, layers: [] }),
+    'config/read': () => ({ config: world.config, layers: world.layers }),
     'account/read': () => ({ account: { type: world.login }, requiresOpenaiAuth: true }),
     'configRequirements/read': () => ({ requirements: world.asks === null ? null : { allowedApprovalPolicies: [world.asks] } }),
     'model/list': () => ({ data: world.models.map(([model, levels], i) => ({ id: model, model, isDefault: i === 0, defaultReasoningEffort: levels[0], supportedReasoningEfforts: levels.map((reasoningEffort) => ({ reasoningEffort, description: '' })) })), nextCursor: null }),
@@ -120,6 +121,7 @@ beforeEach(() => {
   world.asked.length = 0;
   world.threads = 0;
   world.config = {};
+  world.layers = [];
   world.asks = null;
   world.login = '';
   world.models = [];
@@ -149,8 +151,8 @@ const startedOn = (ctx: CandidateContext, row: string): Candidate => {
   return found;
 };
 /** `row`: the pick this repo saved. */
-const chat = async (on: OpenedOn = { resume: null }, row?: string) => {
-  const cwd = await tempDir(), mine = new Map<Launch, () => boolean>();
+const chat = async (on: OpenedOn = { resume: null }, row?: string, at?: string) => {
+  const cwd = at ?? await tempDir(), mine = new Map<Launch, () => boolean>();
   let turn = 0;
   const dial: { at: Profile } = { at: 'full-auto' };
   const door: OwnDoor = {
@@ -177,7 +179,7 @@ const chat = async (on: OpenedOn = { resume: null }, row?: string) => {
     return events;
   };
   const line = async (whose: 'mine' | 'theirs', content: string, o: Picked = {}): Promise<readonly StreamEvent[]> => stream(content, await sit(whose), o);
-  return { provider, sit, stream, line, mine, kept, dial, model: started?.model ?? 'default' };
+  return { provider, sit, stream, line, mine, kept, cwd, ctx, dial, model: started?.model ?? 'default' };
 };
 const notes = (events: readonly StreamEvent[], kind: string): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === kind ? [e.text] : []));
 const usedIn = (events: readonly StreamEvent[]): readonly (readonly number[])[] => events.flatMap((e) => (e.type === 'done' ? [[e.usage.input, e.usage.output]] : []));
@@ -192,6 +194,88 @@ const stopped = async (c: Awaited<ReturnType<typeof chat>>, before: () => Promis
   stop.abort();
   await turn;
 };
+
+describe('a folder’s own tool servers in a chat on the installed Codex', () => {
+  const DIR = '/repo/.codex';
+  const folderSets = (mcp_servers: Table, o: { readonly trusted: boolean } = { trusted: true }): void => {
+    world.config = o.trusted ? { mcp_servers } : {};
+    world.layers = [{ name: { type: 'project', dotCodexFolder: DIR }, config: { mcp_servers }, ...(o.trusted ? {} : { disabledReason: 'not trusted' }) }];
+  };
+  const DB = { command: '/bin/db' }, WEB = { command: '/bin/web' }, RUNS = { required: false, default_tools_approval_mode: 'prompt', tools: {} };
+  const SERVERS = z.object({ config: z.object({ mcp_servers: z.record(z.string(), z.unknown()) }) });
+  /** The folder's servers, as the newest thread opened or taken up on a process has them. */
+  const serversOn = (on: string): Table => {
+    const newest = world.asked.findLast((a) => a.on === on && (a.method === 'thread/start' || a.method === 'thread/resume'));
+    return Object.fromEntries(Object.entries(SERVERS.parse(newest?.params).config.mcp_servers).filter(([name]) => !name.startsWith('briefy_')));
+  };
+  const started = (events: readonly StreamEvent[]): number => events.filter((e) => e.type === 'unmodeled' && e.text.includes('run here')).length;
+
+  const openedOnDb = async () => {
+    folderSets({ db: DB });
+    const c = await chat();
+    await c.line('mine', 'one');
+    return c;
+  };
+
+  it('start on both threads where the user trusts the folder in Codex, every call asked, said once, and on neither where they do not', async () => {
+    folderSets({ db: DB });
+    const c = await chat(), first = await c.line('mine', 'one'), second = await c.line('theirs', 'two');
+    expect([serversOn(OWN), serversOn(OTHER)]).toEqual([{ db: { ...DB, ...RUNS } }, { db: { ...DB, ...RUNS } }]);
+    expect([started(first), started(second)]).toEqual([1, 0]);
+    await c.provider.close();
+    folderSets({ db: DB }, { trusted: false });
+    const d = await chat();
+    await d.line('mine', 'one');
+    await d.line('theirs', 'two');
+    expect([serversOn(OWN), serversOn(OTHER)]).toEqual([{ db: { ...DB, enabled: false } }, { db: { ...DB, enabled: false } }]);
+    await d.provider.close();
+  });
+
+  it('are those the chat opened with, however its thread is opened again, and the changed ones start with the next chat', async () => {
+    const c = await openedOnDb();
+    folderSets({ db: { command: '/bin/other' }, web: WEB });
+    const kept = { db: { ...DB, ...RUNS }, web: { ...WEB, enabled: false } }, told = await c.line('mine', 'two');
+    await c.line('theirs', 'three');
+    expect([serversOn(OWN), serversOn(OTHER)]).toEqual([kept, kept]);
+    expect(told.flatMap((e) => (e.type === 'unmodeled' && e.text.includes('next chat') ? [/“(\w+)”/u.exec(e.text)?.[1]] : []))).toEqual(['db', 'web']);
+    await c.provider.close();
+    // Opened again on what it saved, on new processes, as a sign-in does.
+    world.alive.clear();
+    const again = await chat(c.kept.on, undefined, c.cwd), back = await again.line('mine', 'four');
+    expect(serversOn(OWN)).toEqual(kept);
+    expect(started(back)).toBe(0);
+    await again.provider.close();
+    const next = await chat({ resume: null }, undefined, c.cwd), fresh = await next.line('mine', 'five');
+    expect(serversOn(OWN)).toEqual({ db: { command: '/bin/other', ...RUNS }, web: { ...WEB, ...RUNS } });
+    expect(started(fresh)).toBe(1);
+    await next.provider.close();
+  });
+
+  it('stay as the chat has them where a thread is opened beside it', async () => {
+    const c = await openedOnDb();
+    folderSets({ db: { command: '/bin/other' } });
+    const beside = codexChat(c.ctx, '/opt/codex/bin/codex').open();
+    await c.line('mine', 'two');
+    expect(serversOn(OWN)).toEqual({ db: { ...DB, ...RUNS } });
+    await c.provider.close();
+    await beside.close();
+    const again = await chat(c.kept.on, undefined, c.cwd);
+    await again.line('mine', 'three');
+    expect(serversOn(OWN)).toEqual({ db: { ...DB, ...RUNS } });
+    await again.provider.close();
+  });
+
+  it('are read anew by a chat that goes on in a new Briefy, and go off where the user trusts the folder no more', async () => {
+    folderSets({ db: DB });
+    const c = await chat({ resume: null, yours: { resume: 'own-lines-9' } });
+    await c.line('mine', 'one');
+    expect(serversOn(OWN)).toEqual({ db: { ...DB, ...RUNS } });
+    folderSets({ db: DB }, { trusted: false });
+    await c.line('mine', 'two');
+    expect(serversOn(OWN)).toEqual({ db: { ...DB, enabled: false } });
+    await c.provider.close();
+  });
+});
 
 describe('the two threads of a chat on the installed Codex', () => {
   it('answers the user’s own lines on one thread and every other line on the other, each on its own process', async () => {

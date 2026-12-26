@@ -29,7 +29,7 @@ import { realFoldersAsync } from '../workers/jail-paths.js';
 import { chatPictures } from '../workers/scratch.js';
 import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
 import { CONFIG_DIR } from '../workers/own-config.js';
-import { cliFiles, gitHeld } from './held-places.js';
+import { cliFiles, codexFolders, gitHeld } from './held-places.js';
 import { reposThere, reposWatched, type ReposAside } from './repos-aside.js';
 import { submoduleFolders } from './submodule-held.js';
 import type { Reach, SiteCards } from './site-cards.js';
@@ -107,9 +107,9 @@ const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Pl
  *  line's to write. The settings folder is held whole, its own path with it, there or not. Bubblewrap binds only what
  *  is there, so there it is held by an empty read-only one where it is not there yet (`JailSpec.blanks`), and a servers
  *  file only where it is there. */
-const cliSay = (folders: readonly string[], backend: JailBackend): { readonly guarded: readonly string[]; readonly blanks: readonly string[] } => {
-  const at = [...new Set(folders)];
-  return { guarded: cliFiles(at), blanks: backend === 'seatbelt' ? [] : at.map((f) => join(f, CONFIG_DIR)) };
+const cliSay = async (cwd: string, root: string, backend: JailBackend): Promise<{ readonly guarded: readonly string[]; readonly blanks: readonly string[] }> => {
+  const at = [...new Set([cwd, root])], codex = codexFolders(...(await Promise.all([realOf(cwd), realOf(root)])));
+  return { guarded: [...cliFiles(at), ...codex], blanks: backend === 'seatbelt' ? [] : [...at.map((f) => join(f, CONFIG_DIR)), ...codex] };
 };
 
 const HOME_SHUT = 'it holds your home, whose settings run programs as you';
@@ -171,7 +171,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const egress = chatProxy();
   const port = (await egress.listening?.()) ?? egress.port();
   const own = await ownHomeOf(root);
-  const say = cliSay([cwd, root], backend.value);
+  const say = await cliSay(cwd, root, backend.value);
   if (shut === null) await madeBefore(say.blanks);
   // Written beside the folder: the download caches, and the folder of the line's turn.
   const caches = [...chatCaches(), ...also.turn];

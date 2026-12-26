@@ -12,6 +12,7 @@ import { createOwnDoor } from '../harness/own-door.js';
 import { gitIn } from '../workers/fixture.js';
 import * as folders from '../workers/named-folders.js';
 import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { codexFolders } from './held-places.js';
 import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
 import type { FileDoing } from '../providers/types.js';
@@ -209,10 +210,11 @@ describe('an edit of a place in the folder that runs as the person', () => {
     mkdirSync(join(dir, 'sub'));
     return join(dir, 'sub');
   };
-  const HELD = [...FOLDER_SETTINGS, FOLDER_SERVERS, join(CONFIG_DIR, 'hooks', 'start.sh'), ...[...FOLDER_SETTINGS, FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))];
+  const CODEX_CONFIG = join('.codex', 'config.toml');
+  const HELD = [...FOLDER_SETTINGS, FOLDER_SERVERS, join(CONFIG_DIR, 'hooks', 'start.sh'), CODEX_CONFIG, ...[...FOLDER_SETTINGS, FOLDER_SERVERS, CODEX_CONFIG, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))];
   /** The same places, none there yet, in capitals: a case-blind disk opens each by the name the CLI and git read, a
    *  disk that tells case apart makes another file. */
-  const RESPELLED = [FOLDER_SERVERS, ...FOLDER_SETTINGS, join(CONFIG_DIR, 'hooks', 'start.sh'), ...[FOLDER_SERVERS, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))].map((p) => p.toUpperCase());
+  const RESPELLED = [FOLDER_SERVERS, ...FOLDER_SETTINGS, join(CONFIG_DIR, 'hooks', 'start.sh'), CODEX_CONFIG, ...[FOLDER_SERVERS, CODEX_CONFIG, '.githooks/pre-commit', 'shared.gitconfig'].map((p) => join('..', p))].map((p) => p.toUpperCase());
   /** Whether the temp folder's disk opens a file by its name in capitals. */
   const caseBlind = (): boolean => {
     const dir = mkdtempSync(join(tmpdir(), 'own-case-'));
@@ -244,6 +246,11 @@ describe('an edit of a place in the folder that runs as the person', () => {
       const want = (outside: number): number[] => [...HELD.map(() => 1), ...RESPELLED.map((p) => (caseBlind() ? 1 : p.startsWith('..') ? outside : 0)), 0];
       expect({ profile, ...said }).toEqual({ profile, own: want(0), editFile: want(profile === 'auto-edits' ? 1 : 0) });
     }
+  });
+
+  it('holds the settings folder Codex reads in each folder down to the chat’s, and none the chat’s folder lies in', () => {
+    expect(codexFolders('/r/a/b', '/r')).toEqual(['/r/a/b/.codex', '/r/a/.codex', '/r/.codex']);
+    expect(codexFolders('/h/.codex/worktrees/x')).toEqual(['/h/.codex/worktrees/x/.codex', '/h/.codex/worktrees/.codex', '/h/.codex/.codex', '/.codex']);
   });
 
   it('reads a git store made below the folder in capitals as git’s where the disk is case-blind', async () => {

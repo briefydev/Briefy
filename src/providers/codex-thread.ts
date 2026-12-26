@@ -25,9 +25,10 @@ import { leftPlanning, planningOn, turnOf, type Dial, type Planning } from './co
 import type { Said } from './codex-skills.js';
 import { bridgeName, busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead } from './codex-installed.js';
 import { withPictures } from './codex-pictures.js';
-import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
-import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
+import { codexHarness, HARNESS_SAID, offFor, type CodexHarness } from './codex-own.js';
+import { chatPolicy, shellOf, underWay, type On, type Way } from './codex-policy.js';
 import { savedBy, takenUp, threadOf, type Settings, type Thread } from './codex-saved.js';
+import type { ChatFolder } from './codex-folder.js';
 import { toolsAlone } from './codex-servers.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { serversTold } from './codex-told.js';
@@ -53,6 +54,7 @@ export type CodexOptions = CliTurnOptions & {
    *  omitted, the explicit native profile keeps its dynamic tools and admission checks. */
   readonly native?: { readonly connect: () => Promise<Result<AppServer, string>>; readonly before: () => Promise<Result<void, string>>; readonly mcp?: true; /** Told what this computer's Codex settings change of the thread, as it opens. */ readonly said?: (rows: readonly string[]) => void;
     /** What the chat was told, where its two threads tell it once between them. */ readonly told?: Set<string>;
+    /** The chat's own servers of a folder the user trusts. */ readonly folder?: ChatFolder;
     /** Codex's own memory, where the user has it on, takes nothing from this thread. */ readonly unlearnt?: true;
     /** The conversation the chat saved for this thread: given, it saves its own. */ readonly on?: OpenedOn;
     /** Each turn runs on the model its request names, and a line typed at this machine may name a skill. */ readonly picks?: true; /** Whether the chat's dial is at plan: given, Codex plans on this thread in its own mode. */ readonly plans?: Dial };
@@ -94,8 +96,6 @@ const toolsSaid = (tools: readonly ManagedTool[], namespace = 'briefy'): string 
 /** What the thread is spawned as: the codex binary `cli-bins.ts` finds — the SDK's own finder reads a package off
  *  the disk, which a compiled Briefy has not got — and a sealed thread's config and its process's, read off that binary. */
 type Launch = { readonly bin: string; readonly config: Readonly<Record<string, unknown>>; /** Its process's: a sealed thread's catalog. */ readonly server: Readonly<Record<string, unknown>>; /** What a front holding our tools turns off. */ readonly features: Readonly<Record<string, boolean>> };
-/** What a front turns off: every feature the CLI has on — but, in its own harness, its own tools (`KEPT_ON`). */
-const offFor = (off: Readonly<Record<string, boolean>>, o: { readonly own: boolean }): Readonly<Record<string, boolean>> => (o.own ? Object.fromEntries(Object.entries(off).filter(([name]) => !KEPT_ON.has(name))) : off);
 /** `shared`: the native owner a thread opens on, which its workers share: every thread on it starts from all it names
  *  (`codex-sealed.ts onOwner`). A bridged one's config is its own (`installedSettings`). */
 const launchOf = async (opts: CodexOptions, shared?: AppServer): Promise<Result<Launch, string>> => {
@@ -179,7 +179,7 @@ const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined
  *  The bridge's launch — the verb, its owner file, its home — is every bridge's (`core/runtime.ts turnBridge`): left
  *  to inherit a home, this one went to the daemon in `~/.briefy` (2026-11-15, eight of eight bench chat turns failed). */
 const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string; readonly planning: Planning }, on: On): Promise<Readonly<Record<string, unknown>>> => {
-  const own = opts.own !== undefined, under = await underWay(opts.cwd, on, { asked: own }); if (!under.ok) throw new Error(under.error);
+  const own = opts.own !== undefined, under = await underWay(opts.cwd, on, { asked: own, folder: opts.native?.folder }); if (!under.ok) throw new Error(under.error);
   const servers = mcpServersOf(under.value.config);
   if (Object.hasOwn(servers, bridge.name)) throw new Error('owned MCP bridge name is already configured');
   const launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
@@ -193,7 +193,6 @@ const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: {
 };
 
 const learntOf = (opts: CodexOptions): Settings => (opts.native?.unlearnt === true ? { memories: { generate_memories: false } } : {});
-const shellOf = ({ shell }: Way): Settings => (shell === null ? {} : { shell_environment_policy: shell });
 /** What its own harness changes of a thread (task row 99, `codex-own.ts`): it asks of every call and runs what is allowed
  *  as it would in its own terminal, searches the web, and is told so. Else it only looks, or reaches Briefy's tools alone. */
 const HARNESSED = { sandbox: 'danger-full-access', approvalPolicy: 'untrusted', webSearch: 'live', said: [HARNESS_SAID] } as const;
