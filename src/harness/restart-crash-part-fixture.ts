@@ -1,5 +1,5 @@
 // One part of the seeded daemon kill/restarts, as a test: `restart-daemon-<part>.test.ts` each run one.
-// CI assigns a file to a job by the hash of its path: under these names each part falls in a job of its own.
+// CI cuts the suite by file (`scripts/test-shards.ts`), so only a file of its own lets a part run beside the others.
 import { expect } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
