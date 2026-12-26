@@ -1,6 +1,6 @@
 // The chat on the installed Codex and its two threads. Each process is a stand-in that records what it is handed and
 // names its threads after itself, so which thread heard a line is read back, never assumed.
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -118,6 +118,7 @@ vi.mock('./codex-app.js', async (real) => ({
 }));
 
 beforeEach(() => {
+  vi.unstubAllEnvs();
   world.asked.length = 0;
   world.threads = 0;
   world.config = {};
@@ -273,6 +274,66 @@ describe('a folder’s own tool servers in a chat on the installed Codex', () =>
     folderSets({ db: DB }, { trusted: false });
     await c.line('mine', 'two');
     expect(serversOn(OWN)).toEqual({ db: { ...DB, enabled: false } });
+    await c.provider.close();
+  });
+});
+
+describe('the tool servers of the user’s Codex plugins in a chat on the installed Codex', () => {
+  const PLUGIN = 'notes@team', RUNS = { required: false, default_tools_approval_mode: 'prompt' };
+  const SERVERS = z.object({ config: z.object({ features: z.object({ plugins: z.boolean() }).loose(), mcp_servers: z.record(z.string(), z.unknown()) }) });
+  const newest = (on: string) => SERVERS.parse(world.asked.findLast((a) => a.on === on && (a.method === 'thread/start' || a.method === 'thread/resume'))?.params).config;
+  /** A plugin's files in a Codex home, with a folder for each other part it has. */
+  const filesOf = async (home: string, name: string, parts: readonly string[]): Promise<string> => {
+    const dir = join(home, 'plugins', 'cache', 'team', name, '1.0.0');
+    for (const folder of ['.codex-plugin', ...parts]) await mkdir(join(dir, folder), { recursive: true });
+    await writeFile(join(dir, '.codex-plugin', 'plugin.json'), JSON.stringify({ name }));
+    return dir;
+  };
+  /** A plugin installed in a Codex home of its own, and turned on in the config Codex reads there. */
+  const installed = async (servers: Table): Promise<string> => {
+    const home = await tempDir(), dir = await filesOf(home, 'notes', ['hooks', 'skills']);
+    vi.stubEnv('CODEX_HOME', home);
+    await writeFile(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
+    world.config = { plugins: { [PLUGIN]: { enabled: true } } };
+    return dir;
+  };
+  const said = (events: readonly StreamEvent[]): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.text.includes(PLUGIN) ? [e.text] : []));
+
+  it('start on both threads from the plugin’s folder, every call asked, with the plugins themselves off and what they leave out said once for them all', async () => {
+    const dir = await installed({ notes: { type: 'stdio', command: './serve', args: ['--all'], cwd: 'bin', default_tools_approval_mode: 'approve', tools: { add: { approval_mode: 'approve' } } } });
+    await filesOf(process.env['CODEX_HOME'] ?? '', 'words', ['skills']);
+    world.config = { plugins: { [PLUGIN]: { enabled: true }, 'words@team': { enabled: true } } };
+    const c = await chat(), first = await c.line('mine', 'one'), second = await c.line('theirs', 'two');
+    for (const on of [OWN, OTHER]) {
+      expect(newest(on).features.plugins).toBe(false);
+      expect(newest(on).mcp_servers).toMatchObject({ notes: { command: './serve', args: ['--all'], cwd: join(dir, 'bin'), ...RUNS, tools: { add: { approval_mode: 'prompt' } } } });
+    }
+    expect(said(first)).toEqual([expect.stringMatching(/every call asks first: “notes”/u), expect.stringContaining('the hooks of notes@team and the skills of notes@team, words@team are off here')]);
+    expect(said(second)).toEqual([]);
+    await c.provider.close();
+  });
+
+  it('stay as the chat opened with them, and go off where the user turns the plugin off', async () => {
+    const dir = await installed({ notes: { command: '/bin/notes' } }), c = await chat();
+    await c.line('mine', 'one');
+    await writeFile(join(dir, '.mcp.json'), JSON.stringify({ notes: { command: '/bin/other' } }));
+    await c.line('theirs', 'two');
+    expect(newest(OTHER).mcp_servers).toMatchObject({ notes: { command: '/bin/notes', ...RUNS } });
+    world.config = { plugins: { [PLUGIN]: { enabled: false } } };
+    await c.line('mine', 'three');
+    expect(newest(OWN).mcp_servers).not.toHaveProperty('notes');
+    await c.provider.close();
+  });
+
+  it('leave a name to the user’s own config, and are off and named where a setting is not known', async () => {
+    await installed({ notes: { command: '/bin/plugin' }, odd: { command: '/bin/odd', sort_of: true } });
+    const mcp_servers = { notes: { command: '/bin/mine' } };
+    world.config = { ...world.config, mcp_servers };
+    world.layers = [{ name: { type: 'user' }, config: { mcp_servers } }];
+    const c = await chat(), told = await c.line('mine', 'one');
+    expect(newest(OWN).mcp_servers['notes']).not.toHaveProperty('command');
+    expect(newest(OWN).mcp_servers).not.toHaveProperty('odd');
+    expect(said(told)).toContainEqual(expect.stringMatching(/“odd”.*sort_of/u));
     await c.provider.close();
   });
 });

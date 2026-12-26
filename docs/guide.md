@@ -1282,7 +1282,11 @@ in the sandbox too:
   `.codex/config.toml` names start too where you trust the folder in Codex, in the same way: each call asks first. They
   are read as the chat opens, and the chat names them; a change to them counts from your next chat (`/clear`) or when
   Briefy starts again. In a folder you do not trust there they stay off, and the folder's hooks, rules and other Codex
-  settings stay off in every chat. No server runs on a chat that has nobody to answer its asks. The Codex
+  settings stay off in every chat. A Codex plugin's tool servers start and every call asks first, in the version
+  installed as the chat opens; its hooks and connected apps are off in a chat, and so are its skills, and a Codex tab with
+  no sandbox has them. Where an administrator has settings for Codex on the computer, plugins follow those, and a chat
+  adds none of their servers. A plugin installed for your ChatGPT account alone, and not in your Codex config, is not
+  started. No server runs on a chat that has nobody to answer its asks. The Codex
   chat on Briefy's ChatGPT plan or your OpenAI key starts them inside its sandbox, with a worker's environment.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.

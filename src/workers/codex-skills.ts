@@ -100,7 +100,7 @@ const skillFolders = (said: unknown): readonly string[] => {
 };
 
 /** The plugin `id` as it is installed in your Codex home, or why it stays out. */
-const pluginAt = async (home: string, id: string): Promise<CodexPlugin | string> => {
+export const pluginAt = async (home: string, id: string): Promise<CodexPlugin | string> => {
   const [name = '', market = ''] = id.split('@');
   if ([name, market].some((part) => part === '' || part.startsWith('.') || basename(part) !== part)) return `your plugin ${id} left out: its name is no folder name`;
   const dir = await installedAt(join(home, 'plugins', 'cache', market, name));

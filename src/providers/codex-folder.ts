@@ -4,7 +4,10 @@
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isObject } from '../core/schema.js';
-import { valueAt, type ConfigLayers, type Table } from './codex-imposed.js';
+import type { AppServer } from './codex-app.js';
+import { tableAt, type ConfigLayers, type Table } from './codex-imposed.js';
+import { pluginServers, stillOn, type PluginServers } from './codex-plugins.js';
+import { codexHome } from './login-homes.js';
 
 /** `folder`: the `.codex` folder that names it. `entry`: what the folder sets of it, as Codex merged it. */
 type FolderServer = { readonly folder: string; readonly entry: Table; readonly on: boolean };
@@ -12,8 +15,6 @@ export type FolderServers = Readonly<Record<string, FolderServer>>;
 /** `said`: what the chat is told of them, given which run. */
 export type FolderOn = { readonly servers: FolderServers; readonly said: (runs: ReadonlySet<string>) => readonly string[] };
 export const NO_FOLDER: FolderOn = { servers: {}, said: () => [] };
-
-const tableAt = (config: unknown, path: readonly string[]): Table => { const at = valueAt(config, path); return isObject(at) ? at : {}; };
 
 type Trusted = { readonly folder: string; readonly servers: Table };
 /** Codex gives a reason with each layer it leaves out, and leaves the folder's out where the user does not trust it. */
@@ -43,21 +44,27 @@ const variablesOf = (entry: Table): readonly string[] => {
 const startedSaid = (servers: FolderServers): readonly string[] =>
   [...new Set(Object.values(servers).map((s) => s.folder))].map((folder) =>
     `this folder’s own tool servers run here, since you trust it in Codex: ${Object.entries(servers).filter(([, s]) => s.folder === folder).map(([name]) => `“${name}”`).join(', ')} (${folder})`);
-const unsetSaid = (servers: FolderServers, env: NodeJS.ProcessEnv): readonly string[] =>
+export const unsetSaid = (servers: Readonly<Record<string, { readonly entry: Table }>>, env: NodeJS.ProcessEnv = process.env): readonly string[] =>
   Object.entries(servers).flatMap(([name, { entry }]) =>
     variablesOf(entry).filter((v) => env[v] === undefined).map((v) => `the tool server “${name}” reads the variable ${v}, which is not set where Briefy runs`));
 const laterSaid = (now: FolderServers, kept: FolderServers): readonly string[] =>
   [...new Set([...Object.keys(now), ...Object.keys(kept)])].filter((name) => !isDeepStrictEqual(now[name], kept[name])).map((name) =>
     `the folder’s tool server “${name}” changed after this chat opened: the change counts from your next chat (${(now[name] ?? kept[name])?.folder ?? ''})`);
 
-/** One chat's: `told` is what it was told, and `on` its folder's servers under the settings as they are now. */
-export type ChatFolder = { readonly told: Set<string>; readonly on: (read: ConfigLayers, cwd: string) => FolderOn };
+/** One chat's: `told` is what it was told, `on` its folder's servers under the settings as they are now, and `plugins`
+ *  those of the user's plugins, as the chat's first read had them. */
+export type ChatFolder = {
+  readonly told: Set<string>;
+  readonly on: (read: ConfigLayers, cwd: string) => FolderOn;
+  readonly plugins: (server: AppServer, read: ConfigLayers) => Promise<PluginServers>;
+};
 
 /** The servers are those of the chat's first read, whatever the files say later; one whose folder the user trusts no more is off. */
 const chatFolder = (env: NodeJS.ProcessEnv): ChatFolder => {
-  let first: FolderServers | null = null;
+  let first: FolderServers | null = null, plugins: Promise<PluginServers> | null = null;
   return {
     told: new Set(),
+    plugins: async (server, read) => stillOn(await (plugins ??= pluginServers(server, read, codexHome(env))), read),
     on: (read, cwd) => {
       const now = serversNow(read, cwd), kept = first ??= now;
       const barred = new Set(read.layers.flatMap(({ name, disabledReason }) => (name.type === 'project' && typeof disabledReason === 'string' ? [name.dotCodexFolder ?? ''] : [])));
