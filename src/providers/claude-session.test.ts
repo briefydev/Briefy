@@ -740,10 +740,12 @@ describe('the installed CLI’s two sessions', () => {
     const provider = row?.open({ resume: null });
     if (provider === undefined) throw new Error('no row for the installed CLI');
     /** A line begun: what its turn yields, once it has ended. */
-    const begun = async (whose: Whose): Promise<{ readonly events: Promise<StreamEvent[]> }> => {
+    const begun = async (whose: Whose, stop?: AbortSignal): Promise<{ readonly events: Promise<StreamEvent[]> }> => {
       turn = { id: `t${String(n += 1)}`, owner: `o${String(n)}` };
       const sat = await provider.sits?.({ mine: whose === 'mine' }, new AbortController().signal);
-      return { events: binaryEvents(provider.stream({ ...asked('auto'), ...sat })) };
+      // As the front does before a line of the sandboxed session (`front-session.ts rejoined`).
+      if (sat?.launch !== 'yours' && (await provider.saved?.kept?.()) === 'failed') await provider.saved?.anew?.({ blank: false });
+      return { events: binaryEvents(provider.stream({ ...asked('auto'), ...sat }, stop)) };
     };
     return { fixture, provider, begun, nobodys, dispatched };
   };
@@ -778,6 +780,38 @@ describe('the installed CLI’s two sessions', () => {
     expect(await typed({ trusted: true })).toEqual(['sandbox', { type: 'unmodeled', kind: 'sandbox', text: expect.stringMatching(/^This turn runs in Briefy’s sandbox: .* the CLI’s own sandbox, on by the setting sandbox\.enabled, may keep git from reading/u) as string }]);
   });
 
+  // Its CLI ended while it answered or between two lines, or a stop's drain ran out with it still up.
+  it.each((['mine', 'theirs'] as const).flatMap((whose) => (['answering', 'idle', 'undrained'] as const).map((when) => ({ whose, when }))))('opens a spent session again on its saved conversation for the next line, once, the old one closed first ($whose, $when)', async ({ whose, when }) => {
+    const limit = new AbortController(), timed = vi.spyOn(AbortSignal, 'timeout');
+    onTestFinished(() => { timed.mockRestore(); });
+    const c = opened(), box = await c.fixture.spawned(), stop = new AbortController();
+    const starting = c.begun(whose, stop.signal), old = whose === 'mine' ? await c.fixture.spawned() : box, first = await starting;
+    await old.user;
+    old.emit({ ...binaryDelta('First'), session_id: BINARY_SESSION });
+    if (when === 'idle') { old.emit(binaryResult()); await first.events; }
+    if (when === 'undrained') {
+      timed.mockReturnValue(limit.signal);
+      stop.abort(new Error('stopped'));
+      limit.abort(new Error('the drain ran out'));
+    } else old.finish({ code: 1, error: 'the CLI ended' });
+    expect((await first.events).at(-1)?.type).toBe(when === 'idle' ? 'done' : 'error');
+    timed.mockRestore();
+    // The end of a CLI between two lines is read before the next one is typed.
+    await new Promise((settled) => { setImmediate(settled); });
+    const start = vi.mocked(c.fixture.transport.start).mock, starts = start.calls.length, next = c.begun(whose), again = await c.fixture.next();
+    expect(old.stop.mock.invocationCallOrder[0]).toBeLessThan(start.invocationCallOrder.at(-1) ?? 0);
+    expect(again.args.slice(again.args.indexOf('--resume')).slice(0, 2)).toEqual(['--resume', BINARY_SESSION]);
+    await binaryWrite(again, 'user');
+    again.emit(binaryResult('Back'));
+    expect((await (await next).events).at(-1)).toMatchObject({ type: 'done' });
+    const after = await c.begun(whose);
+    await binaryWrite(again, 'user');
+    again.emit(binaryResult('Still here', 2));
+    expect((await after.events).at(-1)).toMatchObject({ type: 'done' });
+    expect(start.calls.length).toBe(starts + 1);
+    await c.provider.close();
+  });
+
   it('starts nothing and stops nothing for another sender’s line, and takes a call the person’s session still makes then as nobody’s, on both doors', async () => {
     const task: ManagedTool = { name: 'board', description: 'd', inputSchema: { type: 'object', properties: {} }, shape: {} };
     const c = opened([task]), box = await c.fixture.spawned();
@@ -809,7 +843,7 @@ describe('a chat its CLI saves', () => {
     expect(aside.provider.saved).toBeUndefined();
     expect(fresh.run.args).not.toContain('--no-session-persistence');
     expect(fresh.run.args).not.toContain('--resume');
-    expect(fresh.provider.saved?.kept).toBeUndefined();
+    expect(await fresh.provider.saved?.kept?.()).toBe('new');
     expect(heard).toEqual([[BINARY_SESSION, {}], [BINARY_SESSION, { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } }]]);
     expect(again.run.args.slice(again.run.args.indexOf('--resume')).slice(0, 2)).toEqual(['--resume', BINARY_SESSION]);
     expect(await again.provider.saved?.kept?.()).toBe('held');
@@ -1624,14 +1658,16 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await chat.close();
   });
 
-  it.each(['cancel', 'close'] as const)('drains an aborted production turn, or stops the process on close (%s)', async (how) => {
+  it.each(['cancel', 'close', 'ended'] as const)('drains an aborted production turn, stops the process on close, and takes no line after its CLI ended (%s)', async (how) => {
     const { fixture, provider, cancel, iterator, first, run } = await openedBinaryStream();
     run.emit(binaryDelta('First'));
     expect(await first).toEqual({ done: false, value: { type: 'delta', text: 'First' } });
     const remaining = binaryEvents({ [Symbol.asyncIterator]: () => iterator });
     if (how === 'cancel') { cancel.abort(new Error('cancelled')); run.emit(binaryResult()); }
+    else if (how === 'ended') run.finish({ code: 1, error: 'the CLI ended' });
     else await provider.close();
-    expectBinaryError(await remaining, /cancelled|closed/u);
+    expectBinaryError(await remaining, /cancelled|closed|ended/u);
+    if (how === 'ended') expectBinaryError(await binaryEvents(provider.stream(asked('auto'))), /poisoned/u);
     expect(run.stop).toHaveBeenCalledTimes(how === 'close' ? 1 : 0);
     expect(fixture.transport.start).toHaveBeenCalledOnce();
     await provider.close();

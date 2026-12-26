@@ -120,10 +120,22 @@ const lostBy = (cause: unknown): 'gone' | 'failed' => (cause instanceof StartRef
 
 const claudeChatSeat = (o: ChatOptions, transport?: Transport): Seat => {
   let query: ClaudeQuery | null = null;
-  let kept: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
-  const provider = claudeSessionProvider(o, (inbox) => query = chatQuery(o, inbox, transport, (started) => { kept = started.then(() => 'held', lostBy); }));
-  const saved = provider.saved === undefined || typeof o.on?.resume !== 'string' ? {} : { saved: { ...provider.saved, kept: () => kept } };
-  return { permits: async (mode) => (query?.permits === undefined ? 'it has not started' : query.permits(mode)), provider: { ...provider, ...saved, async *stream(req, signal) {
+  let started: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
+  const provider = claudeSessionProvider(o, (inbox) => query = chatQuery(o, inbox, transport, (opened) => { started = opened.then(() => 'held', lostBy); }));
+  const spent = async (): Promise<boolean> => (await provider.saved?.kept?.()) === 'failed';
+  const kept = async (): Promise<'held' | 'gone' | 'failed' | 'new'> => {
+    const was = typeof o.on?.resume === 'string' ? await started : 'new';
+    return was !== 'gone' && (await spent()) ? 'failed' : was;
+  };
+  const saved = provider.saved === undefined ? {} : { saved: { ...provider.saved, kept } };
+  const permits: Seat['permits'] = async (mode) => {
+    if (query?.permits === undefined) return 'it has not started';
+    await query.ready?.();
+    // A CLI still up can answer for a session that takes no line: thrown, so the line opens another (`two-sessions.ts took`).
+    if (await spent()) throw new Error('its session had ended');
+    return query.permits(mode);
+  };
+  return { permits, provider: { ...provider, ...saved, async *stream(req, signal) {
     if (o.planChat?.() === false) { yield { type: 'error', message: PLAN_CHAT_SETUP }; return; }
     const refused = claudeUserRefusal(req);
     if (refused !== null) { yield { type: 'error', message: refused }; return; }

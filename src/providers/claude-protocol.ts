@@ -261,7 +261,7 @@ type WorkerSource = {
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
-export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { readonly interrupt: (o?: Stop) => Promise<unknown>; /** The permission mode put to the live session (`claude-controls.ts takesMode`). */ readonly permits?: (mode: string) => Promise<string | null>; /** Settles once the CLI is open: it fails where the CLI did not start. */ readonly ready?: () => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself. */ readonly between?: (listener: (m: SDKMessage) => void) => void; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
+export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { /** Whether its process ended, or never started: it answers nothing more. */ readonly ended?: () => boolean; readonly interrupt: (o?: Stop) => Promise<unknown>; /** The permission mode put to the live session (`claude-controls.ts takesMode`). */ readonly permits?: (mode: string) => Promise<string | null>; /** Settles once the CLI is open: it fails where the CLI did not start. */ readonly ready?: () => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself. */ readonly between?: (listener: (m: SDKMessage) => void) => void; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
 
 /** Start loading immediately, retain failures for the reader, and close even during construction. */
 export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery => {
@@ -321,7 +321,7 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
     steer: (content, uuid) => ready?.steer(content, source.sessionId(), uuid) ?? false,
     unsteer: async (uuid) => (await ready?.control({ subtype: 'cancel_async_message', message_uuid: uuid }))?.['cancelled'] === true,
     commands: async () => (await source.ready).commands(),
-    ready: () => source.ready, permits: async (mode) => takesMode(await source.ready, mode),
+    ready: () => source.ready, ended: () => failure !== null, permits: async (mode) => takesMode(await source.ready, mode),
     setModel: async (model) => { await (await source.ready).control({ subtype: 'set_model', model }); },
     applyFlagSettings: async (settings) => { await (await source.ready).control({ subtype: 'apply_flag_settings', settings }); },
     close: () => {

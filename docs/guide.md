@@ -213,6 +213,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   it goes when the answer ends. <kbd>Enter</kbd> on an empty line, a second or more after your last <kbd>Enter</kbd>,
   stops the answer and sends your waiting lines at once: words together as one message, a command or a `!` line in its
   place and in a turn of its own. <kbd>↑</kbd> takes the last line back to edit, and <kbd>Esc</kbd> stops the answer.
+  A stop leaves one of Briefy's own tools behind after a second where it only reads and does not end, and says so; it
+  waits for one that may change something.
   While a card is up, <kbd>Enter</kbd> answers the card.
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { z } from 'zod';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,8 +7,9 @@ import type { Event, EventBus, Stamped } from '../core/events.js';
 import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type Reading, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
-import type { ToolContext } from '../tools/types.js';
-import { askingPermits, CANCELLED, createDispatcher, type Dispatcher } from './dispatch.js';
+import { defineTool, toolOk, type Permission, type ToolContext } from '../tools/types.js';
+import { createRegistry } from '../tools/registry.js';
+import { askingPermits, CANCELLED, createDispatcher, LEFT, type Dispatcher } from './dispatch.js';
 import { runTurn, STOPPED, type TurnOptions } from './turn.js';
 import { unfinished } from './turn-ending.js';
 import type { Probe } from './kept-facts.js';
@@ -447,6 +449,44 @@ describe('a cut turn says it was cut and what it had done (S55)', () => {
       bus.emit({ type: 'tool.result', turnId: 't1', callId: 'm2', name: 'delegate', output: { error: CANCELLED }, ms: 1 });
     }, (turnId, callId) => turnId === 't1' && mine.has(callId));
     expect(error).toMatch(line('search'));
+  });
+
+  /** A turn stopped while its one call ignores the stop, once the wait for a read is over: whether it has ended, and the
+   *  hand that lets the call finish. */
+  const ignoring = async (permission: Permission, changes = false) => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const base = toolCtx(), stop = new AbortController(), begun = Promise.withResolvers<undefined>(), work = Promise.withResolvers<undefined>();
+    const events: Stamped[] = [], kept: (readonly ChatMessage[])[] = [], order: string[] = [];
+    base.bus.subscribe((e) => events.push(e));
+    const look = defineTool({ name: 'look', description: '', schema: z.object({}), permission, changes: () => changes, cost: 'io', handler: async () => { begun.resolve(undefined); await work.promise; order.push('call'); return toolOk('found it'); } });
+    const registry = createRegistry([look]), dispatcher = createDispatcher({ registry, bus: base.bus, permits: () => Promise.resolve('allow'), context: () => ({ ...base, signal: stop.signal }) });
+    const calls = rounds([[{ type: 'tool_call', call: { id: 'c1', name: 'look', input: {} } }]], []);
+    let round = 0;
+    const provider: Provider = { ...calls, async *stream(req) { round += 1; if (round === 1) yield* calls.stream(req); else yield { type: 'error', message: 'The operation was aborted.' }; } };
+    const turn = runTurn({ turnId: 't1', kind: 'chat', input: 'look', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus: base.bus, signal: stop.signal, cut: (messages) => { kept.push(messages); } }).then((r) => { order.push('turn'); return r.ok ? '' : r.error; });
+    await begun.promise;
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(FRONT.stopHoldMs);
+    return { turn, order, events, kept, finish: async () => { work.resolve(undefined); await vi.advanceTimersByTimeAsync(0); } };
+  };
+
+  it('ends without a read that ignores the stop, says it still runs, to the next turn too, and drops its late answer', async () => {
+    const c = await ignoring('read');
+    expect(await c.turn).toMatch(new RegExp(`^${STOPPED}, \\d+ s in\\. Ran: no tool\\. Still running: look — what it came to is not known\\. It had said nothing yet\\.$`, 'u'));
+    expect(c.kept[0]?.find((m) => m.role === 'tool')).toMatchObject({ callId: 'c1', output: LEFT, isError: true });
+    const said = c.events.length;
+    await c.finish();
+    expect([c.order, c.events.length, JSON.stringify(c.events).includes('found it')]).toEqual([['turn', 'call'], said, false]);
+  });
+
+  it.each([['a write', 'write', false], ['a command that asks by itself', 'ask', false], ['a call that needs no leave and sets files changing', 'read', true]] as const)('waits for %s that ignores the stop, so nothing it writes lands beside the next turn', async (_, permission, changes) => {
+    const c = await ignoring(permission, changes);
+    expect(c.order).toEqual([]);
+    await c.finish();
+    expect(await c.turn).toMatch(/Ran: look\./u);
+    expect(c.order).toEqual(['call', 'turn']);
+    expect(c.kept[0]?.find((m) => m.role === 'tool')).toMatchObject({ output: 'found it', isError: false });
   });
 
   it('a turn its vendor’s session cut says that, never a bare “interrupted”', async () => {

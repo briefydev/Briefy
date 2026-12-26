@@ -27,9 +27,10 @@ const MS_PER_S = 1000;
  *  name, as `unfinished` says them — and whether the words it had said stand. */
 /** `open`: the calls the cut found still running, said apart: a call waiting on a card ran nothing, and "Ran: delegate"
  *  over one told the chat — and through it the owner — that a task had been filed (the third walk, 2026-11-28). */
-export const cut = (o: { readonly why: string; readonly ran: readonly string[]; readonly open?: readonly string[]; readonly said: boolean; readonly ms: number }): string => {
+export const cut = (o: { readonly why: string; readonly ran: readonly string[]; readonly open?: readonly string[]; /** Reads the stop left running (`dispatch.ts LEFT`). */ readonly left?: readonly string[]; readonly said: boolean; readonly ms: number }): string => {
   const ran = counted(o.ran);
   const open = counted(o.open ?? []);
-  const unfinishedCalls = open === '' ? '' : ` Not finished: ${open} — nothing came of it.`;
+  const left = counted(o.left ?? []);
+  const unfinishedCalls = `${open === '' ? '' : ` Not finished: ${open} — nothing came of it.`}${left === '' ? '' : ` Still running: ${left} — what it came to is not known.`}`;
   return `${o.why}, ${String(Math.round(o.ms / MS_PER_S))} s in. Ran: ${ran === '' ? 'no tool' : ran}.${unfinishedCalls} ${o.said ? 'Its words so far stand.' : 'It had said nothing yet.'}`;
 };
