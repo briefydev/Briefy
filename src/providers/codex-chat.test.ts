@@ -8,6 +8,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { tempDir } from '../workers/fixture.js';
 import type { AppServer, Notice } from './codex-app.js';
+import { catalog, EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { codexChat } from './codex-chat.js';
 import type { CandidateContext } from './index.js';
 import { openedOn as chatOpensOn } from './two-sessions.js';
@@ -33,6 +34,8 @@ const world = {
   turns: new Map<string, number>(),
   /** Threads Codex has no longer. */
   gone: new Set<string>(),
+  /** The models Codex lists, each with the levels it takes; the first is its default. */
+  models: [] as readonly (readonly [string, readonly string[]])[],
 };
 const usage = (n: number): Table => ({ totalTokens: 110 * n, inputTokens: 100 * n, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 10 * n, reasoningOutputTokens: 0 });
 
@@ -52,6 +55,7 @@ const startServer = (on: string): AppServer => {
   const replies: Readonly<Record<string, (params: Table, threadId: string) => Table>> = {
     'config/read': () => ({ config: world.config, layers: [] }),
     'configRequirements/read': () => ({ requirements: world.asks === null ? null : { allowedApprovalPolicies: [world.asks] } }),
+    'model/list': () => ({ data: world.models.map(([model, levels], i) => ({ id: model, model, isDefault: i === 0, defaultReasoningEffort: levels[0], supportedReasoningEfforts: levels.map((reasoningEffort) => ({ reasoningEffort, description: '' })) })), nextCursor: null }),
     'hooks/list': () => ({ data: [{ hooks: [] }] }),
     'thread/start': () => {
       const id = `${on}-${String(world.threads += 1)}`;
@@ -102,6 +106,8 @@ beforeEach(() => {
   world.threads = 0;
   world.config = {};
   world.asks = null;
+  world.models = [];
+  setCatalog(EMPTY_CATALOG);
   for (const kept of [world.alive, world.refuses, world.fails, world.turns, world.gone]) kept.clear();
 });
 
@@ -115,6 +121,8 @@ const openedOn = (on: string) => {
   return { said, name, file: bridge?.env?.['BRIEFY_TOOL_OWNER_FILE'] ?? '' };
 };
 
+/** The model a line is sent on, where one is chosen, and its effort. */
+type Picked = { readonly model?: string; readonly effort?: 'high' };
 const chat = async (on: OpenedOn = { resume: null }) => {
   const cwd = await tempDir(), mine = new Map<Launch, () => boolean>();
   let turn = 0;
@@ -135,12 +143,12 @@ const chat = async (on: OpenedOn = { resume: null }) => {
     turn += 1;
     return provider.sits?.({ mine: whose === 'mine' }, new AbortController().signal);
   };
-  const stream = async (content: string, sat: object | undefined, o: { readonly signal?: AbortSignal; readonly effort?: 'high' } = {}): Promise<readonly StreamEvent[]> => {
+  const stream = async (content: string, sat: object | undefined, o: { readonly signal?: AbortSignal } & Picked = {}): Promise<readonly StreamEvent[]> => {
     const events: StreamEvent[] = [];
-    for await (const e of provider.stream({ model: 'm', prefix: 'told to everyone', messages: [{ role: 'user', content }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: o.effort ?? 'none', ...sat }, o.signal)) events.push(e);
+    for await (const e of provider.stream({ model: o.model ?? 'default', prefix: 'told to everyone', messages: [{ role: 'user', content }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: o.effort ?? 'none', ...sat }, o.signal)) events.push(e);
     return events;
   };
-  const line = async (whose: 'mine' | 'theirs', content: string, o: { readonly effort?: 'high' } = {}): Promise<readonly StreamEvent[]> => stream(content, await sit(whose), o);
+  const line = async (whose: 'mine' | 'theirs', content: string, o: Picked = {}): Promise<readonly StreamEvent[]> => stream(content, await sit(whose), o);
   return { provider, sit, stream, line, mine, kept };
 };
 const notes = (events: readonly StreamEvent[], kind: string): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === kind ? [e.text] : []));
@@ -300,6 +308,57 @@ describe('the two threads of a chat on the installed Codex', () => {
     await c.line('mine', 'go on');
     expect([calls(OWN, 'thread/start').length, c.provider.threadOf?.('yours') === told]).toEqual([1, true]);
     expect(new Set(calls(OWN, 'turn/start').map((params) => params['threadId'])).size).toBe(1);
+    await c.provider.close();
+  });
+});
+
+describe('the model of a chat on the installed Codex', () => {
+  const LISTED = [['gpt-x', ['low', 'medium']], ['gpt-big', ['medium', 'high']]] as const;
+  const asked = (on: string) => calls(on, 'turn/start').map(({ model, effort }) => [model, effort]);
+
+  it('learns the models as the chat’s process answers, and sends none of its own accord', async () => {
+    world.models = LISTED;
+    const c = await chat();
+    await c.line('mine', 'one');
+    await vi.waitFor(() => { expect(catalog().families['acp:codex']).toEqual(['gpt-x', 'gpt-big']); });
+    expect(calls(OWN, 'turn/start')[0]).not.toHaveProperty('model');
+    await c.provider.close();
+  });
+
+  it('runs a pick on both threads as they stand, and goes back to what the user’s settings name', async () => {
+    world.models = LISTED;
+    world.config = { model: 'gpt-mine' };
+    const c = await chat();
+    for (const whose of ['mine', 'theirs'] as const) await c.line(whose, 'one');
+    for (const whose of ['mine', 'theirs'] as const) await c.line(whose, 'two', { model: 'gpt-big' });
+    for (const text of ['three', 'four']) await c.line('mine', text);
+    expect(calls(OWN, 'turn/start').map((p) => p['model'])).toEqual([undefined, 'gpt-big', 'gpt-mine', undefined]);
+    expect(calls(OTHER, 'turn/start').map((p) => p['model'])).toEqual([undefined, 'gpt-big']);
+    expect([OWN, OTHER].map((on) => ['thread/start', 'thread/archive', 'thread/resume'].map((method) => calls(on, method).length))).toEqual([[1, 0, 0], [1, 0, 0]]);
+    await c.provider.close();
+  });
+
+  it('goes back to Codex’s default where the settings name none', async () => {
+    world.models = LISTED;
+    const c = await chat();
+    await c.line('mine', 'one', { model: 'gpt-big' });
+    await c.line('mine', 'two');
+    expect(calls(OWN, 'turn/start').map((p) => p['model'])).toEqual(['gpt-big', 'gpt-x']);
+    await c.provider.close();
+  });
+
+  it('sends the effort asked for where the model has it, else the model’s own', async () => {
+    world.models = [['gpt-x', ['low']], ['gpt-big', ['medium', 'high']], ['gpt-small', ['minimal']]];
+    const c = await chat();
+    for (const model of ['gpt-big', 'gpt-small', 'gpt-unlisted']) await c.line('mine', 'go', { model, effort: 'high' });
+    expect(asked(OWN)).toEqual([['gpt-big', 'high'], ['gpt-small', 'minimal'], ['gpt-unlisted', 'high']]);
+    await c.provider.close();
+  });
+
+  it('says which model answered, and says so of the pick', async () => {
+    world.models = LISTED;
+    const c = await chat(), of = (events: readonly StreamEvent[]) => events.flatMap((e) => (e.type === 'done' ? [e.reading?.asked ?? e.reading?.model] : []));
+    expect([of(await c.line('mine', 'one')), of(await c.line('mine', 'two', { model: 'gpt-big' }))]).toEqual([['gpt-x'], ['gpt-big']]);
     await c.provider.close();
   });
 });

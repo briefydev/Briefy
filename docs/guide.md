@@ -665,6 +665,11 @@ Cursor and Copilot say which models they offer only in a chat that is open. The 
 join `/model` under its name, and Briefy keeps the list. Its first row leaves the choice to the CLI. If the CLI no longer
 offers the model you chose, the chat says so and does not answer on another one.
 
+The models of the Codex you installed join `/model` under its name in the same way, once a chat on it has started. A pick
+keeps the conversation and what runs in it: your next line is answered on the new model, on both of the chat's threads.
+The first row goes back to the model your Codex settings name. An effort the new model does not have is left at that
+model's own. The picked model is kept over a restart.
+
 Codex agent tabs check the installed CLI's model settings before opening and send effort settings in the format accepted by
 the sharing connection. Model and effort choices stay yours, including when reopening a saved session. After this
 update, existing rooms move to the updated background process when idle; busy turns continue on their current process.

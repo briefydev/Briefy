@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inTime, releaseServer, warmServer } from './codex-app.js';
+import { modelsOn } from './codex-models.js';
 import { codexThreadProvider, type CodexOptions, type CodexThread } from './codex-thread.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { twoSeats, type Seat, type SeatWords } from './two-sessions.js';
@@ -15,10 +16,16 @@ type Given = Omit<CodexOptions, 'model' | 'cwd' | 'native'> & Pick<Native, 'mcp'
 /** A thread and what lets go of its process, at once where the thread is still being opened. */
 const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
   const owner = {}, release = (): void => { releaseServer(owner); };
+  const connect = async (): ReturnType<typeof warmServer> => {
+    const server = await warmServer(bin, {}, { ownLogin: true, owner, ...(process === undefined ? {} : { name: process }) });
+    // Learned for the picker while the line goes on.
+    if (server.ok) void tryCatch(() => modelsOn(server.value));
+    return server;
+  };
   const thread = codexThreadProvider({
     model: null, cwd: ctx.cwd, ...o,
     native: {
-      connect: () => warmServer(bin, {}, { ownLogin: true, owner, ...(process === undefined ? {} : { name: process }) }), before: () => Promise.resolve(ok(undefined)),
+      connect, picks: true, before: () => Promise.resolve(ok(undefined)),
       ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(unlearnt === undefined ? {} : { unlearnt }), ...(on === undefined ? {} : { on }),
     },
   });

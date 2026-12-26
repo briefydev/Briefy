@@ -115,6 +115,16 @@ export const open = (s: Session, candidate: Candidate, reason: string, blank = f
   delete s.tunedTo; delete s.search;
 };
 
+/** **The chat on another row.** Another model of the same chat is named by the next turn, on the thread as it stands; any
+ *  other row, and the same one asked for afresh, closes the chat and opens it there. */
+export const moved = async (s: Session, next: Candidate, reason: string): Promise<void> => {
+  if (next.chat === undefined || next.chat !== s.candidate.chat || next.id === s.candidate.id) { await s.provider.close(); open(s, next, reason); return; }
+  s.o.bus.emit({ type: 'front.selected', candidate: next.id, reason });
+  s.candidate = next;
+  delete s.tunedTo; delete s.search;
+  chatIs(next, asideFor(s, null));
+};
+
 /** **The same model opened again**, the old one closed first: on what its CLI saved, unless `blank`; else on nothing. */
 export const reopen = async (s: Session, reason: string, o: { readonly still?: () => boolean; readonly blank?: boolean } = {}): Promise<void> => {
   // A close that failed has still let go of the thread: the new one opens whatever it said.

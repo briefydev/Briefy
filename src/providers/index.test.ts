@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setEndpoints, type AuthStatus } from './auth.js';
-import { answersOnOf, asYouIn, candidates, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext } from './index.js';
+import { answersOnOf, asYouIn, candidates, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext, OWN_CLI_CHAT } from './index.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { offlineCandidate } from './offline.js';
 import { readConfig } from '../core/config.js';
@@ -93,6 +93,14 @@ describe('own-login chat candidates', () => {
     expect(checked).toMatchObject([{ sealed: true }]);
     expect(checked).not.toMatchObject([{ native: { mcp: true } }]);
     expect([connect.mock.calls.length, released.mock.calls.length]).toEqual([2, 2]);
+  });
+
+  it('offers a row for each model the installed Codex listed, all of one chat, and none of them for a task', () => {
+    setCatalog({ at: '2026-12-26', families: { 'acp:codex': ['gpt-x'] } });
+    const rows = candidates(auth({}), { ...ctx, cliBin: () => '/installed/codex' });
+    setCatalog(EMPTY_CATALOG);
+    expect(rows.map(({ id, model, chat, saves }) => [id, model, chat, saves])).toEqual([[OWN_CLI_CHAT, 'default', OWN_CLI_CHAT, 'codex'], [`${OWN_CLI_CHAT}:gpt-x`, 'gpt-x', OWN_CLI_CHAT, 'codex']]);
+    expect(rows.map((c) => workerOfFront(c.id))).toEqual([null, null]);
   });
 
   it('offers the cached installed plan CLI without a login probe or process during listing', async () => {
