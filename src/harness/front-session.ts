@@ -186,7 +186,7 @@ const restart = async (s: Session, { held = 0, window }: TurnResult, parent: Req
 export const resumed = (s: Session): number => {
   // From where the conversation starts: a `/clear` before this boot is a clear after it too.
   const turns = answeredIn(valuesOf(s.o.store.recent(TURN_ROWS, RECAP_ROWS, undefined, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)))));
-  return starting(s, { ...carriedInWords('in a new session', turns), recent: s.provider.sits === undefined ? [] : turns }).carried;
+  return starting(s, { ...carriedInWords('in a new session', turns), recent: turns }).carried;
 };
 
 /** A chat opened on what its CLI saved holds the turns itself. One its CLI has no longer starts anew on the recap, and

@@ -83,15 +83,16 @@ const twoSessions = (turns: NonNullable<typeof seated>, turn: () => string): Pro
       const last = req.messages.at(-1);
       if (last?.role === 'tool') answers.push(last.output);
       if (last?.role !== 'user') return streamed({ type: 'delta', text: MODEL_SAID });
-      // What the boot asks to see that the model answers is no turn of the chat.
-      if (turn() !== 't0') turns.push({ launch, sent: last.content });
+      turns.push({ launch, sent: last.content });
       const call = calledFor(last.content);
       return streamed(ends(launch) ?? (call === null ? { type: 'delta', text: MODEL_SAID } : { type: 'tool_call', call: { id: `c${String(turns.length)}`, ...call } }));
     },
   } }; },
 }, { resume: null });
 vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
-vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: (_auth, ctx) => onlyModel(MODEL, () => (seated !== null ? twoSessions(seated, () => ctx.own?.asYou?.turn() ?? '') : handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID))) }));
+vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: (_auth, ctx) => onlyModel(MODEL, () => (seated !== null ? twoSessions(seated, () => ctx.own?.asYou?.turn() ?? '') : handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID)))
+  // The question that proves a picked model answers is no turn of the chat's two sessions.
+  .map((c) => (seated === null ? c : { ...c, proof: () => listeningModel([], () => MODEL_SAID) })) }));
 
 describe('the front on a model, woken by news', () => {
   // Front-door E3: news is never a model's turn — in the 24 h to 2026-10-27 13:00 129 news turns held the chat 22 min.
