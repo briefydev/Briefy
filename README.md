@@ -142,7 +142,7 @@ from, and `/forget` drops one.
 | Agent CLIs | What Briefy does with them |
 |---|---|
 | Codex, and one more vendor's CLI | run Briefy's tasks as workers, and open as a tab you drive |
-| `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; each needs its key or token first (`/drive login <cli>`), except a `copilot`, `grok`, `opencode`, `crush`, `aider`, `amp`, `pi`, `goose` or `kimi` tab with no sandbox, and a `kilo` from 7.8.43 on, which reads none |
+| `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` · `crush` · `goose` | open as a tab you drive; some need a key or token first (`/drive login <cli>`); [the guide](docs/guide.md#your-agents) says which do not |
 
 Each CLI keeps its own login: Briefy never reads, copies or forwards one, and sees a new sign-in without a restart.
 Codex tasks run on Briefy's own ChatGPT sign-in (`briefy login chatgpt`, or the Codex row on the worker's tab in
@@ -167,11 +167,11 @@ briefy from, which wins; `/models` says which is used), a local model on Ollama,
 - **One machine.** One daemon and one SQLite file per machine. There is no shared team memory.
 - **One worker CLI's own process runs outside the sandbox.** It must read your login. On sandboxed work every command it
   starts is in the sandbox, and a hook holds its file tools to the same lines.
-- **Your own work runs as you.** What you start in a terminal on this machine runs with your logins and no sandbox: a line
-  to the chat on your plan's own CLI and the tasks it files, a task you file yourself, and a tab of the installed CLI
-  marked ✳, Codex, Gemini, Qwen, Copilot, Grok 1, OpenCode 1, Kilo, Crush, Aider, Amp, Pi or Goose. Every other agent's tab stays in the sandbox, and so does
-  work from anywhere else and work anyone else spoke to. `/settings own-work sandbox` keeps your own work there too. The
-  guide says [what runs where](docs/guide.md#what-runs-with-no-sandbox-and-why), what still asks, and what is weaker.
+- **Your own work runs as you.** What you start in a terminal on this machine runs with your logins and no sandbox: a
+  line to the chat on your plan's own CLI, or on the Codex, Cursor or Copilot you installed, and the tasks it files, a
+  task you file yourself, and the tab of most agent CLIs. The other tabs stay in the sandbox, and so does work from
+  anywhere else and work anyone else spoke to. `/settings own-work sandbox` keeps your own work there too. The guide
+  says [what runs where](docs/guide.md#what-runs-with-no-sandbox-and-why), what still asks, and what is weaker.
 - **Some chats run their own commands outside the sandbox.** For every other line, the chat on your plan's own CLI, and the Codex chat on
   Briefy's ChatGPT plan or your OpenAI key, and Briefy's own chat shell (on an API key or a local model) run each
   command in the sandbox, and push with Briefy's git tool, on a card. The chats on your own Codex login, Cursor and

@@ -211,10 +211,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 
 - **A line you type while an answer runs waits in the follow-ups box.** The answer takes it in where it can; otherwise
   it goes when the answer ends. <kbd>Enter</kbd> on an empty line, a second or more after your last <kbd>Enter</kbd>,
-  stops the answer and sends your waiting lines at once: words together as one message, a command or a `!` line in its
-  place and in a turn of its own. <kbd>↑</kbd> takes the last line back to edit, and <kbd>Esc</kbd> stops the answer.
-  A stop leaves one of Briefy's own tools behind after a second where it only reads and does not end, and says so; it
-  waits for one that may change something.
+  stops the answer and sends your waiting lines at once. They go in the order you typed
+  them: plain lines that follow each other as one message, and a command, a `!` line or a line that files a task in a
+  turn of its own. <kbd>↑</kbd> takes the last line back to edit, and <kbd>Esc</kbd> stops the answer.
+  A stop waits for a tool of Briefy's that may change something. One that only reads is left after a second, and the
+  chat says so.
   While a card is up, <kbd>Enter</kbd> answers the card.
   Where a question takes several answers, a number or <kbd>Enter</kbd> ticks one, and **Send the ticked answers** sends
   them together, with any words of your own. The phone's page, the side panel and `briefy say --wait` tick the same
@@ -524,10 +525,18 @@ so a commit in the middle may not pass the checks on its own.
 
 Sixteen agent CLIs open inside Briefy, each on its own real screen, in its own worktree, with every command it runs
 inside the sandbox unless the work is your own and runs without one ([Safety](#safety)). Codex and one more vendor's CLI
-also run as Briefy's own workers. The other fourteen open only as yours, and each needs a key or token first, given with
-`/drive login <cli>` or in the **+** form. Being signed in to the CLI already is not enough to open it, except for a
-Copilot, Grok, OpenCode, Crush, Aider, Amp, Pi, Goose or Kimi tab with no sandbox. Kilo from 7.8.43 on is asked for none, since it reads no key. `aider`, `pi`, `crush` and
-`goose` need none of their own while `/key` shows the other vendor's API key on. The fourteen:
+also run as Briefy's own workers. The other fourteen open only as yours, and some need a key or token first, given with
+`/drive login <cli>` or in the **+** form. A tab in the sandbox needs one, even where you are signed in to the CLI already.
+These need none:
+
+- a tab with no sandbox of Copilot, Grok, OpenCode, Crush, Aider, Amp, Pi or Goose;
+- a tab with no sandbox of Kimi, where your own Kimi has a sign-in or a provider;
+- a tab with no sandbox of Gemini or Qwen on your own key or coding plan. A Qwen account and Google's sign-in do not work
+  there: such a tab needs a key given to Briefy;
+- Kilo from 7.8.43 on, in the sandbox too, since it reads no key;
+- `aider`, `pi`, `crush` and `goose` while `/key` shows the other vendor's API key on.
+
+The fourteen:
 
 `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` ·
 `crush` · `goose`
@@ -689,7 +698,7 @@ update, existing rooms move to the updated background process when idle; busy tu
 
 If `/model add` cannot save an endpoint, it reports the write error and leaves the previous configuration in place.
 
-A chat on the installed CLI marked ✳ is saved by that CLI, as your own sessions are: Briefy's chats now show in its
+A chat on the installed CLI marked ✳ (the ✳ stands before its name in Briefy) is saved by that CLI, as your own sessions are: Briefy's chats now show in its
 `--resume` list for the folder. The chat goes on with the whole conversation after Briefy restarts, or when you pick
 another model of that CLI. `/clear` starts a new one. Where the CLI no longer has the conversation, the chat says so and
 starts from its newest turns.
@@ -751,13 +760,16 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). That own
   browser closes once no page is open in it: a task's page closes with the task, and the chat's page stays open. You
   stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`.
-  A goal goes on while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after
-  250 steps or 10 minutes in all, and says which. The time you take over one of its cards or questions is not counted:
-  the goal goes on once you answer, and asks again if the page changed there meanwhile. Counted from when it was asked
-  for, every wait included, a goal ends after 14 minutes: a card still open then closes with nothing pressed. A goal
-  runs on a worker, so it can wait for a worker's place: its row says what holds it, as a queued task's does, and its
-  10 minutes start once it has one, its 14 when you ask. A plan used up faster than its time slows new tasks, never a
-  goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
+  A goal goes on while the page keeps moving. It stops, and says which limit it met:
+
+  - after 25 steps or 90 seconds with nothing changed;
+  - after 250 steps or 10 minutes in all, counted from when it has a worker's place;
+  - 14 minutes after you asked for it, every wait included. A card still open then closes with nothing pressed.
+
+  The time you take over one of its cards or questions counts toward the last limit alone: the goal goes on once you
+  answer, and asks again if the page changed there meanwhile. A goal runs on a worker, so it can wait for a worker's
+  place: its row says what holds it, as a queued task's does. A plan used up faster than its time slows new tasks,
+  never a goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
   The model
   that plans each press (the planner of a browser or phone goal, or a worker clicking in its own browser) declares
   what the press does: it only reads, it changes the site (a send, a save, a booking), it removes something (a
@@ -1044,9 +1056,9 @@ in the sandbox too:
   with no sandbox. Work that landed on the repository's base branch is your repository from then on, whoever wrote it, so
   a new task there starts with no sandbox and reads the project's settings as they landed. Where you leave landing to
   Briefy, that includes sandboxed work nobody read.
-- **An agent's tab with no sandbox.** Where work of your own runs outside the sandbox, a tab of the installed CLI
-  marked ✳, of Codex, of Gemini, of Qwen, of Copilot, of Grok 1, of OpenCode 1, of Kilo, of Crush, of Aider, of Amp, of Pi, of Goose or of Kimi, starts as that CLI does in your terminal: in the environment of the terminal you opened it
-  from, with your settings and the project's, your permission mode and your rules. Its row says there is no sandbox,
+- **An agent's tab with no sandbox.** Where work of your own runs outside the sandbox, a tab of most
+  CLIs ([the table](#what-runs-with-no-sandbox-and-why) names them) starts as that CLI does in your terminal: in the
+  environment of the terminal you opened it from, with your settings and the project's, your permission mode and your rules. Its row says there is no sandbox,
   and that the sites it reaches are not asked about. A call to a tool server of your own is asked about by the CLI, in
   its own way. Its project's declared checks run with no sandbox while it does. A
   tab that still runs when Briefy starts again goes on as it was started. A tab of any other CLI stays in the sandbox
@@ -1112,6 +1124,9 @@ in the sandbox too:
   those of this machine, turn all hooks off or name the extensions that may load. That task then stays in the
   sandbox, as does any task once work on it ran there; a new task is checked again. Where only the task's own checkout does so, Gemini is told not to trust it there, which leaves the project's settings out, and the row says so. A key you
   gave Briefy comes first: your commands there find it in place of one you export, and a program they start can use it.
+  Without one the tab runs on the key your own Gemini uses. A key you saved inside Gemini is not read: Gemini asks for it
+  once in the tab, and the row says so. With Google's sign-in set in your settings or your terminal, give Briefy a key.
+  Where the project sets that sign-in, the tab runs in the sandbox, on a key given to Briefy.
   Where the Gemini settings of this computer, an administrator's, choose the sign-in with Google, Gemini itself does not use
   that key, and the row says so. Before you sign in there, check that Google's terms allow it in a tab of another program;
   Gemini in a terminal of its own is the sure way. A tool
@@ -1124,7 +1139,8 @@ in the sandbox too:
   so. Briefy adds its hooks and window title, turns off Qwen's own update, and keeps the tab's conversation with the tab.
   The tab does not use what your Qwen has saved in its memory, and what it saves there stays with the tab.
   A key you gave Briefy comes first: the tab runs on it at the Model Studio address your Qwen settings name, or at the
-  mainland China one where they name none, and the row says so. Your commands there
+  mainland China one where they name none, and the row says so. Without one the tab runs on the key or coding plan your
+  own Qwen uses. With a Qwen account set in your settings or the project's, give Briefy a key. Your commands there
   find that key and address in place of those you export, and a program they start can use the key. A model you set up with a key variable of its own uses that
   key. Qwen does not say who answered its prompt, so Briefy asks on a card at this machine, and Qwen may still ask by its
   own prompt after your yes. Qwen does not wait long for an answer, so a call you have not answered within about half a
@@ -1142,41 +1158,49 @@ in the sandbox too:
   sandbox, and the row says why, with a Qwen older than 0.31.1, where Qwen is set to run itself or its commands in a
   sandbox of its own or to start in a mode that runs no hooks, where a `.env` in your home names your Qwen folder, where your settings or the project's turn
   all hooks off, and where an administrator keeps Qwen settings on this machine.
-- **A Copilot tab with no sandbox** runs on your own Copilot: your settings, instructions, hooks, plugins, skills, tool
-  servers and sign-in, and the project's once you trust the folder. What you change or save in the tab is changed for
-  your own Copilot too, and its conversations are in your own list. Briefy adds its hooks and a note for the agent, and
-  turns off Copilot's own update. It opens without a token given to Briefy, on the sign-in your Copilot has; where you
-  gave one, the tab runs on it. A new conversation starts in the permission mode your settings name, and the calls you
-  allowed for the project stay allowed. On full-auto, set at this computer, Briefy answers Copilot's questions with yes
-  for you, whatever `/permissions` says in the tab, but for a command it could not read whole and for text typed into a
-  running terminal. Briefy still asks first, on a card at this machine, before a push or a publish, a read of a secret
-  and a deletion of your files; your yes there is the only one needed. Briefy reads each text that Copilot types into a
-  running terminal by itself: a command sent in several pieces, or changed by keys such as arrows or backspace, is not
-  read as one line. A `git push` that such a terminal starts is still asked about, by git itself. Where your settings
-  deny addresses, Briefy gives Copilot no yes, on full-auto or after a card, and Copilot asks its own questions. A call
-  that Briefy has not judged in time is refused, and the agent is told to try it again. Copilot runs no hook before you
-  trust the folder, so Briefy first starts it once in an empty folder, with no sign-in and no model, and waits for its
-  hook there. Copilot's own questions are answered in the tab, not on a card. Where the tab goes on in the sandbox, it
-  starts a new conversation there: the one before stays in your own Copilot. The tab runs in the sandbox, and the row
-  says why, with a Copilot older than 1.0.129, where your settings or your terminal have Copilot allow everything
-  (choose another mode there, and full-auto in Briefy), where Copilot is set to run commands in its own sandbox, where
-  the project's settings turn all hooks off, and where an administrator keeps Copilot settings on this machine.
+- **A Copilot tab with no sandbox** runs on your own Copilot: your settings, instructions, hooks, plugins, skills,
+  tool servers and sign-in, and the project's once you trust the folder.
+  - **What it runs on.** Briefy adds its hooks and a note for the agent, and turns off Copilot's own update. It opens
+    without a token given to Briefy, on the sign-in your Copilot has; where you gave one, the tab runs on it. A new
+    conversation starts in the permission mode your settings name, and the calls you allowed for the project stay
+    allowed. Copilot runs no hook before you trust the folder, so Briefy first starts it once in an empty folder, with
+    no sign-in and no model, and waits for its hook there.
+  - **What asks.** On full-auto, set at this computer, Briefy answers Copilot's questions with yes for you, whatever
+    `/permissions` says in the tab, but for a command it could not read whole and for text typed into a running
+    terminal. Briefy still asks first, on a card at this machine, before a push or a publish, a read of a secret and a
+    deletion of your files; your yes there is the only one needed. Briefy reads each text that Copilot types into a
+    running terminal by itself: a command sent in several pieces, or changed by keys such as arrows or backspace, is
+    not read as one line. A `git push` that such a terminal starts is still asked about, by git itself. Where your
+    settings deny addresses, Briefy gives Copilot no yes, on full-auto or after a card, and Copilot asks its own
+    questions. A call that Briefy has not judged in time is refused, and the agent is told to try it again. Copilot's
+    own questions are answered in the tab, not on a card.
+  - **When it has the sandbox.** The tab runs in the sandbox, and the row says why, with a Copilot older than 1.0.129,
+    where your settings or your terminal have Copilot allow everything (choose another mode there, and full-auto in
+    Briefy), where Copilot is set to run commands in its own sandbox, where the project's settings turn all hooks off,
+    and where an administrator keeps Copilot settings on this machine. Where the tab goes on in the sandbox, it starts
+    a new conversation there: the one before stays in your own Copilot.
+  - **What stays after it.** What you change or save in the tab is changed for your own Copilot too, and its
+    conversations are in your own list.
 - **A Grok tab with no sandbox** runs on your own Grok: your settings, instructions, hooks, plugins, skills, tool
-  servers and sign-in, and the project's once you trust the folder. What you change or save in the tab is changed for
-  your own Grok too, and its conversations are in your own list. Briefy adds its hooks and a note for the agent, and
-  turns off Grok's own update. It opens without a key given to Briefy, on the sign-in your Grok has; where you gave
-  one, the tab runs on it. The tab keeps the permission mode your settings name, on full-auto too: Shift+Tab in it
-  changes how much Grok asks. Before a push or a publish, a read of a secret and a deletion of your files, Grok asks
-  you first in every mode: once, in its own prompt in the tab, which gives Briefy's reason. Where a settings file sets
-  Grok's mode to `dontAsk`, in which Grok asks nothing, Briefy asks on a card at this machine. A call that Briefy has
-  not judged in time is refused, and the agent is told to try it again. Where Grok asks whether you trust the folder,
-  you answer in the tab, and what you type after that is kept until Grok has started. Where Grok asks you to sign in
-  because your sign-in has expired, sign in with `grok` in a terminal and open the tab again. Briefy's hooks are
-  listed in Grok's `/hooks`, where you can switch them off; the row says so until they are on again. The tab does not
-  share a background process with your other Grok windows (`--no-leader`), so work in it ends when the tab closes.
-  Where the tab goes on in the sandbox, it starts a new conversation there: the one before stays in your own Grok. The
-  tab runs in the sandbox, and the row says why, with a Grok older than 1.0.113 or from 2.0 on, where Grok is set to
-  run in its own sandbox, and where your settings or your organization's leave Briefy no way to ask first.
+  servers and sign-in, and the project's once you trust the folder.
+  - **What it runs on.** Briefy adds its hooks and a note for the agent, and turns off Grok's own update. It opens
+    without a key given to Briefy, on the sign-in your Grok has; where you gave one, the tab runs on it. Where Grok
+    asks you to sign in because your sign-in has expired, sign in with `grok` in a terminal and open the tab again.
+    Where Grok asks whether you trust the folder, you answer in the tab, and what you type after that is kept until
+    Grok has started. The tab does not share a background process with your other Grok windows (`--no-leader`), so
+    work in it ends when the tab closes.
+  - **What asks.** The tab keeps the permission mode your settings name, on full-auto too: Shift+Tab in it changes how
+    much Grok asks. Before a push or a publish, a read of a secret and a deletion of your files, Grok asks you first
+    in every mode: once, in its own prompt in the tab, which gives Briefy's reason. Where a settings file sets Grok's
+    mode to `dontAsk`, in which Grok asks nothing, Briefy asks on a card at this machine. A call that Briefy has not
+    judged in time is refused, and the agent is told to try it again. Briefy's hooks are listed in Grok's `/hooks`,
+    where you can switch them off; the row says so until they are on again.
+  - **When it has the sandbox.** The tab runs in the sandbox, and the row says why, with a Grok older than 1.0.113 or
+    from 2.0 on, where Grok is set to run in its own sandbox, and where your settings or your organization's leave
+    Briefy no way to ask first. Where the tab goes on in the sandbox, it starts a new conversation there: the one
+    before stays in your own Grok.
+  - **What stays after it.** What you change or save in the tab is changed for your own Grok too, and its
+    conversations are in your own list.
 - **An OpenCode tab with no sandbox** runs on your own OpenCode: your settings, instructions, agents, commands, plugins,
   permission rules and sign-ins, and the project's, as in your terminal. What you change or save in the tab is changed for
   your own OpenCode too, and its conversations are in your own list. Briefy adds its plugin and a note for the agent, turns
@@ -1200,17 +1224,19 @@ in the sandbox too:
   refused; push from your terminal. A wake-up or
   a scheduled task the agent sets for later runs in the Kilo that is open in that folder then.
 - **A Crush tab with no sandbox** runs on your own Crush: your settings, instructions, hooks, tool servers, plugins and
-  sign-ins, and the project's, as in your terminal. Its conversations are in your own Crush's list for your checkout,
-  and a tab you open again goes on with its own. It opens without a key given to Briefy. Where you gave one, the models
-  of that key's vendor run on it unless your Crush settings have a key for them. Crush asks its own questions in the
-  tab, by the permission mode you set. On full-auto, set at this computer, Briefy answers them with yes for you, but for
-  a command it could not read whole and for text typed into a running terminal. Briefy still asks first, on a card at
-  this machine, before a push or a publish, a read of a secret and a deletion of your files; your yes there is the only
-  one needed. Briefy reads each text that Crush types into a running terminal by itself: a command sent in several
-  pieces, or changed by keys such as arrows or backspace, is not read as one line. A call that Briefy has not judged in
-  time is refused, and the agent is told to try it again. Where the tab goes on in the sandbox, it starts a new
-  conversation there: the one before stays in your own list. The tab runs in the sandbox, and the row says why, with a
-  Crush older than 1.1.0.
+  sign-ins, and the project's, as in your terminal.
+  - **What it runs on.** It opens without a key given to Briefy. Where you gave one, the models of that key's vendor run
+    on it unless your Crush settings have a key for them.
+  - **What asks.** Crush asks its own questions in the tab, by the permission mode you set. On full-auto, set at this
+    computer, Briefy answers them with yes for you, but for a command it could not read whole and for text typed into a
+    running terminal. Briefy still asks first, on a card at this machine, before a push or a publish, a read of a secret
+    and a deletion of your files; your yes there is the only one needed. Briefy reads each text that Crush types into a
+    running terminal by itself: a command sent in several pieces, or changed by keys such as arrows or backspace, is not
+    read as one line. A call that Briefy has not judged in time is refused, and the agent is told to try it again.
+  - **When it has the sandbox.** The tab runs in the sandbox, and the row says why, with a Crush older than 1.1.0. Where
+    the tab goes on in the sandbox, it starts a new conversation there: the one before stays in your own list.
+  - **What stays after it.** Its conversations are in your own Crush's list for your checkout, and a tab you open again
+    goes on with its own.
 - **An Aider tab with no sandbox** starts as Aider does in your terminal, on your own settings and keys. Briefy does not see
   Aider's calls before they run, so it asks about none of them. A push asks where git runs its pre-push hook. A key you
   gave Briefy for Aider is used in the sandbox alone. Aider keeps its chat history where your settings say, by default in
@@ -1234,59 +1260,74 @@ in the sandbox too:
   no sign-in for that provider. Where the tab goes on in the sandbox, it starts a new conversation there: the one before stays with your
   own Pi, and the row names the command that opens it. The tab runs in the sandbox, and the row says why, with a Pi older
   than 1.5.2.
-- **A Goose tab with no sandbox** runs on your own Goose: your settings, sign-ins, plugins, extensions and recipes, as in
-  your terminal. What you change or save in the tab is changed for your own Goose too, and its conversations are in your
-  own list. A key you gave Briefy for Goose is used in the sandbox alone. Goose's hooks can refuse a call and not ask, so
-  Briefy asks on a card at this machine, and Goose may still ask by its own prompt after your yes. While the tab runs,
-  Briefy's hooks are in a plugin folder in the checkout, `.agents/plugins/briefy-tab-` and an id. It does nothing in any
-  other Goose. The repository's `info/exclude` names it, so it is no part of the change. It goes when Goose ends or the
-  tab closes, or at the tab's next start where Briefy or this machine stopped first. Goose lists each plugin it finds
-  under `plugins` in your `config.yaml`, and Briefy takes its own entry out at the same time; where it cannot, the row
-  says which entry to delete. Goose writes that file anew whenever it saves a setting, and keeps no comments in it. Your
-  text is put back as it was where nothing else in the file changed. Where Goose also adds its own extensions, or saves a
-  setting you change, your settings stay and the comments go.
-  The tab starts on the provider your Goose is set to, or on the one its conversation had, where Briefy knows that
-  provider to be a model API. A provider that hands the conversation to another agent CLI, such as `codex` or
-  `cursor-agent`, runs in the sandbox. Where you change to such a provider in the tab, the row says at your next prompt, before
-  the provider is called, that Briefy does not hear its own calls; the tab goes on, and you decide. Briefy asks on a card
-  before Goose starts a subagent on such a provider or on one Briefy cannot tell, a script that calls Goose's tools
-  itself, or a scheduled run. A call to one of Goose's optional extensions, such as Computer Controller, brings up no card
-  of Briefy's, like a call to a tool server of your own.
-  A call that Briefy has not judged in time is refused, and the agent is told to try it again.
-  The tab runs in the sandbox, and the row says why, with a Goose older than 1.55.0, where no
-  provider is set up or your Goose settings cannot be read, where `.agents` or `.agents/plugins` in the checkout is a
-  link or cannot be written to, and where the project's git includes `.agents/plugins`. Where the tab goes on in the
-  sandbox, it starts a new conversation there, and the row names the command that opens the one before.
+- **A Goose tab with no sandbox** runs on your own Goose: your settings, sign-ins, plugins, extensions and recipes, as
+  in your terminal.
+  - **What it runs on.** The tab starts on the provider your Goose is set to, or on the one its conversation had,
+    where Briefy knows that provider to be a model API. A provider that hands the conversation to another agent CLI,
+    such as `codex` or `cursor-agent`, runs in the sandbox. Where you change to such a provider in the tab, the row
+    says at your next prompt, before the provider is called, that Briefy does not hear its own calls; the tab goes on,
+    and you decide.
+  - **What asks.** Goose's hooks can refuse a call and not ask, so Briefy asks on a card at this machine, and Goose
+    may still ask by its own prompt after your yes. Briefy asks on a card before Goose starts a subagent on such a
+    provider or on one Briefy cannot tell, a script that calls Goose's tools itself, or a scheduled run. A call to one
+    of Goose's optional extensions, such as Computer Controller, brings up no card of Briefy's, like a call to a tool
+    server of your own. A call that Briefy has not judged in time is refused, and the agent is told to try it again.
+  - **When it has the sandbox.** A key you gave Briefy for Goose is used in the sandbox alone. The tab runs in the
+    sandbox, and the row says why, with a Goose older than 1.55.0, where no provider is set up or your Goose settings
+    cannot be read, where `.agents` or `.agents/plugins` in the checkout is a link or cannot be written to, and where
+    the project's git includes `.agents/plugins`. Where the tab goes on in the sandbox, it starts a new conversation
+    there, and the row names the command that opens the one before.
+  - **What stays after it.** What you change or save in the tab is changed for your own Goose too, and its
+    conversations are in your own list. While the tab runs, Briefy's hooks are in a plugin folder in the checkout,
+    `.agents/plugins/briefy-tab-` and an id. It does nothing in any other Goose. The repository's `info/exclude` names
+    it, so it is no part of the change. It goes when Goose ends or the tab closes, or at the tab's next start where
+    Briefy or this machine stopped first. Goose lists each plugin it finds under `plugins` in your `config.yaml`, and
+    Briefy takes its own entry out at the same time; where it cannot, the row says which entry to delete. Goose writes
+    that file anew whenever it saves a setting, and keeps no comments in it. Your text is put back as it was where
+    nothing else in the file changed. Where Goose also adds its own extensions, or saves a setting you change, your
+    settings stay and the comments go.
 - **A Kimi tab with no sandbox** runs on your own Kimi: your settings, sign-in, plugins and tool servers, as in your
-  terminal, and its conversations are in your own list. A key you gave Briefy for Kimi is used in the sandbox alone. Kimi
-  takes a plugin only from one list of yours, `~/.kimi-code/plugins/installed.json`, so Briefy asks you once at this
-  machine whether it may keep one plugin there while a Kimi tab is open. After a no, Kimi tabs run in the sandbox; your
-  answer is `hookIn` in Briefy's settings file. The plugin says nothing in a Kimi outside Briefy, and it is taken out of
-  the list with the last Kimi tab, or at Briefy's next start where Briefy or this machine stopped first.
-  Kimi's hooks can refuse a call and not ask, so Briefy asks on a card at this machine, and Kimi may still ask by its own
-  prompt after your yes. A card that nobody has answered after about ten minutes refuses the call, and tells the agent
-  that you have not answered yet.
-  With a Kimi older than 2.9 the agent is not told of `briefy browser`; it can use it where you name it.
-  Where another Kimi writes the list without Briefy's plugin, Briefy puts it back, so removing it with `/plugins` does not
-  last while a tab is open; switch it off there instead. While it is off, and where Kimi ran a call that Briefy did not
-  hear of, the row says so and how to load the plugin again: type `/reload` in the tab.
-  The tab runs in the sandbox, and the row says why, where you have not answered that question, where your organization
-  keeps your own plugins or hooks from running, where Briefy cannot add its plugin to the list, and where your own Kimi has
-  no sign-in and no provider while Briefy has a key for it, which the tab then runs on. Where the tab goes on
-  in the sandbox, it starts a new conversation there, and the row names the command that opens the one before.
-- **An OpenCode, Crush, Aider, Amp, Pi, Goose or Kimi tab that has to have the sandbox** needs a key given to Briefy there. Without one it is not started: the
+  terminal.
+  - **What it runs on.** A key you gave Briefy for Kimi is used in the sandbox alone. Kimi takes a plugin only from one
+    list of yours, `~/.kimi-code/plugins/installed.json`, so Briefy asks you once at this machine whether it may keep one
+    plugin there while a Kimi tab is open. After a no, Kimi tabs run in the sandbox; your answer is `hookIn` in Briefy's
+    settings file. Where another Kimi writes the list without Briefy's plugin, Briefy puts it back, so removing it with
+    `/plugins` does not last while a tab is open; switch it off there instead. While it is off, and where Kimi ran a call
+    that Briefy did not hear of, the row says so and how to load the plugin again: type `/reload` in the tab. With a Kimi
+    older than 2.9 the agent is not told of `briefy browser`; it can use it where you name it.
+  - **What asks.** Kimi's hooks can refuse a call and not ask, so Briefy asks on a card at this machine, and Kimi may
+    still ask by its own prompt after your yes. A card that nobody has answered after about ten minutes refuses the call,
+    and tells the agent that you have not answered yet.
+  - **When it has the sandbox.** The tab runs in the sandbox, and the row says why, where you have not answered that
+    question, where your organization keeps your own plugins or hooks from running, where Briefy cannot add its plugin to
+    the list, and where your own Kimi has no sign-in and no provider while Briefy has a key for it, which the tab then
+    runs on. Where the tab goes on in the sandbox, it starts a new conversation there, and the row names the command that
+    opens the one before.
+  - **What stays after it.** Its conversations are in your own list. The plugin says nothing in a Kimi outside Briefy,
+    and it is taken out of the list with the last Kimi tab, or at Briefy's next start where Briefy or this machine
+    stopped first.
+- **A Gemini, Qwen, OpenCode, Crush, Aider, Amp, Pi, Goose or Kimi tab that has to have the sandbox** needs a key given to Briefy there. Without one it is not started: the
   row says how to give one and shows the text the tab was to start on, which was not sent. What you typed in the tab
   meanwhile was not sent either, and the row says so.
 - **While such a tab starts,** you see the CLI's own screen, and the row says "waiting for Gemini to start; what you
-  type is kept", with the CLI's name. What you type then goes once, in its order, to the program that runs. Gemini,
-  Qwen, OpenCode, Kilo, Crush, Pi, Goose and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini, Qwen and Pi
-  do so also while they ask about trust. Codex tells it only at the first prompt, so Briefy asks it for its hooks
-  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode, Kilo or Crush, or 5 minutes from an OpenCode that
-  installs its plugin package first, the tab starts again in the sandbox, as a new session of that CLI unless it was
-  resumed, and the row says so. What you typed goes there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
-  the first was heard, so your own start hooks and tool servers start twice. Where the second is not heard, the prompt
-  is not given again: the row has its text and says that it may not have been read. Closing the tab ends the wait.
-  This covers the start of the tab. Kimi tells Briefy that it started only with your first message, so its tab opens at once.
+  type is kept", with the CLI's name. In a Copilot or Grok tab it says that what you type is sent once the CLI has
+  started, or that it is not sent while Briefy checks its hook. What is kept goes once, in its order, to the program
+  that runs. Gemini, Qwen, OpenCode, Kilo, Crush, Pi, Goose and the CLI marked ✳ tell Briefy through its hook that they
+  started, before they take a prompt; Gemini, Qwen and Pi do so also while they ask about trust. Codex tells it only
+  at the first prompt, so Briefy asks it for its hooks instead. Briefy waits this long to hear it:
+
+  | The CLI | The wait |
+  |---|---|
+  | OpenCode while it installs its plugin package | 5 minutes |
+  | OpenCode otherwise, Kilo and Crush | 45 seconds |
+  | every other CLI whose start Briefy waits for | 30 seconds |
+
+  After that the tab starts again in the sandbox, as a new session of that CLI unless it was resumed, and the row says
+  so. What you typed goes there. Closing the tab ends the wait. This covers the start of the tab.
+  Kimi tells Briefy that it started only with your first message, so its tab opens at once.
+- **A tab opened with a first prompt** starts the CLI once without it, and gives the prompt to a second start once the
+  first was heard, so your own start hooks and tool servers start twice. Where the second is not heard, the prompt is
+  not given again: the row has its text and says that it may not have been read.
 - **The first OpenCode tab with no sandbox** can take a few minutes to start: OpenCode installs its own plugin package once in
   each of its config folders, and loads no plugin before that. The row says so, and so it does where OpenCode waits for a start
   you closed in the middle of it. Briefy installs nothing there. An install that is not done in 5 minutes is cut off: the tab
@@ -1309,7 +1350,8 @@ in the sandbox too:
   and rules, also a command that runs as the administrator or reaches another machine.
   With Briefy closed, a publish, a read of a secret and a call that could not be read are refused, and say so. Where a CLI does not say who answered its
   prompt, the question is one card at this machine that lists each such thing the call does, and the call waits for it;
-  a no, no answer in ten minutes, and Briefy closed refuse it. Where Briefy is open and does not answer in
+  a no, no answer in ten minutes, and Briefy closed refuse it. After ten minutes with no answer the agent is told that you
+  have not answered yet, and have not said no. Where Briefy is open and does not answer in
   half a minute, a call that was read to its end and does none of the three goes on, and the row says once that Briefy is
   slow to answer. Any other call that gets no answer is refused, and says that it can be tried again.
 - **A push from such a tab,** an Amp tab aside, asks where git runs its pre-push hook, whatever the command that started it looks like, and
@@ -1706,19 +1748,19 @@ in the sandbox too:
 - **A chat on your own Codex login, Cursor or Copilot runs its own shell.** Their CLI holds your own sign-in, which a
   sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;
   Briefy reads each one first and holds one that publishes, reads a secret or deletes past the project for your
-  card. That is a
-  reading of the command's text, as above. Copilot tells Briefy of each call before its own check, so the card comes
-  whatever Copilot's settings allow; ordinary work gets no card from Briefy there. Where the project's settings turn
-  all hooks off, the chat says so before your first line, and Copilot's own questions are the only ones: Briefy then
-  starts it without `COPILOT_ALLOW_ALL`. A Copilot older than 1.0.129 is started without Briefy's hook, and the chat
-  says so too. Cursor reads such a hook from your own `~/.cursor/hooks.json` alone, so Briefy asks once, before a chat
-  on it starts or goes on from a line you type at this computer, whether it may keep one entry there while the chat is
-  open. With it the card comes whatever Cursor's settings allow. In a Cursor outside Briefy the entry does nothing,
-  and it is taken out when the chat closes, at the latest 15 minutes after you leave Briefy or once the work still
-  running then has ended; your sign-ins, settings and own hooks stay as they are. After a no, Cursor's
-  own questions are the only ones, and the chat says so. The answer is `hookIn` in `~/.briefy/config.json`. Briefy
-  asks about the calls that the CLI reports to its hook. Where a call ran without such a report, the chat says so
-  once, after it. With Cursor it can say so from the first call on.
+  card. That is a reading of the command's text, as above.
+  - **Copilot** tells Briefy of each call before its own check, so the card comes whatever Copilot's settings allow;
+    ordinary work gets no card from Briefy there. Where the project's settings turn all hooks off, the chat says so
+    before your first line, and Copilot's own questions are the only ones: Briefy then starts it without
+    `COPILOT_ALLOW_ALL`. A Copilot older than 1.0.129 is started without Briefy's hook, and the chat says so too.
+  - **Cursor** reads such a hook from your own `~/.cursor/hooks.json` alone, so Briefy asks once, before a chat on it
+    starts or goes on from a line you type at this computer, whether it may keep one entry there while the chat is open.
+    With it the card comes whatever Cursor's settings allow. After a no, Cursor's own questions are the only ones, and
+    the chat says so. The answer is `hookIn` in `~/.briefy/config.json`. In a Cursor outside Briefy the entry does
+    nothing, and it is taken out when the chat closes, at the latest 15 minutes after you leave Briefy or once the work
+    still running then has ended; your sign-ins, settings and own hooks stay as they are.
+  - **What Briefy does not hear.** Briefy asks about the calls that the CLI reports to its hook. Where Briefy notices that
+    a call ran without such a report, the chat says so once, after it.
 - **Cursor answers only in a folder you trust.** Where it says that it does not know a folder yet, the first line you type
   there brings its question on a card, before anything else. A yes starts that chat with Cursor's own `--trust`. Cursor
   keeps it for that folder and the folders in it, outside Briefy too, and goes by the project's own settings there. After
@@ -1739,8 +1781,8 @@ in the sandbox too:
   no card. If one of their commands changes the session's mode or permissions, Briefy puts them back
   and says so: `/mode` is what changes them here.
   On Codex these are the skills Codex lists for the chat's folder and has enabled, each with where it comes from: you,
-  this project, Codex or your administrator. A plugin's skills are not among them, because the chat runs without
-  plugins.
+  this project, Codex or your administrator. A plugin's skills are not among them: of a plugin, the
+  chat runs only the tool servers.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
@@ -1883,7 +1925,7 @@ as that CLI would. Everything else may carry somebody else's text, so it stays i
 | a task that such a line starts, or that you file yourself: in the new-task form (<kbd>F2</kbd>), with `/race`, or with a line that starts with `delegate:` | as you |
 | a task the chat files for you while the chat is on any other CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
 | a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, Copilot, Grok 1, OpenCode 1, Kilo, Crush, Aider, Amp, Pi, Goose or Kimi | as you |
-| a tab you open of Cursor, Droid or Grok 2 | in the sandbox |
+| a tab you open of Cursor, Droid, Grok 2 or OpenCode 2 | in the sandbox |
 | a review, and an answer read off your checkout | in the sandbox |
 | work from a phone, Slack, Telegram, `briefy say`, MCP, a script, the side panel, an issue, a pull request's comments or a schedule | in the sandbox |
 | your own work, once anyone else speaks to it or adds a task to its goal | in the sandbox, for good |
