@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { codeOf, commitOf, keyIdOf } from '../core/phone-key.js';
 import { keepPhone, phonesKept, PHONES_MOST, removePhone } from '../core/phones-kept.js';
+import { fit } from '../core/fit.js';
 import { err, mapOk, ok, type Result } from '../core/result.js';
 import { cardParams } from '../core/rpc.js';
 import { isObject } from '../core/schema.js';
@@ -26,8 +27,11 @@ type Step<S extends z.infer<typeof keyParams>['step']> = Extract<z.infer<typeof 
 
 const NO_OFFER = 'this phone has no open offer: start again on the phone';
 const NOT_REGISTERED = 'this phone is not registered to answer cards of work that runs as you';
-/** A name on one line. */
-const nameOf = (said: string): string => said.toWellFormed().replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, NAME_CHARS);
+/** A name on one line; a long one ends in the mark that there is more of it. */
+const nameOf = (said: string): string => {
+  const { text, left } = fit(said.toWellFormed().replace(/[\s\p{Cc}]+/gu, ' ').trim(), NAME_CHARS);
+  return left === 0 ? text : `${text}…`;
+};
 const cardText = (name: string): string =>
   `Let the phone “${name}” answer cards of your own work?\nIt will be able to allow commands that run as you, with no sandbox. Type the six digits the phone shows; anything else ends this.`;
 
