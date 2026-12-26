@@ -4,28 +4,24 @@ permissions: {}
 jobs:
   cli-help:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - name: Look
         run: |
           set +e +o pipefail
-          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"; export PATH="$HOME/.local/bin:$HOME/.grok/bin:$PATH"; mkdir "$RUNNER_TEMP/work"; cd "$RUNNER_TEMP/work"; git init -q .
-          look() {
-            echo "########## $1"
-            ls -la "$HOME/.local/bin" "$HOME/.grok/bin" 2>/dev/null
-            for cli in agent cursor-agent grok; do
-              at=$(command -v "$cli") || { echo "=== $cli: not on the PATH"; continue; }
-              echo "=== $cli: $at -> $(readlink -f "$at")"
-              echo "--- --version"; timeout 40 "$cli" --version < /dev/null 2>&1 | head -5
-              echo "--- --help"; timeout 40 "$cli" --help < /dev/null 2>&1 | head -90
-              echo "--- acp --help"; timeout 40 "$cli" acp --help < /dev/null 2>&1 | head -30
-              echo "--- acp, greeted"
-              { echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}'; sleep 15; } | timeout 20 "$cli" acp 2>&1 | head -c 3000; echo
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"; export PATH="$HOME/.local/bin:$PATH"; mkdir "$RUNNER_TEMP/work"; cd "$RUNNER_TEMP/work"; git init -q .
+          curl -fsSL https://cursor.com/install -o "$RUNNER_TEMP/one.sh"; curl -fsSL https://x.ai/cli/unified/install.sh -o "$RUNNER_TEMP/two.sh"
+          timeout 120 bash "$RUNNER_TEMP/one.sh" < /dev/null > /dev/null 2>&1; echo "old: $(agent --version)"
+          timeout 180 bash "$RUNNER_TEMP/two.sh" < /dev/null 2>&1 | tail -20
+          ls -la "$HOME/.local/bin"
+          for cli in agent cursor-agent grok; do
+            echo "=== $cli -> $(readlink -f "$(command -v "$cli")")"
+            for flag in --version -v; do echo "--- $flag"; timeout 40 "$cli" $flag < /dev/null 2>&1 | head -5; done
+            echo "--- version --json"; timeout 40 "$cli" version --json < /dev/null 2>&1 | head -12
+            echo "--- about"; timeout 40 "$cli" about < /dev/null 2>&1 | head -20
+            echo "--- acp --help"; timeout 40 "$cli" acp --help < /dev/null 2>&1 | head -30
+            for start in "acp" "agent stdio"; do
+              echo "--- $start, greeted"
+              { echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}'; sleep 6; echo '{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"'"$PWD"'","mcpServers":[]}}'; sleep 6; } | timeout 20 "$cli" $start 2>&1 | head -c 3500; echo
             done
-          }
-          curl -fsSL https://cursor.com/install -o "$RUNNER_TEMP/install.sh"
-          timeout 180 bash "$RUNNER_TEMP/install.sh" < /dev/null 2>&1 | tail -15
-          look "as installed"
-          cli=$(command -v cursor-agent || command -v agent)
-          echo "########## the move"; timeout 200 "$cli" update --channel grok < /dev/null 2>&1 | tail -30; echo "exit ${PIPESTATUS[0]}"
-          look "after the move"
+          done
