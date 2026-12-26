@@ -599,13 +599,13 @@ describe('a front booted on turns it had before', () => {
 describe('a chat whose CLI saves its own conversation', () => {
   type Kept = { readonly line: string; readonly read: string };
   const failingStart = (): Provider => ({ ...provider([{ type: 'error', message: 'the CLI did not start' }]), toolMode: 'managed', keepsHistory: true });
-  const cli = () => {
+  const cli = (saves = 'plan-a') => {
     const disk = new Map<string, Kept[]>();
     /** What the CLI held as each turn was answered, and the model it ran on. */
     const starts = { failing: 0 };
     const answered: { readonly model: string; readonly held: readonly Kept[]; readonly line: string }[] = [];
     const row = (model: string): Candidate => ({
-      ...candidate(`plan-a:${model}`, () => answering('')), saves: 'plan-a',
+      ...candidate(`${saves}:${model}`, () => answering('')), saves,
       open: (on) => {
         const resume = on?.resume ?? null, id = resume ?? randomUUID();
         if (resume !== null && starts.failing > 0) { starts.failing -= 1; return { ...failingStart(), saved: { named: () => undefined, kept: () => Promise.resolve('failed') } }; }
@@ -679,6 +679,27 @@ describe('a chat whose CLI saves its own conversation', () => {
     open(first.s, at.row('model-b'), 'picked');
     await modelTurn(first.s, typed('go on'));
     expect(at.answered.at(-1)).toEqual({ model: 'model-b', held: whole, line: 'go on' });
+  });
+
+  it('holds every turn after another CLI saved a conversation of its own in between', async () => {
+    const at = cli(), { first } = await talked(at);
+    first.s.o.bus.emit({ type: 'front.saved', by: 'plan-b', id: 'another conversation' });
+    open(first.s, at.row('model-a'), 'picked');
+    await modelTurn(first.s, typed('go on'));
+    expect(at.answered.at(-1)).toEqual({ model: 'model-a', held: whole, line: 'go on' });
+  });
+
+  it.each(['this daemon', 'the next'])('is told once, with its name, of what another CLI answered since its last line, in %s', async (where) => {
+    const at = cli(), other = cli('plan-b'), store = memory(), first = booted(at.row('model-a'), store);
+    const say = (s: Session, line: string) => modelTurn(s, { ...typed(line), launch: 'sandbox' });
+    await say(first.s, 'one');
+    open(first.s, other.row('model-b'), 'picked');
+    await say(first.s, 'two');
+    if (where === 'this daemon') open(first.s, at.row('model-a'), 'picked');
+    const { s } = where === 'this daemon' ? first : booted(at.row('model-a'), store, first.last());
+    await say(s, 'three');
+    await say(s, 'four');
+    expect(at.answered.map((a) => a.line)).toEqual(['one', expect.stringMatching(/^This chat also answered[^\n]*\n- asked: two\n {2}plan-b said: ok\n\nthree$/u), 'four']);
   });
 
   it('holds none after a clear, in this daemon and the next', async () => {
