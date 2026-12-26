@@ -193,6 +193,13 @@ const acpRequest = (over: Partial<ChatRequest> = {}): ChatRequest => ({
   tools: [], maxOutputTokens: 100, effort: 'none', ...over,
 });
 const acpOptions = () => ({ bin: '/installed/agent', args: ['acp'], cwd: process.cwd(), prefix: 'front instructions', toolOwner: () => OWNER });
+it('sends no command that publishes where no card can be shown, and says so', async () => {
+  const cli = acpProcess(), provider = acpProvider({ ...acpOptions(), front: 'copilot' });
+  const events = await collectAcp(provider.stream(acpRequest({ bare: true, messages: [{ role: 'user', content: '/share gist' }] })));
+  expect(events.map((e) => (e.type === 'delta' ? e.text : e.type))).toEqual([expect.stringContaining('was not sent to the CLI'), 'done']);
+  expect(cli.calls.map((c) => c.method)).not.toContain('session/prompt');
+  await provider.close();
+});
 /** An agent whose calls `permit` decides. */
 const asking = (permit: OwnDoor['permit']) => ({ cli: acpProcess(), provider: acpProvider({ ...acpOptions(), own: { permit, forbid: () => null, seen: () => undefined, said: () => undefined } }) });
 const collectAcp = async (events: AsyncIterable<StreamEvent>): Promise<StreamEvent[]> => {

@@ -195,6 +195,8 @@ export type ChatRequest = {
   readonly launch?: Launch;
   /** …and what a session that holds none of the chat is told in front of this line: null where it is told nothing. */
   readonly anew?: () => string | null;
+  /** The line is a command of the CLI's own, typed at this machine: it goes alone, as it is. */
+  readonly bare?: true;
   /** The web searches the turn may make, on a path that bills each (`search.ts`); absent where none is asked for. */
   readonly search?: SearchAllowance;
 };
@@ -297,6 +299,8 @@ export type Provider = {
   stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
   /** Set where the model thinks at a level its own CLI holds: with none chosen here, it is told none. */
   readonly ownEffort?: true;
+  /** …and it is sent the word you chose, which it fits itself to the levels its CLI lists. */
+  readonly fitsEffort?: true;
   /** **The slash commands its CLI runs itself**, as the CLI lists them: a line sent whole and alone runs one. Waits for its start. */
   readonly commands?: () => Promise<readonly CliCommand[]>;
   /** **The effort dial reaches the chat** (2026-09-25): a path whose session is fixed at creation takes a new level
