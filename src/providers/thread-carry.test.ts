@@ -1,7 +1,8 @@
 // What stands in front of a line where the chat has two sessions: each is told what the other was asked and answered.
 import { describe, expect, it } from 'vitest';
 import { FRONT } from '../core/budgets.js';
-import { carriedTo, type Carried } from './thread-carry.js';
+import { asStamped } from '../core/events.js';
+import { answeredIn, carriedTo, type Carried } from './thread-carry.js';
 
 const turn = (asked: string, launch?: Carried['launch'], over: Partial<Carried> = {}): Carried => ({ asked, said: `answer to ${asked}`, launch, ...over });
 const to = (turns: readonly Carried[], launch: 'sandbox' | 'yours', over: { readonly holds?: boolean; readonly kind?: 'chat' | 'event' } = {}): string => carriedTo({ carry: null, recent: turns }, { kind: 'chat', launch, ...over }) ?? '';
@@ -37,6 +38,14 @@ describe('what one session of the chat is told of the other', () => {
     const turns = [turn('mine', 'yours'), turn('theirs', 'sandbox'), turn('went on', 'yours', { unasked: true })];
     expect(carriedTo({ carry: 'a recap', recent: turns }, { kind: 'event', launch: 'yours' })).toBeNull();
     expect(to(turns, 'yours')).toContain('- asked: theirs');
+  });
+
+  it('is still told after a line of its own that failed, as the chat keeps it and as it is read back at boot', () => {
+    const theirs = turn('theirs', 'sandbox'), rows = [{ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'mine', launch: 'yours' }, { type: 'turn.error', turnId: 't2', message: 'the CLI did not start' }];
+    for (const failed of [[turn('mine', 'yours', { failed: true })], answeredIn(rows.map((e, i) => asStamped(e, { seq: i + 1 })))]) {
+      expect(failed.map((t) => [t.asked, t.launch])).toEqual([['mine', 'yours']]);
+      expect(to([turn('first', 'yours'), theirs, ...failed], 'yours')).toContain('- asked: theirs');
+    }
   });
 
   it('says how many it left out', () => {
