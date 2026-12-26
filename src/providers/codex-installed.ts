@@ -2,7 +2,8 @@
 // Briefy's bridge start once: archived after each turn, they started again on every line, and one slow to start was not
 // there yet when any line began. Its tools are still one turn's at a time (`tool-owner.ts`). A stopped or failed turn
 // leaves it open too, since archiving ends every command the agent left running in it. A turn that was not heard to end
-// archives its thread, which stops what still runs in it, and so does the chat's close; the next turn takes it up again. One a killed Briefy left open is archived as the next starts (`archiveLeftOpen`), so none stays in your list.
+// archives its thread, which stops what still runs in it, and so does the chat's close; the next turn takes it up again.
+// One a killed Briefy left open is archived as the next starts (`archiveLeftOpen`), so none stays in your list.
 import { err, ok, toError, type Result } from '../core/result.js';
 import { cliInstallation } from './cli-bins.js';
 import { releaseServer, warmServer, type AppServer } from './codex-app.js';
@@ -20,6 +21,19 @@ const UNREADY = 'needs an idle, open provider and this turn’s tool-owner capab
 /** The thread, where it is open on the live process. */
 export const loadedOn = <T extends Held>(kept: T | null, connection: AppServer | null): T | null =>
   kept?.server.alive() === true && kept.archived !== true && (connection === null || kept.server === connection) ? kept : null;
+
+/** Whether a command the agent left running still runs in it. A Codex that cannot say has none, as far as Briefy knows. */
+const leftRunning = async (thread: Held): Promise<boolean> => {
+  const listed = await thread.server.call('thread/backgroundTerminals/list', { threadId: thread.id });
+  return listed.ok && Array.isArray(listed.value['data']) && listed.value['data'].length > 0;
+};
+
+/** The open thread while a command left running is in it: changed settings wait for that one's end, as in Codex's own
+ *  terminal, which reads them as it starts. Not a changed way, which says whose tools a turn has. */
+export const busyThread = async <T extends Held & { readonly way: unknown }>(kept: T | null, connection: AppServer | null, way: T['way']): Promise<T | null> => {
+  const open = loadedOn(kept, connection);
+  return open?.way === way && await leftRunning(open) ? open : null;
+};
 
 /** A dead process has already unloaded its bridge; keep the archive state so its history can still resume. */
 export const installedArchive = async (server: AppServer, thread: Held): Promise<Result<Answer, string>> => {

@@ -14,6 +14,7 @@ import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
 import { unjailed } from '../workers/jail.js';
 import { archiveLeftOpen } from './codex-installed.js';
+import * as input from './codex-input.js';
 import { codexThreadProvider, zeroReasoning } from './codex-thread.js';
 import { nativeChat } from './native-chat.js';
 import * as control from './native-control.js';
@@ -148,6 +149,11 @@ const installedProvider = (cwd = process.cwd(), connect = () => Promise.resolve(
   model: null, cwd, prefix: 'p', toolOwner,
   native: { mcp: true, connect, before: () => Promise.resolve(ok(undefined)) },
 });
+/** What an open chat answers to a line. */
+const answerOf = async (p: ReturnType<typeof codexThreadProvider>, line: string): Promise<string> => {
+  const r = await collectText(p, request(line), AbortSignal.timeout(2000));
+  return r.ok ? r.value.text : `error: ${r.error}`;
+};
 const configReads = (next: () => Result<Readonly<Record<string, unknown>>, string> | null) => {
   const original = server.call;
   return vi.spyOn(server, 'call').mockImplementation(async (method, params) => {
@@ -582,9 +588,13 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
     // A process started again is another one, and the one before it stays dead.
     let died = false;
     const connect = vi.fn(() => { const again = died; alive = true; return Promise.resolve(ok({ ...server, alive: () => again || !died })); });
+    const startedUnsaid = () => {
+      listeners.get('th1')?.({ method: 'turn/started', params: { turn: { id: 'tu1', status: 'inProgress' } } });
+      return err('the answer was lost');
+    };
     const archiveState = async (method: string, params: unknown) => {
       if (!alive) return err('app-server exited');
-      if (method === 'turn/start' && liveFailure) return err('no turn was started');
+      if (method === 'turn/start' && liveFailure) return startedUnsaid();
       if (method === 'thread/unarchive') {
         if (!archived) return err('thread is not archived');
         archived = false;
@@ -686,6 +696,43 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
       expect(await collectText(p, request('go on'), AbortSignal.timeout(2000))).toMatchObject({ ok: true, value: { text: 'reply to go on' } });
       expect([sent('thread/start').length, sent('thread/archive').length, sent('thread/resume').length]).toEqual([1, archived, resumed]);
     } finally { vi.useRealTimers(); plansBack(); await p.close(); wire.mockRestore(); }
+  });
+
+  it.each([
+    ['Codex refused to start', () => { const original = server.call; let refuses = true; return vi.spyOn(server, 'call').mockImplementation((method, params) => { if (method !== 'turn/start' || !refuses) return original(method, params); refuses = false; return Promise.resolve(err('the server is draining')); }); }],
+    ['ended on a picture that could not be written', () => vi.spyOn(input, 'inputOf').mockRejectedValueOnce(new Error('no space left'))],
+  ])('goes on in the open thread after a line that %s', async (_how, spoiled) => {
+    fresh();
+    const p = installedProvider();
+    try {
+      expect(await answerOf(p, 'one')).toBe('reply to one');
+      const wire = spoiled();
+      expect((await events(p, request('two'))).at(-1)).toMatchObject({ type: 'error' });
+      expect(await answerOf(p, 'three')).toBe('reply to three');
+      wire.mockRestore();
+      expect([sent('thread/start').length, sent('thread/archive'), sent('thread/resume')]).toEqual([1, [], []]);
+    } finally { await p.close(); }
+  });
+
+  it('takes a changed tool server once nothing the agent left running is in the thread', async () => {
+    fresh();
+    const original = server.call;
+    let command: string | null = null, running: readonly unknown[] = [];
+    const wire = vi.spyOn(server, 'call').mockImplementation(async (method, params) => {
+      if (method === 'thread/backgroundTerminals/list') return ok({ data: running });
+      const answer = await original(method, params);
+      return method === 'config/read' && command !== null ? ok({ config: { mcp_servers: { mine: { command } } }, layers: [] }) : answer;
+    });
+    const p = installedProvider();
+    try {
+      await answerOf(p, 'one');
+      [command, running] = ['/my/tool', [{ processId: '7', command: 'npm run dev' }]];
+      await answerOf(p, 'two');
+      expect([sent('thread/archive'), sent('thread/resume')]).toEqual([[], []]);
+      running = [];
+      await answerOf(p, 'three');
+      expect([sent('thread/archive').length, sent('thread/resume').length, sent('turn/start').length]).toEqual([1, 1, 3]);
+    } finally { await p.close(); wire.mockRestore(); }
   });
 
   it('archives a thread that a killed Briefy left open, starting Codex only where one was left', async () => {
