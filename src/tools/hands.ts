@@ -41,31 +41,32 @@ const stopOf = (...signals: readonly (AbortSignal | undefined)[]): { readonly si
 /** A read plans nothing and judges nothing: a goal's plan and its check are a browse worker's (`chatHands`). */
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));
 
-export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal' | 'calledAt'> => ({
+export const handsSeed = (ctx: ToolContext, worker: Partial<WorkerDrive> = {}): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal' | 'calledAt' | 'borrowedMs'> => ({
   ...storeSeed(ctx.goalStore ?? ctx.store, ctx.repo, Date.now()),
   ...learnSeed(ctx.curator),
   sites: sitesFor({ curator: ctx.curator }),
   workflows: workflowsOn({ store: ctx.goalStore ?? ctx.store, curator: ctx.curator }),
-  once: worker?.once ?? NO_WORKER,
-  cheap: worker?.once ?? NO_WORKER,
-  zoom: worker?.zoom ?? null,
+  once: worker.once ?? NO_WORKER,
+  cheap: worker.once ?? NO_WORKER,
+  zoom: worker.zoom ?? null,
+  borrowedMs: worker.borrowedMs,
   decided,
   profile: ctx.tasks.profile,
   mode: 'browse',
   card: async (req, signal) => {
-    const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY], stopOf(worker?.signal(), signal));
+    const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY], stopOf(worker.signal?.(), signal));
     return said === ALLOW ? 'allowed' : ownAnswer(said) ? 'refused' : 'unanswered';
   },
   // A card nobody answered — taken down with its turn, or no client left — is no answer: the goal stops, it never
   // reads the closing word as one.
   question: async (what, signal) => {
-    const said = await ctx.ask(what, [SKIP], { kind: 'question', ...stopOf(worker?.signal(), signal) });
+    const said = await ctx.ask(what, [SKIP], { kind: 'question', ...stopOf(worker.signal?.(), signal) });
     return said === SKIP || !ownAnswer(said) ? '' : said;
   },
   choose: (what, options) => ctx.ask(what, options, { kind: 'question' }),
   // A line somebody typed has somebody there: the own window is headed for them, whatever the dial (`backend.ts`).
   present: ctx.turnKind !== 'event',
-  ...stopOf(ctx.signal, worker?.signal()),
+  ...stopOf(ctx.signal, worker.signal?.()),
   calledAt: ctx.calledAt,
   log,
 });

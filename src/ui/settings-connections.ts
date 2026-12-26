@@ -1,6 +1,6 @@
 // The settings dialog's connections tab (split from `settings-rows.ts` at the 300-line rule): the browser web work
 // uses, the work tools that bring tasks in or take Briefy elsewhere, and the sites Briefy signs in to.
-import { connected, flag, kept, ON_OFF, typed, type ChoiceRow, type GoRow, type Tab, WAITING } from './settings-model.js';
+import { connected, kept, typed, type ChoiceRow, type GoRow, type Tab, WAITING } from './settings-model.js';
 import { logins } from './settings-logins.js';
 
 const extension: GoRow = {
@@ -30,19 +30,6 @@ const door: ChoiceRow = {
   current: (s) => (s.view === null ? '' : (DOOR_SHOWN[s.view.browser] ?? 'auto')),
   choose: (word) => kept(`/browser always ${DOOR_WORD[word] ?? 'off'}`),
   means: (word) => DOOR_MEANS[word] ?? word,
-};
-
-const eye: ChoiceRow = {
-  kind: 'choice',
-  id: 'eye',
-  name: 'Local vision model',
-  standard: 'off',
-  help: 'A local model reads page buttons with no label, not your chat model.',
-  applies: 'starts at a task’s first look at a page',
-  choices: ON_OFF,
-  current: (s) => flag(s, (v) => v.eye),
-  choose: (word) => kept(`/eye ${word}`),
-  means: (word) => (word === 'on' ? 'on: a 1.2 GB download, asked first · about 1.2 s per look' : 'off: your chat model reads the page · off deletes the download'),
 };
 
 const linear: GoRow = {
@@ -104,7 +91,7 @@ const context: GoRow = {
 export const connections: Tab = {
   name: 'Connections',
   groups: [
-    { head: () => 'Browser · all projects', rows: [extension, door, eye] },
+    { head: () => 'Browser · all projects', rows: [extension, door] },
     { head: () => 'Work tools · all projects', rows: [linear, slack, phone, context] },
     { head: () => 'Sign-ins · all projects', rows: [logins] },
   ],

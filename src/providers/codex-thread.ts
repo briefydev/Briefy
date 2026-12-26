@@ -133,8 +133,8 @@ const turnEffort = (req: ChatRequest, t: Thread): { readonly effort?: string } =
 
 /** The turn running on a thread, which a line typed while it answers is steered into (`turn/steer`). */
 type Active = { current: { readonly t: Thread; readonly turnId: string } | null };
-const steered = async ({ current: on }: Active, input: readonly unknown[]): Promise<boolean> =>
-  on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input, expectedTurnId: on.turnId })).ok;
+const steered = async ({ current: on }: Active, input: readonly unknown[], ref?: string): Promise<boolean> =>
+  on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input, expectedTurnId: on.turnId, ...(ref === undefined ? {} : { clientUserMessageId: ref }) })).ok;
 
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
@@ -161,6 +161,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
     const turnId = isObject(started.value['turn']) ? text(started.value['turn']['id']) : '';
     o.active.current = { t, turnId };
     stop = (): void => {
+      o.active.current = null;
       void t.server.call('turn/interrupt', { threadId: t.id, turnId });
       void agents.stop();
       setTimeout(() => { inbox.push({ method: ABANDONED, params: {} }); }, DRAIN_MS).unref();
@@ -391,7 +392,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
     },
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
     // On Codex's own tools with no ask, one waits for a turn of its own: that turn reads who sent it.
-    steer: async (said) => active.current?.t.way.joins !== false && steered(active, [{ type: 'text', text: said, text_elements: [] }]),
+    steer: async (said, ref) => active.current?.t.way.joins !== false && steered(active, [{ type: 'text', text: said, text_elements: [] }], ref),
     show: (images) => steered(active, images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` }))),
     // The process and the thread are warm before the first line (task row 81): their boot is paid while nobody waits.
     // The thread opens on the provider's own prefix, which is the front's.

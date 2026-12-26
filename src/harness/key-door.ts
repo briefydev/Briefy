@@ -72,6 +72,8 @@ export const keyDoor = (d: KeyDoorDeps): KeyDoor => {
     const now = catalog();
     d.bus.emit({ type: 'models.discovered', models: listed(now).reduce((n, [, list]) => n + list.length, 0), asked: now.at });
   };
+  /** The other half: every open settings dialog, and the work held for a sign-in, read the keys again. */
+  const moved = (): void => { d.bus.emit({ type: 'settings.changed', what: '/key' }); };
   const switched = async (specs: readonly KeySpec[], to: KeySwitch): Promise<void> => {
     const rest = Object.fromEntries(Object.entries(d.config().keys).filter(([vendor]) => !specs.some((s) => s.vendor === vendor)));
     await d.save({ keys: to === 'on' ? rest : { ...rest, ...Object.fromEntries(specs.map((s) => [s.vendor, 'off'])) } });
@@ -111,6 +113,7 @@ export const keyDoor = (d: KeyDoorDeps): KeyDoor => {
       if (!kept.ok) return err(`${spec.name}: ${kept.error.message}`);
       await switched([spec], 'on');
       await landOne({ bus: d.bus, file: d.file, log: d.log }, landed);
+      moved();
       const models = landed.catalog.families[spec.family]?.length ?? 0;
       return ok(`${spec.name} kept sealed on this machine — ${String(models)} models in /model${shellWins(spec)}`);
     },
@@ -119,12 +122,15 @@ export const keyDoor = (d: KeyDoorDeps): KeyDoor => {
       if (!gone.ok) return err(`${spec.name}: ${gone.error.message}`);
       keysChanged();
       told();
+      if (gone.value) moved();
       return ok(gone.value ? `${spec.name} forgotten — deleted from this machine; anything that ran on it is back on your plan${shellWins(spec)}` : `${spec.name}: none was kept here${shellWins(spec)}`);
     },
     turn: async (specs, to) => {
+      const was = JSON.stringify(keyRows());
       await switched(specs, to);
       const lists = to === 'on' ? await Promise.all(specs.map(relisted)) : [];
       if (to === 'off' || lists.every((n) => n === 0)) told();
+      if (JSON.stringify(keyRows()) !== was) moved();
       const names = specs.map((s) => s.name).join(' and ');
       return to === 'on' ? `${names} on — the api key rows are back in /model, and every role you set to one runs on it again` : `${names} off — every role on ${specs.length === 1 ? 'it' : 'them'} is back on your plan, and the key stays · /key on brings them back`;
     },

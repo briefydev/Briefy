@@ -100,9 +100,9 @@ export type Fact = z.infer<typeof fact>;
  *  (`drive/steps.ts`) with the page's own verbs — `click`, `scroll` brings an element into view or moves the
  *  page, `select` picks an option by its words or its value — and the page's signals and facts: a `route` fact,
  *  the page `idle` — settled by the frame rule (T45): two frames or `SETTLE_MS` with nothing moved and nothing
- *  in flight — or `quiet`, the old rule, `IDLE_MS` of the same, for a page that loads in pieces after its
- *  route; a `selector` present and visible, a `text` on the page; a `dialog` open or closed, a `count` of a
- *  selector. */
+ *  in flight that began after the last act — or `quiet`, the old rule, `IDLE_MS` of the same, for a page that
+ *  loads in pieces after its route; a `selector` present and visible, a `text` on the page; a `dialog` open or
+ *  closed, a `count` of a selector. */
 export const step = z.discriminatedUnion('step', [
   z.object({ step: z.literal('click'), ...named, ...foreseen }),
   /** The pointer over an element (T41): a menu or a tip that opens on hover; the wait after is the planner's. */

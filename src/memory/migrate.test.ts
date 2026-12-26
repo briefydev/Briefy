@@ -1,3 +1,4 @@
+import { copyFileSync } from 'node:fs';
 import { openDb, type Db } from './db.js';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -250,12 +251,15 @@ describe('migrations forever', () => {
     const created = openStore(fresh);
     if (created.ok) created.value.close();
     const today = shapeOf(fresh);
+    // Everything into the one file, so a copy of it is the whole store.
+    const whole = openDb(fresh);
+    expect(whole.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()).toMatchObject({ busy: 0 });
+    whole.close();
     const v7 = join(dir, 'seeded-v7.sqlite');
     seedV7(v7);
     for (let version = BASE_VERSION; version <= SCHEMA_VERSION; version += 1) {
       const path = join(dir, `v${String(version)}.sqlite`);
-      const made = openStore(path);
-      if (made.ok) made.value.close();
+      copyFileSync(fresh, path);
       const db = openDb(path);
       rewind(db, version);
       db.close();

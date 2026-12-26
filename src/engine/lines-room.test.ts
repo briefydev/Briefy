@@ -141,7 +141,7 @@ const lines = (answer: (method: string, s: Session) => unknown = () => null) => 
   // `park`: the keeper a composer line once went to (piece 10 of the cards step), here only to count that nothing calls it.
   const parked = { n: 0 };
   const sentLines: string[] = [];
-  const d: LineDeps & { readonly park: () => void } = { call: (method, params) => calls.push({ method, params }), quit: quiet, answerCard: (id, text) => answered.push({ id, text }), switchRepo: () => Promise.resolve(), takes: () => false, say: quiet, echo: (line) => echoed.push(line), changed: quiet, addRepo: quiet, sent: (line) => { sentLines.push(line); }, dismiss: quiet, park: () => { parked.n += 1; } };
+  const d: LineDeps & { readonly park: () => void } = { call: (method, params) => calls.push({ method, params }), quit: quiet, answerCard: (id, text) => answered.push({ id, text }), switchRepo: () => Promise.resolve(), takes: () => false, say: quiet, echo: (line) => echoed.push(line), changed: quiet, settle: quiet, addRepo: quiet, sent: (line) => { sentLines.push(line); }, dismiss: quiet, park: () => { parked.n += 1; } };
   return { s, fake, calls, answered, echoed, parked, sentLines, run: createLines(s, d).runLine };
 };
 

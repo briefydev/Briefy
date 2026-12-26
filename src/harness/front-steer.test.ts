@@ -1,7 +1,7 @@
 // A line for the answer in flight (task row 81): handed to the turn where the front's path can take it, left queued
 // where it cannot. Where it stands in the conversation is the path's own stream's to say (`turn.steered`).
 import { describe, expect, it } from 'vitest';
-import type { Provider } from '../providers/types.js';
+import type { Provider, SaidLine } from '../providers/types.js';
 import { err, ok } from '../core/result.js';
 import { steered, steerHandler, steering } from './front-steer.js';
 
@@ -29,12 +29,12 @@ describe('a line for the answer in flight', () => {
   });
 
   it('waits in the inbox of a turn whose tools Briefy runs, for its next round, and only while one is running', async () => {
-    const inbox: string[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
-    expect([await steered({ provider, live: true, inbox }, 'also the docs'), await steered({ provider, live: false, inbox }, 'late'), inbox]).toEqual([true, false, ['also the docs']]);
+    const inbox: SaidLine[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
+    expect([await steered({ provider, live: true, inbox }, 'also the docs', undefined, 'r1'), await steered({ provider, live: false, inbox }, 'late'), inbox]).toEqual([true, false, [{ text: 'also the docs', ref: 'r1' }]]);
   });
 
   it('is taken back while the answer has not read it, and is not once it has', async () => {
-    const inbox: string[] = [], heard: string[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
+    const inbox: SaidLine[] = [], heard: string[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
     const { steer, unsteer } = steering({ into: () => ({ provider, live: true, inbox }), fits: () => Promise.resolve(true), kept: (l) => { heard.push(`+${l}`); }, gone: (l) => { heard.push(`-${l}`); } });
     // Sent and taken back at once: the taking back waits for the line to land.
     const [took, back] = await Promise.all([steer('also the docs'), unsteer('also the docs')]);
@@ -48,7 +48,7 @@ describe('a line for the answer in flight', () => {
   });
 
   it('keeps every other sender out of a checked terminal’s own turn, and lets that terminal in', async () => {
-    const inbox: string[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
+    const inbox: SaidLine[] = [], provider: Provider = { ...path(null), toolMode: 'dispatch' };
     let here = true;
     const { steer, unsteer } = steering({ into: () => ({ provider, live: true, here, inbox }), fits: () => Promise.resolve(true), kept: () => undefined, gone: () => undefined });
     for (const who of ['window', 'child', 'program', undefined] as const) {
@@ -58,7 +58,7 @@ describe('a line for the answer in flight', () => {
     expect([await steer('mine', 'here'), inbox, await unsteer('mine', 'here'), inbox.length]).toEqual([ok(true), [], ok(true), 0]);
     // Any other turn takes a line from wherever it took one before.
     here = false;
-    expect([await steer('from a window', 'window'), inbox]).toEqual([ok(true), ['from a window']]);
+    expect([await steer('from a window', 'window'), inbox]).toEqual([ok(true), [{ text: 'from a window' }]]);
   });
 
   it('answers `turn.steer` with whether the line was taken', async () => {
@@ -66,5 +66,12 @@ describe('a line for the answer in flight', () => {
     expect(await handler({ input: 'yes' })).toEqual({ ok: true, value: true });
     expect(await handler({ input: 'no' })).toEqual({ ok: true, value: false });
     expect(await handler({})).toMatchObject({ ok: false });
+  });
+
+  it('hands the path the id its sender gave the line', async () => {
+    const heard: unknown[] = [], provider: Provider = { ...path(true), steer: (...line) => { heard.push(line); return Promise.resolve(true); } };
+    const { steer } = steering({ into: () => ({ provider, live: true }), fits: () => Promise.resolve(true), kept: () => undefined, gone: () => undefined });
+    await steerHandler(steer)({ input: 'also the docs', ref: 'r1' });
+    expect(heard).toEqual([['also the docs', 'r1']]);
   });
 });
