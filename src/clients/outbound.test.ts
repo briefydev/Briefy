@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CARD_HERE } from '../core/card-words.js';
 import { err, ok, type Result } from '../core/result.js';
 import { card, inboundAnswer, outbound, sendAnswer } from './outbound.js';
 
@@ -35,6 +36,10 @@ describe('relay mapping', () => {
     // A secret is never answered from a door, whatever answers it offers; and its costs are still said.
     expect(card({ questionId: 'q2', text: 'the token?', options: ['skip'], consequences: { skip: 'nothing is kept' }, secret: true })).toEqual({ text: 'the token?\nskip — nothing is kept\na secret: answer it in Briefy, where it shows as dots — never type it here', questionId: 'q2' });
   });
+  it('gives a card only this machine’s terminal answers no buttons, and says where that is', () => {
+    expect(card({ questionId: 'q1', text: 'run: ls', options: ['allow', 'deny'], here: true })).toEqual({ text: `run: ls\n${CARD_HERE}`, questionId: 'q1' });
+  });
+
   it('parses callback data and ignores junk', () => {
     expect(inboundAnswer('q1|allow')).toEqual({ questionId: 'q1', answer: 'allow' });
     expect(inboundAnswer('|x')).toBeNull();

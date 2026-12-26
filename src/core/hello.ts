@@ -5,6 +5,7 @@
 // `hello` answers "unknown method", which a client reads as the same. What a client may use is what both name in
 // `capabilities` — never a version compared — so a later part adds a name here, and nothing else changes.
 import { z } from 'zod';
+import { CARD_HERE } from './card-words.js';
 
 /** The socket's wire: 1 since the first release. A number past it would mean a change that is not additive — which
  *  needs the owner's OK and a new number (amendments 2026-10-23 12:0x). */
@@ -62,7 +63,7 @@ export const DAEMON_CAPABILITIES: readonly string[] = [CAN.rows, CAN.topics, CAN
 /** A card is the person's to answer, not a process's that Briefy itself started. */
 const CHILD_ANSWERS = 'a program Briefy started cannot answer a card: answer it in Briefy’s own window';
 /** …and one raised by the chat or a worker that runs as the user is answered where they are. */
-const HERE_ANSWERS = 'this card is for Briefy’s own terminal window on this machine, because what asks runs as you, with no sandbox: answer it there. It is still waiting';
+const HERE_ANSWERS = `${CARD_HERE}. It is still waiting`;
 /** Why this caller may not answer a card, or null. */
 export const notAnswered = (who: Who | undefined, card: { readonly here?: true } | undefined): string | null =>
   who === 'child' ? CHILD_ANSWERS : who !== 'here' && card?.here === true ? HERE_ANSWERS : null;

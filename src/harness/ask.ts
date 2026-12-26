@@ -35,7 +35,7 @@ type Consequences = Readonly<Record<string, string>>;
 type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true | 'here'; /** It waits for a person however long they are away: the last client going leaves it up. */ readonly stands?: boolean; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string; /** Hears the `off` of the answer it gets. */ readonly answeredOff?: ((off: Off | undefined) => void) | undefined } & AskedAgain & Placed;
 /** Asked again after a restart by what raised it — a boot's scan, a goal's revive, the next attempt — so an update need
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
-type AskedAgain = { readonly kept?: true; /** Its answer is input for the task's worker, one picked too (`handlers.ts onlyPicked`). */ readonly toWorker?: true; /** Raised by the chat or a worker that runs as the user: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void; /** Told whose answer it is, just before the card closes with it. */ readonly answeredBy?: (by: SentBy) => void };
+type AskedAgain = { readonly kept?: true; /** Its answer is input for the task's worker, one picked too (`handlers.ts onlyPicked`). */ readonly toWorker?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void; /** Told whose answer it is, just before the card closes with it. */ readonly answeredBy?: (by: SentBy) => void };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
  *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: whose chat asked. */
 type Placed = { readonly repo?: string; readonly raisedIn?: string; /** Of a chat's card for sites. Never on the event. */ readonly sites?: SitesAsked };
@@ -152,7 +152,7 @@ export const answersCard = (card: Pick<PendingQuestion, 'options' | 'kind'>, lin
 
 /** Everything a card carries beside its text and its options, all optional and none of it behaviour. One declaration, for
  *  `AskExtra` and the pending card alike, so a field never reaches one of them and not the other. */
-type Carried = { readonly input?: unknown; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; /** The front's turn it was raised in. */ readonly turnId?: string; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; };
+type Carried = { readonly input?: unknown; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; /** The front's turn it was raised in. */ readonly turnId?: string; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; /** Raised by the chat or a worker that runs as the user: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; };
 
 /** What `carried` reads it from: an ask's extra, or a `question.asked` event, whose absent fields are `undefined`. */
 type Carrying = { readonly [K in keyof Carried]?: Carried[K] | undefined } | undefined;
@@ -175,7 +175,7 @@ const beside = (extra: Carrying): Pick<Carried, 'kind' | 'consequences' | 'outco
 /** Whose goal a plan card is (`plan-card.ts`): its row and dialog show that goal's kept words. */
 const goalOf = (extra: Carrying): Pick<Carried, 'goalId'> => (extra?.goalId === undefined || extra.goalId === '' ? {} : { goalId: extra.goalId });
 const placeOf = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === undefined ? {} : { repo: extra.repo }), ...(extra?.raisedIn === undefined ? {} : { raisedIn: extra.raisedIn }) });
-const carried = (extra: Carrying): Carried => ({ ...about(extra), ...goalOf(extra), ...beside(extra) });
+const carried = (extra: Carrying): Carried => ({ ...about(extra), ...goalOf(extra), ...beside(extra), ...(extra?.here === true ? { here: true } : {}) });
 
 /** What the **card** keeps, which is a little more than what the event carries: a permission's own facts. The
  *  event has them already (`permission.request`), so the client that was there builds the card from those; this
@@ -184,7 +184,7 @@ const placed = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === u
 const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detail?: Detail } & AskedAgain & Placed => ({
   ...carried(extra), ...placeOf(extra),
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
-  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.here === true ? { here: true } : {}), ...(extra?.toWorker === true ? { toWorker: true } : {}),
+  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.toWorker === true ? { toWorker: true } : {}),
   ...placed(extra),
 });
 

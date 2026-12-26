@@ -122,9 +122,9 @@ const failedSaid = (d: Pick<Deps, 'out' | 'fail'>, a: Pick<SayArgs, 'json'>, err
 /** **A card the line's own turn stops on ends the say** (outside test, 2026-12-11): the first line in a new folder asked
  *  which CLI chats, and `say` sat on that card with no word and no end. A card of this repo's chat — one no task or goal
  *  holds — is said with where it is answered, and stays open in briefy; the turn goes on there once it is. */
-type Card = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly kind?: 'permission' | 'question' | 'plan' | Unknown | undefined; readonly taskId?: string | undefined; readonly goalId?: string | undefined; readonly repo?: string | undefined };
+type Card = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly kind?: 'permission' | 'question' | 'plan' | Unknown | undefined; readonly here?: true | undefined; readonly taskId?: string | undefined; readonly goalId?: string | undefined; readonly repo?: string | undefined };
 const chatCard = (q: Card, repo: string): Said | null => q.taskId !== undefined || q.goalId !== undefined || q.repo !== repo ? null :
-  { text: q.text, task: null, status: 'asked', branch: '', sha: '', card: { questionId: q.questionId, text: q.text, options: [...q.options], ...(q.kind === undefined ? {} : { kind: q.kind }) } };
+  { text: q.text, task: null, status: 'asked', branch: '', sha: '', card: { questionId: q.questionId, text: q.text, options: [...q.options], ...(q.kind === undefined ? {} : { kind: q.kind }), ...(q.here === true ? { here: true } : {}) } };
 type Turn = Awaited<ReturnType<typeof runTurn>>;
 type Sent = { readonly repo: string; /** The name the line went out under: what the daemon keeps it by. */ readonly ref: string; /** `--task`: filed at once, behind no line — only a card asked after it went can be its own. */ readonly task: boolean };
 
