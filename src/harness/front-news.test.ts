@@ -606,7 +606,7 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     expect(await over(id)).toEqual(['yours', 'sandbox', 'sandbox']);
     // The person's session was told none of it: its next line is.
     await typed('what did you add?');
-    expect([turns[3]?.launch, turns[3]?.sent.includes('asked: add split')]).toEqual(['yours', true]);
+    expect([turns[3]?.launch, turns[3]?.sent.includes('asked (from the chat’s other session): add split')]).toEqual(['yours', true]);
     await stop();
   });
 

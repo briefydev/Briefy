@@ -1621,6 +1621,7 @@ in the sandbox too:
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
   before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
+  A chat on Cursor or Copilot starts a new session at 120,000 tokens, since neither CLI tells Briefy its window.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 24 hours, which the card says. It is your card on every dial, full-auto too, even for a command that only reads, and that
@@ -1683,8 +1684,9 @@ in the sandbox too:
   task that a line of yours starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other
   line starts runs in the sandbox. What the other session answered reaches yours only as a report that names who sent it.
   - The CLI starts a process for each session, so your tool servers start twice in such a chat. On Cursor and Copilot a
-    session starts at its first line, so a chat that only you write in has one process. On Codex, a server that did not
-    start is named once in the chat. Where a server you marked `required` keeps your Codex session from opening, the
+    session starts at its first line, so a chat that only you write in has one process. On Codex, the second session takes
+    about 70 MB of memory on Linux while the chat is open, and what your tool servers take comes on top; a server that did
+    not start is named once in the chat. Where a server you marked `required` keeps your Codex session from opening, the
     other one answers your lines, a note says which server and why, and Briefy tries yours again when it restarts or your
     Codex settings change.
   - A card of a line you typed is answered in Briefy's own terminal window on this machine; everywhere else the card says

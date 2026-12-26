@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { FRONT } from '../core/budgets.js';
-import { createBus, type Stamped } from '../core/events.js';
+import { asStamped, createBus, type Stamped } from '../core/events.js';
 import { ok } from '../core/result.js';
 import { anthropicProvider } from './anthropic.js';
 import type { Candidate } from './index.js';
@@ -17,7 +17,7 @@ import { eventStream, standIn } from '../workers/fixture.js';
 import { MASKED } from '../workers/mask.js';
 import { freshStore, noTasks } from '../harness/fixture.js';
 import { standInProvider } from '../harness/request-fixture.js';
-import { modelTurn, open, type Session } from '../harness/front-session.js';
+import { modelTurn, open, resumed, type Session } from '../harness/front-session.js';
 
 const WINDOW = 1_000_000;
 const looks = (turn: number, n: number): readonly ToolCall[] => Array.from({ length: n }, (_, i) => ({ id: `c${String(turn)}-${String(i)}`, name: 'look', input: { at: i } }));
@@ -98,6 +98,18 @@ describe('a chat that has filled its window', () => {
     await c.say('four');
     await c.say('five');
     expect(c.restarts()).toMatchObject([{ whole: 0, carried: 4 }]);
+  });
+
+  it('carries each turn once, those from before Briefy started again too, and no more of them than it remembers', async () => {
+    const c = chat({ held: (turn) => (turn === 3 ? WINDOW * FRONT.threadShare : 1000) }), early = Array.from({ length: 8 }, (_, i) => `early ${String(i + 1)}`);
+    early.flatMap((input) => [{ type: 'turn.started', turnId: input, kind: 'chat', input }, { type: 'turn.done', turnId: input, usage: EMPTY_USAGE, ttftMs: 1, totalMs: 2 }])
+      .forEach((e, i) => c.s.o.store.appendEvent(asStamped(e, { seq: i + 1 })));
+    resumed(c.s);
+    for (const line of ['one', 'two', 'three', 'four']) await c.say(line);
+    expect(c.restarts()).toMatchObject([{ whole: 2, carried: 4 }]);
+    const now = (c.sent.at(-1)?.messages ?? []).flatMap((m) => (m.role === 'user' ? m.content.split('\n') : []));
+    const held = [...early, 'one', 'two', 'three', 'four'].flatMap((line) => now.filter((said) => said === line || said === `- asked: ${line}`));
+    expect(held).toEqual(['- asked: early 6', '- asked: early 7', '- asked: early 8', '- asked: one', 'two', 'three', 'four']);
   });
 
   it('hands over a turn too big to go whole in words, and never a call without its result', async () => {
