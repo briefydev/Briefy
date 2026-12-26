@@ -5,7 +5,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, RECAP_ROWS, turnsKept, wordOf, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
+import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, lastSaved, turnsKept, wordOf, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf, searchOpens, toldFirst, type SearchAllowance } from '../providers/search.js'; import { spentToday } from './spend.js';
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
@@ -101,8 +101,8 @@ const guessed = (s: Session, line: string): void => {
 
 /** The chat on `c`, on the conversation its CLI last saved for this folder since it started, whatever another CLI saved after it, or a new one. */
 export const chatOn = (o: SessionDeps, c: Candidate, blank = false): Provider => {
-  const read = blank || c.saves === undefined ? null : o.store.recent(['front.saved'], RECAP_ROWS, undefined, sinceStart(o.store, folderKey(o.cwd, o.repo)));
-  return c.open(openedOn(read?.ok === true ? read.value.findLast((e) => e.type === 'front.saved' && e.by === c.saves) : undefined, c.saves));
+  const row = blank || c.saves === undefined ? undefined : lastSaved(o.store, c.saves, { start: sinceStart(o.store, folderKey(o.cwd, o.repo)) });
+  return c.open(openedOn(row, c.saves));
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string, blank = false): void => {
@@ -143,7 +143,7 @@ export const readied = (s: Session): void => {
 const dialed = (s: Session): ModelEffort | null => {
   const own = s.provider.tune !== undefined || s.provider.ownEffort === true || s.candidate.model === 'default';
   const chosen = s.o.tasks.effort();
-  return chosen === null && own ? null : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
+  return chosen === null && own ? null : chosen !== null && s.provider.fitsEffort === true ? chosen : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
 };
 
 /** **The effort dial reaches the chat**: set on a session that takes one mid-flight, only when the dial moved. */
@@ -234,7 +234,7 @@ const shared = (s: Session, { turnId, kind, input, bare, from, here, launch, con
     // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
     maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
-    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }) }),
+    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }), ...(bare === undefined ? {} : { bare: true }) }),
     ...searchOf(s.search),
   },
   dispatcher: s.dispatcher,

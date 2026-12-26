@@ -7,18 +7,18 @@ import { discovered, learned, type Family } from './catalog.js';
 
 const value = z.object({ value: z.string().min(1) });
 const option = z.object({
-  id: z.string(), category: z.literal('model'), currentValue: z.string(),
+  id: z.string(), category: z.string(), currentValue: z.string(),
   // Flat, or in named groups.
   options: z.array(z.union([value, z.object({ options: z.array(value) })])),
 });
 /** Whether a setting a session offers is its model. */
-export const isModel = (o: unknown): boolean => option.safeParse(o).success;
+export const isModel = (o: unknown): boolean => option.safeParse(o).data?.category === 'model';
 type Offer = { readonly option: string; readonly on: string; readonly models: readonly string[] };
 
-/** What a session's own answer says of its models; null where it says none. */
-const offerIn = (answer: Readonly<Record<string, unknown>>): Offer | null => {
+/** What a session's own answer says of its models, or of the values of another setting; null where it says none. */
+export const offerIn = (answer: Readonly<Record<string, unknown>>, category = 'model'): Offer | null => {
   const options = z.array(z.unknown()).safeParse(answer['configOptions']).data ?? [];
-  const at = options.map((o) => option.safeParse(o).data).find((o) => o !== undefined);
+  const at = options.map((o) => option.safeParse(o).data).find((o) => o?.category === category);
   return at === undefined ? null : { option: at.id, on: at.currentValue, models: [...new Set(at.options.flatMap((o) => ('value' in o ? [o.value] : o.options.map((x) => x.value))))] };
 };
 

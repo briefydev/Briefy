@@ -19,7 +19,7 @@ import { offersOf } from './harness/hello.js';
 import { onceIn, type Once } from './harness/once.js';
 import { cardsGrace } from './harness/cards-left.js';
 import { pruneWorktreeRoots } from './workers/worktree.js'; import { withOrigin } from './workers/repo-origin.js'; import { installsWith } from './workers/kept-install.js'; import { freshIn } from './harness/throwaway.js';
-import { foldersNear } from './harness/folders.js'; import { projectRoutes } from './harness/project-create.js';
+import { chatStart } from './harness/chat-start.js'; import { foldersNear } from './harness/folders.js'; import { projectRoutes } from './harness/project-create.js';
 import { closeRepos, createRepos } from './harness/repos.js'; import type { Handler } from './harness/taking.js'; import { phoneCuts, RENEW } from './clients/phone-renew.js';
 import { goOnEverywhere } from './harness/restart.js';
 import { firstRun } from './harness/first-run.js';
@@ -30,7 +30,7 @@ import { logRoomHomes } from './workers/room-homes.js';
 import { holdersAtBoot, keeperFiles, keeperRoots, type Holders } from './workers/keeper-identity.js';
 import { afterBoot, clearRunFiles, trimLogs } from './harness/earlier-life.js'; import { keepTrimming } from './harness/kept-retention.js';
 import { clearOldLogins } from './workers/login-sweep.js';
-import { sweepCliTemp } from './workers/cli-temp.js'; import { readyTurns } from './workers/jail-turn.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { dropCodeHostBundle } from './workers/code-host-door.js'; import { archiveLeftOpen } from './providers/codex-installed.js';
+import { savedThreads } from './providers/codex-saved.js'; import { sweepCliTemp } from './workers/cli-temp.js'; import { readyTurns } from './workers/jail-turn.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { dropCodeHostBundle } from './workers/code-host-door.js'; import { archiveLeftOpen } from './providers/codex-installed.js';
 import { setRightOnce } from './memory/old-lines.js'; import { sayMovedOnce, sayRulesToldOnce } from './memory/dialog-rules.js';
 import { dueWithin, schedulesKept } from './harness/every.js';
 import { startRelayDial } from './harness/relay-dial.js';
@@ -159,7 +159,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins earlier versions kept (task row 106), lines no agent can act on (task row 114) and rules that held
   // an act: each set right or named once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void archiveLeftOpen().catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store }), await sayOwnWorkOnce({ home: paths.home })];
+  void archiveLeftOpen(savedThreads(shared.value.store, (folder) => chatStart(shared.value.store, folder))).catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store }), await sayOwnWorkOnce({ home: paths.home })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });
