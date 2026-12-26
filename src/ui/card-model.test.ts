@@ -51,6 +51,8 @@ describe('the one card model (S5, S6)', () => {
     const yn: Question = { questionId: 'q3', text: 'undo this?', options: ['y', 'n'] };
     expect(choicesFor(yn).map((c) => `${c.key} ${c.label} → ${c.answer}`)).toEqual(['y Yes → y', 'n No → n']);
     expect(choicesFor(yn).map((c) => c.short)).toEqual(['yes', 'no']);
+    // A permission that offers the letters alone reads as the same words, and sends the same letters.
+    expect(answerable({ ...permission(), options: ['y', 'n'] }).map((c) => [c.label, c.short, c.answer])).toEqual([['Yes', 'yes', 'y'], ['No', 'no', 'n']]);
     // The verifier's card (fix 5): its three answers by their own letter, each with what it does under it.
     const verify: Question = { questionId: 'verify-12-0', text: 'the verifier refused the report — `test` failed\ntest:\nFAIL sum', options: ['retry', 'accept', 'kill'], kind: 'question', consequences: { retry: 'sends it back with what failed', accept: 'takes the work as done', kill: 'stops it and keeps the branch' } };
     expect(choicesFor(verify).map((c) => `${c.key} ${c.label} → ${c.answer}`)).toEqual(['r retry → retry', 'a accept → accept', 'k kill → kill', 's Tell it what to do instead → ']);

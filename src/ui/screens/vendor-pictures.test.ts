@@ -19,7 +19,7 @@ describe("a worker terminal's pictures on its pane", () => {
   });
 
   it('says the picture in its place where the terminal draws none, and why where Briefy holds it without a PNG', () => {
-    expect(text(vendorView(screen([{ ...picture, png: 'PNG' }]), 'none').lines[3])).toBe('mid image · 20×20 · not supported here');
-    expect(text(vendorView(screen([{ ...picture, at: 0, held: 'let go' }]), 'kitty').lines[0])).toBe('old image · 20×20 · let go');
+    expect(text(vendorView(screen([{ ...picture, png: 'PNG' }]), 'none').lines[3])).toBe('mid picture, 20×20: cannot be shown here');
+    expect(text(vendorView(screen([{ ...picture, at: 0, held: 'let go' }]), 'kitty').lines[0])).toBe('old picture, 20×20: let go');
   });
 });

@@ -495,9 +495,10 @@ export const formOf = (e: Stamped, proved: Proved = {}): Line | null =>
   isSaved(e) ? savedRow(e) : isTaskEvent(e) ? taskForm(e, proved) : isMemoryEvent(e) ? memoryForm(e) : isGoalEvent(e) ? goalForm(e) : noticeForm(e);
 
 /** Output the front's CLI sent that Briefy does not model (`workers/plainly.ts`), as a worker's pane says it: its kind and
- *  what it carried, one row per kind in a turn, counted. */
+ *  what it carried, one row per kind in a turn, counted. Briefy's own `setup` notes each say another thing, so each text
+ *  has its row. */
 export const plainForm = (lines: readonly Line[], e: Extract<Stamped, { type: 'turn.unmodeled' }>): Line => {
-  const key = `plain:${e.turnId}:${e.kind}`;
+  const key = `plain:${e.turnId}:${e.kind}${e.kind === 'setup' ? `:${e.text}` : ''}`;
   const had = lines.find((l) => l.kind === 'pair' && l.key === key);
   const times = (had?.kind === 'pair' ? (had.times ?? 1) : 0) + 1;
   return { kind: 'pair', key, ink: 'accent', verb: e.kind, subject: e.text.replace(/\s+/gu, ' ').trim(), fact: times === 1 ? '' : `×${String(times)}`, result: '', right: '', times };

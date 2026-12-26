@@ -380,6 +380,14 @@ describe('output the chat does not model', () => {
     }
   });
 
+  it('keeps every setup note of a turn, each in a row of its own, and counts one that comes again', () => {
+    const notes = ['commands run as you', 'one hook is off', 'one server did not start', 'one plugin was left out'];
+    let s = started();
+    for (const text of [...notes, 'one hook is off']) s = reduce(s, ev({ type: 'turn.unmodeled', turnId: 't1', kind: 'setup', text }));
+    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd()).filter((r) => r.startsWith('⏺'));
+    expect(rows.map((r) => r.replace(/\s+×2$/u, ' ×2'))).toEqual(notes.map((text) => `⏺ setup ${text}${text === 'one hook is off' ? ' ×2' : ''}`));
+  });
+
   it('draws each kind as one row of the turn before its answer, its text on one line, counted when it comes again', () => {
     let s = started();
     s = reduce(s, ev({ type: 'turn.unmodeled', turnId: 't1', kind: 'system/status', text: '{"status":\n"compacting"}' }));

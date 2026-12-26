@@ -3,6 +3,7 @@
 import { PLAN_ANSWERS } from '../core/goal.js';
 import { GRANT_LASTS } from '../core/budgets.js';
 import { forWord } from '../core/schema.js';
+import { ANSWER_LABELS } from '../core/card-words.js';
 import { PERMISSION_KEYS } from '../core/words.js';
 import { holdingKeys } from './breakpoint.js';
 import type { Ui } from './keymap.js';
@@ -94,7 +95,7 @@ const PERMISSION_LABELS: Readonly<Record<string, string>> = { allow: 'Yes, once'
  *  their own label. Said here rather than by the daemon because the daemon's card names no consequence and the
  *  row that changes what happens tomorrow is the one that must (R29). */
 const PERMISSION_COST: Readonly<Record<string, string>> = { always: `this repo, this exact line, ${GRANT_LASTS}` };
-const LETTER_LABELS: Readonly<Record<string, string>> = { y: 'Yes', n: 'No', R: 'Reload this window' };
+const LETTER_LABELS: Readonly<Record<string, string>> = { ...Object.fromEntries(ANSWER_LABELS), R: 'Reload this window' };
 /** The one-word form of each plan answer, from the table the daemon offers the answers from (R7): the key row
  *  has room for `1 auto  2 with cards  3 drop`, not for three sentences. */
 const PLAN_SHORT: Readonly<Record<string, string>> = Object.fromEntries(PLAN_ANSWERS.map((a) => [a.answer, a.short]));
@@ -130,7 +131,7 @@ export const choicesFor = (q: Question): readonly CardChoice[] => {
     // The wire says allow · deny · always; the card reads allow · always · no (§4a S5) — one canonical order.
     const order = ['allow', 'session', 'project', 'always', 'deny'].filter((o) => q.options.includes(o));
     const costs = { ...PERMISSION_COST, ...q.consequences };
-    const named = [...order, ...q.options.filter((o) => !order.includes(o))].map((o) => ({ key: PERMISSION_KEYS[o] ?? '', answer: o, label: PERMISSION_LABELS[o] ?? o, short: PERMISSION_SHORT[o] ?? o, ...(costs[o] === undefined ? {} : { cost: costs[o] }) }));
+    const named = [...order, ...q.options.filter((o) => !order.includes(o))].map((o) => ({ key: PERMISSION_KEYS[o] ?? '', answer: o, label: PERMISSION_LABELS[o] ?? forWord(LETTER_LABELS, o, o), short: PERMISSION_SHORT[o] ?? forWord(LETTER_SHORT, o, o), ...(costs[o] === undefined ? {} : { cost: costs[o] }) }));
     return [...named, ...(takesWords(q) ? [REFUSE] : []), ...(q.input === undefined ? [] : shows(q))];
   }
   // A one-letter option is its own key (`y`/`n` confirmations) and reads as the word it stands for — `y yes

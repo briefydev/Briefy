@@ -88,12 +88,24 @@ describe('a button pressed on the phone’s page', () => {
   });
 });
 
+describe('a card answered with a letter, on the phone’s page', () => {
+  it('reads Yes and No on its buttons, and sends the letter', async () => {
+    const page = pageAnswering({ result: true });
+    await page.feed({ type: 'question.asked', questionId: 'c', text: 'Carry on?', options: ['y', 'n'], kind: 'question' });
+    expect(page.cards()).toContain('data-a="y">Yes</button>');
+    expect(page.cards()).toContain('data-a="n">No</button>');
+    await page.press('c', 'y');
+    expect(await page.calls()).toEqual([{ questionId: 'c', answer: 'y' }]);
+  });
+});
+
 describe('a card that takes several answers, on the phone’s page', () => {
   it('ticks and unticks with a press, and sends the ticked ones together', async () => {
     const page = pageAnswering({ result: true });
     await page.feed({ type: 'question.asked', questionId: 'c', text: 'which checks?', options: ['lint', 'types', 'unit, fast'], several: true, kind: 'question' });
     await page.send('c');
     expect(page.said()).toBe('nothing is ticked yet');
+    expect(page.cards()).toContain('>Send the ticked answers</button>');
     for (const label of ['unit, fast', 'types', 'lint', 'types']) await page.press('c', label);
     expect(page.cards()).toContain('☑ lint');
     expect(page.cards()).toContain('☐ types');

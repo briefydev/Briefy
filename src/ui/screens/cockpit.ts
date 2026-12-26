@@ -30,7 +30,7 @@ import { boardPane, boardPreviewSlide } from './cockpit-board.js';
 import { wholeChanges } from './board-task-pane.js';
 import type { Board } from './board-model.js';
 import { drawGrips, gripsOf, type Handling } from './grips.js';
-import { bold, c, type Caret, type Cell, type Ink, type Screen } from '../paint/model.js';
+import { bold, c, widthOf, type Caret, type Cell, type Ink, type Screen } from '../paint/model.js';
 import type { Key, Kind, Toast } from './dialog.js';
 import type { Capsule } from './capsule-box.js';
 import type { ReviewHunk } from '../review.js';
@@ -172,9 +172,9 @@ export type Diff = {
   readonly planned?: { readonly files: readonly string[]; readonly base: string };
 };
 
-/** What an empty diff says, with the `·` blinking slowly — the only motion on the screen (§B8). */
+/** What an empty diff says, with the `·` blinking slowly — the only motion on the screen (§B8); a pane too narrow for all of it says the first part. */
 const WATCHING = ['no changes yet ', '·', ' watching'] as const;
-const watchingLine = (ink: Ink): readonly Cell[] => [
+const watchingLine = (ink: Ink, cols: number): readonly Cell[] => widthOf(WATCHING.join('')) > cols ? [c(ink, WATCHING[0].trimEnd())] : [
   c(ink, WATCHING[0]),
   { ...c(ink, WATCHING[1]), paint: { blink: true } },
   c(ink, WATCHING[2]),
@@ -184,18 +184,18 @@ const watchingLine = (ink: Ink): readonly Cell[] => [
  *  watching` for a moment, then `2 files · +2 −1` — a change claimed missing while it was only being read. A task
  *  whose clock has stopped says `reading the diff…` until git answers, `merged` where it landed, `no changes` where
  *  git answered nothing; only a running task is `watching`. */
-const emptyLine = (d: Diff, ink: Ink): readonly Cell[] => {
+const emptyLine = (d: Diff, cols: number, ink: Ink): readonly Cell[] => {
   // Merged first: a merged task whose read failed still says where its work went (the R20 review).
   if (d.merged === true) return [c(ink, 'merged')];
   if (d.ended === 'reading') return [c(ink, 'reading the diff…')];
   if (d.ended === 'unread') return [c(ink, `no diff — ${d.unread ?? ''}`)];
-  return d.ended === 'empty' ? [c(ink, 'no changes')] : watchingLine(ink);
+  return d.ended === 'empty' ? [c(ink, 'no changes')] : watchingLine(ink, cols);
 };
 
 /** An empty diff's rows: its one line, and — while it is still `watching` — what the change is planned to be (S205). */
 export const emptyRows = (d: Diff, cols: number, ink: Ink = inkOf('subtext0')): readonly (readonly Cell[])[] => {
   const planned = d.merged === true || d.ended !== undefined ? undefined : d.planned;
-  return [emptyLine(d, ink), ...asideRows({ uncommitted: d.uncommitted }, cols, ink), ...(planned === undefined ? [] : plannedRows(planned, cols))];
+  return [emptyLine(d, cols, ink), ...asideRows({ uncommitted: d.uncommitted }, cols, ink), ...(planned === undefined ? [] : plannedRows(planned, cols))];
 };
 
 export type View = {

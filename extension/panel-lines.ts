@@ -4,6 +4,7 @@
 // done, a card) — and a card is a line with the answers under it as buttons, until one is taken anywhere. The
 // buttons speak through `onAnswer`, to the socket the panel holds. A reply is drawn from its Markdown (`reply.ts`);
 // its turn's steps stand under it (`panel-steps.ts`); every other line is its text.
+import { answerLabel } from '../src/core/card-words.js';
 import { isRecord, made, must } from './page.js';
 import { stepsBox, type Step, type Steps } from './panel-steps.js';
 import { replyIn, type Reply } from './reply.js';
@@ -65,12 +66,12 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     if (line.who === 'you') return;
     if (line.open === true) heard.textContent = 'Briefy is replying';
     // A card's buttons run together in its node's text.
-    else heard.textContent = [line.questionId === undefined ? node.textContent : line.text, ...(line.options ?? [])].join('\n');
+    else heard.textContent = [line.questionId === undefined ? node.textContent : line.text, ...(line.options ?? []).map(answerLabel)].join('\n');
   };
   const answers = (line: Line): HTMLElement => {
     const box = made('div', 'answers');
     for (const option of line.options ?? []) {
-      const b = made('button', '', option);
+      const b = made('button', '', answerLabel(option));
       b.type = 'button';
       b.disabled = line.taken !== undefined;
       b.addEventListener('click', () => {
@@ -93,7 +94,7 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     for (const option of line.options ?? []) {
       const b = made('button'), show = (): void => {
         const on = picked().includes(option);
-        b.textContent = `${on ? '☑' : '☐'} ${option}`;
+        b.textContent = `${on ? '☑' : '☐'} ${answerLabel(option)}`;
         b.ariaPressed = String(on);
       };
       b.type = 'button';
@@ -117,7 +118,7 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
       made('div', 'asked', asked),
       ...(more.length === 0 ? [] : [made('div', 'more', more.join('\n'))]),
       line.several === true ? ticks(line) : answers(line),
-      ...(line.taken === undefined ? [] : [made('div', 'took', `→ ${line.taken}`)]),
+      ...(line.taken === undefined ? [] : [made('div', 'took', `→ ${answerLabel(line.taken)}`)]),
     ];
   };
   const draw = (line: Line, { node, reply, steps }: Drawn): void => {

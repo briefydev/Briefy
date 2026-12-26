@@ -18,7 +18,7 @@
 // **Needs you** and **Risks or follow-ups**, each only when it has something. The
 // worker's reasoning (`notes`), its decisions, lessons and the evidence itself are the trace's, never the face's.
 // Every row is laid out to the pane it opens in (`widthOr`), not to a fixed margin.
-import { foundWord } from '../../harness/severity.js';
+import { foundWord, openIn, settledWord } from '../../harness/severity.js';
 import { headlineOf, tickOf, type Tick } from '../../workers/report.js';
 import { wrapPlain } from '../markdown.js';
 import { GLYPHS, groupRule, keysFooter, moreCells, widthOr, type Hint } from './parts.js';
@@ -176,12 +176,13 @@ const plainRows = (text: string, room: number): readonly Row[] => block(text, { 
 /** A bulleted item, wrapped under its own words — a question you must answer, a risk, a follow-up. */
 const itemRows = (text: string, room: number): readonly Row[] => block(text, { room, at: MARK_AT, ink: 't2', lead: [c('t3', BULLET)] });
 
-/** A finding is a risk with its place: how bad, where, then the claim, as bright as it is bad. A settled one says what settled it. */
+/** A finding with its place: how bad, where, then the claim, as bright as it is bad. A settled one says what settled it,
+ *  and one set aside why. */
 const SEVERITY: Readonly<Record<string, 'fail' | 'warn' | 't3'>> = { blocker: 'fail', 'must-fix': 'warn', nit: 't3' };
 const findingRows = (k: Finding, room: number): readonly Row[] => {
   const place = clipMiddle(`${k.path}${k.line > 0 ? `:${String(k.line)}` : ''}`, Math.floor(room * PATH_SHARE));
   const lead = [c('t3', BULLET), p(' '), c(SEVERITY[foundWord(k)] ?? 't3', foundWord(k)), p(' '), c('t4', place)];
-  return block(k.claim, { room, at: cellsWide(lead) + GAP, ink: 't2', lead });
+  return block((k.superseded ?? '') === '' ? k.claim : `${k.claim} — ${k.superseded ?? ''}`, { room, at: cellsWide(lead) + GAP, ink: 't2', lead });
 };
 
 /** The row that names the task: `#7` in the accent, then the headline in bold — one line, whatever the worker sent
@@ -231,6 +232,10 @@ const changedSection = (v: Report, room: number): readonly Row[] => {
   return section('Changed', [...changedRows(v.changes, room), ...(lock === '' ? [] : block(lock, { room, at: MARK_AT, ink: 't3' }))], room);
 };
 
+/** The verdict, then what of the review is settled: only an open finding is still a risk. */
+const reviewSection = (v: Report, room: number): readonly Row[] =>
+  section('Review', [...((v.review ?? '') === '' ? [] : plainRows(v.review ?? '', room)), ...v.findings.filter((k) => settledWord(k) !== null).flatMap((k) => findingRows(k, room))], room);
+
 /** The face, in the owner's order: the headline and where it is, what changed, what proved it, what needs you,
  *  and what is left at risk, then what it used. `width` is the pane's room; a page with none is drawn at the screens'
  *  margin. `full`: every usage line rather than the one row (the reading tab, `engine/command-flow.ts readView`). */
@@ -259,13 +264,13 @@ export const reportScreen = (v: Report, width?: number, o: { readonly full?: boo
       // **What the verifier ran and what the reviewer said, from their own records** (walk 2, 2026-11-28: a clean
       // task's report showed usage and Changed alone while the board said `checks ✓ test 5 passed · ✓ 6 more in Checks`
       // and `no must-fix · 1 note`): the board's checks line, then the lists a proof run kept, then the verdict. A
-      // note's own words are under Risks, with the rest of what the review found.
+      // note's own words are under Risks, with the rest of what the review left open.
       ...section('Checks', [...checkLines(v.checks ?? [], v.redMerge), ...executionLines(v.checks ?? [])].flatMap((line) => plainRows(line, room)), room),
       ...section('Kept', (v.made ?? []).flatMap((line) => plainRows(line, room)), room),
-      ...section('Review', (v.review ?? '') === '' ? [] : plainRows(v.review ?? '', room), room),
+      ...reviewSection(v, room),
       ...section('Needs you', v.needsAnswer.flatMap((q) => itemRows(q, room)), room),
       ...section('Left open', v.openQuestions.flatMap((q) => itemRows(q, room)), room),
-      ...section('Risks or follow-ups', [...v.risks.flatMap((r) => itemRows(r, room)), ...v.findings.flatMap((k) => findingRows(k, room))], room),
+      ...section('Risks or follow-ups', [...v.risks.flatMap((r) => itemRows(r, room)), ...openIn(v.findings).flatMap((k) => findingRows(k, room))], room),
       ...usageAtEnd(v, room, o),
       ...keysFooter(v.keys),
     ],

@@ -4,7 +4,7 @@
 import { leftSaid, lockSaid } from '../../core/changes.js';
 import type { Finding } from '../../core/hunks.js';
 import type { RowReview } from '../../core/board-row.js';
-import { blockingIn, foundWord, isBlocking } from '../../harness/severity.js';
+import { blockingIn, foundWord, isBlocking, settledWord } from '../../harness/severity.js';
 import type { Look } from '../caps.js';
 import type { DiffView } from '../live.js';
 import type { Screen } from '../paint/model.js';
@@ -36,7 +36,7 @@ const openFile = (path: string, mine: readonly ReviewHunk[], here: ReviewHunk, s
   ...deltaOf(mine),
   open: true,
   hunks: gutter(here),
-  ...(said === undefined ? {} : { finding: { level: foundWord(said), by: 'reviewer · clean context', text: said.claim } }),
+  ...(said === undefined ? {} : { finding: { level: foundWord(said), settled: settledWord(said), by: 'reviewer', text: said.claim } }),
 });
 
 const filesOf = (r: Review): readonly File[] => {

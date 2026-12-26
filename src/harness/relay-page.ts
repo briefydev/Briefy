@@ -7,7 +7,7 @@
 // sendAnswer`): a press on a card that had already come down went nowhere in silence (row 41). A card with nothing to
 // press — answered in words, or a password — draws no button and says where it is answered, in the chat doors' words
 // (`clients/outbound.ts card`): with y and n drawn under it, a tap answered a password card "y" (row 41).
-import { CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
+import { ANSWER_LABELS, CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
 
 const STYLE = `
 :root{color-scheme:dark;font:16px/1.4 -apple-system,system-ui,sans-serif;background:#0b0f14;color:#c6d0da}
@@ -29,7 +29,7 @@ const ctx=w=>new TextEncoder().encode('briefy/1/'+w+'/'+id);
 const open=async(w,box)=>{const b=b64(box);const p=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:ctx(w)},await cryptoKey,b.slice(12));return JSON.parse(new TextDecoder().decode(p))};
 const shut=async(w,v)=>{const iv=crypto.getRandomValues(new Uint8Array(12));const c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:ctx(w)},await cryptoKey,new TextEncoder().encode(JSON.stringify(v))));const o=new Uint8Array(12+c.length);o.set(iv);o.set(c,12);return u64(o)};
 const $=s=>document.querySelector(s);const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const WORDS_NOTE=${JSON.stringify(CARD_IN_WORDS)};const SECRET_NOTE=${JSON.stringify(CARD_SECRET)};
+const WORDS_NOTE=${JSON.stringify(CARD_IN_WORDS)};const SECRET_NOTE=${JSON.stringify(CARD_SECRET)};const LABELS=new Map(${JSON.stringify([...ANSWER_LABELS])});
 const st={cards:new Map(),tasks:new Map(),away:0,replies:'',said:''};
 const GROUP={queued:'queued',running:'working',verifying:'working',done:'ready',merged:'done',failed:'failed'};
 const of=e=>e.repo?e.repo.split('/').pop()+': ':'';const apply=e=>{if(e.type==='question.asked')st.cards.set(e.questionId,{text:of(e)+e.text,options:e.secret||e.here||!e.options.length?[]:e.options,note:e.secret?SECRET_NOTE:e.here||e.options.length?'':WORDS_NOTE,costs:e.consequences||{},several:e.several,ticks:(st.cards.get(e.questionId)||{}).ticks||[]});
@@ -42,7 +42,7 @@ const take=async s=>{try{apply(await open('event',s.box))}catch{}};
 const call=async(method,params)=>{const cid=String(Date.now())+Math.random().toString(36).slice(2);const box=await shut('call',{id:cid,method,params,at:Date.now()});
 return fetch(location.pathname+'/call?k='+encodeURIComponent(key),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:cid,box})}).then(r=>r.json()).then(a=>a.box?open('answer',a.box):a).catch(()=>({error:'no relay'}))};
 const draw=()=>{const away=st.away>60000;$('#state').textContent=!cryptoKey?'this page needs the whole link, over https, to open what your Mac sends':away?'the daemon is away — cards wait until it dials in':'connected';
-$('#cards').innerHTML=[...st.cards].map(([q,c])=>'<div class="card"><p>'+esc(c.text)+'</p>'+(c.note?'<p class="note">'+esc(c.note)+'</p>':'')+c.options.map(o=>'<button class="'+(o==='allow'||o==='y'||o==='always'?'yes':o==='deny'||o==='n'?'no':'')+'" data-q="'+esc(q)+'" data-a="'+esc(o)+'">'+(c.several?(c.ticks.includes(o)?'☑ ':'☐ '):'')+esc(o)+'</button>'+((c.costs||{})[o]?'<div class="cost">'+esc(c.costs[o])+'</div>':'')).join('')+(c.several&&c.options.length?'<button class="yes" data-q="'+esc(q)+'" data-send="1">send the ticked answers</button>':'')+'</div>').join('')||'<div id="none">nothing needs you</div>';
+$('#cards').innerHTML=[...st.cards].map(([q,c])=>'<div class="card"><p>'+esc(c.text)+'</p>'+(c.note?'<p class="note">'+esc(c.note)+'</p>':'')+c.options.map(o=>'<button class="'+(o==='allow'||o==='y'||o==='always'?'yes':o==='deny'||o==='n'?'no':'')+'" data-q="'+esc(q)+'" data-a="'+esc(o)+'">'+(c.several?(c.ticks.includes(o)?'☑ ':'☐ '):'')+esc(LABELS.get(o)||o)+'</button>'+((c.costs||{})[o]?'<div class="cost">'+esc(c.costs[o])+'</div>':'')).join('')+(c.several&&c.options.length?'<button class="yes" data-q="'+esc(q)+'" data-send="1">Send the ticked answers</button>':'')+'</div>').join('')||'<div id="none">nothing needs you</div>';
 const groups={};for(const [tid,t] of st.tasks){const g=GROUP[t.state]||'queued';(groups[g]=groups[g]||[]).push('<div class="task"><span class="id">#'+esc(tid)+'</span><span class="brief">'+esc(t.brief)+(t.summary?'<div class="sum">'+esc(t.summary)+'</div>':'')+'</span></div>')}
 $('#board').innerHTML=['working','queued','ready','failed','done'].filter(g=>groups[g]).map(g=>'<div class="group">'+g+'</div>'+groups[g].join('')).join('');
 $('#reply').textContent=st.replies;$('#said').textContent=st.said};

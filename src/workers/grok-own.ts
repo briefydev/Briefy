@@ -54,7 +54,7 @@ const profileOf = (checkout: string, env: NodeJS.ProcessEnv, system: string): st
 const settingsBox = (checkout: string, env: NodeJS.ProcessEnv, system: string): string | null => {
   const home = homeIn(env), profile = profileOf(checkout, env, system);
   if ([system, home].some((folder) => POLICIES.some((file) => pinned(configNow(join(folder, file)))))) return `your organization has Grok run only the organization’s hooks, ${UNASKED}`;
-  if (turnedOff(home)) return `Briefy’s hook is turned off in your Grok, whose Hooks list turns it on, ${UNASKED}`;
+  if (turnedOff(home)) return `Briefy’s hook is switched off in your Grok, whose Hooks list turns it on, ${UNASKED}`;
   return profile === null ? null : `Grok is set to use its own sandbox (${profile}), and Briefy may not be able to ask in there before a publish, a read of a secret or a deletion`;
 };
 /** Why Briefy could not ask about the calls of a session of Grok's. */

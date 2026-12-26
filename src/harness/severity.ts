@@ -49,7 +49,7 @@ export const leftUnfixed = <F extends Finding>(f: F, why: string): F => ({ ...se
 /** A must-fix its own check showed fixed: settled, and drawn so. */
 export const shownFixed = <F extends Finding>(f: F, why: string): F => ({ ...setDown(f, why), fixed: f.claim });
 type Settled = Pick<Finding, 'severity' | 'superseded' | 'fixed'>;
-const settledWord = (f: Settled): string | null => (f.superseded !== undefined ? 'set aside' : f.fixed !== undefined ? 'fixed' : null);
+export const settledWord = (f: Settled): 'set aside' | 'fixed' | null => (f.superseded !== undefined ? 'set aside' : f.fixed !== undefined ? 'fixed' : null);
 /** The word a finding is drawn with: what settled it, else how bad it is. */
 export const foundWord = (f: Settled): string => settledWord(f) ?? f.severity;
 export const openIn = <F extends Settled>(findings: readonly F[]): readonly F[] => findings.filter((f) => settledWord(f) === null);

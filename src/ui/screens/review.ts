@@ -16,7 +16,7 @@ const FIND_WRAP = 68;
 
 export type Hunk = { readonly line: string; readonly sign: ' ' | '−' | '+'; readonly text: string };
 
-type Finding = { readonly level: string; readonly by: string; readonly text: string };
+type Finding = { readonly level: string; /** What settled it, so that it is drawn as no problem. */ readonly settled?: 'set aside' | 'fixed' | null; readonly by: string; readonly text: string };
 
 export type File = {
   readonly path: string;
@@ -58,11 +58,18 @@ const hunkRow = (h: Hunk): Row => {
   return h.text === '' ? b.row() : b.put('plain', ' ').put(ink, h.text).row();
 };
 
+/** A finding's first words and its ground: red while it is open, quiet once it is settled. */
+const findingHead = (f: Finding): { readonly said: Cell; readonly ground: 'bad' | 'base' } =>
+  f.settled === 'fixed' ? { said: c('ok', `✓ ${f.level}`), ground: 'base' } : f.settled === 'set aside' ? { said: c('t3', f.level), ground: 'base' } : { said: c('fail', `⚠ ${f.level}`), ground: 'bad' };
+
 /** The finding, tinted and attached to the hunk it is about — not a list at the bottom of the screen. */
-const findingRows = (f: Finding, width: number): readonly Row[] => [
-  ...wrapRuns([c('fail', `⚠ ${f.level}`), p('  '), c('t3', f.by)], Math.max(1, width - FIND_INDENT)).map((line) => row('bad', [p(' '.repeat(FIND_INDENT)), ...line])),
-  ...f.text.split('\n').flatMap((said) => wrapRuns([c('t2', said)], Math.max(1, Math.min(FIND_WRAP, width - FIND_INDENT)))).map((line) => row('bad', [p(' '.repeat(FIND_INDENT)), ...line])),
-];
+const findingRows = (f: Finding, width: number): readonly Row[] => {
+  const { said: head, ground } = findingHead(f);
+  return [
+    ...wrapRuns([head, p('  '), c('t3', f.by)], Math.max(1, width - FIND_INDENT)).map((line) => row(ground, [p(' '.repeat(FIND_INDENT)), ...line])),
+    ...f.text.split('\n').flatMap((said) => wrapRuns([c('t2', said)], Math.max(1, Math.min(FIND_WRAP, width - FIND_INDENT)))).map((line) => row(ground, [p(' '.repeat(FIND_INDENT)), ...line])),
+  ];
+};
 const FIND_INDENT = 4;
 
 const fileRows = (f: File, width: number): readonly Row[] => [
@@ -150,7 +157,7 @@ export const REVIEW_DEMO: Review = {
       ],
       finding: {
         level: 'must-fix',
-        by: 'reviewer · clean context',
+        by: 'reviewer',
         text: 'ip comes from x-forwarded-for and is attacker-controlled. The limit key should be the authenticated user id, or this is bypassable per request.',
       },
     },

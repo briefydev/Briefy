@@ -2,7 +2,7 @@
 // draws pictures, said in words where it draws none or Briefy holds one it cannot draw.
 import { UI } from '../../core/budgets.js';
 import type { ScreenPicture, ScreenView } from '../../core/rpc.js';
-import { fallbackLine } from '../images.js';
+import { fallbackLine, undrawnLine } from '../images.js';
 import type { ImageProtocol } from '../paint/image.js';
 import { between, cellsWide } from '../paint/lay.js';
 import { c, p, type Cell, type Placement } from '../paint/model.js';
@@ -12,7 +12,7 @@ export type VendorView = { readonly lines: readonly (readonly Cell[])[]; readonl
 
 const views = new WeakMap<ScreenView, { readonly images: ImageProtocol; readonly view: VendorView }>();
 
-const wordsOf = (pic: ScreenPicture): string => (pic.held === undefined ? fallbackLine({ png: '', width: pic.width, height: pic.height }) : `image · ${String(pic.width)}×${String(pic.height)} · ${pic.held}`);
+const wordsOf = (pic: ScreenPicture): string => (pic.held === undefined ? fallbackLine(pic) : undrawnLine(pic, pic.held));
 
 /** `text` over a line from column `col`, the line padded out to reach it. */
 const overlaid = (line: readonly Cell[], col: number, text: string): readonly Cell[] => {
