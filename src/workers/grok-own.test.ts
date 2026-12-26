@@ -89,7 +89,7 @@ describe('the sandbox it has', () => {
   const PROFILE = '[sandbox]\nprofile = "workspace"\n';
   it.each<Case>([
     { what: 'nothing is set', why: null },
-    { what: 'the user’s organization has its own hooks alone run', user: { 'managed_config.toml': MANAGED }, why: /^your organization has Grok run its own hooks alone/u },
+    { what: 'the user’s organization has its own hooks alone run', user: { 'managed_config.toml': MANAGED }, why: /^your organization has Grok run only the organization’s hooks/u },
     { what: 'an administrator has', system: { 'requirements.toml': MANAGED }, why: /^your organization/u },
     { what: 'an organization turned that off', user: { 'managed_config.toml': 'allow_managed_hooks_only = false\n' }, why: null },
     { what: 'the user turned Briefy’s hook off', user: { 'disabled-hooks': 'plugin/briefy-session/PreToolUse:0:0\n' }, why: /^Briefy’s hook is turned off in your Grok/u },
@@ -114,7 +114,7 @@ describe('the sandbox it has', () => {
   });
 
   onHost('is Briefy’s for a Grok that Briefy was not checked on, and the row names it', async () => {
-    expect(await boxedByVersion('grok', ['1.0.112', '1.0.113', '1.0.116', '2.0.25'])).toEqual([expect.stringMatching(/^Grok 1\.0\.112 is older than 1\.0\.113/u), undefined, undefined, expect.stringMatching(/^Grok 2\.0\.25 is newer than Briefy was checked on/u)]);
+    expect(await boxedByVersion('grok', ['1.0.112', '1.0.113', '1.0.116', '2.0.25'])).toEqual([expect.stringMatching(/^Grok 1\.0\.112 is too old for .*: Briefy needs 1\.0\.113 or a later Grok 1$/u), undefined, undefined, expect.stringMatching(/^Grok 2\.0\.25 is newer than Briefy was checked on/u)]);
   });
 });
 

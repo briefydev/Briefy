@@ -25,7 +25,7 @@ const folderIn = (env: NodeJS.ProcessEnv): string => { const named = env['PI_COD
 /** Pi's releases from here on keep the lock of their sign-ins beside the file itself, and name each call that another tool makes. */
 const OPEN_FROM = '1.5.2';
 export const piUnheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> =>
-  Promise.resolve(newer(OPEN_FROM, version) ? `Pi ${version} is older than ${OPEN_FROM}, the oldest on which Briefy was checked to ask before a command publishes, reads a secret or deletes your files` : null);
+  Promise.resolve(newer(OPEN_FROM, version) ? `Pi ${version} is too old for a tab with no sandbox: Briefy needs ${OPEN_FROM} or later` : null);
 
 /** A folder and each one above it. */
 const upwards = (folder: string): readonly string[] => (dirname(folder) === folder ? [folder] : [folder, ...upwards(dirname(folder))]);
@@ -65,8 +65,8 @@ export const piSaid: NonNullable<RoomDoor['prepare']> = async ({ home, own, open
   writeMade(mark, '');
   return [
     ...own.said,
-    ...(resume && inTab && !among ? ['this is a new conversation: the one before stays with the sandbox it ran in and cannot be reached from this tab'] : []),
-    token === null ? 'runs on Pi’s own sign-ins, as in your terminal' : 'Anthropic runs here on the key you gave Briefy where your own Pi has no sign-in for it, and every other provider on your own sign-in',
+    ...(resume && inTab && !among ? ['this is a new conversation: the one before stays in the sandbox and cannot be opened here'] : []),
+    token === null ? 'runs on Pi’s own sign-ins, as in your terminal' : 'runs on Pi’s own sign-ins, and on the Anthropic key you gave Briefy where Pi has none for it',
   ];
 };
 

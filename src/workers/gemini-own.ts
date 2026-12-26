@@ -149,7 +149,7 @@ export const geminiBoxes: NonNullable<RoomDoor['boxes']> = ({ repo, env }) => {
   const [first, theirs, project, last] = [commentedIn(defaultSettings(env)), theirSettings(env), projectSettings(repo), commentedIn(machineSettings(env))], silenced = silencedBy(repo, env);
   const named = (env['GEMINI_SANDBOX'] ?? '').trim().toLowerCase();
   const sandbox = named === '' ? [first, theirs, project, last].map((settings) => sectionOf(settings, 'tools')['sandbox']).filter((value) => value !== undefined).at(-1) : named;
-  if (sandboxes(sandbox)) return Promise.resolve('Gemini is set to run in its own sandbox, and Briefy’s question before a publish, a read of a secret or a deletion of your files is not known to work in there');
+  if (sandboxes(sandbox)) return Promise.resolve('Gemini is set to use its own sandbox, and Briefy may not be able to ask in there before a publish, a read of a secret or a deletion');
   return Promise.resolve(silenced === null ? null : `the project’s or this machine’s Gemini settings ${silenced}, ${UNASKED}`);
 };
 

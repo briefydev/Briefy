@@ -1236,7 +1236,7 @@ in the sandbox too:
   A call that Briefy has not judged in time is refused, and the agent is told to try it again.
   The tab runs in the sandbox, and the row says why, with a Goose older than 1.55.0, where no
   provider is set up or your Goose settings cannot be read, where `.agents` or `.agents/plugins` in the checkout is a
-  link or cannot be written to, and where the project has git keep what is in `.agents/plugins`. Where the tab goes on in the
+  link or cannot be written to, and where the project's git includes `.agents/plugins`. Where the tab goes on in the
   sandbox, it starts a new conversation there, and the row names the command that opens the one before.
 - **An OpenCode, Aider, Amp, Pi or Goose tab that has to have the sandbox** needs a key given to Briefy there. Without one it is not started: the
   row says how to give one and shows the text the tab was to start on, which was not sent. What you typed in the tab

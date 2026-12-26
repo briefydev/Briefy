@@ -52,7 +52,7 @@ describe('text for a session whose CLI asks about trust', () => {
     record.said = 'trusted';
     waits.keep('one');
     await vi.advanceTimersByTimeAsync(2 * LONG_MS);
-    expect([waits.undecided(), drafts, rows]).toEqual([true, [], [`${NOT_HEARD} · ${TEXT_KEPT}`]]);
+    expect([waits.undecided(), drafts, rows]).toEqual([true, [], [`${NOT_HEARD}. ${TEXT_KEPT}`]]);
     waits.started();
     await vi.advanceTimersByTimeAsync(LONG_MS);
     expect([waits.undecided(), drafts, rows.slice(1), vi.getTimerCount()]).toEqual([false, ['one'], [TEXT_TYPED], 0]);

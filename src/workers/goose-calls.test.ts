@@ -47,7 +47,7 @@ describe('a provider of its', () => {
     const row = async (id = '1'): Promise<string> => await said(id) ?? '';
     expect(await row()).toBe('');
     on('1', 'codex');
-    expect([await row(), await row()]).toEqual([expect.stringMatching(/provider codex\. Briefy does not hear that provider’s own calls/u), '']);
+    expect([await row(), await row()]).toEqual([expect.stringMatching(/provider codex\. Briefy does not hear its calls/u), '']);
     on('1', 'openai');
     expect(await row()).toBe('');
     on('1', 'codex');

@@ -107,8 +107,8 @@ export const takenBack = async ({ home, cwd }: { readonly home: string; readonly
 /** Writes the plugin into the checkout, where nothing of git's or of Briefy's sees it. Throws where that cannot be. */
 const lay = async ({ home, cwd, env, provider }: { readonly home: string; readonly cwd: string; readonly env: NodeJS.ProcessEnv; readonly provider: string }): Promise<void> => {
   const root = real(cwd), link = await pluginsLinked(root), config = configFile(env);
-  if (link !== undefined) throw new NeedsSandbox(`${link} in this checkout is a link, and Briefy puts its Goose plugin in the checkout alone`);
-  if (!(await excludeOwnFiles(root, [PLUGIN_LINE]))) throw new NeedsSandbox('Briefy could not have git leave its Goose plugin out of this checkout');
+  if (link !== undefined) throw new NeedsSandbox(`${link} in this checkout is a link, and Briefy writes its Goose plugin only inside the checkout`);
+  if (!(await excludeOwnFiles(root, [PLUGIN_LINE]))) throw new NeedsSandbox('Briefy could not keep its Goose plugin out of this project’s git changes');
   const name = `${PLUGIN}${randomUUID()}`, made: (typeof PLUGIN_FOLDERS)[number][] = [];
   for (const folder of PLUGIN_FOLDERS) if (!(await isThere(join(root, folder)))) made.push(folder);
   // Before the plugin, so that whatever is there has its name here. A config may hold a tool server's secrets.
@@ -117,7 +117,7 @@ const lay = async ({ home, cwd, env, provider }: { readonly home: string; readon
   await writeOwnerOnly(join(home, KEPT), JSON.stringify({ name, config, before: textIn(config) ?? '', made, provider } satisfies Kept));
   const written = attempt(() => { writeMade(join(root, PLUGINS, name, HOOKS), checkoutHooks(join(home, FACTS_DIR))); });
   // The project's own ignore files outrank Briefy's line.
-  const why = !written.ok ? `Briefy could not write its Goose plugin into this checkout (${written.error.message})` : (await daemonGit(root, ['check-ignore', '-q', '--', join(PLUGINS, name, HOOKS)])).ok ? null : 'this project has git keep what is in .agents/plugins, and Briefy’s Goose plugin is no part of your work';
+  const why = !written.ok ? `Briefy could not write its Goose plugin into this checkout (${written.error.message})` : (await daemonGit(root, ['check-ignore', '-q', '--', join(PLUGINS, name, HOOKS)])).ok ? null : 'this project’s git includes .agents/plugins, so Briefy’s Goose plugin would show up in your changes';
   if (why === null) return;
   await takenBack({ home, cwd });
   throw new NeedsSandbox(why);
@@ -126,7 +126,7 @@ const lay = async ({ home, cwd, env, provider }: { readonly home: string; readon
 /** Taken up again only where this start keeps its conversations. */
 export const placed = <R extends Pick<RoomSpawn, 'session' | 'resume'> & { readonly own?: RoomSpawn['own'] | undefined }>(r: R, home: string): R => (startsAnew(home, r) ? { ...r, resume: false } : r);
 const staysThere = (session: string, own: RoomSpawn['own']): string =>
-  own === undefined ? `this is a new conversation: the one before stays in your own Goose, where \`goose session --resume --name ${session}\` in this folder opens it` : 'this is a new conversation: the one before stays with the sandbox it ran in and cannot be reached from this tab';
+  own === undefined ? `this is a new conversation: the one before stays in your own Goose, where \`goose session --resume --name ${session}\` in this folder opens it` : 'this is a new conversation: the one before stays in the sandbox and cannot be opened here';
 export const goosePrepared: NonNullable<RoomDoor['prepare']> = async ({ home, cwd, own, environment, opening = { session: '', resume: false, token: null } }) => {
   const left = await takenBack({ home, cwd }), start = placed({ ...opening, own }, home), stays = start.resume === opening.resume ? [] : [staysThere(opening.session, own)];
   if (own === undefined) return [...left, ...stays];

@@ -117,7 +117,7 @@ describe('the sandbox it has', () => {
   });
 
   onHost('is Briefy’s for a Qwen older than the one Briefy was checked on, and the row names it', async () => {
-    expect(await boxedByVersion('qwen', ['0.31.0', '0.31.1'])).toEqual([expect.stringMatching(/^Qwen 0\.31\.0 is older than 0\.31\.1/u), undefined]);
+    expect(await boxedByVersion('qwen', ['0.31.0', '0.31.1'])).toEqual([expect.stringMatching(/^Qwen 0\.31\.0 is too old for .*: Briefy needs 0\.31\.1 or later$/u), undefined]);
   });
 });
 

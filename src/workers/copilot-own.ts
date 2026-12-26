@@ -32,14 +32,14 @@ const hooksOff = (settings: Settings): boolean => settings['disableAllHooks'] ==
 /** Why a session on the user's settings and those of `checkout` has the sandbox, or null. */
 const settingsBox = (checkout: string, env: NodeJS.ProcessEnv): string | null => {
   if (PROJECT.some((file) => hooksOff(commentedIn(join(checkout, file))))) return `the project’s Copilot settings turn all hooks off, ${UNASKED}`;
-  if (allowsAll(env)) return 'your Copilot is set to allow everything, and a tab that runs as you needs a mode that asks. Choose another one there, and /mode full-auto here, where Briefy answers its questions with yes';
-  return sectionOf(theirSettings(env), 'sandbox')['enabled'] === true ? 'Copilot is set to run commands in its own sandbox, and Briefy’s question before a publish, a read of a secret or a deletion of your files is not known to work in there' : null;
+  if (allowsAll(env)) return 'your Copilot is set to allow everything, and a tab with no sandbox needs a mode that asks. Choose another mode in Copilot; with /mode full-auto here, Briefy answers its questions with yes';
+  return sectionOf(theirSettings(env), 'sandbox')['enabled'] === true ? 'Copilot is set to use its own sandbox, and Briefy may not be able to ask in there before a publish, a read of a secret or a deletion' : null;
 };
 /** Where an administrator keeps settings and hooks for every Copilot on the machine. */
 const MANAGED = ['/Library/Application Support/GitHubCopilot/managed-settings.json', '/Library/Managed Preferences/com.github.copilot.plist', '/etc/github-copilot/managed-settings.json', '/etc/github-copilot/policy.d'] as const;
 /** Why Briefy could not ask about the calls of a session of Copilot's. */
 export const boxesUnder = (managed: readonly string[]): NonNullable<RoomDoor['boxes']> => async ({ repo, env }) => {
-  for (const file of managed) if (await isThere(file)) return 'this machine has Copilot settings of an administrator’s, which may leave Briefy’s hook out';
+  for (const file of managed) if (await isThere(file)) return 'an administrator’s Copilot settings on this machine may leave out Briefy’s hook';
   return settingsBox(repo, env);
 };
 
@@ -54,7 +54,7 @@ const deniesAddress = ({ cwd, env }: SessionAt): boolean =>
   [theirSettings(env), ...PROJECT.map((file) => commentedIn(join(cwd, file)))].some(({ deniedUrls: denied }) => Array.isArray(denied) && denied.length > 0);
 const modeSaid = (at: SessionAt): string => {
   if (deniesAddress(at)) return 'your settings deny addresses, so Copilot asks its own questions here';
-  return theirSettings(at.env)['defaultPermissionMode'] === 'assisted' ? 'your settings start a new Copilot conversation in its assisted mode, and on full-auto Briefy answers its questions with yes: for fewer questions, set /mode full-auto' : BY_RULES;
+  return theirSettings(at.env)['defaultPermissionMode'] === 'assisted' ? 'your settings start Copilot in its assisted mode. For fewer questions, /mode full-auto has Briefy answer them with yes' : BY_RULES;
 };
 const own = (cwd: string, env: NodeJS.ProcessEnv): Promise<OwnStart> =>
   Promise.resolve({ trusts: null, hooks: true, rules: NO_RULES, memory: null, hooksClosed: null, said: [modeSaid({ cwd, env })] });
