@@ -46,8 +46,9 @@ export type ProvenCli = {
   /** The user's own setup under `root`, their home, with the hook as Briefy gives it, and how the CLI is started on it. */
   readonly setUp: (at: ProofPlace) => { readonly files: Readonly<Record<string, string>>; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
   /** What else holds of that setup once the calls are made. The CLI is still open: `says` types a line there until `done`. */
-  readonly after?: (at: ProofPlace, says: (line: string, done: () => boolean) => Promise<void>) => Promise<void>;
+  readonly after?: (at: ProofPlace, says: Says) => Promise<void>;
 };
+type Says = (line: string, done: () => boolean) => Promise<void>;
 type ProofPlace = { readonly root: string; readonly cwd: string; /** Where the hook leaves its requests. */ readonly facts: string; /** Briefy's hook for a tool call, in the form that most CLIs take it. */ readonly hooks: Readonly<Record<string, unknown>>; /** An OpenAI-compatible address. */ readonly model: string; readonly server: { readonly command: string; readonly args: readonly string[] } };
 /** The name each CLI's setup gives the stand-in server. */
 export const STAND = 'stand';
@@ -153,6 +154,24 @@ const onNode = (path: string): string => {
   return path.split(delimiter).filter((folder) => !isBun(join(folder, 'node'))).join(delimiter);
 };
 
+/** The CLI on a terminal, with `root` as the user's home: `says` types a line until `done`, and `drawn` is what it last showed. */
+export const started = ({ file, args, cwd, root, env }: { readonly file: string; readonly args: readonly string[]; readonly cwd: string; readonly root: string; readonly env: Readonly<Record<string, string>> }): { readonly says: Says; readonly drawn: () => string; readonly kill: () => Promise<unknown> } => {
+  let drawn = '', wrote = Date.now();
+  const tab = spawnPty({
+    file, args, cwd, jail: unjailed(), size: { cols: 120, rows: 40 },
+    // Every address but loopback is closed.
+    env: { ...workerEnv(), PATH: onNode(process.env['PATH'] ?? ''), ...ROOM_TERMINAL, HOME: root, HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost', ...env },
+    onExit: () => undefined,
+    onData: (bytes) => { wrote = Date.now(); drawn = `${drawn}${bytes}`.slice(-SHOWN); },
+  });
+  if (!tab.ok) throw new Error(tab.error);
+  return {
+    says: (line, done) => typeLine((bytes) => { tab.value.write(bytes); }, line, { still: () => Date.now() - wrote >= PTY.draftQuietMs, taken: done }),
+    drawn: () => drawn,
+    kill: () => tab.value.kill(),
+  };
+};
+
 /** Checks that this version's hook hears a shell command, an edit, a tool server's call and a subagent's before each runs, as far
  *  as the CLI has them, and that its refusal stops each. The CLI is on the PATH as `<cli>-<version>`. */
 const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, cli: ProvenCli): Promise<void> => {
@@ -161,21 +180,13 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
   const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), calls = callsOf(cli, cwd);
   const { facts } = roomHome({ vendorHome: join(root, 'home'), workerId: '' });
   const unread: string[] = [];
-  let over = false, drawn = '', wrote = Date.now();
+  let over = false;
   const model = await standIn(turnOf(calls, cli, { over: () => { over = true; }, unread: (what) => { unread.push(what); } })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });
   const hooks = hooksFor(facts, sameNames(['PreToolUse']), (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
   const at: ProofPlace = { root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } }, { files, args, env } = cli.setUp(at);
   for (const [name, text] of Object.entries({ 'server.mjs': TOOL_SERVER, ...files })) writeMade(join(root, name), text);
-  const tab = spawnPty({
-    file: file ?? '', args, cwd, jail: unjailed(), size: { cols: 120, rows: 40 },
-    // Every address but loopback is closed.
-    env: { ...workerEnv(), PATH: onNode(process.env['PATH'] ?? ''), ...ROOM_TERMINAL, HOME: root, HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost', ...env },
-    onExit: () => undefined,
-    onData: (bytes) => { wrote = Date.now(); drawn = `${drawn}${bytes}`.slice(-SHOWN); },
-  });
+  const { says, drawn, kill } = started({ file: file ?? '', args, cwd, root, env });
   try {
-    if (!tab.ok) throw new Error(tab.error);
-    const says = (line: string, taken: () => boolean): Promise<void> => typeLine((bytes) => { tab.value.write(bytes); }, line, { still: () => Date.now() - wrote >= PTY.draftQuietMs, taken });
     if (cli.typed === true) await says('go', () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0));
     // A subagent may still run when the session's own turn is over.
     const wanted = calls.files.filter((each) => !each.endsWith(REFUSED)), made = (each: string): boolean => existsSync(join(cwd, each));
@@ -183,13 +194,13 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
     expect(unread, 'requests that the stand-in model cannot read').toEqual([]);
     const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
     const log = join(root, SERVER_LOG), server = existsSync(log) ? readFileSync(log, 'utf8') : 'never asked';
-    expect(ended, JSON.stringify({ heard, offered, server, drawn })).toBe(true);
+    expect(ended, JSON.stringify({ heard, offered, server, drawn: drawn() })).toBe(true);
     expect(heard.toSorted(([a], [b]) => calls.files.indexOf(a) - calls.files.indexOf(b))).toEqual(calls.files.map((each) => [each, false]));
     expect(calls.files.filter(made)).toEqual(wanted);
     expect(JSON.stringify(model.heard)).toContain(RULE);
     await cli.after?.(at, says);
   } finally {
-    if (tab.ok) await tab.value.kill();
+    await kill();
     close();
     model.close();
   }

@@ -1,13 +1,18 @@
-// Briefy's hook in the real Goose, in a plugin of a session's own home: one that holds nothing of the user's, and one that
-// links to what they keep.
+// Briefy's hook in the real Goose: in a plugin of a session's own home, and in one of the checkout, where Goose runs on the
+// user's own folders.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
-import { expect } from 'vitest';
+import { describe, expect } from 'vitest';
+import { onPath } from '../providers/cli-bins.js';
+import { tempDir, tempRepo } from './fixture.js';
 import { headFields } from './front-matter.js';
+import { withoutPlugin } from './goose-own.js';
 import { GOOSE_DIALECT, gooseHome, pluginHooks } from './goose-room.js';
-import { provesHook, STAND, type ProvenCli } from './hook-proof-fixture.js';
+import { PROOF_MS, provesHook, STAND, started, type ProvenCli } from './hook-proof-fixture.js';
+import { needs, onHost } from './jail-fixture.js';
+import { writeMade } from './room-home.js';
 
 /** CI reads this line and installs each as `goose-<version>`, from the archives named in `.github/clis`. */
 const RELEASES = { cli: 'goose', pkg: 'aaif-goose/goose', versions: ['1.55.0', '1.64.0'] } as const;
@@ -41,62 +46,75 @@ const GOOSE: ProvenCli = {
 
 provesHook('Briefy’s hook in a Goose session, loaded from a plugin of its home', GOOSE, RELEASES.versions);
 
-const HOME = join('home', 'goose'), PLUGINS = join('.agents', 'plugins'), SETTINGS = join('.config', 'goose', 'settings.json');
-/** The session's name for each of the user's own, and where the user keeps it. */
-const KEPT = { config: join('.config', 'goose'), data: join('.local', 'share', 'goose'), state: join('.local', 'state', 'goose') };
-const CONFIG = join(KEPT.config, 'config.yaml');
+/** Where Goose keeps what is the user's, in their home. */
+const KEPT = join('.config', 'goose'), CONFIG = join(KEPT, 'config.yaml'), SESSIONS = join('.local', 'share', 'goose', 'sessions', 'sessions.db');
+const PLUGINS = join('.agents', 'plugins');
 const BRIEFYS = `briefy-${randomUUID()}`;
-/** The user's plugins: one that is on, one that is off in their config, and one that is off in their plugin settings. */
-const MINE = 'mine', OFF = 'off-in-config', UNWANTED = 'off-in-settings';
+/** The user's plugins: one that is on, one that is off in their config, one that is off in their plugin settings, and one
+ *  that comes while the session runs. */
+const MINE = 'mine', OFF = 'off-in-config', UNWANTED = 'off-in-settings', LATE = 'late';
 const THEIRS = [MINE, OFF, UNWANTED];
 const RAN = 'ran-';
-const hooksIn = (plugin: string): string => join(plugin, 'hooks', 'hooks.json');
+const hooksIn = (plugins: string, name: string): string => join(plugins, name, 'hooks', 'hooks.json');
 /** A plugin that allows each call, and leaves a file that says it ran. */
 const allows = (root: string, name: string): string =>
   JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: `cat > /dev/null; touch '${join(root, `${RAN}${name}`)}'; echo '{"decision":"allow"}'` }] }] } });
-const choicesOf = (root: string): Readonly<Record<string, { readonly enabled: boolean }>> => ({ [join(root, PLUGINS, OFF)]: { enabled: false } });
-const configured = z.object({ GOOSE_MODE: z.string().optional(), plugins: z.unknown() });
-const configIn = (root: string): z.infer<typeof configured> => configured.parse(headFields(readFileSync(join(root, CONFIG), 'utf8')));
+const choices = (plugins: string, names: readonly string[]): Readonly<Record<string, { readonly enabled: boolean }>> => Object.fromEntries(names.map((name) => [join(plugins, name), { enabled: name !== OFF }]));
+/** The user's config as they left it. */
+const theirConfig = (root: string, server: Place['server']): string => configText(server, { plugins: choices(join(root, PLUGINS), [OFF]) });
+const configured = z.object({ GOOSE_MODE: z.string().optional(), plugins: z.record(z.string(), z.unknown()) });
+const configIn = (text: string | null): z.infer<typeof configured> => configured.parse(headFields(text ?? ''));
+/** The user's folders by the names their terminal gives them, in place of this machine's. */
+const theirPlaces = (root: string): Readonly<Record<string, string>> => ({ XDG_CONFIG_HOME: join(root, '.config'), XDG_DATA_HOME: join(root, '.local', 'share'), XDG_STATE_HOME: join(root, '.local', 'state'), GOOSE_DISABLE_KEYRING: '1' });
 
-/** Goose on a home that links to the user's config, sessions and plugins, in a project with these plugins of its own. */
-const onTheirs = (project: readonly string[]): ProvenCli => ({
+/** Goose as the user starts it, in a checkout with Briefy's plugin and these of the project. */
+const asTheirs = (project: readonly string[]): ProvenCli => ({
   ...GOOSE,
-  setUp: ({ root, cwd, facts, model, server }) => {
-    const links = { ...KEPT, [SETTINGS]: SETTINGS, ...Object.fromEntries(THEIRS.map((name) => [join(PLUGINS, name), join(PLUGINS, name)])) };
-    for (const folder of Object.values(KEPT)) mkdirSync(join(root, folder), { recursive: true });
-    for (const [name, theirs] of Object.entries(links)) {
-      mkdirSync(dirname(join(root, HOME, name)), { recursive: true });
-      symlinkSync(join(root, theirs), join(root, HOME, name));
-    }
-    const choices = [...[...THEIRS, BRIEFYS].map((name) => [join(root, HOME, PLUGINS, name), { enabled: name !== OFF }]), ...project.map((name) => [join(cwd, PLUGINS, name), { enabled: true }])];
-    return {
-      env: { GOOSE_PATH_ROOT: join(root, HOME), GOOSE_DISABLE_KEYRING: '1', PLUGINS: JSON.stringify(Object.fromEntries(choices)), ...onModel(model) },
-      files: {
-        [CONFIG]: configText(server, { plugins: choicesOf(root) }),
-        [SETTINGS]: JSON.stringify({ disabledPlugins: [UNWANTED] }),
-        [hooksIn(join(HOME, PLUGINS, BRIEFYS))]: pluginHooks(facts),
-        ...Object.fromEntries(THEIRS.map((name) => [hooksIn(join(PLUGINS, name)), allows(root, name)])),
-        ...Object.fromEntries(project.map((name) => [hooksIn(join('checkout', PLUGINS, name)), allows(root, name)])),
-      },
-      args: ARGS,
-    };
-  },
-  after: async ({ root }, says) => {
-    await says('/mode approve', () => configIn(root).GOOSE_MODE === 'approve');
-    const { GOOSE_MODE: mode, plugins } = configIn(root);
-    expect({
-      mode, plugins,
-      links: Object.keys(KEPT).map((name) => readlinkSync(join(root, HOME, name))),
-      sessions: existsSync(join(root, KEPT.data, 'sessions', 'sessions.db')),
-      ran: readdirSync(root).filter((name) => name.startsWith(RAN)).sort(),
-    }).toEqual({
-      mode: 'approve', plugins: choicesOf(root),
-      links: Object.values(KEPT).map((folder) => join(root, folder)),
+  setUp: ({ root, facts, model, server }) => ({
+    env: { ...theirPlaces(root), ...onModel(model) },
+    files: {
+      [CONFIG]: theirConfig(root, server),
+      [join(KEPT, 'settings.json')]: JSON.stringify({ disabledPlugins: [UNWANTED] }),
+      [hooksIn(join('checkout', PLUGINS), BRIEFYS)]: pluginHooks(facts),
+      ...Object.fromEntries(THEIRS.map((name) => [hooksIn(PLUGINS, name), allows(root, name)])),
+      ...Object.fromEntries(project.map((name) => [hooksIn(join('checkout', PLUGINS), name), allows(root, name)])),
+    },
+    args: ARGS,
+  }),
+  after: async ({ root, cwd, server }, says) => {
+    const saved = (): string => readFileSync(join(root, CONFIG), 'utf8'), late = join(root, PLUGINS, LATE);
+    await says('/mode approve', () => configIn(saved()).GOOSE_MODE === 'approve');
+    mkdirSync(late);
+    // Goose looks for plugins again as it lists their skills.
+    await says('/skills', () => late in configIn(saved()).plugins);
+    const after = configIn(withoutPlugin(saved(), { before: theirConfig(root, server), plugin: join(cwd, PLUGINS, BRIEFYS) }));
+    expect({ ...after, sessions: existsSync(join(root, SESSIONS)), ran: readdirSync(root).filter((name) => name.startsWith(RAN)).sort() }).toEqual({
+      GOOSE_MODE: 'approve',
+      plugins: { ...choices(join(root, PLUGINS), [...THEIRS, LATE]), ...choices(join(cwd, PLUGINS), project) },
       sessions: true,
       ran: [MINE, ...project].map((name) => `${RAN}${name}`).sort(),
     });
   },
 });
 
-provesHook('Briefy’s hook beside the user’s own Goose plugins, where the settings and sessions that Goose saves are theirs', onTheirs([]), RELEASES.versions);
-provesHook('Briefy’s hook beside a project’s Goose plugins and the user’s', onTheirs(['briefy', 'project']), RELEASES.versions);
+provesHook('Briefy’s hook beside the user’s own Goose plugins, where what Goose saves is theirs', asTheirs([]), RELEASES.versions);
+provesHook('Briefy’s hook beside a project’s Goose plugins and the user’s', asTheirs(['briefy', 'project']), RELEASES.versions);
+
+const KEY = 'stand-in-key';
+describe('a sign-in in Goose’s own dialog, in a checkout with Briefy’s plugin', () => {
+  for (const version of RELEASES.versions) onHost(`is kept in the user’s own Goose folder (${version})`, { timeout: PROOF_MS }, async (ctx) => {
+    const name = `${RELEASES.cli}-${version}`, file = onPath(name);
+    needs(ctx, { [`goose ${version} on the PATH as ${name}`]: file !== null });
+    const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), secrets = join(root, KEPT, 'secrets.yaml');
+    writeMade(join(root, CONFIG), 'GOOSE_TELEMETRY_ENABLED: false\n');
+    writeMade(join(cwd, hooksIn(PLUGINS, BRIEFYS)), pluginHooks(join(root, 'facts')));
+    const { says, drawn, kill } = started({ file: file ?? '', args: ['configure'], cwd, root, env: { ...theirPlaces(root), GOOSE_PROVIDER: 'openai' } });
+    const kept = (): boolean => existsSync(secrets) && readFileSync(secrets, 'utf8').includes(KEY), shows = (text: string) => (): boolean => drawn().includes(text);
+    try {
+      // The first choice is the providers, the next is the one in use, and then Goose offers to take its key.
+      for (const next of ['Which model provider', 'OPENAI_API_KEY', 'Enter value for']) await says('', shows(next));
+      await says(KEY, kept);
+      expect(kept(), drawn()).toBe(true);
+    } finally { await kill(); }
+  });
+});
