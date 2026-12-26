@@ -456,11 +456,16 @@ describe('the person’s own terminal, connected', () => {
     await b.stop();
   });
 
+  /** A card of a worker that runs as the user, and one any client may answer. */
+  const asksTwice = (b: Awaited<ReturnType<typeof frontOn>>): void => {
+    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true });
+    void b.asker.ask('which one?', ['staging', 'production'], { taskId: '7' });
+  };
+
   it('is marked as this machine’s, in the event every door hears and in the cards that wait, and no other card is', async () => {
     const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), heard: unknown[] = [];
     b.bus.subscribe((e) => { if (e.type === 'question.asked') heard.push(e.here); });
-    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true });
-    void b.asker.ask('which one?', ['staging', 'production'], { taskId: '7' });
+    asksTwice(b);
     const status = await handlers.get('status')?.(undefined);
     expect([heard, status?.ok === true ? statusResult.parse(status.value).pending.map((q) => q.here) : null]).toEqual([[true, undefined], [true, undefined]]);
     await b.stop();
@@ -469,8 +474,7 @@ describe('the person’s own terminal, connected', () => {
   it('takes only an option of that very prompt as a pick: one of another prompt is text', async () => {
     const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), moved: string[] = [];
     vi.spyOn(b.front, 'heard').mockReturnValue((id, then) => { moved.push(id); return then(); });
-    void b.asker.ask('run: ls', ['allow', 'deny'], { taskId: '7', kind: 'permission', here: true });
-    void b.asker.ask('which one?', ['staging', 'production'], { taskId: '7' });
+    asksTwice(b);
     const questionId = b.asker.pending().find((q) => q.options.includes('allow'))?.questionId;
     const answers = (answer: string): unknown => handlers.get('question.answer')?.({ questionId, answer }, undefined, () => Promise.resolve('window'));
     expect([await answers('deny'), moved]).toEqual([expect.objectContaining({ ok: false }), []]);

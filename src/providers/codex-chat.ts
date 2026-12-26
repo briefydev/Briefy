@@ -30,6 +30,7 @@ const WORDS: SeatWords = {
   refused: (_mode, why) => why,
 };
 const refusedFor = (why: string): string => `Codex did not open the thread your own lines have, so the chat’s other thread answers them (${why}). It is tried again when Briefy restarts or your Codex settings change`;
+const lateFor = (why: string): string => `Codex has not opened the thread your own lines have yet, so the chat’s other thread answers this one (${why}). Your next lines go to yours once it is open`;
 
 /** How long a line waits for its thread. Codex goes on opening it, and a later line finds it open. */
 const OPEN_S = 20;
@@ -37,20 +38,22 @@ const OPEN_S = 20;
 /** The thread of the user's own lines, opened before their line is put to it: one Codex refuses has then heard nothing
  *  of the line, which goes to the other thread. Refused once, it is not tried again on the same settings. */
 const yours = (thread: ReturnType<typeof threadOn>, prefix: () => string): Seat => {
-  let opening: Promise<Result<void, string>> | null = null, refusal: { readonly why: string; readonly on: unknown } | null = null;
+  type Refusal = { readonly said: string; readonly on: unknown };
+  let opening: Promise<Result<void, string>> | null = null, refusal: Refusal | null = null;
   const opened = async (): Promise<Result<void, string>> => {
     const r = await thread.ready?.(prefix()) ?? ok(undefined);
-    refusal = r.ok ? null : { why: r.error, on: await thread.settings?.() };
+    refusal = r.ok ? null : { said: refusedFor(r.error), on: await thread.settings?.() };
     return r;
   };
-  const stands = async (): Promise<boolean> => refusal !== null && (opening !== null || isDeepStrictEqual(refusal.on, await thread.settings?.()));
+  const stands = async (r: Refusal): Promise<boolean> => opening !== null || isDeepStrictEqual(r.on, await thread.settings?.());
   return {
     permits: async () => {
-      if (refusal !== null && await stands()) return refusedFor(refusal.why);
+      const held = refusal;
+      if (held !== null && await stands(held)) return held.said;
       const r = await inTime(OPEN_S, opening ??= opened().finally(() => { opening = null; }));
       if (r.ok) return null;
-      refusal ??= { why: r.error, on: undefined };
-      return refusedFor(refusal.why);
+      refusal ??= { said: lateFor(r.error), on: undefined };
+      return refusal.said;
     },
     provider: {
       ...thread,
