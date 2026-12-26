@@ -1,15 +1,22 @@
-// **What a task makes lands in your project folder.** Briefy's store names a kept file by its fingerprint (`kept.ts`),
-// which nobody finds in a file manager. So each version whose completion passed all its checks is saved at once into
-// `Exports/Drafts/`, and the version taken — the merge — into `Exports/Final/`: "final" is a folder, never a word in a name.
+// **What a task makes lands in your project folder** (the owner, 2026-11-29: "people who are editing videos will not need
+// github, they will want the videos on their device locally with well managed folder", then "cant we directly save it by
+// default in a user system as per your research in a well managed folder"). A file a check kept sat only in Briefy's
+// store, named by its fingerprint (`kept.ts`): the evidence, and nothing a person finds in Finder. So each version whose
+// completion passed all its checks is saved at once into `Exports/Drafts/`, and the version taken — the merge — into
+// `Exports/Final/`: drafts and finals apart by folder, "final" a folder and never a word in a name (the conventions
+// research: MASV's "[Project]_[CutStage]_…_[Version###]", PremiumBeat's hyphenated words, Clipchamp's Exports folder).
 //
 // **Only ever added to.** The folder is fixed here, never named by a repository file or a worker; it must be a real folder,
 // kept out of git by the repo's own ignore list before anything is written: the whole of it where git tracks nothing there,
-// else each file Briefy writes by its own exact line, so your files stay yours to commit and Briefy's are never committed.
-// A copy goes to a hidden temporary, is held to its fingerprint and size and flushed to the disk, and gets its name by a
-// link, which never replaces anything — or, on a disk with no hard links, by a rename onto an empty file Briefy has just
-// made under that name: a name already taken is the next version. Nothing here replaces, moves or deletes a file of yours;
-// the only files it removes in `Exports` are its own unfinished ones. A save never breaks the completion or the merge it
-// follows: what failed is said, and the file stays in Briefy's store.
+// and where git tracks files of yours in it, each file Briefy writes by its own exact line, so your files stay yours to
+// commit and a film of Briefy's is never committed — not by the merge card's `git add -A` either. A copy goes to a hidden
+// temporary, is held to its fingerprint and size and flushed to the disk, and gets its name by a link, which never
+// replaces anything — or, on a disk with no hard links, by a rename onto an empty file Briefy has just made under that
+// name where none was: a name taken — yours, an earlier version, one git tracks — is the next version. Nothing here replaces, moves or
+// deletes a file of yours; the only files it removes in `Exports` are its own: a name it made a moment before, where its
+// time ran out or its rename failed, and a gone daemon's hidden temporaries. A save never breaks the completion or the
+// merge it follows: what failed is said, and the file stays in Briefy's store. What a task made is read and said by
+// `core/made.ts` alone.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { chmod, copyFile, link, lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
