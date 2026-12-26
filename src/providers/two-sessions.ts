@@ -6,10 +6,11 @@ import { withAbort } from '../core/abort.js';
 import type { Stamped } from '../core/events.js';
 import { SET_TO_SANDBOX } from '../core/own-work.js';
 import { tryCatch } from '../core/result.js';
-import type { Launch, OpenedOn, Provider, StreamEvent } from './types.js';
+import type { AsYou, Launch, OpenedOn, Provider, StreamEvent } from './types.js';
 
-/** One session: `permits` puts a permission mode to it, and answers null where the CLI took it, else why not, as it said. */
-export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<string | null>; /** Whether its conversation is still there, where one can end with its process: asked as a turn sits. */ readonly holds?: () => Promise<boolean> };
+/** One session: `permits` puts a permission mode to it, and answers null where the CLI took it, else why not, as it said.
+ *  `tookUp`: whether what it opened has the chat's turns, where that is known only once `permits` has opened it. */
+export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<string | null>; readonly tookUp?: () => boolean; /** Whether its conversation is still there, where one can end with its process: asked as a turn sits. */ readonly holds?: () => Promise<boolean> };
 type Seats = {
   /** `mine`: whether the turn running now is this session's. */
   readonly open: (launch: Launch, on: OpenedOn, mine: () => boolean) => Seat;
@@ -21,21 +22,30 @@ type Seats = {
   readonly words?: SeatWords;
 };
 /** What the chat says of a line it runs in the sandbox: `boxed`, with why; `refused`, that why where the CLI would not. */
-export type SeatWords = { readonly boxed: (why: string) => string; readonly refused: (mode: string, why: string) => string };
+type SeatWords = { readonly boxed: (why: string) => string; readonly refused: (mode: string, why: string) => string };
 /** …where both sessions run as the person, and only whose words a session holds sets the two apart. */
-export const FILED_WORDS: SeatWords = { boxed: (why) => `The tasks this turn files start in Briefy’s sandbox: ${why}`, refused: (_mode, why) => why };
+const FILED_WORDS: SeatWords = { boxed: (why) => `The tasks this turn files start in Briefy’s sandbox: ${why}`, refused: (_mode, why) => why };
 type Sat = Awaited<ReturnType<NonNullable<Provider['sits']>>>;
 const BOXED: Sat = { launch: 'sandbox', holds: true };
 
 /** Which session a turn runs on, on a path that has two; nothing where it has one. */
 export const satOn = async (provider: Provider, turn: Parameters<NonNullable<Provider['sits']>>[0], signal: AbortSignal): Promise<Partial<Sat>> => (await provider.sits?.(turn, signal)) ?? {};
 
+/** Whose rows have always named their launch: one that does not is no session's. */
+const NAMES_LAUNCH = 'codex';
 /** What the chat opens on, off the newest row a CLI's saved conversation left: both sessions', where it had two. */
 export const openedOn = (row: Stamped | undefined, by: string | undefined): OpenedOn => {
   if (row?.type !== 'front.saved' || row.by !== by) return { resume: null };
+  if (by === NAMES_LAUNCH && row.launch === undefined) return { resume: null };
   const { id: resume, totals, other } = row, twin = other === undefined ? undefined : { resume: other.id, totals: other.totals };
   if (row.launch === 'yours') return { ...(twin ?? { resume: null }), yours: { resume, totals } };
   return { resume, totals, ...(twin === undefined ? {} : { yours: twin }) };
+};
+
+/** The conversations of `by` a chat goes on in, by the newest row its folder left. */
+export const savedOf = (row: Stamped | undefined, by: string): readonly string[] => {
+  const on = openedOn(row, by);
+  return [on.resume, on.yours?.resume].filter((id) => typeof id === 'string');
 };
 
 /** Said before the first command that runs so (`tools/as-you.ts`). */
@@ -88,6 +98,12 @@ const yoursOn = (open: (on: OpenedOn) => Seat, o: { readonly mode: () => string;
     if (at !== undefined) await opened.provider.tune?.(at);
     return opened;
   };
+  /** A saved conversation its CLI did not open is named no more, and the new one in its place was told nothing. */
+  const held = (): boolean => {
+    holds = live?.tookUp?.() ?? holds;
+    if (!holds && live?.tookUp !== undefined && on.resume !== null) { on = { resume: null }; o.blank(); }
+    return holds;
+  };
   const letGo = async (): Promise<void> => {
     const last = live;
     [seat, live] = [null, null];
@@ -120,7 +136,7 @@ const yoursOn = (open: (on: OpenedOn) => Seat, o: { readonly mode: () => string;
         throw said.error;
       }
       if (said.value !== null) throw new Error(o.refused(o.mode(), said.value));
-      return { launch: 'yours', holds };
+      return { launch: 'yours', holds: held() };
     },
   };
 };
@@ -135,7 +151,7 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
   const otherOf = (at: OpenedOn): Pick<Row, 'other'> => (at.resume === null ? {} : { other: { id: at.resume, totals: at.totals } });
   const boxed = (): Seat => {
     const seat = open('sandbox', boxAt);
-    seat.provider.saved?.named((id, totals) => { boxAt = { resume: id, totals }; heard.named?.(id, totals, otherOf(yours.on())); });
+    seat.provider.saved?.named((id, totals, of) => { boxAt = { resume: id, totals }; heard.named?.(id, totals, { ...of, ...otherOf(yours.on()) }); });
     return seat;
   };
   const yours = yoursOn((from) => {
@@ -213,3 +229,7 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     },
   };
 };
+
+/** The two sessions of a chat on a CLI that runs both as the person. */
+export const filingSeats = ({ dial, turn }: Pick<AsYou, 'dial' | 'turn'>, open: Seats['open'], on: OpenedOn): Provider =>
+  twoSeats({ mode: dial, turn, words: FILED_WORDS, open }, on);
