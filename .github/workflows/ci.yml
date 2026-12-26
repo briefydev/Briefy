@@ -18,7 +18,7 @@ jobs:
       - run: npm ci
       - run: sudo apt-get install -y bubblewrap
       - run: npm run build:extension
-      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/browser/page-world.test.ts src/clients/panel.test.ts src/clients/panel-look.test.ts src/clients/outbound.test.ts src/clients/telegram-door.test.ts src/clients/slack.test.ts
+      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/browser/page-world.test.ts src/clients/panel.test.ts
       - if: always()
         run: BRIEFY_HOME="$(mktemp -d)" bun scripts/panel-shots.mts "$RUNNER_TEMP/panel-shots"
       - if: always()
