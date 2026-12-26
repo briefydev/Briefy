@@ -22,6 +22,7 @@ import { roomArgs as droidArgs } from '../../workers/droid-room.js';
 import { roomArgs as kimiArgs } from '../../workers/kimi-room.js';
 import { roomArgs as grokArgs } from '../../workers/grok-room.js';
 import { roomArgs as crushArgs } from '../../workers/crush-room.js';
+import { ownArgs as crushOwnArgs } from '../../workers/crush-own.js';
 import { roomArgs as gooseArgs } from '../../workers/goose-room.js';
 import type { Readied } from '../../workers/room-door.js';
 import { roomOnlyAdapters } from '../../workers/index.js';
@@ -62,7 +63,7 @@ const ARGS: Readonly<Record<string, () => readonly string[]>> = {
   // Qwen's room passes Gemini's flags (`qwen-room.ts`).
   qwen: () => ARGS['gemini']?.() ?? [],
   kimi: () => kimiArgs({ session: SESSION, resume: true }),
-  crush: () => crushArgs({ home: '/h', resume: true }),
+  crush: () => [...crushArgs({ home: '/h', resume: true }), ...crushOwnArgs({ session: SESSION, resume: true })],
   goose: () => gooseArgs({ session: SESSION, resume: true }),
   grok: () => [...grokArgs({ session: SESSION, resume: false, first: FIRST }), ...grokArgs({ session: SESSION, resume: true })],
   droid: () => [...droidArgs({ session: SESSION, resume: true }), ...droidArgs({ session: SESSION, resume: false, first: FIRST })],

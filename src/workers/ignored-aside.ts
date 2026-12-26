@@ -93,12 +93,19 @@ const written = async (path: string, { at, excludes }: { readonly at: readonly A
   await writeOwnerOnly(await recordOf(path), JSON.stringify({ at: [...new Map(at.map((a) => [a.path, a])).values()], excludes }));
 };
 
+let adding: Promise<unknown> = Promise.resolve();
 /** Paths that are there from the start, added to the record with their stamps: what a room's start copies in after
  *  its cut. */
-export const addAtCut = async (path: string, rels: readonly string[]): Promise<void> => {
-  if (rels.length === 0) return;
-  const had = await atCut(path);
-  await written(path, { at: [...(had?.at ?? []), ...(await atCutAll(path, rels))], excludes: had?.excludes ?? '' });
+export const addAtCut = (path: string, rels: readonly string[]): Promise<void> => {
+  const added = async (): Promise<void> => {
+    if (rels.length === 0) return;
+    const had = await atCut(path);
+    await written(path, { at: [...(had?.at ?? []), ...(await atCutAll(path, rels))], excludes: had?.excludes ?? '' });
+  };
+  // Two that read the record together would each lose the other's paths.
+  const mine = adding.then(added);
+  adding = mine.catch(() => undefined);
+  return mine;
 };
 
 /** The record, or null where the checkout has none (cut before there was one, or its listing failed). */
