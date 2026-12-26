@@ -421,6 +421,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `/github ask` asks again before the next push, and `briefy doctor` shows it.
   `/effort low…max` sets how hard the models think; until you choose one, each agent CLI keeps the level its own
   settings give it, a worker on an API key or a local model keeps the model's own, and `/effort own` goes back to that. `/review off` skips the review.
+  A chat on Cursor or Copilot is set to the level you chose before your next line, in the same session, where that CLI
+  offers the level for its model. Where it does not, the CLI's own level stays. The chat says which level is in force when
+  it changes.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   It stays on the task's own CLI where that offers the model. Where several others do and one runs on a key of yours, or
@@ -1599,7 +1602,12 @@ in the sandbox too:
   and your CLI's own is typed `/cli init`; the menu lists it so. `/model`, `/effort`, `/resume`, `/clear` and `/login` are always
   Briefy's, because they act on the chat Briefy holds or on a sign-in; `/cli model` says so. This is for a line typed at your own keyboard: one sent from a phone or a script reaches the chat as words.
   `/logout`, `/permissions`, `/hooks`, `/sandbox` and `/add-dir` are never passed on: they change your CLI's sign-in or
-  what guards the chat, so Briefy tells you to run them in the CLI itself.
+  what guards the chat, so Briefy tells you to run them in the CLI itself. Cursor and Copilot list their commands once a
+  session is open, so the menu has them after the chat's first line. Copilot's other names for commands that are kept out,
+  such as `/yolo`, are kept out too. Its `/delegate`, `/share`, `/remote`, `/pr` and `/collect-debug-logs` can publish: Briefy asks you on a card first,
+  and without your yes the command is not sent. A use that only shows something, writes a file or ends the sharing needs
+  no card. If one of their commands changes the session's mode or permissions, Briefy puts them back
+  and says so: `/mode` is what changes them here.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
@@ -1715,6 +1723,8 @@ in the sandbox too:
     after a restart and after its process has ended, on the folder, model, mode and tool servers of today. Where the CLI
     cannot, has the session no longer, or gives Briefy no way to learn what a new session may do today, that session
     starts new on the summary and a note says so.
+  - A Cursor session goes on in Cursor's `agent` mode, the one its new sessions start in, once Cursor says it is in it. The
+    note gives the reason Cursor or Copilot gave where a saved session is not opened.
   - Where a Cursor or Copilot session that has answered refuses a line before anything came of it, the line is asked once
     more in a new session on the summary, and a note gives the reason. The chat goes on there if the new session takes
     the line, and stays on the old one if it does not.
