@@ -52,8 +52,11 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly present?: boolean;
   /** The caller's stop (Esc, its turn over): a wait for the person's browser gives up on it. */
   readonly signal?: AbortSignal;
+  /** How long the worker that drives the goal took to be ready, in ms: said on the goal's line. */
+  readonly borrowedMs?: number | undefined;
 };
 
+const MS_PER_S = 1000;
 const NO_LINK = 'browser: no link in this process';
 /** The line the planner reads when the site's login is kept (T43). */
 const LOGIN_KNOWN = 'login kept: the user\'s username and password for this site are kept by Briefy — type them as secrets ({"step":"type","ref":…,"secret":"username"} / "password"), never ask for them';
@@ -122,6 +125,7 @@ const whereSaid = (link: Backend, o: Outcome): Outcome => {
 export const goalsOn = (d: GoalDeps): Goals => {
   // The driver's clock starts after opening and the first look. Keep that clock intact;
   // this boundary counts the entire browser request, including its queue and failures.
+  const borrowed = d.borrowedMs === undefined ? '' : ` · worker borrowed after ${(d.borrowedMs / MS_PER_S).toFixed(1)} s`;
   const measured = async <T extends Page | Outcome>(kind: 'read' | 'do' | 'check', run: () => Promise<Result<T, string>>): Promise<Result<T, string>> => {
     const began = performance.now();
     let status = 'failed';
@@ -134,7 +138,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
       if (d.signal?.aborted === true) return err(TURN_STOPPED);
       throw cause;
     } finally {
-      d.log(`browser: ${kind} request ${status} · ${String(Math.round(performance.now() - began))} ms total`);
+      d.log(`browser: ${kind} request ${status} · ${String(Math.round(performance.now() - began))} ms total${borrowed}`);
     }
   };
   /** What every tab this caller opens builds its eye from (T6): the worker's own look and what it already knows. A

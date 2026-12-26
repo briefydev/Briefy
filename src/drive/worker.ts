@@ -23,6 +23,8 @@ export type WorkerDrive = {
   readonly pending: () => BrowserReply;
   readonly answer: (decision: string, text: string, signal?: AbortSignal) => Promise<BrowserReply>;
   readonly close: (why: string) => void;
+  /** How long the chat waited for this worker once it had its place, in ms. */
+  readonly borrowedMs?: number;
 };
 
 /** One chat tool call borrows a worker session while its original call owns the hands and result. `tell` hears what the
