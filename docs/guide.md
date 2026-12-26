@@ -584,6 +584,10 @@ gets it. A very large picture is drawn, and opened outside, from a smaller copy.
 macOS also a GIF, as its first frame, and an iPhone's HEIC photo. Elsewhere those two stay in the line as the file's path. A
 client you close and open again no longer shows earlier pictures.
 
+In your own chat on Codex, Codex makes pictures too where it is signed in with a ChatGPT plan: the row says where the file
+is, and the picture is drawn under it. On an API key each picture is billed, so Codex makes none there and the chat says so
+once.
+
 Ghostty's `xterm-ghostty` identity enables full colour and compact brand images even when `COLORTERM`
 or `TERM_PROGRAM` is missing. Terminal.app keeps its 256-colour palette and readable text icons.
 `NO_COLOR` and explicit `BRIEFY_CAPS` choices still apply. Inside tmux or screen, colour depth follows

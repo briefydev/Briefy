@@ -23,6 +23,7 @@ import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
 import { busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead, type Held } from './codex-installed.js';
+import { withPictures } from './codex-pictures.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
 import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
 import { toolsAlone } from './codex-servers.js';
@@ -184,13 +185,13 @@ const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined
  *  to inherit a home, this one went to the daemon in `~/.briefy` (2026-11-15, eight of eight bench chat turns failed). */
 const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string }, on: On): Promise<Readonly<Record<string, unknown>>> => {
   const own = opts.own !== undefined, under = await underWay(opts.cwd, on, { asked: own }); if (!under.ok) throw new Error(under.error);
-  const servers = mcpServersOf(under.value);
+  const servers = mcpServersOf(under.value.config);
   if (Object.hasOwn(servers, bridge.name)) throw new Error('owned MCP bridge name is already configured');
   const launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
   const h = own ? HARNESSED : BRIDGED;
   return { cwd: opts.cwd, sandbox: h.sandbox, approvalPolicy: h.approvalPolicy, approvalsReviewer: 'user', allowProviderModelFallback: false, ...(own ? {} : { environments: [] }),
     developerInstructions: [req.prefix, toolsSaid(toolsOf(opts), bridge.name), ...h.said].join('\n\n'),
-    config: { ...LISTS_OURS, features: offFor(LISTS_OURS.features, { own }), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd), ...learntOf(opts), ...shellOf(on.way), ...under.value,
+    config: { ...LISTS_OURS, features: withPictures(offFor(LISTS_OURS.features, { own }), under.value), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd), ...learntOf(opts), ...shellOf(on.way), ...under.value.config,
       mcp_servers: { ...servers, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
     } };
 };
@@ -225,7 +226,7 @@ const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, la
   const under = await underWay(opts.cwd, { server, way, heard }, { asked: harnessed(opts) }); if (!under.ok) return under;
   const mcp = await servedOf(hosting);
   // The token comes through the helper, never the config: the config is the CLI's command line (`mcp-http.ts`).
-  const config = mcp === null ? launch.config : { features: launch.features, mcp_servers: { briefy: { url: mcp.url, http_headers_helper: mcp.headersHelper, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } } };
+  const config = mcp === null ? launch.config : { features: withPictures(launch.features, under.value), mcp_servers: { briefy: { url: mcp.url, http_headers_helper: mcp.headersHelper, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } } };
   const h = harnessed(opts) ? HARNESSED : LOOKING;
   return ok({
     cwd: opts.cwd,
@@ -235,7 +236,7 @@ const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, la
     developerInstructions: [req.prefix, ...(hosting === null ? [] : [toolsSaid(hosting.tools)]), ...h.said, ...said].join('\n\n'),
     // The repo's AGENTS.md is the prefix's to carry (`prefix-segments.ts` notes, task row 95), on every path alike:
     // codex read it a second time from `cwd` (measured 2026-10-08: its codeword answered; with 0, "NONE").
-    config: { ...(harnessed(opts) ? {} : { model_reasoning_effort: modelEffort(opts) }), web_search: h.webSearch, project_doc_max_bytes: 0, ...shellOf(way), ...under.value, ...config, mcp_servers: { ...mcpServersOf(under.value), ...mcpServersOf(config) } },
+    config: { ...(harnessed(opts) ? {} : { model_reasoning_effort: modelEffort(opts) }), web_search: h.webSearch, project_doc_max_bytes: 0, ...shellOf(way), ...under.value.config, ...config, mcp_servers: { ...mcpServersOf(under.value.config), ...mcpServersOf(config) } },
   });
 };
 

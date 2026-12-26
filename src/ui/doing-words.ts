@@ -76,6 +76,7 @@ const SAYS: Readonly<Record<string, (i: Readonly<Record<string, unknown>>) => st
   edit: (i) => `changing ${or(fileOf(text(i['path'])), 'a file')}`,
   edit_file: (i) => `changing ${or(fileOf(text(i['path'])), 'a file')}`,
   web: (i) => (text(i['url']) !== '' ? `reading ${hostOf(text(i['url']))}` : `searching the web${text(i['query']) === '' ? '' : ` for ${text(i['query'])}`}`),
+  picture: () => 'making a picture',
   skill: (i) => (text(i['skill']) === '' ? 'using a skill' : `using your ${text(i['skill'])} skill`),
   wait: (i) => `waiting ${String(i['seconds'])} seconds`,
   agent: (i) => `asking a helper${text(i['description']) === '' ? '' : `: ${text(i['description'])}`}`,
@@ -107,7 +108,7 @@ export const afterDoing = (name: string, input: unknown): string => (AFTER[name]
 /** The tense a sentence of the front's takes once its call is back: `merging g10` → `merged g10` (the design, 2026-10-22:
  *  tense is status, a reference CLI's `Reading → Read`). The first word only; a word it does not know stays. */
 const PAST: Readonly<Record<string, string>> = {
-  asking: 'asked', reading: 'read', merging: 'merged', stopping: 'stopped', pausing: 'paused', resuming: 'resumed', removing: 'removed', opening: 'opened', telling: 'told',
+  asking: 'asked', making: 'made', reading: 'read', merging: 'merged', stopping: 'stopped', pausing: 'paused', resuming: 'resumed', removing: 'removed', opening: 'opened', telling: 'told',
   starting: 'started', changing: 'changed', publishing: 'published', setting: 'set', handing: 'handed', noting: 'noted', checking: 'checked', listing: 'listed',
   searching: 'searched', running: 'ran', using: 'used', working: 'worked', waiting: 'waited',
 };
@@ -119,7 +120,7 @@ export const pastOf = (doing: string): string => {
 /** **A call that was refused is said as not done** (walk 7, 2026-11-29: `⏺ Merged g1` stood over "goal g1 did not merge —
  *  it conflicts"): `merging g1` → `could not merge g1`. A word it does not know is said as its call failed. */
 const BASE: Readonly<Record<string, string>> = {
-  asking: 'ask', reading: 'read', merging: 'merge', stopping: 'stop', pausing: 'pause', resuming: 'resume', removing: 'remove', opening: 'open', telling: 'tell',
+  asking: 'ask', making: 'make', reading: 'read', merging: 'merge', stopping: 'stop', pausing: 'pause', resuming: 'resume', removing: 'remove', opening: 'open', telling: 'tell',
   starting: 'start', changing: 'change', publishing: 'publish', setting: 'set', handing: 'hand', noting: 'note', checking: 'check', listing: 'list',
   searching: 'search', running: 'run', using: 'use', working: 'work', waiting: 'wait',
 };
