@@ -798,6 +798,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
   screen shows: done where it is met, else the line says what is still missing.
+  When you stop the chat, or Briefy restarts, in the middle of a browser goal, the ended turn names what the goal
+  pressed or may have pressed, never what it typed, and the chat is told before your next line.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture can bring it back as a file: the visible part of the page, or the phone's screen,
   drawn in the chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's

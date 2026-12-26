@@ -53,6 +53,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly present?: boolean;
   /** The caller's stop (Esc, its turn over): a wait for the person's browser gives up on it. */
   readonly signal?: AbortSignal;
+  /** Hears a goal's presses in words before each run that makes them, and '' once the goal is done (`drive/acted.ts`). */
+  readonly pressed?: (said: string) => void;
   /** How long the worker that drives the goal took to be ready, in ms: said on the goal's line. */
   readonly borrowedMs?: number | undefined;
 };
@@ -128,13 +130,14 @@ export const goalsOn = (d: GoalDeps): Goals => {
   // this boundary counts the entire browser request, including its queue and failures.
   const borrowed = d.borrowedMs === undefined ? '' : ` · worker borrowed after ${(d.borrowedMs / MS_PER_S).toFixed(1)} s`;
   const measured = async <T extends Page | Outcome>(kind: 'read' | 'do' | 'check', run: (acted: Acted) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
-    const acted = actedOn(), halted = (): Result<T, string> => err([TURN_STOPPED, acted.said()].filter((x) => x !== '').join(' · '));
+    const acted = actedOn(d.pressed), halted = (): Result<T, string> => err([TURN_STOPPED, acted.said()].filter((x) => x !== '').join(' · '));
     const began = performance.now();
     let status = 'failed';
     try {
       const result = await run(acted);
       if (d.signal?.aborted === true) return halted();
       if (result.ok) status = 'done' in result.value && !result.value.done ? 'not done' : 'done';
+      if (status === 'done') acted.over();
       return result;
     } catch (cause) {
       if (d.signal?.aborted === true) return halted();
