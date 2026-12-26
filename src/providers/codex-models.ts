@@ -48,7 +48,7 @@ const TURN_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const levelOf = (req: ChatRequest, t: Thread): string | null => TURN_LEVELS.find((l) => l === req.effort) ?? t.level;
 
 /** What a turn asks of its thread. `picked`: the model you chose, which the thread keeps until a turn names another. */
-export type Asks = { readonly model?: string; readonly effort?: string; readonly picked?: string | undefined };
+export type Asks = { readonly model?: string; readonly effort?: string; readonly picked?: string | undefined; /** The mode Codex runs the turn in (`codex-plan.ts`). */ readonly collaborationMode?: unknown };
 export const ownAsks = (req: ChatRequest, t: Thread): Asks => {
   const effort = levelOf(req, t);
   return effort === null ? {} : { effort };
