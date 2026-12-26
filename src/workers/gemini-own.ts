@@ -96,6 +96,7 @@ export const silencedBy = (dir: string, env: NodeJS.ProcessEnv): string | null =
 const UNTRUSTED = 'your own Gemini has no record that you trust this repository, so this session asks you first';
 const PROJECT_LEFT = 'so Gemini is told not to trust it here: the project’s Gemini settings are left out, and Briefy still asks';
 const KEY_SAID = keySaid('GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL');
+const KEY_AGAIN = 'a key saved inside your own Gemini is not used in this tab, so Gemini asks for it here once';
 const NO_HOOKS = 'your Gemini settings turn hooks off, so your hooks and the project’s do not run here';
 const NO_VARIABLES = `the variables in your Gemini folder’s ${VARIABLES} are left out, since a sign-in can be among them`;
 const withoutExtensions = (names: readonly string[]): readonly string[] =>
@@ -128,10 +129,27 @@ export const geminiOwnStart = async (checkout: string, env: NodeJS.ProcessEnv): 
   const trusted = asksNoTrust(theirs) || (main !== null && saidOf(commentedIn(join(own, FOLDERS)), main) === 'trusted'), hooks = !hooksOff(theirs), silenced = silencedBy(checkout, env);
   const said = [
     ...(silenced === null ? (trusted ? [] : [UNTRUSTED]) : [`this checkout’s Gemini settings ${silenced}, ${PROJECT_LEFT}`]), ...(hooks ? [] : [NO_HOOKS]),
-    ...extensions, ...(variablesLeft(checkout, names, env) ? [NO_VARIABLES] : []), KEY_SAID, MEMORY,
+    ...extensions, ...(variablesLeft(checkout, names, env) ? [NO_VARIABLES] : []), MEMORY,
   ];
   return { trusts: trusted ? main : null, hooks, rules: NO_RULES, memory: null, hooksClosed: commandBox(checkout, env), said };
 };
+
+/** The kind of login that Gemini's settings choose, or Qwen's. */
+export const loginIn = (settings: Settings): unknown => sectionOf(sectionOf(settings, 'security'), 'auth')['selectedType'];
+const GOOGLE = 'oauth-personal', OWN_KEY = 'gemini-api-key';
+/** Whether the user's own Gemini signs in with Google, by their settings, the machine's or their terminal. */
+const withGoogle = (env: NodeJS.ProcessEnv): boolean =>
+  env['GOOGLE_GENAI_USE_GCA'] === 'true' || [commentedIn(defaultSettings(env)), theirSettings(env), commentedIn(machineSettings(env))].some((settings) => loginIn(settings) === GOOGLE);
+/** Whether a session with no sandbox may run on what the user's own Gemini does: any key, and never a sign-in with Google. */
+export const geminiPays = (): boolean => !withGoogle(process.env);
+/** What a session starts in, and whether a key given to Briefy pays for it. */
+type Paid = { readonly env: NodeJS.ProcessEnv; readonly keyed: boolean };
+/** Why a session has the sandbox for its login, or null. The project's choice outranks the login of a key given to Briefy too. */
+export const googleBox = (checkout: string, { env, keyed }: Paid): string | null =>
+  (loginIn(projectSettings(checkout)) === GOOGLE || (!keyed && withGoogle(env)) ? 'Gemini is set to sign in with Google here, and without the sandbox it runs on a key alone' : null);
+/** What the row says of the key a session runs on. */
+export const geminiKeySaid = ({ env, keyed }: Paid): readonly string[] =>
+  (keyed ? [KEY_SAID] : loginIn(theirSettings(env)) === OWN_KEY && (env['GEMINI_API_KEY'] ?? '') === '' ? [KEY_AGAIN] : []);
 
 /** What Gemini goes by in a session with no sandbox: the answer given for the session (`gemini-room.ts trustOf`), else the
  *  user's in this tab, which Gemini keeps in the tab's home. */

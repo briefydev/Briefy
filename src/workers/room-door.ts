@@ -78,6 +78,9 @@ const besideYours = (masked: Masked | null, workerId: string): Masked | null => 
 /** What a room's command line is made from: its session, whether it is taken up again, and a first prompt (`/again`). */
 export type Opening = Pick<RoomSpawn, 'session' | 'resume' | 'first'>;
 
+/** Whether a key given to Briefy pays for the session a home is made ready for. */
+export const givenKey = (opening: Pick<RoomSpawn, 'token'> | undefined): boolean => (opening?.token ?? null) !== null;
+
 /** A session the room names up front, or the same one taken up again. */
 export const sessionArgs = (r: Opening): readonly string[] => (r.resume ? ['--resume', r.session] : ['--session-id', r.session]);
 

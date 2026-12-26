@@ -40,9 +40,9 @@ import type { RoomCli, RoomDoor } from './adapter.js';
 import { createLoginMask } from './egress-link.js';
 import { doorOnly } from './login-mask.js';
 import { NeedsSandbox } from './own-start.js';
-import { HOOKLESS, QWEN_READS, qwenBoxes, qwenOwnStart, qwenTrust, settingsBox, theirSettings } from './qwen-own.js';
+import { accountBox, HOOKLESS, QWEN_KEY_SAID, QWEN_READS, qwenBoxes, qwenOwnStart, qwenPays, qwenTrust, settingsBox, theirSettings } from './qwen-own.js';
 import type { RoomVersions } from './room-cli.js';
-import { asGiven, doorLogin, roomDoor, type Readied } from './room-door.js';
+import { asGiven, doorLogin, givenKey, roomDoor, type Readied } from './room-door.js';
 import type { Titles } from './room-signals.js';
 import { roomArgs, variablesOf } from './gemini-room.js';
 import { type EventMap, heldFile, hooksFor, objectIn, roomWord, sameNames, writeInstructionsTo, writeMade } from './room-home.js';
@@ -153,15 +153,17 @@ const OPEN_FROM = '0.31.1';
 const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> =>
   Promise.resolve(newer(OPEN_FROM, version) ? `Qwen ${version} is too old for a tab with no sandbox: Briefy needs ${OPEN_FROM} or later` : null);
 /** A checkout may have settings that the repository does not. */
-const prepared: NonNullable<RoomDoor['prepare']> = ({ cwd, own, environment }) => {
-  const why = own === undefined ? null : settingsBox(cwd, variablesOf(environment));
-  return why === null ? Promise.resolve([]) : Promise.reject(new NeedsSandbox(why));
+const prepared: NonNullable<RoomDoor['prepare']> = ({ cwd, own, environment, opening }) => {
+  if (own === undefined) return Promise.resolve([]);
+  const env = variablesOf(environment), keyed = givenKey(opening), why = settingsBox(cwd, env) ?? (keyed ? null : accountBox(cwd, env));
+  return why === null ? Promise.resolve([...(keyed ? QWEN_KEY_SAID : []), ...own.said]) : Promise.reject(new NeedsSandbox(why));
 };
 
 export const qwenRoom = roomDoor({
   prepare: prepared,
   unheld,
   own: qwenOwnStart,
+  ownLogin: qwenPays,
   reads: QWEN_READS,
   boxes: qwenBoxes,
   // Qwen tells its start before it takes a prompt, whether or not it asks about trust (0.31.1).

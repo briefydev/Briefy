@@ -1110,8 +1110,8 @@ in the sandbox too:
   may still ask by its own prompt after your yes. The tab runs in the sandbox, and the row says why, where this Gemini
   does not load Briefy's extension, where Gemini is set to run in its own sandbox, and where the project's settings, or
   those of this machine, turn all hooks off or name the extensions that may load. That task then stays in the
-  sandbox, as does any task once work on it ran there; a new task is checked again. Where only the task's own checkout does so, Gemini is told not to trust it there, which leaves the project's settings out, and the row says so. The tab runs on
-  the key you gave Briefy. Your commands there find it in place of one you export, and a program they start can use it.
+  sandbox, as does any task once work on it ran there; a new task is checked again. Where only the task's own checkout does so, Gemini is told not to trust it there, which leaves the project's settings out, and the row says so. A key you
+  gave Briefy comes first: your commands there find it in place of one you export, and a program they start can use it.
   A tool
   server you signed in to may ask you to sign in again. In a tab in the sandbox your extensions are left out too, and the
   row names them. There, where Gemini works on a turn and Briefy
@@ -1121,8 +1121,8 @@ in the sandbox too:
   Qwen too. Your approval mode stays as you set it, and Qwen asks whether you trust the repository where its settings say
   so. Briefy adds its hooks and window title, turns off Qwen's own update, and keeps the tab's conversation with the tab.
   The tab does not use what your Qwen has saved in its memory, and what it saves there stays with the tab.
-  The tab runs on the key you gave Briefy, at the Model Studio address your Qwen settings name, or at the
-  mainland China one where they name none; the row says so. Your commands there
+  A key you gave Briefy comes first: the tab runs on it at the Model Studio address your Qwen settings name, or at the
+  mainland China one where they name none, and the row says so. Your commands there
   find that key and address in place of those you export, and a program they start can use the key. A model you set up with a key variable of its own uses that
   key. Qwen does not say who answered its prompt, so Briefy asks on a card at this machine, and Qwen may still ask by its
   own prompt after your yes. Qwen does not wait long for an answer, so a call you have not answered within about half a
