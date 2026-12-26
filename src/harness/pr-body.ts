@@ -9,7 +9,7 @@ import { NOT_TAKEN } from '../memory/goal-completion.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import type { Finding } from '../core/hunks.js';
 import { findingsOf, foundLines } from './findings.js';
-import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from './severity.js';
+import { fixesOf } from './review.js'; import { blockingIn, mustFixLine, openIn, settledSaid, unfixedIn } from './severity.js';
 import { filedEvent } from '../memory/task-filing.js';
 import { namesWork } from '../ui/links.js';
 import { unreadSaid } from './reviewed.js';
@@ -68,11 +68,11 @@ export const plainSummary = (summary: string): string => summary.replace(HOLD_NO
 
 /** The must-fix the one fix round left with nothing showing them fixed: a count alone, since anyone may read this page. */
 const unfixed = (found: readonly Finding[]): readonly string[] => { const n = unfixedIn(found).length; return n === 0 ? [] : [`${mustFixLine(n)} not shown fixed`]; };
-/** `4 nits`, `1 must-fix not shown fixed, 2 nits`: the review in one count, those never as nits. */
+/** `4 nits`, `1 must-fix not shown fixed, 2 nits, 1 fixed`: the review in one count, those and what is settled never as nits. */
 const counted = (found: readonly Finding[]): string => {
   const by = new Map<string, number>(), left = unfixedIn(found);
-  for (const f of found) if (!left.includes(f)) by.set(f.severity, (by.get(f.severity) ?? 0) + 1);
-  return [...unfixed(found), ...[...by].map(([severity, n]) => `${String(n)} ${severity}${n === 1 || severity === 'must-fix' ? '' : 's'}`)].join(', ');
+  for (const f of openIn(found)) if (!left.includes(f)) by.set(f.severity, (by.get(f.severity) ?? 0) + 1);
+  return [...unfixed(found), ...[...by].map(([severity, n]) => `${String(n)} ${severity}${n === 1 || severity === 'must-fix' ? '' : 's'}`), ...settledSaid(found)].join(', ');
 };
 
 /** A fix by Briefy's own task number, with no `#`: GitHub reads `#N` as an issue of the repo, and `fix #N` as closing it. */
@@ -85,7 +85,7 @@ const reviewed = (store: Store, row: TaskRow): readonly string[] => {
   // A fix whose round left nothing standing: the PR still says what was fixed (`round-check.ts`).
   if (found.length === 0 && fixes.length > 0) return ['review: its must-fix were fixed and re-checked clean', ...fixes.map((f) => `  - ${fixTask(f.id)}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
   if (found.length === 0) return [row.reviewFindings === null ? 'review: none ran' : 'review: nothing found'];
-  const blocking = found.some((f) => f.severity !== 'nit') || left.length > 0;
+  const blocking = blockingIn(found).length > 0 || left.length > 0;
   return [`review: ${counted(found)}${blocking ? '' : ', none blocking'}`, ...fixes.map((f) => `  - ${fixTask(f.id)}: ${f.state}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
 };
 
