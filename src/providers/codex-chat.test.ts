@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
+import type { Profile } from '../core/profile.js';
 import { isObject } from '../core/schema.js';
 import { tempDir } from '../workers/fixture.js';
 import type { AppServer, Notice } from './codex-app.js';
@@ -40,6 +41,9 @@ const world = {
   gone: new Set<string>(),
   /** The models Codex lists, each with the levels it takes; the first is its default. */
   models: [] as readonly (readonly [string, readonly string[]])[],
+  /** The modes Codex offers, and the one each thread was left in. */
+  modes: [] as readonly string[],
+  left: new Map<string, string>(),
   /** The skills Codex lists for the chat's folder. */
   skills: [] as readonly Table[],
 };
@@ -63,6 +67,7 @@ const startServer = (on: string): AppServer => {
     'account/read': () => ({ account: { type: world.login }, requiresOpenaiAuth: true }),
     'configRequirements/read': () => ({ requirements: world.asks === null ? null : { allowedApprovalPolicies: [world.asks] } }),
     'model/list': () => ({ data: world.models.map(([model, levels], i) => ({ id: model, model, isDefault: i === 0, defaultReasoningEffort: levels[0], supportedReasoningEfforts: levels.map((reasoningEffort) => ({ reasoningEffort, description: '' })) })), nextCursor: null }),
+    'collaborationMode/list': () => ({ data: world.modes.map((mode) => ({ name: mode, mode, model: null, reasoning_effort: null })) }),
     'skills/list': (params) => ({ data: [{ cwd: z.array(z.string()).parse(params['cwds'])[0], skills: world.skills, errors: [] }] }),
     'hooks/list': () => ({ data: [{ hooks: [] }] }),
     'thread/start': () => {
@@ -70,8 +75,10 @@ const startServer = (on: string): AppServer => {
       for (const [name, error] of world.fails) for (const watch of watchers) watch({ method: 'mcpServer/startupStatus/updated', params: { threadId: id, name, status: 'failed', error } });
       return { thread: { id }, model: 'gpt-x', ...asking() };
     },
-    'thread/resume': (_params, threadId) => ({ thread: { id: threadId }, model: 'gpt-x', ...asking() }),
+    'thread/resume': (_params, threadId) => ({ thread: { id: threadId }, model: 'gpt-x', ...(world.left.has(threadId) ? { collaborationMode: { mode: world.left.get(threadId) } } : {}), ...asking() }),
     'turn/start': (params, threadId) => {
+      const mode = z.object({ mode: z.string() }).safeParse(params['collaborationMode']).data?.mode;
+      if (mode !== undefined) world.left.set(threadId, mode);
       const line = z.array(z.object({ text: z.string().optional() })).parse(params['input']).map((i) => i.text ?? '').join('');
       setTimeout(() => { answer(threadId, line); }, 0);
       return { turn: { id: 'tu1' } };
@@ -117,8 +124,9 @@ beforeEach(() => {
   world.login = '';
   world.models = [];
   world.skills = [];
+  world.modes = [];
   setCatalog(EMPTY_CATALOG);
-  for (const kept of [world.alive, world.refuses, world.fails, world.turns, world.gone]) kept.clear();
+  for (const kept of [world.alive, world.refuses, world.fails, world.turns, world.gone, world.left]) kept.clear();
 });
 
 const calls = (on: string, method: string): readonly Table[] => world.asked.filter((a) => a.on === on && a.method === method).map((a) => a.params);
@@ -144,9 +152,10 @@ const startedOn = (ctx: CandidateContext, row: string): Candidate => {
 const chat = async (on: OpenedOn = { resume: null }, row?: string) => {
   const cwd = await tempDir(), mine = new Map<Launch, () => boolean>();
   let turn = 0;
+  const dial: { at: Profile } = { at: 'full-auto' };
   const door: OwnDoor = {
     permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined,
-    asYou: { start: () => (world.asks === null ? Promise.reject(new Error('not read by this path')) : Promise.resolve({ env: { GIT_CONFIG_COUNT: '1' }, done: () => undefined })), dial: () => 'full-auto', turn: () => `t${String(turn)}`, first: () => Promise.resolve(false) },
+    asYou: { start: () => (world.asks === null ? Promise.reject(new Error('not read by this path')) : Promise.resolve({ env: { GIT_CONFIG_COUNT: '1' }, done: () => undefined })), dial: () => dial.at, turn: () => `t${String(turn)}`, first: () => Promise.resolve(false) },
     apart: (its, launch) => { mine.set(launch, its); return { ...door, typed: () => launch === 'yours' && its() }; },
   };
   const ctx: CandidateContext = {
@@ -168,7 +177,7 @@ const chat = async (on: OpenedOn = { resume: null }, row?: string) => {
     return events;
   };
   const line = async (whose: 'mine' | 'theirs', content: string, o: Picked = {}): Promise<readonly StreamEvent[]> => stream(content, await sit(whose), o);
-  return { provider, sit, stream, line, mine, kept, model: started?.model ?? 'default' };
+  return { provider, sit, stream, line, mine, kept, dial, model: started?.model ?? 'default' };
 };
 const notes = (events: readonly StreamEvent[], kind: string): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === kind ? [e.text] : []));
 const usedIn = (events: readonly StreamEvent[]): readonly (readonly number[])[] => events.flatMap((e) => (e.type === 'done' ? [[e.usage.input, e.usage.output]] : []));
@@ -435,6 +444,85 @@ describe('the skills of the installed Codex in its chat', () => {
     expect(inputs(OTHER)).toEqual([[text('/ship the parser')]]);
     expect(calls(OTHER, 'skills/list')).toEqual([]);
     await c.provider.close();
+  });
+});
+
+describe('the plan mode of the installed Codex in its chat', () => {
+  const ON = z.object({ config: z.object({ tools: z.unknown().optional(), include_collaboration_mode_instructions: z.boolean().optional(), mcp_servers: z.record(z.string(), z.object({ disabled_tools: z.array(z.string()).optional() }).loose()) }).loose() }).loose();
+  /** What the thread was opened with, each time: Codex's question, its words on modes, and what Briefy's bridge leaves out. */
+  const openings = (on: string): readonly unknown[] => world.asked.filter((a) => a.on === on && (a.method === 'thread/start' || a.method === 'thread/resume')).map((a) => {
+    const { config } = ON.parse(a.params), bridge = Object.entries(config.mcp_servers).find(([name]) => name.startsWith('briefy_'))?.[1];
+    return [config.tools === undefined, config.include_collaboration_mode_instructions !== false, bridge?.disabled_tools ?? []];
+  });
+  const named = (on: string): readonly unknown[] => calls(on, 'turn/start').map((p) => p['collaborationMode']);
+  const mode = (name: string, model = 'gpt-x'): Table => ({ mode: name, settings: { model, reasoning_effort: null, developer_instructions: null } });
+  const NEVER = [false, false, []], PLANS = [true, true, ['ask_user']], OVER = [false, true, []];
+
+  it('plans in Codex’s own mode while the dial is at plan, says when that is over, and changes no other thread', async () => {
+    world.modes = ['plan', 'default'];
+    const c = await chat();
+    await c.line('mine', 'one');
+    c.dial.at = 'plan';
+    for (const whose of ['mine', 'mine', 'theirs'] as const) await c.line(whose, 'plan it');
+    c.dial.at = 'full-auto';
+    for (const text of ['do it', 'go on']) await c.line('mine', text);
+    expect(openings(OWN)).toEqual([NEVER, PLANS, OVER]);
+    expect(named(OWN)).toEqual([undefined, mode('plan'), mode('plan'), mode('default'), mode('default')]);
+    expect([openings(OTHER), named(OTHER)]).toEqual([[NEVER], [undefined]]);
+    await c.provider.close();
+  });
+
+  it('names the picked model in the mode', async () => {
+    world.modes = ['plan', 'default'];
+    const c = await chat();
+    c.dial.at = 'plan';
+    await c.line('mine', 'plan it', { model: 'gpt-big' });
+    expect(named(OWN)).toEqual([mode('plan', 'gpt-big')]);
+    await c.provider.close();
+  });
+
+  it('stays as it is on a Codex that offers no such mode, or cannot say', async () => {
+    for (const refused of [false, true]) {
+      world.asked.length = 0;
+      if (refused) world.refuses.set(`${OWN} collaborationMode/list`, 'unknown method');
+      const c = await chat();
+      c.dial.at = 'plan';
+      await c.line('mine', 'plan it');
+      expect([openings(OWN), named(OWN)]).toEqual([[NEVER], [undefined]]);
+      await c.provider.close();
+    }
+  });
+
+  it('ends the mode of a thread a restart left planning, before its first turn', async () => {
+    world.modes = ['plan', 'default'];
+    const before = await chat();
+    before.dial.at = 'plan';
+    await before.line('mine', 'plan it');
+    await before.provider.close();
+    world.alive.clear();
+    world.asked.length = 0;
+    const after = await chat(before.kept.on);
+    await after.line('mine', 'do it');
+    expect([openings(OWN), named(OWN)]).toEqual([[NEVER, OVER], [mode('default')]]);
+    await after.provider.close();
+  });
+
+  it('goes on after a restart in the saved thread, on the picked model, in plan mode and with the pictures of today’s login', async () => {
+    world.modes = ['plan', 'default'];
+    world.login = 'apiKey';
+    const before = await chat();
+    await before.line('mine', 'one', { model: 'gpt-big' });
+    await before.provider.close();
+    world.login = 'chatgpt';
+    world.asked.length = 0;
+    world.alive.clear();
+    const after = await chat(before.kept.on);
+    after.dial.at = 'plan';
+    await after.line('mine', 'plan it', { model: 'gpt-big' });
+    expect([openings(OWN), named(OWN)]).toEqual([[PLANS], [mode('plan', 'gpt-big')]]);
+    const again = z.object({ threadId: z.string(), config: z.object({ features: z.record(z.string(), z.boolean()) }) }).parse(calls(OWN, 'thread/resume')[0]);
+    expect([again.threadId, 'image_generation' in again.config.features, calls(OWN, 'thread/start')]).toEqual([before.kept.on.yours?.resume, false, []]);
+    await after.provider.close();
   });
 });
 

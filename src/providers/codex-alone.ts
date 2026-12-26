@@ -63,4 +63,8 @@ export const OWN_TOOLS_OFF = { shell_tool: false, unified_exec: false, apps: fal
  *  as they are: the chosen agent's own loop. Read off what 0.166.0 sent to a stand-in server that day (no model): the
  *  chat's first request went from 49,342 to 45,004 characters (`clock.sleep` and the two question tools gone), and a
  *  call to Briefy's tool through `exec` still ran, before and after the thread was resumed. */
-export const LISTS_OURS = { features: OWN_TOOLS_OFF, ...NO_QUESTION, include_collaboration_mode_instructions: false } as const;
+const LISTS_OURS = { features: OWN_TOOLS_OFF, ...NO_QUESTION, include_collaboration_mode_instructions: false } as const;
+/** The same thread while Codex plans on it, with its question and its words on modes; and once it has, with the words
+ *  alone, which end the mode. */
+export const listsIn = (planning: 'on' | 'over' | null): Readonly<Record<string, unknown>> =>
+  planning === null ? LISTS_OURS : { features: OWN_TOOLS_OFF, ...(planning === 'over' ? NO_QUESTION : {}) };

@@ -110,10 +110,11 @@ const userStep = (item: Readonly<Record<string, unknown>>, h: Heard): Step => {
   return said === '' ? nothing(h) : { heard: h, out: [{ type: 'steered', text: said, ref: text(item['clientId']) || undefined }], ended: false };
 };
 
-/** A message started or ended: its phase noted, and whatever of it was never streamed said now. */
+/** A message started or ended: its phase noted, and whatever of it was never streamed said now. A plan Codex proposes is
+ *  said whole as it ends: what it streams of one may differ from the plan. */
 const itemStep = (n: Notice, h: Heard): Step => {
   const item = n.params['item'];
-  if (!isObject(item) || item['type'] !== 'agentMessage') return nothing(h);
+  if (!isObject(item) || (item['type'] !== 'agentMessage' && item['type'] !== 'plan')) return nothing(h);
   const id = text(item['id']);
   const phased = h.phases[id] === undefined ? { ...h, phases: { ...h.phases, [id]: phaseOf(item) } } : h;
   if (n.method === 'item/started') return nothing(phased);

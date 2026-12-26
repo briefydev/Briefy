@@ -9,7 +9,7 @@ import { err, ok, toError, type Result } from '../core/result.js';
 import { causeIn, withCause } from '../core/fault.js';
 import { isObject, typeSaid } from '../core/schema.js';
 import { turnBridge } from '../core/runtime.js';
-import { LISTS_OURS, OWN_TOOLS_OFF } from './codex-alone.js';
+import { listsIn, OWN_TOOLS_OFF } from './codex-alone.js';
 import { factsOf } from './catalog.js';
 import { codexBinary } from './cli-bins.js';
 import { limited } from './context-size.js';
@@ -20,8 +20,9 @@ import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED } from './codex-heard.js';
 import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
-import { chosenAsks, modelOf, ownAsks, type Asks } from './codex-models.js';
-import { skillLine, type Said } from './codex-skills.js';
+import { modelOf, type Asks } from './codex-models.js';
+import { leftPlanning, planningOn, turnOf, type Dial, type Planning } from './codex-plan.js';
+import type { Said } from './codex-skills.js';
 import { bridgeName, busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead } from './codex-installed.js';
 import { withPictures } from './codex-pictures.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
@@ -54,7 +55,7 @@ export type CodexOptions = CliTurnOptions & {
     /** What the chat was told, where its two threads tell it once between them. */ readonly told?: Set<string>;
     /** Codex's own memory, where the user has it on, takes nothing from this thread. */ readonly unlearnt?: true;
     /** The conversation the chat saved for this thread: given, it saves its own. */ readonly on?: OpenedOn;
-    /** Each turn runs on the model its request names, and a line typed at this machine may name a skill. */ readonly picks?: true };
+    /** Each turn runs on the model its request names, and a line typed at this machine may name a skill. */ readonly picks?: true; /** Whether the chat's dial is at plan: given, Codex plans on this thread in its own mode. */ readonly plans?: Dial };
 };
 
 /** `Ahead`: an installed chat's alone. `holds`: whether its open thread has the chat's turns, on one that is saved. */
@@ -177,16 +178,17 @@ const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined
  *  launch fields or rename resumed tools.
  *  The bridge's launch — the verb, its owner file, its home — is every bridge's (`core/runtime.ts turnBridge`): left
  *  to inherit a home, this one went to the daemon in `~/.briefy` (2026-11-15, eight of eight bench chat turns failed). */
-const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string }, on: On): Promise<Readonly<Record<string, unknown>>> => {
+const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string; readonly planning: Planning }, on: On): Promise<Readonly<Record<string, unknown>>> => {
   const own = opts.own !== undefined, under = await underWay(opts.cwd, on, { asked: own }); if (!under.ok) throw new Error(under.error);
   const servers = mcpServersOf(under.value.config);
   if (Object.hasOwn(servers, bridge.name)) throw new Error('owned MCP bridge name is already configured');
   const launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
-  const h = own ? HARNESSED : BRIDGED;
+  // While it plans, Codex asks the user itself.
+  const h = own ? HARNESSED : BRIDGED, hidden = bridge.planning === 'on' ? ['ask_user'] : [];
   return { cwd: opts.cwd, sandbox: h.sandbox, approvalPolicy: h.approvalPolicy, approvalsReviewer: 'user', allowProviderModelFallback: false, ...(own ? {} : { environments: [] }),
-    developerInstructions: [req.prefix, toolsSaid(toolsOf(opts), bridge.name), ...h.said].join('\n\n'),
-    config: { ...LISTS_OURS, features: withPictures(offFor(LISTS_OURS.features, { own }), under.value), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd), ...learntOf(opts), ...shellOf(on.way), ...under.value.config,
-      mcp_servers: { ...servers, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
+    developerInstructions: [req.prefix, toolsSaid(toolsOf(opts).filter((t) => !hidden.includes(t.name)), bridge.name), ...h.said].join('\n\n'),
+    config: { ...listsIn(bridge.planning), features: withPictures(offFor(OWN_TOOLS_OFF, { own }), under.value), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd), ...learntOf(opts), ...shellOf(on.way), ...under.value.config,
+      mcp_servers: { ...servers, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve', ...(hidden.length === 0 ? {} : { disabled_tools: hidden }) } },
     } };
 };
 
@@ -265,7 +267,7 @@ type Given = { readonly base: Settings; readonly bridge: string };
  *  random name reserved for it, kept as long as the thread. */
 const installedBase = async (opts: CodexOptions, req: ChatRequest, o: { readonly file: string; readonly kept: Thread | null } & On): Promise<Given> => {
   const bridge = o.kept?.bridge ?? bridgeName();
-  return { bridge, base: await installedSettings(opts, req, { name: bridge, file: o.file }, o) };
+  return { bridge, base: await installedSettings(opts, req, { name: bridge, file: o.file, planning: await planningOn(o, opts.native?.plans) }, o) };
 };
 /** `jailing`: the sandbox the process starts in, where the thread runs in one (`codex-jail.ts`). */
 type Opening = { readonly req: ChatRequest; readonly gone: Thread | null; readonly harness: CodexHarness | null; readonly connection?: AppServer; /** What an installed chat's thread opens on (`installedBase`). */ readonly given: Given | null; readonly jailing: Jailing } & Omit<On, 'server'>;
@@ -302,9 +304,8 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const servers = serversTold(opts.native), policy = chatPolicy(own, { cwd: opts.cwd, inside: host.inside, said: servers.told });
   const saved = savedBy(opts.native);
   const heard: On['heard'] = (way, under, server) => { policy.heard(way, under, server); servers.on(under, server); };
-  const asks = (thread: Thread, req: ChatRequest): Promise<Asks> => (opts.native?.picks === true ? chosenAsks(req, thread, opts.cwd) : Promise.resolve(ownAsks(req, thread)));
-  const said = (thread: Thread, line: string): Promise<Said> => (opts.native?.picks === true && own?.typed?.() === true ? skillLine(thread.server, opts.cwd, line) : Promise.resolve({ text: line, items: [] }));
-  const running = (thread: Thread, req: ChatRequest, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...saved.told(thread), ...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); }, asks: () => asks(thread, req), said: (line: string) => said(thread, line) });
+  const turn = turnOf({ ...opts, own });
+  const running = (thread: Thread, req: ChatRequest, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...saved.told(thread), ...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); }, asks: () => turn.asks(thread, req), said: (line: string) => turn.said(thread, line) });
   let open: Promise<Result<Thread, string>> | null = null;
   const active: Active = { current: null };
   let last: Thread | null = null;
@@ -324,8 +325,8 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
     // Opened ahead, it has no turn yet to read a way from: an open thread stays on its own, and the turn reads one as it begins.
     const stays = onlyOpens(req) ? loadedOn(kept, at.connection) : null;
     const thread = await openedOn(req, kept, { ...at, way: stays?.way ?? await policy.way() });
-    if (!thread.ok || policy.known() || !(await policy.changed(thread.value.server, thread.value.answer))) return thread;
-    // Opened again before its first turn, on what this computer's settings leave it.
+    if (!thread.ok || !(leftPlanning(thread.value, opts.native?.plans) || (!policy.known() && await policy.changed(thread.value.server, thread.value.answer)))) return thread;
+    // Opened again before its first turn: on what this computer's settings leave it, or told that its plan mode is over.
     const left = await installedArchive(thread.value.server, thread.value);
     if (!left.ok) return left;
     await host.widened();
