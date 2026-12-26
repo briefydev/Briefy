@@ -645,7 +645,13 @@ runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
-tab per role; `/models` prints every model and what each role runs on;
+tab per role, and `/models` prints every model and what each role runs on. Codex answers the chat on its own login,
+which runs no task, so the worker and reviewer tabs have a Codex row of their own. Until you sign in to ChatGPT in
+Briefy, that row says so and <kbd>Enter</kbd> on it signs in. After that you choose Codex there; its models are listed
+once the role is on it, or in a search (`/`). A worker you did not choose then follows a chat on the installed Codex.
+It never follows that chat onto an OpenAI key: where only a key runs Codex, the row says `API key`, and tasks go there
+if you choose it. An installed CLI that only answers the chat, such as Cursor or Copilot, is named in one line on those
+tabs.
 `/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
 type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
 name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
@@ -789,6 +795,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
   screen shows: done where it is met, else the line says what is still missing.
+  When you stop the chat, or Briefy restarts, in the middle of a browser goal, the ended turn names what the goal
+  pressed or may have pressed, never what it typed, and the chat is told before your next line.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture can bring it back as a file: the visible part of the page, or the phone's screen,
   drawn in the chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
@@ -1147,12 +1155,16 @@ in the sandbox too:
   type is kept", with the CLI's name. What you type then goes once, in its order, to the program that runs. Gemini,
   Qwen, OpenCode, Kilo and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini and Qwen
   do so also while they ask about trust. Codex tells it only at the first prompt, so Briefy asks it for its hooks
-  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, the tab starts
-  again in the sandbox, as a new session of that CLI unless it was resumed, and the row says so. What you typed goes
-  there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
+  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, or 5 minutes from an OpenCode that
+  installs its plugin package first, the tab starts again in the sandbox, as a new session of that CLI unless it was
+  resumed, and the row says so. What you typed goes there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
   the first was heard, so your own start hooks and tool servers start twice. Where the second is not heard, the prompt
   is not given again: the row has its text and says that it may not have been read. Closing the tab ends the wait.
   This covers the start of the tab.
+- **The first OpenCode tab with no sandbox** can take a few minutes to start: OpenCode installs its own plugin package once in
+  each of its config folders, and loads no plugin before that. The row says so, and so it does where OpenCode waits for a start
+  you closed in the middle of it. Briefy installs nothing there. An install that is not done in 5 minutes is cut off: the tab
+  starts again in the sandbox, and the next tab with no sandbox starts the install again.
 - **Where the CLI marked ✳ may have a question for you first,** such as whether you trust the folder or approve a tool
   server the project names, it may not tell Briefy that it started before you answer. Briefy then checks its hook with
   that CLI in an empty folder. If it hears it there, the tab opens and you answer the question; if not, it starts in the

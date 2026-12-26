@@ -22,6 +22,12 @@ const metadata = z.object({ size: keeperSize, live: z.boolean(), news: z.array(k
 /** Keys as a holder of `protocol` takes them: bytes as base64 from 5 on, text before it, which is what it always took. */
 const keysFor = (protocol: number, bytes: Uint8Array): readonly [string, string] => (protocol >= KEYS_PROTOCOL ? ['keys', Buffer.from(bytes).toString('base64')] : ['type', Buffer.from(bytes).toString('utf8')]);
 
+/** How long a holder may take to open it, where its CLI's start takes longer than usual. */
+const openMostMs = async ({ room }: WorkerAdapter, { cwd }: Pick<SpawnOptions, 'cwd'>, open: RoomSpawn['open']): Promise<number | undefined> => {
+  const slow = open === undefined ? null : await room?.slowStart?.({ cwd, env: open.environment?.variables() ?? process.env }) ?? null;
+  return slow === null ? undefined : PTY.openInstallMs;
+};
+
 export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly room: RoomSpawn; readonly jail: JailSpec; readonly own: RoomDoor['own'] | undefined }): Worker => {
   let live = true;
   let attached = false;
@@ -82,9 +88,9 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
       sent = false;
       const own = await tryCatch(async () => (at.room.open === undefined ? undefined : at.own?.(o.cwd, at.room.open.environment?.variables() ?? process.env)));
       if (!own.ok) return err(`your own CLI’s setup could not be read: ${own.error.message}`);
-      const store = await storeAt(o.cwd);
+      const store = await storeAt(o.cwd), mostMs = await openMostMs(a, o, at.room.open);
       sent = true; asking = connected.value; asked.resolve(undefined);
-      return connected.value.call('open', keeperPacket(o, { ...at.room, ...(own.value === undefined ? {} : { own: own.value }) }, { adapter: a.capability.id, jail: at.jail, protocol: h.protocol, store }));
+      return connected.value.call('open', keeperPacket(o, { ...at.room, ...(own.value === undefined ? {} : { own: own.value }) }, { adapter: a.capability.id, jail: at.jail, protocol: h.protocol, store }), undefined, mostMs);
     };
     const first = await ask();
     if (first.ok || !first.error.startsWith(BOUNDARY_CHANGED)) return first;

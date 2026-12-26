@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { frameInput } from '../../evals/frame-fixture.js';
+import { frameInput, frontList } from '../../evals/frame-fixture.js';
+import { SHOWN_ROLES } from '../../core/roles.js';
 import { transcriptLines } from '../conversation.js';
 import { initial, reduce } from '../state.js';
 import { planReader } from './reader.js';
 import type { Stamped } from '../../core/events.js';
 
 const at = new Date(2026, 8, 16, 11, 35).getTime();
+/** The reader's lines, as one is heard. */
+const heard = (f: Parameters<typeof planReader>[0]): readonly string[] => planReader(f, null).map((r) => r.line.map((span) => span.text).join(''));
 const look = { depth: 'truecolor', theme: 'clay' } as const;
 
 describe('the reader speaks a glyph by the row it stands on (R11, R29, E62)', () => {
@@ -19,7 +22,7 @@ describe('the reader speaks a glyph by the row it stands on (R11, R29, E62)', ()
       { type: 'turn.done', turnId: 't1', usage: { input: 900, output: 300, cacheRead: 0, cacheWrite: 0 }, ttftMs: 300, totalMs: 12_200, model: 'qwen3:8b', seq: 5, at, repo: '' },
     ];
     const wrapped = transcriptLines(turn.reduce(reduce, initial('x')), 80, [], { look });
-    const said = planReader(frameInput({ wrapped }), null).map((r) => r.line.map((span) => span.text).join(''));
+    const said = heard(frameInput({ wrapped }));
     expect(said).toContain('you why');
     // The look-up is one folded line in the reference CLI's past tense (2026-10-22), its result inside the fold.
     expect(said).toContain('Read a.ts , 1.4s more');
@@ -36,12 +39,29 @@ describe('the reader reads the settings dialog', () => {
     const base = frameInput({});
     const f = { ...base, ui: { ...base.ui, settings: { tab: 0, row: 2, search: null, input: null } } };
     // The reader wraps at the frame's width; what is asserted is what is said, read end to end.
-    const said = planReader(f, null).map((r) => r.line.map((span) => span.text).join('')).join(' ').replace(/\s+/gu, ' ');
+    const said = heard(f).join(' ').replace(/\s+/gu, ' ');
     expect(said).toContain('settings, Work tab, 1 of 6. Tab moves between tabs, left and right change, Enter acts, slash searches, Escape closes.');
     expect(said).toContain('1. Mode: auto-edits, one of manual, auto-edits, full-auto, plan');
     expect(said).toContain('2. Send to GitHub: not read yet, one of ask, open PRs, merge, keep local');
     expect(said).toContain('3. Effort: not read yet, one of own, low, medium, high, xhigh, max (selected)');
     expect(said).toContain('5. Tasks at once: not read yet');
     expect(said).toContain('How deeply the models reason. Higher uses more tokens.');
+  });
+});
+
+describe('the reader reads the model picker', () => {
+  it('says the rows of the tab it is on, as its digits take them: a task row on the worker’s alone, with the sign-in it waits on', () => {
+    const base = frameInput({}), list = frontList();
+    const chat = { id: 'codex-native-thread:cli', model: 'default', mark: '', short: 'Codex · installed CLI', quota: 'plan' as const, priced: false, selected: false };
+    const cursor = { ...chat, id: 'acp:cursor', short: 'Cursor · installed CLI', login: { signedIn: null, billing: null, plan: null } };
+    const fronts = { ...list, fronts: [chat, cursor, ...list.fronts, { ...chat, id: 'codex-thread:cli', model: 'cli', short: 'Codex', taskOnly: 'sign-in' as const, login: { signedIn: false, billing: 'plan' as const, plan: 'ChatGPT' } }] };
+    const said = (pickFor: number): string => heard({ ...base, fronts, ui: { ...base.ui, picking: true, pickFor, pick: -1 } }).join(' ').replace(/\s+/gu, ' ');
+    const worker = said(SHOWN_ROLES.indexOf('worker')), own = said(SHOWN_ROLES.indexOf('front'));
+    expect(worker).toMatch(/1\. small.*2\. big.*3\. Codex.*needs a ChatGPT sign-in to run tasks/u);
+    expect(worker).toContain('Cursor answers the chat only');
+    expect(worker).not.toContain('installed CLI');
+    expect(own).toMatch(/1\. Codex.*installed CLI.*2\. Cursor.*3\. small.*4\. big/u);
+    expect(own).not.toContain('the chat only');
+    expect(own).not.toContain('sign-in to run tasks');
   });
 });

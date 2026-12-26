@@ -701,6 +701,55 @@ describe('a chat whose CLI saves its own conversation', () => {
     stillOne(at, next.seen);
   });
 
+  describe('after a turn that ended in a browser goal', () => {
+    const SAID = 'these may have run: click e2 "Send" · look at the page before doing any of them again';
+    type Cut = { readonly said?: readonly string[]; readonly end?: 'turn.error' | 'turn.done' };
+    /** A chat with one answered line, then a turn cut in a goal that said `said` of its presses. */
+    const cut = async (at: ReturnType<typeof cli>, { said = [SAID], end = 'turn.error' }: Cut = {}) => {
+      const store = memory(), first = booted(at.row('model-a'), store), { bus } = first.s.o;
+      await modelTurn(first.s, typed('hello'));
+      bus.emit({ type: 'turn.started', turnId: 't9', kind: 'chat', input: 'send it to Ada' });
+      for (const words of said) bus.emit({ type: 'turn.acted', turnId: 't9', goal: 'g1', said: words });
+      if (end === 'turn.done') bus.emit({ type: end, turnId: 't9', usage: EMPTY_USAGE, ttftMs: 1, totalMs: 2 });
+      else bus.emit({ type: end, turnId: 't9', message: `stopped · ${said.at(-1) ?? ''}` });
+      return { store, first };
+    };
+    const linesAfter = async (at: ReturnType<typeof cli>, s: Session): Promise<readonly string[]> => {
+      const from = at.answered.length;
+      for (const line of ['go on', 'and now?']) await modelTurn(s, typed(line));
+      return at.answered.slice(from).map((a) => a.line);
+    };
+    const times = (line: string | undefined): number => (line ?? '').split(SAID).length - 1;
+
+    it('is told of its presses once, before the next line', async () => {
+      const at = cli(), { first } = await cut(at), [next, later] = await linesAfter(at, first.s);
+      expect(next).toMatch(/^An earlier turn ended before its browser goal was answered[\s\S]*\n\ngo on$/u);
+      expect([times(next), later]).toEqual([1, 'and now?']);
+    });
+
+    it.each(['holds the conversation', 'lost it'])('is told of them once by the next daemon, where the CLI %s', async (cliNow) => {
+      const at = cli(), { store, first } = await cut(at);
+      if (cliNow === 'lost it') at.disk.clear();
+      const [next, later] = await linesAfter(at, booted(at.row('model-a'), store, first.last()).s);
+      expect(next).toMatch(/\n\ngo on$/u);
+      expect([times(next), later]).toEqual([1, 'and now?']);
+    });
+
+    it.each<readonly [string, Cut]>([['was done', { said: [SAID, ''] }], ['was answered in a turn that finished', { end: 'turn.done' }]])('is told nothing where the goal %s', async (_how, o) => {
+      const at = cli(), { first } = await cut(at, o);
+      expect(await linesAfter(at, first.s)).toEqual(['go on', 'and now?']);
+    });
+
+    it('is told again where the line that carried them was cut too, and not by a command’s end', async () => {
+      const at = cli(), { first } = await cut(at), { bus } = first.s.o;
+      bus.emit({ type: 'turn.started', turnId: 't10', kind: 'command', input: '/status' });
+      bus.emit({ type: 'turn.done', turnId: 't10', usage: EMPTY_USAGE, ttftMs: 1, totalMs: 2 });
+      bus.emit({ type: 'turn.started', turnId: 't11', kind: 'chat', input: 'go on' });
+      bus.emit({ type: 'turn.error', turnId: 't11', message: 'stopped' });
+      expect((await linesAfter(at, first.s)).map(times)).toEqual([1, 0]);
+    });
+  });
+
   it('opens on the recap, once, and says so, where the CLI no longer has the conversation', async () => {
     const at = cli(), next = await nextDaemon(at, () => { at.disk.clear(); });
     await modelTurn(next.s, typed('where were we?'));

@@ -41,7 +41,7 @@ const planOf = (prompt: string, { by = 'button', check = `You: ${WORDS}` }: How)
 onHost('a goal sends a chat message once, on one plan and one card, and none to somebody it was not shown', async () => {
   const sent: string[] = [];
   const served = () => serveApp({
-    routes: { '/form': chatPage('form'), '/plain': chatPage('div'), '/enter': chatPage('form'), '/renamed': chatPage('form'), '/unseen': chatPage('form') },
+    routes: { '/form': chatPage('form'), '/plain': chatPage('div'), '/enter': chatPage('form'), '/renamed': chatPage('form'), '/again': chatPage('form'), '/unseen': chatPage('form') },
     apis: { '/send': ({ query }) => { sent.push(`${query.get('to') ?? ''}: ${query.get('text') ?? ''}`); return { status: 200, body: {} }; } },
   });
   const groups = await onStand('goal-sends', served, (s, chrome, f) => {
@@ -66,17 +66,23 @@ onHost('a goal sends a chat message once, on one plan and one card, and none to 
       expect(got, got.line).toMatchObject(once);
       return held([['the message was sent once', true]]);
     }];
+    const onPage = (path: string, js: string) => async (): Promise<void> => {
+      const page = await attachTab(chrome, `${site}${path}`);
+      if (page === null) throw new Error('the goal has no tab on the page');
+      await evaluate(chrome, page, js);
+    };
     return [
       sends('/form', 'button'), sends('/plain', 'button'), sends('/enter', 'key'),
       ['/renamed', async () => {
-        const got = await goal('/renamed', { underCard: async () => {
-          const page = await attachTab(chrome, `${site}/renamed`);
-          if (page === null) throw new Error('the goal has no tab on the page');
-          await evaluate(chrome, page, `document.getElementById('to').textContent = 'Bob'`);
-        } });
+        const got = await goal('/renamed', { underCard: onPage('/renamed', `document.getElementById('to').textContent = 'Bob'`) });
         expect(got, got.line).toMatchObject({ done: false, sent: [], cards: 1 });
         expect(got.line).not.toContain('meant to do');
         return held([['nothing was sent', true]]);
+      }],
+      ['/again', async () => {
+        const got = await goal('/again', { underCard: onPage('/again', `{ const next = at('send').cloneNode(true); next.addEventListener('click', () => { void send(); }); at('send').replaceWith(next); }`) });
+        expect(got, got.line).toMatchObject(once);
+        return held([['a Send drawn again under the card is pressed once', true]]);
       }],
       ['/unseen', async () => {
         const got = await goal('/unseen', { check: 'Delivered' });
@@ -86,5 +92,5 @@ onHost('a goal sends a chat message once, on one plan and one card, and none to 
       }],
     ];
   }, { args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`] });
-  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['/form', true], ['/plain', true], ['/enter', true], ['/renamed', true], ['/unseen', true]]);
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['/form', true], ['/plain', true], ['/enter', true], ['/renamed', true], ['/again', true], ['/unseen', true]]);
 }, 120_000);

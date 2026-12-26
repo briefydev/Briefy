@@ -131,7 +131,11 @@ export const pickerKey = (c: KeyContext): Command[] => {
 
 const pickerTake = (c: KeyContext, list: PickerList, o: { readonly bar: number; readonly indexes: readonly number[]; readonly role: ReturnType<typeof pickTarget> }): Command[] => {
   const index = c.key.return ? o.bar : OPTION_DIGITS.indexOf(c.input);
-  return list.fronts[index] ? [{ type: 'pick', index: o.indexes[index] ?? index, role: o.role }] : keyTaken(list, index);
+  const row = list.fronts[index];
+  if (row === undefined) return keyTaken(list, index);
+  // Nothing runs on it yet, so it is signed in to and not chosen: the picker stays for the list that comes back.
+  if (row.taskOnly === 'sign-in') return [{ type: 'line', text: '/chatgpt sign in' }];
+  return [{ type: 'pick', index: o.indexes[index] ?? index, role: o.role }];
 };
 
 /** A key the picker offers (task row 109), taken: pasted on its card, or switched on — the picker closes for the card. The

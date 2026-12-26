@@ -44,6 +44,9 @@ root.subscribe((e) => {
 for (const kind of ['memory', 'command', 'task', 'unknown', 'event'] as const) void local({ bus: a }, `left-${kind}`, { kind, input: `line of ${kind}`, answer: () => never });
 // The two repos count their turns alike: one id, two turns.
 void asked(a, 'left', { hangs: true });
+// One browser goal of it was pressing, and one was done.
+a.emit({ type: 'turn.acted', turnId: 'left', goal: 'g1', said: 'these may have run: click "Send"' });
+for (const said of ['these may have run: click "Add"', '']) a.emit({ type: 'turn.acted', turnId: 'left', goal: 'g2', said });
 void asked(b, 'left', { hangs: true });
 const AWAKE_MS = 1000;
 setInterval(() => undefined, AWAKE_MS);

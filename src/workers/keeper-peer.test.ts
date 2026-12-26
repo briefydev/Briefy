@@ -105,13 +105,13 @@ describe('resident call cancellation', () => {
     } finally { peers.caller.close(); }
   });
 
-  it('lets an open wait for as long as a start may take, and no longer', async () => {
+  it.each([['a start may take', undefined, PTY.openMs], ['it is said to take', PTY.openInstallMs, PTY.openInstallMs]] as const)('lets an open wait for as long as %s, and no longer', async (_what, said, most) => {
     vi.useFakeTimers();
     const peers = pair(() => new Promise(() => undefined)), over = vi.fn();
     try {
-      const pending = peers.caller.call('open', {});
+      const pending = peers.caller.call('open', {}, undefined, said);
       void pending.then(over);
-      await vi.advanceTimersByTimeAsync(PTY.openMs - 1);
+      await vi.advanceTimersByTimeAsync(most - 1);
       expect(over).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(await pending).toEqual(err('the room holder call timed out'));

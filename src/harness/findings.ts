@@ -19,7 +19,7 @@ import { isObject } from '../core/schema.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { reviewRan, unreadSaid } from './reviewed.js';
-import { blockingIn, mustFixLine } from './severity.js';
+import { blockingIn, foundWord, mustFixLine, openIn, settledSaid } from './severity.js';
 import { shortReview } from './review-session.js';
 import { recordStands } from './review-state.js';
 import { chainOf } from './fix-line.js';
@@ -61,10 +61,10 @@ export const reviewerOf = (store: Store, id: string): string => {
 /** What the review said about this task, for everything that is not the pane. */
 export const findingsOf = (store: Store, id: string): readonly Finding[] => paneOf(store, id).findings;
 
-/** `blocker src/a.ts:12 — what is wrong`, the one way a finding is written into a printed report — and one the owner
- *  overruled says so after it. */
+/** `blocker src/a.ts:12 — what is wrong`, the one way a finding is written into a printed report — and one that is
+ *  settled opens on what settled it, with the user's reason after it where they set it aside. */
 export const foundLines = (findings: readonly Finding[]): readonly string[] =>
-  findings.map((f) => `${f.severity} ${placeOf(f)} — ${f.claim}${f.superseded === undefined ? '' : ` (superseded — the owner: ${f.superseded})`}`);
+  findings.map((f) => `${foundWord(f)} ${placeOf(f)} — ${f.claim}${f.superseded === undefined ? '' : ` (by the user: ${f.superseded})`}`);
 
 /** The same finding said again: its file and its claim, whatever line it has moved to. */
 const restates = (a: Finding, b: Finding): boolean => a.path === b.path && a.claim.trim() === b.claim.trim();
@@ -109,11 +109,11 @@ export const reviewFinished = (store: Store, id: string): boolean => {
   return row !== undefined && row.review?.state !== 'failed' && reviewedAlready(row, all, id) && runningReview(all, id) === undefined;
 };
 
-/** The count line: what stands in the way, and what was only worth saying. */
+/** The count line: what stands in the way, what is settled, and what was only worth saying. */
 const countLine = (findings: readonly Finding[]): string => {
   const blocking = blockingIn(findings).length;
-  const notes = findings.length - blocking;
-  return [mustFixLine(blocking), ...(notes === 0 ? [] : [`${String(notes)} note${notes === 1 ? '' : 's'}`])].join(' · ');
+  const notes = openIn(findings).length - blocking;
+  return [mustFixLine(blocking), ...settledSaid(findings), ...(notes === 0 ? [] : [`${String(notes)} note${notes === 1 ? '' : 's'}`])].join(' · ');
 };
 
 /** **Whether the review on record still answers for this task**: it covers the newest commit it answers for — the

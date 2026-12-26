@@ -269,6 +269,15 @@ describe('the Review tab inside its supplied interior', () => {
     expect(textOf(detail.at(-1) ?? { surface: 'none', cells: [] }).trim()).toBe('');
   });
 
+  it('says what settled a must-fix where its severity or its lane stood', () => {
+    const must = { path: 'redirect.ts', line: 58, severity: 'must-fix', claim: 'Validate the redirect.' };
+    const level = (finding: Review['findings'][number]): string | undefined => liveReview({ review: { ...REVIEW, findings: [finding] }, brief: '' }).files.find((f) => f.open)?.finding?.level;
+    const fixed = { ...must, severity: 'nit', fixed: must.claim };
+    expect([level(must), level({ ...must, superseded: 'meant' }), level(fixed)]).toEqual(['must-fix', 'set aside', 'fixed']);
+    const detail = (finding: Review['findings'][number]): string => lines(pane(65, { review: { ...REVIEW, findings: [finding] } })).filter((l) => l.includes('Validate the redirect.')).join('\n');
+    expect([detail(must), detail(fixed)]).toEqual([expect.stringMatching(/ blocking$/mu), expect.stringMatching(/ fixed$/mu)]);
+  });
+
   it.each([
     ['clay', 65], ['clay', 34], ['paper', 65], ['paper', 34],
   ] as const)('uses shared full-width bands that dim behind overlays in %s at %i columns', (theme, width) => {

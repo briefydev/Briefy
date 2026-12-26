@@ -21,7 +21,7 @@ import * as mergeWait from './merge-wait.js';
 import * as landed from './landed.js';
 import * as landsOn from './lands-on.js';
 import { createLandFix, refusedLanding } from './land-fix.js';
-import { blockingIn, setDown } from './severity.js';
+import { blockingIn, leftUnfixed } from './severity.js';
 import type { SessionTeller } from './tell-card.js';
 import { heldInShadow } from './shadow.js';
 import * as mergeCard from './merge-card.js';
@@ -770,7 +770,7 @@ describe('where the work stands when nothing more will happen to it', () => {
       const s = feedbackOn();
       try {
         s.review();
-        s.h.store.updateTask(s.of, { reviewFindings: JSON.stringify(FINDINGS.map((f) => setDown(f, 'its fix round could not start'))), lastAction: '2 must-fix kept as a note' });
+        s.h.store.updateTask(s.of, { reviewFindings: JSON.stringify(FINDINGS.map((f) => leftUnfixed(f, 'its fix round could not start'))), lastAction: '2 must-fix kept as a note' });
         s.h.bus.emit({ type: 'task.review-accepted', taskId: s.of, reviewTaskId: '', adapter: 'raw-openai', upTo: '', followups: '', noted: '2 must-fix kept as a note', findings: FINDINGS });
         await vi.waitFor(() => { expect(s.merge).toHaveBeenCalledTimes(1); });
         await settled();

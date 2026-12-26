@@ -18,7 +18,7 @@ import { nativeSaid, openedNative } from './dialogs.js';
 import { createFollow } from './follow.js';
 import { handsOn } from './hand-tab.js';
 import { capped, elsewhere, segments, wordsMerged, type Words } from './frames.js';
-import { inFrame, observationsOf, observationsOn, type Observations } from './observations.js';
+import { inFrame, observationsOf, observationsOn, payingSaid, type Observations } from './observations.js';
 import type { Request } from '../drive/flows.js';
 import type { Hands, Look, Ran } from '../drive/hands.js';
 import type { RunStep } from '../drive/plan.js';
@@ -301,11 +301,11 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     if (!ran.ok || at === undefined) return ran;
     return pressed(steps, ran.value, at, observations);
   };
-  const bindingsFor = (steps: readonly RunStep[], basis?: Look): Observations => observationsOf(basis?.kept.refs ?? trees.last(tabId)?.refs ?? [], steps);
+  const readFor = (basis?: Look): readonly Ref[] => basis?.kept.refs ?? trees.last(tabId)?.refs ?? [];
   const run = async (asked: readonly RunStep[], basis?: Look): Promise<Result<Ran, string>> => {
-    const steps = pageSteps.safeParse(asked);
+    const refs = readFor(basis), steps = pageSteps.safeParse(payingSaid(refs, asked));
     if (!steps.success) return err(`browser: a step the page cannot run — ${asked.find((x) => !pageSteps.element.safeParse(x).success)?.step ?? 'unknown'}`);
-    const observations = bindingsFor(asked, basis);
+    const observations = observationsOf(refs, asked);
     // Each invocation owns its bindings, including hand-created snapshots and off-screen geometry rereads.
     const hands = handsOn({ link, tabId: () => tabId, pictures: o.pictures, say: (line) => { said.push(line); }, keep: (path) => { pictures.push(path); }, tree: (ref) => treeFor(ref, observations), onPage: (page) => onPage(page, observations) });
     const ran = await hands.run(steps.data);
