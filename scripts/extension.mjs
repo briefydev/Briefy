@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ext = join(root, 'extension');
 /** The modules of `src` the extension runs, by their names there: each imports nothing itself. */
-const SHARED = ['core/fit'];
+const SHARED = ['core/fit', 'core/card-words'];
 /** The side panel's Markdown reader, one file with no import of its own, and its licence. */
 const READER = { from: 'markdown-it/browser', file: join(root, 'node_modules', 'markdown-it', 'dist', 'browser', 'markdown-it.esm.min.mjs'), licence: join(root, 'node_modules', 'markdown-it', 'LICENSE') };
 /** The pages, their styles and the mark, copied as they are. */
@@ -49,7 +49,12 @@ const destination = (fallbackDir) => {
 
 /** The modules the extension runs, its own, `SHARED` and `READER`, put side by side in `out`. */
 const copyModules = (build, out) => {
-  for (const file of readdirSync(join(build, 'extension'))) writeFileSync(join(out, file), besideIt(readFileSync(join(build, 'extension', file), 'utf8')));
+  for (const file of readdirSync(join(build, 'extension'))) {
+    const js = besideIt(readFileSync(join(build, 'extension', file), 'utf8')), missing = /^(?:import|export) .*from '(\.\.\/src\/[^']+)'/mu.exec(js);
+    // A browser loads no page whose module is not there, and says so nowhere the user looks.
+    if (missing !== null) throw new Error(`extension/${file} imports ${missing[1]}, which SHARED does not list`);
+    writeFileSync(join(out, file), js);
+  }
   for (const name of SHARED) cpSync(join(build, 'src', `${name}.js`), join(out, `${basename(name)}.js`));
   cpSync(READER.file, join(out, 'markdown-it.js'));
 };

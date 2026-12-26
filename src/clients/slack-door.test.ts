@@ -1,6 +1,7 @@
 // The Slack door's pure half (plan step 2c): Slack's envelopes read, a card drawn with its buttons, the app's manifest.
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { inboundAnswer } from './outbound.js';
 import { answeredOf, escaped, heardOf, MANIFEST_URL, messageOf } from './slack-door.js';
 
 const dm = (event: Record<string, unknown>): string => JSON.stringify({ type: 'events_api', envelope_id: 'e1', payload: { event: { type: 'message', channel_type: 'im', channel: 'D1', user: 'U1', text: 'what is running', ...event } } });
@@ -33,6 +34,12 @@ describe('what Briefy says in Slack', () => {
     ]);
     expect(messageOf({ text: 'task #7 done' }).blocks).toHaveLength(1);
     expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'mrkdwn', text: escaped('git push?\n→ allow') } }]);
+  });
+
+  it('reads Yes and No on a card answered with a letter, whose press still sends the letter', () => {
+    const buttons = z.object({ elements: z.array(z.object({ text: z.object({ text: z.string() }), value: z.string() })) }).parse(messageOf({ text: 'Carry on?', options: ['y', 'n'], questionId: 'q5' }).blocks.at(-1)).elements;
+    expect(buttons.map((b) => [b.text.text, inboundAnswer(b.value)])).toEqual([['Yes', { questionId: 'q5', answer: 'y' }], ['No', { questionId: 'q5', answer: 'n' }]]);
+    expect(answeredOf('Carry on?', 'y').text).toBe('Carry on?\n→ Yes');
   });
 
   it('hides a secret in the words, in the notice and on the card', () => {

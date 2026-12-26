@@ -200,7 +200,8 @@ describe('what a piece of work is called', () => {
     expect(said(brief)).toBe(brief);
     // A finished task's row says something else: its label stays before it, and ends where it was cut (the sixth walk,
     // 2026-11-29: unmarked, "…links whose title add search command: …" read as one sentence).
-    expect(said('count added with one test')).toBe('Add an exported count(items) function to cart.js that returns the total… count added with one test');
+    expect(said('count added with one test')).toBe('Add an exported count(items) function to cart.js that returns the total…: count added with one test');
+    expect(said('')).toBe('Add an exported count(items) function to cart.js that returns the total…');
     // The fifth walk, 2026-11-29: a label drops an ask's asides first, and the ask is still said once.
     expect([titled('8'), said(aside, '#8')]).toEqual(['Add a search command and an export command…', aside]);
   });

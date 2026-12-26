@@ -349,7 +349,7 @@ describe('a plan approved', () => {
   it('says each of its steps on a row of its own, by its title, a cut one marked', () => {
     const titles = { g1: 'add a search command and an export command', ...labels({ '7': SEARCH, '8': 'Add an export command that writes all links as JSON or CSV' }) };
     expect(drawn([ev({ type: 'goal.approved', goalId: 'g1', taskIds: ['7', '8'] })], titles)).toEqual([
-      '⏺ add a search command and an export command approved',
+      '⏺ add a search command and an export command: approved',
       '  ⎿  Add a search command that finds links whose title or URL contains all…',
       '     Add an export command that writes all links as JSON or CSV',
     ]);
@@ -362,7 +362,7 @@ describe('a cut title before other words', () => {
   it('ends in its mark on a finished task’s head, so the headline after it is not read as its end', () => {
     const rows = drawn([ev({ type: 'task.done', taskId: '7', summary: 'add search command: case-insensitive match.', confidence: 1, workerId: 'w7', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-7', firstDone: false, reviewOf: null })], labels({ '7': SEARCH }));
     // The whole card, inside its frame: said once, on the two rows a pane of 100 columns takes.
-    expect(rows.slice(1, -1).map((r) => r.replaceAll('│', '').trim())).toEqual(['⏺ Add a search command that finds links whose title or URL contains all… add search command:', 'case-insensitive match.']);
+    expect(rows.slice(1, -1).map((r) => r.replaceAll('│', '').trim())).toEqual(['⏺ Add a search command that finds links whose title or URL contains all…: add search command:', 'case-insensitive match.']);
   });
 });
 
@@ -380,7 +380,7 @@ describe('words you told a task', () => {
       ev({ type: 'task.paused', taskId: '17', why: 'by you', lift: '/resume 17' }),
       told({}), told({ by: 'briefy', text: 'Fix what the review found' }), told({ atResume: true, text: 'carry on' }),
     ], labels({ '17': brief }));
-    expect(rows.slice(-2)).toEqual(['⏺ Add a --json flag to the list command so that it prints every stored… keeps your message', '  ⎿  a test that list --json prints [] with no links']);
+    expect(rows.slice(-2)).toEqual(['⏺ Add a --json flag to the list command so that it prints every stored…: keeps your message', '  ⎿  a test that list --json prints [] with no links']);
     expect(rows.filter((r) => r.includes('keeps your message'))).toHaveLength(1);
     expect(rows.filter((r) => r.includes('paused'))).not.toHaveLength(0);
   });

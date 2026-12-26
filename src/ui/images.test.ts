@@ -38,7 +38,7 @@ describe('the box and the line', () => {
   });
 
   it('says the size where the terminal draws nothing', () => {
-    expect(fallbackLine(shot)).toBe('image · 1456×819 · not supported here');
+    expect(fallbackLine(shot)).toBe('picture, 1456×819: cannot be shown here');
   });
 });
 
@@ -106,7 +106,7 @@ describe('the bytes each protocol takes', () => {
     if (cut === null) throw new Error('nothing of the picture was left');
     expect(pictureBytes('iterm2', cut)).toContain(`height=8;preserveAspectRatio=1:${huge.png}`);
     const rows = pictureRows(huge, { to: 80, images: 'sixel', fold: { id: 'x', open: false } });
-    expect(rows.map((r) => r.cells.map((cell) => cell.text).join('').trim())).toEqual([expect.stringContaining('image · 2560×1600')]);
+    expect(rows.map((r) => r.cells.map((cell) => cell.text).join('').trim())).toEqual([expect.stringContaining('picture, 2560×1600')]);
     expect(pictureRows({ ...shot, width: 40, height: 40 }, { to: 80, images: 'sixel', fold: { id: 'x', open: false } })[0]?.picture).toBeDefined();
   });
 

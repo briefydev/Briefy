@@ -194,11 +194,12 @@ export const shownId = (said: string, titled: Lookup): string => {
 };
 
 /** **A pair's head as it is drawn**: its id verb as its work's title, its subject's ids too; and a pair about its own work
- *  (`forms.ts runningForm`: `#58  put the limiter on the retry path`) says its words once, whole, as its verb. */
+ *  (`forms.ts runningForm`: `#58  put the limiter on the retry path`) says its words once, whole, as its verb. Else a colon ends the title,
+ *  which is drawn in the ink of the words after it. */
 export const titledHead = (verb: string, subject: string, o: { readonly titled: Lookup; readonly ink: Ink }): { readonly verb: string; readonly subject: readonly Cell[] } => {
   const shown = shownId(verb, o.titled);
   const said = titledText(subject, o.titled).text;
-  return shown === verb ? { verb, subject: [c(o.ink, said)] } : { verb: '', subject: [c(o.ink, opensWith(said, shown) ? said : `${shown} ${said}`.trimEnd())] };
+  return shown === verb ? { verb, subject: [c(o.ink, said)] } : { verb: '', subject: [c(o.ink, said === '' ? shown : opensWith(said, shown) ? said : `${shown}: ${said}`)] };
 };
 /** A title cut to its label (`label`) still opens the words it was cut from, so they are said once (2026-11-26): read
  *  without its asides too, which a label drops first (`withoutAsides`). */

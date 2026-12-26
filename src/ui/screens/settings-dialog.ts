@@ -245,7 +245,7 @@ const rowHelp = (row: SettingRow, s: SettingsInput, o: { readonly at: At; readon
   ...wrapPlain(secondLine(row, s, o.at), o.width).map((text): HelpLine => ({ text, second: true })),
   ...wrapPlain(thirdLine(row, s), o.width).filter((t) => t !== '').map((text): HelpLine => ({ text, second: true })),
 ];
-const SEARCH_HELP = 'Type any word a setting uses: its name, what it does, or one of its choices.';
+const SEARCH_HELP = 'Type any word of a setting’s name, help or choices.';
 
 /** Where the help runs past its rows — a narrow screen — the last row takes what it can of the rest and ends in `…`,
  *  never stopping mid-sentence as if that were all. Plain there: a cut must not leave a code span open. */

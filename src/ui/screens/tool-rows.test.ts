@@ -163,7 +163,7 @@ describe('a failed call, a nested call, a question', () => {
     expect(rows).toHaveLength(1 + 12);
     expect(rows.slice(1).every((r) => text(r).trim() === '')).toBe(true);
     const said = callRows(shotOn('none'));
-    expect(said.map(text)).toEqual([expect.stringMatching(/^⏺ Read\(shot\.png\)/u), expect.stringContaining('⎿  image · 800×400 · not supported here')]);
+    expect(said.map(text)).toEqual([expect.stringMatching(/^⏺ Read\(shot\.png\)/u), expect.stringContaining('⎿  picture, 800×400: cannot be shown here')]);
     // Folded away with the call's lines.
     expect(callRows({ ...shotOn('kitty'), folded: true })).toHaveLength(1);
   });

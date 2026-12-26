@@ -274,6 +274,11 @@ describe('the Review tab inside its supplied interior', () => {
     const level = (finding: Review['findings'][number]): string | undefined => liveReview({ review: { ...REVIEW, findings: [finding] }, brief: '' }).files.find((f) => f.open)?.finding?.level;
     const fixed = { ...must, severity: 'nit', fixed: must.claim };
     expect([level(must), level({ ...must, superseded: 'meant' }), level(fixed)]).toEqual(['must-fix', 'set aside', 'fixed']);
+    const head = (finding: Review['findings'][number]): readonly (string | undefined)[] => {
+      const drawn = reviewScreen(liveReview({ review: { ...REVIEW, findings: [finding] }, brief: '' })).rows.find((r) => textOf(r).trimEnd().endsWith('  reviewer'));
+      return [drawn === undefined ? undefined : textOf(drawn).trim(), drawn?.surface];
+    };
+    expect([head(must), head({ ...must, superseded: 'meant' }), head(fixed)]).toEqual([['⚠ must-fix  reviewer', 'bad'], ['set aside  reviewer', 'base'], ['✓ fixed  reviewer', 'base']]);
     const detail = (finding: Review['findings'][number]): string => lines(pane(65, { review: { ...REVIEW, findings: [finding] } })).filter((l) => l.includes('Validate the redirect.')).join('\n');
     expect([detail(must), detail(fixed)]).toEqual([expect.stringMatching(/ blocking$/mu), expect.stringMatching(/ fixed$/mu)]);
   });

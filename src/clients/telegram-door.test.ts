@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';
-import { card } from './outbound.js';
+import { card, inboundAnswer } from './outbound.js';
 import { answerPress, botOf, chatGate, hearing, messagesTo, telegramOf, type Patience } from './telegram-door.js';
 import { z } from 'zod';
 
@@ -23,6 +23,11 @@ describe('the Telegram door', () => {
   it('draws a card\'s answers as buttons that carry the card back, and a card with nothing to press with none', () => {
     expect(messagesTo(42, card({ questionId: 'q3', text: 'git push?', options: ['allow', 'deny'] }))).toEqual([{ chat_id: 42, text: 'git push?', reply_markup: { inline_keyboard: [[{ text: 'allow', callback_data: 'q3|allow' }, { text: 'deny', callback_data: 'q3|deny' }]] } }]);
     for (const secret of [{}, { secret: true as const }]) expect(messagesTo(42, card({ questionId: 'q4', text: 'which?', options: [], ...secret })).at(0)).not.toHaveProperty('reply_markup');
+  });
+
+  it('reads Yes and No on a card answered with a letter, whose press still sends the letter', () => {
+    expect(messagesTo(42, card({ questionId: 'q5', text: 'Carry on?', options: ['y', 'n'] })).at(-1)?.['reply_markup']).toEqual({ inline_keyboard: [[{ text: 'Yes', callback_data: 'q5|y' }, { text: 'No', callback_data: 'q5|n' }]] });
+    expect(inboundAnswer('q5|y')).toEqual({ questionId: 'q5', answer: 'y' });
   });
 
   it('hides a secret in the words, one that would run over two messages too', () => {

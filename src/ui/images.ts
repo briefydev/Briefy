@@ -1,6 +1,6 @@
 // Pictures in a pane (T18 row 9): a screenshot a worker read, the browser's frame once there is one, drawn
 // where the terminal can — the kitty graphics protocol, iTerm2's inline images, sixel — and said where it
-// cannot: `image · 1456×819 · not supported here`. Which the terminal speaks is **asked once**, on the way in
+// cannot: `picture, 1456×819: cannot be shown here`. Which the terminal speaks is **asked once**, on the way in
 // (the Rust CLI's `pets/image_protocol.rs` shape): the kitty query, which a kitty-speaking terminal answers with
 // `OK`, and the primary device attributes, whose answer names sixel with a `4`. The environment's own guess
 // (`caps.ts imagesOf`) stands until a reply says more.
@@ -53,8 +53,11 @@ export const boxOf = (p: Picture, field: number, most = SMALL_ROWS): { readonly 
   return { cols: Math.max(1, Math.round((most * CELL_ASPECT * p.width) / p.height)), rows: most };
 };
 
+/** A picture that is not drawn, in words: its size where it is known, and why. */
+export const undrawnLine = (p: { readonly width?: number | undefined; readonly height?: number | undefined }, why: string): string =>
+  `picture${p.width === undefined || p.height === undefined ? '' : `, ${String(p.width)}×${String(p.height)}`}: ${why}`;
 /** What the pane says where the terminal draws no pictures. */
-export const fallbackLine = (p: Picture): string => `image · ${String(p.width)}×${String(p.height)} · not supported here`;
+export const fallbackLine = (p: Pick<Picture, 'width' | 'height'>): string => undrawnLine(p, 'cannot be shown here');
 
 type Placement = { readonly row: number; readonly column: number; readonly screen: { readonly cols: number; readonly rows: number }; readonly cell: ImageCell | null };
 const positive = (n: number): boolean => Number.isSafeInteger(n) && n > 0;

@@ -12,6 +12,7 @@
 // `telegramOf` now, made until Telegram answers it, and the updates loop outlives any outage.
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { answerLabel } from '../core/card-words.js';
 import { fit, partsOf } from '../core/fit.js';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { secretsHidden } from '../providers/keys.js';
@@ -94,7 +95,7 @@ const updatesIn = (got: Result<unknown, string>): Result<readonly Update[], stri
  *  last a card's answers as buttons that carry `<questionId>|<answer>` back (`outbound.ts inboundAnswer`) — none on a
  *  card with nothing to press (`outbound.ts card`). */
 export const messagesTo = (chatId: number, out: Outbound): readonly Readonly<Record<string, unknown>>[] => {
-  const buttons = out.options && out.questionId !== undefined ? { reply_markup: { inline_keyboard: [out.options.map((o) => ({ text: o, callback_data: `${out.questionId ?? ''}|${o}` }))] } } : {};
+  const buttons = out.options && out.questionId !== undefined ? { reply_markup: { inline_keyboard: [out.options.map((o) => ({ text: answerLabel(o), callback_data: `${out.questionId ?? ''}|${o}` }))] } } : {};
   return partsOf(secretsHidden(out.text), MAX_TEXT).map((text, i, all) => ({ chat_id: chatId, text, ...(i === all.length - 1 ? buttons : {}) }));
 };
 

@@ -83,7 +83,7 @@ const placedAt = (written: string): { readonly row: number; readonly col: number
 describe('a picture in a pane', () => {
   it('is one line saying its size where the terminal draws none', () => {
     const m = shotOn();
-    expect(m.frame().join('\n')).toContain('image · 640×320 · not supported here');
+    expect(m.frame().join('\n')).toContain('picture, 640×320: cannot be shown here');
     expect(m.term.written.join('')).not.toContain(`${ESC}_G`);
   });
 
@@ -327,7 +327,7 @@ describe('a picture in the chat', () => {
       { type: 'turn.picture', turnId: 't1', since: at - 1, id: 'a', undrawn: 'a JPEG is drawn on macOS only', seq: 2, at, repo: '' },
       { type: 'turn.picture', turnId: 't1', since: at - 1, id: 'b', width: 90, height: 60, undrawn: 'too heavy to draw here', seq: 3, at, repo: '' },
     );
-    expect(m.frame().join('\n')).toMatch(/image · a JPEG is drawn on macOS only[^]*image · 90×60 · too heavy to draw here/u);
+    expect(m.frame().join('\n')).toMatch(/picture: a JPEG is drawn on macOS only[^]*picture, 90×60: too heavy to draw here/u);
     m.app.quit();
   });
 
@@ -343,7 +343,7 @@ describe('a picture in the chat', () => {
 
   it('is one line with its size where the terminal draws none', () => {
     const m = chatWith('none');
-    expect(m.frame().join('\n')).toContain('image · 640×320 · not supported here');
+    expect(m.frame().join('\n')).toContain('picture, 640×320: cannot be shown here');
     m.app.quit();
   });
 
@@ -408,6 +408,6 @@ describe("a picture a worker's own program draws in its terminal", () => {
   });
 
   it('is one line with its size where the terminal draws none', () => {
-    expect(drawnIn('none').frame).toContain('chart:image · 4×4 · not supported here');
+    expect(drawnIn('none').frame).toContain('chart:picture, 4×4: cannot be shown here');
   });
 });

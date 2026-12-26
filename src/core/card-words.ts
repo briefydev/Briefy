@@ -17,4 +17,7 @@ export const NOT_SEVERAL = 'this card takes one answer, and a list was sent: not
 export const pickedSaid = (picked: readonly string[]): string => picked.join(', ');
 /** One answer to a card that takes several, from a place that can send only one: whoever asked is told, so it is never read as all of them. */
 export const onlyOne = (answer: string): string => `${answer} (answered from a place that can send only one choice; others may hold too)`;
+/** What an answer of one letter reads as wherever a card is drawn; the answer sent stays the letter. */
+export const ANSWER_LABELS: ReadonlyMap<string, string> = new Map([['y', 'Yes'], ['n', 'No']]);
+export const answerLabel = (answer: string): string => ANSWER_LABELS.get(answer) ?? answer;
 export const CARD_SECRET = 'a secret: answer it in Briefy, where it shows as dots — never type it here';

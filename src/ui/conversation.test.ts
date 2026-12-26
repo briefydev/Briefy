@@ -134,7 +134,7 @@ describe('chat reflow on resize', () => {
 
   const cases = [
     ['failure', news(failure), [], failure],
-    ['feed', feed, [], `${title} paused for an update`],
+    ['feed', feed, [], `${title}: paused for an update`],
     ['asking', news('The task is paused.'), offer, 'Resume #2085?'],
     ['reply', reply, [], title],
     ['memory', memo, [], title],
@@ -797,7 +797,7 @@ describe('chat reflow on resize', () => {
                                ││                                                                                           │ 
                                ││ ╭───────────────────────────────────────────────────────────────────────────── paused ─╮  │ 
                                ││ │ ⏺ Research and design only; attend to the complete retry and recovery behavior in    │  │ 
-                               ││ │   every client paused for an update                                                  │  │ 
+                               ││ │   every client: paused for an update                                                 │  │ 
                                ││ ╰──────────────────────────────────────────────────────────────────────────────────────╯  │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
@@ -836,7 +836,7 @@ describe('chat reflow on resize', () => {
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││ ╭─────────────────────────────────────────────────────────────────────────────────────────── paused ─╮  ││                                                                 │
-                               ││ │ ⏺ Research and design only; attend to the complete retry and recovery behavior in every client     │  ││                                                                 │
+                               ││ │ ⏺ Research and design only; attend to the complete retry and recovery behavior in every client:    │  ││                                                                 │
                                ││ │   paused for an update                                                                             │  ││                                                                 │
                                ││ ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯  ││                                                                 │
                                ││                                                                                                         ││                                                                 │
@@ -877,7 +877,7 @@ describe('chat reflow on resize', () => {
                                ││ ╭───────────────────────────────────── paused ─╮  │ 
                                ││ │ ⏺ Research and design only; attend to the    │  │ 
                                ││ │   complete retry and recovery behavior in    │  │ 
-                               ││ │   every client paused for an update          │  │ 
+                               ││ │   every client: paused for an update         │  │ 
                                ││ ╰──────────────────────────────────────────────╯  │ 
                                ││                                                   │ 
                                ││                                                   │ 
@@ -2794,11 +2794,11 @@ describe('a goal while its planner works', () => {
   it('ticks a line under the answer with the planner’s step and its clock, and settles it in place once planned', () => {
     const planning = drawn(events, 25_000);
     // Called by its own words, never `goal g1` (the owner, 2026-10-29: "a user may not like to see goal everywhere").
-    const line = planning.findIndex((r) => /build a url shortener\s+planning/u.test(r));
+    const line = planning.findIndex((r) => /build a url shortener:\s+planning/u.test(r));
     expect(line).toBeGreaterThan(planning.findIndex((r) => r.includes('The plan card follows')));
     expect(planning[line + 1]).toMatch(/writing the plan.*0m24s/u);
     const planned = drawn([...events, { type: 'goal.planned', goalId: 'g1', line: 'build a url shortener', tasks: [{ line: 'a', mode: 'implement', dependsOn: [] }, { line: 'b', mode: 'implement', dependsOn: [0] }], estimate: null, note: '', file: '', ...at(6, 30_000) }], 31_000);
-    expect(planned.some((r) => /build a url shortener\s+planned\s+2 tasks/u.test(r))).toBe(true);
+    expect(planned.some((r) => /build a url shortener:\s+planned\s+2 tasks/u.test(r))).toBe(true);
     expect(planned.join('\n')).not.toMatch(/writing the plan/u);
   });
 
@@ -2809,7 +2809,7 @@ describe('a goal while its planner works', () => {
 
   it('names a goal by the words Briefy heard for it, by its id where it heard none, and draws the reply as written', () => {
     const merged = drawn([...events, { type: 'goal.merged', goalId: 'g1', branch: 'feat/url-shortener', ...at(6, 30_000) }, { type: 'goal.merged', goalId: 'g2', branch: 'fix/login', ...at(7, 31_000) }], 32_000);
-    expect([merged.some((r) => /build a url shortener\s+merged\s+feat\/url-shortener/u.test(r)), merged.some((r) => /\bg2\s+merged\s+fix\/login/u.test(r))]).toEqual([true, true]);
+    expect([merged.some((r) => /build a url shortener:\s+merged\s+feat\/url-shortener/u.test(r)), merged.some((r) => /\bg2\s+merged\s+fix\/login/u.test(r))]).toEqual([true, true]);
     // The reply says `goal g1`, and is drawn as it was written.
     expect(merged.some((r) => r.includes('→ goal g1: planning the url shortener'))).toBe(true);
   });

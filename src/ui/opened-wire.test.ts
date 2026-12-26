@@ -76,6 +76,12 @@ describe('the report', () => {
       (await reportRows(tracing({ 'task.reviewed': [reviewed] }, { 'board.list': [ROW], 'board.report': JSON.stringify(REPORT), 'task.findings': findings }))).map((l) => l.trim());
     const aside = { ...must, superseded: 'meant' }, fixed = { ...must, severity: 'nit', fixed: must.claim }, unfixed = { ...must, severity: 'nit', unfixed: must.claim };
     expect(await report(fixed, aside)).toEqual(expect.arrayContaining(['✓ every must-fix settled · 1 fixed · 1 set aside — read by x-opus-5', expect.stringMatching(/^• fixed src\/util\.js:12/u), expect.stringMatching(/^• set aside src\/util\.js:12/u)]));
+    const drawn = await report(must, aside), at = (part: RegExp): number => drawn.findIndex((l) => part.test(l));
+    const order = [at(/Review.*─/u), at(/^• set aside src\/util\.js:12/u), at(/Risks or follow-ups/u), at(/^• must-fix src\/util\.js:12/u)];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
+    expect(drawn.join(' ')).toContain('remove(id) drops the store — meant');
+    expect((await report(aside)).join('\n')).not.toContain('Risks or follow-ups');
     for (const open of [must, unfixed]) expect(await report(aside, open)).toContain('✗ 2 must-fix → #5 takes them — read by x-opus-5');
   });
 

@@ -1,5 +1,6 @@
 // The chat's pictures (`turn.picture`): held a few at a time, and drawn under the line you typed or the call that gave one.
 import type { Stamped } from '../core/events.js';
+import { undrawnLine } from './images.js';
 import type { ImageProtocol } from './paint/image.js';
 import type { Row } from './paint/model.js';
 import { pictureFold, pictureLine, pictureRows } from './screens/picture-rows.js';
@@ -35,8 +36,7 @@ type Drawing = PictureDrawing & { readonly width: number; readonly folds: Readon
 export const chatPictures = (seq: number, d: Drawing, subject: string): readonly Row[] =>
   (d.pictures.get(seq) ?? []).flatMap((pic) => {
     const { png, width, height } = pic;
-    const size = width === undefined || height === undefined ? '' : ` · ${String(width)}×${String(height)}`;
-    if (png === undefined || width === undefined || height === undefined) return [pictureLine(`image${size} · ${pic.undrawn ?? 'not drawn'}`, { to: d.width })];
+    if (png === undefined || width === undefined || height === undefined) return [pictureLine(undrawnLine(pic, pic.undrawn ?? 'not drawn'), { to: d.width })];
     const id = pictureFold(pic.id);
     return pictureRows({ png, width, height }, { to: d.width, images: d.images, fold: { id, open: d.folds[`${subject}:${id}`] === true }, room: d.room });
   });

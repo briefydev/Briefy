@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../../core/events.js';
 import { paneOnWorker, rowTexts } from '../../evals/frame-fixture.js';
 import { cockpitFrom } from './cockpit-live.js';
-import { cockpitScreen } from './cockpit.js';
+import { cockpitScreen, emptyRows } from './cockpit.js';
 import type { FrameInput } from './frame.js';
 
 const TASK = '1';
@@ -71,6 +71,11 @@ describe('an empty diff pane says what it is doing (task row 62)', () => {
     const below = drawn.slice(head + 1, head + 7).map((row) => row.split('│').at(-2)?.trim() ?? '');
     expect(below).toEqual(['', '3 files planned', 'a.ts', 'b.ts', 'c.ts', 'base 2033e91']);
     expect(diffText([created, started, DONE], { taskId: TASK, hunks: [] })).not.toContain('planned');
+  });
+
+  it('leaves `watching` out of a pane too narrow for it, and cuts no word', () => {
+    const said = (cols: number): string => (emptyRows({ task: TASK, hunks: [] }, cols)[0] ?? []).map((cell) => cell.text).join('');
+    expect([said(25), said(24)]).toEqual(['no changes yet · watching', 'no changes yet']);
   });
 
   // The review of task #693: a planner may send `files: []`, which named none, and the pane then listed nothing although the
