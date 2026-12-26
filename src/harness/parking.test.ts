@@ -443,7 +443,7 @@ describe('the strict vendor itself', () => {
 // Only what the worker marks as needing an answer is a card. What it leaves open is said on the task, and the next leg
 // goes on at once.
 describe('a checkpoint that asks nothing', () => {
-  it('raises no card, and its next leg runs at once', async () => {
+  it.each(Array.from({ length: 40 }, (_, i) => i))('raises no card, and its next leg runs at once %i', async () => {
     const sent: string[] = [];
     const nothingAsked = emptyCheckpoint({ goal: 'make the proof', remaining: ['make the proof'], open_questions: ['None — the brief covers every case.', 'n/a', '—', 'Database choice is yours: Postgres or SQLite', ''] });
     const adapter = adapterOf((o) => async function* send(input: string): AsyncGenerator<WorkerEvent> {
