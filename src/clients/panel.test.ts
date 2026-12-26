@@ -323,7 +323,7 @@ describe('panelDoor', () => {
     back('q', 'ask_user', 'this one');
     back('x', 'shell', 'ok');
     call('late', 'shell', { command: 'npm test' });
-    c.emit({ type: 'turn.error', turnId: 't1', message: 'interrupted', stopped: true, ...stamp });
+    c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp });
     back('late', 'shell', 'ok');
     const step = (callId: string, state: string, text: string): Said => ({ type: 'step', turnId: 't1', callId, state, text });
     expect(p.said.slice(rest)).toEqual([
@@ -335,7 +335,7 @@ describe('panelDoor', () => {
       step('r', 'failed', 'Could not read a.ts'),
       step('late', 'running', 'Running tests'),
       { type: 'done', turnId: 't1' },
-      { type: 'line', text: 'error: interrupted' },
+      { type: 'line', text: 'stopped — you interrupted it' },
     ]);
   });
 
