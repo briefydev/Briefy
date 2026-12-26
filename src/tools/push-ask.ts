@@ -136,7 +136,9 @@ export const pushAsks = async (decide: Decide, run: Run): Promise<{ readonly env
       ended.abort();
       await tryCatch(() => answeredIn(dir));
       watch.close();
-      await Promise.all([...[dirname(dir), answersOf(dir)].map((made) => rm(made, { recursive: true, force: true })), close?.()]);
+      // The requests' folder first: a hook that finds it gone says that its run has ended.
+      await rm(dirname(dir), { recursive: true, force: true });
+      await Promise.all([rm(answersOf(dir), { recursive: true, force: true }), close?.()]);
     },
   };
 };
