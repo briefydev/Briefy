@@ -18,7 +18,8 @@ read. Whichever answers, the script checks the release's signature and the binar
 copy installed that way updates itself, looking each time you open a window and every hour: it restarts between agent turns, or after two minutes if they are still going
 (`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). A pill at the right end of the
 status line says where an update stands — a release out, downloading, ready and waiting for the restart, updated, or
-failed — and a press on it runs `/update`, which checks now and links the release notes.
+failed — and a press on it runs `/update`, which checks now and links the release notes. With no news of Briefy’s own,
+the pill counts what is new for your agents, and a press installs their updates (see `/update agents` below).
 
 Run again while Briefy is open, the script asks the Briefy already running to restart onto the new copy once its agents
 are between turns. Where that is refused — a card is waiting on you — it says why, and that `briefy restart` does it
@@ -168,7 +169,9 @@ the card shows that action.
 warnings stay visible. Use `/status details` for worker limits and usage breakdowns.
 `/update` checks for a newer Briefy now and says where its update stands, with a link to what is new. It also lists
 each installed agent CLI with a newer release (looked up once a day on the npm registry) and any model your sign-ins
-did not list before; the same pill counts them. `/update agents` runs each one’s own update command.
+did not list before; the same pill counts them. `/update agents` runs each one’s own update command and says how each
+went. A press on the pill does the same while it counts agent updates; one that failed stays counted, and new models
+counted beside them stay on the pill for the next press, which lists them.
 Text clients get a short `/help`; use `/help status` for one command, `/help task` for a group, or `/help all`
 for the complete reference. Questions about the current mode show the current choice and any permission warning.
 
