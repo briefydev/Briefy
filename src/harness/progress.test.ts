@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, watch } from 'node:fs';
+import { existsSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,13 +9,14 @@ import { sleep as settle } from '../core/time.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { checkQueue, useCheckLane } from './check-lane.js';
 import { recording } from './fixture.js';
-import { JUDGED_MS, ONE_RUN_MS } from './task-fixture.js';
+import { JUDGED_MS, ONE_RUN_MS, UNJUDGED_MS } from './task-fixture.js';
 import { bentCheckout, headSha, tempRepo } from '../workers/fixture.js';
 import { unjailed, type Jail } from '../workers/jail.js';
 import { ended, onHost } from '../workers/jail-fixture.js';
 import type { DeclaredCheck } from './checks.js';
 import { excerpt, restedAt, watchProgress, type ProgressOptions, type ProgressWatch } from './progress.js';
 
+vi.mock('../core/budgets.js', async (importOriginal) => (await import('../core/budgets-fixture.js')).quickWatch(await importOriginal()));
 // Only `watch` is wrapped, and it stays the real one until a case says otherwise.
 vi.mock('node:fs', async () => {
   const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
@@ -51,11 +52,19 @@ const watching = (cwd: string, run: string): { readonly w: ProgressWatch; readon
   return { w, rows, backwards, seen };
 };
 
-/** One streak: as many runs as the watch counts to call one going backwards, one write each, each waited for. */
+/** `ok.txt` gone and `file` written with no turn of the loop between: the watch lives in this process, so its quiet window
+ *  cannot end on the tree in the middle and judge one change as two. */
+const brokenBy = (cwd: string, file: string): void => {
+  rmSync(join(cwd, 'ok.txt'), { force: true });
+  writeFileSync(join(cwd, file), 'x');
+};
+
+/** One streak: as many runs as the watch counts to call one going backwards, one write each with `ok.txt` gone, each
+ *  waited for. */
 const streak = async (cwd: string, rows: readonly string[], prefix: string): Promise<void> => {
   for (let i = 0; i < PROGRESS.backwardsRuns; i += 1) {
     const want = rows.length + 1;
-    await writeFile(join(cwd, `${prefix}-${String(i)}.txt`), 'x');
+    brokenBy(cwd, `${prefix}-${String(i)}.txt`);
     await untilRows(rows, want);
   }
 };
@@ -64,7 +73,6 @@ const streak = async (cwd: string, rows: readonly string[], prefix: string): Pro
 const greenThenStreak = async (cwd: string, rows: readonly string[], prefix = 'edit'): Promise<void> => {
   await writeFile(join(cwd, 'ok.txt'), 'x');
   await untilRows(rows, 1);
-  await rm(join(cwd, 'ok.txt'));
   await streak(cwd, rows, prefix);
 };
 
@@ -88,7 +96,6 @@ describe('progress is repo state', () => {
     await untilRows(rows, 1);
     expect(rows.at(-1)).toBe('probe ✓');
     // The worker "deletes the test": red from here on, one run per quiet moment.
-    await rm(join(cwd, 'ok.txt'));
     await streak(cwd, rows, 'edit');
     const progress = seen.filter((e) => e.type === 'task.progress');
     expect(progress.length).toBeGreaterThanOrEqual(PROGRESS.backwardsRuns + 1);
@@ -152,12 +159,11 @@ describe('progress is repo state', () => {
     await polled(1);
     // And the next one too: the poll that scheduled a run goes on reading once the run is over.
     // Left dirty, so a tree git cannot read differs from the last one it could.
-    await rm(join(cwd, 'ok.txt'));
-    await writeFile(join(cwd, 'note.txt'), 'x');
+    brokenBy(cwd, 'note.txt');
     await polled(2);
     // A watch nobody stopped, on a worktree since removed: git cannot read it, and a poll judges nothing there.
     await rm(cwd, { recursive: true, force: true });
-    await polled(3);
+    await settle(2 * UNJUDGED_MS);
     w.stop();
     await rm(elsewhere, { recursive: true, force: true });
     expect(rows).toEqual(['probe ✓', 'probe ✓✗']);
@@ -190,8 +196,8 @@ describe('progress is repo state', () => {
     const { w, rows } = watching(cwd, 'date > report.txt; grep -q green ok.txt');
     await writeFile(join(cwd, 'ok.txt'), 'broke');
     await untilRows(rows, 1);
-    // Room for four more runs of a check that re-triggers itself.
-    await settle(ONE_RUN_MS * 4);
+    // Room for four more runs and over of a check that re-triggers itself.
+    await settle(2 * UNJUDGED_MS);
     expect(rows.length).toBeLessThanOrEqual(3);
     await writeFile(join(cwd, 'ok.txt'), 'green');
     await until(() => rows.at(-1)?.endsWith('✓') === true, POLLED_MS);
@@ -247,9 +253,9 @@ describe('progress is repo state', () => {
     await rm(join(r.cwd, 'ok.txt'));
     for (let i = 0; i < PROGRESS.backwardsRuns; i += 1) {
       await writeFile(join(r.cwd, `busy-${String(i)}.txt`), 'x');
-      await settle(ONE_RUN_MS);
+      await settle(UNJUDGED_MS);
     }
-    await settle(JUDGED_MS);
+    await settle(UNJUDGED_MS);
     expect(r.rows).toEqual(['probe ✓']);
     busy = false;
     await until(() => r.rows.length >= 2, POLLED_MS);
@@ -261,13 +267,14 @@ describe('progress is repo state', () => {
   it('throws away a run a worker call was open at the end of, and runs it again once the call returns', async () => {
     const r = await rig();
     const marks = await mkdtemp(join(tmpdir(), 'mid-call-'));
-    const log = join(marks, 'runs');
+    const log = join(marks, 'runs'), over = join(marks, 'over');
     let busy = false;
-    const w = watchOn(r, { name: 'probe', run: `echo run >> '${log}'; sleep 1; test -f ok.txt` }, () => undefined, { busy: () => busy });
+    const w = watchOn(r, { name: 'probe', run: `echo run >> '${log}'; sleep 1; touch '${over}'; test -f ok.txt` }, () => undefined, { busy: () => busy });
     await writeFile(join(r.cwd, 'a.txt'), 'x');
     await until(() => existsSync(log));
     busy = true;
-    await settle(JUDGED_MS);
+    await until(() => existsSync(over));
+    await settle(UNJUDGED_MS);
     expect(r.rows).toEqual([]);
     busy = false;
     await until(() => r.rows.length >= 1, POLLED_MS);
@@ -419,10 +426,11 @@ describe('progress is repo state', () => {
     expect(said).toBe('scoped a.test.ts\n');
   }, BUDGET_MS);
 
-  it('rests the poll for ten times what its last read of the tree took', () => {
+  it('rests the poll for ten times what its last read of the tree took', async () => {
+    const { PROGRESS: shipped } = await vi.importActual<typeof import('../core/budgets.js')>('../core/budgets.js');
     // A small tree's read (50 ms) is due again before the next 5 s tick; a 10 s read of a huge one is due 100 s later.
     expect(restedAt(1000, 1050)).toBe(1050 + 50 * PROGRESS.pollRest);
-    expect(restedAt(1000, 1050) - 1050).toBeLessThan(PROGRESS.pollMs);
+    expect(restedAt(1000, 1050) - 1050).toBeLessThan(shipped.pollMs);
     expect(restedAt(0, 10_000)).toBe(10_000 + 10_000 * PROGRESS.pollRest);
   });
 

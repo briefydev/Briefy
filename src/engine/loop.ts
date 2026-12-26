@@ -66,6 +66,7 @@ import { takesKeys } from '../ui/breakpoint.js';
 import type { Painted } from '../ui/screens/frame.js';
 import { STEP_MS } from '../ui/paint/living.js';
 import { createPace } from './clock-pace.js';
+import { nextOut } from '../ui/waiting.js';
 
 /** A lone escape is the Esc key once the terminal has had this long to finish a sequence. */
 const ESCAPE_MS = 50;
@@ -96,7 +97,7 @@ export type Client = {
 };
 
 /** The client's verbs — what a key or a line ends up doing — bound to one session and one terminal. */
-const createActions = (s: Session, term: Term, painter: Painter, o: { readonly finish: () => void; /** What a switch runs when it lands: the effects that a keystroke would have run (the checkout's state, the title). */ readonly after: () => void }): { readonly apply: (input: string, key: Input & { kind: 'key' }) => void; readonly runLine: (text: string) => void; /** One line into the conversation and the corner, with what `^Z` would take back where there is one (§B7). */ readonly say: Say; readonly call: (method: string, params?: unknown, said?: string) => void; readonly onMouse: (report: string) => boolean; readonly insertDrop: (text: string) => boolean; readonly switchRepo: (path: string) => Promise<void>; /** A daemon event, read for a turn's end (`file-task.ts afterTurn`). */ readonly turnHeard: (e: Stamped) => void; /** Whether a line, hashed, is one this window sent (`file-task.ts sentHere`). */ readonly sentHere: FileTask['sentHere']; readonly afterTurn: FileTask['afterTurn']; /** A dialog that scrolls opens at its top when it becomes a different dialog (§1). */ readonly settleModal: () => void; /** A sign-in answered what it offers: the picker's list is the daemon's again (R29). */ readonly frontsChanged: () => Promise<void>; /** The machine's folder picker is out and holds this input back (§C11): Esc takes it down. */ readonly pickerHolds: (i: Input) => boolean; /** `✕ exit` stopped the daemon as Briefy quit: the parting says so. */ readonly stopped: () => boolean } => {
+const createActions = (s: Session, term: Term, painter: Painter, o: { readonly finish: () => void; /** What a switch runs when it lands: the effects that a keystroke would have run (the checkout's state, the title). */ readonly after: () => void; /** What waits looked at again: a call it waited on has answered. */ readonly settle: () => void }): { readonly apply: (input: string, key: Input & { kind: 'key' }) => void; readonly runLine: (text: string) => void; /** One line into the conversation and the corner, with what `^Z` would take back where there is one (§B7). */ readonly say: Say; readonly call: (method: string, params?: unknown, said?: string) => void; readonly onMouse: (report: string) => boolean; readonly insertDrop: (text: string) => boolean; readonly switchRepo: (path: string) => Promise<void>; /** A daemon event, read for a turn's end (`file-task.ts afterTurn`). */ readonly turnHeard: (e: Stamped) => void; /** Whether a line, hashed, is one this window sent (`file-task.ts sentHere`). */ readonly sentHere: FileTask['sentHere']; readonly afterTurn: FileTask['afterTurn']; /** A dialog that scrolls opens at its top when it becomes a different dialog (§1). */ readonly settleModal: () => void; /** A sign-in answered what it offers: the picker's list is the daemon's again (R29). */ readonly frontsChanged: () => Promise<void>; /** The machine's folder picker is out and holds this input back (§C11): Esc takes it down. */ readonly pickerHolds: (i: Input) => boolean; /** `✕ exit` stopped the daemon as Briefy quit: the parting says so. */ readonly stopped: () => boolean } => {
   const { client, there } = s.props;
   const say = createSay(s, painter);
   const { pick, refetch: frontsChanged } = createPicks({ client, say, changed: painter.schedule,
@@ -134,7 +135,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
     focus: (where) => { s.patch({ focus: where }); },
   });
   const openReview = (id: string): void => { void reviewer.open(id).finally(painter.schedule); };
-  const { runLine, openRoom, switchTask } = createLines(s, { call, quit, answerCard, switchRepo, takes: tour.takes, say, echo: (text) => { s.dispatch({ type: 'local.echo', text }); }, changed: painter.schedule, sent: tasks.sent, dismiss: (why) => void reviewer.dismiss(why), review: openReview, addRepo: () => { adds.current(); }, io, ...(there === undefined ? {} : { there }) });
+  const { runLine, openRoom, switchTask } = createLines(s, { call, quit, answerCard, switchRepo, takes: tour.takes, say, echo: (text) => { s.dispatch({ type: 'local.echo', text }); }, changed: painter.schedule, fronts: frontsChanged, settle: o.settle, sent: tasks.sent, dismiss: (why) => void reviewer.dismiss(why), review: openReview, addRepo: () => { adds.current(); }, io, ...(there === undefined ? {} : { there }) });
   const { insertDrop, pastePicture } = draftFiles(s, { say, changed: painter.schedule, ...(there === undefined ? {} : { there }) });
   const { addRepo, browsed, holds } = createAddRepo(s, painter, { runLine });
   adds.current = addRepo;
@@ -226,7 +227,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   const finish = (): void => { painter.stop(); term.close(); finished(); };
   // `say` is the actions' own, bound late: the effects are built first because the actions need them back.
   const effects = createEffects(s, { bell, changed: painter.schedule, setMouse: term.setMouse, copy: (text) => { sendCopy(text, term.write); }, say: (text) => { actions.say(text); }, fronts: () => { void actions.frontsChanged(); } });
-  const actions = createActions(s, term, painter, { finish, after: () => { effects.run(); painter.schedule(); } });
+  const actions = createActions(s, term, painter, { finish, after: () => { effects.run(); painter.schedule(); }, settle: () => { alone(settle); } });
   // A bug nothing caught is said on its card and survived, not a stack and an exit (task row 117, `survive.ts`) — and
   // one event's or one key's bug is that one's alone: the rest of its frame's events and its chunk's keys still land.
   term.onCrash(survive(actions.say));
@@ -279,18 +280,18 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     if (view !== null) s.patch({ screen: view });
     else if (closesScreen(e, s.state().ui.screen)) s.patch({ screen: null, surface: null });
   };
-  // Queued lines go out one by one when the turn ends, and held answers as soon as the daemon is back; the checkout
-  // and the fetches follow every change.
+  // Queued lines go out when the turn ends, one a turn or all that were asked for now (`waiting.ts nextOut`), and held
+  // answers as soon as the daemon is back; the checkout and the fetches follow every change.
   const settle = (): void => {
     anchor();
     actions.settleModal();
     ready.settle();
     sendsHeldAnswers(s, actions.call);
     const st = s.state();
-    if (!st.screen.busy && !st.extra.gone && st.extra.queue.length > 0) {
-      const [next, ...rest] = st.extra.queue;
-      s.setExtra((x) => ({ ...x, queue: rest }));
-      if (next !== undefined) actions.runLine(next);
+    const next = st.screen.busy || st.extra.gone ? null : nextOut(st.extra.queue);
+    if (next !== null) {
+      s.setExtra((x) => ({ ...x, queue: next.rest }));
+      actions.runLine(next.text);
     }
     turnsAt(s, nowOf(s.props));
     effects.run();

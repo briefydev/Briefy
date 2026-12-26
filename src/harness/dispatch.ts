@@ -2,7 +2,8 @@
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus } from '../core/events.js';
 import { notFromAPhone, typedHere } from '../core/relay.js';
-import { GRANT } from '../core/budgets.js';
+import { onAbort } from '../core/abort.js';
+import { FRONT, GRANT } from '../core/budgets.js';
 import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { knownHidden, knownSaidHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
@@ -144,6 +145,18 @@ export type Dispatcher = {
 
 /** What a call answers when its turn was stopped before it ran or while it waited: nothing came of it. */
 export const CANCELLED = 'tool call cancelled';
+/** What a call left running past its turn's stop answers. It may still finish, so it is never said undone. */
+export const LEFT = 'still running when the turn was stopped: it may still finish, and what it came to is not known';
+
+/** **A stop does not wait out a call that only reads and ignores it.** One that may change something is waited for, so
+ *  that it never writes beside a call of the next turn. */
+const mayLeave = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<boolean> => tool.changesFiles?.(input) !== true && (await tool.permissionOf(input, ctx)) === 'read';
+const orLeft = (signal: AbortSignal, answer: Promise<Result<unknown, string>>): Promise<Result<unknown, string>> => {
+  const left = Promise.withResolvers<Result<unknown, string>>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const off = onAbort(signal, () => { timer = setTimeout(() => { left.resolve(err(LEFT)); }, FRONT.stopHoldMs); });
+  return Promise.race([answer, left.promise]).finally(() => { off(); clearTimeout(timer); });
+};
 
 /** **The turn's context for one call**: its cards name the call, so its row says it waits on you, and its own step goes
  *  under its row — a browser goal's planning, steps and checks as they go. */
@@ -175,10 +188,12 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
   const stopped = (ctx: ToolContext): boolean => ctx.signal?.aborted === true;
   const run = async (tool: Tool, name: string, input: unknown, ctx: ToolContext): Promise<Ran> => {
     let refused = false;
+    const { signal } = ctx, leaves = signal !== undefined && (await mayLeave(tool, input, ctx));
     const decision = stopped(ctx) ? { refused: CANCELLED } : await opts.permits(tool, input, ctx);
     const no = stopped(ctx) ? CANCELLED : decision === 'allow' ? null : decision.refused;
     if (no !== null) return { result: err(no), refused: true };
-    return { result: unread(await opts.registry.call(name, input, { ...ctx, notRun: () => { refused = true; } })), refused };
+    const answer = opts.registry.call(name, input, { ...ctx, notRun: () => { refused = true; } });
+    return { result: unread(await (leaves ? orLeft(signal, answer) : answer)), refused };
   };
   return {
     dispatched: (turnId, callId) => ran.turnId === turnId && ran.ids.has(callId),

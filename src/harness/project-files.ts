@@ -1,16 +1,13 @@
-// Files a person drops into a line, copied into its project (the owner, 2026-11-29: "if someone directly drop it some
-// files and give instructions it should edit it and save it locally"). A drop is `@<path>` in the line they typed
-// (`ui/drop.ts`), and a phone's picture is one kept in Briefy's drops (`sent-pictures.ts`); the chat may name either
-// again in its brief. A path written in prose, or one only the chat wrote, is a reference and stays as written. Each
-// dropped file gets its copy in the project's `Files/`, whatever it holds, and every word that goes on names the copy by
-// its place there (`Files/a.mov`), never by where the original lives. A login or a key is never one of them: what the
-// jail keeps from every worker is not copied where every worker reads.
+// Files a person drops into a line, copied into its project. A drop is `@<path>` in the line they typed (`ui/drop.ts`), and
+// a phone's picture is one kept in Briefy's drops (`sent-pictures.ts`); the chat may name either again in its brief. A path
+// written in prose, or one only the chat wrote, is a reference and stays as written. Each dropped file gets its copy in the
+// project's `Files/`, and every word that goes on names the copy by its place there, never by where the original lives. A
+// login or a key is never one of them: what the jail keeps from every worker is not copied where every worker reads.
 //
 // A copy, never a move, and never over a file (`copied-in.ts`, made whole under a hidden name and only then named): a
-// name already taken by other bytes gets ` 2`. The same bytes are never copied twice: a file whose copy is already in
-// the project's safety net as it is (committed, unchanged) is named by that copy. Goal inputs find the files
-// (`goal-external-files.ts`), behind the same protected places; their 64 MiB cap is a goal's — one clip is bigger — so
-// the copy-in's own limit is the free space of the disk it copies to, git's copy counted, said before anything is copied.
+// name already taken by other bytes gets ` 2`. A file whose copy is already in the project's safety net as it is
+// (committed, unchanged) is named by that copy. A goal's 64 MiB cap (`goal-external-files.ts`) is not this one: the copy-in's
+// own limit is the free space of the disk it copies to, git's copy counted, said before anything is copied.
 import type { Stats } from 'node:fs';
 import { mkdir, open, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';

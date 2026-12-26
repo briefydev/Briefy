@@ -100,6 +100,21 @@ describe('/dismiss typed, where there is no review pane (S155)', () => {
     }
   });
 
+  it('takes the word that must-fix stand off the row as each is set aside, and leaves any other word', () => {
+    const h = bootHarness();
+    const must = (line: number) => ({ severity: 'must-fix', path: 'src/cart.ts', line, claim: `line ${String(line)} is wrong` });
+    const review = { state: 'reviewed', blocking: 2, other: 1, confidence: null, upTo: 'read' } as const;
+    const filed = (lastAction: string, o: { readonly state: 'reviewed' | 'failed' } = { state: 'reviewed' }): string =>
+      filedTask(h, 'fix the cart total', { reviewFindings: JSON.stringify([must(1), must(2), MINE[1]]), review: { ...review, ...o }, lastAction });
+    const says = (id: string, at: number): string | undefined => { expect(dismissSaid(h, [id, String(at), 'meant']).ok).toBe(true); return taskIn(h.store, id)?.lastAction; };
+    try {
+      const standing = '2 must-fix standing, no fix task — nothing changed since its review · /review 1 reads them', id = filed(standing);
+      expect([says(id, 3), says(id, 1), says(id, 2)]).toEqual([standing, `1 must-fix standing, no fix task — /review ${id} reads them`, 'its must-fix were set aside']);
+      const other = filed('fix task #9 takes them'), unread = filed(standing, { state: 'failed' });
+      expect([says(other, 1), says(unread, 1)]).toEqual(['fix task #9 takes them', standing]);
+    } finally { h.store.close(); }
+  });
+
   // The owner's store, 2026-11-24: 32 dismissals of one project's reviews, every one of them read by every project.
   it('keeps the reason for the project reviewed alone, and for every review of it', () => {
     const h = bootHarness('/repos/a');

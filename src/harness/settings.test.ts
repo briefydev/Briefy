@@ -1,7 +1,7 @@
 // The daemon's half of the settings dialog (2026-10-01): what `settings.get` reads, what `/settings` says on a client
 // with no dialogs, `/marks` kept in the config, the fast-mode answer changed after its card, and the dialog's quiet
 // door — the same command table as a typed line, no turn on the bus, and `settings.changed` after every move (R29).
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { join } from 'node:path';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -19,6 +19,7 @@ import { chatSaid, marksSaid, planChatSaid, settingsText } from './settings-said
 import { chatChoice, liveConfig } from './choices.js';
 import { PLAN_CHAT_NAME, isPlanChat } from '../providers/logins.js';
 import { KEYS } from '../providers/keys.js';
+import { planRecord } from '../providers/openai-fixture.js';
 import { settingsHandlers } from './settings-handlers.js';
 import { fastSetter } from './effort-dial.js';
 import { EFFORT_SAID, effortLine, fastWordOf } from './effort.js';
@@ -36,6 +37,8 @@ import { kept, rowsOf, valueSaid, type SettingRow, type SettingsInput } from '..
 import { TABS } from '../ui/settings-rows.js';
 import { attachRepo, bootShared, type BootOptions, type Booted } from './boot.js';
 
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
+
 const FLEET: FleetStatus = { wip: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, reviews: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, view: { limits: DEFAULT_LIMITS, asked: DEFAULT_LIMITS.workers, holds: 8, note: '', settings: {} }, quota: '' };
 
 /** A config file written with these fields, and the deps a view is read with. */
@@ -50,9 +53,9 @@ describe('settings.get — every setting the client does not hold, for its folde
   it('reads the config file afresh, keys the folder\'s fields by the folder, and says a door is connected', async () => {
     const d = await viewOn({}, ['linear']);
     const folder = repoKey(d.cwd);
-    await writeFile(d.config, JSON.stringify({ prReviews: [folder], publishing: { [folder]: 'merge' }, fastMode: 'yes', marks: 'symbols', browser: { always: 'extension' }, learn: { idle: true }, eye: { local: true }, linearTeams: { [folder]: 'ENG' }, slack: { user: 'U1' }, relay: { url: 'https://relay.example', daemonToken: 'secret-daemon-token', phoneToken: 'secret-phone-token' }, context: [{ name: 'code', url: 'http://index' }] }));
+    await writeFile(d.config, JSON.stringify({ prReviews: [folder], publishing: { [folder]: 'merge' }, fastMode: 'yes', marks: 'symbols', browser: { always: 'extension' }, learn: { idle: true }, linearTeams: { [folder]: 'ENG' }, slack: { user: 'U1' }, relay: { url: 'https://relay.example', daemonToken: 'secret-daemon-token', phoneToken: 'secret-phone-token' }, context: [{ name: 'code', url: 'http://index' }] }));
     const v = await readSettings(d);
-    expect(v).toMatchObject({ effort: 'low', review: 'off', prReviews: true, publishing: 'merge', fast: 'yes', marks: 'symbols', browser: 'extension', learn: { idle: true, decisions: false }, eye: true });
+    expect(v).toMatchObject({ effort: 'low', review: 'off', prReviews: true, publishing: 'merge', fast: 'yes', marks: 'symbols', browser: 'extension', learn: { idle: true, decisions: false } });
     expect(v).toMatchObject({ linear: { connected: true, team: 'ENG' }, slack: { connected: false, paired: true }, relay: true, context: ['code'], logins: ['https://shop.example'] });
     expect(v.limits).toEqual({ goalUsd: DEFAULT_LIMITS.goalUsd, dayUsd: DEFAULT_LIMITS.dayUsd, workers: DEFAULT_LIMITS.workers, here: DEFAULT_LIMITS.here, holds: 8 });
     // The security floor: the relay's two tokens are in the file, and neither is in the answer.
@@ -61,7 +64,7 @@ describe('settings.get — every setting the client does not hold, for its folde
 
   it('reads a file that says nothing as every default, and a word it does not know as the default', async () => {
     const v = await readSettings(await viewOn({ marks: 'sparkles' }));
-    expect(v).toMatchObject({ planChat: false, prReviews: false, publishing: 'ask', fast: '', marks: 'dots', browser: '', eye: false, relay: false, context: [], linear: { connected: false, team: '' }, maskedLogins: 0 });
+    expect(v).toMatchObject({ planChat: false, prReviews: false, publishing: 'ask', fast: '', marks: 'dots', browser: '', relay: false, context: [], linear: { connected: false, team: '' }, maskedLogins: 0 });
   });
 });
 
@@ -125,7 +128,7 @@ describe('/settings as text, for a client with no dialogs', () => {
     // Your rules that set how Briefy works (task row 93), with none of them kept: what each is by default.
     expect(lines[3]).toBe('rules · new memory stays in its project · co-author line off · merge into your checkout’s branch · work lands squashed, planned work by merge commit');
     expect(lines[4]).toBe(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);
-    expect(lines[5]).toBe(`limits · $${String(DEFAULT_LIMITS.goalUsd)} per planned work · $${String(DEFAULT_LIMITS.dayUsd)} a day · ${String(DEFAULT_LIMITS.workers)} tasks at once`);
+    expect(lines[5]).toBe(`limits · $${String(DEFAULT_LIMITS.goalUsd)} per planned work · $${String(DEFAULT_LIMITS.dayUsd)} a day · ${String(DEFAULT_LIMITS.workers)} tasks at once · context size CLI’s own`);
     // A folder git has never seen has no project to keep a rule in (task row 97): it says where they really go.
     const bare = await readSettings({ ...(await viewOn({})), repo: '' });
     expect(bare.rules).toEqual({ fresh: 'here', held: [], here: false });
@@ -342,7 +345,6 @@ describe('a ceiling moved from the dialog is a setting, and the reading moves wi
 describe('every row that keeps a value says so, and reads it back', () => {
   /** Rows whose change needs a login or a network, which no test has. */
   const LEFT_OUT: Readonly<Record<string, string>> = {
-    eye: 'downloads a model once its card is answered',
     endpoints: 'asks the server for its models',
     'native-codex': 'needs the sign-in command of an installed CLI',
   };
@@ -405,7 +407,22 @@ describe('every row that keeps a value says so, and reads it back', () => {
         walked.push(row.id);
       }
     }
-    expect(walked).toEqual(expect.arrayContaining(['own-work', 'rules-coauthor', 'rules-into', 'goal', 'day', 'updates', 'native-codex-stop']));
+    expect(walked).toEqual(expect.arrayContaining(['own-work', 'context-size', 'rules-coauthor', 'rules-into', 'goal', 'day', 'updates', 'native-codex-stop']));
+  });
+
+  it('is said once when a ChatGPT sign-in is kept and once when it is signed out, naming no account', async () => {
+    const b = await offlineFront(), said: Stamped[] = [];
+    b.bus.subscribe((e) => said.push(e));
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 200 })));
+    onTestFinished(async () => { vi.unstubAllGlobals(); await b.stop(); });
+    const table = new Map(settingsHandlers(b)), moves = (): readonly unknown[] => said.flatMap((e) => (e.type === 'settings.changed' ? [e.what] : []));
+    expect((await table.get('chatgpt.signOut')?.({}))?.ok).toBe(true);
+    expect(moves()).toEqual([]);
+    expect((await table.get('chatgpt.keep')?.({ record: planRecord() }))?.ok).toBe(true);
+    expect(moves()).toEqual(['/chatgpt']);
+    expect((await table.get('chatgpt.signOut')?.({}))?.ok).toBe(true);
+    expect(moves()).toEqual(['/chatgpt', '/chatgpt']);
+    expect(JSON.stringify(said)).not.toContain(planRecord().email);
   });
 
   it('is said after a typed /budget too, and not after one it refuses', async () => {

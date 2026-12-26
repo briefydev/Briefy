@@ -3,9 +3,6 @@
 // the SDK, a process a turn that sent its answer only whole — first word 8.7–19.8 s on the owner's front, and the turn
 // open 1–2 s past its last word while the CLI exited and its log was read.
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Usage as CodexUsage } from '@openai/codex-sdk';
 import { channel } from '../core/channel.js';
@@ -17,11 +14,13 @@ import { turnBridge } from '../core/runtime.js';
 import { LISTS_OURS, OWN_TOOLS_OFF } from './codex-alone.js';
 import { factsOf } from './catalog.js';
 import { codexBinary } from './cli-bins.js';
+import { limited } from './context-size.js';
 import { capabilityOf } from './models.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
 import type { Jailing } from './codex-jail.js';
 import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
+import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
 import { installedArchive, installedResume, installedTurns, type Held } from './codex-installed.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
@@ -29,7 +28,7 @@ import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
 import { toolsAlone } from './codex-servers.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { codexDynamicAnswer, codexDynamicSettings } from './codex-dynamic.js';
-import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type Image, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
+import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
 
 /** `tools` and `dispatch`: the front's own, served to the thread over MCP (`mcp-http.ts`) — none for a thread that
  *  only talks. `sealed`: the aside (B7) — no tool of ours, none of the CLI's, no MCP server of the person's. */
@@ -102,24 +101,6 @@ type Thread = Held & { readonly model: string | null; /** The level it was opene
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** A turn's input: the text, and — with pictures (T6) — the pictures as files beside it, since the thread takes a
- *  picture by path and nothing else; `done` takes the files away when the turn is over. */
-const inputOf = async (said: string, images: readonly Image[]): Promise<{ readonly items: readonly unknown[]; readonly done: () => Promise<void> }> => {
-  const words = { type: 'text', text: said, text_elements: [] };
-  if (images.length === 0) return { items: [words], done: () => Promise.resolve() };
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'briefy-look-')));
-  try {
-  const paths = await Promise.all(images.map(async (i, n) => {
-    const path = join(dir, `${String(n)}.${i.mediaType.replace('image/', '')}`);
-    await writeFile(path, Buffer.from(i.data, 'base64'), { flag: 'wx', mode: 0o600 });
-    const canonical = await realpath(path);
-    if (!canonical.startsWith(`${dir}/`)) throw new Error('Briefy’s attachment escaped its private temporary folder. Attach the image again.');
-    return canonical;
-  }));
-  return { items: [...paths.map((path) => ({ type: 'localImage', path })), words], done: () => rm(dir, { recursive: true, force: true }) };
-  } catch (cause) { await rm(dir, { recursive: true, force: true }); throw cause; }
-};
-
 const TURN_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 /** **The chat's level on its turn** (task row 95): a thread opened at the least reasoning its model takes
  *  (`zeroReasoning`) answered every chat line there, whatever the dial said. `turn/start` takes an `effort` "for this
@@ -133,8 +114,8 @@ const turnEffort = (req: ChatRequest, t: Thread): { readonly effort?: string } =
 
 /** The turn running on a thread, which a line typed while it answers is steered into (`turn/steer`). */
 type Active = { current: { readonly t: Thread; readonly turnId: string } | null };
-const steered = async ({ current: on }: Active, input: readonly unknown[]): Promise<boolean> =>
-  on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input, expectedTurnId: on.turnId })).ok;
+const steered = async ({ current: on }: Active, input: readonly unknown[], ref?: string): Promise<boolean> =>
+  on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input, expectedTurnId: on.turnId, ...(ref === undefined ? {} : { clientUserMessageId: ref }) })).ok;
 
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
@@ -161,6 +142,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
     const turnId = isObject(started.value['turn']) ? text(started.value['turn']['id']) : '';
     o.active.current = { t, turnId };
     stop = (): void => {
+      o.active.current = null;
       void t.server.call('turn/interrupt', { threadId: t.id, turnId });
       void agents.stop();
       setTimeout(() => { inbox.push({ method: ABANDONED, params: {} }); }, DRAIN_MS).unref();
@@ -294,7 +276,7 @@ const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Openin
   const launch = await launchOf(opts, o.connection); if (!launch.ok) return launch;
   const started = await o.jailing.start(launch.value, o.connection); if (!started.ok) return started; const { server, said } = started.value;
   const settings = await baseFor(opts, hosting, launch.value, { ...o, connection: server, said }); if (!settings.ok) return settings;
-  const base = settings.value, { r, kept } = await begun(server, opts, { base, gone: o.gone });
+  const base = settings.value, { r, kept } = await begun(server, opts, { base: limited(base), gone: o.gone });
   const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', way: o.way, gone: installedMcp(opts) ? o.gone : null, was: o.gone }) : r;
   const answerer = answererFor(opts, hosting, o.harness, server);
   if (thread.ok && answerer !== null) thread.value.unasked = server.asks(thread.value.id, answerer);
@@ -391,7 +373,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
     },
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
     // On Codex's own tools with no ask, one waits for a turn of its own: that turn reads who sent it.
-    steer: async (said) => active.current?.t.way.joins !== false && steered(active, [{ type: 'text', text: said, text_elements: [] }]),
+    steer: async (said, ref) => active.current?.t.way.joins !== false && steered(active, [{ type: 'text', text: said, text_elements: [] }], ref),
     show: (images) => steered(active, images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` }))),
     // The process and the thread are warm before the first line (task row 81): their boot is paid while nobody waits.
     // The thread opens on the provider's own prefix, which is the front's.

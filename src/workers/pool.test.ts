@@ -54,6 +54,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { MOVED_CALL } from '../core/words.js';
 import { standInDoor } from './room-fixture.js';
 import * as owned from './owned.js';
+import * as poolRoom from './pool-room.js';
 import * as keeper from './keeper-client.js';
 import { SOCKET_SCRATCH } from './jail-backend.js';
 import { TASK_BRIEF_FILE } from './rules-files.js';
@@ -511,6 +512,89 @@ describe('a release', () => {
     await Promise.all([pool.release(held), pool.release(clean)]);
     expect([existsSync(join(held.worktree.path, HALF_DONE)), existsSync(clean.worktree.path)]).toEqual([true, false]);
     await pool.close();
+  });
+});
+
+describe('a finished task’s worker', () => {
+  /** A task's worker and its review, each in a checkout of its own. */
+  const reviewed = async (pool: Pool, taskId: string): Promise<{ readonly worker: Leased; readonly review: Leased }> => {
+    const worker = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', branch: `feat/task-${taskId}` });
+    const review = await pool.acquire({ adapter: 'codex', taskId, mode: 'review', branch: `review/task-${taskId}` });
+    if (!worker.ok || !review.ok) throw new Error('no leases');
+    return { worker: worker.value, review: review.value };
+  };
+  /** The task at work on a pool that keeps no spare. */
+  const working = async (): Promise<PoolStand & { readonly lease: Leased }> => {
+    const stand = await poolOn({ spareModel: () => null, size: () => 0 });
+    const got = await stand.pool.acquire({ adapter: 'codex', taskId: TASK, mode: 'implement', branch: 'feat/one' });
+    if (!got.ok) throw new Error(got.error);
+    return { ...stand, lease: got.value };
+  };
+  const again = (pool: Pool, branch = 'feat/again'): ReturnType<Pool['acquire']> => pool.acquire({ adapter: 'codex', taskId: TASK, mode: 'implement', branch, fresh: false });
+  const pathOf = (got: Awaited<ReturnType<Pool['acquire']>>): string => (got.ok ? got.value.worktree.path : got.error);
+
+  it('is held no longer once it has closed, and neither is its review’s', async () => {
+    const { pool, closed } = await poolOn({ spareModel: () => null, size: () => 0 });
+    const paths: string[] = [];
+    for (const taskId of ['1', '2', '3']) {
+      const { worker, review } = await reviewed(pool, taskId);
+      await pool.park(review);
+      await pool.park(worker);
+      paths.push(worker.worktree.path, review.worktree.path);
+    }
+    expect({ closed: closed.length, checkouts: paths.filter((path) => existsSync(path)).length }).toEqual({ closed: 6, checkouts: 6 });
+    // The pool closes every worker it still holds.
+    const held = vi.spyOn(poolRoom, 'closeLeg');
+    try {
+      await pool.close();
+      expect(held).not.toHaveBeenCalled();
+    } finally { held.mockRestore(); }
+    // An ephemeral pool takes their checkouts with it all the same.
+    expect(paths.filter((path) => existsSync(path))).toEqual([]);
+  });
+
+  it('leaves its checkout to the next one: the first to end, then the other, then an earlier daemon’s', async () => {
+    const asked: string[] = [];
+    const { left, pool } = await restarted((checkout) => { asked.push(checkout); return Promise.resolve(null); });
+    const { worker, review } = await reviewed(pool, TASK);
+    await pool.park(review);
+    await pool.park(worker);
+    pool.inherit(TASK, left);
+    const first = await again(pool);
+    // One claim takes them all, so a second one beside it starts in none of them.
+    const beside = pathOf(await again(pool, 'feat/beside'));
+    // This pool saw its own workers end: only an earlier daemon's checkout is asked about.
+    expect({ first: pathOf(first), asked }).toEqual({ first: review.worktree.path, asked: [] });
+    expect([worker.worktree.path, review.worktree.path, left.path]).not.toContain(beside);
+    await pool.close();
+  });
+
+  it('is closed again before the next one starts, where its close failed', async () => {
+    const { pool, spawned, lease } = await working();
+    const sweep = vi.spyOn(owned, 'endLegConfirmed').mockResolvedValue(err('owned process is still present'));
+    try {
+      await expect(pool.park(lease)).rejects.toThrow('owned process is still present');
+      expect((await again(pool)).ok).toBe(false);
+      expect(spawned).toHaveLength(1);
+      sweep.mockResolvedValue(ok({ count: 0, kb: 0, forced: 0 }));
+      expect(pathOf(await again(pool))).toBe(lease.worktree.path);
+      expect(spawned).toHaveLength(2);
+    } finally { sweep.mockRestore(); await pool.close(); }
+  });
+
+  it('puts no checkout back over the next one’s when its close ends late', async () => {
+    const { pool, spawned, closed, holdClose, lease } = await working();
+    const letClose = holdClose(lease.worker.id);
+    const parking = pool.park(lease), claiming = again(pool);
+    await vi.waitFor(() => { expect(closed).toContain(lease.worker.id); });
+    expect(spawned).toHaveLength(1);
+    letClose();
+    const next = pathOf(await claiming);
+    await parking;
+    const beside = pathOf(await again(pool, 'feat/beside'));
+    await pool.close();
+    expect(next).toBe(lease.worktree.path);
+    expect(beside).not.toBe(next);
   });
 });
 

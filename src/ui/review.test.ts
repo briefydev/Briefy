@@ -36,6 +36,13 @@ describe('the review pane', () => {
     expect(findingsHere(atHunk(review, 1))).toHaveLength(0);
   });
 
+  it('puts what is still open on a hunk before what the user set aside there', () => {
+    const [open] = findings, aside = { path: 'src/auth.ts', line: 11, severity: 'must-fix', claim: 'set aside before', superseded: 'meant' };
+    const both = startReview('7', { checkout: '/tmp/wt', hunks, findings: [aside, ...findings] });
+    expect(findingsHere(both)).toEqual([open, aside]);
+    expect(askAbout(both)).toEqual({ at: 2, claim: 'next is never read' });
+  });
+
   it('reads the keys a reviewer reaches for, and nothing else', () => {
     const none = { upArrow: false, downArrow: false, escape: false };
     expect(reviewKey('j', none)).toEqual({ kind: 'move', delta: 1 });

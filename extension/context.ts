@@ -44,6 +44,9 @@ const contextOf = async (tab: chrome.tabs.Tab, info?: chrome.contextMenus.OnClic
 /** The tab beside the panel: the active one of the window last focused, which is the panel's own. */
 const activeTab = async (): Promise<chrome.tabs.Tab | null> => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0] ?? null;
 
+/** Whether a tab shows a page, and not the browser's own screens or an empty tab. */
+const isPage = (tab: chrome.tabs.Tab): boolean => /^(?:https?|file):/u.test(tab.url ?? '');
+
 const keep = (named: Named | null): Promise<void> => chrome.storage.session.set({ context: named });
 
 export const installContext = (): void => {
@@ -60,10 +63,12 @@ export const installContext = (): void => {
   });
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (r: Named | null) => void) => {
     if (!isRecord(m) || m['type'] !== 'this-tab') return false;
+    // A starting line names a page or nothing, and lets go of no tab named before it.
+    const pageOnly = m['pageOnly'] === true;
     void activeTab()
-      .then(async (tab) => (tab === null ? null : contextOf(tab)))
+      .then(async (tab) => (tab === null || (pageOnly && !isPage(tab)) ? null : contextOf(tab)))
       .then(async (named) => {
-        await keep(named);
+        if (named !== null || !pageOnly) await keep(named);
         sendResponse(named);
       });
     return true;

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { z } from 'zod';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,8 +7,9 @@ import type { Event, EventBus, Stamped } from '../core/events.js';
 import { EMPTY_USAGE, type ChatMessage, type ChatRequest, type Provider, type Reading, type ReplayBlock, type StreamEvent, type Usage } from '../providers/types.js';
 import { toolCtx } from '../tools/fixture.js';
 import { tools } from '../tools/index.js';
-import type { ToolContext } from '../tools/types.js';
-import { askingPermits, CANCELLED, createDispatcher, type Dispatcher } from './dispatch.js';
+import { defineTool, toolOk, type Permission, type ToolContext } from '../tools/types.js';
+import { createRegistry } from '../tools/registry.js';
+import { askingPermits, CANCELLED, createDispatcher, LEFT, type Dispatcher } from './dispatch.js';
 import { runTurn, STOPPED, type TurnOptions } from './turn.js';
 import { unfinished } from './turn-ending.js';
 import type { Probe } from './kept-facts.js';
@@ -449,6 +451,54 @@ describe('a cut turn says it was cut and what it had done (S55)', () => {
     expect(error).toMatch(line('search'));
   });
 
+  /** A turn stopped while its one call ignores the stop, once the wait for a read is over: whether it has ended, and the
+   *  hand that lets the call finish. */
+  const ignoring = async (permission: Permission, changes = false) => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const base = toolCtx(), stop = new AbortController(), begun = Promise.withResolvers<undefined>(), work = Promise.withResolvers<undefined>();
+    const events: Stamped[] = [], kept: (readonly ChatMessage[])[] = [], order: string[] = [];
+    base.bus.subscribe((e) => events.push(e));
+    const look = defineTool({ name: 'look', description: '', schema: z.object({}), permission, changes: () => changes, cost: 'io', handler: async () => { begun.resolve(undefined); await work.promise; order.push('call'); return toolOk('found it'); } });
+    const registry = createRegistry([look]), dispatcher = createDispatcher({ registry, bus: base.bus, permits: () => Promise.resolve('allow'), context: () => ({ ...base, signal: stop.signal }) });
+    const calls = rounds([[{ type: 'tool_call', call: { id: 'c1', name: 'look', input: {} } }]], []);
+    let round = 0;
+    const provider: Provider = { ...calls, async *stream(req) { round += 1; if (round === 1) yield* calls.stream(req); else yield { type: 'error', message: 'The operation was aborted.' }; } };
+    const turn = runTurn({ turnId: 't1', kind: 'chat', input: 'look', provider, request: { model: 'm', prefix: '', tools: registry.list(), maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus: base.bus, signal: stop.signal, cut: (messages) => { kept.push(messages); } }).then((r) => { order.push('turn'); return r.ok ? '' : r.error; });
+    await begun.promise;
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(FRONT.stopHoldMs);
+    return { turn, order, events, kept, finish: async () => { work.resolve(undefined); await vi.advanceTimersByTimeAsync(0); } };
+  };
+
+  it('ends without a read that ignores the stop, says it still runs, to the next turn too, and drops its late answer', async () => {
+    const c = await ignoring('read');
+    expect(await c.turn).toMatch(new RegExp(`^${STOPPED}, \\d+ s in\\. Ran: no tool\\. Still running: look — what it came to is not known\\. It had said nothing yet\\.$`, 'u'));
+    expect(c.kept[0]?.find((m) => m.role === 'tool')).toMatchObject({ callId: 'c1', output: LEFT, isError: true });
+    const said = c.events.length;
+    await c.finish();
+    expect([c.order, c.events.length, JSON.stringify(c.events).includes('found it')]).toEqual([['turn', 'call'], said, false]);
+  });
+
+  it.each([['a write', 'write', false], ['a command that asks by itself', 'ask', false], ['a call that needs no leave and sets files changing', 'read', true]] as const)('waits for %s that ignores the stop, so nothing it writes lands beside the next turn', async (_, permission, changes) => {
+    const c = await ignoring(permission, changes);
+    expect(c.order).toEqual([]);
+    await c.finish();
+    expect(await c.turn).toMatch(/Ran: look\./u);
+    expect(c.order).toEqual(['call', 'turn']);
+    expect(c.kept[0]?.find((m) => m.role === 'tool')).toMatchObject({ output: 'found it', isError: false });
+  });
+
+  it('a turn stopped in a browser goal names what the goal pressed, and never that nothing came of it', async () => {
+    const error = await stoppedAfter((bus) => {
+      bus.emit({ type: 'tool.called', turnId: 't1', callId: 'm1', name: 'browser', input: {} });
+      bus.emit({ type: 'turn.acted', turnId: 't1', goal: 'g1', said: 'these may have run: click e2 "Send"' });
+      bus.emit({ type: 'turn.acted', turnId: 't1', goal: 'g2', said: 'these may have run: click e3 "Add"' });
+      bus.emit({ type: 'turn.acted', turnId: 't1', goal: 'g2', said: '' });
+    }, (_turnId, callId) => callId === 'm1');
+    expect(error).toMatch(new RegExp(`^${STOPPED}, \\d+ s in\\. Ran: no tool\\. Not finished: browser\\. Browser: these may have run: click e2 "Send"\\. It had said nothing yet\\.$`, 'u'));
+  });
+
   it('a turn its vendor’s session cut says that, never a bare “interrupted”', async () => {
     const { error } = await run(null);
     expect(error).toMatch(/^stopped — its session interrupted it, \d+ s in\. Ran: recall\. Its words so far stand\.$/u);
@@ -469,14 +519,14 @@ const SAID_NOTHING = 'The answer came back with no words. Ran: recall ×8. Left:
 describe('a line said while the answer works, and an answer with no words (2026-12-13)', () => {
   it('joins the running turn at its next round, or keeps it going where it was about to end', async () => {
     for (const at of [0, 1]) {
-      const sent: ChatRequest[] = [], said = [[], []].map((_, i) => (i === at ? ['also the docs'] : []));
+      const sent: ChatRequest[] = [], said = [[], []].map((_, i) => (i === at ? [{ text: 'also the docs', ref: 'r1' }] : []));
       const script: readonly (readonly StreamEvent[])[] = [recalling(0), [{ type: 'delta', text: 'node is 24.' }], [{ type: 'delta', text: 'and the docs say so.' }]];
       const { result, events } = await asked(rounds(script, sent), undefined, undefined, { inbox: () => said.shift() ?? [] });
       expect(sent).toHaveLength(at + 2);
       expect(sent.at(-1)?.messages.at(-1)).toEqual({ role: 'user', content: 'also the docs' });
       // Nothing done before the line is lost or done again.
       expect(sent.at(-1)?.messages.filter((m) => m.role === 'tool')).toHaveLength(1);
-      expect(events.filter((e) => e.type === 'turn.steered')).toMatchObject([{ input: 'also the docs' }]);
+      expect(events.filter((e) => e.type === 'turn.steered')).toMatchObject([{ input: 'also the docs', ref: 'r1' }]);
       expect(result.ok && result.value.messages.filter((m) => m.role === 'user')).toHaveLength(2);
     }
   });
@@ -500,7 +550,7 @@ describe('a line said while the answer works, and an answer with no words (2026-
   it('goes on from an answer its vendor paused, sent back alone, whatever was said meanwhile', async () => {
     const sent: ChatRequest[] = [], replay: readonly ReplayBlock[] = [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } }];
     const paused: StreamEvent = { type: 'done', usage: { ...EMPTY_USAGE, searches: 1 }, finish: 'paused', providerTtftMs: null, replay };
-    let inbox = ['and this'];
+    let inbox = [{ text: 'and this' }];
     const { result } = await asked(rounds([[paused], [{ type: 'delta', text: 'Done.' }], [{ type: 'delta', text: 'That too.' }]], sent), undefined, undefined, { inbox: () => { const lines = sent.length < 2 ? [] : inbox; if (lines.length > 0) inbox = []; return lines; } });
     expect(sent[1]?.messages.at(-1)).toEqual({ role: 'assistant', content: '', toolCalls: [], replay });
     expect([sent.length, result.ok && result.value.text, result.ok && result.value.usage.searches]).toEqual([3, 'That too.', 1]);
@@ -568,7 +618,7 @@ describe('a line said while the answer works, and an answer with no words (2026-
 
   it('takes no line once it is being stopped, and keeps one it took before its vendor failed', async () => {
     for (const how of ['stopped', 'failed'] as const) {
-      const stop = new AbortController(), sent: ChatRequest[] = [], kept: (readonly ChatMessage[])[] = [], inbox = ['also the docs'];
+      const stop = new AbortController(), sent: ChatRequest[] = [], kept: (readonly ChatMessage[])[] = [], inbox = [{ text: 'also the docs' }];
       const first = rounds([recalling(0)], sent);
       const provider: Provider = { ...first, async *stream(req) {
         if (sent.length > 0) { yield { type: 'error', message: 'overloaded' }; return; }
@@ -576,7 +626,7 @@ describe('a line said while the answer works, and an answer with no words (2026-
         if (how === 'stopped') stop.abort();
       } };
       await asked(provider, undefined, undefined, { signal: stop.signal, inbox: () => inbox.splice(0), cut: (messages) => { kept.push(messages); } });
-      expect([inbox, kept[0]?.some((m) => m.role === 'user' && m.content === 'also the docs')]).toEqual(how === 'stopped' ? [['also the docs'], false] : [[], true]);
+      expect([inbox, kept[0]?.some((m) => m.role === 'user' && m.content === 'also the docs')]).toEqual(how === 'stopped' ? [[{ text: 'also the docs' }], false] : [[], true]);
     }
   });
 

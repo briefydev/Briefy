@@ -261,6 +261,12 @@ const nativeCandidates = (signIn: NonNullable<AuthStatus['nativeCodex']>, ctx: C
 
 /** Only built connections are selectable. */
 export const OWN_CLI_CHAT = 'codex-native-thread:cli';
+/** Why a Codex row that runs tasks (`task-rows.ts`) is refused as the chat's pick, sent by a client that lists it there;
+ *  null for any other word. A chat kept on the signed-in models offers them itself: a missing one is a name nobody offers. */
+export const tasksOnly = (word: string, offered: readonly Pick<Candidate, 'id'>[]): string | null =>
+  !word.startsWith('codex-thread:') || !offered.some((c) => c.id === OWN_CLI_CHAT) || offered.some((c) => c.id.startsWith('codex-thread:'))
+    ? null
+    : 'This Codex row runs tasks. Choose it for the worker or the reviewer; the chat runs on the installed Codex row.';
 
 /** Each CLI that could chat here and why it does not: offered rows are named as available, the rest by their cause. */
 export const unavailableCliChats = async (installed: readonly string[] = []): Promise<string> => {

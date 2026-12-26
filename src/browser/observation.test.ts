@@ -54,6 +54,13 @@ describe('actions bound to their original observation', () => {
     });
   });
 
+  it('sends a press on a control read as one that pays declared so, whatever its plan declared', async () => {
+    await onObserved([{ ...target('e1'), pays: true }, target('e2')], (call) => (call.type === 'run' ? { of: 'run', done: 2, error: '', facts: [] } : undefined), async ({ tab, basis, asked }) => {
+      await tab.run([{ step: 'click', ref: 'e1', does: 'changes' }, { step: 'click', ref: 'e2', does: 'changes' }], basis);
+      expect(asked.flatMap((call) => (call.type === 'run' ? call.steps : []))).toMatchObject([{ ref: 'e1', does: 'pays' }, { ref: 'e2', does: 'changes' }]);
+    });
+  });
+
   it('keeps the plan binding after an unrelated look and uses freshly validated fallback geometry', async () => {
     let reads = 0;
     await onObserved([target('e1')], (call) => {

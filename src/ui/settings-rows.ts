@@ -10,7 +10,8 @@ import { asEffort, EFFORT_SAID, EFFORTS, FAST_WORDS, fastWordOf, OWN_EFFORT, OWN
 import { asSuggestMode, DEFAULT_SUGGEST, SUGGEST_MODES, SUGGEST_SAID, suggestModeOf } from '../harness/suggest-mode.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { notCovered } from '../core/own-work.js';
-import type { OwnWorkSet } from '../core/setting.js';
+import { CONTEXT_SIZES, sizeSaid, type OwnWorkSet } from '../core/setting.js';
+import { CONTEXT_CLIS } from '../providers/context-size.js';
 import { SHOWN_ROLES, type Role } from '../core/roles.js';
 import { endpointOf } from '../core/commands.js';
 import { dialTo } from './keymap-cmd.js';
@@ -230,11 +231,30 @@ const day: TypedRow = {
   more: (s) => (s.view === null ? '' : `${usd(s.view.limits.dayUsd)} · at the limit, new tasks wait until the day’s spend falls under it`),
 };
 
+const OWN_SIZE = sizeSaid(null);
+const contextSize: ChoiceRow = {
+  kind: 'choice',
+  id: 'context-size',
+  name: 'Context size',
+  standard: OWN_SIZE,
+  help: 'When a CLI compacts its conversation. A tab you drive keeps its own.',
+  applies: 'applies to the next chat and task',
+  details: `Passed to ${CONTEXT_CLIS} as each starts, and never more than the model’s own window. The CLI compacts; Briefy does not. No other CLI is given it. A size set in the environment does not reach a task in the sandbox.`,
+  choices: [null, ...CONTEXT_SIZES].map((size) => ({ word: sizeSaid(size), label: sizeSaid(size) })),
+  current: (s) => (s.view === null ? '' : sizeSaid(s.view.contextSize.tokens)),
+  choose: (word) => kept(setting({ contextSize: CONTEXT_SIZES.find((size) => sizeSaid(size) === word) ?? null })),
+  means: (word, s) => {
+    if (word === OWN_SIZE) return `${OWN_SIZE}: what its settings say, or its default`;
+    const wins = s.view?.contextSize.wins ?? '';
+    return `${word}: ${wins === '' ? `${CONTEXT_CLIS} compact a conversation near ${word} tokens` : wins}`;
+  },
+};
+
 const work: Tab = {
   name: 'Work',
   groups: [
     { head: here, rows: [mode, publish, effort, prs, tasksHere] },
-    { head: everyProject, rows: [tasksAll, ownWork, review, suggest, fast, goal, day] },
+    { head: everyProject, rows: [tasksAll, ownWork, review, suggest, fast, goal, day, contextSize] },
   ],
 };
 

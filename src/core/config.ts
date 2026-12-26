@@ -61,7 +61,10 @@ const planChatKept: Step = (file) => {
   return { ...file, planChat: isPlanChat(file['front']) || roles.some((of) => isObject(of) && isPlanChat(of['front'])) };
 };
 
-const STEPS: readonly Step[] = [archivedNamed, doorNamed, ownCallsGone, planChatKept];
+/** `eye` was the choice to download a vision model, which nothing used. Every file written while it stood holds it. */
+const eyeGone: Step = (file) => without(file, 'eye');
+
+const STEPS: readonly Step[] = [archivedNamed, doorNamed, ownCallsGone, planChatKept, eyeGone];
 /** The version this build writes: every step taken. */
 const VERSION = STEPS.length;
 
@@ -201,9 +204,6 @@ const schema = z.object({
    *  Nothing else sets it: `/browser open` is not kept. The old `ownAlways: true` is read once as `always: 'own'`
    *  and never written again. */
   browser: z.object({ port: z.number().int().default(0), token: z.string().default(''), always: z.enum(['', 'extension', 'door', 'own']).default('') }).prefault({}),
-  /** The local eye (T6 row 5, D18): false until `/eye on` was asked for and its card answered. Nothing is
-   *  downloaded, started or asked while this is false, and `/eye off` writes it back. */
-  eye: z.object({ local: z.boolean().default(false) }).prefault({}),
   /** The first run (task row 54): `toured` is '' until the dry run is watched (`done`) or turned down (`skipped`),
    *  and the welcome card is never offered again after either; `tips` are the one-time tips already shown. */
   onboarding: z.object({ toured: z.enum(['', 'done', 'skipped']).default(''), tips: z.array(z.string()).default([]) }).prefault({}),

@@ -13,7 +13,7 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import type { Usage } from '../providers/types.js';
-import { adapterOfRow } from './key-spend.js';
+import { adapterOfRow, billedAKey } from './key-spend.js';
 import { callsUnreported, inputSide, usageTotals, type UsageRead, type UsageTotals } from './spend-usage.js';
 import { createWatch, type Before, type Spent, type TaskWatch } from './watch.js';
 import { pausedOutcome, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
@@ -235,7 +235,7 @@ export const dayHeld = (store: Store, dayUsd: number, now: number, on: { readonl
   const { plan, taskId = '' } = on;
   const rows = store.usage({ since: dayStart(now) });
   if (!rows.ok) return rows;
-  const mine = plan === undefined ? rows.value : rows.value.filter((r) => r.path === 'worker' && plan.includes(adapterOfRow(r)));
+  const mine = plan === undefined ? rows.value : rows.value.filter((r) => r.path === 'worker' && !billedAKey(r) && plan.includes(adapterOfRow(r)));
   const line = attempt(() => (plan === undefined ? keyDayOf(store, { dayUsd, now }, taskId) : null));
   if (!line.ok) return line;
   const usd = mine.reduce((sum, row) => sum + row.costUsd, 0);

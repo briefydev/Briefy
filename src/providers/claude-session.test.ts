@@ -19,6 +19,7 @@ import { overAt, type Steered } from './claude-steered.js';
 import { wholeHarness } from './claude-own.js';
 import { heardDoor } from './own-fixture.js';
 import { ok, err } from '../core/result.js';
+import { holdSettings } from '../core/setting.js';
 import { onPlanLimit } from './plan-limits.js';
 import { createFrontTools } from '../harness/front-tools.js';
 import { z } from 'zod';
@@ -740,10 +741,12 @@ describe('the installed CLI’s two sessions', () => {
     const provider = row?.open({ resume: null });
     if (provider === undefined) throw new Error('no row for the installed CLI');
     /** A line begun: what its turn yields, once it has ended. */
-    const begun = async (whose: Whose): Promise<{ readonly events: Promise<StreamEvent[]> }> => {
+    const begun = async (whose: Whose, stop?: AbortSignal): Promise<{ readonly events: Promise<StreamEvent[]> }> => {
       turn = { id: `t${String(n += 1)}`, owner: `o${String(n)}` };
       const sat = await provider.sits?.({ mine: whose === 'mine' }, new AbortController().signal);
-      return { events: binaryEvents(provider.stream({ ...asked('auto'), ...sat })) };
+      // As the front does before a line of the sandboxed session (`front-session.ts rejoined`).
+      if (sat?.launch !== 'yours' && (await provider.saved?.kept?.()) === 'failed') await provider.saved?.anew?.({ blank: false });
+      return { events: binaryEvents(provider.stream({ ...asked('auto'), ...sat }, stop)) };
     };
     return { fixture, provider, begun, nobodys, dispatched };
   };
@@ -778,6 +781,40 @@ describe('the installed CLI’s two sessions', () => {
     expect(await typed({ trusted: true })).toEqual(['sandbox', { type: 'unmodeled', kind: 'sandbox', text: expect.stringMatching(/^This turn runs in Briefy’s sandbox: .* the CLI’s own sandbox, on by the setting sandbox\.enabled, may keep git from reading/u) as string }]);
   });
 
+  // Its CLI ended while it answered or between two lines, or a stop's drain ran out with it still up.
+  it.each((['mine', 'theirs'] as const).flatMap((whose) => (['answering', 'idle', 'undrained'] as const).map((when) => ({ whose, when }))))('opens a spent session again on its saved conversation for the next line, once, the old one closed first ($whose, $when)', async ({ whose, when }) => {
+    const limit = new AbortController(), timed = vi.spyOn(AbortSignal, 'timeout');
+    onTestFinished(() => { timed.mockRestore(); });
+    const c = opened(), box = await c.fixture.spawned(), stop = new AbortController();
+    const starting = c.begun(whose, stop.signal), old = whose === 'mine' ? await c.fixture.spawned() : box, first = await starting;
+    await old.user;
+    old.emit({ ...binaryDelta('First'), session_id: BINARY_SESSION });
+    if (when === 'idle') { old.emit(binaryResult()); await first.events; }
+    if (when === 'undrained') {
+      // Stopped once the conversation has its name, which its first message carries.
+      await new Promise((settled) => { setImmediate(settled); });
+      timed.mockReturnValue(limit.signal);
+      stop.abort(new Error('stopped'));
+      limit.abort(new Error('the drain ran out'));
+    } else old.finish({ code: 1, error: 'the CLI ended' });
+    expect((await first.events).at(-1)?.type).toBe(when === 'idle' ? 'done' : 'error');
+    timed.mockRestore();
+    // The end of a CLI between two lines is read before the next one is typed.
+    await new Promise((settled) => { setImmediate(settled); });
+    const start = vi.mocked(c.fixture.transport.start).mock, starts = start.calls.length, next = c.begun(whose), again = await c.fixture.next();
+    expect(old.stop.mock.invocationCallOrder[0]).toBeLessThan(start.invocationCallOrder.at(-1) ?? 0);
+    expect(again.args.slice(again.args.indexOf('--resume')).slice(0, 2)).toEqual(['--resume', BINARY_SESSION]);
+    await binaryWrite(again, 'user');
+    again.emit(binaryResult('Back'));
+    expect((await (await next).events).at(-1)).toMatchObject({ type: 'done' });
+    const after = await c.begun(whose);
+    await binaryWrite(again, 'user');
+    again.emit(binaryResult('Still here', 2));
+    expect((await after.events).at(-1)).toMatchObject({ type: 'done' });
+    expect(start.calls.length).toBe(starts + 1);
+    await c.provider.close();
+  });
+
   it('starts nothing and stops nothing for another sender’s line, and takes a call the person’s session still makes then as nobody’s, on both doors', async () => {
     const task: ManagedTool = { name: 'board', description: 'd', inputSchema: { type: 'object', properties: {} }, shape: {} };
     const c = opened([task]), box = await c.fixture.spawned();
@@ -809,7 +846,7 @@ describe('a chat its CLI saves', () => {
     expect(aside.provider.saved).toBeUndefined();
     expect(fresh.run.args).not.toContain('--no-session-persistence');
     expect(fresh.run.args).not.toContain('--resume');
-    expect(fresh.provider.saved?.kept).toBeUndefined();
+    expect(await fresh.provider.saved?.kept?.()).toBe('new');
     expect(heard).toEqual([[BINARY_SESSION, {}], [BINARY_SESSION, { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } }]]);
     expect(again.run.args.slice(again.run.args.indexOf('--resume')).slice(0, 2)).toEqual(['--resume', BINARY_SESSION]);
     expect(await again.provider.saved?.kept?.()).toBe('held');
@@ -1034,6 +1071,28 @@ describe('the installed-binary front (no plan login is exercised)', () => {
 
   it('takes a line typed while it answers, begun in the turn or as its last words came: said once, and one answer ends both', async () => {
     expect([await typedMidAnswer('in turn'), await typedMidAnswer('late')]).toEqual([['and count the lines', ' 68 lines', 'done'], ['and count the lines', ' 68 lines', 'done']]);
+  });
+
+  it('says a line the CLI began while the turn was being stopped, before the turn ends, and takes none after the stop', async () => {
+    const { provider, cancel, iterator, first, run } = await openedBinaryStream(['interrupt']);
+    const line = z.object({ uuid: z.string() });
+    const mine = line.parse(await binaryWrite(run, 'user')).uuid;
+    const started = (id: string): void => { run.emit({ type: 'command_lifecycle', state: 'started', command_uuid: id, uuid: `${id}-started` }); };
+    run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none', session_id: BINARY_SESSION, capabilities: ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'] });
+    started(mine);
+    run.emit(binaryDelta('reading'));
+    await first;
+    const rest = binaryEvents({ [Symbol.asyncIterator]: () => iterator });
+    expect(await provider.steer?.('and count the lines', 'r1')).toBe(true);
+    const said = line.parse(await binaryWrite(run, 'user')).uuid;
+    const interrupt = await interruptBinary(run, cancel);
+    expect(await provider.steer?.('after the stop', 'r2')).toBe(false);
+    started(said);
+    run.emit({ ...binaryResult('stopped'), user_message_uuids: [mine, said], result_index: 0 });
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: interrupt.request_id, response: {} } });
+    const heard = (await rest).filter((e) => e.type === 'steered' || e.type === 'error');
+    expect(heard).toMatchObject([{ type: 'steered', text: 'and count the lines', ref: 'r1' }, { type: 'error' }]);
+    await provider.close();
   });
 
   it('correlates concurrent model/effort controls while permission and hook callbacks are pending', async () => {
@@ -1282,6 +1341,23 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       expect(ended).toBe(0);
     } finally { await provider.close(); vi.restoreAllMocks(); }
     expect(ended).toBe(1);
+  });
+
+  it('starts the chat on the context size set, and an aside on none', async () => {
+    onTestFinished(() => { holdSettings({}); });
+    holdSettings({ '': { contextSize: 200_000 } });
+    /** The flag settings a session starts with, or null where it is given none. */
+    const settings = async ({ whole }: { readonly whole: boolean }): Promise<unknown> => {
+      const fixture = binaryFixture(), provider = whole ? binarySession(fixture).provider : claudeChatProvider({ ...ctx, model: 'm', effort: 'none', binary: '/installed/claude' }, fixture.transport);
+      const events = binaryEvents(provider.stream(asked('auto', 'hi'))), run = await fixture.next();
+      await binaryWrite(run, 'user');
+      run.emit(binaryResult('hello'));
+      await events;
+      await provider.close();
+      const at = run.args.indexOf('--settings');
+      return at < 0 ? null : JSON.parse(run.args[at + 1] ?? '');
+    };
+    expect([await settings({ whole: true }), await settings({ whole: false })]).toEqual([{ autoCompactWindow: 200_000 }, null]);
   });
 
   it('differences each model across shared-reader turns, retains failed usage and never adds main-loop usage twice', async () => {
@@ -1602,14 +1678,16 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await chat.close();
   });
 
-  it.each(['cancel', 'close'] as const)('drains an aborted production turn, or stops the process on close (%s)', async (how) => {
+  it.each(['cancel', 'close', 'ended'] as const)('drains an aborted production turn, stops the process on close, and takes no line after its CLI ended (%s)', async (how) => {
     const { fixture, provider, cancel, iterator, first, run } = await openedBinaryStream();
     run.emit(binaryDelta('First'));
     expect(await first).toEqual({ done: false, value: { type: 'delta', text: 'First' } });
     const remaining = binaryEvents({ [Symbol.asyncIterator]: () => iterator });
     if (how === 'cancel') { cancel.abort(new Error('cancelled')); run.emit(binaryResult()); }
+    else if (how === 'ended') run.finish({ code: 1, error: 'the CLI ended' });
     else await provider.close();
-    expectBinaryError(await remaining, /cancelled|closed/u);
+    expectBinaryError(await remaining, /cancelled|closed|ended/u);
+    if (how === 'ended') expectBinaryError(await binaryEvents(provider.stream(asked('auto'))), /poisoned/u);
     expect(run.stop).toHaveBeenCalledTimes(how === 'close' ? 1 : 0);
     expect(fixture.transport.start).toHaveBeenCalledOnce();
     await provider.close();

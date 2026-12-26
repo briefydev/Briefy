@@ -1,22 +1,14 @@
-// **The git tool runs no program a shell line could have put there** (2026-12-03). The git tool's git runs as the
-// person, outside the jail; the chat's shell lines run in a jail that, at auto-edits and above, writes the project's
-// work tree (`harness/shell.ts shellJail`). Its git store stays closed to them, but three ways led from a file the jail
-// writes to a program the git tool then ran unjailed, each reproduced before this change on git 2.55:
-//  · a hook: `core.hooksPath=.husky` (Husky's own setting) and a line that wrote `.husky/pre-commit` — the git tool's
-//    `commit -m` ran it. Any hook, `.git/hooks` too, also runs the project's own scripts (`npm test`, lint-staged),
-//    which the jail writes as well;
-//  · an include: a repo config with `include.path=../.gitconfig` and a line that wrote that file with a
-//    `core.fsmonitor` or a `filter.<name>.clean` (and a `.gitattributes` naming it) — `status` and `add` ran both;
-//  · a nested repo: a submodule whose `.git` a line replaced with a folder of its own config — the superproject's
-//    `status` ran `git status` inside it (`GIT_TRACE`: `cd sub; GIT_DIR=.git git status --porcelain=2`), and with it
-//    that config's programs.
-// So the hooks and the fsmonitor are off (`daemon-git.ts CLOSED`, the daemon's own closure for a worker's checkout:
-// `git help config`, core.hooksPath: "Git will try to find your hooks in that directory"), git never enters a nested
-// repo's work tree, and a config that reads a file the jail can write is refused before any git runs.
-// **No hook runs for the chat's own commit or push.** Running one in the jail was not possible: the jail keeps the git
+// **The git tool runs no program a shell line could have put there.** The git tool's git runs as the person, outside the
+// jail; the chat's shell lines run in a jail that, at auto-edits and above, writes the project's work tree
+// (`harness/shell.ts shellJail`). So whatever git would start from a file in that tree is shut:
+//  · hooks and the fsmonitor are off (`daemon-git.ts CLOSED`): a hook may live in the work tree, and any hook may run the
+//    project's own scripts, which do;
+//  · a config that reads a file the jail can write is refused before any git runs: it can name programs of its own;
+//  · git never enters a nested repo's work tree, where it would run under that repo's own config.
+// **No hook runs for the chat's own commit or push.** Running one in the jail is not possible: the jail keeps the git
 // store closed, and a commit writes it. The repo's checks still run where its PR is checked. The person's own config
-// (`credential.helper`, `core.sshCommand`, `gpg.program`) is left as it is: it lives where no jail writes, and a
-// push needs it.
+// (`credential.helper`, `core.sshCommand`, `gpg.program`) is left as it is: it lives where no jail writes, and a push
+// needs it.
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { err, tryCatch } from '../core/result.js';

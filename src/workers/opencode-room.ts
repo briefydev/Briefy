@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { newer } from '../core/update-check.js';
 import type { RoomSpawn } from './adapter.js';
 import { layOurs, type ForkCli } from './opencode-config.js';
+import { installWait } from './opencode-install.js';
 import { OPENCODE, opencodeUnheld, ownDoor, ownVariables, startsAnew, type OwnFork } from './opencode-own.js';
 import { pluginTell } from './room-plugin.js';
 import { asGiven, doorLogin, firstArg, resumedBy, roomDoor, type DoorSpec, type Opening, type Readied } from './room-door.js';
@@ -191,6 +192,7 @@ export const opencodeRoom = roomDoor({
   args: (r, home) => opencodeArgs(placed(r, home)),
   unheld: opencodeUnheld,
   ...ownDoor(OPENCODE),
+  slowStart: installWait,
   ownLogin: () => true,
   login: { env: KEY, asks: 'an OpenCode Zen API key', make: 'opencode.ai → Zen → API keys', shape: /^[\w-]{20,}$/u },
   masked: asGiven(masks),

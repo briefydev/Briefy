@@ -103,6 +103,7 @@ const TEST_ONLY = {
   'src/core/budgets-fixture.ts': 'the budgets with one clock shortened, for the tests that drive a clock to its end (2026-10-14); the product runs on its real clocks',
   'src/core/lifecycle-fixture.ts': 'reads production TypeScript writes and their executable preconditions for lifecycle exactness tests; runtime stores enforce transitions directly and never inspect their own source',
   'src/core/voice-fixture.ts': 'F-e78 deterministic verdict over real front replies for voice/front tests; the product uses the voice contract, never grades its own answers',
+  'src/core/paths-fixture.ts': 'gives a test file a settings file of its own, since the files of one run share a home; the product has the one file',
   'src/core/git-fixture.ts': 'takes git off the PATH for one call and reads the words of a refusal — how two test files watch a module fail to reach git, one way (R7); no product path does either',
   'src/harness/fixture.ts': 'a store, a bus and a standing table, built the way a test needs them',
   'src/harness/request-fixture.ts': 'files typed lines and the work under them, and stands in a provider for their calls, for request-budget regressions; production takes requests at the front, files work through its own doors and calls real providers',

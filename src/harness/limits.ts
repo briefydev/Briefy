@@ -1,20 +1,16 @@
-// Where the six limits actually come from on a running daemon (P14). `core/limits.ts` owns the shape and the
-// arithmetic; this owns the **sources**, and there are four of them:
+// Where the six limits come from on a running daemon. `core/limits.ts` owns the shape and the arithmetic; this owns the
+// **sources**:
 //
 //   1. the defaults in `core/budgets.ts`;
-//   2. `limits` in `~/.briefy/config.json` — the daemon's own, live, so a number changed there is in force from
-//      the next spawn without a restart;
+//   2. `limits` in `~/.briefy/config.json`, read live: a change is in force from the next spawn without a restart;
 //   3. the owner's settings (`core/setting.ts`), live for the same reason;
 //   4. `limits` in a repo's committed `.briefy.json`, which wins where it speaks.
 //
-// **Money is the settings' (`/budget`).** The **goal's** dollars are enforced by the floors (`floors.ts goalCeiling`),
-// so this only *reports* that number. The **day** may be set in the config file, and the owner's setting sets it over
-// that file, up or down.
+// **Money is the settings' (`/budget`).** The **goal's** dollars are enforced by the floors (`floors.ts goalCeiling`), so
+// this only *reports* that number. The **day** may be set in the config file, and the owner's setting sets it over that.
 //
-// Two of the fields are the **daemon's** and a repo may not raise them: `workers` is the limit across every
-// repo it serves (§13), and `queued` the most starts its one queue holds. A repo that writes `workers` is read as
-// speaking about itself — it becomes its own `here` — rather than raising a ceiling that is not its to raise. The
-// day's money it may lower and never raise (`core/limits.ts resolveLimits`).
+// `workers` and `queued` are the **daemon's** and a repo may not raise them: a repo that writes `workers` speaks about
+// itself — it becomes its own `here`. The day's money it may lower and never raise (`core/limits.ts resolveLimits`).
 import { cpus, totalmem } from 'node:os';
 import { coresCounted, coresIn, holdsNote, machineBytes, machineCores, machineHolds, resolveLimits, START_CORES, startBytes, type Count, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
 import type { Admission, Start } from '../core/pressure.js';

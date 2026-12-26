@@ -3,8 +3,10 @@ import { CLEAR, clearRole } from '../core/commands.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asRole, ROLES, type Role } from '../core/roles.js';
 import { roleParams } from '../core/rpc.js';
+import type { AuthStatus } from '../providers/auth.js';
 import { rowNamed } from '../providers/front.js';
 import { workerKeyNote } from '../providers/index.js';
+import { signInFirst } from '../providers/task-rows.js';
 import { AUTO, roleSaid, roleWord } from './choices.js';
 import { fitDiscovered } from './discovery.js';
 import type { Answer } from './front-commands.js';
@@ -71,12 +73,14 @@ export const roleCommand = (o: FrontOptions, front: Front, rest: readonly string
 /** `role.set`: a pick for a role over the wire (16.5) — the picker's candidate id, mapped to the role's own
  *  namespace; '' clears the choice. A phone or a script can send a supervisor pick where the picker shows no such
  *  row: that saved a choice nothing reads, so it is answered as the typed command answers it. */
-export const roleSet = (o: { readonly tasks: Pick<FrontOptions['tasks'], 'roles'> }, front: Pick<Front, 'select' | 'chooseRole'>) => async (params: unknown): Promise<Result<unknown, string>> => {
+export const roleSet = (o: { readonly tasks: Pick<FrontOptions['tasks'], 'roles'>; readonly auth: AuthStatus }, front: Pick<Front, 'select' | 'chooseRole'>) => async (params: unknown): Promise<Result<unknown, string>> => {
   const p = roleParams.safeParse(params);
   const role = p.success ? asRole(p.data.role) : null;
   if (!p.success || role === null) return err(`role.set needs {role: ${ROLES.join('|')}, id}`);
   if (role === 'front') return front.select(p.data.id);
   if (role === 'supervisor') return err(NO_SUPERVISOR);
+  const wait = signInFirst(o.auth, p.data.id);
+  if (wait !== null) return err(wait);
   const model = roleWord(role, p.data.id, { now: o.tasks.roles().find((r) => r.role === role) });
   if (!model.ok) return model;
   await front.chooseRole(role, model.value);

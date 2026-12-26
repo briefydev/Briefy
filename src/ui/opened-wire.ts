@@ -22,6 +22,7 @@ import { madeBy, madeLines, MADE_TYPES } from '../core/made.js';
 import { stampedSchema } from '../core/events.js';
 import { eachOf } from '../core/schema.js';
 import { NO_BLOCKERS, verdictSaid } from './forms.js';
+import { blockingIn, blockingOf, settledSaid, unfixedIn } from '../harness/severity.js';
 import { waitsOnMerge } from './offer.js';
 import { notReadLines } from '../memory/view.js';
 import { shortOfIdentity } from '../providers/models.js';
@@ -164,15 +165,22 @@ const checksFor = async (client: Asking, id: string): Promise<{ readonly checks:
 /** A task's events as asked for by type: made once, so each read replaces the count of what it could not read. */
 const taskEvents = eachOf(stampedSchema);
 
+/** What settled a verdict's must-fix, once none of them is open or was left with nothing showing it fixed; else ''. */
+const allSettled = (findings: Report['findings']): string => {
+  const settled = [...blockingIn(findings), ...unfixedIn(findings)].length === 0 ? settledSaid(findings) : [];
+  return settled.length === 0 ? '' : ['every must-fix settled', ...settled].join(' · ');
+};
+
 /** **What the reviewer itself said of this task** (walk 2, 2026-11-28: a clean task's `/report` said nothing of its
  *  review, while the board said `no must-fix · 1 note`): its newest `task.reviewed`, in the review row's own words
- *  (`forms.ts verdictSaid`) and by the model that read it — never the worker's claim. '' where no review has spoken. */
-const reviewFor = async (client: Asking, id: string): Promise<string> => {
+ *  (`forms.ts verdictSaid`) and by the model that read it — never the worker's claim. '' where no review has spoken.
+ *  Once none of its must-fix is open the event is history: `findings`, the store's list, says what settled them. */
+const reviewFor = async (client: Asking, id: string, findings: Report['findings']): Promise<string> => {
   const said = parsed(await client.call('task.events', { taskId: id, types: ['task.reviewed'] }), taskEvents) ?? [];
   const last = said.findLast((e) => e.type === 'task.reviewed' && e.taskId === id);
   if (last?.type !== 'task.reviewed') return '';
-  const verdict = verdictSaid(last);
-  return `${verdict.startsWith(NO_BLOCKERS) ? CHECK_MARK.ok : CHECK_MARK.fail} ${verdict}${last.adapter === '' ? '' : ` — read by ${shortOfIdentity(last.adapter)}`}`;
+  const settled = blockingOf(last) > 0 && last.unread === undefined ? allSettled(findings) : '', verdict = settled === '' ? verdictSaid(last) : settled;
+  return `${settled !== '' || verdict.startsWith(NO_BLOCKERS) ? CHECK_MARK.ok : CHECK_MARK.fail} ${verdict}${last.adapter === '' ? '' : ` — read by ${shortOfIdentity(last.adapter)}`}`;
 };
 
 /** The footer of a task's report: `m merge it` only while a merge is its next move, by the chat chip's own rule
@@ -192,10 +200,10 @@ const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
   const text = await reportText(client, id);
   const body = text.ok ? bodyOf(text.value) : null;
   const { checks, redMerge } = await checksFor(client, id);
-  const head = { id, branch: named.branch ?? '', worktree: named.worktree ?? '', checks, redMerge, made: await madeFor(client, id), review: await reviewFor(client, id), cost: await costFor(client, id) };
   // Asked for even where the report cannot be read: a review's findings are the reviewer's, and they stand
   // whether or not the worker wrote a report a schema recognises.
   const findings = await findingsFor(client, id, body);
+  const head = { id, branch: named.branch ?? '', worktree: named.worktree ?? '', checks, redMerge, made: await madeFor(client, id), review: await reviewFor(client, id, findings), cost: await costFor(client, id) };
   if (body === null) return { kind: 'report', report: { ...head, ...(await withoutReport(client, named, text)), ...EMPTY, cost: head.cost, findings, keys: BACK } };
   const changed = await changesFor(client, id, body.changes);
   return { kind: 'report', report: { ...head, summary: body.summary, ...changed, doneWhen: body.done_when, decisions: body.decisions, lessons: body.lessons, needsAnswer: body.needs_answer, openQuestions: body.open_questions, risks: body.risks, findings, keys: reportKeys(named, { red: redMerge !== '' }) } };

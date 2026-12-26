@@ -20,7 +20,7 @@ const turnsIn = (store: Store): readonly (readonly [repo: string, kind: string, 
 };
 
 describe('a turn the last daemon was killed in the middle of', () => {
-  onHost('keeps each line typed before its answer began, and is ended exactly once by the next boot, in its own repo', async () => {
+  onHost('keeps each line typed before its answer began, and is ended exactly once by the next boot, in its own repo, with what its browser goal pressed', async () => {
     const db = join(await tempDir(), 'briefy.sqlite');
     const child = await saidBy([join(import.meta.dirname, 'left-turns-fixture.ts'), db], 'running');
     child.kill('SIGKILL');
@@ -33,7 +33,7 @@ describe('a turn the last daemon was killed in the middle of', () => {
 
     const bus = createBus((event) => store.nextSeq(event, { persist: true }), undefined, { told: store.lastSeq() });
     expect(endLeftTurns(store, bus, 'stopped')).toEqual({ ok: true, value: 7 });
-    expect(turnsIn(store)).toEqual([['/repos/a', 'chat', 'line first', ['done']], ['/repos/a', 'command', '/status', ['done']], ...open.map((turn) => [...turn, ['error: stopped']])]);
+    expect(turnsIn(store)).toEqual([['/repos/a', 'chat', 'line first', ['done']], ['/repos/a', 'command', '/status', ['done']], ...open.map((turn) => [...turn, [turn[0] === '/repos/a' && turn[1] === 'chat' ? 'error: stopped · these may have run: click "Send"' : 'error: stopped']])]);
     // The boot after that finds nothing left to end.
     expect(endLeftTurns(store, bus, 'stopped')).toEqual({ ok: true, value: 0 });
     expect(turnsIn(store).filter(([, , , ends]) => ends.length !== 1)).toEqual([]);

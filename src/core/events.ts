@@ -25,8 +25,7 @@ const turnKind = exactEnum(['chat', 'task', 'memory', 'command', 'unknown', 'eve
 
 /** A row a memory write took the place of: its id, words and day, and — since task row 76 — the rest of it. */
 const replacedRow = z.object({
-  id: z.number(),
-  text: z.string(), at: z.number(),
+  id: z.number(), text: z.string(), at: z.number(),
   // The row as it was, which a take-back writes into the store again: one this build cannot read whole is none to put back.
   was: z.object({ kind: knownKind, source: z.string(), provenance, confidence: z.number(), expiresAt: z.number().nullable(), why: z.string(), tags: z.array(z.string()).readonly(), repo: z.string().nullable(), owner: z.literal(true).optional(), kept: keptWhen.optional() }).optional().catch(undefined),
 });
@@ -152,10 +151,13 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn.calling'), turnId: z.string(), ...callingOf }),
   /** A line typed while the front answered, taken into the answer in flight (task row 81): your words, said where they
    *  went in, the answer going on under them. */
-  z.object({ type: z.literal('turn.steered'), turnId: z.string(), input: z.string() }),
+  z.object({ type: z.literal('turn.steered'), turnId: z.string(), input: z.string(), /** The id its sender gave it (`turn.steer`). */ ref: z.string().optional() }),
   /** **The lines waiting for the conversation's turn, now** (front-door E2): on 2026-10-27 13 lines sat behind one chat turn
    *  for 26 min and no screen said so. The whole list each time it changes, so a screen holds the newest; live only. */
   z.object({ type: z.literal('front.waiting'), lines: z.array(waitingLine) }),
+  /** **What a browser goal of the turn has pressed so far**, in words, each row in place of the goal's last: kept before the
+   *  run that presses, '' once the goal is done. The next line is told of it where the turn never finished (`memory/pressed.ts`). */
+  z.object({ type: z.literal('turn.acted'), turnId: z.string(), goal: z.string(), said: z.string() }),
   z.object({ type: z.literal('tool.called'), turnId: z.string(), callId: z.string(), name: z.string(), input: z.unknown(), /** A turn's own bookkeeping call (the old ledger and next-line guess, on rows stored before 2026-12-13): the chat draws no row for it (`ui/said-once.ts`). */ record: z.literal(true).optional() }),
   z.object({ type: z.literal('tool.result'), turnId: z.string(), callId: z.string(), name: z.string(), output: z.unknown(), ms: z.number(), /** As its call's. */ record: z.literal(true).optional() }),
   /** **A long call's own step, as it goes** (task row 100): a browser goal's — `open /search · type "evals"` — said under
