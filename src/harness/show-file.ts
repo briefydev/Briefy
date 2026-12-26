@@ -1,15 +1,9 @@
-// **A file or folder of this project, shown in the machine's file manager** (the owner, 2026-11-29: "one more example
-// of briefy chat being dumb it couldnt open finder"). Asked to show a finished Reel, the chat ran `open -R` through its
-// shell, read "exit 0" and wrote "Finder is open with the Reel selected". Nothing had opened. Every command of the
-// chat's shell runs in a jail that reaches no app (`workers/jail.ts`: `(deny default)`, a short list of mach services)
-// in its look, and there `open -R` ends 0 having shown nothing (measured with no model: 0.2 s,
-// exit 0, no window). No tool of the chat's could show a file at all.
-//
-// So showing one is an act of the daemon's own, outside the jail, and a narrow one. The path must lie inside the
-// project folder as it really is on disk (links followed), and only a plain folder is opened: anything else is
-// *revealed*, `open -R`, never `open`, which runs a script or starts an app it is handed. A drive of a throwaway home shows nothing and says the path
-// (`BRIEFY_OPEN_PAGES=never`, as `core/open-page.ts` reads it). The answer says what was done — the file manager was
-// asked — never that a window is on screen: nothing here can see one.
+// **A file or folder of this project, shown in the machine's file manager.** The chat's shell runs in a jail that reaches no
+// app (`workers/jail.ts`), and there `open -R` exits 0 having shown nothing. So showing one is an act of the daemon's own,
+// outside the jail, and a narrow one: the path must lie inside the project folder as it really is on disk (links
+// followed), and only a plain folder is opened: anything else is *revealed*, `open -R`, never `open`, which runs a script or
+// starts an app it is handed. A drive of a throwaway home shows nothing and says the path (`BRIEFY_OPEN_PAGES=never`).
+// The answer says what was done, never that a window is on screen: nothing here can see one.
 import { execFile } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';

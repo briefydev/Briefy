@@ -1,35 +1,22 @@
-// **How long Briefy's store keeps what a check kept** (the owner, 2026-11-29: "fix these"; the architecture plan asks
-// for an explicit retention policy). A kept file is copied into the store under its fingerprint (`kept.ts`), and nothing
-// ever took one out again, while one Reel is about 26 MB and every fix round and race try keeps another. So:
+// **How long Briefy's store keeps what a check kept.** A kept file is copied into the store under its fingerprint
+// (`kept.ts`); this takes out the ones nothing needs.
 //
-// - **While a task needs a file, it stays.** What a task made is one record (`core/made.ts`), and this reads it there
-//   alone: every fingerprint its verdicts and its saves name (`madePrints`) — a draft is saved at every completion, a
-//   room's /done among them, and a final at the take. While any task that names a file has not ended, it stays. Ended
-//   is the store's own word: a state outside `LIFECYCLE.task.unfinished` (`core/lifecycle.ts`), so done, failed, dropped
-//   or merged.
+// - **While a task needs a file, it stays**: every fingerprint its verdicts and saves name (`madePrints`), until the task
+//   has ended by the store's own word (`LIFECYCLE.task.unfinished`).
 // - **Thirty days after the last of them ended, its folder goes**, counted from the merge where a task was taken, else
-//   from its row's last write, which for a finished row is when it was left (`earlier-life.ts` reads a spent task's
-//   screenshots by it). Not a file of a done or merged task whose record shows no copy in the person's folder, no draft
-//   and no final (`madeOwed`): a done task still waits for its take, which copies its final from Briefy's copy or from
-//   the person's draft, and where there is no draft Briefy's is the only copy there is — a draft the disk refused, a
-//   task finished before drafts (the review of this change: the film was lost a month on). A goal's landing takes its
-//   tasks with no take of their own, so it is the row's state that says a task was taken, never its record.
-// - **A folder no task names goes thirty days after it was written.** The merge gate's throwaway runs keep files too
-//   (`merge-after.ts runnerIn`), as the progress watch does until a verdict reuses its pass (`gate-run.ts`). A check's
-//   receipt naming one holds nothing: it stands a week at most (`prefer.ts REUSE_HOURS_MAX`), and a pass whose files are
-//   gone runs its check again and keeps them anew (`receipts.ts standingFor`, `kept.ts stillKept`).
-// - **Never a folder its own time puts inside the month**, whatever names it. Bytes kept again make their folder new
-//   (`kept.ts placed`): a task that keeps a file again has no record of it until its verdict is written, minutes later,
-//   and its folder must not go in between (the review of this change, 2026-11-29). A pass a receipt can still stand for
-//   was kept within its week, so its folder is new too.
-// - **The last look and the removal are one step**, under the folder's lock that a keep of the same bytes takes too
-//   (`kept.ts keptLock`, whose comment says the lock order): the folder's time and the row of each task that names it
-//   are read again there, and a folder kept again, or whose task started again or moved its end meanwhile, stays.
-// - **What went is written on each task whose record names it** (`task.unkept`, the fingerprints alone), so every
-//   reading of the record — the board, `/report`, the chat, a client on attach — says Briefy's copy is gone.
+//   from its row's last write. Never a file of a done or merged task whose record shows no copy in the person's folder
+//   (`madeOwed`): Briefy's is then the only copy there is. A goal's landing takes its tasks with no take of their own, so
+//   the row's state says a task was taken, never its record.
+// - **A folder no task names goes thirty days after it was written**: the merge gate's throwaway runs and the progress
+//   watch keep files too. A receipt naming one holds nothing: a pass whose files are gone runs its check again.
+// - **Never a folder its own time puts inside the month**, whatever names it: a task that keeps a file again has no record
+//   of it until its verdict is written, minutes later, and its folder must not go in between (`kept.ts placed`).
+// - **The last look and the removal are one step**, under the lock a keep of the same bytes takes too (`kept.ts keptLock`,
+//   whose comment says the lock order): the folder's time and each naming task's row are read again there.
+// - **What went is written on each task whose record names it** (`task.unkept`), so every reading of the record says so.
 //
-// **It removes nothing it is unsure of.** Only a folder of the store's own shape, `<2 hex>/<64 hex>` under the store's
-// real path, and never through a link; where any record cannot be read, nothing at all, and the log says why.
+// **It removes nothing it is unsure of**: only a folder of the store's own shape, `<2 hex>/<64 hex>` under the store's
+// real path, never through a link; where any record cannot be read, nothing at all, and the log says why.
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventBus, Stamped } from '../core/events.js';

@@ -6,8 +6,8 @@
 //
 // A copy, never a move, and never over a file (`copied-in.ts`, made whole under a hidden name and only then named): a
 // name already taken by other bytes gets ` 2`. A file whose copy is already in the project's safety net as it is
-// (committed, unchanged) is named by that copy. A goal's 64 MiB cap (`goal-external-files.ts`) is not this one: the copy-in's
-// own limit is the free space of the disk it copies to, git's copy counted, said before anything is copied.
+// (committed, unchanged) is named by that copy. The copy-in's own limit is the free space of the disk it copies to, git's
+// copy counted, said before anything is copied.
 import type { Stats } from 'node:fs';
 import { mkdir, open, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';

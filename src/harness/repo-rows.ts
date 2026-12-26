@@ -1,14 +1,11 @@
 // What the daemon says about **every** repo it knows, rather than about the one an attachment holds: the rows
 // `repos.list` answers with, and the ones it deliberately does not.
 //
-// It lives apart from `repos.ts` because `repos.ts` is the attachment map and imports `boot.ts`, and the front
-// that answers `/repo` is built inside `boot.ts` — one file for the live attachments, one for the rows read off
-// the store and the config, and no cycle between them.
+// It lives apart from `repos.ts`, which imports `boot.ts`, because the front that answers `/repo` is built inside
+// `boot.ts`: one file would be a cycle.
 //
-// **A folder that is gone is not a row** (§P4). From the second pass until now it was one, labelled `missing`:
-// the owner watched three of them stack up in the sidebar and clicked one, which is the one thing a row promises
-// you can do, and got an errno back. A row is a place you can go. What is gone has not been lost — `goneSummary`
-// is where it is, `/repo` lists it, and `/repo forget` is how it stops being anywhere.
+// **A folder that is gone is not a row**: a row is a place you can go. `goneSummary` is where it is, `/repo` lists it, and
+// `/repo forget` is how it stops being anywhere.
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';

@@ -1,16 +1,14 @@
-// **When your plan or your credit runs out, you are asked once** (task rows 125–126; the owner: "its user's choice when to
-// use api or max plan"). Briefy's own work — the chat, and the tasks that follow it — stops where its plan or its credit ran
-// out, unless you say what to do instead: on one card, or "always" once for good.
+// **When your plan or your credit runs out, you are asked once.** Briefy's own work — the chat, and the tasks that follow
+// it — stops there unless you say what to do instead: on one card, or "always" once for good.
 //
-//  - The plan's window shut, its reset known, while a key of yours is on: use the key until then — the chat moves onto
-//    the same model on your key, lent and never written (`key-door.ts lend`), and moves back by itself at the reset. A
-//    room's refusal names no reset: its own card offers another CLI (`room-quota.ts`), and the chat hears its own.
-//  - A plan whose vendor names no reset and asks for its own page first (ChatGPT's: "Make **Manage usage** the primary
-//    action", developers.openai.com/siwc/ui-ux-guidelines, read 2026-10-10): Manage usage opens that page, and your key —
-//    where one is on — is the second answer, never a standing one ("OpenAI does not silently switch the request to another
-//    billing path"). The chat moves back when the plan answers again.
-//  - A key's credit gone while you hold the plan beside it: use the plan instead — the key is switched off, its roles
-//    back on your plan, and the picker's row turns it on again (task row 109).
+//  - The plan's window shut, its reset known, while a key of yours is on: use the key until then — the chat moves onto the
+//    same model on your key, lent and never written (`key-door.ts lend`), and moves back by itself at the reset. A room's
+//    refusal has its own card (`room-quota.ts`).
+//  - A plan whose vendor names no reset and asks for its own page first (ChatGPT's, by its sign-in guidelines): Manage usage
+//    opens that page, and your key, where one is on, is the second answer, never a standing one. The chat moves back when
+//    the plan answers again.
+//  - A key's credit gone while you hold the plan beside it: use the plan instead — the key is switched off, its roles back
+//    on your plan, and the picker's row turns it on again.
 //
 // Nothing moves without your word, no key or no plan means no card, and agent tabs keep their own CLI's screen for this.
 import type { EventBus } from '../core/events.js';

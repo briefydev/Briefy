@@ -1,15 +1,13 @@
-// **A pause holds a task that waits on a person** (S112): a worker on its card, or parked, is never interrupted under
-// it — the vendor reads that interrupt as the user's refusal, and the card is answered by nobody. The pause is held
-// instead, and reaches the worker once the calls it was waiting on have run and no card is up. What the runner needs to
-// know for that is kept here, once, per task:
+// **A pause holds a task that waits on a person**: a worker on its card, or parked, is never interrupted under it — the
+// vendor reads that interrupt as the user's refusal, and the card is answered by nobody. The pause reaches the worker once
+// the calls it was waiting on have run and no card is up. What the runner needs to know for that is kept here, per task:
 //
-//  - whether it has already interrupted the leg running now (`cut`) — never `told`, which a tell at a card and a live
-//    switch set without any interrupt (#291's review, blocker 1);
-//  - the calls this leg announced and has had no result for: a held pause reaches the worker only once none is left, so a
-//    result of another call, run in parallel, never cuts the answered call short (blocker 2) — nor does one from a
-//    reopened session, which asks the answered call again under a new id, after the pause was taken (#297's re-check);
+//  - whether it has already interrupted the leg running now (`cut`) — never `told`, which a tell at a card and a
+//    live switch set without any interrupt;
+//  - the calls this leg announced and has had no result for, so a result of another call, run in parallel, never cuts the
+//    answered call short — nor does one from a reopened session, which asks the answered call again under a new id;
 //  - whether a pause held on a person ever reached the worker: one that never did is no reason to read the leg's own
-//    failure as ours (blocker 3). A pause held only for the leg — taken between legs — was asked of it all the same.
+//    failure as ours. A pause held only for the leg — taken between legs — was asked of it all the same.
 import type { EventBus } from '../core/events.js';
 import { routeCan, type Worker } from '../workers/adapter.js';
 import { err, tryCatch, type Result } from '../core/result.js';

@@ -1,13 +1,8 @@
-// What a restart says of the rows it found (E11, and the owner's #64 and #67, 2026-09-15).
+// What a restart says of the rows it found.
 //
-// Tasks the last daemon left running are not running now: they wait, resumable by id, never silently lost.
-// Resumable is a promise about a checkout as much as about a row. The directory a task was working in outlives
-// the daemon that made it and still holds `briefy/task-N`, while the pool's memory of it died with the process,
-// so `/resume` asked a warm slot to check out a branch git already had checked out elsewhere and put git's own
-// `fatal: … is already used by worktree at …` on the row — with the work sitting in a directory nothing pointed
-// at any more (bugs ledger, reproduced across two processes 2026-09-05; R17, R29). Every checkout this repo's
-// board still names goes back to the pool, whatever state its task is in: a row already paused by an earlier
-// restart is stranded exactly the same way, and a rule keyed on `running` would walk past it.
+// Tasks the last daemon left running wait, resumable by id, never silently lost. The directory a task worked in outlives
+// the daemon and still holds its branch, which git will not check out twice: so every checkout this repo's board still
+// names goes back to the pool, whatever state its task is in — a row paused by an earlier restart is stranded the same way.
 //
 // A queued standalone row may only have waited for a slot — or a vendor's window, which a clock ends. Carry it back to
 // the same runner queue, a window's wait once its kept time is due; a row that needs a person still says how it starts.

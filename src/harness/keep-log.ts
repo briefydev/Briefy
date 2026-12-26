@@ -1,14 +1,11 @@
-// The daemon's transcript, recorded and kept small while it grows (2026-09-25). Every fact on the bus is written as
-// it happens — what a client replays and what an eval reads are the same rows (R16) — and then two small steps keep
-// the live table the size of the work in progress, not of history (`memory/store-events.ts`):
+// The daemon's transcript, recorded and kept small while it grows. Every fact on the bus is written as it happens, and two
+// small steps keep the live table the size of the work in progress (`memory/store-events.ts`):
 //
 // - a task whose worker stopped has its stream sealed into its tape, the moment it stops;
 // - an answer that ended has its words packed on the replayed stream, the moment it ends.
 //
-// Each step runs on its own turn of the loop, so nothing waits on it; a store an older Briefy left behind catches up at
-// boot the same way, a page or a task at a time. A tape is made on the jobs thread (scale step 1: about 50 ms of the
-// loop for #543's 26,468 events): the loop reads the rows and writes the tape. Nothing here decides what anything
-// *means*: a task read is its tape and whatever came after, and a packed answer draws as its pieces did.
+// Each step runs on its own turn of the loop, so nothing waits on it, and a tape is made on the jobs thread; an older store
+// catches up at boot the same way. A task read is its tape and whatever came after, and a packed answer draws as its pieces.
 import { LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
 import { log } from '../core/log.js';
 import { toError } from '../core/result.js';
