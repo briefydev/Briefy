@@ -29,6 +29,9 @@
     "src/workers/worker-setup.ts": 1,
     "src/workers/worktree-include.ts": 1
   },
+  "an administrator's settings of a CLI, which no worker can write": {
+    "src/workers/codex-copy.ts": 1
+  },
   "the kernel's own tables": {
     "src/workers/check-direct.ts": 2,
     "src/workers/cpu.ts": 1,
