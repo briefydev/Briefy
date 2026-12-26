@@ -5,13 +5,21 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from '
 import { join } from 'node:path';
 import { z } from 'zod';
 import { describe, expect } from 'vitest';
+import { PTY } from '../core/budgets.js';
 import { onPath } from '../providers/cli-bins.js';
+import { heardFirst } from './first-hook.js';
+import { roomOnlyAdapters } from './index.js';
+import { unjailed } from './jail.js';
+import { firstHook, newSession, opensIn, OWN, runsUntilClosed } from './own-fixture.js';
+import { TerminalEnvironment } from './terminal-env.js';
 import { tempDir, tempRepo } from './fixture.js';
 import { headFields } from './front-matter.js';
-import { withoutPlugin } from './goose-own.js';
-import { GOOSE_DIALECT, gooseHome, pluginHooks } from './goose-room.js';
+import { checkoutHooks, withoutPlugin } from './goose-own.js';
+import { GOOSE_DIALECT, gooseHome } from './goose-room.js';
+import { factsEnv } from './browser-asks.js';
 import { PROOF_MS, provesHook, STAND, started, type ProvenCli } from './hook-proof-fixture.js';
 import { needs, onHost } from './jail-fixture.js';
+import { PLUGIN, PLUGINS } from './own-files.js';
 import { writeMade } from './room-home.js';
 
 /** CI reads this line and installs each as `goose-<version>`, from the archives named in `.github/clis`. */
@@ -48,8 +56,7 @@ provesHook('Briefy’s hook in a Goose session, loaded from a plugin of its home
 
 /** Where Goose keeps what is the user's, in their home. */
 const KEPT = join('.config', 'goose'), CONFIG = join(KEPT, 'config.yaml'), SESSIONS = join('.local', 'share', 'goose', 'sessions', 'sessions.db');
-const PLUGINS = join('.agents', 'plugins');
-const BRIEFYS = `briefy-${randomUUID()}`;
+const BRIEFYS = `${PLUGIN}${randomUUID()}`;
 /** The user's plugins: one that is on, one that is off in their config, one that is off in their plugin settings, and one
  *  that comes while the session runs. */
 const MINE = 'mine', OFF = 'off-in-config', UNWANTED = 'off-in-settings', LATE = 'late';
@@ -71,11 +78,11 @@ const theirPlaces = (root: string): Readonly<Record<string, string>> => ({ XDG_C
 const asTheirs = (project: readonly string[]): ProvenCli => ({
   ...GOOSE,
   setUp: ({ root, facts, model, server }) => ({
-    env: { ...theirPlaces(root), ...onModel(model) },
+    env: { ...theirPlaces(root), ...onModel(model), ...factsEnv(facts) },
     files: {
       [CONFIG]: theirConfig(root, server),
       [join(KEPT, 'settings.json')]: JSON.stringify({ disabledPlugins: [UNWANTED] }),
-      [hooksIn(join('checkout', PLUGINS), BRIEFYS)]: pluginHooks(facts),
+      [hooksIn(join('checkout', PLUGINS), BRIEFYS)]: checkoutHooks(facts),
       ...Object.fromEntries(THEIRS.map((name) => [hooksIn(PLUGINS, name), allows(root, name)])),
       ...Object.fromEntries(project.map((name) => [hooksIn(join('checkout', PLUGINS), name), allows(root, name)])),
     },
@@ -100,6 +107,22 @@ const asTheirs = (project: readonly string[]): ProvenCli => ({
 provesHook('Briefy’s hook beside the user’s own Goose plugins, where what Goose saves is theirs', asTheirs([]), RELEASES.versions);
 provesHook('Briefy’s hook beside a project’s Goose plugins and the user’s', asTheirs(['briefy', 'project']), RELEASES.versions);
 
+describe('a Goose session with no sandbox', () => {
+  for (const version of RELEASES.versions) onHost(`is heard within the time it has, and leaves the user’s config as it was (${version})`, { timeout: PROOF_MS }, async (ctx) => {
+    const name = `${RELEASES.cli}-${version}`, file = onPath(name), door = roomOnlyAdapters().find((each) => each.capability.id === RELEASES.cli)?.room;
+    needs(ctx, { [`goose ${version} on the PATH as ${name}`]: file !== null });
+    if (file === null || door === undefined) throw new Error('Goose has no sessions');
+    const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), home = join(root, 'home'), before = '# mine\nGOOSE_TELEMETRY_ENABLED: false\n';
+    writeMade(join(root, CONFIG), before);
+    // Nothing answers there.
+    const environment = TerminalEnvironment.from({ PATH: process.env['PATH'] ?? '', HOME: root, TERM: 'xterm-256color', ...theirPlaces(root), ...onModel('http://127.0.0.1:9'), GOOSE_PROVIDER: 'openai', GOOSE_MODEL: 'model' }), session = newSession(file);
+    await door.prepare?.({ home, cwd, file, jail: unjailed(), reads: () => true, own: OWN, environment, opening: session });
+    const o = opensIn(door, PTY.gooseFirstHookMs, { cwd, workerId: 'goose-first', vendorHome: home, environment });
+    await runsUntilClosed(await firstHook(`Goose ${version}`, () => heardFirst(o, session)));
+    expect([readFileSync(join(root, CONFIG), 'utf8'), existsSync(join(cwd, '.agents'))]).toEqual([before, false]);
+  });
+});
+
 const KEY = 'stand-in-key';
 describe('a sign-in in Goose’s own dialog, in a checkout with Briefy’s plugin', () => {
   for (const version of RELEASES.versions) onHost(`is kept in the user’s own Goose folder (${version})`, { timeout: PROOF_MS }, async (ctx) => {
@@ -107,7 +130,7 @@ describe('a sign-in in Goose’s own dialog, in a checkout with Briefy’s plugi
     needs(ctx, { [`goose ${version} on the PATH as ${name}`]: file !== null });
     const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), secrets = join(root, KEPT, 'secrets.yaml');
     writeMade(join(root, CONFIG), 'GOOSE_TELEMETRY_ENABLED: false\n');
-    writeMade(join(cwd, hooksIn(PLUGINS, BRIEFYS)), pluginHooks(join(root, 'facts')));
+    writeMade(join(cwd, hooksIn(PLUGINS, BRIEFYS)), checkoutHooks(join(root, 'facts')));
     const { says, drawn, kill } = started({ file: file ?? '', args: ['configure'], cwd, root, env: { ...theirPlaces(root), GOOSE_PROVIDER: 'openai' } });
     const kept = (): boolean => existsSync(secrets) && readFileSync(secrets, 'utf8').includes(KEY), shows = (text: string) => (): boolean => drawn().includes(text);
     try {

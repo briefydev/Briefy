@@ -110,7 +110,7 @@ describe('a call of a session with no sandbox', () => {
   describe('and the daemon does not answer in time', () => {
     const VALUE = 'a-value-that-is-kept';
     /** The CLIs whose calls are asked about, by the tool each hands a command to. */
-    const SHELLS = new Map([['claude-code', 'Bash'], ['codex', 'Bash'], ['gemini', 'run_shell_command'], ['qwen', 'run_shell_command'], ['opencode', 'bash'], ['kilo', 'bash']]);
+    const SHELLS = new Map([['claude-code', 'Bash'], ['codex', 'Bash'], ['gemini', 'run_shell_command'], ['qwen', 'run_shell_command'], ['opencode', 'bash'], ['kilo', 'bash'], ['goose', 'shell']]);
     const readers = roomDoors().flatMap(({ capability: { id }, room }) => (room?.reads === undefined ? [] : [{ id, by: room.reads, tool: SHELLS.get(id) ?? '' }]));
     /** What is said of each command, and how often the row is told that Briefy is slow. */
     const late = async ({ by, tool }: { readonly by: SessionReads; readonly tool: string }, commands: readonly string[], card: Result<unknown, string> = err(LATE)): Promise<{ readonly said: readonly unknown[]; readonly slow: number }> => {

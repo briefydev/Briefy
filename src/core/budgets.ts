@@ -153,6 +153,7 @@ export const PTY = {
   geminiFirstHookMs: 30_000, // two program starts, its own and the one it starts itself in, and the user's instructions, skills and agents read; no wait for a tool server
   qwenFirstHookMs: 30_000, // two program starts too, and the user's extensions, skills and instructions read before the event
   opencodeFirstHookMs: 45_000, // one program start, with OpenCode's plugin package in each of its config folders
+  gooseFirstHookMs: 30_000, // one program start, and the user's config, plugins and provider read; no wait for a tool server
   installMs: 300_000, // the same start where a config folder lacks that package, which OpenCode installs first; twice the longest install measured
   /** How long the `+` form goes by what a CLI said of its version. */
   ownLoginMs: 60_000,
