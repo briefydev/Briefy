@@ -21,6 +21,7 @@ import { ABANDONED } from './codex-heard.js';
 import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
 import { chosenAsks, modelOf, ownAsks, type Asks } from './codex-models.js';
+import { skillLine, type Said } from './codex-skills.js';
 import { bridgeName, busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead } from './codex-installed.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
 import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
@@ -52,7 +53,7 @@ export type CodexOptions = CliTurnOptions & {
     /** What the chat was told, where its two threads tell it once between them. */ readonly told?: Set<string>;
     /** Codex's own memory, where the user has it on, takes nothing from this thread. */ readonly unlearnt?: true;
     /** The conversation the chat saved for this thread: given, it saves its own. */ readonly on?: OpenedOn;
-    /** Each turn runs on the model its request names. */ readonly picks?: true };
+    /** Each turn runs on the model its request names, and a line typed at this machine may name a skill. */ readonly picks?: true };
 };
 
 /** `Ahead`: an installed chat's alone. `holds`: whether its open thread has the chat's turns, on one that is saved. */
@@ -113,7 +114,7 @@ const steered = async ({ current: on }: Active, input: readonly unknown[], ref?:
 
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
-async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly told: () => readonly string[]; /** Codex took the turn; and again at its end, with its usage. */ readonly ran: () => void; readonly asks: () => Promise<Asks> }): AsyncGenerator<StreamEvent> {
+async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly told: () => readonly string[]; /** Codex took the turn; and again at its end, with its usage. */ readonly ran: () => void; readonly asks: () => Promise<Asks>; readonly said: (line: string) => Promise<Said> }): AsyncGenerator<StreamEvent> {
   const { signal } = o, { picked, ...asks } = await o.asks();
   t.model = modelOf(t, asks);
   const inbox = channel<Notice>();
@@ -127,8 +128,9 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
   let input: Awaited<ReturnType<typeof inputOf>> = { items: [], done: () => Promise.resolve() };
   let stop = (): void => undefined;
   try {
-    yield* o.told().map((said) => ({ type: 'unmodeled', kind: 'setup', text: said }) as const);
-    input = await inputOf(lastUserContent(req.messages), lastUserImages(req.messages));
+    yield* o.told().map((text) => ({ type: 'unmodeled', kind: 'setup', text }) as const);
+    const said = await o.said(lastUserContent(req.messages));
+    input = await inputOf(said.text, lastUserImages(req.messages), said.items);
     // No reasoning summary: asked for, none came in 40 chat turns and the first word came ~0.4 s later (2026-10-07).
     t.idle = false;
     const started = await t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...asks });
@@ -301,7 +303,8 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const saved = savedBy(opts.native);
   const heard: On['heard'] = (way, under, server) => { policy.heard(way, under, server); servers.on(under, server); };
   const asks = (thread: Thread, req: ChatRequest): Promise<Asks> => (opts.native?.picks === true ? chosenAsks(req, thread, opts.cwd) : Promise.resolve(ownAsks(req, thread)));
-  const running = (thread: Thread, req: ChatRequest, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...saved.told(thread), ...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); }, asks: () => asks(thread, req) });
+  const said = (thread: Thread, line: string): Promise<Said> => (opts.native?.picks === true && own?.typed?.() === true ? skillLine(thread.server, opts.cwd, line) : Promise.resolve({ text: line, items: [] }));
+  const running = (thread: Thread, req: ChatRequest, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...saved.told(thread), ...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); }, asks: () => asks(thread, req), said: (line: string) => said(thread, line) });
   let open: Promise<Result<Thread, string>> | null = null;
   const active: Active = { current: null };
   let last: Thread | null = null;

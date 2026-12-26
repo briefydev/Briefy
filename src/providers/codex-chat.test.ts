@@ -36,6 +36,8 @@ const world = {
   gone: new Set<string>(),
   /** The models Codex lists, each with the levels it takes; the first is its default. */
   models: [] as readonly (readonly [string, readonly string[]])[],
+  /** The skills Codex lists for the chat's folder. */
+  skills: [] as readonly Table[],
 };
 const usage = (n: number): Table => ({ totalTokens: 110 * n, inputTokens: 100 * n, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 10 * n, reasoningOutputTokens: 0 });
 
@@ -56,6 +58,7 @@ const startServer = (on: string): AppServer => {
     'config/read': () => ({ config: world.config, layers: [] }),
     'configRequirements/read': () => ({ requirements: world.asks === null ? null : { allowedApprovalPolicies: [world.asks] } }),
     'model/list': () => ({ data: world.models.map(([model, levels], i) => ({ id: model, model, isDefault: i === 0, defaultReasoningEffort: levels[0], supportedReasoningEfforts: levels.map((reasoningEffort) => ({ reasoningEffort, description: '' })) })), nextCursor: null }),
+    'skills/list': (params) => ({ data: [{ cwd: z.array(z.string()).parse(params['cwds'])[0], skills: world.skills, errors: [] }] }),
     'hooks/list': () => ({ data: [{ hooks: [] }] }),
     'thread/start': () => {
       const id = `${on}-${String(world.threads += 1)}`;
@@ -107,6 +110,7 @@ beforeEach(() => {
   world.config = {};
   world.asks = null;
   world.models = [];
+  world.skills = [];
   setCatalog(EMPTY_CATALOG);
   for (const kept of [world.alive, world.refuses, world.fails, world.turns, world.gone]) kept.clear();
 });
@@ -359,6 +363,36 @@ describe('the model of a chat on the installed Codex', () => {
     world.models = LISTED;
     const c = await chat(), of = (events: readonly StreamEvent[]) => events.flatMap((e) => (e.type === 'done' ? [e.reading?.asked ?? e.reading?.model] : []));
     expect([of(await c.line('mine', 'one')), of(await c.line('mine', 'two', { model: 'gpt-big' }))]).toEqual([['gpt-x'], ['gpt-big']]);
+    await c.provider.close();
+  });
+});
+
+describe('the skills of the installed Codex in its chat', () => {
+  const skill = (name: string, more: Table = {}): Table => ({ name, description: `does ${name}`, path: `/skills/${name}/SKILL.md`, scope: 'user', enabled: true, ...more });
+  const inputs = (on: string): readonly unknown[] => calls(on, 'turn/start').map((p) => p['input']);
+  const text = (said: string): Table => ({ type: 'text', text: said, text_elements: [] });
+
+  it('lists the enabled ones for the chat’s folder with where each comes from, and starts no other sender’s process', async () => {
+    world.skills = [skill('ship', { scope: 'repo', shortDescription: 'ships it' }), skill('ship'), skill('tidy'), skill('off', { enabled: false }), skill('plugged', { pluginId: 'p@m' })];
+    const c = await chat();
+    expect(await c.provider.commands?.()).toEqual([
+      { name: 'ship', argumentHint: '', description: 'this project’s skill: ships it' },
+      { name: 'tidy', argumentHint: '', description: 'your skill: does tidy' },
+    ]);
+    expect(calls(OWN, 'skills/list')).toHaveLength(1);
+    expect(world.alive.has(OTHER)).toBe(false);
+    await c.provider.close();
+    expect(await c.provider.commands?.()).toEqual([]);
+  });
+
+  it('hands Codex the skill a typed line names, and the same line from anyone else as words', async () => {
+    world.skills = [skill('ship'), skill('off', { enabled: false })];
+    const c = await chat();
+    for (const whose of ['mine', 'theirs'] as const) await c.line(whose, '/ship the parser');
+    for (const said of ['/off now', '/tmp/ship is there', 'run /ship']) await c.line('mine', said);
+    expect(inputs(OWN)).toEqual([[{ type: 'skill', name: 'ship', path: '/skills/ship/SKILL.md' }, text('$ship the parser')], [text('/off now')], [text('/tmp/ship is there')], [text('run /ship')]]);
+    expect(inputs(OTHER)).toEqual([[text('/ship the parser')]]);
+    expect(calls(OTHER, 'skills/list')).toEqual([]);
     await c.provider.close();
   });
 });

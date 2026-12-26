@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inTime, releaseServer, warmServer } from './codex-app.js';
 import { modelsOn } from './codex-models.js';
+import { skillCommands } from './codex-skills.js';
 import { codexThreadProvider, type CodexOptions, type CodexThread } from './codex-thread.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { twoSeats, type Seat, type SeatWords } from './two-sessions.js';
@@ -12,6 +13,24 @@ import type { Launch, OpenedOn, Provider } from './types.js';
 
 type Native = NonNullable<CodexOptions['native']>;
 type Given = Omit<CodexOptions, 'model' | 'cwd' | 'native'> & Pick<Native, 'mcp' | 'told' | 'unlearnt' | 'on'> & { /** Its process, where it is not the one every other thread shares. */ readonly process?: string };
+
+/** The process of the user's own lines. */
+const OWN_LINES = 'own-lines';
+
+/** The skills as the menu and the help list them, read on the process of the user's own lines: the other threads' is not
+ *  started for a menu. */
+const listedOn = (ctx: CandidateContext, bin: string): { readonly commands: NonNullable<Provider['commands']>; readonly release: () => void } => {
+  const owner = {};
+  let shut = false;
+  return {
+    commands: async () => {
+      if (shut) return [];
+      const server = await warmServer(bin, {}, { ownLogin: true, owner, name: OWN_LINES });
+      return server.ok ? skillCommands(server.value, ctx.cwd) : [];
+    },
+    release: () => { shut = true; releaseServer(owner); },
+  };
+};
 
 /** A thread and what lets go of its process, at once where the thread is still being opened. */
 const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
@@ -108,10 +127,11 @@ export const codexChat = (ctx: CandidateContext, bin: string): Pick<Candidate, '
     const told = new Set<string>(), prefix = (): string => ctx.prefixFor?.('yours') ?? ctx.prefix;
     const seat = (launch: Launch, from: OpenedOn, mine: () => boolean): Seat => {
       const door = apart(mine, launch);
-      if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, prefix: prefix(), own: door, process: 'own-lines', on: from }), prefix);
+      if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, prefix: prefix(), own: door, process: OWN_LINES, on: from }), prefix);
       return others(threadOn(ctx, bin, { ...shared, told, prefix: ctx.prefix, own: door, unlearnt: true, on: from }), ctx.prefix, from);
     };
-    return twoSeats({ mode: asYou.dial, turn: asYou.turn, words: WORDS, open: seat }, on);
+    const chat = twoSeats({ mode: asYou.dial, turn: asYou.turn, words: WORDS, open: seat }, on), { commands, release } = listedOn(ctx, bin);
+    return { ...chat, commands, close: async () => { release(); await chat.close(); } };
   };
   // A pick's one-word check has no turn behind it, so no tools: the chat's own door refuses a call that names no turn.
   return { open, proof: () => threadOn(ctx, bin, { prefix: '', sealed: true }) };

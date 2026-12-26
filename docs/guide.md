@@ -1597,7 +1597,9 @@ in the sandbox too:
   and your CLI's own is typed `/cli init`; the menu lists it so. `/model`, `/effort`, `/resume`, `/clear` and `/login` are always
   Briefy's, because they act on the chat Briefy holds or on a sign-in; `/cli model` says so. This is for a line typed at your own keyboard: one sent from a phone or a script reaches the chat as words.
   `/logout`, `/permissions`, `/hooks`, `/sandbox` and `/add-dir` are never passed on: they change your CLI's sign-in or
-  what guards the chat, so Briefy tells you to run them in the CLI itself.
+  what guards the chat, so Briefy tells you to run them in the CLI itself. On Codex these are the skills Codex lists for the
+  chat's folder and has enabled, each with where it comes from: you, this project, Codex or your administrator. A
+  plugin's skills are not among them, because the chat runs without plugins.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
