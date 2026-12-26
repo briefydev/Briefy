@@ -22,7 +22,7 @@ export const ACCOUNT_ASK = [
 ].join(' ');
 
 /** One turn in words: the line and its answer. `at`: where its line stands in a history kept here. */
-export type Carried = { readonly asked: string; readonly said: string; readonly at?: number | undefined; /** Who sent the line, when not the person's own composer. */ readonly from?: string | undefined; /** Which of the chat's two sessions answered it, where it has two. */ readonly launch?: Launch | undefined; /** A turn of the chat's own, told nothing of the other session's. */ readonly unasked?: true; /** How many pictures its line brought. */ readonly pictures?: number | undefined };
+export type Carried = { readonly asked: string; readonly said: string; readonly at?: number | undefined; /** Who sent the line, when not the person's own composer. */ readonly from?: string | undefined; /** Which of the chat's two sessions answered it, where it has two. */ readonly launch?: Launch | undefined; /** A turn of the chat's own, told nothing of the other session's. */ readonly unasked?: true; /** It ended on an error, maybe before its session had its line or what stood in front of it. */ readonly failed?: true; /** How many pictures its line brought. */ readonly pictures?: number | undefined };
 
 /** Tokens a picture and a PDF's page may cost: the vendors bill them by their size on screen, never by their bytes. */
 const PICTURE = 5_000;
@@ -82,7 +82,7 @@ const readRow = (open: Reading | null, e: Stamped, keep: (turn: Carried) => void
   if (!afterStart(e) || open?.turnId !== e.turnId) return open;
   if (e.type === 'turn.delta') return { ...open, said: open.said + e.text };
   if (e.type === 'turn.done') keep(open);
-  else if (e.moved !== true) keep({ ...open, said: `${open.said}${open.said === '' ? '' : ' '}(this turn failed: ${e.message})` });
+  else if (e.moved !== true) keep({ ...open, failed: true, said: `${open.said}${open.said === '' ? '' : ' '}(this turn failed: ${e.message})` });
   return null;
 };
 
@@ -98,10 +98,10 @@ const BESIDE = 'This chat also answered these lines, in its other session. Oldes
 const ANEW = 'This session of the chat is new and holds none of its earlier lines. Its newest turns, oldest first, for context only:';
 /** In a session that holds nothing, its own lines and the other session's stand side by side, so the other's say so. */
 const placed = (t: Carried, launch: Launch): Carried => (t.from === undefined && (t.launch === 'yours') !== (launch === 'yours') ? { ...t, from: 'the chat’s other session' } : t);
-/** **What one of the chat's two sessions was not told of the other's turns**: all since the last line it answered itself,
+/** **What one of the chat's two sessions was not told of the other's turns**: all since the last line it answered itself, a failed one not counted,
  *  or every one where its conversation holds none (`holds`). Null where there is none. */
 const besides = (turns: readonly Carried[], { launch, holds }: { readonly launch: Launch; readonly holds: boolean }): string | null => {
-  const from = holds ? turns.findLastIndex((t) => t.launch === launch && t.unasked !== true) + 1 : 0;
+  const from = holds ? turns.findLastIndex((t) => t.launch === launch && t.unasked !== true && t.failed !== true) + 1 : 0;
   const missed = turns.slice(from).filter((t) => !holds || (t.launch === 'yours') !== (launch === 'yours'));
   if (missed.length === 0) return null;
   const said = inWords(holds ? missed : missed.map((t) => placed(t, launch)), FRONT.carryTokens), left = missed.length - said.length;

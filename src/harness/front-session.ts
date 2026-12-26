@@ -295,13 +295,13 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   s.inbox.length = 0;
   const at = s.history.length;
   const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined && t.launch !== 'yours') s.carry = null; (s.starts ??= []).push(at); s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
-  const remember = (said: string): void => { s.recent.push({ asked: t.input, said, at, from: t.from, launch: t.launch, pictures: t.images?.length, ...(t.bare !== undefined || t.kind === 'event' ? { unasked: true } : {}) }); s.recent.splice(0, s.recent.length - FRONT.recapTurns); };
+  const remember = (said: string, how: Pick<Carried, 'failed'> = {}): void => { s.recent.push({ ...how, asked: t.input, said, at, from: t.from, launch: t.launch, pictures: t.images?.length, ...(t.bare !== undefined || t.kind === 'event' ? { unasked: true } : {}) }); s.recent.splice(0, s.recent.length - FRONT.recapTurns); };
   const turn = takeModel(s.provider, s.candidate.model, base.signal);
   try {
     const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.filed === undefined ? {} : { filed: t.filed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
     // A line it never took is still in the client's queue, and is the next turn.
     s.inbox.length = 0;
-    if (!result.ok) { if (s.provider.sits !== undefined && !loginFailed(result)) remember(`(this turn failed: ${result.error})`); return result; }
+    if (!result.ok) { if (s.provider.sits !== undefined && !loginFailed(result)) remember(`(this turn failed: ${result.error})`, { failed: true }); return result; }
     heardBack(s.candidate.id);
     keep(result.value.messages);
     remember(result.value.text);
