@@ -2,6 +2,7 @@
 // act, never before — a task that reads code and never asks for a page costs no Chromium — and closed with the
 // task's lease, whatever became of it. What a task may reach is decided here, once, from its brief alone; the
 // session only asks.
+import { randomUUID } from 'node:crypto';
 import { backendFor } from '../browser/backend.js';
 import { goalsFor as goalsOnBackend, type storeSeed, type GoalDeps, type Goals } from '../browser/goals.js';
 import { deviceGoalsOn, type DeviceGoals } from '../device/goals.js';
@@ -9,10 +10,14 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { appLaunched } from './app-launched.js';
 import { hostsIn, isLoopback } from '../core/hosts.js';
+import { knownSaidHidden } from '../core/secrets.js';
+import { pressedIn } from '../memory/pressed.js';
+import { secretsKnown } from '../providers/keys.js';
 import { denialOf, UNANSWERED_CALL, wordsOf, type SpawnOptions } from './adapter.js';
 import type { CardSaid } from '../drive/cards.js';
 import { browserInstalled, openBrowserSession, type BrowserSession } from './browser.js';
 import { BROWSER_STOPPED, type BrowserAccess, type Gate } from './browser-tool.js';
+import type { Outcome } from '../drive/drive.js';
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
 import { workerEye } from '../device/eye.js';
 import { forgetScreenshot, screenshotOf } from '../browser/read.js';
@@ -67,7 +72,10 @@ const driveSeed = (worker: WorkerDrive, signal?: AbortSignal): Pick<GoalDeps, 's
 /** The driver's deps a daemon holds once for every task: the dial, the store's memory of a site and its kept flows, the
  *  site modules, what the calls cost. The link is read at the call, the mode is the task's, the model doors and the
  *  cards are the task's worker's. */
-export type GoalSeed = Pick<GoalDeps, 'profile' | 'flows' | 'looks' | 'sites' | 'workflows' | 'spent' | 'log'> & Pick<ReturnType<typeof storeSeed>, 'memory'>;
+export type GoalSeed = Pick<GoalDeps, 'profile' | 'flows' | 'looks' | 'sites' | 'workflows' | 'spent' | 'log'> & Pick<ReturnType<typeof storeSeed>, 'memory' | 'actedOf'>;
+
+/** Runs one goal, and holds its presses for news until its answer is there. */
+type Told = <A extends readonly unknown[]>(run: (...asked: A) => Promise<Result<Outcome, string>>) => (...asked: A) => Promise<Result<Outcome, string>>;
 
 /** The modes that hold a browser (the design's table): every one but review, which reads a diff and nothing else. */
 const HOLDS: ReadonlySet<string> = new Set(['investigate', 'implement', 'browse', 'run']);
@@ -137,15 +145,42 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     const task = heldTask(taskId);
     return task === null ? null : { card: async (req) => denialOf(await channels.onPermission(req, signal)), line: task.brief.split('\n')[0] ?? '' };
   };
-  /** The goals for a task, on its worker's channels. */
-  const goalsFor = (taskId: string, channels: Channels, { signal, pictures }: { readonly signal: AbortSignal | undefined; readonly pictures: string | undefined }): Goals | null => {
-    const seed = seedFor(taskId, channels, signal);
-    return seed === null ? null : goalsOnBackend(pictures === undefined ? seed : { ...seed, pictures });
+  /** The goals whose answer is still to come, each with its stop: until that, what it pressed is no news. */
+  const running = new Map<string, AbortSignal | undefined>();
+  const awaited = (goal: string): boolean => running.has(goal) && running.get(goal)?.aborted !== true;
+  const keep = (taskId: string, goal: string, said: string): void => { o.bus?.emit?.({ type: 'task.acted', taskId, goal, said: knownSaidHidden(said, secretsKnown()) }); };
+  /** A goal's presses, kept on its task until an answer names them: a stopped call's answer reaches no worker. */
+  const pressing = (taskId: string, signal: AbortSignal | undefined): Required<Pick<GoalDeps, 'pressed'>> & { readonly told: Told } => {
+    const goal = randomUUID();
+    let last = '';
+    return {
+      pressed: (said) => { last = said; keep(taskId, goal, said); },
+      told: (run) => async (...asked) => {
+        running.set(goal, signal);
+        try {
+          const answer = await run(...asked);
+          if (last !== '' && signal?.aborted !== true) keep(taskId, goal, '');
+          return answer;
+        } finally { running.delete(goal); }
+      },
+    };
   };
-  /** The phone's goals for a task (T22): the same seed and cards, the target chosen through the worker's question. */
-  const deviceFor = (taskId: string, channels: Channels, { signal, pictures }: { readonly signal: AbortSignal | undefined; readonly pictures: string | undefined }): DeviceGoals | null => {
+  const cutOffIn = (taskId: string, by: Channels): string | null => {
+    const left = o.seed?.(taskId, by).actedOf(taskId).filter((e) => !awaited(e.goal)) ?? [], said = pressedIn(left);
+    if (said === '') return null;
+    for (const goal of new Set(left.map((e) => e.goal))) keep(taskId, goal, '');
+    return `Nothing ran for this call. An earlier goal of this task was cut off before its answer (the names in quotes are the screen's own words): ${said}. If the goal is still open then, call again: it runs.`;
+  };
+  /** The goals for a task on its worker's channels, on a page or on the phone (T22): the same seed and cards, the phone
+   *  chosen through the worker's question. */
+  const goalsFor = (taskId: string, channels: Channels, signal: AbortSignal | undefined, pictures: string | undefined): { readonly page: () => Goals; readonly phone: () => DeviceGoals } | null => {
     const seed = seedFor(taskId, channels, signal);
-    return seed === null ? null : deviceGoalsOn({ ...seed, pictures, eye: workerEye(seed.zoom) });
+    if (seed === null) return null;
+    const { pressed, told } = pressing(taskId, seed.signal), kept = { ...seed, pressed };
+    return {
+      page: () => { const goals = goalsOnBackend(pictures === undefined ? kept : { ...kept, pictures }); return { ...goals, do: told(goals.do), check: told(goals.check) }; },
+      phone: () => { const goals = deviceGoalsOn({ ...kept, pictures, eye: workerEye(seed.zoom) }); return { ...goals, do: told(goals.do), check: told(goals.check) }; },
+    };
   };
   return {
     offered: installed,
@@ -162,9 +197,10 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
         return taskId === null ? undefined : (sample) => { o.bus?.emit?.({ type: 'browser.actionTime', taskId, ...sample }); };
       },
       session: () => { const taskId = taskOf(); return taskId === null ? Promise.resolve(null) : forTask(taskId); },
-      goals: (signal) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, { signal, pictures }); },
-      device: (signal) => { const taskId = taskOf(); return taskId === null ? null : deviceFor(taskId, channels, { signal, pictures }); },
+      goals: (signal) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, signal, pictures)?.page() ?? null; },
+      device: (signal) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, signal, pictures)?.phone() ?? null; },
       gate: (signal) => { const taskId = taskOf(); return taskId === null ? null : gateFor(taskId, channels, signal); },
+      cutOff: () => { const taskId = taskOf(); return taskId === null ? null : cutOffIn(taskId, channels); },
       pairedScreenshot: () => {
         const taskId = taskOf();
         return taskId === null || seedFor(taskId, channels) === null ? Promise.resolve(err('this worker holds no task with a paired browser')) : screenshotOf(callerOf(taskId));

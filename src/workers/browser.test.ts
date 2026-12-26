@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { briefLine, compileIntent, type Mode } from '../core/intent.js';
-import { seedOn } from './browser-fixture.js';
+import { ALLOWS, seedOn } from './browser-fixture.js';
 import { machineGate } from '../harness/gate-fixture.js';
 import { fakeSession, servePage, tempDir } from './fixture.js';
 import { browserInstalled, installerOf, openBrowserSession } from './browser.js';
@@ -41,7 +41,6 @@ const PAGE = '<html><head><title>Hello</title></head><body><h1 id="h">hi</h1><bu
 const sessionOf = async (o: Parameters<typeof openBrowserSession>[0]) => { const opened = await openBrowserSession(o); return opened.ok ? opened.value : expect.unreachable(opened.error); };
 const installedBrowser = { shotsFor: () => '', installed: () => Promise.resolve(true) };
 
-const ALLOWS = { onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve('') };
 /** The daemon's own browsers over a fresh harness. */
 const hosted = (h: ReturnType<typeof bootHarness>, own: readonly string[] = [], dial: { readonly at: Profile; readonly here: boolean } = { at: 'auto-edits', here: false }): ReturnType<typeof browsersOn> => browsersOn({ ...h, ownContext: (id) => own.includes(id), traced: (id) => own.includes(id), dialledHere: () => dial.here }, () => dial.at);
 

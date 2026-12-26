@@ -820,7 +820,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   screen shows: done where it is met, else the line says what is still missing.
   When you stop the chat, or Briefy restarts, in the middle of a goal on a page or in a phone app, the ended turn
   names what the goal pressed or may have pressed, never what it typed, and the chat is told before your next line.
-  After a stop, a goal in a phone app starts no further step.
+  After a stop, a goal in a phone app starts no further step. A task's worker whose goal was cut off is told the same
+  once: the next goal it asks for presses nothing and answers with those names, and the one after runs.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture can bring it back as a file: the visible part of the page, or the phone's screen,
   drawn in the chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
