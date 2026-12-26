@@ -18,11 +18,13 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { answers } from './answers.js';
 import { acpInstallation, acpProvider } from './acp.js';
+import type { First } from './acp-first.js';
 import * as bins from './cli-bins.js';
 import type { OwnDoor, ChatRequest, StreamEvent } from './types.js';
 import { acpAgent, acpProcess } from './acp-fixture.js';
 import { inside } from '../core/files.js';
 import { paths } from '../core/paths.js';
+import { CURSOR_FIRST } from '../workers/cursor-own.js';
 import { jailFor } from '../workers/jail.js';
 import { homedir } from 'node:os';
 import { claudeBinaryCandidates } from './claude-chat.js';
@@ -137,7 +139,7 @@ describe('own-login chat candidates', () => {
     const open = vi.spyOn(threads, 'codexThreadProvider');
     const connect = vi.spyOn(app, 'warmServer');
     const installed = vi.fn(() => '/installed/codex');
-    const acpBin = vi.fn(() => '/installed/agent');
+    const acpBin = vi.fn((id: string) => (id === 'cursor' ? '/installed/agent' : '/installed/copilot'));
     const planBin = vi.fn(() => '/installed/claude');
     const status = auth({ sessionLogin: true, codexLogin: true, responsesKey: 'test-key', messagesKey: 'test-key', nativeCodex: ok({ command: 'fixture-sign-in', args: [] }), ollamaModels: ['local'] });
     const legacy = legacyCandidates(status, { ...ctx, cliBin: installed, acpBin, planBin });
@@ -236,8 +238,45 @@ describe('installed ACP chat', () => {
     const unavailable = await unavailableCliChats(rows.map((c) => c.id));
     expect(unavailable).toContain('Cursor — available: installed CLI · your plan');
     expect(unavailable).toContain('Copilot — available: installed CLI · your plan');
+    lookup.mockClear();
     await cli.ready();
-    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('starts Cursor’s program as it is when a chat opens, where an update has made Grok of the one found before', async () => {
+    const folder = await tempDir(), agent = join(folder, 'agent'), older = join(folder, 'cursor-agent');
+    const says = (file: string, words: string): Promise<void> => writeFile(file, `#!/bin/sh\necho '${words}'\n`, { mode: 0o755 });
+    await Promise.all([says(agent, '2026.12.23-045d656'), says(older, '2026.12.23-045d656')]);
+    vi.stubEnv('PATH', folder);
+    const cli = acpInstallation();
+    await cli.ready();
+    const hook: string[] = [];
+    const hooked: First = {
+      ...CURSOR_FIRST,
+      settles: () => { hook.push('asked'); return Promise.resolve(true); },
+      enters: () => { hook.push('entered'); return Promise.resolve(ok({ close: () => Promise.resolve(ok(undefined)) })); },
+    };
+    const own: OwnDoor = { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined };
+    /** The program a chat found at the first look starts now, or what it says instead. */
+    const started = async (): Promise<unknown> => {
+      const stand = acpProcess(), provider = acpProvider({ ...acpOptions(), bin: agent, front: 'cursor', first: hooked, own });
+      await provider.holds();
+      const said = collectAcp(provider.stream(acpRequest()));
+      const first = await Promise.race([stand.prompts.then(() => stand.spawn.mock.calls[0]?.[0]), said]);
+      await provider.close();
+      return first;
+    };
+    expect([cli.binary('cursor'), await started()]).toEqual([agent, agent]);
+    await says(agent, 'grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified]');
+    await cli.ready();
+    expect([cli.binary('cursor'), await started()]).toEqual([older, older]);
+    expect(hook.splice(0)).toEqual(['asked', 'entered', 'asked', 'entered']);
+    await says(older, 'grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified]');
+    await cli.ready();
+    expect(cli.binary('cursor')).toBeNull();
+    expect(JSON.stringify(await started())).toContain('is now Grok 2.0.25');
+    // Grok is given no hook of Cursor's, and the user no question about one.
+    expect(hook).toEqual([]);
   });
 
   it.each([['cursor', '/installed/agent', ['acp']], ['copilot', '/installed/copilot', ['--acp']]])('streams %s before prompt completion, hands only the private file to MCP and cleans up', async (front, bin, args) => {

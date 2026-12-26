@@ -96,8 +96,19 @@ const outputOf = (call: NativeCall): unknown => {
 };
 /** A call its CLI says failed, or a command that ended in an exit code other than 0, which Cursor calls completed. */
 const failedOf = (call: NativeCall): boolean => call.status === 'failed' || (isObject(call.rawOutput) && typeof call.rawOutput['exitCode'] === 'number' && call.rawOutput['exitCode'] !== 0);
-type Tracked = { ours: boolean; asked: boolean; call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
+type Tracked = { ours: boolean; asked: boolean; /** The id its CLI's hook told of it by, where that is another than the protocol's. */ told: string | null; refused: boolean; /** The calls the user said yes to while the CLI's hook waited. */ readonly granted: Set<string>; call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
 const keyOf = (call: OwnCall): string => call.kind === 'edit' || call.kind === 'read' ? `${call.kind}:${call.path}` : call.kind;
+/** The very call a yes was for: one tool use of Cursor's reads a file and then writes it. */
+const grantOf = (call: OwnCall, cwd: string): string => {
+  switch (call.kind) {
+    case 'shell': return JSON.stringify([call.kind, call.command]);
+    case 'other': return JSON.stringify([call.kind, call.name, call.input]);
+    case 'read': return JSON.stringify([call.kind, resolve(cwd, call.path)]);
+    case 'edit': return JSON.stringify([call.kind, resolve(cwd, call.path), call.does]);
+  }
+};
+/** How long a hook that told of a call waits for the protocol to name it: the two come by ways of their own. */
+const MEET_MS = 250;
 const ended = (call: NativeCall): boolean => call.status === 'completed' || call.status === 'failed';
 const refusedBy = (options: z.infer<typeof permission>['options']): unknown => {
   const reject = options.find((option) => option.kind === 'reject_once');
@@ -105,10 +116,20 @@ const refusedBy = (options: z.infer<typeof permission>['options']): unknown => {
 };
 type AcpOwn = {
   readonly permit: (session: string | null, params: Record<string, unknown>, signal: AbortSignal) => unknown;
+  /** The protocol's id of the call that the CLI's hook told of as `id`. Cursor gives the two ids of their own, so it is the
+   *  one still open whose command or path is the same, and which no other hook told of; `id` itself where none is. */
+  readonly idOf: (id: string, calls: readonly OwnCall[]) => Promise<string>;
+  /** Calls of one tool use that the CLI's hook waits on, put to the user: null for their yes, which answers the CLI's own
+   *  request for the same tool use too. */
+  readonly carded: (id: string, calls: readonly OwnCall[], signal: AbortSignal) => Promise<string | null>;
   /** A command of the CLI's own that publishes, put to the user before it is sent: its row's id, open until an update ends
    *  it, or null where it has no yes. */
   readonly posting: (command: string, signal: AbortSignal) => Promise<string | null>;
   readonly observe: (update: Record<string, unknown>) => void;
+  /** What an update says of a call that is not drawn here, kept until it ends for what a hook or a request says of it. */
+  readonly follow: (update: Record<string, unknown>) => void;
+  /** Whether an update is of a call that was refused here, and so never ran. */
+  readonly refused: (update: Record<string, unknown>) => boolean;
   /** Whether an update is of a call that was asked for here. */
   readonly asked: (update: Record<string, unknown>) => boolean;
   /** Whether a call of this turn is still open: running, or waiting on its card. */
@@ -120,19 +141,49 @@ type AcpOwn = {
 export const STOPPED = { outcome: { outcome: 'cancelled' } } as const;
 /** One ledger per turn, and one for what a session asks for after its turns; never snapshot an edit first discovered after completion. */
 export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
-  const tracked = new Map<string, Tracked>();
+  const tracked = new Map<string, Tracked>(), met = new Set<() => void>();
+  /** How many cards are up while the CLI's hook waits. */
+  let carding = 0;
   const remember = (call: NativeCall): Tracked => {
-    const state = tracked.get(call.toolCallId) ?? { ours: false, asked: false, call, rows: new Map<string, string>(), finished: false };
+    const state = tracked.get(call.toolCallId) ?? { ours: false, asked: false, told: null, refused: false, granted: new Set<string>(), call, rows: new Map<string, string>(), finished: false };
     state.call = { ...state.call, ...Object.fromEntries(Object.entries(call).filter(([, v]) => v !== undefined && v !== null)) };
     // Until it has a row: Cursor's first word of a call names nothing, and Copilot's ask names the tool bare.
     if (state.rows.size === 0 && !state.asked) state.ours ||= oursOf(state.call) !== null;
     tracked.set(call.toolCallId, state);
+    for (const look of met) look();
     return state;
+  };
+  const isOf = (state: Tracked, calls: readonly OwnCall[]): boolean => {
+    const keys = callsOf(state.call, cwd).map((call) => grantOf(call, cwd));
+    return calls.length > 0 && calls.every((call) => keys.includes(grantOf(call, cwd)));
+  };
+  const openOf = (calls: readonly OwnCall[]): readonly Tracked[] => [...tracked.values()].filter((state) => !state.finished && isOf(state, calls));
+  const toldOf = (id: string, calls: readonly OwnCall[]): Tracked | undefined => {
+    const known = tracked.get(id) ?? [...tracked.values()].find((state) => state.told === id);
+    if (known !== undefined) return known;
+    const state = openOf(calls).find((open) => open.told === null);
+    if (state !== undefined) state.told = id;
+    return state;
+  };
+  const meets = async (id: string, calls: readonly OwnCall[]): Promise<Tracked | undefined> => {
+    const at = toldOf(id, calls);
+    if (at !== undefined) return at;
+    const come = Promise.withResolvers<Tracked | undefined>(), look = (): void => { const state = toldOf(id, calls); if (state !== undefined) come.resolve(state); };
+    met.add(look);
+    const late = setTimeout(() => { come.resolve(undefined); }, MEET_MS);
+    try { return await come.promise; } finally { clearTimeout(late); met.delete(look); }
+  };
+  /** A yes given while the hook waited, used up by the one request it was for. Of equal calls side by side, which hook told
+   *  of which cannot be known: there a yes is any one's of them that is still open. */
+  const spends = (state: Tracked, call: OwnCall): boolean => {
+    const key = grantOf(call, cwd);
+    return state.granted.delete(key) || (state.told !== null && openOf([call]).some((twin) => twin.told !== null && twin.granted.delete(key)));
   };
   /** A call its CLI asks for. Copilot's first word of one guesses the kind by the tool's name; the request says it: a
    *  server's tool is `other`, and a command of the CLI's own never is, whatever its title. */
   const requested = (call: NativeCall): Tracked => {
-    const state = remember(call);
+    // Cursor calls a deletion an edit as it asks.
+    const deletes = call.kind === 'edit' && tracked.get(call.toolCallId)?.call.kind === 'delete', state = remember(deletes ? { ...call, kind: 'delete' } : call);
     // Asked once, it stays as the ask left it: an update after it never makes a call Briefy's own again.
     state.asked = true;
     state.ours &&= kindOf(call) === 'other';
@@ -153,7 +204,17 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
   const finish = (state: Tracked, output: unknown, o: { readonly failed: boolean; readonly refused?: boolean }): void => {
     if (state.finished) return;
     state.finished = true;
+    state.refused = o.refused === true;
     for (const id of state.rows.values()) own?.said(id, output, o.failed, o.refused);
+  };
+  /** Why the user's door has a no for one of `calls`, each asked of on its row. */
+  const asked = async (state: Pick<Tracked, 'rows'>, calls: readonly OwnCall[], signal: AbortSignal): Promise<string | null> => {
+    const [first] = state.rows.values();
+    for (const call of calls) {
+      const refusal = await own?.permit(call, signal, state.rows.get(keyOf(call)) ?? first) ?? null;
+      if (refusal !== null) return refusal;
+    }
+    return null;
   };
   const decide = async (state: Tracked, signal: AbortSignal): Promise<string | null> => {
     if (own === undefined) return 'ACP has no permission door';
@@ -165,11 +226,7 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
     state.ours = false;
     start(state);
     if (no !== null) return no;
-    for (const call of callsOf(state.call, cwd)) {
-      const refusal = await own.permit(call, signal, state.rows.get(keyOf(call)));
-      if (refusal !== null) return refusal;
-    }
-    return null;
+    return asked(state, callsOf(state.call, cwd).filter((call) => !spends(state, call)), signal);
   };
   /** A call no door can be asked of, refused and drawn by the name its CLI gave it. */
   const unread = (state: Tracked, why: string, options: z.infer<typeof permission>['options']): unknown => {
@@ -206,6 +263,20 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       if (!p.success) return refusedBy(choices.safeParse(params).data?.options ?? []);
       return answered(requested(p.data.toolCall), p.data.options, signal);
     },
+    carded: async (id, calls, signal) => {
+      if (own === undefined) return 'ACP has no permission door';
+      const state = await meets(id, calls);
+      carding += 1;
+      const said = await tryCatch(() => withAbort(asked(state ?? { rows: new Map() }, calls, signal), signal));
+      carding -= 1;
+      const no = said.ok ? said.value : said.error.message;
+      // One the protocol has not named gets no yes ahead: its own request is asked of again.
+      if (state === undefined) return no;
+      if (no === null) for (const call of calls) state.granted.add(grantOf(call, cwd));
+      // Drawn as refused where it has a row and no equal call is open; else its CLI's own word on it is still to come.
+      else if (state.rows.size > 0 && (state.told === null || openOf(calls).length === 1)) finish(state, no, { failed: true, refused: true });
+      return no;
+    },
     posting: async (command, signal) => {
       if (own === undefined) return null;
       const id = randomUUID(), state = remember({ toolCallId: id, title: command, kind: 'execute', rawInput: { command } });
@@ -224,8 +295,15 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       if (!unsaid(state.call)) start(state);
       if (ended(state.call)) finish(state, outputOf(state.call), { failed: failedOf(state.call) });
     },
+    idOf: async (id, calls) => (await meets(id, calls))?.call.toolCallId ?? id,
+    follow: (update) => {
+      const p = nativeCall.safeParse(update);
+      if (!p.success || own === undefined) return;
+      if (ended(remember(p.data).call)) tracked.delete(p.data.toolCallId);
+    },
+    refused: ({ toolCallId: id }) => typeof id === 'string' && tracked.get(id)?.refused === true,
     asked: ({ toolCallId: id }) => typeof id === 'string' && tracked.get(id)?.asked === true,
-    busy: () => [...tracked.values()].some((state) => !state.finished),
+    busy: () => carding > 0 || [...tracked.values()].some((state) => !state.finished),
     close: () => {
       for (const state of tracked.values()) finish(state, 'ACP turn ended before the tool completed', { failed: true });
       tracked.clear();

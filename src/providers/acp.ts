@@ -1,26 +1,29 @@
 // One ACP connection for installed CLIs. The CLI owns its login; Briefy speaks only JSON-RPC and its own MCP.
 import { withCause, type Cause } from '../core/fault.js';
-import { isAbsolute } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import { channel } from '../core/channel.js';
 import { tryCatch } from '../core/result.js';
 import { within } from '../core/time.js';
 import { modelsOf } from './acp-models.js';
 import { acpOwn } from './acp-own.js';
-import { agree, ended, opened, opening, pictured, saidOf, sayHooked, type AcpOptions, type Live, type Said, type Shown, type Turn } from './acp-session.js';
+import { agree, cleared, ended, opening, pictured, saidOf, sayHooked, type AcpOptions, type Live, type Said, type Shown, type Turn } from './acp-session.js';
 import { AcpError, signedOut } from './acp-wire.js';
 import { prompted, type Line } from './acp-prompt.js';
 import { resumesBy, SessionLost } from './acp-resume.js';
 import { onPathAsync } from './cli-bins.js';
+import { cursorCli, cursorNow } from './cursor-cli.js';
 import { heartbeat } from './heartbeat.js';
 import { acpChat } from './acp-chat.js';
 import { COPILOT_FIRST } from '../workers/copilot-room.js';
+import { CURSOR_FIRST } from '../workers/cursor-own.js';
+import { CURSOR_TRUST, opensOn, Untrusted } from './acp-trust.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from './types.js';
 
 /** Later ACP fronts add data here, never another provider. `mode`: the one its new sessions start in, where that is known. */
 const FRONTS = [
-  { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'], login: ['login'], mode: 'agent', first: undefined },
-  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'], login: ['login'], mode: undefined, first: COPILOT_FIRST },
+  { id: 'cursor', name: 'Cursor', command: 'agent', args: ['acp'], login: ['login'], mode: 'agent', first: CURSOR_FIRST, trust: CURSOR_TRUST },
+  { id: 'copilot', name: 'Copilot', command: 'copilot', args: ['--acp'], login: ['login'], mode: undefined, first: COPILOT_FIRST, trust: undefined },
 ] as const;
 export type AcpInstallation = {
   readonly binary: (front: string) => string | null;
@@ -33,9 +36,9 @@ export const acpInstallation = (): AcpInstallation => {
   let pending: Promise<void> | null = null;
   return {
     binary: (id) => bins.get(id) ?? null,
-    ready: () => pending ??= Promise.all(FRONTS.filter((f) => !bins.has(f.id)).map(async (f) => {
-      const bin = await onPathAsync(f.command);
-      if (bin !== null) bins.set(f.id, bin);
+    ready: () => pending ??= Promise.all(FRONTS.map(async (f) => {
+      const kept = bins.get(f.id), bin = f.id === 'cursor' ? (await (kept === undefined ? cursorCli() : cursorNow(kept))).file : kept ?? await onPathAsync(f.command);
+      if (bin === null) bins.delete(f.id); else bins.set(f.id, bin);
     })).then(() => { pending = null; }),
   };
 };
@@ -45,9 +48,9 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
   if (bin === null) return [];
   const row = (at: Pick<Candidate, 'id' | 'model' | 'short'>, pick?: string): Candidate => ({
     ...at, mark: '◇',
-    effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: f.command, args: f.login }, saves: f.id,
-    open: acpChat(ctx, (its) => acpProvider({ ...ctx, ...its, bin, args: f.args, front: f.id, pick, mode: f.mode, first: f.first })),
-    proof: () => acpProvider({ bin, args: f.args, cwd: ctx.cwd, prefix: '', alone: true, front: f.id, pick }),
+    effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: basename(bin), args: f.login }, saves: f.id,
+    open: acpChat(ctx, (its) => acpProvider({ ...ctx, ...its, bin, args: f.args, front: f.id, pick, mode: f.mode, first: f.first, trust: f.trust })),
+    proof: () => acpProvider({ bin, args: f.args, cwd: ctx.cwd, prefix: '', alone: true, front: f.id, pick, trust: f.trust }),
   });
   return [
     row({ id: `acp:${f.id}`, model: 'default', short: `${f.name} · installed CLI` }),
@@ -56,6 +59,7 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
 });
 
 const causeOf = (error: unknown): Cause | undefined => (signedOut(error) ? { kind: 'login' } : undefined);
+const failedOn = (error: unknown): StreamEvent => ({ type: 'error', message: error instanceof Untrusted ? error.message : `ACP: ${String(error)}`, ...withCause(causeOf(error)) });
 /** How long a stopped agent has to answer the prompt it was on, as the protocol has it do, before its process is ended. */
 const STOP_MS = 3000;
 
@@ -71,7 +75,7 @@ const OWNER_CHARS = 32;
 
 const doneOn = (stopReason: unknown): StreamEvent => ({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: stopReason === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
 
-export type AcpProvider = Provider & { readonly holds: () => Promise<boolean> };
+export type AcpProvider = Provider & { readonly holds: (turn?: AbortSignal) => Promise<boolean> };
 type Active = { readonly stop: AbortController; readonly finished: Promise<void> };
 
 /** Why the chat goes on in a new session, said once as it does. */
@@ -105,7 +109,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
    *  asked for it as this turn sat, which is the turn's answer: a line on a session that holds nothing would look whole. */
   let resume = o.on?.resume ?? null, stuck: Error | null = null;
   let rejoining: Promise<void> | null = null, told = false, named: Parameters<NonNullable<Provider['saved']>['named']>[0] = () => undefined;
-  const shut = new AbortController();
+  const shut = new AbortController(), opens = opensOn(o);
   let spoke: (words: string) => void = () => undefined;
   const speak = (words: string): void => { spoke(words); };
   /** The messages already sent: a turn's later rounds bring its earlier lines again. */
@@ -126,7 +130,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
     return conversation;
   };
   const rejoin = async (saved: string): Promise<void> => {
-    const signal = AbortSignal.any([shut.signal, AbortSignal.timeout(RESUME_MS)]), back = await tryCatch(() => opened(o, { signal, saved, speak }));
+    const signal = AbortSignal.any([shut.signal, AbortSignal.timeout(RESUME_MS)]), back = await tryCatch(() => opens.open({ signal, saved, speak }));
     if (back.ok) live = back.value;
     if (back.ok && back.value.resumed) { anew = anew === null ? null : BACK; return; }
     if (back.ok || signal.aborted || back.error instanceof SessionLost) [resume, anew, fails] = [null, lostFor(back.ok ? back.value.why : undefined), 0];
@@ -137,10 +141,34 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
     mind();
     if (live === null && resume !== null && !closed) await (rejoining ??= rejoin(resume).finally(() => { rejoining = null; }));
   };
-  const holds = async (): Promise<boolean> => {
+  const begin = async (signal: AbortSignal): Promise<void> => {
+    const made = await tryCatch(() => opens.open({ signal, speak }));
+    if (made.ok) [live, fails] = [made.value, 0];
+    else stuck = made.error;
+  };
+  /** The session there before the line is said, where its CLI may have a question about the folder: why it is not, or null. */
+  const ahead = async (line: AbortSignal): Promise<Error | null> => {
+    await rejoined();
+    if (o.trust !== undefined && live === null && stuck === null && !closed) await (rejoining ??= begin(line).finally(() => { rejoining = null; }));
+    return stuck;
+  };
+  /** …once the user has answered what the CLI, and Briefy for its hook, ask first: on their line, before any clock of its runs. */
+  const readied = async (line: AbortSignal): Promise<Error | null> => {
+    const no = await opens.before(line);
+    if (no !== null) return no;
+    await cleared(o, line);
+    const failed = line.aborted ? null : await ahead(line);
+    if (failed === null) return null;
+    const still = await opens.asked(failed, line);
+    stuck = null;
+    return still ?? ahead(line);
+  };
+  const holds = async (turn = shut.signal): Promise<boolean> => {
     await settling;
     stuck = null;
-    await rejoined();
+    mind();
+    if (live === null && !closed) stuck = await readied(AbortSignal.any([shut.signal, turn]));
+    if (turn.aborted) return held = false;
     return held = live?.told === true;
   };
   /** The session this turn is said in, and what it is sent there. */
@@ -156,7 +184,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
       kept.between.flush();
       [kept.turn, kept.idle] = [turn, false];
     } else fails = 0;
-    const at = live = kept ?? await opened(o, { owner, turn, signal: turn.abort, speak, ...pictured(words) });
+    const at = live = kept ?? await opens.open({ owner, turn, signal: turn.abort, speak, ...pictured(words) });
     sayHooked(at);
     // A command goes as it was typed; the first line after it brings the opening.
     const said = at.begun || req.bare === true ? words : saidOf(lines, opening(at, req));
@@ -194,7 +222,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
    *  whether the chat goes on there. Where the new one gives nothing either, the chat stays on the session it had. */
   const askedAnew = async (old: Live, { req, owner, said, turn }: Line, recap: string): Promise<boolean> => {
     await old.owned.rest();
-    const made = await tryCatch(() => opened(o, { owner, turn, signal: turn.abort, speak, ...pictured(said) }));
+    const made = await tryCatch(() => opens.open({ owner, turn, signal: turn.abort, speak, ...pictured(said) }));
     if (!made.ok) return false;
     const next = made.value;
     if (turn.abort.aborted) { await ended(next); return false; }
@@ -258,7 +286,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
       ran.prompt = asked(at, { req, owner, said, turn }).finally(() => { ran.over = true; feed.close(); });
       yield* feed;
     } catch (error) {
-      yield { type: 'error', message: `ACP: ${String(error)}`, ...withCause(causeOf(error)) };
+      yield failedOn(opens.worded(error));
     } finally {
       abort.removeEventListener('abort', cancel);
       turn.beat.stop();
@@ -283,7 +311,8 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
   };
   const saved: NonNullable<Provider['saved']> = {
     named: (listener) => { named = listener; },
-    kept: async () => { if (stuck === null) await rejoined(); return live?.resumed === true ? 'held' : 'new'; },
+    // A session opened ahead of the user's answer would go on without the hook.
+    kept: async () => { if (stuck === null && await cleared(o)) await rejoined(); return live?.resumed === true ? 'held' : 'new'; },
   };
   return { id: 'acp', toolMode: 'managed', keepsHistory: true, ownEffort: true, fitsEffort: true, commands: () => Promise.resolve(shown.commands), holds, threadOf: mind, stream, speaks: (listener) => { spoke = listener; }, ...(o.on === undefined ? {} : { saved }), close: async () => {
     closed = true;

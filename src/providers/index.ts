@@ -1,6 +1,7 @@
 // The list of front candidates this machine can run right now (R22): keys and logins, never assumptions.
 import { anthropicProvider } from './anthropic.js';
 import { acpCandidates } from './acp.js';
+import { cursorCli } from './cursor-cli.js';
 import { cachedOllamaModels, endpointsNow, keysOf, ollamaV1, type AuthStatus, type Endpoint } from './auth.js';
 import type { ModelServer } from './local-window.js';
 import { endpointServer, ollamaServer } from './server-window.js';
@@ -273,12 +274,11 @@ export const tasksOnly = (word: string, offered: readonly Pick<Candidate, 'id'>[
 
 /** Each CLI that could chat here and why it does not: offered rows are named as available, the rest by their cause. */
 export const unavailableCliChats = async (installed: readonly string[] = []): Promise<string> => {
-  const signIn = await nativeSignIn();
-  const missing = 'unavailable: CLI not installed';
+  const [signIn, cursor] = await Promise.all([nativeSignIn(), cursorCli()]), missing = 'unavailable: CLI not installed', { instead } = cursor;
   return [
     ...(signIn.ok ? [] : [`Codex · own login — unavailable: ${signIn.error}`]),
     `Claude Code — ${installed.includes('claude-binary:cli') ? 'available: installed CLI · your plan' : missing}`,
-    ...['cursor', 'copilot'].map((id) => `${cliFace(id).name} — ${installed.includes(`acp:${id}`) ? 'available: installed CLI · your plan' : 'unavailable: CLI not installed'}`),
+    ...['cursor', 'copilot'].map((id) => `${cliFace(id).name} — ${installed.includes(`acp:${id}`) ? 'available: installed CLI · your plan' : id === 'cursor' && instead !== null ? `unavailable: ${instead('chat')}` : missing}`),
     ...['grok', 'droid', 'kilo', 'goose', 'opencode', 'kimi', 'amp', 'crush', 'aider', 'pi'].map((id) => `${cliFace(id).name} — unavailable: chat connection not built`),
   ].join('\n');
 };

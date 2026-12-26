@@ -3,13 +3,13 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { z } from 'zod';
 import { lineSplitter } from '../core/rpc.js';
 
-/** An agent's own error answer, with its code: the protocol keeps one for an agent that must sign in first. */
-export class AcpError extends Error { constructor(said: string, readonly code: number | undefined) { super(said); this.name = 'Error'; } }
+/** An agent's own error answer, with its code and what it says beside it: the protocol keeps one for an agent that must sign in first. */
+export class AcpError extends Error { constructor(said: string, readonly code: number | undefined, readonly data?: unknown) { super(said); this.name = 'Error'; } }
 const AUTH_REQUIRED = -32000;
 /** The agent's login is gone, as its own code says. */
 export const signedOut = (error: unknown): boolean => error instanceof AcpError && error.code === AUTH_REQUIRED;
 const object = z.record(z.string(), z.unknown());
-const message = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string().optional(), params: object.optional(), result: object.optional(), error: z.object({ code: z.number().optional(), message: z.string() }).optional() });
+const message = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string().optional(), params: object.optional(), result: object.optional(), error: z.object({ code: z.number().optional(), message: z.string(), data: z.unknown().optional() }).optional() });
 const STDERR_CHARS = 300;
 const NOT_FOUND = -32601;
 
@@ -47,7 +47,7 @@ export const connect = (child: ChildProcessWithoutNullStreams, hear: (method: st
     const p = typeof m.id === 'number' ? pending.get(m.id) : undefined;
     if (p === undefined) return;
     pending.delete(Number(m.id));
-    if (m.error !== undefined) p.reject(new AcpError(m.error.message, m.error.code));
+    if (m.error !== undefined) p.reject(new AcpError(m.error.message, m.error.code, m.error.data));
     else p.resolve(m.result ?? {});
   };
   const split = lineSplitter();

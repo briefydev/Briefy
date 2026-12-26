@@ -12,7 +12,7 @@ import type { HookDialect } from './hooks.js';
 import { spawnEnv } from './env.js';
 import { onwardFor } from './onward.js';
 import { sourceOf, type Forwarder, type Masked, type RealToken } from './login-mask.js';
-import { ok } from '../core/result.js';
+import { ok, type Result } from '../core/result.js';
 import type { OwnStart } from './own-start.js';
 import { readyCli, type RoomVersions } from './room-cli.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
@@ -101,6 +101,8 @@ export type DoorSpec = {
   readonly cli: string;
   /** Other names the CLI is installed under, tried after its own. */
   readonly also?: readonly string[];
+  /** Finds it where a program of its name may be another: its file, or why there is none. */
+  readonly find?: () => Promise<Result<string | null, string>>;
   readonly versions: RoomVersions;
   /** The command that updates it, for the refusal of one too old. */
   readonly update: string;
@@ -169,6 +171,10 @@ const endingOf = ({ ended }: DoorSpec, at: Pick<Readied, 'home' | 'cwd'>, told: 
   return () => (over ??= (async () => { const left = await ended?.(at) ?? []; if (left.length > 0) await told({ kind: 'setup', said: left.join(' · ') }); })());
 };
 
+const foundCli = async (s: DoorSpec): Promise<Result<RoomCli, string>> => {
+  const at = await s.find?.() ?? ok(fileOf(s));
+  return at.ok ? readyCli({ cli: s.cli, file: at.value, versions: s.versions, update: s.update }) : at;
+};
 /** The check of the CLI before it opens, and whether the version last read there runs on a key. */
 const checkOf = (s: DoorSpec): Pick<RoomDoor, 'ready' | 'readsKey'> => {
   const readsKey = s.masked?.readsKey;
@@ -176,7 +182,7 @@ const checkOf = (s: DoorSpec): Pick<RoomDoor, 'ready' | 'readsKey'> => {
   return {
     ready: async () => {
       await s.masked?.masks.ready();
-      const found = await readyCli({ cli: s.cli, file: fileOf(s), versions: s.versions, update: s.update }), boxed = found.ok ? await s.unheld?.(found.value) ?? null : null;
+      const found = await foundCli(s), boxed = found.ok ? await s.unheld?.(found.value) ?? null : null;
       if (found.ok) version = found.value.version;
       return found.ok && boxed !== null ? ok({ ...found.value, boxed }) : found;
     },

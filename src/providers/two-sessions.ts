@@ -10,7 +10,7 @@ import type { AsYou, Launch, OpenedOn, Provider, StreamEvent } from './types.js'
 
 /** One session: `permits` puts a permission mode to it, and answers null where the CLI took it, else why not, as it said.
  *  `tookUp`: whether what it opened has the chat's turns, where that is known only once `permits` has opened it. */
-export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<string | null>; readonly tookUp?: () => boolean; /** Whether its conversation is still there, where one can end with its process: asked as a turn sits. */ readonly holds?: () => Promise<boolean> };
+export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<string | null>; readonly tookUp?: () => boolean; /** Whether its conversation is still there, where one can end with its process: asked as a turn sits. */ readonly holds?: (turn: AbortSignal) => Promise<boolean> };
 type Seats = {
   /** `mine`: whether the turn running now is this session's. */
   readonly open: (launch: Launch, on: OpenedOn, mine: () => boolean) => Seat;
@@ -171,12 +171,15 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
   const seatOf = (launch: Launch): Seat | null => (launch === 'yours' ? yours.live() : box);
   /** The seat, and whether its session says it still has the chat, where it can say. */
   const standing = async (sat: Sat, turn: AbortSignal): Promise<Sat> => {
-    const holds = await seatOf(sat.launch)?.holds?.();
+    const holds = await seatOf(sat.launch)?.holds?.(turn);
     return holds === undefined ? sat : turn.aborted ? BOXED : { ...sat, holds };
   };
   const sits: NonNullable<Provider['sits']> = async ({ mine, why }, signal) => {
     if (!mine && why !== undefined) noted(words.boxed(why));
-    const turn = o.turn(), sat = await standing(mine && !closed ? await seated(signal) : BOXED, signal);
+    const turn = o.turn(), at = mine && !closed ? await seated(signal) : BOXED;
+    // Its session may ask the user something as it says what it holds, on this turn.
+    last = { launch: at.launch, turn };
+    const sat = await standing(at, signal);
     last = { launch: sat.launch, turn };
     return sat;
   };

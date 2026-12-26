@@ -179,7 +179,7 @@ describe('a card as a registered phone reads it', () => {
     expect((await s.read(p, s.raise(extra, options).id)).error).toContain('own terminal window');
   });
 
-  it('is given for a question of the chat, and not for a secret', async () => {
+  it('is given for a question of the chat, and not for a secret nor for a change to a file of the user’s own', async () => {
     const { s, p } = await registered(), ctx = toolCtx(s.front.folder);
     const asked = async (over: Partial<Parameters<typeof askPerson>[2]>): Promise<RelayAnswer> => {
       const before = s.up().length;
@@ -188,7 +188,7 @@ describe('a card as a registered phone reads it', () => {
       return s.read(p, s.up().at(-1)?.questionId ?? '');
     };
     expect((await asked({})).result).toMatchObject({ kind: 'question', options: ['main', 'next'] });
-    expect((await asked({ secret: true })).error).toContain('own terminal window');
+    for (const over of [{ secret: true }, { theirs: true }] as const) expect((await asked(over)).error).toContain('own terminal window');
   });
 
   it('is not given where it is too long to be whole, nor to a phone that is not registered', async () => {
