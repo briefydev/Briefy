@@ -10,7 +10,8 @@
 // A target whose meaning changed needs a fresh plan. Reading it again refreshes the runner's guard, but
 // does not make the old choice valid. Never retry that choice through a locator or navigation fallback.
 import { REF_IN_LINE } from '../browser/frames.js';
-import type { Look } from './hands.js';
+import type { Result } from '../core/result.js';
+import type { Look, Ran } from './hands.js';
 import { isHand } from '../browser/hand-steps.js';
 import { isAct, stepSaid, type Act, type PlanStep } from './plan.js';
 import { urlsIn } from './scope.js';
@@ -119,9 +120,17 @@ export const whyLine = (error: string, tried: readonly string[], ms: number): st
 export const actsOnPage = (step: PlanStep): boolean => step.step !== 'wait' && step.step !== 'expect';
 /** A batch as the never-repeat set keys it: the page, its fingerprint, and the acts in order. */
 export const repeatKey = (url: string, fingerprint: string, steps: readonly PlanStep[]): string => `${url}|${fingerprint}|${steps.filter(actsOnPage).map(stepSaid).join(' ; ')}`;
+type Batch = { readonly url: string; readonly fingerprint: string; readonly steps: readonly PlanStep[] };
 /** Whether these acts ran on this very screen before; they are remembered as run. */
-export const repeated = (seen: Set<string>, now: { readonly url: string; readonly fingerprint: string; readonly steps: readonly PlanStep[] }): boolean => {
+export const repeated = (seen: Set<string>, now: Batch): boolean => {
   const key = repeatKey(now.url, now.fingerprint, now.steps), again = seen.has(key);
   if (now.steps.some(actsOnPage)) seen.add(key);
   return again;
+};
+/** A batch whose first step was refused before any input did not run, so its acts may still be tried on this screen. One
+ *  that failed any other way may have acted, and stays remembered. */
+export const forgetUnrun = async (seen: Set<string>, now: Batch, running: Promise<Result<Ran, string>>): Promise<Result<Ran, string>> => {
+  const ran = await running;
+  if (ran.ok && ran.value.needsObservation === true && ran.value.done === 0) seen.delete(repeatKey(now.url, now.fingerprint, now.steps));
+  return ran;
 };

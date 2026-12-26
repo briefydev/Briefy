@@ -16,10 +16,11 @@ import type { Profile } from '../harness/modes.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { clockSaid, goalClock, type Clock } from './clock.js';
 import { progressed, type Allowance } from './allowance.js';
+import { actedIn, type Acted } from './acted.js';
 import { driver, type Driver, type Stop } from './driver.js';
 import { repeatKey } from './heal.js';
 import type { Flows, Kept } from './flows.js';
-import type { Hands } from './hands.js';
+import { told, type Hands } from './hands.js';
 import { keepFlow, type Sites, type Workflows } from './keep.js';
 import { lateStart, personWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type Words } from './plan.js';
@@ -87,6 +88,8 @@ export type DriveDeps = {
    *  chat's row says them (`plan.ts captionOf`). The plan's steps, never the wire's: a kept secret is named, not
    *  filled. */
   readonly stepping?: (steps: readonly PlanStep[]) => void;
+  /** What the goal's presses are kept in, for a caller that says them itself when it cuts the goal off. */
+  readonly acted?: Acted;
   readonly log: (line: string) => void;
   /** When the call that asked for the goal came in, in ms: the CLI behind it waits only so long (`GOAL.callMs`). */
   readonly calledAt?: number | undefined;
@@ -368,22 +371,6 @@ const ran = async (d: DriveDeps, r: Driver, f: Filled): Promise<Result<null, str
 /** Whether a site's routine may stand in for a goal nothing was kept for: never on `plan`, which runs nothing. */
 const routinesMay = (d: DriveDeps, kept: Kept | null): boolean => kept === null && d.profile() !== 'plan';
 
-/** The hands, telling `stepping` each batch before it runs. */
-const told = (h: Hands, tell: DriveDeps['stepping']): Hands =>
-  tell === undefined
-    ? h
-    : {
-        ...h,
-        navigate: (url) => {
-          tell([{ step: 'navigate', url }]);
-          return h.navigate(url);
-        },
-        run: (steps, basis) => {
-          tell(steps);
-          return h.run(steps, basis);
-        },
-      };
-
 /** Every model door shares the goal's deadline as it stands when the door is opened, including schema retries and the closing verdict. The door
  *  still receives its own allowance so cooperative callers can withdraw that decision; this wait also ends
  *  when a caller ignores it. A late answer cannot become another action or a successful verdict. */
@@ -426,14 +413,14 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     // The driver keeps the time, which progress moves, and its model doors are made before it is.
     const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
     const timed: DriveDeps = { ...d, card: person.card, question: person.question, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
-    const hands = told(clock.hands(raw), d.stepping);
+    const acted = actedIn(d.acted), hands = acted.on(told(clock.hands(raw), d.stepping));
     const r = driver(timed, ask, hands, { first: first.value, kept, person });
     clocked.time = r.allowed.time;
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;
     const ready = filled === null ? await planned(timed, r, ask, kept) : await ran(timed, r, filled);
     if (!ready.ok) return ok({ ...outcomeOf({ done: false, line: `not done: ${ready.error}`, findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: ready.error, clock: clock.read() }), said: saidOf(r.s.look.text), at: hands.where() });
     if (d.profile() === 'plan') return ok(outcomeOf({ done: false, line: `plan: ${String(r.s.steps.length)} steps for “${ask.goal}” — nothing run, the dial is on plan`, table: r.s.steps.map((x, i) => [String(i + 1), stepSaid(x)]), findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: '', clock: clock.read() }));
-    return ok(await carried({ d: timed, r, ask, hands, filled: filled !== null && !filled.proven }, usd, clock.read));
+    return ok(acted.ending(await carried({ d: timed, r, ask, hands, filled: filled !== null && !filled.proven }, usd, clock.read)));
   } finally {
     raw.close();
   }

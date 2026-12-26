@@ -152,7 +152,7 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn.calling'), turnId: z.string(), ...callingOf }),
   /** A line typed while the front answered, taken into the answer in flight (task row 81): your words, said where they
    *  went in, the answer going on under them. */
-  z.object({ type: z.literal('turn.steered'), turnId: z.string(), input: z.string() }),
+  z.object({ type: z.literal('turn.steered'), turnId: z.string(), input: z.string(), /** The id its sender gave it (`turn.steer`). */ ref: z.string().optional() }),
   /** **The lines waiting for the conversation's turn, now** (front-door E2): on 2026-10-27 13 lines sat behind one chat turn
    *  for 26 min and no screen said so. The whole list each time it changes, so a screen holds the newest; live only. */
   z.object({ type: z.literal('front.waiting'), lines: z.array(waitingLine) }),

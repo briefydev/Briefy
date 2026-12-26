@@ -248,21 +248,26 @@ export const doingRow = (d: Doing, o: { readonly glyph?: Cell; readonly clock?: 
 /** **What you said while it works waits in a box** (the design, 2026-10-22; Cursor's queued follow-ups, the reference CLI's
  *  gray rows above its spinner): `┌ follow-ups` and its keys, then each line on `○`, all on the warn ground across the
  *  width — over the live line, which is where the turn is. The keys are the box's own on an empty line (`keymap.ts
- *  queueKey`): `↑` takes the last line back, `esc` stops the answer. */
-const QUEUE_KEYS = ['↑ edit · esc stop', '↑ edit'] as const;
+ *  inputRest`, `keymap-cmd.ts sendNow`): `↑` takes the last line back, `⏎` stops the answer and sends every line, `esc`
+ *  stops it. */
+const QUEUE_KEYS = ['↑ edit · ⏎ send now · esc stop', '↑ edit · ⏎ send now', '↑ edit'] as const;
+const CARD_KEYS = ['↑ edit · esc stop', '↑ edit'] as const;
 const QUEUE_HEAD = ' ┌ follow-ups';
 /** The least air between the box's word and its keys. */
 const KEYS_AIR = 2;
 const QUEUE_HELD = `${QUEUE_HEAD} · waiting on your card`;
-const queueKeys = (head: string, to: number): string => QUEUE_KEYS.find((keys) => widthOf(head) + KEYS_AIR + widthOf(keys) <= to - 1) ?? '';
+const headOf = (card: CardUp): string => (card === 'holds' ? QUEUE_HELD : QUEUE_HEAD);
+/** A card up: the chat's own, which `holds` the turn, or another's. Enter is the card's either way. */
+export type CardUp = 'holds' | 'another' | null;
+const queueKeys = (head: string, to: number, card: CardUp): string => (card === null ? QUEUE_KEYS : CARD_KEYS).find((keys) => widthOf(head) + KEYS_AIR + widthOf(keys) <= to - 1) ?? '';
 /** One waiting line on one row, its own words cut to what its sender's leave, and marked. */
 const queuedRow = (q: Queued, to: number): Row => {
   const lead = [p(' '), c('t3', '○ '), ...(q.from === undefined ? [] : [c('t3', `${senderWords(q.from)} › `)]), ...(q.shell ? [c('t3', '!'), p(' ')] : [])];
   return row('warn', [...lead, c('warn', clipWords(q.text.replace(/\s+/gu, ' ').trim(), Math.max(1, to - cellsWide(lead))))]);
 };
-/** `held`: the chat's own card holds the turn, so the box says that is what its lines wait on. */
-export const queueRows = (queue: readonly Queued[], to: number = RIGHT, held = false): readonly Row[] => [
-  build('warn').put('warn', clipWords(held ? QUEUE_HELD : QUEUE_HEAD, to)).endAt(to - 1, 't3', queue.some((q) => q.from === undefined) ? queueKeys(held ? QUEUE_HELD : QUEUE_HEAD, to) : '').row(),
+/** Where the chat's own card holds the turn, the box says that is what its lines wait on. */
+export const queueRows = (queue: readonly Queued[], to: number = RIGHT, card: CardUp = null): readonly Row[] => [
+  build('warn').put('warn', clipWords(headOf(card), to)).endAt(to - 1, 't3', queue.some((q) => q.from === undefined) ? queueKeys(headOf(card), to, card) : '').row(),
   ...queue.map((q) => queuedRow(q, to)),
 ].map((r) => {
   const fill = Math.max(0, to - r.cells.reduce((n, cell) => n + widthOf(cell.text), 0));
