@@ -42,7 +42,7 @@ describe('where the user’s own work runs', () => {
     expect(ownWorkSaid({ value: 'open', here: true })).toContain('for this project · as every project is: /settings own-work default here');
     // A word a newer daemon sent is read, and said as it came.
     expect(ownWorkSaid(ownWorkHeld.parse({ value: 'later', here: false }))).toContain('your chat lines, tasks and tabs are set to later, which this Briefy does not know, for every project');
-    expect(notCovered()).toMatch(/on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you$/u);
+    expect(notCovered()).toMatch(/not covered: the commands of a chat on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you$/u);
     expect(ownWorkSaid({ value: 'sandbox', here: false }, 'Cursor')).toMatch(/this chat runs its commands as you in Cursor; the switch does not change that$/u);
   });
 });

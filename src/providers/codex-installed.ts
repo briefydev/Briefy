@@ -6,6 +6,7 @@
 import { err, ok, toError, type Result } from '../core/result.js';
 import { cliInstallation } from './cli-bins.js';
 import { releaseServer, warmServer, type AppServer } from './codex-app.js';
+import { configLayers } from './codex-imposed.js';
 import { failedEvent } from './stream.js';
 import { leftThreads, toolOwner, type ToolOwner } from './tool-owner.js';
 import type { ChatRequest, StreamEvent } from './types.js';
@@ -14,6 +15,7 @@ type Answer = Readonly<Record<string, unknown>>;
 export type Held = { readonly server: AppServer; readonly id: string; /** False or absent: open, or left so by a process that died. */ archived?: boolean };
 
 const OWNER_CHARS = 32;
+const UNREADY = 'needs an idle, open provider and this turn’s tool-owner capability';
 
 /** A dead process has already unloaded its bridge; keep the archive state so its history can still resume. */
 export const installedArchive = async (server: AppServer, thread: Held): Promise<Result<Answer, string>> => {
@@ -24,8 +26,9 @@ export const installedArchive = async (server: AppServer, thread: Held): Promise
 export const installedResume = async (server: AppServer, settings: Answer, gone: Held): Promise<Result<Answer, string>> => {
   const restored = gone.archived === true ? await server.call('thread/unarchive', { threadId: gone.id }) : ok({});
   if (!restored.ok) return restored;
+  gone.archived = false;
   const resumed = await server.call('thread/resume', { threadId: gone.id, ...settings, excludeTurns: true });
-  if (resumed.ok) { gone.archived = false; return resumed; }
+  if (resumed.ok) return resumed;
   const archived = await installedArchive(server, gone);
   return archived.ok ? resumed : err(`${resumed.error}; could not archive the failed resume: ${archived.error}`);
 };
@@ -55,9 +58,22 @@ type Turns<T extends Held> = {
   /** The chat's thread, ready for `req`, its bridge reading `file`. */
   readonly open: (req: ChatRequest, file: string) => Promise<Result<T, string>>;
   readonly held: () => T | null;
+  /** Why it did not open, without the credentials Codex can quote. */
+  readonly safe: (why: string) => string;
   readonly run: (thread: T, req: ChatRequest, signal: AbortSignal) => AsyncIterable<StreamEvent>;
 };
-type InstalledTurns = { readonly stream: (req: ChatRequest, signal?: AbortSignal) => AsyncGenerator<StreamEvent>; readonly warm: () => void; readonly close: () => Promise<void> };
+/** A chat's thread before its turn: opened, or why Codex refused it (thrown where it can open none again); and the settings
+ *  its process reads now, null where they could not be read. */
+export type Ahead = { readonly ready: (prefix: string) => Promise<Result<void, string>>; readonly settings: () => Promise<unknown> };
+type InstalledTurns = {
+  readonly stream: (req: ChatRequest, signal?: AbortSignal) => AsyncGenerator<StreamEvent>;
+  readonly warm: () => void;
+  readonly ahead: Ahead;
+  readonly close: () => Promise<void>;
+};
+
+/** A request that only opens the thread. */
+export const opensOn = (prefix: string): ChatRequest => ({ model: '', prefix, messages: [], tools: [], maxOutputTokens: 0, effort: 'none' });
 
 export const installedTurns = <T extends Held>(o: Turns<T>): InstalledTurns => {
   let closed = false;
@@ -75,31 +91,67 @@ export const installedTurns = <T extends Held>(o: Turns<T>): InstalledTurns => {
     const archived = await unloaded();
     if (!archived.ok) { closed = true; throw new Error(archived.error); }
   };
+  /** The chat's thread open for this turn, its bridge serving `owner`. */
+  const openFor = async (req: ChatRequest, owner: string, signal: AbortSignal): Promise<Result<T, string>> => {
+    owned ??= await toolOwner('codex', o.cwd);
+    await owned.give(owner);
+    signal.throwIfAborted();
+    const thread = await o.open(req, owned.file);
+    if (!thread.ok) return err(o.safe(thread.error));
+    await owned.holds(thread.value.id);
+    return thread;
+  };
   async function* turn(req: ChatRequest, owner: string, signal: AbortSignal): AsyncGenerator<StreamEvent> {
     let whole = false;
     signal.throwIfAborted();
-    owned ??= await toolOwner('codex', o.cwd);
     try {
-      await owned.give(owner);
-      signal.throwIfAborted();
-      const thread = await o.open(req, owned.file);
+      const thread = await openFor(req, owner, signal);
       if (!thread.ok) { yield { type: 'error', message: `codex-thread: ${thread.error}` }; return; }
-      await owned.holds(thread.value.id);
       signal.throwIfAborted();
       for await (const e of o.run(thread.value, req, signal)) { whole = e.type === 'done'; yield e; }
     } finally { await over({ whole: whole && !signal.aborted }); }
   }
-  async function* stream(req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
-    const owner = o.owner();
-    if (!canStart(owner)) { yield { type: 'error', message: 'codex-thread: needs an idle, open provider and this turn’s tool-owner capability' }; return; }
+  const begun = (): { readonly stop: AbortController; readonly ended: () => void } => {
     const done = Promise.withResolvers<undefined>(), stop = new AbortController();
     running = { stop, finished: done.promise };
+    return { stop, ended: () => { running = null; done.resolve(undefined); } };
+  };
+  async function* stream(req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+    const owner = o.owner();
+    if (!canStart(owner)) { yield { type: 'error', message: `codex-thread: ${UNREADY}` }; return; }
+    const { stop, ended } = begun();
     try { yield* turn(req, owner, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal])); }
     catch (cause) { yield failedEvent(`codex-thread: ${toError(cause).message}`, cause); }
-    finally { running = null; done.resolve(undefined); }
+    finally { ended(); }
   }
+  /** Its bridge serves nobody until the turn itself begins. */
+  const opened = async (req: ChatRequest): Promise<Result<void, string>> => {
+    const owner = o.owner();
+    if (!canStart(owner)) throw new Error(UNREADY);
+    const { stop, ended } = begun();
+    let whole = false;
+    try {
+      const thread = await openFor(req, owner, stop.signal);
+      whole = thread.ok;
+      return thread.ok ? ok(undefined) : thread;
+    } finally { await over({ whole }).finally(ended); }
+  };
+  const ahead: Ahead = {
+    ready: async (prefix) => {
+      const process = await o.connect();
+      if (!process.ok) throw new Error(process.error);
+      const thread = await opened(opensOn(prefix));
+      // A process that ended has refused nothing: the next one may open it.
+      if (!thread.ok && !process.value.alive()) throw new Error(thread.error);
+      return thread;
+    },
+    settings: async () => {
+      const process = await o.connect(), read = process.ok ? await configLayers(process.value, o.cwd) : null;
+      return read?.ok === true ? read.value : null;
+    },
+  };
   return {
-    stream,
+    stream, ahead,
     warm: () => { if (!closed) void o.connect(); },
     close: async () => {
       closed = true;

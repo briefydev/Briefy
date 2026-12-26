@@ -916,7 +916,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 ### Your own work and the sandbox
 
 What you type in a terminal on this machine runs as you, with your logins and no sandbox, on the agents that can: your
-lines to the chat on your plan's own CLI (not the Codex chat), the tasks they start, a task you file yourself
+lines to the chat on your plan's own CLI, the tasks they start, a task you file yourself
 (<kbd>F2</kbd>, or **+** on the tab strip), and an agent's tab you open. All other work runs in the sandbox. [What
 runs with no sandbox, and why](#what-runs-with-no-sandbox-and-why) has the whole table. One switch keeps your own work
 in the sandbox too:
@@ -947,8 +947,8 @@ in the sandbox too:
   another client moves the dial, or where the settings that hold it cannot be read, it asks as it does at manual, and each
   card says why, until you set the dial again in Briefy's own terminal on this machine. Your CLI's own check may still ask.
 - `briefy doctor` says what the running Briefy holds, or what the settings file has where none runs, and which it read.
-- It does not change a chat on the installed Codex CLI, Cursor or Copilot, whose CLI runs its commands as you
-  ([Safety](#safety)), nor a line you run yourself with `!`. The switch says so where you read or set it.
+- It does not change where the commands of a chat on the installed Codex CLI, Cursor or Copilot run: that CLI runs them
+  as you ([Safety](#safety)). Nor does it change a line you run yourself with `!`. The switch says so where you read or set it.
 
 ## Safety
 
@@ -1658,6 +1658,20 @@ in the sandbox too:
 - **The repo's config kept out.** Wherever a CLI allows it, an agent does not load the repo's own hooks, settings or MCP
   servers.
 
+- **The chat on the Codex CLI you installed keeps two threads**, one for the lines you type at this machine and one for
+  every other line. Both run their commands as you; what differs is whose words each holds. A task that a line of yours
+  starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other line starts runs in the
+  sandbox. What the other thread answered reaches yours only as a report that names who sent it.
+  - Codex starts a process for each thread, so your tool servers start twice in a Codex chat. One that did not start is
+    named once in the chat. Where a server you marked `required` keeps your thread from opening, the other thread
+    answers your lines, a note says which server and why, and Briefy tries your thread again when it restarts or your
+    Codex settings change.
+  - A card of a line you typed is answered in Briefy's own terminal window on this machine; everywhere else the card says
+    so and has no buttons.
+  - Full-auto is set at this computer: a phone can move the mode only toward more asking.
+  - Where you have Codex's own memory on, it learns from your thread and not from the other one.
+  - A restart of Briefy opens both threads new, on a summary of the chat.
+
 ### What runs with no sandbox, and why
 
 A sandbox stops what its list does not name: a new language's tools, a mobile or desktop toolchain, a debugger, a login
@@ -1666,9 +1680,9 @@ as that CLI would. Everything else may carry somebody else's text, so it stays i
 
 | Work | Where its commands run |
 |---|---|
-| a line you type at this machine to the chat on your plan's own CLI | as you |
+| a line you type at this machine to the chat on your plan's own CLI, or on the Codex CLI you installed | as you |
 | a task that such a line starts, or that you file yourself: in the new-task form (<kbd>F2</kbd>), with `/race`, or with a line that starts with `delegate:` | as you |
-| a task the chat files for you while the chat is on another CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
+| a task the chat files for you while the chat is on any other CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
 | a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, OpenCode 1, Kilo, Aider or Amp | as you |
 | a tab you open of Copilot, Crush, Cursor, Droid, Goose, Grok, Kimi or Pi | in the sandbox |
 | a review, and an answer read off your checkout | in the sandbox |

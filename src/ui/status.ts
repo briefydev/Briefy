@@ -371,7 +371,7 @@ export const SHADOW_WORD = 'full-auto · not on';
 const dialOf = (i: StatusInput): NonNullable<StatusLine['dial']> => {
   const own = i.screen.launch === 'yours', read = own ? ownDial(i.profile, { here: i.elsewhere !== true }) : i.profile;
   if (read === 'full-auto' && i.shadowed === true) return { mark: DIAL_MARK['auto-edits'], word: SHADOW_WORD, key: KEY.cycle };
-  return { mark: DIAL_MARK[read], word: own ? asYouWord(read) : read, key: KEY.cycle };
+  return { mark: DIAL_MARK[read], word: own ? asYouWord(read, { asks: nativeConnection(null, i.screen.candidate) }) : read, key: KEY.cycle };
 };
 
 export const statusOf = (i: StatusInput): StatusLine => {

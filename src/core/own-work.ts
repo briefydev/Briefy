@@ -26,7 +26,7 @@ export const SET_TO_SANDBOX = 'your own work is set to run there (/settings own-
 
 /** What the setting does not reach. `chat`: the CLI this chat runs its commands in as the user, or '' where the setting covers it. */
 export const notCovered = (chat = ''): string =>
-  `not covered: a chat on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you${chat === '' ? '' : ` · this chat runs its commands as you in ${chat}; the switch does not change that`}`;
+  `not covered: the commands of a chat on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you${chat === '' ? '' : ` · this chat runs its commands as you in ${chat}; the switch does not change that`}`;
 
 const BY_DEFAULT = 'lines to the chat on your plan’s own CLI, the tasks they start, tasks you file yourself and agents’ tabs run as you, with no sandbox, where the agent can';
 /** Where it stands, in a sentence, and the line that changes it. A word a newer daemon sent is said as it came. */
