@@ -32,6 +32,30 @@ const itemsOpen = (): { readonly observe: (n: Notice) => void; readonly any: () 
   };
   return { observe, any: () => open.size > 0 };
 };
+/** The chat's own turns, as the server says they start and end. `ended`: whether that one has and none runs, waiting up to
+ *  `ms` for the word: until it comes, an interrupted turn may still run. '' is a turn that never began. */
+const turnsOpen = (): { readonly observe: (n: Notice) => void; readonly ended: (id: string, ms: number) => Promise<boolean> } => {
+  const open = new Set<unknown>(), over = new Set<unknown>();
+  let tell = (): void => undefined;
+  const isOver = (id: string): boolean => open.size === 0 && (id === '' || over.has(id));
+  return {
+    observe: (n) => {
+      const turn = n.params['turn'];
+      if (!isObject(turn)) return;
+      if (n.method === 'turn/started') open.add(turn['id']);
+      if (n.method === 'turn/completed') { open.delete(turn['id']); over.add(turn['id']); }
+      tell();
+    },
+    ended: async (id, ms) => {
+      if (isOver(id) || ms === 0) return isOver(id);
+      const { promise, resolve } = Promise.withResolvers<undefined>(), timer = setTimeout(() => { resolve(undefined); }, ms);
+      tell = () => { if (isOver(id)) resolve(undefined); };
+      await promise;
+      clearTimeout(timer);
+      return isOver(id);
+    },
+  };
+};
 const WORDS: ReadonlySet<unknown> = new Set(['agentMessage', 'reasoning', 'userMessage']);
 
 /** One thread a turn started: the turn it runs now, whether it was stopped mid-way, and its usage — where it is counted
@@ -44,6 +68,8 @@ type Agents = {
   readonly observe: (n: Notice) => void;
   /** Every thread still running is interrupted; settles once none runs, or after the drain. */
   readonly stop: () => Promise<void>;
+  /** Whether the chat's turn has ended, and every thread it started, waiting up to `ms` for the server's word on the turn. */
+  readonly ended: (turnId: string, ms: number) => Promise<boolean>;
   /** A turn's event, its usage with what the threads it started spent. */
   readonly counted: (e: StreamEvent) => StreamEvent;
   /** Said before the turn's end, where it watched any thread: its usage with theirs, and why it is short where one was
@@ -126,7 +152,7 @@ export const watchAgents = (w: Watch): Agents => {
     children.set(id, { turn: null, running: o.running, cut: false, base: booked, total: booked, model: o.model ?? booked?.model ?? '', off: () => { off(); unasked?.(); } });
   };
   const running = (): boolean => [...children.values()].some((c) => c.running);
-  const items = itemsOpen(), beat = heartbeat(() => items.any() || running(), () => { w.inbox.push({ method: BEAT, params: {} }); });
+  const turns = turnsOpen(), items = itemsOpen(), beat = heartbeat(() => items.any() || running(), () => { w.inbox.push({ method: BEAT, params: {} }); });
   const observe = (n: Notice): void => {
     beat.stirred();
     items.observe(n);
@@ -180,7 +206,11 @@ export const watchAgents = (w: Watch): Agents => {
       w.booked.set(id, { ...(c.total ?? NO_TOKENS), model: c.model });
     }
   };
-  return { observe, stop, counted, ending, close };
+  return {
+    observe: (n) => { turns.observe(n); observe(n); },
+    ended: async (turnId, ms) => await turns.ended(turnId, ms) && !running(),
+    stop, counted, ending, close,
+  };
 };
 
 /** The notifications of one turn, read in order until the server ends it: each usage it says carries what the threads it

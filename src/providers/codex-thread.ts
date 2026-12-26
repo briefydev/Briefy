@@ -22,7 +22,7 @@ import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
-import { installedArchive, installedResume, installedTurns, onlyOpens, opensOn, type Ahead, type Held } from './codex-installed.js';
+import { busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead, type Held } from './codex-installed.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
 import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
 import { toolsAlone } from './codex-servers.js';
@@ -129,6 +129,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
   const { signal } = o;
   const inbox = channel<Notice>();
   const agents = watchAgents({ server: t.server, model: t.model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
+  let turnId = '', drain = 0;
   const off = t.server.listen(t.id, (n) => {
     o.harness?.observe(n, t.server);
     agents.observe(n);
@@ -140,12 +141,13 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
     yield* o.told().map((said) => ({ type: 'unmodeled', kind: 'setup', text: said }) as const);
     input = await inputOf(lastUserContent(req.messages), lastUserImages(req.messages));
     // No reasoning summary: asked for, none came in 40 chat turns and the first word came ~0.4 s later (2026-10-07).
+    t.idle = false;
     const started = await t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...turnEffort(req, t) });
     if (!started.ok) {
       yield { type: 'error', message: `codex-thread: ${started.error}` };
       return;
     }
-    const turnId = isObject(started.value['turn']) ? text(started.value['turn']['id']) : '';
+    turnId = isObject(started.value['turn']) ? text(started.value['turn']['id']) : '';
     o.active.current = { t, turnId };
     stop = (): void => {
       o.active.current = null;
@@ -155,12 +157,16 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
     };
     if (signal?.aborted === true) stop();
     else signal?.addEventListener('abort', stop, { once: true });
-    if (yield* relayed(inbox, t, turnId, agents)) void t.server.call('turn/interrupt', { threadId: t.id, turnId });
+    if (yield* relayed(inbox, t, turnId, agents)) {
+      drain = DRAIN_MS;
+      void t.server.call('turn/interrupt', { threadId: t.id, turnId });
+    }
   } finally {
     o.active.current = null;
     signal?.removeEventListener('abort', stop);
     // A reader that leaves the turn early leaves no sub-agent of it running.
     void agents.stop();
+    t.idle = await agents.ended(turnId, drain);
     agents.close();
     off();
     inbox.close();
@@ -292,9 +298,6 @@ const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Openin
 };
 
 type Wanted = { readonly given: Given | null; readonly way: Way };
-/** The thread, where it is open on the live process. */
-const loadedOn = (kept: Thread | null, connection: AppServer | null): Thread | null =>
-  kept?.server.alive() === true && kept.archived !== true && (connection === null || kept.server === connection) ? kept : null;
 /** The open thread, where it still serves: on the live process, and — an installed chat's — opened on what it would be
  *  opened on now. */
 const currentThread = (kept: Thread | null, connection: AppServer | null, { given, way }: Wanted): Thread | null =>
@@ -312,7 +315,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const harness = own === null ? null : codexHarness(own, opts.cwd, host.inside);
   const servers = serversTold(opts.native), policy = chatPolicy(own, { cwd: opts.cwd, inside: host.inside, said: servers.told });
   const heard: On['heard'] = (way, under, server) => { policy.heard(way, under, server); servers.on(under, server); };
-  const running = (thread: Thread, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => (own === null ? [] : policy.told(thread.way)) });
+  const running = (thread: Thread, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))] });
   let open: Promise<Result<Thread, string>> | null = null;
   const active: Active = { current: null };
   let last: Thread | null = null;
@@ -321,7 +324,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const openedOn = async (req: ChatRequest, kept: Thread | null, { connection, ownerFile, way }: At & { readonly way: Way }): Promise<Result<Thread, string>> => {
     const on = way.alone ? { opts: bare, hosting: host.bare(), harness: null } : { opts, hosting, harness };
     const given = ownerFile === undefined || connection === null ? null : await installedBase(on.opts, req, { file: ownerFile, kept, server: connection, way, heard });
-    const current = currentThread(kept, connection, { given, way });
+    const current = currentThread(kept, connection, { given, way }) ?? await busyThread(kept, connection, way);
     if (current !== null) return ok(current);
     const unloaded = await unloadedFor(kept, { given, way });
     if (!unloaded.ok) return unloaded;
