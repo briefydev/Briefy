@@ -372,19 +372,22 @@ describe.each(['acp:cursor', 'acp:copilot'])('a chat on %s whose agent keeps its
 
 type Setting = { readonly id: string; readonly category?: string; readonly type: 'select'; currentValue: string; readonly options: readonly { readonly value: string; readonly name: string }[] };
 const pick = (id: string, category: string, values: readonly string[]): Setting => ({ id, category, type: 'select', currentValue: values[0] ?? '', options: values.map((value) => ({ value, name: value })) });
-/** An agent whose sessions list `commands` as they open, and stand on settings of their own: a mode. */
-const offering = (o: { readonly commands?: readonly object[]; readonly stuck?: string } = {}) => {
+/** An agent whose sessions list `commands` as they open, and stand on settings of their own: a mode, and `levels` of effort
+ *  where it offers any, the first its own. `keeps`: it takes a saved session up again, as that was left. */
+const offering = (o: { readonly commands?: readonly object[]; readonly levels?: readonly string[]; readonly keeps?: true; readonly stuck?: string } = {}) => {
   const sessions = new Map<string, readonly Setting[]>();
-  const fresh = (): readonly Setting[] => [pick('mode', 'mode', ['ask', 'autopilot'])];
+  const fresh = (): readonly Setting[] => [pick('mode', 'mode', ['ask', 'autopilot']), ...(o.levels === undefined ? [] : [pick('think', 'thought_level', o.levels)])];
   const stands = (id: string) => ({ configOptions: sessions.get(id) ?? [] });
   const says = new Map<string | undefined, (m: AcpMessage, cli: Agent) => object>([
-    ['initialize', () => ({ protocolVersion: 1, agentCapabilities: {} })],
+    ['initialize', () => ({ protocolVersion: 1, agentCapabilities: o.keeps === true ? CAN['session/resume'] : {} })],
     ['session/new', (_m, cli) => {
       const sessionId = randomUUID();
       sessions.set(sessionId, fresh());
       if (o.commands !== undefined) lists(cli, sessionId, o.commands);
       return { sessionId, ...stands(sessionId) };
     }],
+    ['session/options', () => ({ configOptions: fresh() })],
+    ['session/resume', (m) => stands(sessionIn(m))],
     ['session/set_config_option', (m) => {
       const { configId, value } = z.object({ configId: z.string(), value: z.string() }).parse(m.params), one = sessions.get(sessionIn(m))?.find((s) => s.id === configId);
       if (one !== undefined && configId !== o.stuck) one.currentValue = value;
@@ -467,4 +470,55 @@ it('Copilot’s other names for what a chat keeps out are kept out too', async (
   const c = await chat('acp:copilot', { answers: offering({ commands: ['yolo', 'allow-all', 'new', 'models', 'shipit'].map((name) => ({ name, description: 'x' })) }).answers });
   await c.says([FIRST, HERE]);
   expect((await c.b.front.cliMenu()).map((row) => row.value)).toEqual(['/shipit']);
+});
+
+describe.each(['acp:cursor', 'acp:copilot'])('the effort of a chat on %s', (id) => {
+  const PREFERENCE = 'Effort preference: high.';
+  const levels = (c: Awaited<ReturnType<typeof chat>>): readonly string[] => c.seen.flatMap((e) => (e.type === 'turn.unmodeled' && e.kind === 'effort' ? [e.text] : []));
+
+  it('is the agent’s own until one is chosen, then set before the next line in the same session, and goes back with own', async () => {
+    const c = await chat(id, { answers: offering({ levels: ['medium', 'high', 'xhigh'] }).answers });
+    await c.says([FIRST, HERE]);
+    expect([setsIn(c.chats()[0]), levels(c)]).toEqual([[], []]);
+    for (const word of ['high', 'xhigh', 'own']) {
+      await c.b.front.run(`/effort ${word}`);
+      await c.says([SECOND, HERE], [THIRD, HERE]);
+    }
+    expect(setsIn(c.chats()[0])).toEqual([['think', 'high'], ['think', 'xhigh'], ['think', 'medium']]);
+    expect(levels(c)).toEqual(['Effort is high.', 'Effort is xhigh.', 'Effort is medium, this CLI’s own.']);
+    expect([c.chats().length, c.heard(0, 'Effort preference')]).toEqual([1, [0]]);
+  });
+
+  it('is never sent where the agent does not list it: its own stays, and that is said once', async () => {
+    const c = await chat(id, { answers: offering({ levels: ['medium', 'high'] }).answers });
+    await c.b.front.run('/effort max');
+    await c.says([FIRST, HERE], [SECOND, HERE]);
+    expect([setsIn(c.chats()[0]), levels(c)]).toEqual([[], [expect.stringMatching(/does not offer effort max.*stays at medium.*medium, high/u)]]);
+  });
+
+  it('holds for both sessions', async () => {
+    const c = await chat(id, { answers: offering({ levels: ['medium', 'high'] }).answers });
+    await c.b.front.run('/effort high');
+    await c.says([FIRST, HERE], [SECOND, SCRIPT]);
+    expect([c.chats().map(setsIn), levels(c)]).toEqual([[[['think', 'high']], [['think', 'high']]], ['Effort is high.']]);
+  });
+
+  it('goes as a preference in words where the agent offers no such setting, and that is said', async () => {
+    const c = await chat(id, { answers: offering().answers });
+    await c.b.front.run('/effort high');
+    await c.says([FIRST, HERE], [SECOND, HERE]);
+    expect([setsIn(c.chats()[0]), c.heard(0, PREFERENCE), levels(c)]).toEqual([[], [1], [expect.stringContaining('offers no effort setting')]]);
+  });
+
+  it('is on the session its process’s end left behind, before the next line', async () => {
+    const c = await chat(id, { answers: offering({ levels: ['medium', 'high'], keeps: true }).answers });
+    await c.b.front.run('/effort high');
+    await c.says([FIRST, HERE]);
+    const [ended] = c.chats();
+    ended?.child.emit('close');
+    await c.says([SECOND, HERE]);
+    const cli = c.chats()[1], sets = setsIn(cli);
+    expect([callsOf(cli, 'session/resume').length, sets.at(-1)]).toEqual([1, ['think', 'high']]);
+    expect(cli?.calls.at(-1)?.method).toBe('session/prompt');
+  });
 });

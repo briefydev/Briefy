@@ -89,7 +89,7 @@ const RESUME_MS = 25_000;
  *  `holds`: whether the session still has the chat, asked as a turn sits: where it has not, the turn's line brings the
  *  newest turns with it. */
 export const acpProvider = (given: AcpOptions): AcpProvider => {
-  const shown: Shown = given.shown ?? { commands: [] }, o = { ...given, shown };
+  const shown: Shown = given.shown ?? { commands: [], effort: null }, o = { ...given, shown };
   let active: Active | null = null;
   /** The session the chat is on, and the one it was on while a line that one refused is asked in a new one. */
   let live: Live | null = null, spare: Live | null = null;
@@ -155,7 +155,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
     } else fails = 0;
     const at = live = kept ?? await opened(o, { owner, turn, signal: turn.abort, speak, ...pictured(words) });
     // A command goes as it was typed; the first line after it brings the opening.
-    const said = at.begun || req.bare === true ? words : saidOf(lines, opening(req));
+    const said = at.begun || req.bare === true ? words : saidOf(lines, opening(at, req));
     at.begun ||= req.bare !== true;
     for (const m of lines) sent.add(m);
     return { at, said };
@@ -175,7 +175,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
     held = true;
     if (anew !== null) feed.push({ type: 'unmodeled', kind: 'session', text: anew });
     anew = null;
-    const answer = await prompted(at, line);
+    const answer = await prompted(at, line, shown);
     [at.turn, at.idle] = [null, !abort.aborted];
     if (answer === null) return null;
     if (!answer.ok) return answer.error;
@@ -195,7 +195,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
     if (turn.abort.aborted) { await ended(next); return false; }
     [live, spare] = [next, old];
     [next.told, next.begun] = [true, true];
-    const failed = await put(next, { req, owner, turn, said: { ...said, content: `${opening(req)}${recap}\n\n${said.content}` } });
+    const failed = await put(next, { req, owner, turn, said: { ...said, content: `${opening(next, req)}${recap}\n\n${said.content}` } });
     // Let go already, at a stop it did not answer.
     if (live !== next) return false;
     const stays = next.answered || turn.came;
@@ -280,7 +280,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
     named: (listener) => { named = listener; },
     kept: async () => { if (stuck === null) await rejoined(); return live?.resumed === true ? 'held' : 'new'; },
   };
-  return { id: 'acp', toolMode: 'managed', keepsHistory: true, ownEffort: true, commands: () => Promise.resolve(shown.commands), holds, threadOf: mind, stream, speaks: (listener) => { spoke = listener; }, ...(o.on === undefined ? {} : { saved }), close: async () => {
+  return { id: 'acp', toolMode: 'managed', keepsHistory: true, ownEffort: true, fitsEffort: true, commands: () => Promise.resolve(shown.commands), holds, threadOf: mind, stream, speaks: (listener) => { spoke = listener; }, ...(o.on === undefined ? {} : { saved }), close: async () => {
     closed = true;
     shut.abort();
     const turn = active;

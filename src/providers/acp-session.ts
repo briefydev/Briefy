@@ -7,6 +7,7 @@ import { turnBridge } from '../core/runtime.js';
 import { between, type Between } from './acp-between.js';
 import { acpOwn, STOPPED } from './acp-own.js';
 import { commandsOf } from './acp-commands.js';
+import { levelOf } from './acp-effort.js';
 import { sessionOn, standsAfter } from './acp-resume.js';
 import type { Speaker } from '../workers/plainly.js';
 import { acts, plainOf, speakerOf } from './acp-said.js';
@@ -19,8 +20,8 @@ import type { ChatMessage, ChatRequest, CliTurnOptions, OpenedOn, OwnDoor, Strea
 
 /** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
 export type AcpOptions = CliTurnOptions & { readonly alone?: true; /** Whose CLI it is, and the model you chose of it; none is its own default. */ readonly front?: string; readonly pick?: string | undefined; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor; /** The conversation its agent saved, on a path opened to save one. */ readonly on?: OpenedOn; /** It is the user's own session: what it asks for with no line open is put to them as in a turn. */ readonly yours?: true; /** Kept by the chat's two sessions between them. */ readonly shown?: Shown };
-/** What the chat shows of its CLI: the commands it lists. */
-export type Shown = { commands: readonly CliCommand[] };
+/** What the chat shows of its CLI: the commands it lists, and the last word on the effort in force. */
+export type Shown = { commands: readonly CliCommand[]; effort: string | null };
 const object = z.record(z.string(), z.unknown());
 const update = z.object({ sessionId: z.string(), update: object });
 const textContent = z.object({ type: z.literal('text'), text: z.string() });
@@ -38,8 +39,8 @@ export const agree = (initialized: Readonly<Record<string, unknown>>, o: { reado
   if (o.images && reads.safeParse(initialized).data?.agentCapabilities?.promptCapabilities?.image !== true) throw new Error('images are not supported by this agent');
 };
 
-// The front supplies its effort dial even for an unknown CLI model. Carry it as guidance; the CLI owns model settings.
-export const opening = (req: ChatRequest): string => `${req.prefix}\n\nYour own tools are yours to use. The briefy MCP tools reach the board, the workers and the browser.${req.effort === undefined || req.effort === 'none' ? '' : ` Effort preference: ${req.effort}.`}\n\nThe conversation starts here:\n\n`;
+// Where the CLI offers no effort setting, the one chosen goes as guidance.
+export const opening = ({ stands }: Pick<Live, 'stands'>, req: ChatRequest): string => `${req.prefix}\n\nYour own tools are yours to use. The briefy MCP tools reach the board, the workers and the browser.${req.effort === undefined || req.effort === 'none' || levelOf(stands) !== null ? '' : ` Effort preference: ${req.effort}.`}\n\nThe conversation starts here:\n\n`;
 
 export type Said = Extract<ChatMessage, { readonly role: 'user' }>;
 /** What a session is sent, as one message: the lines it has not heard, behind its opening where it is new (`opens`), and
@@ -58,8 +59,8 @@ export type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnTy
  *  on a chat that held nothing. `answered`: it has answered a line. `resumed`: it goes on with a conversation it saved.
  *  `begun`: it was sent its opening. `idle`: no line is open on it, so what it says is said by itself (`between`).
  *  `after`: the door of the calls it asks for then, which stays with each until it ends, past the next line.
- *  `stands`: what it says it can be set to and stands on. */
-export type Live = { stands: Readonly<Record<string, unknown>>; readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Readonly<Record<string, unknown>>; readonly resumed: boolean; begun: boolean; told: boolean; answered: boolean; turn: Turn | null; readonly between: Between; idle: boolean; readonly after?: { readonly own: ReturnType<typeof acpOwn>; readonly stop: AbortController } };
+ *  `stands`: what it says it can be set to and stands on. `ownLevel`: its effort where you chose none. */
+export type Live = { stands: Readonly<Record<string, unknown>>; readonly ownLevel: string | null; readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Readonly<Record<string, unknown>>; readonly resumed: boolean; begun: boolean; told: boolean; answered: boolean; turn: Turn | null; readonly between: Between; idle: boolean; readonly after?: { readonly own: ReturnType<typeof acpOwn>; readonly stop: AbortController } };
 
 export const ended = async (live: Live | null): Promise<void> => {
   live?.between.flush();
@@ -133,9 +134,9 @@ export const opened = async (o: AcpOptions, { owner = '', turn, images = false, 
     // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
     const launch = turnBridge(owned.file, { ownTools: true });
     const setup = { cwd: o.cwd, mcpServers: o.alone === true ? [] : [{ name: 'briefy', command: launch.command, args: launch.args, env: Object.entries(launch.env).map(([name, value]) => ({ name, value })) }] };
-    const { session, resumed, stands } = await sessionOn(wire, { initialized, setup, saved, front: o.front, pick: o.pick });
+    const { session, resumed, stands, ownLevel } = await sessionOn(wire, { initialized, setup, saved, front: o.front, pick: o.pick });
     signal.removeEventListener('abort', wire.close);
-    at.live = { wire, owned, session, stands, initialized, resumed, begun: resumed, told: resumed, answered: resumed, turn: turn ?? null, between: between(speakerOf(o.front, initialized), speak), idle: false, ...(o.yours === true ? { after: { own: acpOwn(o.own, o.cwd), stop: new AbortController() } } : {}) };
+    at.live = { wire, owned, session, stands, ownLevel, initialized, resumed, begun: resumed, told: resumed, answered: resumed, turn: turn ?? null, between: between(speakerOf(o.front, initialized), speak), idle: false, ...(o.yours === true ? { after: { own: acpOwn(o.own, o.cwd), stop: new AbortController() } } : {}) };
     return at.live;
   } catch (error) {
     wire?.close();

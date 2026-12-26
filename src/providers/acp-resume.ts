@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import { tryCatch } from '../core/result.js';
+import { levelOf } from './acp-effort.js';
 import { isModel, onModel } from './acp-models.js';
 import { signedOut, type Wire } from './acp-wire.js';
 
@@ -85,9 +86,9 @@ const discarded = async (wire: Wire, initialized: Answer, sessionId: string): Pr
   for (const name of ['close', 'delete'] as const) if (offers(initialized, name)) await tryCatch(() => wire.call(`session/${name}`, { sessionId }));
 };
 
-/** `stands`: its answer, as it stands. */
-type Opened = { readonly session: string; readonly resumed: boolean; readonly stands: Answer };
-const newly = (made: Answer): Opened => ({ session: idIn(made), resumed: false, stands: made });
+/** `stands`: its answer, as it stands. `ownLevel`: the effort a new session has with none chosen; null where that is not known. */
+type Opened = { readonly session: string; readonly resumed: boolean; readonly stands: Answer; readonly ownLevel: string | null };
+const newly = (made: Answer): Opened => ({ session: idIn(made), resumed: false, stands: made, ownLevel: levelOf(made) });
 
 /** The session a new process goes on in: `saved`, on today's settings, where the agent takes it up and tells them, else a
  *  new one. Where no request tells them, a session opened beside it does, if the agent can end that one again; where
@@ -102,17 +103,17 @@ export const sessionOn = async (wire: Wire, o: On & { readonly saved?: string | 
     if (!offers(initialized, 'close') && !offers(initialized, 'delete')) throw new Error('it does not say what a new session starts with');
     return beside.made = await newOn(wire, o);
   };
-  const took = await tryCatch(async (): Promise<Pick<Opened, 'stands'>> => {
+  const took = await tryCatch(async (): Promise<Pick<Opened, 'stands' | 'ownLevel'>> => {
     const resumed = await onModel(wire, { ...await wire.call(by, { ...o.setup, sessionId: saved }), sessionId: saved }, o);
-    if (isSet(resumed, o.pick, { but: isModel })) return { stands: resumed };
+    if (isSet(resumed, o.pick, { but: isModel })) return { stands: resumed, ownLevel: null };
     const read = await tryCatch(today);
-    if (!read.ok && isSet(resumed, o.pick, { but: goesWithModel })) return { stands: resumed };
+    if (!read.ok && isSet(resumed, o.pick, { but: goesWithModel })) return { stands: resumed, ownLevel: null };
     if (!read.ok) throw read.error;
     // Asked without a session, they are those of the CLI's own model: what goes with a model is not the chosen one's.
     const stands = await setTo(wire, saved, { today: asks && o.pick !== undefined ? guardsIn(read.value) : read.value, resumed });
     const named = settingsIn(read.value), unnamed = settingsIn(stands).find((s) => !isOfModel(s) && !named.some((w) => w.id === s.id));
     if (unnamed !== undefined) throw new Error(`a new session does not say its ${unnamed.id}`);
-    return { stands };
+    return { stands, ownLevel: levelOf(read.value) };
   });
   if (!took.ok && signedOut(took.error)) throw took.error;
   if (!took.ok && !wire.alive()) throw new SessionLost(took.error.message);
