@@ -15,6 +15,22 @@ import { execOff } from './spawn-off.js';
 const RUN_MS = 90_000;
 /** Gemini is ended before the test is, so that a failure says how far it came. */
 const GEMINI_MS = 75_000;
+/** Loaded into Gemini ahead of its own code: writes down when the hook of a call starts, what it prints and how it ends. */
+const NOTES = `const children = require('node:child_process'), { appendFileSync } = require('node:fs'), { spawn } = children;
+const note = (text) => appendFileSync(process.env.HOOK_NOTES, new Date().toISOString() + ' ' + text + '\\n');
+children.spawn = (file, args, options) => {
+  const child = spawn(file, args, options);
+  if (!String(args?.at?.(-1)).includes('/PreToolUse.')) return child;
+  const said = { out: '', err: '' };
+  note('started');
+  child.stdout?.on('data', (d) => { said.out += d; });
+  child.stderr?.on('data', (d) => { said.err += d; });
+  child.on('error', (e) => note('failed: ' + e.message));
+  child.on('close', (code, signal) => note('ended with ' + (signal ?? code) + ', having printed ' + JSON.stringify(said)));
+  return child;
+};
+require('node:module').syncBuiltinESMExports();
+`;
 const written = z.object({ hooks: z.record(z.string(), z.unknown()) });
 
 // Nobody answers a hook here, so a case is mostly its hooks' own waits, one after another: the cases wait side by side.
@@ -33,9 +49,12 @@ describe.concurrent('a call in a Gemini tab', () => {
       const at = readdirSync(home, { recursive: true, encoding: 'utf8' }).find((name) => name.endsWith('hooks.json')) ?? '';
       const { hooks } = written.parse(JSON.parse(readFileSync(join(home, at), 'utf8')));
       writeFileSync(join(plain, '.gemini', 'settings.json'), JSON.stringify({ hooks, security: { auth: { selectedType: 'gemini-api-key' } }, privacy: { usageStatisticsEnabled: false }, general: { enableAutoUpdate: false } }));
+      const loaded = join(root, 'notes.cjs'), notes = join(root, 'notes');
+      writeFileSync(loaded, NOTES);
+      writeFileSync(notes, '');
       // With no terminal Gemini runs only in a trusted folder.
-      const ended = await tryCatch(() => execOff(file, ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env: { PATH: process.env['PATH'], HOME: plain, ...env, GEMINI_CLI_HOME: plain, GEMINI_CLI_TRUST_WORKSPACE: 'true' }, timeout: GEMINI_MS }));
-      const why = `${String(model.sent.length)} requests reached the model; ${ended.ok ? `it said ${ended.value.stdout}${ended.value.stderr}` : `${ended.error.message} ${JSON.stringify(ended.error)}`}`;
+      const ended = await tryCatch(() => execOff(file, ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env: { PATH: process.env['PATH'], HOME: plain, ...env, GEMINI_CLI_HOME: plain, GEMINI_CLI_TRUST_WORKSPACE: 'true', NODE_OPTIONS: `--require ${loaded}`, HOOK_NOTES: notes }, timeout: GEMINI_MS }));
+      const why = `${String(model.sent.length)} requests reached the model; the call's hook: ${readFileSync(notes, 'utf8') || 'not started'}; ${ended.ok ? `it said ${ended.value.stdout}${ended.value.stderr}` : `${ended.error.message} ${JSON.stringify(ended.error)}`}`;
       expect(existsSync(join(cwd, 'ran')), why).toBe(false);
       expect(model.sent.some((body) => body.includes('briefy held this call back')), why).toBe(true);
       expect(ended.ok, why).toBe(true);
