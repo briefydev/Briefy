@@ -758,7 +758,7 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
   The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
-  shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **this tab** adds the page
+  shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
   beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
   send. While Briefy is not running or this browser is not paired, the panel says what to run, and it connects by itself.
   Its colours are the terminal's clay and paper themes and follow the browser's dark or light setting.

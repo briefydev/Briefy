@@ -2,7 +2,8 @@
    the terminal's clay and paper themes (`src/ui/paint/palettes.ts`); `src/clients/panel-look.test.ts` holds the two
    equal and every text colour at 4.5 to 1 or more on each ground it is set on. */
 :root {
-  color-scheme: dark light;
+  color-scheme: dark;
+  scrollbar-color: var(--quiet) transparent;
 
   --ground: #11111d;
   --raise: #1f1e2e;
@@ -46,6 +47,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
+    color-scheme: light;
     --ground: #f4efe6;
     --raise: #fbf8f2;
     --well: #e8e1d4;
@@ -63,7 +65,7 @@
   }
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: thin; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--ground); color: var(--text); font: var(--size)/var(--leading) var(--font); overflow-wrap: anywhere; }
 h1, h2, p { margin: 0; }

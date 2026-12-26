@@ -87,7 +87,7 @@ const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
 
 /** The daemon's side of a side panel: five finished tasks on the board, what it is made to say, and what it was asked. */
-const panelDaemon = (): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {} });
+const panelDaemon = (): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {}, 'turn.run': {} });
 const fromDaemon = { seq: 1, at: 0, repo: '' };
 /** What each state with no connection says: the header's word, whether the screen is up, its title, and whether `briefy` is there to copy. */
 const AWAY = {
@@ -95,6 +95,9 @@ const AWAY = {
   closed: ['Reconnecting…', true, 'Start Briefy on this computer', true],
   unpaired: ['Not paired', true, 'Pair this browser with Briefy', true],
 } as const;
+/** The composer: its words, whether the button is off, and what it is called. */
+const COMPOSER = `(() => { const send = document.querySelector('#send'); return [document.querySelector('#input').value, send.disabled, send.ariaLabel]; })()`;
+const typedIn = (text: string): string => `(() => { const field = document.querySelector('#input'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input')); return field.getBoundingClientRect().height; })()`;
 const AWAY_SHOWN = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
 onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
@@ -138,6 +141,14 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(`(() => { const start = document.querySelector('[data-start]'); const before = document.querySelector('#welcome').checkVisibility(); start.click(); return [before, document.querySelector('#input').value, document.activeElement.id]; })()`)).toEqual([true, 'Sum up this page', 'input']);
       expect(daemon.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
 
+      // One line high with one line in it, higher with more, and never past a third of the panel.
+      const heights = [await panel.read(typedIn('one')), await panel.read(typedIn('1\n2\n3')), await panel.read(typedIn('1\n'.repeat(60)))].map(Number);
+      expect(heights[0]).toBe(44);
+      expect(heights[1]).toBeGreaterThan(44);
+      expect(heights[2]).toBeGreaterThan(heights[1] ?? 0);
+      expect(heights[2]).toBeLessThanOrEqual(820 / 3);
+      expect(await panel.read(`[document.querySelector('#input').placeholder, document.querySelector('#keys').textContent]`)).toEqual(['Ask Briefy', 'Enter sends, Shift+Enter makes a new line']);
+
       daemon.emit({ type: 'question.asked', questionId: 'q1', text: 'merge?\nyes — lands it', options: ['yes', 'no'], ...fromDaemon });
       await panel.until(`document.querySelectorAll('.answers button').length === 2`);
       // The wire names no main answer, so none is drawn as one.
@@ -155,6 +166,10 @@ onHost('the extension reads an article whole, says what a replay left out, and d
         const away = await openPanel(chrome, { width: 320, door: door === 'silent' || door === 'closed' ? door : 'unpaired' });
         await away.until(`document.querySelector('#link').textContent === ${JSON.stringify(said[0])}`);
         expect([door, await away.read(AWAY_SHOWN)]).toEqual([door, said]);
+        // Enter sends nothing here, and takes nothing away.
+        await away.read(typedIn('wait for me'));
+        await away.read(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+        expect(await away.read(COMPOSER)).toEqual(['wait for me', true, 'Send: Briefy is not connected']);
         await away.close();
       }
       front = err('it is busy');
@@ -162,9 +177,17 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       // Read in one step: the next try says it is connected until the daemon turns it away again.
       const said = JSON.stringify(['Refused', "The daemon says: the daemon's socket did not answer — it is busy. The panel keeps trying.", false]);
       await refused.until(`JSON.stringify([document.querySelector('#link').textContent, document.querySelector('#away-text').textContent, document.querySelector('#command').checkVisibility()]) === ${JSON.stringify(said)}`);
+      await refused.read(typedIn('keep this'));
       front = ok(daemon.client);
       // It leaves the screen by itself, on the next try.
       await refused.until(`document.body.dataset.link === 'connected' && !document.querySelector('#away').checkVisibility()`);
+      await refused.until(`document.querySelectorAll('#rows .row').length > 0`);
+      // Connected again, the words are still the user's to send.
+      expect(await refused.read(COMPOSER)).toEqual(['keep this', false, 'Send']);
+      expect(daemon.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
+      await refused.read(`document.querySelector('#send').click()`);
+      await untilMs(() => daemon.calls.some((c) => c.method === 'turn.run'), SETTLE_MS);
+      expect(daemon.calls.filter((c) => c.method === 'turn.run').map((c) => c.params)).toMatchObject([{ input: 'keep this' }]);
       await refused.close();
       return held([['the panel lists, folds, welcomes, asks, and says why it is not connected', true]]);
     }],
