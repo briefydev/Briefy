@@ -790,6 +790,8 @@ describe('the installed CLI’s two sessions', () => {
     old.emit({ ...binaryDelta('First'), session_id: BINARY_SESSION });
     if (when === 'idle') { old.emit(binaryResult()); await first.events; }
     if (when === 'undrained') {
+      // Stopped once the conversation has its name, which its first message carries.
+      await new Promise((settled) => { setImmediate(settled); });
       timed.mockReturnValue(limit.signal);
       stop.abort(new Error('stopped'));
       limit.abort(new Error('the drain ran out'));
