@@ -105,6 +105,8 @@ const refusedBy = (options: z.infer<typeof permission>['options']): unknown => {
 type AcpOwn = {
   readonly permit: (session: string | null, params: Record<string, unknown>, signal: AbortSignal) => unknown;
   readonly observe: (update: Record<string, unknown>) => void;
+  /** Whether an update is of a call that was asked for here. */
+  readonly asked: (update: Record<string, unknown>) => boolean;
   /** Whether a call of this turn is still open: running, or waiting on its card. */
   readonly busy: () => boolean;
   readonly close: () => void;
@@ -112,7 +114,7 @@ type AcpOwn = {
 
 /** What a permission request is answered once its turn is stopped, as the protocol has it. */
 export const STOPPED = { outcome: { outcome: 'cancelled' } } as const;
-/** One ledger per turn; never snapshot an edit first discovered after completion. */
+/** One ledger per turn, and one for what a session asks for after its turns; never snapshot an edit first discovered after completion. */
 export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
   const tracked = new Map<string, Tracked>();
   const remember = (call: NativeCall): Tracked => {
@@ -209,6 +211,7 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       if (!unsaid(state.call)) start(state);
       if (ended(state.call)) finish(state, outputOf(state.call), { failed: failedOf(state.call) });
     },
+    asked: ({ toolCallId: id }) => typeof id === 'string' && tracked.get(id)?.asked === true,
     busy: () => [...tracked.values()].some((state) => !state.finished),
     close: () => {
       for (const state of tracked.values()) finish(state, 'ACP turn ended before the tool completed', { failed: true });

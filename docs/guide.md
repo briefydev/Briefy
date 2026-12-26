@@ -1632,7 +1632,7 @@ in the sandbox too:
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
   before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
-  A chat on Cursor or Copilot starts a new session at 120,000 tokens, since neither CLI tells Briefy its window.
+  A chat on Cursor or Copilot keeps its session at any size: that CLI compacts its own.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 24 hours, which the card says. It is your card on every dial, full-auto too, even for a command that only reads, and that
@@ -1695,7 +1695,8 @@ in the sandbox too:
   task that a line of yours starts there runs as you too, as from the chat on the CLI marked ✳, and a task that any other
   line starts runs in the sandbox. What the other session answered reaches yours only as a report that names who sent it.
   - The CLI starts a process for each session, so your tool servers start twice in such a chat. On Cursor and Copilot a
-    session starts at its first line, so a chat that only you write in has one process. On Codex, the second session takes
+    session starts at its first line, so a chat that only you write in has one process. Your saved session is opened
+    again as your terminal connects. On Codex, the second session takes
     about 70 MB of memory on Linux while the chat is open, and what your tool servers take comes on top; a server that did
     not start is named once in the chat. Where a server you marked `required` keeps your Codex session from opening, the
     other one answers your lines, a note says which server and why, and Briefy tries yours again when it restarts or your
@@ -1704,9 +1705,19 @@ in the sandbox too:
     so and has no buttons.
   - Full-auto is set at this computer: a phone can move the mode only toward more asking.
   - Where you have Codex's own memory on, it learns from your session and not from the other one.
-  - A restart of Briefy opens both sessions new, on a summary of the chat's newest turns. On Cursor and Copilot a session
-    also starts new, and a note says why, when its process has ended or when it has grown long. The summary names the
+  - A restart of Briefy opens both sessions new, on a summary of the chat's newest turns. The summary names the
     pictures of earlier lines and does not send them again: attach one once more if the chat needs it.
+  - Where Cursor or Copilot can open a saved session again, each of the two goes on with its whole conversation instead,
+    after a restart and after its process has ended, on the folder, model, mode and tool servers of today. Where the CLI
+    cannot, has the session no longer, or gives Briefy no way to learn what a new session may do today, that session
+    starts new on the summary and a note says so.
+  - Where a Cursor or Copilot session that has answered refuses a line before anything came of it, the line is asked once
+    more in a new session on the summary, and a note gives the reason. The chat goes on there if the new session takes
+    the line, and stays on the old one if it does not.
+  - When a command Cursor or Copilot left running ends and the CLI goes on by itself, the chat shows what it says. A call
+    it asks about then comes to you as a card in the session of your own lines, and is refused in the other one.
+- **A chat you bring back to a CLI hears what it missed.** Where another CLI or model answered in between, the session
+  that goes on is told of those lines before your next one, with who answered each.
 
 ### What runs with no sandbox, and why
 

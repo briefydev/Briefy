@@ -2,7 +2,9 @@
 // what was typed, the calls and all they read — as many as fit, and the ones before them in words.
 import { FRONT } from '../core/budgets.js';
 import type { Stamped, TurnKind } from '../core/events.js';
+import { valuesOf } from '../core/result.js';
 import { approxTokens, fitted } from '../core/tokens.js';
+import type { Store } from '../memory/store.js';
 import { picturesFull } from './picture.js';
 import type { ChatMessage, Launch } from './types.js';
 
@@ -22,13 +24,13 @@ export const ACCOUNT_ASK = [
 ].join(' ');
 
 /** One turn in words: the line and its answer. `at`: where its line stands in a history kept here. */
-export type Carried = { readonly asked: string; readonly said: string; readonly at?: number | undefined; /** Who sent the line, when not the person's own composer. */ readonly from?: string | undefined; /** Which of the chat's two sessions answered it, where it has two. */ readonly launch?: Launch | undefined; /** A turn of the chat's own, told nothing of the other session's. */ readonly unasked?: true; /** It ended on an error, maybe before its session had its line or what stood in front of it. */ readonly failed?: true; /** How many pictures its line brought. */ readonly pictures?: number | undefined };
+export type Carried = { readonly asked: string; readonly said: string; readonly at?: number | undefined; /** Who sent the line, when not the person's own composer. */ readonly from?: string | undefined; /** Which of the chat's two sessions answered it, where it has two. */ readonly launch?: Launch | undefined; /** A turn of the chat's own, told nothing of the other session's. */ readonly unasked?: true; /** It ended on an error, maybe before its session had its line or what stood in front of it. */ readonly failed?: true; /** How many pictures its line brought. */ readonly pictures?: number | undefined; /** Whose conversation it is in: the CLI's own word (`Candidate.saves`), or the model's row where its CLI saves none. */ readonly by?: string | undefined; /** Who answered it, where that is not the reader. */ readonly teller?: string | undefined };
 
 /** Tokens a picture and a PDF's page may cost: the vendors bill them by their size on screen, never by their bytes. */
 const PICTURE = 5_000;
 const filesIn = (m: ChatMessage): number => (m.role !== 'user' ? 0 : (m.images?.length ?? 0) * PICTURE + (m.pdf === undefined ? 0 : (m.pdf.pages ?? Infinity) * PICTURE));
 const wordsIn = (m: ChatMessage): string => (m.role === 'user' ? m.content : JSON.stringify(m));
-export const sizeOf = (messages: readonly ChatMessage[]): number => messages.reduce((n, m) => n + approxTokens(wordsIn(m)) + filesIn(m), 0);
+const sizeOf = (messages: readonly ChatMessage[]): number => messages.reduce((n, m) => n + approxTokens(wordsIn(m)) + filesIn(m), 0);
 
 /** An answer without what its vendor sealed in it: a seal holds only after the history it was made in. One that held
  *  nothing else is nothing now, and no vendor takes an empty answer. */
@@ -64,10 +66,10 @@ const saidOf = (why: string, account: string, turns: readonly string[]): string 
 const picturesOf = ({ pictures = 0 }: Carried): string => (pictures === 0 ? '' : ` (with ${String(pictures)} ${pictures === 1 ? 'picture' : 'pictures'}, not sent again)`);
 /** The newest turns in words, inside `room`: the oldest cut first. */
 const inWords = (recent: readonly Carried[], room: number): readonly string[] =>
-  fitted(recent.slice(-FRONT.recapTurns).map((r) => `- asked${r.from === undefined ? '' : ` (from ${r.from})`}${picturesOf(r)}: ${r.asked}\n  you said: ${r.said}`), Math.min(FRONT.carryTokens, room));
+  fitted(recent.slice(-FRONT.recapTurns).map((r) => `- asked${r.from === undefined ? '' : ` (from ${r.from})`}${picturesOf(r)}: ${r.asked}\n  ${r.teller ?? 'you'} said: ${r.said}`), Math.min(FRONT.carryTokens, room));
 
 /** The rows a turn is read back from. */
-export const TURN_ROWS: readonly string[] = ['turn.started', 'turn.delta', 'turn.done', 'turn.error'];
+const TURN_ROWS: readonly string[] = ['turn.started', 'turn.delta', 'turn.done', 'turn.error'];
 /** How many of those rows are read back at boot: a turn is three once its words are packed (`store-events.ts`). */
 export const RECAP_ROWS = 400;
 const afterStart = (e: Stamped): e is Extract<Stamped, { type: 'turn.delta' | 'turn.done' | 'turn.error' }> => e.type === 'turn.delta' || e.type === 'turn.done' || e.type === 'turn.error';
@@ -86,34 +88,76 @@ const readRow = (open: Reading | null, e: Stamped, keep: (turn: Carried) => void
   return null;
 };
 
-/** The turns those rows hold, oldest first. */
-export const answeredIn = (rows: readonly Stamped[]): Carried[] => {
-  const turns: Carried[] = [];
-  let open: Reading | null = null;
-  for (const e of rows) open = readRow(open, e, (turn) => turns.push(turn));
+type Chosen = { readonly id: string; readonly saves?: string | undefined };
+/** The word a model's turns are known by: the one its CLI saves conversations under, which its other models share. */
+export const wordOf = ({ id, saves }: Chosen): string => saves ?? id;
+/** The rows that say which model the chat was on, and whose conversation that is. */
+const WHO_ROWS: readonly string[] = ['front.selected', 'front.saved'];
+/** Which row's model belongs to which CLI's conversation, by what was saved while the chat was on it. */
+const savesIn = (rows: readonly Stamped[], now: Chosen | undefined): ReadonlyMap<string, string> => {
+  const saves = new Map<string, string>(now === undefined ? [] : [[now.id, wordOf(now)]]);
+  let on: string | null = null;
+  for (const e of rows) {
+    if (e.type === 'front.selected') on = e.candidate;
+    else if (e.type === 'front.saved' && on !== null) saves.set(on, e.by);
+  }
+  return saves;
+};
+
+/** The turns those rows hold, oldest first, each with who answered it where the rows say. `now`: the model the chat is on. */
+export const answeredIn = (rows: readonly Stamped[], now?: Chosen): Carried[] => {
+  const turns: Carried[] = [], saves = savesIn(rows, now);
+  let open: Reading | null = null, by: string | undefined;
+  for (const e of rows) {
+    if (e.type === 'front.selected') by = saves.get(e.candidate) ?? e.candidate;
+    else if (e.type === 'front.saved') ({ by } = e);
+    else open = readRow(open, e, (turn) => turns.push({ ...turn, by }));
+  }
   return turns;
+};
+/** The newest turns of the conversation that began at `start`. Who answered may have been settled before it. */
+export const turnsKept = (store: Pick<Store, 'recent'>, start: Parameters<Store['recent']>[3], now: Chosen): Carried[] => {
+  const rows = [...valuesOf(store.recent(WHO_ROWS, RECAP_ROWS)), ...valuesOf(store.recent(TURN_ROWS, RECAP_ROWS, undefined, start))];
+  return answeredIn(rows.toSorted((a, b) => a.seq - b.seq), now);
 };
 
 const BESIDE = 'This chat also answered these lines, in its other session. Oldest first, for context only:';
+const ELSEWHERE = 'This chat also answered these lines since your last answer here, on another CLI or model or in its other session. Oldest first, for context only:';
+const UNSURE = 'This chat’s newest lines. Who answered some of them is not known, so you may have them already. Oldest first, for context only:';
 const ANEW = 'This session of the chat is new and holds none of its earlier lines. Its newest turns, oldest first, for context only:';
-/** In a session that holds nothing, its own lines and the other session's stand side by side, so the other's say so. */
-const placed = (t: Carried, launch: Launch): Carried => (t.from === undefined && (t.launch === 'yours') !== (launch === 'yours') ? { ...t, from: 'the chat’s other session' } : t);
-/** **What one of the chat's two sessions was not told of the other's turns**: all since the last line it answered itself, a failed one not counted,
- *  or every one where its conversation holds none (`holds`). Null where there is none. */
-const besides = (turns: readonly Carried[], { launch, holds }: { readonly launch: Launch; readonly holds: boolean }): string | null => {
-  const from = holds ? turns.findLastIndex((t) => t.launch === launch && t.unasked !== true && t.failed !== true) + 1 : 0;
-  const missed = turns.slice(from).filter((t) => !holds || (t.launch === 'yours') !== (launch === 'yours'));
+type Reader = { readonly launch: Launch; readonly holds: boolean; readonly by: string | undefined };
+const sameSession = (t: Carried, { launch }: Reader): boolean => (t.launch === 'yours') === (launch === 'yours');
+/** Whether a turn is in the reader's conversation; null where the rows do not say who answered it. */
+const isOwn = (t: Carried, to: Reader): boolean | null => (!sameSession(t, to) ? false : t.by === undefined && to.by !== undefined ? null : t.by === to.by);
+/** A turn as the reader is told it: which session it was in, where it holds nothing and so its own lines stand beside
+ *  the other's, and who answered, where that was another. */
+const placed = (t: Carried, to: Reader): Carried => ({
+  ...t,
+  ...(!to.holds && t.from === undefined && !sameSession(t, to) ? { from: 'the chat’s other session' } : {}),
+  ...(t.by !== undefined && to.by !== undefined && t.by !== to.by ? { teller: t.by } : {}),
+});
+const headOf = (missed: readonly Carried[], to: Reader): string => {
+  if (!to.holds) return ANEW;
+  if (missed.some((t) => isOwn(t, to) === null)) return UNSURE;
+  return missed.some((t) => placed(t, to).teller !== undefined) ? ELSEWHERE : BESIDE;
+};
+/** **What a session was not told of the turns others answered**, the chat's other session or another CLI: all since the
+ *  last line it answered itself, a failed one not counted, or every one where its conversation holds none (`holds`).
+ *  Null where there is none. */
+const besides = (turns: readonly Carried[], to: Reader): string | null => {
+  const from = to.holds ? turns.findLastIndex((t) => isOwn(t, to) === true && t.unasked !== true && t.failed !== true) + 1 : 0;
+  const missed = turns.slice(from).filter((t) => !to.holds || isOwn(t, to) !== true);
   if (missed.length === 0) return null;
-  const said = inWords(holds ? missed : missed.map((t) => placed(t, launch)), FRONT.carryTokens), left = missed.length - said.length;
-  return [holds ? BESIDE : ANEW, ...(left > 0 ? [`(${String(left)} older left out: the user has them on screen)`] : from === 0 && turns.length >= FRONT.recapTurns ? ['(any older ones are left out: the user has them on screen)'] : []), ...said].join('\n');
+  const said = inWords(missed.map((t) => placed(t, to)), FRONT.carryTokens), left = missed.length - said.length;
+  return [headOf(missed, to), ...(left > 0 ? [`(${String(left)} older left out: the user has them on screen)`] : from === 0 && turns.length >= FRONT.recapTurns ? ['(any older ones are left out: the user has them on screen)'] : []), ...said].join('\n');
 };
 
-/** What goes in front of a line: a new thread's recap, or what this session was not told of the other's turns. A turn the
+/** What goes in front of a line: a new thread's recap, or what this session was not told of the others' turns. A turn the
  *  chat takes by itself as the person is told nothing of it: another sender's words wait for a line the person types. */
-export const carriedTo = (s: { readonly carry: string | null; readonly recent: readonly Carried[] }, t: { readonly bare?: string; readonly kind: TurnKind; readonly launch?: Launch; readonly holds?: boolean }): string | null => {
+export const carriedTo = (s: { readonly carry: string | null; readonly recent: readonly Carried[]; readonly candidate?: Chosen }, t: { readonly bare?: string; readonly kind: TurnKind; readonly launch?: Launch; readonly holds?: boolean }): string | null => {
   if (t.bare !== undefined) return null;
   if (t.launch === undefined || (t.launch === 'sandbox' && s.carry !== null)) return s.carry;
-  return t.launch === 'yours' && t.kind === 'event' ? null : besides(s.recent, { launch: t.launch, holds: t.holds !== false });
+  return t.launch === 'yours' && t.kind === 'event' ? null : besides(s.recent, { launch: t.launch, holds: t.holds !== false, by: s.candidate === undefined ? undefined : wordOf(s.candidate) });
 };
 
 /** A thread with no history of its own here: its newest turns go in words, in front of the next line. */
