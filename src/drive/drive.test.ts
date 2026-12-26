@@ -1439,6 +1439,12 @@ describe('driveGoal', () => {
     if (recovery === 'changed again') expect(done.why).toContain('tried re-plan');
   });
 
+  it('tries the same press again on the same screen where it was refused before any input', async () => {
+    const r: Rig = rig({ page: page(), plans: [CLICK_WAIT, CLICK_WAIT], run: (steps) => (r.runs.length === 1 ? { of: 'run', done: 0, error: 'step 1 click: the original target changed', facts: [], needsObservation: true } : allDone(steps)) });
+    await expectCompletion(r, { done: true });
+    expect(r.runs).toEqual([CLICK_WAIT.steps, CLICK_WAIT.steps]);
+  });
+
   it.each(['steps', 'time'] as const)('a preflight refusal keeps the original %s budget', (limit) => withDateClock(async () => {
     const prefix = limit === 'steps' ? Array.from({ length: GOAL.steps - 2 }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })) : [];
     const r = rig({ page: page(), plans: [{ steps: [...prefix, ...CLICK_WAIT.steps] }, SELECT_MILK], run: (_steps, shown) => {

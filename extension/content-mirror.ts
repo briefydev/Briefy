@@ -214,10 +214,11 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
    *  structural — or nothing, for a landmark with nothing to call it (`skip`), or an interactive element past
    *  the cap (`more`). */
   type Row = { readonly entry: Ref; readonly el: Element } | { readonly entry: null; readonly line: string } | 'skip' | 'more';
-  /** What an element means (T46), field by field: what a person would check before pressing it. */
+  /** The words of the row, form or dialog an element stands in, without what is written in its editable boxes: a goal's
+   *  own typing is not a change around the button it presses next. */
   const aroundOf = (el: Element): string => {
     const c = el.closest(AROUND);
-    return c === null ? '' : cut(wordsOf(c, null), GUARD_CHARS);
+    return c === null ? '' : cut(collapse(tree.texts(c).filter((n) => n.parentElement?.isContentEditable !== true).map((n) => n.nodeValue ?? '').join(' ')), GUARD_CHARS);
   };
   const guardOf = (el: Element, r: Pick<Ref, 'role' | 'name' | 'value' | 'checked' | 'disabled'>): Guard => ({ role: r.role, name: r.name, value: r.value ?? '', checked: r.checked === undefined ? '' : r.checked ? 'yes' : 'no', disabled: r.disabled === true ? 'yes' : 'no', expanded: el.getAttribute('aria-expanded') ?? '', href: el.getAttribute('href') ?? '', around: aroundOf(el) });
   const hashOf = (g: Guard): string => {
