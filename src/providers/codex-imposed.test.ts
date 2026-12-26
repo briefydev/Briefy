@@ -7,9 +7,9 @@ import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { scriptedNativeServer, underSettings } from '../workers/native-fixture.js';
 import type { AppServer } from './codex-app.js';
-import { asksElsewhere, commandsUnasked, imposedOn, nativeUnder, type Imposed } from './codex-imposed.js';
+import { asksElsewhere, chatUnder, commandsUnasked, imposedOn, nativeUnder, type Imposed } from './codex-imposed.js';
 import { folderOf } from './codex-folder.js';
-import { entriesHidden, serversFor, toolsAlone } from './codex-servers.js';
+import { entriesHidden, personServers, serversFor, toolsAlone } from './codex-servers.js';
 
 const MANAGED = '/etc/codex/managed_config.toml';
 type Table = Readonly<Record<string, unknown>>;
@@ -67,10 +67,10 @@ describe('whether a thread’s asks come to Briefy', () => {
 });
 
 const TOOL = { command: '/bin/tool' };
+const OFF = { enabled: false };
 describe('the tool servers of a thread', () => {
   const beside = async (given: Given) => serversFor(await under(given), 'asking');
   const inside = async (given: Given) => serversFor(await under(given), { inside: '/task' });
-  const OFF = { enabled: false };
   const ASKED = { default_tools_approval_mode: 'prompt', tools: {} };
   const folder = (config: Table) => ({ name: { type: 'project', dotCodexFolder: '/task/.codex' }, config, disabledReason: 'not trusted' });
 
@@ -186,6 +186,41 @@ describe('the tool servers of a thread', () => {
       config: { mcp_servers: { theirs: OFF }, apps: { _default: OFF, mail: OFF }, hooks: { state: { 'repo:0': OFF } } },
       said: [expect.stringContaining('apps are off here'), expect.stringContaining('/task/.codex/hooks.json')],
     }));
+  });
+});
+
+describe('the features an administrator turns on above a thread', () => {
+  const PLUGIN = 'notes@team', forced = (...names: readonly string[]) => ({ featureRequirements: Object.fromEntries(names.map((name) => [name, true])) });
+  const config = { plugins: { [PLUGIN]: { enabled: true } }, apps: { mail: {} } };
+  const hook = (over: Table): Table => ({ key: 'k', eventName: 'permissionRequest', source: 'user', sourcePath: '/home/of/hooks.json', enabled: true, ...over });
+  const asked = { asked: true, unasked: null };
+
+  it('opens a chat on its tool servers alone, and says nothing, where no administrator sets anything', async () => {
+    const mcp_servers = { mine: TOOL }, server = serverUnder({ layers: [FLAGS, user({ ...config, mcp_servers })], config: { ...config, mcp_servers }, hooks: [hook({})] });
+    expect(await personServers(server, '/task', asked)).toMatchObject(ok({ said: [] }));
+    const opened = await personServers(server, '/task', asked);
+    expect(opened.ok && opened.value.config).toEqual({ mcp_servers: { mine: { default_tools_approval_mode: 'prompt', tools: {} } } });
+  });
+
+  it.each([['a chat', chatUnder], ['a native worker', nativeUnder]] as const)('leaves %s no plugin and no app, and says who turns them on', async (_who, held) => {
+    for (const given of [{ requirements: forced('plugins', 'apps'), config }, { layers: [managed({ features: { plugins: true, connectors: true } }), FLAGS], config }]) {
+      const { config: set, said } = await held(serverUnder(given), '/task', await under(given));
+      expect(set).toEqual({ apps: { _default: OFF, mail: OFF }, plugins: { _default: OFF, [PLUGIN]: OFF } });
+      expect(said).toEqual([expect.stringContaining('apps are off here'), expect.stringContaining('plugins are off here')]);
+    }
+  });
+
+  it('names a plugin that the administrator’s own file turns on, since a thread cannot turn it off', async () => {
+    const given = { layers: [managed({ plugins: { [PLUGIN]: { enabled: true }, 'other@team': { enabled: false } } }), FLAGS], requirements: forced('plugins'), config };
+    expect((await chatUnder(serverUnder(given), '/task', await under(given))).said).toEqual([expect.stringContaining('other Codex plugins are off here'), expect.stringMatching(/“notes@team” stays on here: .*managed_config\.toml.*may not be asked/u)]);
+  });
+
+  it('names in a chat the hooks that stay on, and none of a plugin that is off', async () => {
+    const hooks = [hook({}), hook({ key: 'p', source: 'plugin', pluginId: PLUGIN, sourcePath: '/plugin/hooks.json' }), hook({ key: 'r', source: 'project', sourcePath: '/task/.codex/hooks.json' })];
+    const given = { requirements: forced('hooks', 'plugins'), hooks, config: { plugins: config.plugins } };
+    const { config: set, said } = await chatUnder(serverUnder(given), '/task', await under(given));
+    expect(set).toMatchObject({ hooks: { state: { r: OFF } } });
+    expect(said).toEqual([expect.stringContaining('plugins are off here'), expect.stringMatching(/before Briefy is asked: \/home\/of\/hooks\.json$/u), expect.stringMatching(/are off here: \/task\/\.codex\/hooks\.json$/u)]);
   });
 });
 

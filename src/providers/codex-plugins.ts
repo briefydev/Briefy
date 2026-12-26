@@ -144,7 +144,7 @@ const partsLeft = (plugins: readonly { readonly id: string; readonly parts: read
 export const pluginServers = async (server: AppServer, read: ConfigLayers, home: string): Promise<PluginServers> => {
   const ids = pluginsOn(read);
   if (ids.length === 0) return NO_PLUGINS;
-  if (await administered(server, read)) return { servers: {}, left: [{ plugin: null, line: 'your Codex plugins follow the settings an administrator has for Codex on this computer: Briefy adds none of their tool servers to a chat' }] };
+  if (await administered(server, read)) return { servers: {}, left: [{ plugin: null, line: `the tool servers of your Codex plugins (${ids.join(', ')}) are off here: an administrator has settings for Codex on this computer, and Codex does not say which plugins they allow; a Codex tab with no sandbox runs those` }] };
   const plugins = await Promise.all(ids.map(async (id) => {
     const plugin = await tryCatch(() => readPlugin(home, id, tableAt(read.config, ['plugins', id, 'mcp_servers'])));
     return { id, ...(plugin.ok ? plugin.value : { servers: [], left: [unread(id)], parts: [] }) };
