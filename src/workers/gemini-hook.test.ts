@@ -1,6 +1,6 @@
 // A call that Briefy refuses, or does not answer, as the real Gemini CLI takes the hook Briefy writes for it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { z } from 'zod';
 import { tryCatch } from '../core/result.js';
@@ -17,9 +17,11 @@ const RUN_MS = 90_000;
 const GEMINI_MS = 75_000;
 const written = z.object({ hooks: z.record(z.string(), z.unknown()) });
 
-describe('a call in a Gemini tab', () => {
+// Nobody answers a hook here, so a case is mostly its hooks' own waits, one after another: the cases wait side by side.
+describe.concurrent('a call in a Gemini tab', () => {
   for (const version of ['0.61.0', '0.74.1']) for (const [how, spoil] of [['Briefy does not answer', () => undefined], ['no refusal is written for its hook', (facts: string) => { rmSync(join(answersOf(facts), HELD)); }]] as const) onHost(`is not run where ${how} (${version})`, { timeout: RUN_MS }, async (ctx) => {
-    const file = installedGemini(ctx, version), root = realpathSync(await tempDir()), home = join(root, 'home'), plain = join(root, 'plain'), cwd = join(root, 'checkout');
+    const file = installedGemini(ctx, version), root = realpathSync(await tempDir()), home = join(root, basename(root)), plain = join(root, 'plain'), cwd = join(root, 'checkout');
+    // A session's answers lie in a folder named by its home (`hooks.ts answersOf`), so each case's home has a name of its own.
     for (const dir of [home, join(plain, '.gemini'), cwd]) mkdirSync(dir, { recursive: true });
     const model = await modelRunning('touch ran'), { facts } = roomHome({ vendorHome: home, workerId: '' });
     try {
