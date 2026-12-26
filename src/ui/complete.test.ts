@@ -56,11 +56,11 @@ describe('`@` completes files (T19 row 3)', () => {
 describe('`/` previews and ranks (T19 row 3)', () => {
   it('says what a command would do now, on the row selected and the state the client knows', () => {
     expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'done' } }))).toBe('Merge #12 into main');
-    expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'running' } }))).toBe('#12 is running · only finished work can be merged');
+    expect(previewOf('/merge', context({ selected: { taskId: '12', state: 'running' } }))).toBe('#12 is running. Only finished work can be merged');
     expect(previewOf('/merge', context())).toBeNull();
-    expect(previewOf('/model', context())).toBe('Chat model: sonnet-5 · pick another, or one per role');
-    expect(previewOf('/status', context())).toBe('sonnet-5 · auto-edits · 2 running');
-    expect(previewOf('/motion', context({ motion: false }))).toBe('Motion is off · this turns it on');
+    expect(previewOf('/model', context())).toBe('Chat model: sonnet-5. Pick another, or one per role');
+    expect(previewOf('/status', context())).toBe('sonnet-5, auto-edits, 2 running');
+    expect(previewOf('/motion', context({ motion: false }))).toBe('Motion is off. This turns it on');
     expect(previewOf('/budget', context())).toBeNull();
     expect(previewOf('/resume', context({ selected: { taskId: '12', state: 'failed' } }))).toBe('Continue #12 from its last checkpoint');
   });
@@ -70,7 +70,7 @@ describe('`/` previews and ranks (T19 row 3)', () => {
     expect(plain.map((i) => i.label)).toEqual(items.map((i) => i.label));
     const used = rankMenu(items, { recent: noted(noted({}, '/status', NOW), '/status', NOW), now: NOW, preview: context() });
     expect(used[0]?.label).toBe('/status');
-    expect(used[0]?.help).toBe('sonnet-5 · auto-edits · 2 running');
+    expect(used[0]?.help).toBe('sonnet-5, auto-edits, 2 running');
     const onRow = rankMenu(items, { recent: {}, now: NOW, preview: context({ selected: { taskId: '3', state: 'done' } }) });
     expect(onRow.slice(0, 2).map((i) => i.label)).toEqual(['/diff', '/merge']);
     const at = (name: string): number => onRow.findIndex((i) => i.label === name);

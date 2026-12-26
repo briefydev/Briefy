@@ -21,10 +21,10 @@ const keptOf = (got: unknown): Kept => {
 
 /** The line for what is kept: connected and how many tabs; the host's word when it had one; else where it stands. */
 const lineOf = (k: Kept): string => {
-  if (k.state === 'connected') return `connected · ${String(k.tabs)} tab${k.tabs === 1 ? '' : 's'}`;
+  if (k.state === 'connected') return `connected, ${String(k.tabs)} tab${k.tabs === 1 ? '' : 's'}`;
   if (k.host !== '') return `not connected — the host says: ${k.host}\nrun briefy in a terminal; briefy browser pair registers the host in this browser`;
   if (k.state !== '') return `${k.state} — the worker reconnects on its own`;
-  return k.token === '' ? 'waiting for the daemon\'s key…' : 'paired · connecting…';
+  return k.token === '' ? 'waiting for the background service\'s key…' : 'paired, connecting…';
 };
 
 /** The link as the worker last reported it, in a line; and the host's word when there is no link yet. */

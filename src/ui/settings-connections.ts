@@ -38,7 +38,7 @@ const linear: GoRow = {
   name: 'Linear',
   help: 'Linear issues labelled “briefy” become tasks, checked every 2 minutes.',
   applies: (s) => (s.view?.linear.connected !== true ? '' : s.view.linear.team === '' ? 'No team for this project: no issues are picked up' : 'Pull requests say Fixes <issue>'),
-  shown: (s) => (s.view === null ? WAITING : !s.view.linear.connected ? { text: '○ not connected', tone: 'quiet' } : s.view.linear.team === '' ? { text: '● connected · no team', tone: 'bad' } : { text: '● connected', tone: 'good', detail: `team ${s.view.linear.team}` }),
+  shown: (s) => (s.view === null ? WAITING : !s.view.linear.connected ? { text: '○ not connected', tone: 'quiet' } : s.view.linear.team === '' ? { text: '● connected, no team', tone: 'bad' } : { text: '● connected', tone: 'good', detail: `team ${s.view.linear.team}` }),
   verb: (s) => (s.view?.linear.connected === true ? 'show' : 'connect'),
   go: () => typed('/linear'),
   more: () => '↵ connects, picks this project’s team, or disconnects',
@@ -53,7 +53,7 @@ const slack: GoRow = {
   shown: (s) => (s.view === null ? WAITING : connected({ on: s.view.slack.connected }, { on: s.view.slack.paired ? 'paired' : 'connected', off: 'not connected' })),
   verb: (s) => (s.view?.slack.connected === true ? 'show' : 'connect'),
   go: () => typed('/slack'),
-  more: () => '↵ connects and pairs · tokens are typed into masked fields',
+  more: () => '↵ connects and pairs. Tokens are typed into masked fields',
 };
 
 const phone: GoRow = {
@@ -91,9 +91,9 @@ const context: GoRow = {
 export const connections: Tab = {
   name: 'Connections',
   groups: [
-    { head: () => 'Browser · all projects', rows: [extension, door] },
-    { head: () => 'Work tools · all projects', rows: [linear, slack, phone, context] },
-    { head: () => 'Sign-ins · all projects', rows: [logins] },
+    { head: () => 'Browser, all projects', rows: [extension, door] },
+    { head: () => 'Work tools, all projects', rows: [linear, slack, phone, context] },
+    { head: () => 'Sign-ins, all projects', rows: [logins] },
   ],
 };
 

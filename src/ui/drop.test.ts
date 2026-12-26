@@ -108,8 +108,8 @@ describe('a drop with the daemon on another machine', () => {
     expect(dropElsewhere('/Users/me/repo/a.ts /Users/me/repo/b.ts', { exists, say, target: 'box' })).toBe(false);
     expect(dropElsewhere('fix the login', { exists, say, target: 'box' })).toBe(false);
     expect(said).toEqual([
-      'that file is on this machine, and the daemon runs on box — copy it there (scp) and mention the path there',
-      'those 2 files are on this machine, and the daemon runs on box — copy them there (scp) and mention the path there',
+      'that file is on this machine, and Briefy’s background service runs on box — copy it there (scp) and mention the path there',
+      'those 2 files are on this machine, and Briefy’s background service runs on box — copy them there (scp) and mention the path there',
     ]);
   });
 });

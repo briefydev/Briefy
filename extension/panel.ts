@@ -251,8 +251,8 @@ const drawChip = (): void => {
   const b = document.createElement('b');
   b.textContent = c.title === '' ? c.url : c.title;
   what.append('This tab: ', b);
-  if (c.ref !== null) what.append(` · ${c.ref.role} “${c.ref.name}”`);
-  if (c.selection !== '') what.append(` · “${c.selection}”`);
+  if (c.ref !== null) what.append(`, ${c.ref.role} “${c.ref.name}”`);
+  if (c.selection !== '') what.append(`, “${c.selection}”`);
 };
 const nameTab = (v: unknown): void => {
   named = isNamed(v) ? v : null;

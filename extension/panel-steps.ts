@@ -12,7 +12,7 @@ const rowOf = (state: string, text: string, now = ''): HTMLElement => {
   row.dataset['state'] = state;
   const dot = made('span', 'dot');
   dot.ariaHidden = 'true';
-  row.append(dot, made('span', 'did', now === '' ? text : `${text} · ${now}`));
+  row.append(dot, made('span', 'did', now === '' ? text : `${text}, ${now}`));
   return row;
 };
 

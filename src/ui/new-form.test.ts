@@ -549,7 +549,7 @@ describe('the agents form', () => {
       '   3. ◇ Gemini     ready',
       '   4. ⬢ Codex      ready',
       '',
-      ' ctrl+q → back to Briefy · the agent keeps running',
+      ' ctrl+q → back to Briefy, the agent keeps running',
     ]);
     expect(legend(m)).toBe('↵ go to #12 Codex · ↑↓ choose · esc close');
     expect(m.placeholder).toBe('↵ goes back in');

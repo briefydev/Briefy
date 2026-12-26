@@ -50,7 +50,7 @@ export const reposScreen = (v: Repos): Screen => {
     id: 'R1',
     name: 'briefy — repos',
     rows: [
-      rightAt(build('raise').put('plain', ' ').put('t1', 'repos').put('plain', '  ').put('t3', 'every repo this daemon serves'), [c('t3', `${String(attached)} attached · ${String(v.repos.length)} known`)], 'raise', v.width),
+      rightAt(build('raise').put('plain', ' ').put('t1', 'repos').put('plain', '  ').put('t3', 'every repo the background service serves'), [c('t3', `${String(attached)} attached · ${String(v.repos.length)} known`)], 'raise', v.width),
       legend.row(),
       ...v.repos.map((r, i) => repoRow(r, { focused: i === v.index, width: v.width, mine: r.repo === v.mine })),
       ...(v.repos.length === 0 ? [build('base').pad(NAME_AT).put('t4', 'no repo has run a task yet').row()] : []),

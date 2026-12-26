@@ -218,7 +218,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       }
       front = err('it is busy');
       const refused = await openPanel(chrome, { width: 320 });
-      const said = JSON.stringify(['Refused', "The daemon says: the daemon's socket did not answer — it is busy. The panel keeps trying.", false]);
+      const said = JSON.stringify(['Refused', "Briefy’s background service says: the daemon's socket did not answer — it is busy. The panel keeps trying.", false]);
       await refused.until(`JSON.stringify([document.querySelector('#link').textContent, document.querySelector('#away-text').textContent, document.querySelector('#command').checkVisibility()]) === ${JSON.stringify(said)}`);
       // Said once, it stands over the tries that follow.
       await refused.read(`(() => { globalThis.links = []; new MutationObserver(() => links.push(document.body.dataset.link)).observe(document.body, { attributes: true, attributeFilter: ['data-link'] }); })()`);
@@ -322,7 +322,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       daemon.emit({ type: 'tool.progress', turnId: 's1', callId: 'c2', text: 'open <b>/search</b>', ...fromDaemon });
       // A tool's name and its words can hold markup, and stay words.
       call('c3', '<img src=x onerror=alert(1)>', {});
-      const words = [['done', 'Read upload.ts'], ['running', 'Working in your browser · open <b>/search</b>'], ['running', 'Running <img src=x onerror=alert(1)>']];
+      const words = [['done', 'Read upload.ts'], ['running', 'Working in your browser, open <b>/search</b>'], ['running', 'Running <img src=x onerror=alert(1)>']];
       await shows(STEPS, [true, '', ...words]);
       expect(await panel.read(`document.querySelectorAll('.steps img, .steps b').length`)).toBe(0);
       back('c2', 'browser', { error: 'no such page' });

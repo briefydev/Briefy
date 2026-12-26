@@ -17,14 +17,14 @@ export type Welcome = { readonly text: string; readonly key?: string; readonly i
  *  it back (`tools/edit_file.ts`); bigger work is a worker's, on a branch, checked, reviewed and merged. */
 export const WELCOME: readonly Welcome[] = [
   { text: 'Tell me what you want done — one line is enough.' },
-  { text: 'Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets checked and reviewed, then merged.' },
-  { text: '/ commands · ? keys · ^A ? chords · ⇧⇥ mode' },
+  { text: 'Small changes I make right in your folder; ^Z undoes them. Bigger work gets its own branch, checks and a review before it merges.' },
+  { text: '/ commands   ? keys   ^A ? chords   ⇧⇥ mode' },
 ];
 
 /** What the first open says of the dial a new folder starts on (`shadow.ts DEFAULT_PROFILE`, README "Get started"), and
  *  the key that turns it. One row of the 49 columns an 80x24 pane has: its first form took three, and the card's
  *  greeting and `ready:` went off the top of a new user's pane with nothing installed (e163, 2026-12-11). */
-export const FULL_AUTO = 'full-auto (⇧⇥) merges by itself · first push asks';
+export const FULL_AUTO = 'full-auto (⇧⇥) merges by itself; first push asks';
 
 /** The same for someone past their first run, in a folder where full-auto is in force: nothing else on the pane says that
  *  finished work merges with no word from them. */
@@ -41,11 +41,11 @@ const welcomeCard = (found: readonly string[], o: { readonly held?: boolean; rea
   // The first of `found` is the model (`tour-routes.ts offered`). A CLI its own status calls signed out is not ready, and
   // the card said `ready:` over it until a first line failed (outside test, 2026-12-11).
   ...(o.signedOut === undefined ? [] : [{ text: `${o.signedOut} is signed out — pick it, then l on its card signs you in`, ink: 'warn' as const }]),
-  { text: `ready: ${(o.signedOut === undefined ? found : found.slice(1)).join(' · ')}`, ink: 't3' },
+  { text: `ready: ${(o.signedOut === undefined ? found : found.slice(1)).join(', ')}`, ink: 't3' },
   // Said before the first merge, not after it (outside test, 2026-12-11): on full-auto, work on GitHub goes out unasked.
   { text: FULL_AUTO, ink: 't3' },
   ...(o.held === true ? [] : [
-    { key: '⏎', text: 'watch a one-minute dry run first — free, on a throwaway repo, nothing of yours touched' },
+    { key: '⏎', text: 'watch a free one-minute dry run first, on a throwaway repo' },
     { key: 'esc', text: 'skip it and type your own task' },
   ]),
 ];

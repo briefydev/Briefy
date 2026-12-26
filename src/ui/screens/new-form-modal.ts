@@ -43,10 +43,10 @@ const said = (text: string, wide: number): readonly (readonly Cell[])[] =>
 const linesOf = (f: FrameInput, pick: NewPick): readonly string[] => {
   const name = nameOf(pick, pick.on);
   if (pick.opening === true) return [openingLine(pick, name)];
-  if (goingTo(pick) !== null) return [`${ctrlOf(f.ui.leave ?? LEAVE)} ${ARROW} back to Briefy · the agent keeps running`];
+  if (goingTo(pick) !== null) return [`${ctrlOf(f.ui.leave ?? LEAVE)} ${ARROW} back to Briefy, the agent keeps running`];
   if (pick.on === TASK) return [];
   const branch = branchOf(f);
-  return [...wayLines(pick, name), `works in its own copy${branch === '' ? '' : ` of ${branch}`} · your files stay untouched`, DONE_LINE, `${ctrlOf(f.ui.leave ?? LEAVE)} ${ARROW} back to Briefy · ${name} keeps running`];
+  return [...wayLines(pick, name), `works on its own copy${branch === '' ? '' : ` of ${branch}`}, not on your files`, DONE_LINE, `${ctrlOf(f.ui.leave ?? LEAVE)} ${ARROW} back to Briefy, ${name} keeps running`];
 };
 
 /** The key's page under the form, at the indent (`new-form-words.ts makeCells`). */

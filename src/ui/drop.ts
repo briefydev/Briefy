@@ -119,7 +119,7 @@ export const keepPasted = (home: string, png: Buffer): string => {
 export const dropElsewhere = (text: string, o: { readonly exists: (path: string) => boolean; readonly say: (text: string) => void; readonly target: string }): false => {
   const { paths } = dropped(text, o.exists);
   const one = paths.length === 1;
-  if (paths.length > 0) o.say(`${one ? 'that file is' : `those ${String(paths.length)} files are`} on this machine, and the daemon runs on ${o.target} — copy ${one ? 'it' : 'them'} there (scp) and mention the path there`);
+  if (paths.length > 0) o.say(`${one ? 'that file is' : `those ${String(paths.length)} files are`} on this machine, and Briefy’s background service runs on ${o.target} — copy ${one ? 'it' : 'them'} there (scp) and mention the path there`);
   return false;
 };
 

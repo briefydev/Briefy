@@ -129,7 +129,7 @@ const reportText = async (client: Asking, id: string): Promise<Result<string | n
   const answered = await client.call('board.report', { id });
   if (!answered.ok) return answered;
   const shaped = boardReportResult.safeParse(answered.value);
-  return shaped.success ? ok(shaped.data) : err('the daemon answered in a shape this briefy cannot read');
+  return shaped.success ? ok(shaped.data) : err('the background service answered in a shape this briefy cannot read');
 };
 
 /** What the modal says where there is no report to draw: why it could not be read, or the row's own summary. */

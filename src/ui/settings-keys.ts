@@ -41,7 +41,7 @@ const labelOf = (row: ChoiceRow, word: string): string => row.choices.find((x) =
 
 /** What the dialog says of its changes as it closes (the coding CLIs' "Set <Label> to <value>"): each row once, from the
  *  value it had when it was first changed — a row changed and changed back says nothing. */
-export const changesSaid = (at: At): string => Object.entries(at.set ?? {}).filter(([, v]) => v.from !== v.to).map(([name, v]) => `Set ${name} to ${v.to}`).join(' · ');
+export const changesSaid = (at: At): string => Object.entries(at.set ?? {}).filter(([, v]) => v.from !== v.to).map(([name, v]) => `Set ${name} to ${v.to}`).join('. ');
 
 /** What the dialog notes of a change: the value the row had first, the one it has now, and whether it is this project's own. */
 const noted = (row: ChoiceRow, s: SettingsInput, word: string, at: At): NonNullable<At['set']> => {

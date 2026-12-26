@@ -41,9 +41,9 @@ describe('the welcome card (task row 54)', () => {
 
   it('draws the two choices as keys, with what is ready and the starting dial above them', () => {
     const rows = text(welcomeRows(cardLines, 200));
-    expect(rows[1]).toBe('ready: m via your plan sign-in · sandbox: seatbelt');
+    expect(rows[1]).toBe('ready: m via your plan sign-in, sandbox: seatbelt');
     expect(rows[2]).toBe(FULL_AUTO);
-    expect(rows[3]?.startsWith('⏎    watch a one-minute dry run first')).toBe(true);
+    expect(rows[3]?.startsWith('⏎    watch a free one-minute dry run first')).toBe(true);
     expect(rows[4]).toBe('esc  skip it and type your own task');
   });
 
@@ -67,7 +67,7 @@ describe('the welcome card (task row 54)', () => {
   // The plan of 2026-12-12: the card promised that every line goes to a worker in its own copy, checked and reviewed, while
   // the chat makes small changes itself, in the person's folder. It says what Briefy does.
   it('promises what Briefy does: small things here, undone with ^Z; bigger work on its own branch, checked, reviewed, merged', () => {
-    expect(text(welcomeRows(WELCOME, 80)).join(' ')).toBe('Tell me what you want done — one line is enough. Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets checked and reviewed, then merged. / commands · ? keys · ^A ? chords · ⇧⇥ mode');
+    expect(text(welcomeRows(WELCOME, 80)).join(' ')).toBe('Tell me what you want done — one line is enough. Small changes I make right in your folder; ^Z undoes them. Bigger work gets its own branch, checks and a review before it merges. / commands   ? keys   ^A ? chords   ⇧⇥ mode');
   });
 
   it('says that finished work merges by itself where full-auto is in force, and only there', () => {
@@ -115,7 +115,7 @@ describe('the welcome card (task row 54)', () => {
     expect(talk()).toContain('ready: m via your plan sign-in');
     expect([talk(), wrapped()].filter((t) => t.includes('dry run') || t.includes('skip it'))).toEqual([]);
     s.patch({ picking: false });
-    expect(talk()).toContain('⏎    watch a one-minute dry run first');
+    expect(talk()).toContain('⏎    watch a free one-minute dry run first');
     expect(wrapped()).toContain('skip it and type your own task');
   });
 

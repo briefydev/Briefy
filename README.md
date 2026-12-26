@@ -18,8 +18,8 @@ time. Real models did the work. The agent CLI's name is shown as "your agent".</
 </div>
 
 Briefy is a terminal cockpit for the coding agents you already use. You type one line, and Briefy says what happens to
-it: *"Small things I do right here in your folder (^Z undoes them). Bigger work goes to a worker on its own branch, gets
-checked and reviewed, then merged."* Bigger work, Briefy plans into tasks, runs each task on an agent in its own git
+it: *"Small changes I make right in your folder; ^Z undoes them. Bigger work gets its own branch, checks and a review
+before it merges."* Bigger work, Briefy plans into tasks, runs each task on an agent in its own git
 worktree, runs your repository's own checks on the result, has another model review the diff, and merges the branch or
 hands it to you. Your own work at your own machine runs as you, on the agents that can. All other work runs inside your
 OS's sandbox, where a command leaves it only when you allow it, on full-auto too.
