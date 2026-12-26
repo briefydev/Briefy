@@ -37,7 +37,7 @@ export const paysItself = async (door: RoomDoor | undefined, { repo, adapters }:
 export const keepsOwnKeys = (door: Pick<RoomDoor, 'asStarted' | 'ownKeys'>): boolean => door.asStarted === true || door.ownKeys === true;
 /** The same where Briefy keeps a `key` for it: that one pays, but for a CLI that keeps to its own. */
 export const paysFirst = async (door: RoomDoor | undefined, here: Here, key: string | null): Promise<boolean> =>
-  (key === null || (door !== undefined && keepsOwnKeys(door))) && paysItself(door, here);
+  (key === null || (door !== undefined && keepsOwnKeys(door) && door.paysOwn?.(process.env) !== false)) && paysItself(door, here);
 
 type Start = { readonly cli: string; readonly open: boolean; readonly token: RoomSpawn['token']; readonly first: string | null; /** What its row says of the start. */ readonly notes: readonly string[] };
 /** Why a start that has the sandbox starts no program: its CLI runs there on a key given to Briefy alone, and none was. A CLI with

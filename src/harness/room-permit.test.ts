@@ -50,6 +50,18 @@ describe('an agent’s permission dialog as a card', () => {
     expect(await Promise.all(said)).toEqual([null, null]);
   });
 
+  it('put as a question offers its own two answers, for this machine alone, and takes no other words for one of them', async () => {
+    const { asker, seen, permit } = harness(), answers = { allow: 'add it', deny: 'leave it' };
+    for (const [answer, means] of [['add it', 'allow'], ['leave it', 'deny'], ['yes, add it', null], ['allow', null]] as const) {
+      const said = permit({ ...READ, what: 'May it stay?', blastRadius: 'It does nothing elsewhere.' }, new AbortController().signal, { here: true, answers }), card = asker.pending()[0];
+      expect(card).toMatchObject({ kind: 'question', taskId: '4818', here: true, text: 'May it stay?\nIt does nothing elsewhere.', options: ['add it', 'leave it'] });
+      expect([card?.input, card?.detail]).toEqual([undefined, undefined]);
+      asker.answer(card?.questionId ?? '', answer, 'here');
+      expect(await said).toBe(means);
+    }
+    expect(seen.filter((e) => e.type.startsWith('permission.'))).toEqual([]);
+  });
+
   it('answered at the Mac first, its card comes down and settles nothing', async () => {
     const { asker, seen, permit } = harness();
     const mac = new AbortController();

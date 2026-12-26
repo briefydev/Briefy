@@ -15,7 +15,7 @@ import { egressOutside } from './forward.js';
 import { installedGemini } from './gemini-fixture.js';
 import { GEMINI_DIALECT, geminiHome, linked } from './gemini-room.js';
 import { shimmed } from './hook-clock-fixture.js';
-import { watchHooks } from './hooks.js';
+import { UNTAKEN, watchHooks } from './hooks.js';
 import { hostBackend, needs, onHost, sandboxBuilt } from './jail-fixture.js';
 import { jailFor, unjailed } from './jail.js';
 import { roomOnlyAdapters } from './index.js';
@@ -110,7 +110,7 @@ describe('Briefy’s extension in a Gemini tab', () => {
       writeFileSync(at, JSON.stringify(JSON.parse(readFileSync(at, 'utf8')), (key, value: unknown) => (key === 'command' && typeof value === 'string' ? clock.on(value) : value)));
       await ranToEnd(file, ['--approval-mode', 'yolo', '--prompt', 'go'], { cwd, env, timeout: RUN_MS });
       expect([cards, existsSync(join(cwd, 'ran'))]).toEqual([1, false]);
-      expect(model.asked.join('\n')).toContain('did not answer in time');
+      expect(model.asked.join('\n')).toContain(UNTAKEN.unanswered);
     } finally { watch.close(); model.close(); }
   });
 

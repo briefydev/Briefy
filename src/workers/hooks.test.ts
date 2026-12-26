@@ -68,7 +68,7 @@ describe('the hooks channel', () => {
     await sleep(400);
     expect(seen).toEqual([]);
     // Its standing refusals alone.
-    expect((await readdir(answersOf(dir))).sort()).toEqual(['held', 'silent', 'unread']);
+    expect((await readdir(answersOf(dir))).sort()).toEqual(['held', 'silent', 'unanswered', 'unread']);
     watch.close();
   });
 

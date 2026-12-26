@@ -99,7 +99,7 @@ export const HELD = 'held';
 const HELD_REASON = 'briefy held this call back: its request was changed or taken before briefy answered it, or briefy did not answer in time — try it again';
 const HELD_ANSWER: HookAnswer = { permissionDecision: 'deny', permissionDecisionReason: HELD_REASON };
 /** …and the two for a call of a session with no sandbox: Briefy gave no sign of having taken it, or could not read it. */
-export const UNTAKEN = { silent: NOT_ANSWERING, unread: 'Briefy could not read this call, so it was not made — try it again' } as const;
+export const UNTAKEN = { silent: NOT_ANSWERING, unread: 'Briefy could not read this call, so it was not made — try it again', unanswered: 'the user has not answered Briefy’s question about this call yet, so it was not made. They have not said no to it: run it again to ask them again' } as const;
 const POLL_S = '0.05';
 /** A hook looks at its own pace this long — the daemon answers most at once — then every `SLOW_S`: each look is a
  *  `sleep` process, and 100 a second for an hour of a card nobody answers is a core's worth of forks. */
@@ -151,12 +151,12 @@ const stillThere = ({ pid, seenS, gone }: Answerer): { readonly start: string; r
 type Quiet = { readonly heard: string; readonly unread: string; readonly late: string; readonly clock: string };
 /** A wait for a sign within `quietS` that Briefy has taken the call (`ASKED`). With one it waits on for the answer (`w`), and
  *  with none the call is refused, so that no call goes on because time passed. */
-const quietly = (quietS: number, { waitS, answers, over }: { readonly waitS: number; readonly answers: string; readonly over: string }): Quiet => {
+const quietly = (quietS: number, { waitS, answers }: { readonly waitS: number; readonly answers: string }): Quiet => {
   const heard = `[ -f "$a${ASKED}" ] && w=1; `;
   return {
     heard, unread: untaken(answers, 'unread'),
     // A sign that comes as the clock ends counts too.
-    late: `${heard}if [ -z "$w" ]; then rm -f "$f${REQUEST}"; ${untaken(answers, 'silent')}; elif [ $d -lt $l ]; then d=$l; else ${over}; fi`,
+    late: `${heard}if [ -z "$w" ]; then rm -f "$f${REQUEST}"; ${untaken(answers, 'silent')}; elif [ $d -lt $l ]; then d=$l; else rm -f "$f${REQUEST}"; ${untaken(answers, 'unanswered')}; fi`,
     clock: `d=$(($(date +%s)+${String(quietS)})); w=; l=$((d+${String(waitS - quietS)}))`,
   };
 };
@@ -181,7 +181,7 @@ const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: {
   // A request folder that is gone is a run that was closed.
   const fail = o.answerer === undefined ? giveUp(answers, event) : `{ o=${quoted(o.answerer.gone)}; [ -d ${quoted(dir)} ] && { o=$(cat ${quoted(join(answers, HELD))} 2>/dev/null); [ -n "$o" ] || o=${quoted(HELD_REASON)}; }; printf '%s' "$o"; exit 0; }`;
   const waitS = Math.max(1, o.timeoutS - BEFORE_S), over = `rm -f "$f${REQUEST}"; ${fail}`;
-  const { heard, unread, late, clock } = o.quietS === undefined ? { heard: '', unread: fail, late: over, clock: `d=$(($(date +%s)+${String(waitS)}))` } : quietly(o.quietS, { waitS, answers, over });
+  const { heard, unread, late, clock } = o.quietS === undefined ? { heard: '', unread: fail, late: over, clock: `d=$(($(date +%s)+${String(waitS)}))` } : quietly(o.quietS, { waitS, answers });
   const look = `${there?.look ?? ''}n=$((n+1)); [ "$(date +%s)" -lt $d ] || { ${late}; }; if [ $n -gt ${String(quick)} ]; then sleep ${SLOW_S}; else sleep ${poll}; fi`;
   return [
     // `ended`: a wait its CLI may end itself — its dialog answered at the Mac — takes its request back as it goes, so the
@@ -232,9 +232,9 @@ export const roomHookCommand = (dir: string, event: Hook['hook_event_name'], o: 
  *  its dialog stays answerable at the Mac all the while. */
 const ROOM_ASK_S = Math.ceil(WORKER.askTimeoutMs / MS_PER_S) + PTY.hookSlackS;
 const asksOn = (event: Hook['hook_event_name'], o: RoomAsks): boolean => (o.asks === true && event === 'PermissionRequest') || (asksOnCard(o.reads) && event === 'PreToolUse');
-export const roomWaitFor = (event: Hook['hook_event_name'], o: RoomAsks): number => (asksOn(event, o) && o.reads?.cardOutlasts !== true ? ROOM_ASK_S : event === 'PreToolUse' && o.reads !== undefined ? PTY.askedHookS : PTY.roomHookS);
+export const roomWaitFor = (event: Hook['hook_event_name'], o: RoomAsks): number => (asksOn(event, o) && o.reads?.cardOutlasts !== true ? Math.min(ROOM_ASK_S, o.reads?.hookEndsS ?? ROOM_ASK_S) : event === 'PreToolUse' && o.reads !== undefined ? PTY.askedHookS : PTY.roomHookS);
 /** `asks`: its permission dialog is also a card (`PermissionAnswer`), for a CLI whose hook is proven to settle it. */
-export type RoomAsks = { readonly asks?: boolean; /** How its calls are read where it runs with no sandbox: one that is asked about may wait for a card of Briefy's, and the rest wait for nothing. */ readonly reads?: Pick<SessionReads, 'record' | 'cardOutlasts'> | undefined };
+export type RoomAsks = { readonly asks?: boolean; /** How its calls are read where it runs with no sandbox: one that is asked about may wait for a card of Briefy's, and the rest wait for nothing. */ readonly reads?: Pick<SessionReads, 'record' | 'cardOutlasts' | 'hookEndsS'> | undefined };
 
 /** A room's hooks (`ROOM_EVENTS`) as the settings a flag carries — and the wall's beside the tool call's, as above.
  *  `o.asks`: its permission dialog is also a card (`RoomAsks`). */

@@ -11,7 +11,7 @@ import { isObject } from '../core/schema.js';
 import { commitFiles, fireHook, keptHooks, tempDir, tempRepo } from './fixture.js';
 import { uncommittedFiles } from './worktree.js';
 import { ok } from '../core/result.js';
-import { LONGEST_S, roomHookCommand, UNTAKEN, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
+import { answersOf, ASKED, LONGEST_S, roomHookCommand, roomWaitFor, UNTAKEN, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { paths } from '../core/paths.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { AI_CREDITS, COPILOT_DIALECT, copilotHome, roomArgs as copilotArgs } from './copilot-room.js';
@@ -289,6 +289,24 @@ describe('the opencode door', () => {
   it('its plugin refuses a call of a session with no sandbox that Briefy gives no sign of having taken', { timeout: 15_000 }, async () => {
     const { call } = await unanswered({ reads: OPENCODE_READS });
     await expect(call('ls')).rejects.toThrow(UNTAKEN.silent);
+  });
+
+  it('its plugin refuses a call that is asked about and gets no answer, and says that the user has not answered it yet', async () => {
+    const asks = { reads: OPENCODE_READS }, { r, call } = await unanswered(asks);
+    const requests = (): readonly string[] => readdirSync(r.dir).filter((name) => name.endsWith('.req'));
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const began = Date.now(), refused = expect(call('ls')).rejects.toThrow(UNTAKEN.unanswered), [request = ''] = requests();
+      writeFileSync(join(answersOf(r.dir), request.replace('.req', ASKED)), '');
+      // It looks once more, and finds its call taken.
+      await vi.advanceTimersByTimeAsync(100);
+      vi.setSystemTime(began + (roomWaitFor('PreToolUse', asks) - 1) * 1000);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(requests()).toEqual([request]);
+      await vi.advanceTimersByTimeAsync(1000);
+      await refused;
+      expect(requests()).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it('has a server of its own from OpenCode 2 on', () => {

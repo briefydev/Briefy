@@ -23,6 +23,8 @@ export type LentEntry = {
 export type Lent = {
   /** Taken out with the last session that needs it; why where it could not be. */
   readonly close: () => Promise<Result<void, string>>;
+  /** Put back where another program wrote the file without it. */
+  readonly back: () => Promise<Result<void, string>>;
 };
 
 const HELD = '.held';
@@ -112,6 +114,12 @@ export const lend = async (e: LentEntry): Promise<Result<Lent, string>> => {
   let closed: Promise<Result<void, string>> | null = null;
   return ok({
     close: () => closed ??= alone(e, () => release(lent.value)),
+    back: async () => {
+      const read = await textOf(e.file);
+      if (closed !== null || (read.ok && e.put(read.value) === read.value)) return ok(undefined);
+      const put = await alone(e, () => (closed === null ? putIn(e) : Promise.resolve(ok(false))));
+      return put.ok ? ok(undefined) : put;
+    },
   });
 };
 

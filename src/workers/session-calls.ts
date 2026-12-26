@@ -32,6 +32,8 @@ export type SessionReads = {
   readonly takesYes?: true;
   /** Whether the user has rules of their own that the CLI is to go by alone, read at each call: Briefy then gives it no yes. */
   readonly keepsRules?: (at: SessionAt) => boolean;
+  /** The most seconds the hook of a call may wait for its card, for a CLI that ends a hook sooner than a card would. */
+  readonly hookEndsS?: number;
   /** A call that the daemon is late to judge is refused, whatever mode the CLI is in. */
   readonly refusesLate?: true;
   /** With `takesYes`: whether Briefy cannot tell what a call does that `callsIn` names nothing of, so that full-auto leaves it

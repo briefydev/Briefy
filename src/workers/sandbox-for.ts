@@ -4,7 +4,7 @@ import { causeIn } from '../core/fault.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
-import type { RoomCli, RoomDoor, RoomSpawn, SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { RoomCli, RoomDoor, RoomPermit, RoomSpawn, SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { CommandShell } from './open-launch.js';
 import type { RoomPush, SessionReads } from './session-calls.js';
 import type { Egress } from './egress.js';
@@ -37,7 +37,7 @@ const mayOpen = ({ capability }: Pick<WorkerAdapter, 'capability'>): boolean => 
 export const couldOpen = ({ jail, repo, adapters }: { readonly jail: ReturnType<typeof detectJailBackend>; readonly repo: string; readonly adapters: () => readonly Pick<WorkerAdapter, 'capability'>[] }): boolean =>
   jail.ok && jail.value !== 'off' && isOpen(repo) && adapters().some(mayOpen);
 
-type Start = Asked & { /** Why the start before this one ended, which this one is in the sandbox for. */ readonly sandboxedFor?: string | undefined; /** Undefined for a name no adapter has. */ readonly adapter: Pick<WorkerAdapter, 'capability' | 'ownSandbox' | 'unasked'> | undefined; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: { readonly door: Pick<RoomDoor, 'resident' | 'own' | 'boxes'>; readonly spawn?: { readonly cli: Pick<RoomCli, 'boxed'> } } | undefined };
+type Start = Asked & { /** Why the start before this one ended, which this one is in the sandbox for. */ readonly sandboxedFor?: string | undefined; /** Undefined for a name no adapter has. */ readonly adapter: Pick<WorkerAdapter, 'capability' | 'ownSandbox' | 'unasked'> | undefined; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: { readonly door: Pick<RoomDoor, 'resident' | 'own' | 'boxes'>; readonly spawn?: { readonly cli: Pick<RoomCli, 'boxed'>; readonly permit?: RoomPermit; readonly token?: string | null } } | undefined };
 /** A pool's starts. `jail`: what this machine confines a worker with. One that confines nothing (`BRIEFY_JAIL=off`) opens
  *  no worker: it runs work from every sender alike. `traced`: whether a task leads back to a line the user typed at this
  *  machine, and was able to open as it was filed (`memory/work-origin.ts`). `terminalOf`: the environment of the terminal it was typed in, while that is held.
@@ -205,8 +205,13 @@ export const opensOn = (pool: Pool): {
   };
   /** By task, why its CLI's settings keep its session in the sandbox, as they were last read. */
   const setSo = new Map<string, string | null>();
-  const readSettings = async ({ taskId, room }: Start, terminal: TerminalEnvironment | undefined): Promise<void> => {
-    if (taskId !== null) setSo.set(taskId, await room?.door.boxes?.({ repo: pool.repo, env: terminal?.variables() ?? process.env }) ?? null);
+  /** The user is asked for nothing that would not change this start. */
+  const mayAsk = (s: Start, way: Result<Way, string>): boolean => way.ok && s.room?.spawn?.cli.boxed === undefined && !(s.taskId !== null && pool.ranSandboxed?.(s.taskId) === true) && !joins(s);
+  const readSettings = async (s: Start, terminal: TerminalEnvironment | undefined, way: Result<Way, string>): Promise<void> => {
+    const { taskId, room } = s, boxes = room?.door.boxes, spawn = room?.spawn;
+    if (taskId === null) return;
+    const env = terminal?.variables() ?? process.env, ask = mayAsk(s, way) ? spawn?.permit : undefined;
+    setSo.set(taskId, boxes === undefined ? null : await boxes({ repo: pool.repo, env, ask, keyed: typeof spawn?.token === 'string' }));
   };
   /** What was last read of that git, or why its CLI, by its version or its settings, keeps the program in the sandbox. */
   const readFor = (s: Start, shell: CommandShell): Result<Way, string> => {
@@ -288,12 +293,12 @@ export const opensOn = (pool: Pool): {
       const known = await joinedAs(s);
       if (!known.ok) return { ok: false, error: `how this session runs could not be read: ${known.error}` };
       const terminal = terminalOf(s), under = terminal ?? pool;
-      await readSettings(s, terminal);
       // Its checks run in `CHECK_SHELL`, whichever shell its commands run in: git must ask in both, in one way.
       const asks = askedIn(open, [shell, CHECK_SHELL]);
       const [git, found] = await (terminal === undefined ? readAgain(() => read(asks)).then((own) => [own, readIn(own)] as const) : Promise.all([read(), terminalWay(pool.repo, terminal, asks)]));
       await claim(s, found);
       const way = keep(under, shell, found);
+      await readSettings(s, terminal, way);
       if (way.ok && s.taskId !== null) void tellOthers(s.taskId, () => open.others(pool.repo, way.value, terminal));
       return git;
     },

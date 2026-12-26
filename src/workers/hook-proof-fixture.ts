@@ -276,6 +276,7 @@ type Cases = {
   readonly holds: (what: string, on: Holds, check: (run: ProofRun) => Promise<void>) => void;
   /** A question of Briefy's is the user's to answer, and a call it did not take is not made. */
   readonly keepsTo: (cli: ProvenCli, where: string) => void;
+  readonly refusesUntaken: (cli: ProvenCli, where: string) => void;
   /** `cardMs`: longer than the CLI gives a hook where it is told nothing else. */
   readonly waitsForCard: (cli: ProvenCli, cardMs: number) => void;
 };
@@ -284,15 +285,18 @@ export const casesOf = (version: string): Cases => {
   const holds: Cases['holds'] = (what, { cli, calls, judge = allows }, check) => {
     onHost(`${what} (${version})`, { timeout: PROOF_MS }, (ctx) => inSession(ctx, { version, cli, calls: () => ({ session: calls, inside: [], files: [] }), judge }, check));
   };
+  const refusesUntaken: Cases['refusesUntaken'] = (cli, where) => {
+    holds(`makes no call that Briefy did not take, and tells the model, ${where}`, { cli, calls: [cli.shell('touch untaken')], judge: () => new Promise(() => undefined) }, async (run) => {
+      await proven(run, run.over);
+      expect(run.made('untaken'), run.told()).toBe(false);
+      expect(JSON.stringify(run.requests)).toContain(UNTAKEN.silent);
+    });
+  };
   return {
-    holds,
+    holds, refusesUntaken,
     keepsTo: (cli, where) => {
       holds(`asks the user where Briefy says to ask, ${where}`, { cli, calls: [cli.shell('touch asked')], judge: () => Promise.resolve({ permissionDecision: 'ask', permissionDecisionReason: NOT_ANSWERING }) }, asksOfIt);
-      holds(`makes no call that Briefy did not take, and tells the model, ${where}`, { cli, calls: [cli.shell('touch untaken')], judge: () => new Promise(() => undefined) }, async (run) => {
-        await proven(run, run.over);
-        expect(run.made('untaken'), run.told()).toBe(false);
-        expect(JSON.stringify(run.requests)).toContain(UNTAKEN.silent);
-      });
+      refusesUntaken(cli, where);
     },
     waitsForCard: (cli, cardMs) => {
       holds('waits for the user’s answer on a card of Briefy’s', { cli, calls: [cli.shell('touch answered')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(cardMs); return ALLOW; } }, async (run) => {

@@ -48,6 +48,16 @@ describe('an entry lent to a file of the user’s', () => {
     expect([lstatSync(f.e.file).isSymbolicLink(), readFileSync(real, 'utf8')]).toEqual([true, THEIRS]);
   });
 
+  it('is put back on what another program wrote without it, and no more once its session ended', async () => {
+    const f = await lending(THEIRS), lent = value(await lend(f.e)), theirs = THEIRS.replace('./mine.sh', './newer.sh');
+    writeFileSync(f.e.file, theirs);
+    expect([await lent.back(), f.has(), f.now()?.includes('./newer.sh')]).toEqual([{ ok: true, value: undefined }, true, true]);
+    const put = f.now();
+    expect([await lent.back(), f.now()]).toEqual([{ ok: true, value: undefined }, put]);
+    await lent.close();
+    expect([await lent.back(), f.now()]).toEqual([{ ok: true, value: undefined }, theirs]);
+  });
+
   it('goes alone where the user changed the file meanwhile, and leaves one it is no longer in', async () => {
     const f = await lending(THEIRS), lent = value(await lend(f.e));
     writeFileSync(f.e.file, (f.now() ?? '').replace('./mine.sh', './newer.sh'));
