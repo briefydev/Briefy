@@ -18,4 +18,4 @@ jobs:
       - run: npm ci
       - run: sudo apt-get install -y bubblewrap
       - run: npm run build:extension
-      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/harness/severity src/harness/findings src/harness/dismiss src/harness/disposition src/harness/pr-body src/harness/review src/harness/tell-queued src/harness/goals src/ui/opened-wire src/ui/review src/ui/screens/screens src/engine/board-fetch src/engine/outcomes src/test-policy
+      - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner 
