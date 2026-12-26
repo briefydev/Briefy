@@ -27,7 +27,7 @@ import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
 import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf, OWN_EFFORT } from './effort.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
-import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
+import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js'; import { modeSet } from '../core/profile.js';
 import { publishRepo } from './publish-repo.js';
 import { mergeTask } from './results.js'; import { reportSaid, taskWhy } from '../tools/unreported.js';
 import { dropTask } from './drop-work.js';
@@ -155,7 +155,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
       return taken.ok ? taken.value : dialSaid(taken.error, o.tasks.shadow());
     }
     // Read after the move: the state is derived from the dial, so this is where the repo stands now.
-    return dialSaid(`Mode: ${wanted}`, o.tasks.shadow());
+    return dialSaid(modeSet(wanted, { here: o.tasks.dialledHere(), repo: o.repo }), o.tasks.shadow());
   },
   '/budget': (o, _front, rest) => budgetSaid(o, rest),
   // **What `/board` and `/cost` folded into** (pass 4 §1). The board's own listing is gone with the command: the
