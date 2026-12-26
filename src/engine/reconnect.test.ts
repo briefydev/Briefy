@@ -184,6 +184,24 @@ describe('a form carried through client reload', () => {
     expect(waiting.newPick?.refused).toBe('Reloaded while waiting for a reply. Check its result before trying again.');
   });
 
+  it('brings back with ↑ the line typed before a new window or a reload, and keeps the draft carried over', () => {
+    const tail: readonly Stamped[] = [{ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'fix the login', typed: 'here', seq: 1, at: 1, repo: '/r/triage' }];
+    const captured: ReloadState[] = [];
+    const before = sessionOn(fakeClient(() => null).client, { reload: (kept) => { captured.push(kept); } });
+    before.updateEditor((e) => reduceEditor(e, { type: 'insert', text: 'half typed' }));
+    takeUpdate(before, () => undefined);
+    const [resume] = captured;
+    if (resume === undefined) throw new Error('no reload handoff');
+    for (const m of [mount({ tail }), mount({ tail, resume })]) {
+      const draft = m.app.state().editor.text;
+      m.term.feed('\u001b[A');
+      const up = m.app.state().editor.text;
+      m.term.feed('\u001b[B');
+      expect([up, m.app.state().editor.text]).toEqual(['fix the login', draft]);
+      m.app.quit();
+    }
+  });
+
   it('accepts the older handoff format without inventing paste contents', () => {
     const kept = handoff(pick, { ...emptyEditor(), text: 'older draft', cursor: 3 });
     const legacy = reloadState.parse(parsed(JSON.stringify({ ...kept, newDraft: undefined, newPick: undefined })));
