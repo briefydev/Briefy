@@ -119,7 +119,7 @@ export const open = (s: Session, candidate: Candidate, reason: string, blank = f
  *  other row, and the same one asked for afresh, closes the chat and opens it there. */
 export const moved = async (s: Session, next: Candidate, reason: string): Promise<void> => {
   if (next.chat === undefined || next.chat !== s.candidate.chat || next.id === s.candidate.id) { await s.provider.close(); open(s, next, reason); return; }
-  s.o.bus.emit({ type: 'front.selected', candidate: next.id, reason });
+  s.o.bus.emit({ type: 'front.selected', candidate: next.id, reason, kept: true });
   s.candidate = next;
   delete s.tunedTo; delete s.search;
   chatIs(next, asideFor(s, null));

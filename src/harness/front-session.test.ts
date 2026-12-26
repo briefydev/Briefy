@@ -228,13 +228,14 @@ describe('a turn that failed on its login', () => {
     const { s, seen } = session(row('cli-a:cli', 'cli-a:cli'));
     const provider = s.provider, before = opened;
     await moved(s, row('cli-a:cli:big', 'cli-a:cli'), 'chosen by the user');
-    expect([s.candidate.id, s.provider === provider, opened - before, closed, reasons(seen)]).toEqual(['cli-a:cli:big', true, 0, [], ['chosen by the user']]);
+    expect([s.candidate.id, s.provider === provider, opened - before, closed, seen.filter((e) => e.type === 'front.selected')]).toMatchObject(['cli-a:cli:big', true, 0, [], [{ candidate: 'cli-a:cli:big', reason: 'chosen by the user', kept: true }]]);
     // The same model name on another login of that CLI, on another CLI, and the same row signed in again.
     for (const next of [row('cli-a:big'), row('cli-b:cli:big', 'cli-b:cli'), row('cli-b:cli:big', 'cli-b:cli')]) {
       const was = s.provider;
       await moved(s, next, 'chosen by the user');
       expect([s.provider === was, s.candidate.id]).toEqual([false, next.id]);
     }
+    expect(seen.flatMap((e) => (e.type === 'front.selected' ? [e.kept] : []))).toEqual([true, undefined, undefined, undefined]);
     expect([opened - before, closed]).toEqual([3, ['cli-a:cli', 'cli-a:big', 'cli-b:cli:big']]);
   });
 

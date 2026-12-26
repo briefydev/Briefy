@@ -268,7 +268,8 @@ const eventSchema = z.discriminatedUnion('type', [
    *  three change what the dialog should say. */
   z.object({ type: z.literal('shadow.changed'), state: wireEnum(['off', 'shadow', 'live']), line: z.string().default(''), mayConfirm: z.boolean().default(false), elsewhere: z.literal(true).optional() }),
   z.object({ type: z.literal('shadow.compared'), taskId: z.string(), question: z.string(), owner: z.string(), supervisor: z.string(), verdict: wireEnum(['agreed', 'differed', 'unclear']), rules: z.string().default('') }),
-  z.object({ type: z.literal('front.selected'), candidate: z.string(), reason: z.string() }),
+  /** `kept`: the open conversation goes on, on another of its chat's models. */
+  z.object({ type: z.literal('front.selected'), candidate: z.string(), reason: z.string(), kept: z.literal(true).optional() }),
   /** The id the chat's CLI (`by`, `Candidate.saves`) saves this folder's conversation under: what the next daemon, or
    *  another model of that CLI, takes up. `totals`: the CLI's running count for each model, as far as it is
    *  booked, which that CLI counts on from; absent where nobody kept it. */

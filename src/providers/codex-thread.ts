@@ -115,10 +115,9 @@ const steered = async ({ current: on }: Active, input: readonly unknown[], ref?:
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
 async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly told: () => readonly string[]; /** Codex took the turn; and again at its end, with its usage. */ readonly ran: () => void; readonly asks: () => Promise<Asks>; readonly said: (line: string) => Promise<Said> }): AsyncGenerator<StreamEvent> {
-  const { signal } = o, { picked, ...asks } = await o.asks();
-  t.model = modelOf(t, asks);
+  const { signal } = o, { picked, ...asks } = await o.asks(), model = modelOf(t, asks);
   const inbox = channel<Notice>();
-  const agents = watchAgents({ server: t.server, model: t.model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
+  const agents = watchAgents({ server: t.server, model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
   let turnId = '', drain = 0;
   const off = t.server.listen(t.id, (n) => {
     o.harness?.observe(n, t.server);
@@ -140,6 +139,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
     }
     turnId = isObject(started.value['turn']) ? text(started.value['turn']['id']) : '';
     o.active.current = { t, turnId };
+    t.model = model;
     t.picked = picked;
     o.ran();
     stop = (): void => {

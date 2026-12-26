@@ -8,9 +8,11 @@ import { err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { tempDir } from '../workers/fixture.js';
 import type { AppServer, Notice } from './codex-app.js';
-import { catalog, EMPTY_CATALOG, setCatalog } from './catalog.js';
+import { NOTHING_SIGNED_IN } from './auth.js';
+import { catalog, EMPTY_CATALOG, loadCatalog, setCatalog } from './catalog.js';
 import { codexChat } from './codex-chat.js';
-import type { CandidateContext } from './index.js';
+import { startingFront } from './front.js';
+import { candidates, OWN_CLI_CHAT, type Candidate, type CandidateContext } from './index.js';
 import { openedOn as chatOpensOn } from './two-sessions.js';
 import type { Launch, OpenedOn, OwnDoor, Provider, StreamEvent } from './types.js';
 
@@ -127,7 +129,15 @@ const openedOn = (on: string) => {
 
 /** The model a line is sent on, where one is chosen, and its effort. */
 type Picked = { readonly model?: string; readonly effort?: 'high' };
-const chat = async (on: OpenedOn = { resume: null }) => {
+const BIN = '/opt/codex/bin/codex';
+/** The row the chat starts on where this repo saved a pick, as Briefy finds it when it starts. */
+const startedOn = (ctx: CandidateContext, row: string): Candidate => {
+  const found = startingFront(candidates(NOTHING_SIGNED_IN, { ...ctx, cliBin: () => BIN }), row)?.candidate;
+  if (found?.id !== row) throw new Error(`the chat starts on ${found?.id ?? 'nothing'}, not on ${row}`);
+  return found;
+};
+/** `row`: the pick this repo saved. */
+const chat = async (on: OpenedOn = { resume: null }, row?: string) => {
   const cwd = await tempDir(), mine = new Map<Launch, () => boolean>();
   let turn = 0;
   const door: OwnDoor = {
@@ -139,7 +149,8 @@ const chat = async (on: OpenedOn = { resume: null }) => {
     prefix: 'told to everyone', prefixFor: (launch) => (launch === 'yours' ? 'told by the user' : 'told to everyone'), cwd, tools: [],
     dispatch: () => Promise.resolve(ok({})), toolOwner: () => `the-private-capability-of-turn-${String(turn)}`, own: door,
   };
-  const provider: Provider = codexChat(ctx, '/opt/codex/bin/codex').open(on);
+  const started = row === undefined ? null : startedOn(ctx, row);
+  const provider: Provider = (started ?? codexChat(ctx, BIN)).open(on);
   /** What the newest row the chat left opens the next one on. */
   const kept: { on: OpenedOn } = { on: { resume: null } };
   provider.saved?.named((id, totals, of) => { kept.on = chatOpensOn({ type: 'front.saved', by: 'codex', id, ...(totals === undefined ? {} : { totals }), ...of, seq: 1, at: 1 }, 'codex'); });
@@ -153,7 +164,7 @@ const chat = async (on: OpenedOn = { resume: null }) => {
     return events;
   };
   const line = async (whose: 'mine' | 'theirs', content: string, o: Picked = {}): Promise<readonly StreamEvent[]> => stream(content, await sit(whose), o);
-  return { provider, sit, stream, line, mine, kept };
+  return { provider, sit, stream, line, mine, kept, model: started?.model ?? 'default' };
 };
 const notes = (events: readonly StreamEvent[], kind: string): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === kind ? [e.text] : []));
 const usedIn = (events: readonly StreamEvent[]): readonly (readonly number[])[] => events.flatMap((e) => (e.type === 'done' ? [[e.usage.input, e.usage.output]] : []));
@@ -342,6 +353,27 @@ describe('the model of a chat on the installed Codex', () => {
     await c.provider.close();
   });
 
+  it('opens on the saved pick after a restart, before Codex runs, and names it in the first turn', async () => {
+    const file = join(await tempDir(), 'models.json');
+    setCatalog(await loadCatalog(file));
+    world.models = LISTED;
+    const before = await chat();
+    await before.line('mine', 'one');
+    await expect.poll(() => readFile(file, 'utf8').catch(() => '')).toContain('gpt-big');
+    await before.line('mine', 'two', { model: 'gpt-big' });
+    await before.provider.close();
+    world.alive.clear();
+    world.asked.length = 0;
+    setCatalog(EMPTY_CATALOG);
+    setCatalog(await loadCatalog(file));
+    const after = await chat(before.kept.on, `${OWN_CLI_CHAT}:gpt-big`);
+    expect([world.asked, after.model]).toEqual([[], 'gpt-big']);
+    await after.line('mine', 'three', { model: after.model });
+    expect(calls(OWN, 'thread/resume')).toHaveLength(1);
+    expect(calls(OWN, 'turn/start').map((p) => p['model'])).toEqual(['gpt-big']);
+    await after.provider.close();
+  });
+
   it('goes back to Codex’s default where the settings name none', async () => {
     world.models = LISTED;
     const c = await chat();
@@ -362,7 +394,12 @@ describe('the model of a chat on the installed Codex', () => {
   it('says which model answered, and says so of the pick', async () => {
     world.models = LISTED;
     const c = await chat(), of = (events: readonly StreamEvent[]) => events.flatMap((e) => (e.type === 'done' ? [e.reading?.asked ?? e.reading?.model] : []));
-    expect([of(await c.line('mine', 'one')), of(await c.line('mine', 'two', { model: 'gpt-big' }))]).toEqual([['gpt-x'], ['gpt-big']]);
+    expect(of(await c.line('mine', 'one'))).toEqual(['gpt-x']);
+    // A model Codex refuses has answered nothing.
+    world.refuses.set(`${OWN} turn/start`, 'no such model');
+    expect((await c.line('mine', 'two', { model: 'gpt-gone' })).at(-1)?.type).toBe('error');
+    world.refuses.clear();
+    expect([of(await c.line('mine', 'three')), of(await c.line('mine', 'four', { model: 'gpt-big' }))]).toEqual([['gpt-x'], ['gpt-big']]);
     await c.provider.close();
   });
 });
