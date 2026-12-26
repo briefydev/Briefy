@@ -69,7 +69,7 @@ const batchFrom = (s: State, stops: (i: number) => boolean): readonly RunStep[] 
 };
 
 /** What a run knows before its first step: the first look, and the flow kept from before, if any. */
-export type Opening = { readonly first: Look; readonly kept: Kept | null; readonly person: Pick<PersonWait, 'ms' | 'long'> };
+export type Opening = { readonly first: Look; readonly kept: Kept | null; readonly person: Pick<PersonWait, 'ms' | 'ends' | 'long'> };
 
 /** The driver as `drive.ts` holds it: its state, the plan's two ways in, one step, the clocks. */
 export type Driver = Pick<Hands, 'look'> & {

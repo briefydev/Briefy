@@ -208,8 +208,6 @@ const repliesTo = async (parsed: unknown, one: (m: Rpc) => Promise<Reply | null>
   return Array.isArray(parsed) ? replies : (replies[0] ?? null);
 };
 
-export const replyTo = (s: Served, parsed: unknown): Promise<Reply | readonly Reply[] | null> => repliesTo(parsed, (m) => answer(s, m));
-
 export type McpSession = {
   readonly reply: (parsed: unknown, signal?: AbortSignal) => Promise<Reply | readonly Reply[] | null>;
   readonly close: () => void;

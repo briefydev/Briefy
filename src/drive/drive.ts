@@ -21,7 +21,7 @@ import { repeatKey } from './heal.js';
 import type { Flows, Kept } from './flows.js';
 import type { Hands } from './hands.js';
 import { keepFlow, type Sites, type Workflows } from './keep.js';
-import { personWait } from './person-wait.js';
+import { lateStart, personWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type Words } from './plan.js';
 import { siteOf } from './scope.js';
 import { validate, verificationHandoff } from './validate.js';
@@ -88,6 +88,8 @@ export type DriveDeps = {
    *  filled. */
   readonly stepping?: (steps: readonly PlanStep[]) => void;
   readonly log: (line: string) => void;
+  /** When the call that asked for the goal came in, in ms: the CLI behind it waits only so long (`GOAL.callMs`). */
+  readonly calledAt?: number | undefined;
 };
 
 /** `said`: the line the person typed, when one was (2026-09-24) — the goal is a model's reading of it, and what
@@ -412,6 +414,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
   const kept = d.flows.get({ hands: d.words.hands, origin: siteOf(ask.start), goal: ask.goal });
   const early = await withNoTab(d, ask, kept, began);
   if (early !== null) return ok(early);
+  const late = lateStart(d); if (late !== null) return err(late);
   const opened = await d.open(ask.start);
   if (!opened.ok) return opened;
   const raw = opened.value;
@@ -419,10 +422,9 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     // The first look is not on the clock (T49): the driver's seconds start after it, at the first planner call.
     const first = await raw.look();
     if (!first.ok) return first;
-    const clock = goalClock();
+    const clock = goalClock(), person = personWait(d);
     // The driver keeps the time, which progress moves, and its model doors are made before it is.
     const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
-    const person = personWait(d);
     const timed: DriveDeps = { ...d, card: person.card, question: person.question, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
     const hands = told(clock.hands(raw), d.stepping);
     const r = driver(timed, ask, hands, { first: first.value, kept, person });

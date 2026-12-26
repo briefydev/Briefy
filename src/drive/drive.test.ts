@@ -11,6 +11,7 @@ import { BROWSER_WORDS } from '../browser/words.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
 import type { Flows, Kept } from './flows.js';
+import { TOO_LATE } from './person-wait.js';
 import { GOAL_PAYS } from './simulate.js';
 import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
@@ -1820,11 +1821,33 @@ describe('driveGoal', () => {
     expect(r.logged).toContain('browser: waited 100 s for an answer, which the goal\'s time does not count');
   }));
 
-  it('presses nothing where an answer came as late as a goal may take with its waits, and says so', () => withDateClock(async () => {
-    const r = answeredAfter(rig({ page: page(), plans: [SEND] }), GOAL.callMs);
-    await expectUnfinished(r, 'the longest a goal may take with the waits for your answers (840 s) is spent');
+  it.each([
+    ['as late as a goal may take', undefined, GOAL.callMs],
+    ['late for its call, which waited five minutes for a worker', -300_000, GOAL.callMs - 300_000],
+  ])('presses nothing where an answer came %s, and says so', (_how, calledAt, ms) => withDateClock(async () => {
+    const r = answeredAfter(rig({ page: page(), plans: [SEND] }), ms);
+    await expectUnfinished({ ...r, deps: { ...r.deps, ...(calledAt === undefined ? {} : { calledAt }) } }, 'the longest a goal may take from its call, every wait included (840 s) is spent');
     expect(r.runs).toEqual([]);
   }));
+
+  it('opens no page once the longest a goal may take from its call is over, and says nothing was run', () => withDateClock(async () => {
+    const r = rig({ page: page(), plans: [SEND] });
+    expect(await driveGoal({ ...r.deps, calledAt: -GOAL.callMs }, ask())).toEqual(err(TOO_LATE));
+    expect([r.asked, r.prompts]).toEqual([[], []]);
+  }));
+
+  it('presses nothing on a yes that comes after the call was given up', async () => {
+    const r = rig({ page: page(), plans: [SEND] }), stop = new AbortController(), caller = 'given-up-under-a-card';
+    const carded = Promise.withResolvers<undefined>(), said = Promise.withResolvers<'allowed'>();
+    const card = (): typeof said.promise => { carded.resolve(undefined); return said.promise; };
+    const result = goalsOn({ ...r.deps, card, signal: stop.signal, caller, link: () => r.link, mode: 'browse', looks: null, zoom: null }).do('add milk to the list', ask().start);
+    await carded.promise;
+    stop.abort();
+    expect(await result).toEqual(err(TURN_STOPPED));
+    said.resolve('allowed');
+    await inTurn(caller, () => Promise.resolve());
+    expect(r.runs).toEqual([]);
+  });
 
   it('asks again where what the press lands on changed under its card, and once where the page only drew it anew', () => withDateClock(async () => {
     const changing = async (lines: string[], plan: object): Promise<Rig> => {

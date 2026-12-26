@@ -123,13 +123,13 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
       return opening;
   };
   /** What a task's goals run with, on its worker's channels — or null for a task that holds no goals. */
-  const seedFor = (taskId: string, channels: Channels, signal?: AbortSignal): (GoalSeed & Pick<GoalDeps, 'card' | 'question' | 'mode' | 'caller' | 'signal' | 'once' | 'cheap' | 'zoom'> & Required<Pick<GoalDeps, 'choose'>>) | null => {
+  const seedFor = (taskId: string, channels: Channels, signal?: AbortSignal): (GoalSeed & Pick<GoalDeps, 'card' | 'question' | 'mode' | 'caller' | 'signal' | 'once' | 'cheap' | 'zoom' | 'calledAt'> & Required<Pick<GoalDeps, 'choose'>>) | null => {
     const task = heldTask(taskId);
     // The task is the caller (T42): its own tab, its own lane, beside the other tasks' and the front's.
     if (task === null || o.seed === undefined || !HOLDS.has(task.mode)) return null;
     const seed = o.seed(taskId, channels);
     const drive = driveSeed(driveFor(taskId), signal);
-    return { ...seed, ...drive, memory: (origin) => seed.memory(origin, taskId), ...answersOn(channels, drive.signal), mode: task.mode, caller: callerOf(taskId) };
+    return { ...seed, ...drive, memory: (origin) => seed.memory(origin, taskId), ...answersOn(channels, drive.signal), mode: task.mode, caller: callerOf(taskId), calledAt: Date.now() };
   };
   /** What judges a press on the task's headless page (task #81): the gate's own answer on the worker's channels, and
    *  the owner's line — the brief's first. */

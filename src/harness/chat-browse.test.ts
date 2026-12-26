@@ -10,6 +10,7 @@ import { admission, type Start } from '../core/pressure.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { toolCtx } from '../tools/fixture.js';
 import { chatHands } from '../tools/hands.js';
+import { TOO_LATE } from '../drive/person-wait.js';
 import { workerDrive } from '../drive/worker.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { seedStore } from '../memory/fixture.js';
@@ -291,7 +292,7 @@ describe('a chat drive on the browse lease', () => {
     const env = { ...r.env, slots, limits: { holds: () => 8, slowed: () => `memory ${String(memory.free)}% free` } };
     const said: string[] = [];
     const drive = chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'held-chat', signal: new AbortController().signal });
-    return { r, slots, memory, said, start: (work: Parameters<typeof drive<number>>[0]) => drive(work, (line) => { said.push(line); }) };
+    return { r, slots, memory, said, start: (work: Parameters<typeof drive<number>>[0], by?: number) => drive(work, (line) => { said.push(line); }, undefined, by) };
   };
 
   it('says what holds a waiting goal, again when that changes, and that it starts', async () => {
@@ -341,15 +342,27 @@ describe('a chat drive on the browse lease', () => {
     expect(await result).toEqual(ok(1));
   });
 
-  it('takes nothing of a goal’s time for its wait: past the most a goal may take, it still starts', async () => {
+  const heldOnFakeTime = (): ReturnType<typeof heldByMemory> => {
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
-    const h = await heldByMemory();
+    return heldByMemory();
+  };
+
+  it('takes nothing of a goal’s time for its wait: past the most a goal may take, it still starts', async () => {
+    const h = await heldOnFakeTime();
     const result = h.start(() => Promise.resolve(ok(1)));
     await vi.advanceTimersByTimeAsync(GOAL.mostMs + 1);
     expect(h.slots.state().waiting).toBe(1);
     h.slots.release('/repo', '4');
     expect(await result).toEqual(ok(1));
+  });
+
+  it('gives the place up and runs nothing once the longest a goal may take from its call is over', async () => {
+    const h = await heldOnFakeTime(), work = vi.fn(() => Promise.resolve(ok(1)));
+    const result = h.start(work, Date.now() + GOAL.callMs);
+    await vi.advanceTimersByTimeAsync(GOAL.callMs);
+    expect(await result).toEqual(err(TOO_LATE));
+    expect([h.slots.state().waiting, work.mock.calls.length, h.r.env.pool.acquire.mock.calls.length]).toEqual([0, 0, 0]);
   });
 
   it.each([

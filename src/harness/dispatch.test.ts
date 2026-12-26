@@ -3,7 +3,7 @@
 // …and on a turn nobody typed, nothing that changes anything runs without a card (2026-12-16).
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { z } from 'zod';
 import { toolCtx, watchedCtx } from '../tools/fixture.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from '../tools/types.js';
@@ -100,6 +100,17 @@ describe('cancelled tool calls', () => {
     permission.resolve('allow');
     expect(await pending).toEqual(err('tool call cancelled'));
     expect(invoked).toBe(0);
+    base.store.close();
+  });
+
+  it('tells a tool when its call came in, not when its card was answered', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1000 });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const base = toolCtx(), at: (number | undefined)[] = [];
+    const tool = defineTool({ name: 'when', description: '', schema: z.object({}), permission: 'write', cost: 'free', handler: (_input, ctx) => { at.push(ctx.calledAt); return Promise.resolve(toolOk('')); } });
+    const dispatcher = createDispatcher({ registry: createRegistry([tool]), bus: base.bus, context: () => base, permits: () => { vi.setSystemTime(60_000); return Promise.resolve('allow'); } });
+    await dispatcher.call('when', 'when', {});
+    expect(at).toEqual([1000]);
     base.store.close();
   });
 
