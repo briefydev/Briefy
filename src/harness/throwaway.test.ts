@@ -4,8 +4,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { paths, toolHome } from '../core/paths.js';
+import { ok } from '../core/result.js';
 import { daemonGit, SIGNPOST_MOVED, workerTree } from '../workers/daemon-git.js';
 import { commitAll, gitIn, tempRepo } from '../workers/fixture.js';
 import { git } from './results.js';
@@ -14,6 +15,7 @@ import { onHost } from '../workers/jail-fixture.js';
 import * as verifier from './verify.js';
 import * as jail from '../workers/jail.js';
 import * as spawnOff from '../workers/spawn-off.js';
+import { dropEndedCopies } from '../workers/left-copies.js';
 import { keptInstalls } from '../workers/worktree.js';
 import { mainCheckoutOf } from '../core/repo.js';
 import { installsFor, keyOf, MADE_FROM } from '../workers/deps.js';
@@ -350,6 +352,17 @@ describe('a throwaway checkout', () => {
     await out.value.drop();
     expect(dirname(dirname(out.value.dir))).toBe(realpathSync(paths.checks));
     expect([cut, read.ok, !read.ok && read.error.message.includes(SIGNPOST_MOVED), await workerTree(out.value.dir)]).toEqual([true, false, true, false]);
+  });
+
+  // A daemon that ended before it could drop one leaves it to the next, which finds no process of that pid.
+  it('names its maker and its repo, so the next start takes back what a stopped daemon left', async () => {
+    const repo = await tempRepo(), out = await checkoutAt(git, repo, 'HEAD', { packages: false });
+    if (!out.ok) throw new Error(out.error);
+    const next = { pid: process.pid + 1, start: 1 }, row = { pid: next.pid, ppid: 1, kb: 0, start: 1, mark: null, name: 'briefy' };
+    const m = { self: next, reads: 1, everyMs: 0, table: () => Promise.resolve(ok([row])), cwdsOf: () => Promise.resolve(new Map([[next.pid, '/']])) };
+    const home = dirname(out.value.dir);
+    expect(await dropEndedCopies(paths.checks, m)).toContain(basename(home));
+    expect([existsSync(home), gitIn(repo, ['worktree', 'list']).split('\n').length]).toEqual([false, 1]);
   });
 
   // The home is closed to its gate's jail: what it reads of the repo is named to it, never written, the rest stays closed.
