@@ -40,7 +40,7 @@
   "src/workers/set-aside.ts": {"subprocess": 2, "fs": 12},
   "src/workers/slots.ts": {"fs": 1},
   "src/workers/taught.ts": {"fs": 1},
-  "src/workers/vendor-home.ts": {"fs": 5},
+  "src/workers/vendor-home.ts": {"fs": 4},
   "src/workers/weigh.ts": {"fs": 1},
   "src/workers/worktree-include.ts": {"fs": 4},
   "src/workers/worktree.ts": {"fs": 1}

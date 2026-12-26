@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ThreadEvent, Usage } from '@openai/codex-sdk';
 import { costUsd } from '../providers/models.js';
 import { tempDir } from './fixture.js';
+import { elsewhereSaid } from './codex-elsewhere.js';
 import { codexTurnUsage, pricedOnKey } from './codex-usage.js';
 import type { Relayed } from './codex-events.js';
 import { workerEvents } from './codex-events.js';
@@ -107,6 +108,41 @@ describe('Codex exec usage across turns and recovery', () => {
     const seen = [];
     for await (const event of workerEvents((await metered(home))(early()))) seen.push(event);
     expect(seen.at(-1)).toEqual({ type: 'error', message: 'no such model' });
+  });
+
+  it('says after a failed turn that the sign-in to the provider the session ran on is not in the sandbox, where that is not Briefy’s', async () => {
+    const TOKEN = 'experimental_bearer_token = "secret-a"\n';
+    const failedOn = async (provider: string, { table = '', thrown = false, info = { http_connection_failed: { http_status_code: 401 } }, managed = '' }: { readonly table?: string; readonly thrown?: boolean; readonly info?: unknown; readonly managed?: string } = {}) => {
+      const home = await tempDir(), system = await tempDir(), left = `[model_providers.acme]\nname = "Acme"\n${table}`;
+      async function* events(): AsyncGenerator<ThreadEvent> {
+        yield await started();
+        mkdirSync(folder(home), { recursive: true });
+        writeFileSync(join(home, 'config.toml'), left);
+        writeFileSync(join(system, 'requirements.toml'), managed);
+        writeFileSync(file(home), [
+          { type: 'session_meta', payload: { id: session, model_provider: provider } },
+          { type: 'event_msg', payload: { type: 'task_started', turn_id: 't' } },
+          { type: 'event_msg', payload: { type: 'task_complete', turn_id: 't', error: { message: 'x', codex_error_info: info } } },
+        ].map((line) => JSON.stringify(line)).join('\n'));
+        if (thrown) throw new Error('refused');
+        yield { type: 'turn.failed', error: { message: 'refused' } };
+      }
+      const seen = [], turn = await codexTurnUsage({ home, session: null, elsewhere: (id) => elsewhereSaid({ home, session: id, startedOn: 'briefy_openai', system }) });
+      for await (const event of workerEvents(turn(events()))) seen.push(event);
+      return seen.at(-1);
+    };
+    const said = { type: 'error', message: 'refused\nThis computer’s Codex settings put it on the model provider `acme`, and your sign-in to that provider is not carried into Briefy’s sandbox.' };
+    const plain = { type: 'error', message: 'refused', cause: { kind: 'login' } };
+    for (const thrown of [false, true]) expect([await failedOn('acme', { thrown }), await failedOn('briefy_openai', { thrown })]).toEqual([said, plain]);
+    // Its settings came along whole; with a variable for its key, that is still missing.
+    expect([await failedOn('acme', { table: TOKEN }), await failedOn('acme', { table: `env_key = "ACME_KEY"\n${TOKEN}` })]).toEqual([plain, said]);
+    // The same where an administrator's own file holds the provider.
+    const theirs = `[model_providers.acme]\nname = "Acme"\n${TOKEN}`;
+    expect([await failedOn('acme', { managed: theirs }), await failedOn('acme', { managed: `${theirs}env_key = "ACME_KEY"\n` })]).toEqual([plain, said]);
+    // A cause that is no sign-in stands alone; one Codex does not name leaves the sign-in possible.
+    const ended = [];
+    for (const info of ['server_overloaded', 'usage_limit_exceeded', 'context_window_exceeded', 'other']) ended.push(await failedOn('acme', { info }));
+    expect(ended).toEqual([{ ...plain, cause: { kind: 'capacity' } }, { ...plain, cause: { kind: 'limit', resetsAt: null } }, { type: 'error', message: 'refused' }, said]);
   });
 
   it.each(['session', 'turn'])('books distinct turns once when completion reports %s totals, including a new home', async (shape) => {

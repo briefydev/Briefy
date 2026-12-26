@@ -5,6 +5,7 @@ import type { Compiled } from '../memory/compile.js';
 import type { SpawnOptions, WorkerAdapter } from './adapter.js';
 import { seePrograms } from './agent-homes.js';
 import type { BrowserAccess } from './browser-tool.js';
+import { seeAdministered } from './codex-copy.js';
 import { seeInstalled } from './jail-home.js';
 import { seeNamed } from './named-folders.js';
 import { prepareWorkerShells } from './env.js';
@@ -46,8 +47,8 @@ export const yoursOf = async ({ shares }: Pick<WorkerAdapter, 'shares'>): Promis
 };
 
 /** What of yours a jail opens, looked for as the daemon starts and before each worker: the CLIs you keep in a folder you
- *  moved, and the programs in your data folder. */
-export const seeYours = async (): Promise<void> => { await Promise.all([seePrograms(), seeInstalled()]); };
+ *  moved, the programs in your data folder, and what an administrator set for Codex. */
+export const seeYours = async (): Promise<void> => { await Promise.all([seePrograms(), seeInstalled(), seeAdministered()]); };
 
 /** **What a spawn's jail is prepared with**, found before it: its shells (`env.ts prepareWorkerShells`), and the folders
  *  of yours its adapter's CLI reads (`yoursOf`). What else a jail opens of yours is looked for again. */

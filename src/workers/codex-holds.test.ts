@@ -45,9 +45,9 @@ describe('a session of the user’s own', () => {
 
 describe('each start of such a session', () => {
   const start = async (file: string, own: typeof OWN | null = OWN, environment?: TerminalEnvironment) => {
-    const home = await tempDir(), cwd = await tempDir();
-    vi.stubEnv('CODEX_HOME', await tempDir());
-    return { cwd, ready: (): Promise<unknown> => Promise.resolve(codexAdapterFor(null).room?.prepare?.({ home, cwd, file, jail: unjailed(), reads: () => true, own: own ?? undefined, environment })) };
+    const home = await tempDir(), cwd = await tempDir(), user = await tempDir();
+    vi.stubEnv('CODEX_HOME', user);
+    return { cwd, home, user, ready: (): Promise<unknown> => Promise.resolve(codexAdapterFor(null).room?.prepare?.({ home, cwd, file, jail: unjailed(), reads: () => true, own: own ?? undefined, environment })) };
   };
   afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -67,6 +67,13 @@ describe('each start of such a session', () => {
     const { ready } = await start(await listing(said, fails)), failed = await ready().catch((e: unknown) => e);
     expect(failed).toBeInstanceOf(NeedsSandbox);
     expect(failed).toHaveProperty('message', expect.stringMatching(why));
+  });
+
+  it('gives one kept in the sandbox the settings of a sandboxed home', async () => {
+    const { home, user, ready } = await start('/no/such/codex', null), theirs = '[model_providers.acme]\nname = "Acme"\nexperimental_bearer_token = "secret"\n';
+    for (const at of [user, home]) writeFileSync(join(at, 'config.toml'), theirs);
+    await ready();
+    expect([readFileSync(join(home, 'config.toml'), 'utf8').trim(), readFileSync(join(user, 'config.toml'), 'utf8')]).toEqual(['[model_providers.acme]\nname = "Acme"', theirs]);
   });
 
   onHost('asks nothing of a Codex that has the sandbox', async () => {
