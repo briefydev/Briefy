@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, wri
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { homeUnusable, makeHome, socketTooLong, writeOwnerOnly, writeWhole } from './paths.js';
+import { homeUnusable, makeHome, socketTooLong, writeOwnerOnly, writeWhole, writeWholeWhile } from './paths.js';
 import { insideJail, onHost } from '../workers/jail-fixture.js';
 
 describe('socket path', () => {
@@ -119,6 +119,9 @@ describe('the home and its token files are the owner’s alone', () => {
   it('makes the folder a file is the first in, for the owner alone where the file is', async () => {
     await writeOwnerOnly(at('fresh/deeper/state.json'), '{}');
     await writeWhole(at('open/made.txt'), 'hi');
+    // One that another program wrote meanwhile stays as it left it.
+    expect([await writeWholeWhile(at('open/made.txt'), 'ours', () => false), await readFile(at('open/made.txt'), 'utf8'), (await readdir(at('open'))).filter((name) => name.endsWith('.tmp'))]).toEqual([false, 'hi', []]);
+    expect([await writeWholeWhile(at('open/made.txt'), 'hi', () => true), await readFile(at('open/made.txt'), 'utf8')]).toEqual([true, 'hi']);
     expect([await modeOf(at('fresh/deeper')), await readFile(at('fresh/deeper/state.json'), 'utf8'), await readFile(at('open/made.txt'), 'utf8')]).toEqual([0o700, '{}', 'hi']);
   });
 

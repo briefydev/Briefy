@@ -5,7 +5,8 @@
 // re-exported, so the semantics are pinned here once: a missing row is `undefined` (Bun's driver says `null`), and
 // what a statement accepts is `SqlValue`, not whatever the driver would tolerate.
 import { Database } from 'bun:sqlite';
-import { attempt } from '../core/result.js';
+import { z } from 'zod';
+import { attempt, type Result } from '../core/result.js';
 
 type SqlValue = null | number | bigint | string | Uint8Array;
 type SqlRow = Record<string, SqlValue>;
@@ -164,3 +165,10 @@ export const transact = <T>(db: Db, work: () => T): T => {
 /** The runtime's name for what the store runs on — the doctor says it to the owner, and saying it from
  *  here keeps the name out of every other file. */
 export const SQLITE_NAME = 'bun:sqlite';
+
+/** What a database of another program's answers one query with, opened for reading alone and closed again. */
+export const readRows = <T>(path: string, { sql, of }: { readonly sql: string; readonly of: readonly SqlValue[] }, row: z.ZodType<T>): Result<readonly T[], Error> =>
+  attempt(() => {
+    const db = new Database(path, { readonly: true });
+    try { return z.array(row).parse(db.prepare(sql).all(...of)); } finally { db.close(); }
+  });
