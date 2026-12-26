@@ -9,7 +9,7 @@ import { tryCatch } from '../core/result.js';
 import type { Launch, OpenedOn, Provider, StreamEvent } from './types.js';
 
 /** One session: `permits` puts a permission mode to it, and answers null where the CLI took it, else why not, as it said. */
-export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<string | null> };
+export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<string | null>; /** Whether its conversation is still there, where one can end with its process: asked as a turn sits. */ readonly holds?: () => Promise<boolean> };
 type Seats = {
   /** `mine`: whether the turn running now is this session's. */
   readonly open: (launch: Launch, on: OpenedOn, mine: () => boolean) => Seat;
@@ -22,6 +22,8 @@ type Seats = {
 };
 /** What the chat says of a line it runs in the sandbox: `boxed`, with why; `refused`, that why where the CLI would not. */
 export type SeatWords = { readonly boxed: (why: string) => string; readonly refused: (mode: string, why: string) => string };
+/** …where both sessions run as the person, and only whose words a session holds sets the two apart. */
+export const FILED_WORDS: SeatWords = { boxed: (why) => `The tasks this turn files start in Briefy’s sandbox: ${why}`, refused: (_mode, why) => why };
 type Sat = Awaited<ReturnType<NonNullable<Provider['sits']>>>;
 const BOXED: Sat = { launch: 'sandbox', holds: true };
 
@@ -42,7 +44,7 @@ export const CHECKED = {
   text: 'What you type here runs as you, with your logins, outside Briefy’s sandbox, and so does the work it leads to. Claude Code’s own permission mode decides each command and asks you on a card where it is not sure. Git asks you at a push on which it runs its pre-push hook. Briefy asks first at a publish, a secret or a delete past the project that it reads in the command itself; inside a script it can miss one.',
 } as const;
 /** The dial's word where the chat's newest turn ran as the person (`ui/status.ts`): who decides each command, or whose it is.
- *  `asks`: the CLI puts every call to Briefy and checks none itself. */
+ *  `asks`: what the CLI asks of comes to Briefy, and no mode of its own checks a command. */
 export const asYouWord = (dial: string, { asks = false }: { readonly asks?: boolean } = {}): string => (dial === 'full-auto' && !asks ? 'full-auto · Claude checks' : `${dial} · runs as you`);
 
 /** How long the person's own session may take to start and to answer before their line runs in the sandbox. */
@@ -150,9 +152,15 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     said.clear();
     return sat.value;
   };
+  const seatOf = (launch: Launch): Seat | null => (launch === 'yours' ? yours.live() : box);
+  /** The seat, and whether its session says it still has the chat, where it can say. */
+  const standing = async (sat: Sat, turn: AbortSignal): Promise<Sat> => {
+    const holds = await seatOf(sat.launch)?.holds?.();
+    return holds === undefined ? sat : turn.aborted ? BOXED : { ...sat, holds };
+  };
   const sits: NonNullable<Provider['sits']> = async ({ mine, why }, signal) => {
     if (!mine && why !== undefined) noted(words.boxed(why));
-    const turn = o.turn(), sat = mine && !closed ? await seated(signal) : BOXED;
+    const turn = o.turn(), sat = await standing(mine && !closed ? await seated(signal) : BOXED, signal);
     last = { launch: sat.launch, turn };
     return sat;
   };
@@ -176,7 +184,7 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
   const { saved, show } = box.provider;
   return {
     ...box.provider,
-    stream, sits, seat, threadOf: (launch) => threads[launch ?? 'sandbox'],
+    stream, sits, seat, threadOf: (launch = 'sandbox') => seatOf(launch)?.provider.threadOf?.(launch) ?? threads[launch],
     expects: () => { if (!closed) void yours.start().catch(() => undefined); },
     unseats: () => { last = { launch: 'sandbox', turn: '' }; return yours.letGo(); },
     // A line joins the answer being written, whichever session writes it, and no other: between two there is none.

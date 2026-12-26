@@ -28,7 +28,7 @@ export const SET_TO_SANDBOX = 'your own work is set to run there (/settings own-
 export const notCovered = (chat = ''): string =>
   `not covered: the commands of a chat on the installed Codex CLI, Cursor or Copilot, and ! lines, which run as you${chat === '' ? '' : ` · this chat runs its commands as you in ${chat}; the switch does not change that`}`;
 
-const BY_DEFAULT = 'lines to the chat on your plan’s own CLI, the tasks they start, tasks you file yourself and agents’ tabs run as you, with no sandbox, where the agent can';
+const BY_DEFAULT = 'lines to the chat on your plan’s own CLI, the tasks your lines start there or in a chat on the installed Codex CLI, Cursor or Copilot, tasks you file yourself and agents’ tabs run as you, with no sandbox, where the agent can';
 /** Where it stands, in a sentence, and the line that changes it. A word a newer daemon sent is said as it came. */
 export const ownWorkSaid = (held: OwnWorkHeld, chat?: string): string => {
   if (held === null) return `the default: ${BY_DEFAULT} · keep it in the sandbox: /settings own-work sandbox · ${notCovered(chat)}`;
@@ -151,7 +151,7 @@ const TOLD = 'own-tasks-told';
 export const sayOwnWorkOnce = async (o: { readonly home: string }): Promise<string | null> => {
   const mark = join(o.home, TOLD);
   if (settingIn('ownWork', EVERY)?.value === 'sandbox' || (await tryCatch(() => access(mark))).ok) return null;
-  const line = `Your own work at this machine now runs as you, with your logins and no sandbox, where the agent can. Your tasks run without asking. A mistake can then change or delete any file you can; in a project you do not trust, use /mode manual or the sandbox. /mode manual, typed in a project in Briefy’s own terminal here, makes them ask there, and a mode set there before stays as it is. This is so for lines to the chat on your plan’s own CLI, the tasks they start, tasks you file yourself and agents’ tabs you open; a tab asks as its own CLI does. Work from anywhere else stays in the sandbox, and a task filed before this start stays where it was. To keep all of it in the sandbox: /settings own-work sandbox · ${notCovered()}.`;
+  const line = `Your own work at this machine now runs as you, with your logins and no sandbox, where the agent can. Your tasks run without asking. A mistake can then change or delete any file you can; in a project you do not trust, use /mode manual or the sandbox. /mode manual, typed in a project in Briefy’s own terminal here, makes them ask there, and a mode set there before stays as it is. This is so for lines to the chat on your plan’s own CLI, the tasks your lines start there or in a chat on the installed Codex CLI, Cursor or Copilot, tasks you file yourself and agents’ tabs you open; a tab asks as its own CLI does. Work from anywhere else stays in the sandbox, and a task filed before this start stays where it was. To keep all of it in the sandbox: /settings own-work sandbox · ${notCovered()}.`;
   const marked = await tryCatch(() => writeWhole(mark, `${new Date().toISOString()}\n`));
   return marked.ok ? line : `${line} This is said again at the next start: ${marked.error.message}`;
 };

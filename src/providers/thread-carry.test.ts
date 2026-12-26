@@ -21,6 +21,14 @@ describe('what one session of the chat is told of the other', () => {
     expect(['before there were two', 'mine'].map((asked) => to(turns, 'yours', { holds: false }).includes(asked))).toEqual([true, true]);
   });
 
+  it('says in a session that holds nothing which lines the other one answered, and names a picture without sending it', () => {
+    const turns = [turn('theirs', 'sandbox', { from: 'a script' }), turn('from a window', 'sandbox'), turn('look', 'yours', { pictures: 1 })];
+    const told = to(turns, 'yours', { holds: false });
+    for (const asked of ['- asked (from a script): theirs', '- asked (from the chat’s other session): from a window', '- asked (with 1 picture, not sent again): look']) expect(told).toContain(asked);
+    expect(told).toContain('holds none of its earlier lines');
+    expect(to(turns, 'sandbox', { holds: false })).toContain('- asked (from the chat’s other session) (with 1 picture, not sent again): look');
+  });
+
   it('leaves out, for the sandbox’s session, what it answered before there were two', () => {
     expect(to([turn('before there were two')], 'sandbox')).toBe('');
   });
