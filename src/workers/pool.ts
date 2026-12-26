@@ -245,7 +245,7 @@ export const createPool = (o: PoolOptions): Pool => {
     // to every worker (R20 review, B2 and B3) — but the one folder of it a room shares: your own CLI's memory for the
     // repo, opened to read alone (task rows 52 and 53, `pool-room.ts memoryOf`), and the folders of yours its adapter's
     // CLI reads, found before the spawn: your hooks' scripts and your skills (`WorkerAdapter.shares`).
-    const git = gitWritableOf(worktree.path), vendor = vendorHomeFor(workerId, adapter.capability.id, assignmentHome(room, leg)), memory = memoryOf(room, worktree.path), held = heldOf(room, vendor, worktree, adapter);
+    const git = gitWritableOf(worktree.path), vendor = vendorHomeFor(workerId, adapter.capability.id, assignmentHome(room, leg), { open: !start.boxed() }), memory = memoryOf(room, worktree.path), held = heldOf(room, vendor, worktree, adapter);
     // A check's push is asked about as an open call, so its worker is not parked while the check waits for the answer.
     const launchAt = (at: string): ReturnType<typeof launch> => launch(at, channels.onPermission), own = launchAt(worktree.path), checks = checking(worktree.path, (req, signal) => calling(() => channels.onPermission(req, signal)));
     // `denied` is empty: before naming a path inside the checkout there, make `jailRules.searches` refuse a search above it.
@@ -352,8 +352,8 @@ export const createPool = (o: PoolOptions): Pool => {
     active.delete(l);
     seat.touch();
     // An answer given to a worker in the sandbox is no answer to one with none.
-    const answers = l.open !== true && opens({ adapter, taskId: l.taskId, mode: l.mode, answer: l.answer }) ? new Map<string, Decision>() : decided, next = attempt(() => spawn({ adapter, worktree: l.worktree, prepared: preparedOn(l.jail), taskId: l.taskId, mode: l.mode, ...answerSession(l), resume: session, id: l.worker.id, decided: answers, port: l.port, ...(l.model === null ? {} : { model: l.model }) }));
-    return next.ok ? lease(next.value, l.taskId, l.mode) : null;
+    const answers = l.open !== true && opens({ adapter, taskId: l.taskId, mode: l.mode, answer: l.answer }) ? new Map<string, Decision>() : decided, next = spawn({ adapter, worktree: l.worktree, prepared: preparedOn(l.jail), taskId: l.taskId, mode: l.mode, ...answerSession(l), resume: session, id: l.worker.id, decided: answers, port: l.port, ...(l.model === null ? {} : { model: l.model }) });
+    return lease(next, l.taskId, l.mode);
   };
   /** A spare is a checkout of HEAD: it is renamed onto the task, or moved onto the branch the task starts from.
    *  A spare booted for another mode cannot serve this one — a review's sandbox is decided at spawn — and neither

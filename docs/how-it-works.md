@@ -968,7 +968,8 @@ CLIs.
 - **MCP servers** (on sandboxed work): `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
   servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and
   the `.mcp.json` ones you approved, each inside the sandbox. The Codex worker also
-  reads a copy of your own Codex `config.toml`, so the servers named there reach it. Key and local model workers
+  reads a copy of your own Codex `config.toml`, so the servers named there reach it. The copy leaves out what signs you
+  in to a model provider of your own, since that worker runs on Briefy's login. Key and local model workers
   have a fixed tool list and take no servers. Of the fourteen CLIs, one reads a copy of your own configuration, one
   is not established, and the others start with a configuration that is the room's, not yours.
 - **Images**: every worker is sent text. An image you drop into the chat reaches the chat's own turn; in a line that

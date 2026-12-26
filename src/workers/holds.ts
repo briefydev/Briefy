@@ -17,7 +17,7 @@
 // **A card nobody answered is told as that** (`waits.ts answered`): the session is reopened knowing nobody refused it,
 // and the worker chooses whether to ask again, go another way or report it.
 import type { EventBus } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Decision, SpawnOptions } from './adapter.js';
 import type { Leased } from './pool.js';
 import { answered, callKey, createWaits, type Wait, type Waits } from './waits.js';
@@ -139,9 +139,10 @@ export const createHolds = (o: Options): Holds => {
     const { said, nobody, decided } = await answered(hold.waits);
     waitsOf.get(id)?.stop();
     await o.ready(hold.lease);
-    const next = o.reopen(hold.lease, session.value, new Map([...hold.unused, ...decided]));
+    const next = attempt(() => o.reopen(hold.lease, session.value, new Map([...hold.unused, ...decided])));
+    if (!next.ok) return err(next.error.message);
     const spend = unspent.get(id);
-    return next === null ? err(GONE) : ok({ lease: next, said, nobody, over: () => spend?.clear() });
+    return next.value === null ? err(GONE) : ok({ lease: next.value, said, nobody, over: () => spend?.clear() });
   };
 
   return {

@@ -1494,6 +1494,33 @@ describe('spares belong to the daemon, not to each repo', () => {
     expect(released).toEqual([]);
   });
 
+  onHost('ends one start or one resume with the reason where a home cannot be made ready, and serves the next', async () => {
+    const user = await tempDir(), config = join(user, 'config.toml'), broken = 'model = "a" "b"\n';
+    vi.stubEnv('CODEX_HOME', user);
+    try {
+      const { pool, spawned } = await poolOn({ spareModel: () => null, size: () => 0, parkAfterMs: 1 }), claim = (taskId: string) => pool.acquire({ adapter: ADAPTER, taskId, mode: 'implement', branch: `feat/home-${taskId}`, fresh: false });
+      writeFileSync(config, broken);
+      const refused = await claim('1');
+      expect([refused.ok ? '' : refused.error, spawned.length]).toEqual([expect.stringMatching(/^your Codex config\.toml could not be read \(line 1, column \d+\)/u), 0]);
+      writeFileSync(config, 'model = "a"\n');
+      const got = await claim('1');
+      if (!got.ok) throw new Error(got.error);
+      const answer = Promise.withResolvers<string>(), waiting = pool.waitOn(got.value, answer.promise);
+      expect(await until(() => pool.parked(got.value) !== null, SPARES_WAIT_MS)).toBe(true);
+      const parked = pool.parked(got.value);
+      answer.resolve('answered');
+      await waiting;
+      await parked?.answered;
+      writeFileSync(config, broken);
+      const resumed = await parked?.resume();
+      expect(resumed?.ok === false ? resumed.error : '').toMatch(/^your Codex config\.toml could not be read/u);
+      writeFileSync(config, 'model = "a"\n');
+      expect((await claim('2')).ok).toBe(true);
+      expect((await claim('1')).ok).toBe(true);
+      await pool.close();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   onHost('refuses a task that reaches a closed pool, so a departed repo neither takes the warmth nor starts a process', async () => {
     const warmth = createWarmth({ idleMs: WORKER.idleSpareMs });
     const [a, b] = await Promise.all([poolOn({ spareModel: () => null, warmth, process: 'real' }), poolOn({ spareModel: () => null, warmth, process: 'real' })]);

@@ -55,6 +55,8 @@ import { codexMeter, newestRollout } from './codex-meter.js';
 import { lastOf } from './session-log.js';
 import { real } from './jail-paths.js';
 import { writtenText, writtenUnderSync } from './jail-written.js';
+import { seeAdministered } from './codex-copy.js';
+import { seedHome } from './vendor-home.js';
 import { heldFile, roomHome, writeInstructionsTo, writeMade } from './room-home.js';
 import { readRoomCatalog, roomCatalogFile } from './codex-room-catalog.js';
 import { codexChat } from './room-chat.js';
@@ -230,7 +232,8 @@ export const codexRoom = (capability: Capability): RoomDoor => ({
   ownLogin: theirsPays,
   prepare: async ({ home, own, cwd, file, environment, opening }) => {
     const said = [...await codexBeside(home, own), ...(opening === undefined ? [] : providerSaid({ token: opening.token, own }))];
-    if (own === undefined) return said;
+    // Asked for open, it may still be kept in the sandbox.
+    if (own === undefined) { await seeAdministered(); seedHome(home, 'codex'); return said; }
     const at = { home, cwd, file: real(file), env: spawnEnv({ port: 0, environment }) };
     const off = own.hooks ? [] : await hooksListed({ ...at, trusts: own.trusts });
     await hooksHeard({ ...at, own });

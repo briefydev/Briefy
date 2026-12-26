@@ -46,7 +46,7 @@ const responseItem = (line: z.infer<typeof record>): boolean => line.type === 'r
 
 /** No newest-file guess: another session in the same home must never become this one's baseline. The folder is
  *  walked off the daemon's loop (`daemon-loop.test.ts`): a home keeps every session it ever ran. */
-const rollout = async (home: string | null, session: string | null): Promise<string | null> => {
+export const rollout = async (home: string | null, session: string | null): Promise<string | null> => {
   if (home === null || session === null) return null;
   return (await writtenUnder(join(home, 'sessions'))).find((file) => file.endsWith(`-${session}.jsonl`)) ?? null;
 };
@@ -110,7 +110,7 @@ const completedUsage = (o: { readonly before: Reading | null; readonly after: Re
  *  parent's turn totals (CLI 0.166.0 on a stand-in: 5 requests, totals said 3). Each sub-agent keeps its own log in the
  *  same home, whose first record names the thread that started it (`source.subagent.thread_spawn`, CLI 0.167.0). */
 const spawned = z.object({ type: z.literal('session_meta'), payload: z.object({ id: z.string(), source: z.object({ subagent: z.object({ thread_spawn: z.object({ parent_thread_id: z.string() }) }) }) }) });
-const firstLine = async (file: string): Promise<string> => {
+export const firstLine = async (file: string): Promise<string> => {
   const opened = await tryCatch(() => openWritten(file));
   if (!opened.ok) return '';
   try {
@@ -218,22 +218,30 @@ const failure = async ({ home, session, before }: Ending): Promise<Failure> => {
   if (file !== null) await scanBack(file, (line) => heardIn(found, recordOf(line)));
   return found.turn === null || (before !== '' && found.turn === before) ? { resetsAt: null } : found;
 };
-const failureCause = async (o: Ending, trying: Cause | undefined): Promise<Known> => {
-  const { info, resetsAt } = await failure(o), cause = codexCause(info), spent = codexCut(info) ? spentOn('codex') : null;
+const causeOf = ({ info, resetsAt }: Failure, trying: Cause | undefined): Known => {
+  const cause = codexCause(info), spent = codexCut(info) ? spentOn('codex') : null;
   if (spent !== null) return spent;
   if (cause !== undefined) return withCause(cause.kind === 'limit' ? { ...cause, resetsAt } : cause);
   return codexUnclassed(info) ? withCause(trying) : {};
 };
+type Why = { readonly known: Known; /** What Briefy adds under Codex's own words, or ''. */ readonly beside: string };
 /** What a turn that did not finish leaves to say: its failure, or that its usage is unknown. */
-const ending = async (turn: Turn, why: () => Promise<Known>): Promise<readonly (ThreadEvent | Relayed)[]> => {
-  if (turn.end !== undefined) return [{ ...turn.end, ...(await why()) }];
+const ending = async (turn: Turn, why: () => Promise<Why>): Promise<readonly (ThreadEvent | Relayed)[]> => {
+  if (turn.end !== undefined) { const { known, beside } = await why(); return [{ ...turn.end, error: { message: `${turn.end.error.message}${beside}` }, ...known }]; }
   return turn.completed || turn.failed ? [] : [unknownUsage()];
 };
 const said = (thrown: unknown): string => (thrown instanceof Error ? thrown.message : String(thrown));
-export const codexTurnUsage = async (o: { readonly home: string | null; readonly session: string | null }): Promise<(events: AsyncIterable<ThreadEvent>) => AsyncGenerator<ThreadEvent | Relayed>> => {
+/** `elsewhere`: what to say where the session ran on another provider than Briefy's (`codex-elsewhere.ts`), of a turn that a
+ *  refused sign-in ended or nothing named. That sign-in is not Briefy's, so its login is not said to have lapsed. */
+export const codexTurnUsage = async (o: { readonly home: string | null; readonly session: string | null; readonly elsewhere?: (session: string | null) => Promise<string | null> }): Promise<(events: AsyncIterable<ThreadEvent>) => AsyncGenerator<ThreadEvent | Relayed>> => {
   const before = o.session === null ? { total: EMPTY_USAGE, initial: EMPTY_USAGE, turn: '', current: true, asked: null, ended: true } : await reading(o.home, o.session);
   const spent = await spentBefore(o.home, o.session), last = await lastTurn(o.home, o.session);
-  const why = (turn: Turn, session: string | null): Promise<Known> => failureCause({ home: o.home, session, before: last }, turn.trying);
+  const why = async (turn: Turn, session: string | null): Promise<Why> => {
+    const failed = await failure({ home: o.home, session, before: last }), known = causeOf(failed, turn.trying);
+    const signIn = known.cause === undefined ? codexUnclassed(failed.info) : known.cause.kind === 'login';
+    const note = signIn ? await o.elsewhere?.(session) ?? null : null;
+    return note === null ? { known, beside: '' } : { known: withFault(known.fault), beside: `\n${note}` };
+  };
   return async function* (events) {
     let session = o.session;
     const turn: Turn = { completed: false, failed: false };
@@ -249,7 +257,8 @@ export const codexTurnUsage = async (o: { readonly home: string | null; readonly
       }
     } catch (cause) {
       // A non-zero SDK exit after turn.failed wraps the reason the vendor already gave.
-      yield* failedUsage(turn, { message: said(cause), ...(await why(turn, session)) });
+      const { known, beside } = await why(turn, session);
+      yield* failedUsage(turn, { message: `${said(cause)}${beside}`, ...known });
     }
     yield* await ending(turn, () => why(turn, session));
   };

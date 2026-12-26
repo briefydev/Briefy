@@ -17,14 +17,15 @@ import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { codexHome } from '../providers/login-homes.js';
 import type { AdapterId } from './adapter.js';
 import { FACTS_DIR } from './browser-asks.js';
+import { sandboxCopy, seeAdministered } from './codex-copy.js';
 import { answersOf } from './hooks.js';
 import { foldersMade, writeMade } from './room-home.js';
 import { notLink, putAwayAsync, realFoldersAsync } from './jail-paths.js';
 import { jailWritten } from './jail-written.js';
 
 /** Where each CLI keeps its state in a home of its own: the folder under it. `settings`: a file of your own CLI's that
- *  is no login and that a worker reads as you set it — Codex's `config.toml` (your model, your servers). `gone`: what a
- *  home was given before and is never again — removed at each seeding, so a room reopened on a home made then holds no
+ *  is no login and that a worker reads as you set it — Codex's `config.toml` (your model, your servers), in
+ *  the sandbox without what signs you in to a model provider (`codex-copy.ts`). `gone`: what a home was given before and is never again — removed at each seeding, so a room reopened on a home made then holds no
  *  copy (Gemini's Google sign-in, task row 26; OpenCode's and Amp's key files, task row 49). */
 type Seed = { readonly dir: string; readonly settings?: { readonly from: () => string; readonly file: string }; readonly gone?: readonly string[] };
 const SEEDS: Readonly<Partial<Record<AdapterId, Seed>>> = {
@@ -60,8 +61,10 @@ export const COPIED_LOGINS: Readonly<Partial<Record<AdapterId, readonly string[]
   cursor: ['cli-config.json'],
 };
 
+/** How the CLI of a home runs: in the sandbox, unless it is known to be `open`. */
+type Runs = { readonly open?: boolean };
 /** A home freshly seeded: what it lost removed, your settings copied in — your own, for its owner alone. */
-const seedHome = (home: string, adapter: AdapterId): void => {
+export const seedHome = (home: string, adapter: AdapterId, { open = false }: Runs = {}): void => {
   const seed = SEEDS[adapter];
   for (const file of seed?.gone ?? []) {
     const target = join(home, file);
@@ -71,10 +74,10 @@ const seedHome = (home: string, adapter: AdapterId): void => {
   const settings = seed?.settings;
   if (settings === undefined) return;
   const from = settings.from();
-  if (!existsSync(from)) return;
-  attempt(() => {
-    writeMade(join(home, settings.file), readFileSync(from, 'utf8'));
-  });
+  const read = attempt(() => readFileSync(from, 'utf8'));
+  if (!read.ok) return;
+  const text = open ? read.value : sandboxCopy(read.value);
+  writeMade(join(home, settings.file), text);
 };
 
 /** **What a worker's CLI fetched for plugins no worker runs** (task row 86), by the folders it fetched them into. A Codex
@@ -104,11 +107,11 @@ export const forgetWorkerPlugins = async (vendor: string): Promise<readonly stri
 };
 
 /** Native task legs get separate facts namespaces even if a worker id is reused; rooms retain their homes. */
-export const vendorHomeFor = (workerId: string, adapter: AdapterId, assignment?: string): string | null => {
+export const vendorHomeFor = (workerId: string, adapter: AdapterId, assignment?: string, runs: Runs = {}): string | null => {
   if (SEEDS[adapter] === undefined) return null;
   const home = join(paths.home, 'vendor', adapter === 'codex-native' && assignment !== undefined ? `${workerId}-${assignment}` : workerId);
   foldersMade(home);
-  seedHome(home, adapter);
+  seedHome(home, adapter, runs);
   return home;
 };
 
@@ -121,8 +124,8 @@ const settingsText = async (from: string): Promise<string | null> => {
 };
 
 /** **A chat's own home for its CLI** (`providers/codex-jail.ts`), made without blocking the daemon: your settings copied
- *  in as a worker's are, never your login. The CLI writes in it from inside the sandbox, which pins the home itself, so
- *  every folder down to it is made a folder of its own and the settings are written as a jail-written file is: never
+ *  in as a sandboxed worker's are, never your login. The CLI writes in it from inside the sandbox, which pins the home itself,
+ *  so every folder down to it is made a folder of its own and the settings are written as a jail-written file is: never
  *  through a link or a second name left in their place. */
 export const chatHomeFor = async (name: string, adapter: AdapterId): Promise<Result<string, string>> => {
   const vendor = join(paths.home, 'vendor'), home = join(vendor, name), settings = SEEDS[adapter]?.settings;
@@ -131,7 +134,8 @@ export const chatHomeFor = async (name: string, adapter: AdapterId): Promise<Res
     const text = settings === undefined ? null : await settingsText(settings.from());
     if (settings === undefined || text === null) return;
     await putAwayAsync(join(home, settings.file), { file: true });
-    const wrote = await jailWritten(home).write(settings.file, text);
+    await seeAdministered();
+    const wrote = await jailWritten(home).write(settings.file, sandboxCopy(text));
     if (!wrote.ok) throw wrote.error;
   });
   return made.ok ? ok(home) : err(`Briefy could not make the chat’s Codex home: ${made.error.message}`);

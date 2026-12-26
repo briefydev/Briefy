@@ -6,9 +6,11 @@ import { limitGiven } from '../providers/context-size.js';
 import type { SpawnOptions, WorkerEvent } from './adapter.js';
 import type { CodexCommands } from './codex-commands.js';
 import { workerEvents } from './codex-events.js';
+import { elsewhereSaid } from './codex-elsewhere.js';
 import { codexTurnUsage } from './codex-usage.js';
 import { sessionEnded } from './jail-prefix.js';
 import { workerOutputStrictSchema, type ReportContext } from './report.js';
+import { fieldOf } from './tool-calls.js';
 import { gitDirsOf } from './worktree.js';
 
 /** A worker searches through the vendor's cached index: a live page open would reach any site past the egress policy. */
@@ -30,8 +32,8 @@ export type CodexSession = {
 const REASONING: readonly ModelReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 export const reasoningOf = (effort: string | null): ModelReasoningEffort | null => REASONING.find((l) => l === effort) ?? null;
 
-async function* send(thread: Thread, input: string, o: { readonly report: ReportContext | undefined; readonly home: string | null; readonly asWritten: CodexCommands['asWritten'] }, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
-  const metered = await codexTurnUsage({ home: o.home, session: thread.id });
+async function* send(thread: Thread, input: string, o: { readonly report: ReportContext | undefined; readonly home: string | null; readonly asWritten: CodexCommands['asWritten']; readonly elsewhere: (session: string | null) => Promise<string | null> }, signal?: AbortSignal): AsyncGenerator<WorkerEvent> {
+  const metered = await codexTurnUsage({ home: o.home, session: thread.id, elsewhere: o.elsewhere });
   const started = await tryCatch(() => thread.runStreamed(input, { outputSchema: workerOutputStrictSchema, ...(signal ? { signal } : {}) }));
   if (!started.ok) {
     yield { type: 'error', message: started.error.message };
@@ -58,11 +60,13 @@ export const execSession = (o: SpawnOptions, { script, env, config, held, asWrit
   } as const;
   const threadFor = (id: string | undefined, at: ThreadOptions): Thread => id === undefined ? codex.startThread(at) : codex.resumeThread(id, at);
   let thread = threadFor(o.resume, options);
+  // A session taken up from another worker names the provider it began on there, which says nothing of this one.
+  const elsewhere = (session: string | null): Promise<string | null> => (o.resume === undefined ? elsewhereSaid({ home: o.vendorHome, session, startedOn: fieldOf(config, 'model_provider') }) : Promise.resolve(null));
   return {
     id: () => thread.id,
     turn: async function* turn(input, report, signal) {
       await rm(`${script}.exit`, { force: true });
-      yield* send(thread, input, { report, home: o.vendorHome, asWritten }, signal);
+      yield* send(thread, input, { report, home: o.vendorHome, asWritten, elsewhere }, signal);
     },
     settled: () => sessionEnded(script),
     // The thread again on its own id, the way this vendor takes a new level or model; one with no id yet starts on it.

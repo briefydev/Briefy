@@ -1,9 +1,14 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { paths } from '../core/paths.js';
+import { attempt } from '../core/result.js';
+import { parse } from 'smol-toml';
+import { sandboxCopy, seeAdministered } from './codex-copy.js';
+import { tableOf } from './codex-own.js';
 import { chatHomeFor, forgetWorkerPlugins, vendorHomeFor } from './vendor-home.js';
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn(), execFile: vi.fn() }));
@@ -97,6 +102,56 @@ describe('an agent’s home holds no login of yours', () => {
     writeFileSync(join(home, copied), 'a copy an older Briefy wrote');
     vendorHomeFor(`${cli}-old-test`, cli);
     expect(existsSync(join(home, copied))).toBe(false);
+  });
+});
+
+describe('your Codex settings in a sandboxed home', () => {
+  const SERVERS = '[mcp_servers.notes]\ncommand = "notes"\ntool_timeout_sec = 1.0\nstartup_timeout_sec = 20\n[mcp_servers.notes.env]\nNOTES_KEY = "stays"\n';
+  const PROVIDERS = '[model_providers.acme]\nname = "Acme"\nbase_url = "https://user:secret-a@llm.acme.test/v1"\nenv_key = "ACME_KEY"\nwire_api = "responses"\nexperimental_bearer_token = "secret-b"\n[model_providers.acme.http_headers]\nx-key = "secret-c"\n[model_providers.acme.query_params]\nkey = "secret-d"\n[model_providers.acme.auth]\ncommand = "sign"\nargs = ["secret-e"]\n';
+  const YOURS = `model = "gpt-test"\nmodel_provider = "acme"\n${PROVIDERS}${SERVERS}`;
+  /** Your own settings file, holding `text`. */
+  const yours = (text: string): string => {
+    const file = join(signedInEverywhere(), '.codex', 'config.toml');
+    writeFileSync(file, text);
+    return file;
+  };
+  const copyIn = (home: string | null): string => readFileSync(join(home ?? '', 'config.toml'), 'utf8');
+
+  it.each([
+    ['a worker', () => Promise.resolve(vendorHomeFor('codex-providers-test', 'codex'))],
+    ['a chat', async () => { const made = await chatHomeFor('chat-codex', 'codex'); return made.ok ? made.value : null; }],
+  ] as const)('hold nothing that signs %s in to a provider of yours, and all the rest as you set it', async (_who, homeOf) => {
+    const file = yours(YOURS), copy = copyIn(await homeOf());
+    expect(copy).not.toContain('secret-');
+    expect(parse(copy)).toEqual({ ...parse(`model = "gpt-test"\nmodel_provider = "acme"\n${SERVERS}`), model_providers: { acme: { name: 'Acme', env_key: 'ACME_KEY', wire_api: 'responses' } } });
+    expect(copy).toMatch(/tool_timeout_sec = 1\.0\nstartup_timeout_sec = 20\n/u);
+    expect(readFileSync(file, 'utf8')).toBe(YOURS);
+  });
+
+  it('are your own file, letter for letter, where the CLI runs with no sandbox', () => {
+    yours(YOURS);
+    expect(copyIn(vendorHomeFor('codex-open-test', 'codex', undefined, { open: true }))).toBe(YOURS);
+  });
+
+  it.each(['requirements.toml', 'managed_config.toml'])('keep whole the provider that an administrator’s %s puts Codex on, and no other', async (name) => {
+    const system = mkdtempSync(join(tmpdir(), 'system-'));
+    writeFileSync(join(system, name), 'model_provider = "acme"\n');
+    await seeAdministered(system);
+    const copy = parse(sandboxCopy(`${YOURS}[model_providers.other]\nname = "Other"\nexperimental_bearer_token = "secret-f"\n`));
+    await seeAdministered();
+    expect(copy['model_providers']).toEqual({ ...tableOf(parse(YOURS)['model_providers']), other: { name: 'Other' } });
+  });
+
+  it('start nothing where they cannot be read, and the reason says so', async () => {
+    // The fault is on the line of a token, with others around it.
+    yours('[model_providers.acme]\nexperimental_bearer_token = "secret-a" "secret-b"\nenv_key = "secret-c"\n');
+    const reason = /^your Codex config\.toml could not be read \(line 2, column \d+\), so no sandboxed Codex starts on it$/u;
+    const seeded = attempt(() => vendorHomeFor('codex-unread-test', 'codex'));
+    expect(seeded.ok ? '' : seeded.error.message).toMatch(reason);
+    expect(inspect(seeded)).not.toContain('secret-');
+    const made = await chatHomeFor('chat-codex', 'codex');
+    expect(made.ok ? '' : made.error).toContain('config.toml could not be read (line 2, column ');
+    expect(inspect(made)).not.toContain('secret-');
   });
 });
 
