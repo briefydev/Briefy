@@ -22,6 +22,8 @@ export const unfinished = (calls: readonly string[]): string => {
 };
 
 const MS_PER_S = 1000;
+/** Whether a call's output is this error: the dispatcher answers a stopped call with one of its own (`dispatch.ts`). */
+export const answers = (output: unknown, error: string): boolean => typeof output === 'object' && output !== null && 'error' in output && output.error === error;
 /** **A cut turn says it was cut, and what it had done** (S55): a new line cut the chat's running turn, 54 s of work
  *  lost, and the turn ended on a bare word. `why` is how it was cut; then how long it had run, the tools it ran — by
  *  name, as `unfinished` says them — and whether the words it had said stand. */

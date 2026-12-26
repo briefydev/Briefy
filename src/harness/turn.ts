@@ -15,7 +15,7 @@ import { addUsage, answered, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, LEFT, type Dispatcher } from './dispatch.js';
 import { turnEnd, type TurnEnd } from '../providers/turn-check.js';
 import { receiptOf } from './turn-checked.js';
-import { cut, unfinished } from './turn-ending.js';
+import { answers, cut, unfinished } from './turn-ending.js';
 import { heldByCards, type HeldByCards } from './turn-cards.js';
 import { fuller, shownLess } from '../workers/mask.js';
 
@@ -315,18 +315,18 @@ const closing = (t: TurnOptions, said: string, at: Ending): { readonly text: str
  *  the stop's own answer (`dispatch.ts CANCELLED`): a call waiting on a card when the turn is stopped ran nothing. Only
  *  Briefy's own, by the ids its dispatcher ran: a CLI's calls end where it says, a sub-agent's results are never heard
  *  here, and its Grep and Read go by Briefy's names for them. */
-const answers = (output: unknown, error: string): boolean => typeof output === 'object' && output !== null && 'error' in output && output.error === error;
 /** `left`: reads still running when the stop stopped waiting for them (`dispatch.ts LEFT`). */
 type Calls = { readonly ran: readonly string[]; readonly open: () => readonly string[]; readonly left: readonly string[]; readonly pressed: () => string; readonly off: () => void };
 const ranOf = (t: TurnOptions): Calls => {
   const ran: string[] = [], left: string[] = [], acted: ActedRow[] = [], open = new Map<string, string>();
   const off = t.bus.subscribe((e) => {
-    if (e.type === 'tool.called' && e.turnId === t.turnId) {
+    if (!('turnId' in e) || e.turnId !== t.turnId) return;
+    if (e.type === 'tool.called') {
       ran.push(e.name);
       if (t.dispatcher.dispatched?.(t.turnId, e.callId) !== false) open.set(e.callId, e.name);
     }
-    if (e.type === 'tool.result' && e.turnId === t.turnId && !answers(e.output, CANCELLED)) { open.delete(e.callId); if (answers(e.output, LEFT)) left.push(e.name); }
-    if (e.type === 'turn.acted' && e.turnId === t.turnId) acted.push(e);
+    if (e.type === 'tool.result' && !answers(e.output, CANCELLED)) { open.delete(e.callId); if (answers(e.output, LEFT)) left.push(e.name); }
+    if (e.type === 'turn.acted') acted.push(e);
   });
   return { ran, open: () => [...open.values()], left, pressed: () => pressedIn(acted), off };
 };
