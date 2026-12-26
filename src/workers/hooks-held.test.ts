@@ -9,7 +9,7 @@ import { PTY } from '../core/budgets.js';
 import { quoted } from '../core/shell.js';
 import { sleep } from '../core/time.js';
 import { fireHook as fire, jailedAt, keptHooks, tempDir, until } from './fixture.js';
-import { answerJson, answersOf, HELD, roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
+import { answerJson, answersOf, commandFor, HELD, roomHookCommand, watchHooks, type Hook, type HookAnswer } from './hooks.js';
 import { answersFor } from './vendor-home.js';
 import { shimmed } from './hook-clock-fixture.js';
 import { onHost } from './jail-fixture.js';
@@ -77,7 +77,7 @@ describe('a hook believes only the daemon', () => {
     expect([held(call), stop]).toEqual([true, '']);
     // The same call sent again goes through once Briefy answers.
     const { watch } = keptHooks(dir, () => null, 'deny');
-    try { expect(await fire(roomHookCommand(dir, 'PreToolUse'), PUSH)).toBe(''); } finally { watch.close(); }
+    try { expect(await fire(`( ${roomHookCommand(dir, 'PreToolUse')} ) 2>&1; echo "exit $?"`, PUSH)).toBe('exit 0\n'); } finally { watch.close(); }
     // Its first read set the deadline and its last found it passed: the seconds between, on a clock a second a read.
     const waited = [push.dates() - 1, stopped.dates() - 1];
     expect(waited.filter((s) => s > 0 && s < PTY.roomHookS)).toEqual(waited);
@@ -85,12 +85,35 @@ describe('a hook believes only the daemon', () => {
     expect(push.sleeps()).toBe(waited[0] === undefined ? undefined : waited[0] - 1);
   });
 
-  it('refuses with its reason where the refusal written for its CLI is gone', async () => {
+  it('refuses a call whose answer cannot be read', async () => {
+    const { dir, firing } = await firedPush((command) => `cat() { case "$1" in *.ans) return 1;; esac; command cat "$@"; }; ${command}`);
+    const { watch } = keptHooks(dir, () => null, 'pass');
+    try { expect(held(await firing)).toBe(true); } finally { watch.close(); }
+  });
+
+  it('refuses a call whose answer cannot be printed', async () => {
+    const { dir, firing } = await firedPush((command) => `( printf() { case "$2" in *permissionDecision*) return 1;; esac; command printf "$@"; }; ${command} ) 2>&1; echo " exit $?"`);
+    const { watch } = keptHooks(dir, NEVER_PUSH, 'pass');
+    try { expect(await firing).toMatch(/^briefy held this call back: .* exit 2\n$/u); } finally { watch.close(); }
+  });
+
+  it.each([['gone', (path: string) => { rmSync(path); }], ['empty', (path: string) => { writeFileSync(path, ''); }]] as const)('refuses with its reason where the refusal written for its CLI is %s', async (_how, spoil) => {
     const { dir } = await facts(), { on } = await shimmed({ sleeps: false });
-    rmSync(join(answersOf(dir), HELD));
+    spoil(join(answersOf(dir), HELD));
     // What it says beside the exit goes where what it prints is read here.
     const said = await fire(`( ${on(roomHookCommand(dir, 'PreToolUse'))} ) 2>&1; echo " exit $?"`, PUSH);
     expect(said).toMatch(/^briefy held this call back: .* exit 2\n$/u);
+  });
+});
+
+describe('a hook that may outlive who answers it', () => {
+  it.each([['gone', (path: string) => { rmSync(path); }], ['empty', (path: string) => { writeFileSync(path, ''); }]] as const)('says that its call was held back, not that its run has ended, where the refusal is %s and the run goes on', async (_how, spoil) => {
+    const { dir, request } = await facts();
+    spoil(join(answersOf(dir), HELD));
+    const firing = fire(commandFor(dir, 'PreToolUse', { pid: process.pid, seenS: 5, gone: 'its run has ended' }), PUSH);
+    expect(await until(() => request() !== undefined, WAIT_MS)).toBe(true);
+    rmSync(join(dir, request() ?? ''));
+    expect(await firing).toMatch(/^briefy held this call back: /u);
   });
 });
 
