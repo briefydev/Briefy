@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { takesMode } from './claude-controls.js';
-import { twoSeats, openedOn, type Seat } from './two-sessions.js';
+import { twoSeats, openedOn, savedOf, type Seat } from './two-sessions.js';
 import { EMPTY_USAGE, type ChatRequest, type Launch, type OpenedOn, type Provider, type StreamEvent } from './types.js';
 
 const row = (id: string, of: object = {}, by = 'claude'): Stamped => ({ type: 'front.saved', by, id, ...of, seq: 1, at: 1 });
@@ -136,6 +136,14 @@ describe('the chat’s two sessions', () => {
   it('takes a conversation saved before there were two as the sandbox’s, and none of another CLI’s', () => {
     expect(openedOn(row('old'), 'claude')).toEqual({ resume: 'old', totals: undefined });
     expect([openedOn(row('old', {}, 'codex'), 'claude'), openedOn(undefined, 'claude')]).toEqual([{ resume: null }, { resume: null }]);
+  });
+
+  it('takes a Codex thread only with the launch it was saved under', () => {
+    const both = row('mine', { launch: 'yours', other: { id: 'theirs' } }, 'codex');
+    expect(openedOn(both, 'codex')).toMatchObject({ resume: 'theirs', yours: { resume: 'mine' } });
+    expect(openedOn(row('theirs', { launch: 'sandbox' }, 'codex'), 'codex')).toEqual({ resume: 'theirs', totals: undefined });
+    expect([openedOn(row('old', {}, 'codex'), 'codex'), openedOn(row('old', { launch: 'yours' }), 'codex')]).toEqual([{ resume: null }, { resume: null }]);
+    expect([savedOf(both, 'codex'), savedOf(row('old'), 'codex')]).toEqual([['theirs', 'mine'], []]);
   });
 
   it('opens the person’s session on none where the CLI no longer has its conversation, and says it holds nothing', async () => {
