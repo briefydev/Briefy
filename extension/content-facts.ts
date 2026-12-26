@@ -11,18 +11,27 @@
 // worker's (`pages.ts`, T8): a hook here misses what a page fetches before the hook is in, and the worker sees
 // every request from the first byte; the hook keeps counting what is in flight, which is what idle needs — and
 // what the settle script (`content-settle.ts`) hears as `busy`, posted on the window and never sent up.
-// Installed once per document; a second injection finds the mark and leaves.
+// Installed once per document. The extension puts it in before every other script, since a page's own script may ask
+// for its data in the first milliseconds, and again after them: that second call lets out what it kept (`frames.ts`).
 //
 // **Injected as a function** (`chrome.scripting.executeScript({ func })`, `pages.ts`): Chrome serialises the body
 // and runs it in the page, so it reaches nothing outside itself — no module constant, no other function, only
 // its arguments — which is how the wire's numbers arrive without a copy of them here. Types are free: erased.
 import type { Fact } from '../src/browser/protocol.js';
 
-/** `settleMs` (T45): how long `loaded` waits for a frame before it is said without one — a tab not being drawn. */
-export const installFacts = (idleMs: number, settleMs: number): void => {
+/** `settleMs` (T45): how long `loaded` waits for a frame before it is said without one — a tab not being drawn. `alone`:
+ *  the scripts that hear it are not in the document yet, so what it has to say is kept until a second call without it. */
+export const installFacts = (idleMs: number, settleMs: number, alone?: 'alone'): void => {
   const MARK = '__briefyFacts';
-  if (Reflect.has(globalThis, MARK)) return;
-  Reflect.set(globalThis, MARK, true);
+  const heard = (): void => { const there: unknown = Reflect.get(globalThis, MARK); if (typeof there === 'function') Reflect.apply(there, null, []); };
+  if (Reflect.has(globalThis, MARK)) { if (alone === undefined) heard(); return; }
+  let kept: unknown[] | null = alone === undefined ? null : [];
+  const tell = (message: unknown): void => { if (kept === null) window.postMessage(message, '*'); else kept.push(message); };
+  Reflect.set(globalThis, MARK, () => {
+    const said = kept ?? [];
+    kept = null;
+    said.forEach(tell);
+  });
   const TEXT_MAX = 200;
   const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
   const LEVELS = ['error', 'warn'] as const;
@@ -44,7 +53,7 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   const counted = new Map<string, number>();
 
   const post = (fact: Fact): void => {
-    window.postMessage({ briefy: 'fact', fact }, '*');
+    tell({ briefy: 'fact', fact });
   };
   const short = (s: string): string => s.replace(/\s+/gu, ' ').trim().slice(0, TEXT_MAX);
   /** The words under an element, text node by text node: "Are you sure? Yes No", whatever the markup put between. */
@@ -131,7 +140,7 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
 
   /** What is in flight, said on the window for the settle script (T45) — never a fact, never sent up. */
   const busy = (): void => {
-    window.postMessage({ briefy: 'busy', open: [...open.values()] }, '*');
+    tell({ briefy: 'busy', open: [...open.values()] });
   };
   /** What the page passes is its own: a string, or any object with a string form, of this window or a frame's. '' for one
    *  with no address to read. */
