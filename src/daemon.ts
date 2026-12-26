@@ -1,4 +1,5 @@
 // The resident process (R25): owns the front, the store and the bus; clients only speak RPC and read events.
+import { fullGC } from 'bun:jsc'; import { startProbe } from './probe.js';
 import { learning, startLearning } from './browser/learn.js';
 import { stopper } from './daemon-stop.js';
 import { rm } from 'node:fs/promises';
@@ -428,6 +429,7 @@ const main = async (): Promise<void> => {
     log,
   });
   process.on('SIGINT', shutdown);
+  startProbe(paths.home, () => { fullGC(); });
   process.on('SIGTERM', shutdown);
 };
 
