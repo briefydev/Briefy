@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
-import { afterCommit, openDb, transact } from './db.js';
+import { z } from 'zod';
+import { afterCommit, openDb, readRows, transact } from './db.js';
 
 const DB = join(import.meta.dirname, 'db.ts');
 
@@ -31,6 +32,25 @@ describe('a closed database', () => {
     expect(ran.stderr).toBe('');
     const closed = 'threw: database is not open';
     expect(JSON.parse(ran.stdout)).toEqual({ run: closed, get: closed, all: closed, prepare: closed, exec: closed, close: closed, rows: 1 });
+  });
+});
+
+describe('one query of a database of another program’s', () => {
+  const row = z.object({ x: z.string().nullable() }), all = { sql: 'SELECT x FROM a WHERE x IS NOT ?', of: ['b'] };
+  it('gives its rows while that program has it open, and changes nothing there', async () => {
+    const path = join(await tempDir(), 'theirs.sqlite'), theirs = openDb(path);
+    theirs.exec("PRAGMA journal_mode = WAL; CREATE TABLE a (x TEXT); INSERT INTO a VALUES ('a'), ('b'), (NULL)");
+    expect(readRows(path, all, row)).toEqual({ ok: true, value: [{ x: 'a' }, { x: null }] });
+    expect(readRows(path, { sql: 'DELETE FROM a', of: [] }, row).ok).toBe(false);
+    expect(theirs.prepare('SELECT count(*) AS n FROM a').get()).toEqual({ n: 3 });
+    theirs.close();
+  });
+
+  it('is an error where there is none, or its rows are not as they are read', async () => {
+    const dir = await tempDir(), path = join(dir, 'theirs.sqlite'), theirs = openDb(path);
+    theirs.exec('CREATE TABLE a (x); INSERT INTO a VALUES (1)');
+    expect([readRows(join(dir, 'none.sqlite'), all, row).ok, readRows(path, all, row).ok, readRows(path, { sql: 'SELECT y FROM a', of: [] }, row).ok]).toEqual([false, false, false]);
+    theirs.close();
   });
 });
 

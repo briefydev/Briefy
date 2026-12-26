@@ -1,9 +1,16 @@
-import { existsSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { gitSync, headSha, tempDir, workedCheckout } from '../workers/fixture.js';
+import { gitSync, headSha, tempDir, tempRepo, workedCheckout } from '../workers/fixture.js';
 import { RULES_FILES } from '../workers/rules-files.js';
 import { err } from '../core/result.js';
+import { roomOnlyAdapters } from '../workers/index.js';
+import { unjailed } from '../workers/jail.js';
+import { OWN as AS_YOU } from '../workers/own-fixture.js';
+import { PLUGINS } from '../workers/own-files.js';
+import { TerminalEnvironment } from '../workers/terminal-env.js';
+import { ownPaths, uncommittedWork } from '../workers/worktree.js';
+import { treeNow } from './work-now.js';
 import { readTurns, sweepLedgers, turnLedger, turnRef } from './room-ledger.js';
 
 const put = (dir: string, file: string, text: string): void => {
@@ -148,5 +155,24 @@ describe('the turn ledger (rooms P2, task row 6)', () => {
     await ledger.asked('first');
     expect(await ledger.undo(null)).toEqual(err('this room’s turns could not be read, so nothing was undone'));
     expect(gitSync(w.repo, ['for-each-ref', 'refs/briefy/room/feat/unlisted/'])).toBe('');
+  });
+});
+
+describe('Briefy’s plugin in the checkout of a Goose tab with no sandbox', () => {
+  it.each(['a checkout of its own', 'the user’s own checkout'])('is in no commit, diff, review or kept turn, in %s', async (where) => {
+    const { path, branch, repo } = where === 'a checkout of its own' ? (await workedCheckout()).w : await tempRepo().then((made) => ({ path: made, branch: 'main', repo: made }));
+    const door = roomOnlyAdapters().find((each) => each.capability.id === 'goose')?.room, home = realpathSync(await tempDir());
+    const environment = TerminalEnvironment.from({ PATH: process.env['PATH'] ?? '', GOOSE_PATH_ROOT: home, GOOSE_PROVIDER: 'openai' }), own = await ownPaths(path);
+    const trees = async (): Promise<unknown> => [await uncommittedWork(path), await treeNow(path, own)], before = await trees();
+    await door?.prepare?.({ home, cwd: path, file: '/goose', jail: unjailed(), reads: () => true, own: AS_YOU, environment });
+    const plugin = readdirSync(join(path, PLUGINS))[0] ?? '';
+    expect([await trees(), plugin]).toEqual([before, expect.stringMatching(/^briefy-tab-/u)]);
+    const ledger = turnLedger({ path, branch, repo });
+    await ledger.asked('make a note');
+    put(path, 'note.txt', 'made\n');
+    await ledger.ended();
+    gitSync(path, ['add', '-A']);
+    gitSync(path, ['commit', '-qm', 'the work']);
+    for (const kept of ['HEAD', turnRef(branch, 1, 'before'), turnRef(branch, 1, 'after')]) expect(gitSync(path, ['ls-tree', '-r', '--name-only', kept])).not.toContain(plugin);
   });
 });
