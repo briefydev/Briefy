@@ -6,6 +6,9 @@ const texts = z.array(z.string()).readonly();
 export const ownStart = z.object({
   /** The repository, by its main checkout, where the user's own CLI has recorded that they trust it; else null. */
   trusts: z.string().nullable(),
+  /** Whether the checkout has settings of its own that the CLI asks about before it loads them, where the CLI's door looks for
+   *  them. The CLI looks once, as it starts. */
+  project: z.boolean().optional(),
   /** Whether hooks run, the user's and the project's: not where one of their settings turns them all off. */
   hooks: z.boolean(),
   /** The permission rules kept with the project. */
