@@ -33,6 +33,12 @@ const taskRows = (auth: AuthStatus, o: { readonly installed: boolean }): readonl
   ];
 };
 
+/** Why a pick of a task row for a role is refused, and the way to it, or null where tasks run on it. */
+export const signInFirst = (auth: AuthStatus, id: string): string | null =>
+  auth.scripted === true || !id.startsWith(`${FAMILY}:`) || keysOf(auth).codexLogin
+    ? null
+    : 'Codex needs a ChatGPT sign-in to run tasks. Type `/chatgpt sign in` in Briefy on this computer, then choose it again.';
+
 /** The chat's rows with the task rows in the picker's order. A kept chat (`/settings chat keep`) already lists the
  *  signed-in models, which stand for both. `known`: the installed CLIs' logins as last read, by row. */
 export const withTaskRows = <T extends Listed>(auth: AuthStatus, chats: readonly T[], known: Readonly<Record<string, CliLogin>>): readonly (T | TaskRow)[] => {

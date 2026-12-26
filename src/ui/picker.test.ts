@@ -39,9 +39,12 @@ const drawnOf = (modal: ReturnType<typeof modalsOf>[number] | undefined): Drawn 
  *  quiet column — the reference CLI's own picker row. */
 /** The rows that are choices — not the headings over their groups (task row 125). */
 const opts = (d: Drawn): readonly string[] => d.lines.filter((l) => /\d+\.\s/u.test(l));
-const picker = (pickFor: number, fronts: FrontListResult = list(), settings: SettingsView | null = null): Drawn => {
+const pickerModal = (pickFor: number, fronts: FrontListResult, settings: SettingsView | null = null): ReturnType<typeof modalsOf>[number] | undefined => {
   const f = frameInput();
-  const modal = modalsOf({ ...f, fronts, extra: { ...f.extra, settings }, ui: { ...f.ui, picking: true, pickFor, pick: -1 } }, WIDTHS).at(-1);
+  return modalsOf({ ...f, fronts, extra: { ...f.extra, settings }, ui: { ...f.ui, picking: true, pickFor, pick: -1 } }, WIDTHS).at(-1);
+};
+const picker = (pickFor: number, fronts: FrontListResult = list(), settings: SettingsView | null = null): Drawn => {
+  const modal = pickerModal(pickFor, fronts, settings);
   expect(modal).toBeDefined();
   return drawnOf(modal);
 };
@@ -342,6 +345,21 @@ describe('Codex for tasks, beside its chat row', () => {
     expect(searchedPicker(ready('acme:cli', 'acme'), 'gpt-b', role).indexes).toEqual([3]);
     const on = rows(role, ready('codex-thread:gpt-b', 'codex:gpt-b'));
     expect(on.slice(0, 6)).toEqual(['installed CLIs', '1. Acme Max plan', '2. Codex ChatGPT plan', '', 'Codex models · ChatGPT', '❯ 3. gpt-b ✔ you chose it']);
+  });
+
+  it('says which installed CLIs answer the chat only on the tabs of the roles that run tasks, on a line no key or click takes', () => {
+    const cli = (id: string, name: string) => ({ ...row(id, `${name} · installed CLI`), login: { signedIn: null, billing: null, plan: null } });
+    const withClis = (...more: readonly ReturnType<typeof cli>[]): FrontListResult => ({ ...waiting, fronts: [...waiting.fronts, ...more] });
+    const both = withClis(cli('acp:cursor', 'Cursor'), cli('acp:copilot', 'Copilot'));
+    for (const role of ['worker', 'reviewer'] as const) {
+      const at = picker(tab(role), both).lines.findIndex((l) => l.trim() === 'Cursor and Copilot answer the chat only');
+      expect([at >= 0, pickerModal(tab(role), both)?.picks?.[at]]).toEqual([true, null]);
+      expect(rows(role, both).filter((l) => /^(?:❯ )?\d\./u.test(l)).map((l) => l.replace(/^❯ /u, '').slice(0, 7))).toEqual(['1. Acme', '2. Code']);
+      expect(enter(role, both, 0)).toEqual([{ type: 'pick', index: 0, role }]);
+      expect(rows(role, withClis(cli('acp:cursor', 'Cursor'))).join('\n')).toContain('Cursor answers the chat only');
+      expect(rows(role, waiting).join('\n')).not.toContain('the chat only');
+    }
+    expect(rows('front', both).join('\n')).not.toContain('the chat only');
   });
 
   it('is never a row of the chat, in its list, a search or a name typed after a command', () => {

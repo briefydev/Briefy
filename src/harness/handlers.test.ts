@@ -37,7 +37,9 @@ import type { Asked } from './taking.js';
 import { frontToolsHandler } from './front-tools.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
+import * as providers from '../providers/index.js';
 import { useKeyRing } from '../providers/keys.js';
+import { offlineCandidate } from '../providers/offline.js';
 import { createFrontTools, createToolBridge } from '../providers/mcp-rpc.js';
 import { repoState } from './repo-state.js';
 import { NO_SUPERVISOR } from './role-command.js';
@@ -614,6 +616,26 @@ describe('a pick in the picker', () => {
       expect([b.front.candidate, select.mock.calls]).toEqual([chat, []]);
     } finally {
       vi.restoreAllMocks(); vi.unstubAllEnvs(); useKeyRing(null); setCatalog(EMPTY_CATALOG);
+      await b.stop();
+    }
+  });
+
+  it('refuses a Codex task row sent as the chat’s pick, and one no sign-in runs yet for a role, each with what to do instead', async () => {
+    const b = await frontOn(await tempDir());
+    vi.stubEnv('OPENAI_API_KEY', '');
+    useKeyRing({ sealed: () => null, off: () => false, plan: () => false });
+    vi.spyOn(providers, 'candidates').mockReturnValue([{ ...offlineCandidate(), id: 'codex-native-thread:cli', short: 'Codex · installed CLI' }]);
+    const chat = b.front.candidate, chosen = vi.spyOn(b.front, 'chooseRole');
+    const { handlers } = handlersFor({ ...b, auth: { ...NOTHING_SIGNED_IN, live: true } });
+    try {
+      const chatWords = err('This Codex row runs tasks. Choose it for the worker or the reviewer; the chat runs on the installed Codex row.');
+      expect(await handlers.get('front.select')?.({ id: 'codex-thread:cli' })).toEqual(chatWords);
+      expect(await handlers.get('role.set')?.({ role: 'front', id: 'codex-thread:gpt-a' })).toEqual(chatWords);
+      const signIn = err('Codex needs a ChatGPT sign-in to run tasks. Type `/chatgpt sign in` in Briefy on this computer, then choose it again.');
+      for (const role of ['worker', 'reviewer']) expect(await handlers.get('role.set')?.({ role, id: 'codex-thread:cli' })).toEqual(signIn);
+      expect([b.front.candidate, chosen.mock.calls]).toEqual([chat, []]);
+    } finally {
+      vi.restoreAllMocks(); vi.unstubAllEnvs(); useKeyRing(null);
       await b.stop();
     }
   });

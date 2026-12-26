@@ -3,7 +3,7 @@ import type { FrontListResult } from '../core/rpc.js';
 import { spawns } from '../harness/roles.js';
 import { runsNoWorker } from '../workers/adapter.js';
 import { keyOffers, localOffered, type PickerList } from './derive.js';
-import { cliRowOf, currentOf } from './screens/model-words.js';
+import { cliRowOf, currentOf, rowName } from './screens/model-words.js';
 
 /** A terminal may deliver the search opener and its first words in one read. */
 export const searchAfterSlash = (c: { readonly input: string; readonly key: { readonly ctrl: boolean; readonly meta: boolean } }): string | null =>
@@ -29,6 +29,16 @@ const unfit = (list: FrontListResult, role: Role): ((f: FrontListResult['fronts'
   if (!spawns(role)) return (f) => f.taskOnly !== undefined;
   const row = list.roles.find((r) => r.role === role);
   return (f) => runsNoWorker(f.id) && !currentOf(f, role, row).current;
+};
+
+const NAMES = new Intl.ListFormat('en', { type: 'conjunction' });
+/** The installed CLIs a role that runs tasks does not list, in one line, or ''. One with a task row of its own (Codex) is
+ *  listed under that, so it is left out. */
+export const chatOnlySaid = (list: FrontListResult, role: Role): string => {
+  if (!spawns(role)) return '';
+  const cannot = unfit(list, role), own = new Set(list.fronts.filter((f) => f.taskOnly !== undefined).map(rowName));
+  const names = list.fronts.filter((f) => f.id === cliRowOf(f.id) && cannot(f) && !own.has(rowName(f))).map(rowName);
+  return names.length === 0 ? '' : `${NAMES.format(names)} ${names.length === 1 ? 'answers' : 'answer'} the chat only`;
 };
 
 /** Visible rows retain their original indexes, so filtering never changes which model a click chooses. With `role`
