@@ -40,7 +40,6 @@ vi.mock('node:fs', async (original) => {
   const actual = await original<typeof import('node:fs')>();
   return { ...actual, existsSync: vi.fn(actual.existsSync) };
 });
-vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
 
 const row = (pid: number, ppid: number, kb: number): Held => ({ pid, ppid, kb, start: 1_792_000_000, mark: null, name: `bun p${String(pid)}` });
 const TABLE = [row(4100, 1, 2048), row(4101, 4100, 1024), row(4200, 1, 4096)];

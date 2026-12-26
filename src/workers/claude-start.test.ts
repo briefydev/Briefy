@@ -13,6 +13,9 @@ import { firstHook, newSession, opensIn, OWN, runsUntilClosed } from './own-fixt
 import { TerminalEnvironment } from './terminal-env.js';
 
 const RUN_MS = 3 * PTY.trustedFirstHookMs;
+/** The wait in the checkout, where a CLI that asks about the tool server first tells no event at all. The start in an empty
+ *  folder that follows has the product's whole wait. */
+const CHECKOUT_MS = 10_000;
 
 describe('a session on the real CLI', () => {
   onHost('is heard in a trusted checkout with a tool server to approve, or in an empty folder', { timeout: RUN_MS }, async (ctx) => {
@@ -26,7 +29,7 @@ describe('a session on the real CLI', () => {
     const o = opensIn(door, PTY.trustedFirstHookMs, { cwd, workerId: 'first', vendorHome: home, environment });
     const room = newSession(file, { ...OWN, trusts: cwd });
     const version = await cliVersion(file), called = `Claude Code ${version.ok ? version.value : 'of an unknown version'}`;
-    const came = await firstHook(called, () => heardFirst(o, room)).catch((e: unknown) => { if (e instanceof Unheard) return e; throw e; });
+    const came = await firstHook(called, () => heardFirst({ ...o, waitMs: CHECKOUT_MS }, room)).catch((e: unknown) => { if (e instanceof Unheard) return e; throw e; });
     if (came instanceof Unheard) expect(came.where).toBe('checkout');
     const worker = came instanceof Unheard ? await firstHook(`${called}, in an empty folder first`, () => heardElsewhere(o, { ...room, session: randomUUID() })) : came;
     await runsUntilClosed(worker);
