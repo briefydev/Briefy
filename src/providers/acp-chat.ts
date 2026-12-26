@@ -4,7 +4,7 @@
 // conversation it saved.
 import type { AcpProvider } from './acp.js';
 import type { CandidateContext } from './index.js';
-import { FILED_WORDS, twoSeats, type Seat } from './two-sessions.js';
+import { filingSeats, type Seat } from './two-sessions.js';
 import type { Launch, OpenedOn, OwnDoor, Provider } from './types.js';
 
 type Its = { readonly prefix: string; readonly own?: OwnDoor; readonly on?: OpenedOn; readonly yours?: true };
@@ -16,5 +16,5 @@ export const acpChat = (ctx: CandidateContext, session: (its: Its) => AcpProvide
     const prefix = ctx.prefixFor?.(launch) ?? ctx.prefix, its = session({ prefix, own: apart(mine, launch), on: from, ...(launch === 'yours' ? { yours: true } : {}) });
     return { permits: () => Promise.resolve(null), holds: its.holds, provider: { ...its, stream: (req, signal) => its.stream({ ...req, prefix }, signal) } };
   };
-  return twoSeats({ mode: asYou.dial, turn: asYou.turn, words: FILED_WORDS, open: seat }, on);
+  return filingSeats(asYou, seat, on);
 };

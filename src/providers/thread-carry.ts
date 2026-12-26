@@ -71,7 +71,7 @@ const inWords = (recent: readonly Carried[], room: number): readonly string[] =>
 /** The rows a turn is read back from. */
 const TURN_ROWS: readonly string[] = ['turn.started', 'turn.delta', 'turn.done', 'turn.error'];
 /** How many of those rows are read back at boot: a turn is three once its words are packed (`store-events.ts`). */
-export const RECAP_ROWS = 400;
+const RECAP_ROWS = 400;
 const afterStart = (e: Stamped): e is Extract<Stamped, { type: 'turn.delta' | 'turn.done' | 'turn.error' }> => e.type === 'turn.delta' || e.type === 'turn.done' || e.type === 'turn.error';
 /** A turn's launch as its row says it: none this version knows is none. */
 const launchIn = (kept: unknown): Launch | undefined => (kept === 'sandbox' || kept === 'yours' ? kept : undefined);
@@ -120,6 +120,10 @@ export const turnsKept = (store: Pick<Store, 'recent'>, start: Parameters<Store[
   const rows = [...valuesOf(store.recent(WHO_ROWS, RECAP_ROWS)), ...valuesOf(store.recent(TURN_ROWS, RECAP_ROWS, undefined, start))];
   return answeredIn(rows.toSorted((a, b) => a.seq - b.seq), now);
 };
+
+/** The row of the conversation `by` saved last since `start`, whatever another CLI saved after it. */
+export const lastSaved = (store: Pick<Store, 'recent'>, by: string, { folder, start }: { readonly folder?: string; readonly start: Parameters<Store['recent']>[3] }): Stamped | undefined =>
+  valuesOf(store.recent(['front.saved'], RECAP_ROWS, folder, start)).findLast((e) => e.type === 'front.saved' && e.by === by);
 
 const BESIDE = 'This chat also answered these lines, in its other session. Oldest first, for context only:';
 const ELSEWHERE = 'This chat also answered these lines since your last answer here, on another CLI or model or in its other session. Oldest first, for context only:';
