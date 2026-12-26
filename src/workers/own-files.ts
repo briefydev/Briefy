@@ -3,7 +3,7 @@
 // commits one. The branch file is where a room's CLI reads its branch and the branch it lands on, kept current by Briefy:
 // the branch is named after your first request, and you may land the work elsewhere (`/into`), long after the CLI read its
 // rules; every CLI can read a file in its own folder (one of them reads none outside it).
-import { readFile, appendFile, mkdir, rm } from 'node:fs/promises';
+import { readFile, appendFile, lstat, mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
@@ -16,6 +16,28 @@ export const HANDOFF_FILE = '.briefy-handoff.md';
 
 /** Every file of Briefy's a checkout may hold. */
 export const OWN_FILES: readonly string[] = [...RULES_FILES, BRANCH_FILE, HANDOFF_FILE];
+
+/** Where Goose finds a checkout's plugins, and what Briefy's own is called there while a tab of the user's own Goose runs
+ *  (`goose-own.ts`): a name that is no other plugin's. */
+export const PLUGINS = '.agents/plugins', PLUGIN = 'briefy-tab-';
+export const PLUGIN_NAME = /^briefy-tab-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+export const PLUGIN_FOLDERS = [dirname(PLUGINS), PLUGINS] as const;
+/** The line that has git leave it out, and whether a path of git's lies in it. */
+export const PLUGIN_LINE = `${PLUGINS}/${PLUGIN}*`;
+export const inPlugin = (path: string): boolean => path.startsWith(`${PLUGINS}/${PLUGIN}`);
+/** The first of those folders that is a link, so that what is written or removed there would be elsewhere. */
+export const pluginsLinked = async (root: string): Promise<string | undefined> => {
+  for (const folder of PLUGIN_FOLDERS) {
+    const at = await tryCatch(() => lstat(join(root, folder)));
+    if (at.ok && at.value.isSymbolicLink()) return folder;
+  }
+  return undefined;
+};
+/** Removes what a tab that ended with its machine left of it in a checkout that goes. */
+export const dropPlugins = async (root: string): Promise<void> => {
+  const names = await pluginsLinked(root) === undefined ? await tryCatch(() => readdir(join(root, PLUGINS))) : undefined;
+  for (const name of names?.ok === true ? names.value.filter((each) => PLUGIN_NAME.test(each)) : []) await tryCatch(() => rm(join(root, PLUGINS, name), { recursive: true, force: true }));
+};
 
 /** Files Briefy keeps out of a task's change into the repo's info/exclude, once each; that cannot reach a file the repo tracks, which git is told to
  *  leave alone instead (`rules-files.ts keepRulesOut`, row 52). Pinned like every daemon-git in a checkout (§1.51): a

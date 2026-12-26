@@ -11,6 +11,8 @@ import { attempt, tryCatch } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
 import { addAtCut } from './ignored-aside.js';
 import { jailWritten } from './jail-written.js';
+import { PLUGIN_LINE } from './own-files.js';
+import { ownPaths } from './worktree.js';
 
 const INCLUDE = '.worktreeinclude';
 
@@ -75,3 +77,6 @@ export const includedAsYours = async (repo: string, cwd: string, paths: readonly
   const held = await Promise.all(paths.filter((path) => named.has(path)).map(async (path) => ((await holdsYours(repo, cwd, path)) ? [path] : [])));
   return held.flat();
 };
+
+/** What Briefy put in a checkout itself (`worktree.ts ownPaths`), and the plugin of a tab there, as patterns of git's. */
+export const asideIn = async (cwd: string): Promise<readonly string[]> => [...await ownPaths(cwd), PLUGIN_LINE];

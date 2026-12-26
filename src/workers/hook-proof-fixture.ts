@@ -19,7 +19,7 @@ import type { Waiting } from './session-calls.js';
 /** How long a case may run, and its turn in it. */
 export const PROOF_MS = 150_000;
 const TURN_MS = 90_000;
-/** How long a first prompt waits for a still screen, and for the model to be asked, each time it is typed. */
+/** How long a typed line waits for a still screen, and for the CLI to take it, each time it is typed. */
 const STILL_MS = 5000, ASKED_MS = 8000, TYPED = 3;
 const SHOWN = 4000;
 export const RULE = 'not in this checkout, says the rule';
@@ -125,14 +125,14 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 }).on('close', () => { said('its input ended'); });
 `;
 
-/** Types a first prompt once the screen is still, again where the model is not asked: a CLI may drop what comes as it starts. */
-const typeFirst = async (type: (bytes: string) => void, is: { readonly still: () => boolean; readonly asked: () => boolean }): Promise<void> => {
-  for (let times = 0; times < TYPED && !is.asked(); times += 1) {
-    for (const bytes of ['go', '\r']) {
+/** Types a line once the screen is still, again where it is not taken: a CLI may drop what comes as it starts. */
+const typeLine = async (type: (bytes: string) => void, line: string, is: { readonly still: () => boolean; readonly taken: () => boolean }): Promise<void> => {
+  for (let times = 0; times < TYPED && !is.taken(); times += 1) {
+    for (const bytes of [line, '\r']) {
       await until(is.still, STILL_MS);
       type(bytes);
     }
-    await until(is.asked, ASKED_MS);
+    await until(is.taken, ASKED_MS);
   }
 };
 
@@ -162,6 +162,8 @@ export type ProofRun = {
   readonly requests: readonly Heard[];
   /** Keys pressed on its screen. */
   readonly types: (bytes: string) => void;
+  /** Types a line on its screen, until `taken` or a few times. */
+  readonly says: (line: string, taken: () => boolean) => Promise<void>;
   /** What a red case prints. */
   readonly told: () => string;
 };
@@ -194,9 +196,11 @@ export const inSession = async (ctx: Parameters<typeof needs>[0], { version, cli
   });
   try {
     if (!tab.ok) throw new Error(tab.error);
-    if (cli.typed === true) await typeFirst((bytes) => { tab.value.write(bytes); }, { still: () => Date.now() - wrote >= PTY.draftQuietMs, asked: () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0) });
+    const types = (bytes: string): void => { tab.value.write(bytes); };
+    const says = (line: string, taken: () => boolean): Promise<void> => typeLine(types, line, { still: () => Date.now() - wrote >= PTY.draftQuietMs, taken });
+    if (cli.typed === true) await says('go', () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0));
     await check({
-      root, hooks: told, made: isMade, over: () => over, live: () => live, unread, requests: model.heard, types: (bytes) => { tab.value.write(bytes); },
+      root, hooks: told, made: isMade, over: () => over, live: () => live, unread, requests: model.heard, types, says,
       told: () => {
         const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
         const log = join(root, SERVER_LOG), server = existsSync(log) ? readFileSync(log, 'utf8') : 'never asked';

@@ -77,7 +77,7 @@ export const makeHome = async (home: string = HOME_DIR): Promise<void> => {
  *  onto it: a reader, a crash or a full disk finds the old file or the new one, never half of one. Through a link, the
  *  file it names is the one replaced. `mode` null keeps the mode the file has, or the umask's for a new one. A folder
  *  that is not there yet is made, for the owner alone where the file is. */
-const replaced = async (file: string, data: string | Uint8Array, mode: number | null): Promise<void> => {
+const replaced = async (file: string, data: string | Uint8Array, mode: number | null, still: () => boolean = () => true): Promise<boolean> => {
   const target = await realpath(file).catch(() => file);
   const temp = `${target}.${String(process.pid)}.${randomUUID()}.tmp`;
   const kept = mode ?? (await stat(target).then((s) => s.mode & MODE_BITS, () => null));
@@ -86,7 +86,9 @@ const replaced = async (file: string, data: string | Uint8Array, mode: number | 
     await writeFile(temp, data, kept === null ? {} : { mode: kept });
     if (kept !== null) await chmod(temp, kept);
     await flushed(temp);
+    if (!still()) return false;
     await rename(temp, target);
+    return true;
   } finally {
     await rm(temp, { force: true });
   }
@@ -105,14 +107,17 @@ const flushed = async (file: string): Promise<void> => {
 
 /** A file of Briefy's own state, for its owner alone: it may carry a token. */
 export const OWNER_ONLY = 0o600;
-export const writeOwnerOnly = (file: string, text: string): Promise<void> => replaced(file, text, OWNER_ONLY);
+export const writeOwnerOnly = (file: string, text: string): Promise<void> => replaced(file, text, OWNER_ONLY).then(() => undefined);
 
 /** A file other programs or people read too (a repo's declaration, an export, a pack): replaced whole, its mode kept. */
-export const writeWhole = (file: string, data: string | Uint8Array): Promise<void> => replaced(file, data, null);
+export const writeWhole = (file: string, data: string | Uint8Array): Promise<void> => replaced(file, data, null).then(() => undefined);
+/** The same of a file another program may be writing: only where `still` says, right before, that it is as it was read.
+ *  Whether it was replaced. */
+export const writeWholeWhile = (file: string, text: string, still: () => boolean): Promise<boolean> => replaced(file, text, null, still);
 
 /** The mark that a home took a one-time step, holding when. One that cannot be written leaves the step to be taken
  *  again at the next boot. */
-export const markTaken = (file: string): Promise<void> => replaced(file, `${new Date().toISOString()}\n`, null).catch(() => undefined);
+export const markTaken = (file: string): Promise<void> => replaced(file, `${new Date().toISOString()}\n`, null).then(() => undefined, () => undefined);
 
 export const paths = {
   home: HOME_DIR,

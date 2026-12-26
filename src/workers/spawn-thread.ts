@@ -1,10 +1,11 @@
 // The process thread (design §4.1, "a thin main loop"): a process is started here, beside the daemon's loop. Starting
 // one is a system call that holds the thread that makes it, and on a loaded machine it held the daemon's loop for
 // hundreds of milliseconds each time — E171 at load 14–25 (2026-10-28): a 3.8 s hold, 62% of it git's starts
-// (`core/git-output.ts`). Plain data in, plain data out (`spawn-wire.ts`).
+// (`core/git-output.ts`). A database of another program's is read here too. Plain data in, plain data out (`spawn-wire.ts`).
 import { execFile } from 'node:child_process';
+import { openTheirs } from '../memory/db.js';
 import { serveThread } from './thread-serve.js';
-import type { FromSpawn, Run, ToSpawn } from './spawn-wire.js';
+import type { FromSpawn, Rows, Run, ToSpawn } from './spawn-wire.js';
 
 /** `execFile`'s own error, as plain data: what failed, and the streams it had. */
 const failedOf = (e: Error & { readonly code?: string | number; readonly killed?: boolean; readonly signal?: string | null }): NonNullable<Extract<FromSpawn, { t: 'ran' }>['failed']> => ({
@@ -34,9 +35,15 @@ const ran = (k: number, r: Run, signal: AbortSignal): Promise<FromSpawn> =>
     child.stdin?.end(r.input);
   });
 
+const rowsOf = ({ path, sql, of }: Rows): readonly unknown[] => {
+  const db = openTheirs(path);
+  try { return db.prepare(sql).all(...of); } finally { db.close(); }
+};
+
 const running = new Map<number, AbortController>();
-serveThread((m: ToSpawn) => {
+serveThread(async (m: ToSpawn): Promise<FromSpawn | undefined> => {
   if ('stop' in m) { running.get(m.k)?.abort(); return undefined; }
+  if ('rows' in m) return { k: m.k, t: 'rows', rows: rowsOf(m.rows) };
   const controller = new AbortController();
   running.set(m.k, controller);
   return ran(m.k, m.run, controller.signal).finally(() => { running.delete(m.k); });
