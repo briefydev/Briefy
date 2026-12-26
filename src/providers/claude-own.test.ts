@@ -235,18 +235,18 @@ describe('wholeHarness', () => {
     const checks = { question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'lint', description: '' }, { label: 'types', description: '' }] };
     const put = async (profile: Profile, input: Record<string, unknown>, answers: readonly string[] = []) => {
       const { ctx, dir } = watchedCtx('own-question');
-      const cards: { readonly text: string; readonly options: readonly string[] }[] = [];
-      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options) => { cards.push({ text, options }); return Promise.resolve(answers[cards.length - 1] ?? options[0] ?? ''); } }) });
+      const cards: { readonly text: string; readonly options: readonly string[]; readonly several?: true }[] = [];
+      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options, extra) => { cards.push({ text, options, ...(extra?.several === true ? { several: true } : {}) }); return Promise.resolve(answers[cards.length - 1] ?? options[0] ?? ''); } }) });
       return { cards, said: await wholeHarness(door, '', dir).options.canUseTool?.('AskUserQuestion', input, ask) };
     };
 
-    it('puts each on a card with all it carries, and hands every answer back, saying where one choice was taken of several', async () => {
-      const { cards, said } = await put('auto-edits', { questions: [which, checks] });
+    it('puts each on a card with all it carries, says which takes several, and hands every answer back', async () => {
+      const { cards, said } = await put('auto-edits', { questions: [which, checks] }, ['sqlite', 'lint, types']);
       expect(cards).toEqual([
         { text: 'Store: Which store?\nsqlite: one file\npostgres: a server\npostgres looks like:\ndocker run postgres', options: ['sqlite', 'postgres'] },
-        { text: 'Checks: Which checks?', options: ['lint', 'types'] },
+        { text: 'Checks: Which checks?', options: ['lint', 'types'], several: true },
       ]);
-      expect(said).toEqual({ behavior: 'allow', updatedInput: { questions: [which, checks], answers: { 'Which store?': 'sqlite', 'Which checks?': 'lint (the card takes one choice, so this is the only one they could pick; others may hold too)' } } });
+      expect(said).toEqual({ behavior: 'allow', updatedInput: { questions: [which, checks], answers: { 'Which store?': 'sqlite', 'Which checks?': 'lint, types' } } });
     });
 
     // The CLI words whatever is in `answers` as the user's own, so what nobody said goes back as a refusal's message.

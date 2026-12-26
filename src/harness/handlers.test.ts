@@ -19,6 +19,7 @@ import type { Stamped } from '../core/events.js';
 import { boardPage, boardResult, frontListResult, frontToolsResult, previewResult, statusResult, STOP_NAMES_TURN, TASK_EVENT_LIMIT } from '../core/rpc.js';
 import type { Who } from '../core/hello.js';
 import { OWN_WORK_HERE } from '../core/own-work.js';
+import { NOT_SEVERAL } from '../core/card-words.js';
 import { err, ok, type Result } from '../core/result.js';
 import { holdSettings, settingIn } from '../core/setting.js';
 import { NO_AUTH } from '../evals/scripted.js';
@@ -390,6 +391,23 @@ describe('the person’s own terminal, connected', () => {
     }
     phone.abort();
     expect(offs.map((off) => off?.())).toEqual([CUT_OFF, null]);
+    await b.stop();
+  });
+
+  it('sent as a list is refused by a card that takes one, and elsewhere is what every check reads', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b);
+    const send = (params: Record<string, unknown>): unknown => handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, ...params }, undefined, () => Promise.resolve('window'));
+    const asked = b.asker.ask('push?', ['allow', 'always', 'deny'], { kind: 'permission' });
+    for (const [answer, picked] of [['deny', ['allow']], ['deny', ['always']], ['allow', ['allow']], ['deny', ['allow', 'deny']]] as const) {
+      expect(await send({ answer, picked })).toEqual(err(NOT_SEVERAL));
+      expect(b.asker.pending()).toHaveLength(1);
+    }
+    expect(await send({ answer: 'deny' })).toEqual(ok(true));
+    expect(await asked).toBe('deny');
+    // Where several are taken, the list is the answer, whatever the text beside it says.
+    const several = b.asker.ask('which checks?', ['lint', 'types'], { kind: 'question', several: true });
+    expect(await send({ answer: 'types', picked: ['lint'] })).toEqual(ok(true));
+    expect(await several).toBe('lint');
     await b.stop();
   });
 

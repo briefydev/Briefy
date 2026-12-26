@@ -70,6 +70,7 @@ describe('panelOf', () => {
     expect(panelOf({ type: 'question.answered', questionId: 'q', answer: 'y', ...stamp })).toEqual({ type: 'answered', questionId: 'q', answer: 'y' });
     expect(panelOf({ type: 'question.asked', questionId: 'q', text: 'merge?', options: ['y', 'n'], ...stamp })).toEqual({ type: 'line', text: 'merge?', options: ['y', 'n'], questionId: 'q' });
     // A card with nothing to press has no buttons here either: a line typed in the panel is a turn, not its answer.
+    expect(panelOf({ type: 'question.asked', questionId: 'q', text: 'which checks?', options: ['lint', 'types'], several: true, ...stamp })).toEqual({ type: 'line', text: 'which checks?', options: ['lint', 'types'], several: true, questionId: 'q' });
     expect(panelOf({ type: 'question.asked', questionId: 'q', text: 'which database?', options: [], ...stamp })).toEqual({ type: 'line', text: 'which database?\nanswer it in Briefy, in words — a message here is not its answer', questionId: 'q' });
     expect(panelOf({ type: 'task.failed', taskId: '3', message: 'no', ...stamp })).toEqual({ type: 'line', text: 'task #3 failed: No' });
     expect(panelOf({ type: 'browser.changed', state: 'connected', tabs: 1, port: 1, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0, ...stamp })).toBeNull();

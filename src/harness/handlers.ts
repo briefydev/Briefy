@@ -31,7 +31,7 @@ import { readPreview } from './preview.js'; import { imageHandlers } from './tas
 import { buildStamp } from './install.js';
 import { goalAsks, readyGoals } from './goal-report.js';
 import { cancelParams, planFileParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysIn, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
-import { err, mapErr, mapOk, ok, type Result } from '../core/result.js';
+import { NOT_SEVERAL } from '../core/card-words.js'; import { err, mapErr, mapOk, ok, type Result } from '../core/result.js';
 import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
 import { pinHeard, tasksHere } from './assign.js';
@@ -88,8 +88,8 @@ const saidOn = async ({ answer, via, door }: z.infer<typeof answerParams>, by: W
 /** Whether an answer is one of the card's own and no input: one picked for a question the worker of the user's own work put is, but where
  *  only this machine's terminal answers the card: elsewhere it is refused, and moves nothing. An option another sender picks on a
  *  permission prompt carries none of their words, so it is no input to the task. */
-const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, answer: string, { own }: { readonly own: boolean }): boolean =>
-  card !== undefined && (card.kind === 'permission' ? answersCard(card, answer) : card.options.includes(answer)) && !(card.toWorker === true && own && card.here !== true);
+const onlyPicked = (card: ReturnType<Booted['asker']['pending']>[number] | undefined, { answer, picked }: Pick<z.infer<typeof answerParams>, 'answer' | 'picked'>, { own }: { readonly own: boolean }): boolean =>
+  card !== undefined && (card.kind === 'permission' ? answersCard(card, answer) : (picked ?? [answer]).every((a) => card.options.includes(a))) && !(card.toWorker === true && own && card.here !== true);
 /** Each attachment's lines in flight, whichever of its tables took them. */
 const lines = new WeakMap<Booted, { n: number }>();
 
@@ -285,11 +285,11 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who, typedIn, signal) => {
     // Words typed on the card are a line of whoever sent them, as `turn.run` takes theirs.
     const by = await who?.(), sent = await saidOn(p, by, { typedIn, cut: who === undefined ? signal : undefined });
-    const heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open();
-    const about = [card?.taskId, card?.goalId].find((id) => id !== undefined && id !== '');
-    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : who === undefined ? 'phone' : 'owner', { off: callCut(who, signal), sent }) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
+    const heard = await heardFrom(who), open = () => asker.pending().find((q) => q.questionId === p.questionId), card = open(); if (p.picked !== undefined && card !== undefined && card.several !== true) return err(NOT_SEVERAL);
+    const about = [card].flatMap((q) => [q?.taskId, q?.goalId]).find((id) => id !== undefined && id !== '');
+    const close = (): Result<true, string> => { const no = notAnswered(by, open()); return no !== null ? err(no) : asker.answer(p.questionId, p.answer, by === 'here' ? by : who === undefined ? 'phone' : 'owner', { off: callCut(who, signal), sent, picked: p.picked }) ? ok(true) : err(closedLine(asker.closed(p.questionId))); };
     // Any answer that is input is heard for the work first, which takes down the prompt of an agent that moves: the text then goes to the one after it.
-    return about === undefined || by === 'child' || onlyPicked(card, p.answer, { own: front.ownContext(about) }) ? close() : heard(about, () => (card?.kind === 'permission' && open() === undefined ? mapOk(b.tasks.tell(about, p.answer), () => `#${about} is starting again in the sandbox with your text`) : close()));
+    return about === undefined || by === 'child' || onlyPicked(card, p, { own: front.ownContext(about) }) ? close() : heard(about, () => (card?.kind === 'permission' && open() === undefined ? mapOk(b.tasks.tell(about, p.answer), () => `#${about} is starting again in the sandbox with your text`) : close()));
   }));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
   // at a card: the sentence a late answer is refused with (`ask.ts closedLine`), and never a guess at it.

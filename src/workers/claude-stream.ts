@@ -42,7 +42,7 @@ import { guardRefusal } from './tool-calls.js';
  *  questions and their options come out of its input and go on a card of Briefy's, which is answered from
  *  memory, by the developer, or parked — and the answer is what the model reads back (P1 accept 2). */
 export const ASK_TOOL = 'AskUserQuestion';
-const askInput = z.object({ questions: z.array(z.object({ question: z.string(), options: z.array(z.object({ label: z.string() })).default([]) })).min(1) });
+const askInput = z.object({ questions: z.array(z.object({ question: z.string(), multiSelect: z.boolean().default(false), options: z.array(z.object({ label: z.string() })).default([]) })).min(1) });
 
 /** What the session learns as its messages go past: the running cost the vendor reports cumulatively, the id of
  *  the session itself — the one thing `--resume` needs to open a real terminal on this conversation — and the
@@ -403,15 +403,15 @@ async function* sendOnce(s: Sending, input: string, steered: Steered, o: { reado
 
 /** The questions on one `AskUserQuestion` call, each with the labels it offered; empty when the input is not
  *  shaped like one — a tool the vendor renamed under us must not become a silent allow (R23). */
-export const questionsIn = (input: unknown): readonly { readonly question: string; readonly options: readonly string[] }[] => {
+export const questionsIn = (input: unknown): readonly { readonly question: string; readonly options: readonly string[]; readonly several?: true }[] => {
   const parsed = askInput.safeParse(input);
-  return parsed.success ? parsed.data.questions.map((q) => ({ question: q.question, options: q.options.map((o) => o.label) })) : [];
+  return parsed.success ? parsed.data.questions.map((q) => ({ question: q.question, options: q.options.map((o) => o.label), ...(q.multiSelect ? { several: true } : {}) })) : [];
 };
 
 /** Each question's answer; none where the call cannot be read. `signal`: the call's cancel, where the vendor hands one over
  *  (`onAsk`). */
 const answered = (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal?: AbortSignal): Promise<readonly { readonly question: string; readonly said: AskSaid }[]> =>
-  Promise.all(questionsIn(input).map(async (q) => ({ question: q.question, said: await o.onAsk(q.question, q.options, signal) })));
+  Promise.all(questionsIn(input).map(async (q) => ({ question: q.question, said: await o.onAsk(q.question, q.options, signal, q.several === true ? { several: true } : undefined) })));
 
 const NOBODY = 'nobody is at this terminal to answer: put the question in your report’s needs_answer, take the safer option and carry on';
 

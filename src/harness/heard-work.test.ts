@@ -88,7 +88,7 @@ const worker = (log: Log, does: Doing): WorkerAdapter => {
         if (!open && does.asks === 'sandboxed') log.decided.push(await channels.onPermission(CLEANUP));
         if (!open) { yield reportEvent('kept the old name'); return; }
         if (does.checkpoints === true) { yield { type: 'output', output: emptyCheckpoint({ goal: 'rename the notes', needs_answer: [QUESTION] }) }; return; }
-        if (does.wonders !== undefined) log.answers.push(wordsOf(await channels.onAsk(QUESTION, [PICKED, 'memos'], undefined, does.wonders === 'owner' ? 'owner' : undefined)));
+        if (does.wonders !== undefined) log.answers.push(wordsOf(await channels.onAsk(QUESTION, [PICKED, 'memos'], undefined, does.wonders === 'owner' ? { whose: 'owner' } : undefined)));
         if (does.asks === 'open') {
           const decided = await channels.onPermission(CLEANUP);
           log.decided.push(decided);

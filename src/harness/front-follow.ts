@@ -95,11 +95,11 @@ export const handedOut = (o: { readonly bus: Pick<EventBus, 'subscribe'>; readon
 export const cutAmong = (store: Parameters<typeof cutHolds>[0], ids: readonly string[]): boolean => ids.some(cutIn(store));
 
 /** A worker's question, as the chat is asked it. */
-type WorkerQuestion = { readonly taskId: string; readonly question: string; readonly options: readonly string[] };
+type WorkerQuestion = { readonly taskId: string; readonly question: string; readonly options: readonly string[]; readonly several?: true | undefined };
 /** The chat's answer in its own words; null where it was asked and gave none, undefined where the work is none it filed, or a cut-off phone's. */
 export type AskChat = (q: WorkerQuestion, signal?: AbortSignal) => Promise<string | null | undefined>;
 const asked = (q: WorkerQuestion): string =>
-  `${EVENT_PREFIX}the worker on task #${q.taskId} asks: “${q.question}”${q.options.length === 0 ? '' : ` · it offers: ${q.options.join(' | ')}`}\n${FRONT_ONLY}if what the user asked for settles it, /tell ${q.taskId} your answer. If it does not, tell the worker nothing and say you do not know: the question goes on without you.`;
+  `${EVENT_PREFIX}the worker on task #${q.taskId} asks: “${q.question}”${q.options.length === 0 ? '' : ` · it offers${q.several === true ? ', and takes several' : ''}: ${q.options.join(' | ')}`}\n${FRONT_ONLY}if what the user asked for settles it, /tell ${q.taskId} your answer. If it does not, tell the worker nothing and say you do not know: the question goes on without you.`;
 
 type ChatAnswers = { readonly ask: AskChat; /** Whether the turn running is the one given to that task's question. */ readonly waits: (taskId: string) => boolean;
   /** The chat's own tells, one to a task whose question is open taken as its answer. */ readonly heard: <T extends { readonly tell: TaskControls['tell'] }>(tasks: T) => T };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_HERE } from '../core/card-words.js';
+import { CARD_HERE, CARD_SENDS_ONE } from '../core/card-words.js';
 import { err, ok, type Result } from '../core/result.js';
 import { card, inboundAnswer, outbound, sendAnswer } from './outbound.js';
 
@@ -37,6 +37,8 @@ describe('relay mapping', () => {
     expect(card({ questionId: 'q2', text: 'the token?', options: ['skip'], consequences: { skip: 'nothing is kept' }, secret: true })).toEqual({ text: 'the token?\nskip — nothing is kept\na secret: answer it in Briefy, where it shows as dots — never type it here', questionId: 'q2' });
   });
   it('gives a card only this machine’s terminal answers no buttons, and says where that is', () => {
+    // One press sends one answer: a card that takes several says so, and keeps its buttons.
+    expect(card({ questionId: 'q3', text: 'which checks?', options: ['lint', 'types'], several: true })).toEqual({ text: `which checks?\n${CARD_SENDS_ONE}`, options: ['lint', 'types'], questionId: 'q3' });
     expect(card({ questionId: 'q1', text: 'run: ls', options: ['allow', 'deny'], here: true })).toEqual({ text: `run: ls\n${CARD_HERE}`, questionId: 'q1' });
   });
 

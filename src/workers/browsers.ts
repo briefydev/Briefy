@@ -55,7 +55,7 @@ const cardSaid = (refusal: string | null): CardSaid => (refusal === null ? 'allo
 const eitherOf = (signal: AbortSignal | undefined, over: AbortSignal | undefined): AbortSignal | undefined => (signal === undefined || over === undefined ? signal ?? over : AbortSignal.any([signal, over]));
 /** The one place the two answers a goal needs are made from a worker's channels: a card allowed is one the gate
  *  did not refuse; a question answered with nothing is no answer. */
-const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req, over) => cardSaid(denialOf(await channels.onPermission(req, eitherOf(signal, over)))), question: async (what, over) => wordsOf(await channels.onAsk(what, [], eitherOf(signal, over), 'owner')), choose: async (what, options) => wordsOf(await channels.onAsk(what, options, signal)) });
+const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req, over) => cardSaid(denialOf(await channels.onPermission(req, eitherOf(signal, over)))), question: async (what, over) => wordsOf(await channels.onAsk(what, [], eitherOf(signal, over), { whose: 'owner' })), choose: async (what, options) => wordsOf(await channels.onAsk(what, options, signal)) });
 /** The goal's model doors, on the task's own worker: a cancelled goal cannot submit another decision into a newer drive
  *  while its old work unwinds. */
 const driveSeed = (worker: WorkerDrive, signal?: AbortSignal): Pick<GoalDeps, 'signal' | 'once' | 'cheap' | 'zoom'> => {

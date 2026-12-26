@@ -1,11 +1,12 @@
 // The keys that answer a card (§4a S5): arrows walk the choices, a letter goes to its own, Enter takes the one
 // you are on, a digit answers directly, and what you type instead becomes the answer in your own words. The login card's
 // keys live here too, because the two cards stand in the same place.
-import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, enterOff, movedOver, walkable, type CardChoice } from './card-model.js';
+import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, enterOff, movedOver, tickedOn, toggled, walkable, type CardChoice } from './card-model.js';
 import { takesWords } from './derive.js';
 import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
 import { OPTION_DIGITS } from './keys.js';
+import { pickedSaid } from '../core/card-words.js';
 import { MASKED } from '../core/events.js';
 import { forWord } from '../core/schema.js';
 import type { Login, Question } from './state.js';
@@ -21,14 +22,26 @@ const SAID: Readonly<Record<string, string>> = { allow: 'allowed once', session:
 /** What `question.answer` is sent for an answer: the answer goes to the repo that asked (17.1) — a card from another
  *  repo is drawn here with its name, and its asker is that repo's. The click path (`engine/switch.ts answerCardIn`)
  *  said so from the start, the keys never did, and every `y` at such a card was refused (#79, 2026-09-20). The
- *  shell's card (`clients/say-answer.ts`) sends the same. */
-export const answerParams = (q: Question, answer: string): Record<string, string> => ({ questionId: q.questionId, answer, ...(q.repo === undefined || q.repo === '' ? {} : { repo: q.repo }) });
+ *  shell's card (`clients/say-answer.ts`) sends the same. `picked`: each answer to a card that takes several. */
+export const answerParams = (q: Question, answer: string, picked?: readonly string[]): Readonly<Record<string, string | readonly string[]>> => ({ questionId: q.questionId, answer, ...(picked === undefined ? {} : { picked }), ...(q.repo === undefined || q.repo === '' ? {} : { repo: q.repo }) });
 
 /** The words for an answer taken, in the corner and in the shell alike: what it makes true, else what it is. A
  *  secret card's words are said as dots (T43). */
 export const saidFor = (q: Question, answer: string): string => `${q.taskId === undefined ? 'briefy' : `#${q.taskId}`} · ${q.secret === true ? MASKED : forWord(q.outcomes ?? {}, answer, forWord(SAID, answer, answer))}`;
 
-export const answerWith = (q: Question, answer: string): Command[] => [rpc('question.answer', answerParams(q, answer), saidFor(q, answer)), p({ choice: 0, answering: null, cardHidden: null, modalScroll: 0 })];
+export const answerWith = (q: Question, answer: string, picked?: readonly string[]): Command[] => [rpc('question.answer', answerParams(q, answer, picked), saidFor(q, answer)), p({ choice: 0, answering: null, cardHidden: null, modalScroll: 0 })];
+
+/** Every option ticked on the card, sent as its answer; with none ticked nothing goes, and that is said. */
+const sendTicked = (c: KeyContext, q: Question): Command[] => {
+  const picked = tickedOn(c.ui, q);
+  return picked.length === 0 ? [{ type: 'say', text: 'nothing is ticked yet: a number ticks its answer', note: 'hint' }] : answerWith(q, pickedSaid(picked), picked);
+};
+
+/** An option of a card that takes several, ticked or unticked, with the bar on it. */
+export const tick = (ui: Ui, q: Question, option: string): Command => {
+  const choice = walkable(q).findIndex((ch) => ch.answer === option);
+  return p({ ticks: { ...ui.ticks, [q.questionId]: toggled(tickedOn(ui, q), option) }, choice, answering: null, ...movedOver(ui, q.questionId, choice) });
+};
 
 /** A key that names a choice: its own letter, or the digit of its place in the walkable list. */
 const hotAnswer = (q: Question, input: string): string | null => {
@@ -105,7 +118,19 @@ const scrolled = (c: KeyContext): Command[] | null => {
 };
 
 /** An Enter that answers nothing says so, and what does. */
-const ENTER_OFF: Command = { type: 'say', text: 'Enter answers after ↑ or ↓ moves to an answer. A number answers at once.', note: 'hint' };
+const enterIsOff = (q: Question): Command => ({ type: 'say', text: `Enter answers after ↑ or ↓ moves to an answer. A number ${q.several === true ? 'ticks its answer' : 'answers at once'}.`, note: 'hint' });
+
+/** The row Enter is pressed on, taken: the field opened, the ticked sent, an option ticked, or the answer given. */
+const taken = (c: KeyContext, q: Question, at: number): Command[] | null => {
+  const chosen = walkable(q)[at];
+  if (chosen === undefined) return null;
+  // Enter on the field opens it, which is what landing on it with the arrows does — a card whose field is its
+  // only row is never landed on, so Enter was the one way in and it did nothing (#62). Once open, Enter on the
+  // empty field does nothing: it is already waiting to be typed into.
+  if (chosen.words === true) return c.ui.answering === q.questionId ? null : [p({ answering: q.questionId, choice: at })];
+  if (chosen.send === true) return sendTicked(c, q);
+  return q.several === true ? [tick(c.ui, q, chosen.answer)] : answerWith(q, chosen.answer);
+};
 
 /** ↑↓ ←→ and Tab walk the choices you can land on; Enter takes the one the bar is on. Taking the `words` row
  *  answers nothing — it puts the caret in the row, and the line typed there is the answer. Null: not a movement key. */
@@ -115,16 +140,7 @@ const cardNav = (c: KeyContext): Command[] | null => {
   const walk = walkable(q);
   if (walk.length === 0) return null;
   const at = barAt(q, c.ui.choice);
-  if (c.key.return && blankDraft(c.editor.text)) {
-    if (enterOff(c.ui, q)) return [ENTER_OFF];
-    const chosen = walk[at];
-    if (chosen === undefined) return null;
-    // Enter on the field opens it, which is what landing on it with the arrows does — a card whose field is its
-    // only row is never landed on, so Enter was the one way in and it did nothing (#62). Once open, Enter on the
-    // empty field does nothing: it is already waiting to be typed into.
-    if (chosen.words === true) return c.ui.answering === q.questionId ? null : [p({ answering: q.questionId, choice: at })];
-    return answerWith(q, chosen.answer);
-  }
+  if (c.key.return && blankDraft(c.editor.text)) return enterOff(c.ui, q) ? [enterIsOff(q)] : taken(c, q, at);
   return moved(c, { walk, at, id: q.questionId });
 };
 
@@ -151,9 +167,12 @@ export const inRow = (q: Question): Partial<Ui> => {
 /** A question that only shows its change (the chat's own edit) has nothing to rewrite: `e` is a plan's or a permission's. */
 const edits = (q: Question): boolean => q.kind === 'plan' || (q.kind === 'permission' && q.input !== undefined);
 
+/** The number of the row that sends the ticked options. */
+export const sendsTicked = (q: Question, input: string): boolean => q.several === true && input !== '' && input === OPTION_DIGITS[walkable(q).findIndex((ch) => ch.send === true)];
+
 /** A key the card itself reads, or the one that lists every key. */
 const cardReads = (q: Question, input: string): boolean =>
-  answerFor(q, input) !== null || opensWords(q, input) || input === '?' || (input === 'v' && q.input !== undefined) || (input === 'e' && edits(q));
+  answerFor(q, input) !== null || opensWords(q, input) || sendsTicked(q, input) || input === '?' || (input === 'v' && q.input !== undefined) || (input === 'e' && edits(q));
 
 /** Words at a card's set answers: they are your line's. Several characters at once are never its keys, so text sent in
  *  one piece cannot answer it. */
@@ -242,6 +261,14 @@ const picked = (c: KeyContext, q: Question, answer: string): Command[] | null =>
   return choice < 0 ? null : [p({ choice, ...movedOver(c.ui, q.questionId, choice) })];
 };
 
+/** A digit takes its option, or ticks it where the card takes several; a letter only moves to it. */
+const optionKey = (c: KeyContext, q: Question, input: string): Command[] | null => {
+  const chosen = answerFor(q, input);
+  if (chosen === null) return null;
+  if (!OPTION_DIGITS.includes(input)) return picked(c, q, chosen);
+  return q.several === true ? [tick(c.ui, q, chosen)] : answerWith(q, chosen);
+};
+
 const cardKey = (c: KeyContext, input: string): Command[] | null => {
   const q = c.question;
   if (!q) return null;
@@ -251,9 +278,7 @@ const cardKey = (c: KeyContext, input: string): Command[] | null => {
   // generic `e` does for every other card's input, would be editing a copy nothing reads (§1).
   if (input === 'e' && q.kind === 'plan') return [{ type: 'edit-plan' }];
   if (input === 'e' && edits(q)) return [p(inRow(q)), { type: 'edit', action: { type: 'set', text: `edit:${JSON.stringify(q.input)}` } }];
-  const chosen = answerFor(q, input);
-  if (chosen === null) return null;
-  return OPTION_DIGITS.includes(input) ? answerWith(q, chosen) : picked(c, q, chosen);
+  return sendsTicked(q, input) ? sendTicked(c, q) : optionKey(c, q, input);
 };
 
 /** `l` signs in — or, for a key refused, runs `/key` for a new one — `u` switches to the login that still works, `n` puts the

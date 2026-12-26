@@ -5,7 +5,7 @@ import { WORKER } from '../core/budgets.js';
 import { toldWords, type EventBus, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
 import type { Store } from '../memory/store.js';
-import { UNANSWERED_ASK, wordsOf, type AskSaid, type WorkerRef } from '../workers/adapter.js';
+import { UNANSWERED_ASK, wordsOf, type AskSaid, type HowAsked, type WorkerRef } from '../workers/adapter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { NOT_DIALLED_HERE, type Profile } from '../core/profile.js';
 import { dialSettles, nobodyAskedFor } from './never.js';
@@ -13,7 +13,7 @@ import { decided, tellAnswers, SAFEST, SUPERVISED, type Answer, type Ask, type S
 import { orThrow, type Result } from '../core/result.js';
 import { filedEvent } from '../memory/task-filing.js';
 import type { AskChat } from './front-follow.js';
-import { secretsHidden } from '../providers/keys.js';
+import { secretsHidden } from '../providers/keys.js'; import { onlyOne } from '../core/card-words.js';
 
 export type Answerer = {
   /** Retry card answers once the runner has finished testing or acquired the worker for a resumed task. */
@@ -29,7 +29,7 @@ export type Answerer = {
 };
 
 /** **Who asks**: its task, every leg of it one asker, else the worker itself. Cards and kept answers are held by asker and let go when it ends, so none passes to another. */
-type AskedBy = Pick<WorkerRef, 'taskId' | 'workerId' | 'open'> & { /** Only the person can say: a code sent to them, a CAPTCHA. */ readonly whose?: 'owner' | undefined };
+type AskedBy = Pick<WorkerRef, 'taskId' | 'workerId' | 'open'> & HowAsked;
 const askerOf = (by: AskedBy): string => by.taskId ?? `worker ${by.workerId}`;
 type Deps = {
   readonly store: Store;
@@ -100,7 +100,7 @@ const createCards = (asker: Asker): Cards => {
     // Named here, as the gate names its own: a repo's asker lists the machine's cards beside its own.
     const id = cardId('a', ref.taskId);
     // The dial's to take: one up when the dial reaches full-auto is answered as full-auto would have, by the supervisor below.
-    const said = asker.ask([ref.text ?? ref.question, ...(ref.why === undefined ? [] : [ref.why])].join('\n'), ref.options, { id, taskId: ref.taskId, kind: 'question', toWorker: true, dialTakes: ref.open === true ? 'here' : true, ...(ref.waited === false ? {} : { stopsWithTask: true }) });
+    const said = asker.ask([ref.text ?? ref.question, ...(ref.why === undefined ? [] : [ref.why])].join('\n'), ref.options, { id, taskId: ref.taskId, kind: 'question', toWorker: true, ...(ref.several === true ? { several: true } : {}), dialTakes: ref.open === true ? 'here' : true, ...(ref.waited === false ? {} : { stopsWithTask: true }) });
     const card = { said, id, ref, waiting: 0 };
     up.set(key, card);
     void said.then(() => up.delete(key));
@@ -178,7 +178,7 @@ const fromUser = (held: Held, ref: Ref, signal?: AbortSignal, late?: (answer: st
       signal?.removeEventListener('abort', cancelled);
       const timedOut = !waiting;
       waiting = false;
-      const given = answer === NO_CLIENT ? null : answer === SAFEST ? SUPERVISED.text : answer;
+      const given = answer === NO_CLIENT ? null : [SAFEST, onlyOne(SAFEST)].includes(answer) ? SUPERVISED.text : answer;
       if (given !== null && !NOBODYS.has(given)) {
         held.late.set(keyOf(ref), given);
         if (timedOut) late?.(given);
@@ -217,7 +217,7 @@ const decide = (deps: Deps, o: { readonly taskId: string; readonly question: str
 };
 
 /** One question, as every path here names it. */
-type Ref = { readonly by: string; readonly taskId: string; readonly question: string; readonly options: readonly string[]; readonly text?: string; readonly waited?: false; readonly whose?: 'owner' | undefined; /** Asked by a worker that runs open: a dial set elsewhere does not settle it. */ readonly open?: true | undefined; /** Why it is a card although the dial asks nobody. */ readonly why?: string };
+type Ref = { readonly by: string; readonly taskId: string; readonly question: string; readonly options: readonly string[]; readonly text?: string; readonly waited?: false; /** Asked by a worker that runs open: a dial set elsewhere does not settle it. */ readonly open?: true | undefined; /** Why it is a card although the dial asks nobody. */ readonly why?: string } & HowAsked;
 
 /** Who actually answered, in the one word the event carries. A late answer the developer gave to a card that
  *  had already timed out is still theirs, so it stays `user` (P1). */
@@ -363,7 +363,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
    *  whose card is up, which is the user's already. None is guessed from memory: the rules kept are in the worker's brief. */
   const known = async (asked: Ref, signal?: AbortSignal): Promise<{ readonly chat: boolean; readonly chatAsked: boolean; readonly answer: string | null }> => {
     const late = held.late.get(keyOf(asked));
-    const said = late !== undefined || asked.taskId === '' || asked.whose === 'owner' || ownerFirst.has(keyOf(asked)) ? undefined : await deps.askChat?.({ taskId: asked.taskId, question: asked.question, options: asked.options }, signal);
+    const said = late !== undefined || asked.taskId === '' || asked.whose === 'owner' || ownerFirst.has(keyOf(asked)) ? undefined : await deps.askChat?.({ taskId: asked.taskId, question: asked.question, options: asked.options, several: asked.several }, signal);
     return { chat: typeof said === 'string', chatAsked: said === null, answer: said === undefined || said === null ? late ?? null : `Briefy’s chat answered for the owner: ${said}` };
   };
   const withWhy = (from: Ref): Ref => (nobodyAskedFor(deps.dial?.() ?? BELOW_FULL_AUTO) && !dialSettles(deps, from) ? { ...from, why: NOT_DIALLED_HERE } : from);
@@ -384,7 +384,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
   };
   return {
     flush: delivery.flush, gone,
-    ask: async (by, question, options, signal) => (await one({ by: askerOf(by), taskId: by.taskId ?? '', question, options, whose: by.whose, open: by.open }, signal)) ?? PARKED,
+    ask: async (by, question, options, signal) => (await one({ by: askerOf(by), taskId: by.taskId ?? '', question, options, whose: by.whose, several: by.several, open: by.open }, signal)) ?? PARKED,
     answer: async (taskId, questions, leftOpen = [], { open } = {}) => {
       held.cards.settle(taskId, (q) => !questions.includes(q) && !leftOpen.includes(q));
       if (questions.length === 0) return '';

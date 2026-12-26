@@ -115,7 +115,7 @@ export type OwnDoor = {
   /** Whether Briefy decides this call, a card or a copy kept first, even where the CLI's own settings allow it (`tools/weighed.ts asksFirst`). */
   readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
   /** A question of the harness's own, put to the person as `ask_user` puts one: what they answered, or why nobody did. */
-  readonly question?: (text: string, options: readonly string[], signal?: AbortSignal) => Promise<Result<string, string>>;
+  readonly question?: (text: string, options: readonly string[], signal?: AbortSignal, /** More than one option may be the answer. */ several?: boolean) => Promise<Result<string, string>>;
   /** Whether a call to one of Briefy's own tools waits while the harness plans (`tools/planning.ts heldInPlan`). */
   readonly held?: (tool: string, input: unknown) => Promise<boolean>;
   /** A finished plan, put to the person: null to go ahead with it, else why not, in the words the model reads. */

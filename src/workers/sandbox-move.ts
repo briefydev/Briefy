@@ -93,14 +93,14 @@ export const startOf = ({ open, opened = false, backend, session }: { readonly o
         return cards.signal.aborted ? { refused: MOVED_CALL } : said;
       },
       // A question the call no longer waits on is the task's: its answer is a message, which the next worker reads.
-      onAsk: async (question, options, signal, whose) => {
+      onAsk: async (question, options, signal, how) => {
         const call = new AbortController(), detach = onAbort(cards.signal, () => { call.abort(); });
-        try { return await onAsk(question, options, until(signal, call.signal), whose); } finally { detach(); }
+        try { return await onAsk(question, options, until(signal, call.signal), how); } finally { detach(); }
       },
     }),
     gate: ({ onPermission, onAsk }) => ({
       onPermission: (req, signal) => (left() ? Promise.resolve({ refused: MOVED_CALL }) : onPermission(req, signal)),
-      onAsk: (question, options, signal, whose) => (left() ? Promise.resolve(MOVED_CALL) : onAsk(question, options, signal, whose)),
+      onAsk: (question, options, signal, how) => (left() ? Promise.resolve(MOVED_CALL) : onAsk(question, options, signal, how)),
     }),
     forbid: (rule) => (tool, input, id) => (left() ? MOVED_CALL : rule(tool, input, id)),
   };

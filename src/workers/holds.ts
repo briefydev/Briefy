@@ -162,7 +162,7 @@ export const createHolds = (o: Options): Holds => {
           spend.delete(key);
           return spent === undefined ? waits.permission(req, ask.onPermission(req, signal)) : Promise.resolve(spent);
         },
-        onAsk: (question, options, signal, whose) => waits.question(question, options, ask.onAsk(question, options, signal, whose)),
+        onAsk: (question, options, signal, how) => waits.question(question, options, ask.onAsk(question, options, signal, how)),
         calling: async (work) => {
           calls.set(workerId, (calls.get(workerId) ?? 0) + 1);
           try {

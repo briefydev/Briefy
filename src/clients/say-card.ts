@@ -6,11 +6,11 @@
 // words opens a line on its words key, and a secret card's words are echoed as dots. Nothing here is reached by a
 // program: `--json` is a program's, and so is any stream that is not a terminal — a card is the person's word, and
 // an agent answering one would be the agent approving its own push (`mcp.ts`).
-import { CARD_HERE } from '../core/card-words.js';
+import { CARD_HERE, pickedSaid } from '../core/card-words.js';
 import { createDecoder, type Input } from '../engine/input.js';
 import { rawRead, type TermIo } from '../engine/terminal.js';
-import { answerFor, opensWords } from '../ui/card-keys.js';
-import { walkable, type CardChoice } from '../ui/card-model.js';
+import { answerFor, opensWords, sendsTicked } from '../ui/card-keys.js';
+import { toggled, walkable, type CardChoice } from '../ui/card-model.js';
 import { OPTION_DIGITS } from '../ui/keys.js';
 import { repoCalled } from '../ui/repo-name.js';
 import type { Question } from '../ui/state.js';
@@ -32,7 +32,7 @@ const letterOf = (c: CardChoice): string => (c.key === '' || OPTION_DIGITS.inclu
 export const cardLines = (q: Question): string => {
   if (q.options.length === 0) return `${askedBy(q)}\n${wordsPrompt(q)}\n> `;
   const rows = walkable(q).map((c, i) => `  ${OPTION_DIGITS[i] ?? ' '} ${letterOf(c)}  ${c.label}${c.cost === undefined ? '' : ` — ${c.cost}`}`);
-  return `${askedBy(q)}\n${rows.join('\n')}\npress a row's number or letter (Enter alone does nothing) — ${q.here === true ? 'Briefy’s own window here can answer it too' : 'briefy and your phone can answer it too'}\n`;
+  return `${askedBy(q)}\n${rows.join('\n')}\n${q.several === true ? 'more than one can be right: a number ticks or unticks its row, and Enter sends the ticked ones' : "press a row's number or letter (Enter alone does nothing)"} — ${q.here === true ? 'Briefy’s own window here can answer it too' : 'briefy and your phone can answer it too'}\n`;
 };
 
 /** A card where no person is at the terminal: what it asks, its answers, and where the person answers it — the room
@@ -40,10 +40,10 @@ export const cardLines = (q: Question): string => {
 export const cardElsewhere = (q: Question, cwd: string): string => [askedBy(q), ...q.options.map((o) => `  · ${o}`), q.here === true ? `${CARD_HERE}, in ${cwd}` : `the person answers it in briefy, in ${cwd}, or on their phone`].join('\n');
 
 /** What a person did at the card: an answer, ^C, or nothing before the read was stopped. */
-export type Took = { readonly answer: string } | 'quit' | 'stopped';
+export type Took = { readonly answer: string; /** Each answer, on a card that takes several. */ readonly picked?: readonly string[] } | 'quit' | 'stopped';
 
 /** The line open at a card that takes words, and what is typed in it. */
-type Typing = { on: boolean; text: string };
+type Typing = { on: boolean; text: string; ticked: readonly string[] };
 type Key = Extract<Input, { kind: 'key' }>;
 
 /** What is typed, echoed — as dots on a secret card, as the room's composer echoes one (`cockpit-talk.ts`). */
@@ -62,24 +62,41 @@ const erased = (io: TermIo, t: Typing): null => {
   return null;
 };
 
+/** What goes to the card: the words or the option — on a card that takes several, all that is ticked and any words. */
+const sends = (q: Question, t: Typing, words: readonly string[]): Took | null => {
+  if (q.several !== true) return words[0] === undefined ? null : { answer: words[0] };
+  const picked = [...q.options.filter((o) => t.ticked.includes(o)), ...words];
+  return picked.length === 0 ? null : { answer: pickedSaid(picked), picked };
+};
+
+/** An option ticked or unticked, and what is ticked now said under the card. */
+const ticks = (io: TermIo, q: Question, t: Typing, option: string): null => {
+  t.ticked = toggled(t.ticked, option);
+  io.stdout.write(`ticked: ${t.ticked.length === 0 ? 'nothing' : pickedSaid(q.options.filter((o) => t.ticked.includes(o)))}\r\n`);
+  return null;
+};
+
 /** A key while the line is open: Enter sends what is typed — never nothing — and Backspace takes a character back. */
 const onLine = (io: TermIo, q: Question, t: Typing, k: Key): Took | null => {
-  if (k.key.return) return t.text.trim() === '' ? null : { answer: t.text };
+  if (k.key.return) return t.text.trim() === '' ? null : sends(q, t, [t.text]);
   if (k.key.backspace || k.key.delete) return erased(io, t);
   return k.key.ctrl || k.key.meta || k.input === '' ? null : typed(io, q, t, k.input);
 };
 
+const given = (io: TermIo, q: Question, t: Typing, answer: string): Took | null => (q.several === true ? ticks(io, q, t, answer) : { answer });
+
 /** A key at the card's rows: a row's own letter or digit answers it; the words key opens the line. Raw mode ends no
  *  line itself, so the line opened is started with a return of its own. */
 const pressed = (io: TermIo, q: Question, t: Typing, k: Key): Took | null => {
-  if (k.key.ctrl || k.key.meta || k.key.return || k.input === '') return null;
+  if (k.key.return || sendsTicked(q, k.input)) return sends(q, t, []);
+  if (k.key.ctrl || k.key.meta || k.input === '') return null;
   if (opensWords(q, k.input)) {
     t.on = true;
     io.stdout.write(`\r\n${wordsPrompt(q)}\r\n> `);
     return null;
   }
   const answer = answerFor(q, k.input);
-  return answer === null ? null : { answer };
+  return answer === null ? null : given(io, q, t, answer);
 };
 
 const took = (io: TermIo, q: Question, t: Typing, i: Input): Took | null => {
@@ -95,7 +112,7 @@ const took = (io: TermIo, q: Question, t: Typing, i: Input): Took | null => {
 export const readCard = (io: TermIo, q: Question, stop: Promise<unknown>): Promise<Took> =>
   new Promise((resolve) => {
     const decoder = createDecoder();
-    const t: Typing = { on: q.options.length === 0, text: '' };
+    const t: Typing = { on: q.options.length === 0, text: '', ticked: [] };
     let done = false;
     const finish = (how: Took): void => {
       if (done) return;

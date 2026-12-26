@@ -216,6 +216,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   A stop leaves one of Briefy's own tools behind after a second where it only reads and does not end, and says so; it
   waits for one that may change something.
   While a card is up, <kbd>Enter</kbd> answers the card.
+  Where a question takes several answers, a number or <kbd>Enter</kbd> ticks one, and **Send the ticked answers** sends
+  them together, with any words of your own. The phone's page, the side panel and `briefy say --wait` tick the same
+  way. A button in Slack or Telegram sends one answer: the card says so there, and the agent is told others may hold too.
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,

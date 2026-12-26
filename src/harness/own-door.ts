@@ -106,7 +106,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       return (asked.person ? null : unasked(call, at)) ?? dialled(await ownTool(call, at.cwd, ctx.cwd), at, asked);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
-    question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),
+    question: (text, options, signal, several) => askPerson(text, options, { ctx: o.context(), signal, several }),
     held: (tool, input) => heldInPlan(tool, input, o.context()),
     plan: (plan, file) => askPlan(plan, file, o.context()),
     waited: cards.waited, over: cards.over, left: cards.left,

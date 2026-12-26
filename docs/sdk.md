@@ -47,7 +47,7 @@ the card already up ends `asked`. A review that sends the work back starts it ag
 that work does.
 
 Exit 2 is a line `say` cannot read. In a person's terminal (stdin and stdout both a terminal, no `--json`), a card is
-drawn right there with the room's keys and answered with one key — Enter alone does nothing — and the wait goes on;
+drawn right there with the room's keys and answered with one key — Enter alone does nothing, except on a card that takes several, where numbers tick and Enter sends the ticked ones — and the wait goes on;
 ^C there exits 130 and leaves the card open. A bare `briefy say y` there answers the one card open in the repo, and
 with several open it lists them and answers none; a card open in another project is never answered so, and where only
 that one takes the line it says so and sends nothing. While a card that names no folder is open (a
@@ -200,7 +200,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `transcript.since` | `seq`, `limit?` (≤ 2000, 400 unset) | the conversation after that event, oldest first, and `more` where a resume cannot cover the gap (read the room afresh) |
 | `board.since` | `at` | this repo's rows written after that time or in Briefy's hands now (`inHand`), and every id it holds now |
 | `hello` | `wire`, `client`, `capabilities`, `topics?` | Returns the daemon's wire version, build and capabilities. `rows` enables `task.row`. `topics` selects events, rows or work by ID with `task:<id>` or `goal:<id>`. `resume` enables the two history calls above. `reviews` says that the whole board carries `reviewing`. A terminal can name `senders` to draw `turn.started.from` itself. Otherwise it receives the sender in the displayed line. A connection without a hello receives each original line. |
-| `question.answer` | `questionId`, `answer` | answers a card (`question.asked`) with one of its `options` |
+| `question.answer` | `questionId`, `answer` | answers a card (`question.asked`) with one of its `options`. A card with `several: true` takes a list: send `picked`, an array of the options picked and any words of the person's own; where `answer` says something else, the list is what counts. A card without `several` refuses `picked`, and nothing is answered. One option sent without `picked` is told on as the only one that could be sent |
 | `question.why` | `questionId` | why a card that is no longer up closed, in the daemon's own sentence — answered, withdrawn, its task stopped |
 | `undo` | — | takes back the last act that can be taken back |
 | `front.list` | — | every front model on offer, which is chosen, each role's model, and your own API keys — each by name, on or off, and where it comes from, never the key |

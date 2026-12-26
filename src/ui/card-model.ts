@@ -31,6 +31,8 @@ export type CardChoice = {
    *  and the owner asked for it as a row you can land on (2026-09-04): "there should always be an option for
    *  'Type something with input field'". A choice you can see is a choice; a chord in a footer is trivia. */
   readonly words?: true;
+  /** Taking this one sends every option ticked on the card. */
+  readonly send?: true;
 };
 
 /** The one-word form of each permission answer, for the surfaces that have one line for all of them. */
@@ -72,6 +74,10 @@ const REFUSE: CardChoice = { ...SAY, label: 'No, and tell it what to do differen
  *  card nobody could answer (#62, the owner, 2026-09-14). */
 const ANSWER: CardChoice = { ...SAY, label: 'Type your answer' };
 
+/** On a card that takes several: the row that sends the ticked options, and the words row, whose line goes with them. */
+const SEND: CardChoice = { key: '', answer: '', label: 'Send the ticked answers', short: 'send', send: true };
+const ADD: CardChoice = { ...SAY, label: 'Add your own words, and send them with the ticked answers' };
+
 /** The plan's own words row: a sentence typed at a plan is not an instruction to a worker, it is feedback the
  *  planner answers with another plan (`harness/plan-card.ts feedbackOn`), and the row says so. Its `short` is
  *  what the key row reads — the legend used to promise `3 say what to change` while `3` dropped the plan. */
@@ -100,7 +106,7 @@ const planApproval = (q: Question): boolean => q.kind === 'plan' && q.options.le
 
 /** The rows after the answers: how a card takes words, and what it shows. The plan's are its own — feedback
  *  that plans again, and the file `e` opens; the rest offer the generic `say` row when they take words at all. */
-const tail = (q: Question): readonly CardChoice[] => (planApproval(q) ? [CHANGE, EDIT_PLAN] : takesWords(q) ? [SAY] : []);
+const tail = (q: Question): readonly CardChoice[] => (planApproval(q) ? [CHANGE, EDIT_PLAN] : q.several === true ? [SEND, ...(takesWords(q) ? [ADD] : [])] : takesWords(q) ? [SAY] : []);
 
 /** What the card says an option does. */
 const costOf = (q: Question, o: string): string | undefined => forWord<string | undefined>(q.consequences ?? {}, o, undefined);
@@ -150,7 +156,12 @@ export const answersOf = (q: Question): readonly string[] => {
 
 /** The choices the arrows actually land on: the answers, and the row that opens the composer. Never the quiet
  *  ones — `v diff` and `e edit` show you something rather than settle anything, and live in the key row. */
-export const walkable = (q: Question): readonly CardChoice[] => choicesFor(q).filter((c) => c.answer !== '' || c.words === true);
+export const walkable = (q: Question): readonly CardChoice[] => choicesFor(q).filter((c) => c.answer !== '' || c.words === true || c.send === true);
+
+/** The options ticked on a card that takes several, in the card's order. */
+export const tickedOn = (ui: Pick<Ui, 'ticks'>, q: Question): readonly string[] => q.options.filter((o) => ui.ticks?.[q.questionId]?.includes(o) === true);
+/** The ticks with one option of this card ticked, or unticked where it was. */
+export const toggled = (ticked: readonly string[], option: string): readonly string[] => (ticked.includes(option) ? ticked.filter((o) => o !== option) : [...ticked, option]);
 
 /** Which walkable row the bar stands on: `ui.choice`, held to the last row. The number outlives a card answered
  *  from another client, and the next card may have fewer rows than the one it was walked on. */
@@ -225,5 +236,6 @@ export const typingShell = (text: string, ui: Addressed, q: Question | null): bo
 export const typedHint = (q: Question): string => {
   if (q.options.length === 0) return 'type your answer — Enter sends it';
   if (q.kind === 'permission') return 'space, then what to do instead — Enter refuses with your words';
+  if (q.several === true) return 'more than one can be right: a number ticks or unticks its answer';
   return q.kind === 'plan' ? 'or type feedback — Enter plans again' : '';
 };

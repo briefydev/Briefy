@@ -301,7 +301,7 @@ export const UNANSWERED_CALL = 'nobody answered the card, so this was not run. I
 
 /** A question raised mid-turn whose card timed out, or whose last client went: the answer nobody gave (`answers.ts`). */
 /** What a worker's question got: an answer, which says who gave it where that is not the owner, or a bare line while there is none. */
-export type AskSaid = string | { readonly answer: string };
+export type AskSaid = string | { readonly answer: string }; /** `whose`: only the person can say, as a code sent to them or a CAPTCHA. `several`: more than one option may be the answer. */ export type HowAsked = { readonly whose?: 'owner' | undefined; readonly several?: true | undefined };
 export const wordsOf = (said: AskSaid): string => (typeof said === 'string' ? said : said.answer);
 export const UNANSWERED_ASK = 'no answer yet: take the safer option, keep the question in needs_answer, continue';
 
@@ -328,7 +328,7 @@ export type SpawnOptions = {
    *  by a card, or parked, and the words come back for the worker to read. It arrives on the worker's own
    *  stream, so the vendor never draws a question on a terminal nobody is sitting at. `signal`: as `onPermission`'s —
    *  a pause or a switch cut the turn under the card and it stayed up, answerable into nothing (row 41). */
-  readonly onAsk: (question: string, options: readonly string[], signal?: AbortSignal, /** Only the person can say: a code sent to them, a CAPTCHA. */ whose?: 'owner') => Promise<AskSaid>;
+  readonly onAsk: (question: string, options: readonly string[], signal?: AbortSignal, how?: HowAsked) => Promise<AskSaid>;
   /** Consulted before every tool call, ahead of any permission: what is never allowed. */
   readonly forbid: Forbid;
   /** Live admission for a CLI whose permission covers its whole session, not individual actions. */
