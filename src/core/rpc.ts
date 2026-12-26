@@ -137,8 +137,9 @@ export type RequestRow = z.infer<typeof requestRow>;
 export const cardParams = z.object({ questionId: z.string() });
 /** `via` and `door`: where the answer was given, as a line says it (`turnParams`). `picked`: every answer to a card that takes
  *  `several`, the options picked and any words of the person's own; `answer` is then made from them here, whatever was sent beside them.
- *  Its presence says that the sender can send several: without it, one option is told on as the only one that could be sent. */
-export const answerParams = cardParams.extend({ answer: z.string(), picked: z.array(z.string().min(1)).min(1).optional(), via: turnParams.shape.via, door: turnParams.shape.door })
+ *  Its presence says that the sender can send several: without it, one option is told on as the only one that could be sent.
+ *  `signed`: a registered phone's signature. */
+export const answerParams = cardParams.extend({ answer: z.string(), picked: z.array(z.string().min(1)).min(1).optional(), via: turnParams.shape.via, door: turnParams.shape.door, signed: z.object({ keyId: z.string(), sig: z.string() }).optional() })
   .transform((p) => (p.picked === undefined ? p : { ...p, answer: pickedSaid(p.picked) }));
 export const rulesParams = z.object({ dir: z.string().min(1) });
 
@@ -507,6 +508,8 @@ export const settingsView = z.object({
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
   keys: eachOf(keyRow).optional(),
+  /** The phones that may answer cards of work that runs as the user. Absent from an older daemon. */
+  phones: z.array(z.object({ keyId: z.string(), name: z.string(), at: z.number() })).optional(),
   /** **Your settings that set how Briefy works** (`core/setting.ts`): the rules in force, and where the user's own work runs.
    *  A daemon that predates either says nothing, which reads as no rule and the default. */
   rules: rulesView,

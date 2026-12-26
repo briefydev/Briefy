@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { readConfig } from '../core/config.js';
 import { createBus } from '../core/events.js';
 import { ok } from '../core/result.js';
@@ -34,16 +35,22 @@ describe('a card asked, pushed', () => {
     const bus = createBus();
     const stop = startPushing({ bus, id: 'mac', sealKey: TEST_TOKENS.sealKey, tickets: () => Promise.resolve(['t1', 't2']), spend: () => Promise.resolve(), gateway: gateway.url, log: () => undefined });
     bus.emit({ type: 'question.asked', questionId: 'q7', text: 'may codex run npm install?\nin this worktree', options: ['y', 'n'], taskId: '42' });
+    bus.emit({ type: 'question.asked', questionId: 'q9', text: 'may codex push?', options: ['y', 'n'], here: true });
     bus.emit({ type: 'question.asked', questionId: 'q8', text: 'the password', options: [], secret: true });
     await new Promise((resolve) => setTimeout(resolve, 300));
     stop();
     gateway.close();
-    expect(got).toHaveLength(2);
-    const sent: unknown = JSON.parse(got[0] ?? '{}');
-    expect(sent).toMatchObject({ ticket: 't1', category: 'confirmation', collapse: 'q7@mac' });
-    expect(got[0]).not.toContain('npm install');
-    const box = typeof sent === 'object' && sent !== null && 'box' in sent && typeof sent.box === 'string' ? sent.box : '';
-    expect(await unseal(TEST_TOKENS.sealKey, sealContext.event('mac'), box)).toEqual(ok({ repo: '', question: 'q7', headline: 'may codex run npm install?', options: ['y', 'n'], taskId: '42' }));
+    expect(got).toHaveLength(4);
+    const opened = async (questionId: string): Promise<unknown> => {
+      const { box } = z.object({ box: z.string() }).parse(JSON.parse(got.find((body) => body.includes(`${questionId}@mac`)) ?? '{}'));
+      return unseal(TEST_TOKENS.sealKey, sealContext.event('mac'), box);
+    };
+    const sent: unknown = JSON.parse(got.find((body) => body.includes('q7@mac')) ?? '{}');
+    expect(sent).toMatchObject({ category: 'confirmation', collapse: 'q7@mac' });
+    expect(got.map((body) => z.object({ ticket: z.string() }).parse(JSON.parse(body)).ticket).toSorted()).toEqual(['t1', 't1', 't2', 't2']);
+    expect(got.join('')).not.toContain('npm install');
+    expect(await opened('q9')).toEqual(ok({ repo: '', question: 'q9', headline: 'may codex push?', here: true, options: [] }));
+    expect(await opened('q7')).toEqual(ok({ repo: '', question: 'q7', headline: 'may codex run npm install?', options: ['y', 'n'], taskId: '42' }));
   });
 });
 
