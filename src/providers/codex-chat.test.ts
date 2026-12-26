@@ -5,12 +5,17 @@ import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
+import type { Profile } from '../core/profile.js';
 import { isObject } from '../core/schema.js';
 import { tempDir } from '../workers/fixture.js';
 import type { AppServer, Notice } from './codex-app.js';
+import { NOTHING_SIGNED_IN } from './auth.js';
+import { catalog, EMPTY_CATALOG, loadCatalog, setCatalog } from './catalog.js';
 import { codexChat } from './codex-chat.js';
-import type { CandidateContext } from './index.js';
-import type { Launch, OwnDoor, Provider, StreamEvent } from './types.js';
+import { startingFront } from './front.js';
+import { candidates, OWN_CLI_CHAT, type Candidate, type CandidateContext } from './index.js';
+import { openedOn as chatOpensOn } from './two-sessions.js';
+import type { Launch, OpenedOn, OwnDoor, Provider, StreamEvent } from './types.js';
 
 type Table = Readonly<Record<string, unknown>>;
 type Asked = { readonly on: string; readonly method: string; readonly params: Table };
@@ -21,6 +26,8 @@ const world = {
   alive: new Map<string, { server: AppServer; end: () => void }>(),
   /** Codex's own settings, as every process reads them. */
   config: {} as Table,
+  /** The kind of login Codex is signed in with. */
+  login: '',
   /** Why a call is refused, by its process and method. */
   refuses: new Map<string, string>(),
   /** When Codex asks, where this computer's settings decide it and not the thread's. */
@@ -28,17 +35,28 @@ const world = {
   /** Tool servers that fail as a thread starts, with Codex's words. */
   fails: new Map<string, string>(),
   threads: 0,
+  /** How many turns each thread has answered, which Codex counts on from in any process. */
+  turns: new Map<string, number>(),
+  /** Threads Codex has no longer. */
+  gone: new Set<string>(),
+  /** The models Codex lists, each with the levels it takes; the first is its default. */
+  models: [] as readonly (readonly [string, readonly string[]])[],
+  /** The modes Codex offers, and the one each thread was left in. */
+  modes: [] as readonly string[],
+  left: new Map<string, string>(),
+  /** The skills Codex lists for the chat's folder. */
+  skills: [] as readonly Table[],
 };
 const usage = (n: number): Table => ({ totalTokens: 110 * n, inputTokens: 100 * n, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 10 * n, reasoningOutputTokens: 0 });
 
 const startServer = (on: string): AppServer => {
   let up = true;
-  const listeners = new Map<string, (n: Notice) => void>(), watchers = new Set<(n: Notice) => void>(), turns = new Map<string, number>();
+  const listeners = new Map<string, (n: Notice) => void>(), watchers = new Set<(n: Notice) => void>();
   const answer = (threadId: string, line: string): void => {
     const say = (method: string, params: Table): void => { listeners.get(threadId)?.({ method, params: { threadId, turnId: 'tu1', ...params } }); };
     if (line.includes('ESC')) return;
-    const n = (turns.get(threadId) ?? 0) + 1;
-    turns.set(threadId, n);
+    const n = (world.turns.get(threadId) ?? 0) + 1;
+    world.turns.set(threadId, n);
     say('item/completed', { item: { type: 'agentMessage', id: 'm1', text: `reply to ${line}`, phase: null } });
     say('thread/tokenUsage/updated', { tokenUsage: { total: usage(n), last: usage(1), modelContextWindow: 258_400 } });
     say('turn/completed', { turn: { id: 'tu1', status: 'completed', error: null } });
@@ -46,15 +64,21 @@ const startServer = (on: string): AppServer => {
   const asking = (): Table => (world.asks === null ? {} : { approvalPolicy: world.asks });
   const replies: Readonly<Record<string, (params: Table, threadId: string) => Table>> = {
     'config/read': () => ({ config: world.config, layers: [] }),
+    'account/read': () => ({ account: { type: world.login }, requiresOpenaiAuth: true }),
     'configRequirements/read': () => ({ requirements: world.asks === null ? null : { allowedApprovalPolicies: [world.asks] } }),
+    'model/list': () => ({ data: world.models.map(([model, levels], i) => ({ id: model, model, isDefault: i === 0, defaultReasoningEffort: levels[0], supportedReasoningEfforts: levels.map((reasoningEffort) => ({ reasoningEffort, description: '' })) })), nextCursor: null }),
+    'collaborationMode/list': () => ({ data: world.modes.map((mode) => ({ name: mode, mode, model: null, reasoning_effort: null })) }),
+    'skills/list': (params) => ({ data: [{ cwd: z.array(z.string()).parse(params['cwds'])[0], skills: world.skills, errors: [] }] }),
     'hooks/list': () => ({ data: [{ hooks: [] }] }),
     'thread/start': () => {
       const id = `${on}-${String(world.threads += 1)}`;
       for (const [name, error] of world.fails) for (const watch of watchers) watch({ method: 'mcpServer/startupStatus/updated', params: { threadId: id, name, status: 'failed', error } });
       return { thread: { id }, model: 'gpt-x', ...asking() };
     },
-    'thread/resume': (_params, threadId) => ({ thread: { id: threadId }, model: 'gpt-x', ...asking() }),
+    'thread/resume': (_params, threadId) => ({ thread: { id: threadId }, model: 'gpt-x', ...(world.left.has(threadId) ? { collaborationMode: { mode: world.left.get(threadId) } } : {}), ...asking() }),
     'turn/start': (params, threadId) => {
+      const mode = z.object({ mode: z.string() }).safeParse(params['collaborationMode']).data?.mode;
+      if (mode !== undefined) world.left.set(threadId, mode);
       const line = z.array(z.object({ text: z.string().optional() })).parse(params['input']).map((i) => i.text ?? '').join('');
       setTimeout(() => { answer(threadId, line); }, 0);
       return { turn: { id: 'tu1' } };
@@ -70,7 +94,8 @@ const startServer = (on: string): AppServer => {
     call: (method, params) => {
       const p = isObject(params) ? params : {};
       world.asked.push({ on, method, params: p });
-      const refused = up ? world.refuses.get(`${on} ${method}`) : 'the process ended';
+      const missing = world.gone.has(String(p['threadId'])) ? 'no rollout found' : undefined;
+      const refused = up ? world.refuses.get(`${on} ${method}`) ?? missing : 'the process ended';
       if (refused !== undefined) return Promise.resolve(err(refused));
       return Promise.resolve(ok(replies[method]?.(p, typeof p['threadId'] === 'string' ? p['threadId'] : '') ?? {}));
     },
@@ -96,7 +121,12 @@ beforeEach(() => {
   world.threads = 0;
   world.config = {};
   world.asks = null;
-  for (const kept of [world.alive, world.refuses, world.fails]) kept.clear();
+  world.login = '';
+  world.models = [];
+  world.skills = [];
+  world.modes = [];
+  setCatalog(EMPTY_CATALOG);
+  for (const kept of [world.alive, world.refuses, world.fails, world.turns, world.gone, world.left]) kept.clear();
 });
 
 const calls = (on: string, method: string): readonly Table[] => world.asked.filter((a) => a.on === on && a.method === method).map((a) => a.params);
@@ -109,30 +139,45 @@ const openedOn = (on: string) => {
   return { said, name, file: bridge?.env?.['BRIEFY_TOOL_OWNER_FILE'] ?? '' };
 };
 
-const chat = async () => {
+/** The model a line is sent on, where one is chosen, and its effort. */
+type Picked = { readonly model?: string; readonly effort?: 'high' };
+const BIN = '/opt/codex/bin/codex';
+/** The row the chat starts on where this repo saved a pick, as Briefy finds it when it starts. */
+const startedOn = (ctx: CandidateContext, row: string): Candidate => {
+  const found = startingFront(candidates(NOTHING_SIGNED_IN, { ...ctx, cliBin: () => BIN }), row)?.candidate;
+  if (found?.id !== row) throw new Error(`the chat starts on ${found?.id ?? 'nothing'}, not on ${row}`);
+  return found;
+};
+/** `row`: the pick this repo saved. */
+const chat = async (on: OpenedOn = { resume: null }, row?: string) => {
   const cwd = await tempDir(), mine = new Map<Launch, () => boolean>();
   let turn = 0;
+  const dial: { at: Profile } = { at: 'full-auto' };
   const door: OwnDoor = {
     permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined,
-    asYou: { start: () => (world.asks === null ? Promise.reject(new Error('not read by this path')) : Promise.resolve({ env: { GIT_CONFIG_COUNT: '1' }, done: () => undefined })), dial: () => 'full-auto', turn: () => `t${String(turn)}`, first: () => Promise.resolve(false) },
+    asYou: { start: () => (world.asks === null ? Promise.reject(new Error('not read by this path')) : Promise.resolve({ env: { GIT_CONFIG_COUNT: '1' }, done: () => undefined })), dial: () => dial.at, turn: () => `t${String(turn)}`, first: () => Promise.resolve(false) },
     apart: (its, launch) => { mine.set(launch, its); return { ...door, typed: () => launch === 'yours' && its() }; },
   };
   const ctx: CandidateContext = {
     prefix: 'told to everyone', prefixFor: (launch) => (launch === 'yours' ? 'told by the user' : 'told to everyone'), cwd, tools: [],
     dispatch: () => Promise.resolve(ok({})), toolOwner: () => `the-private-capability-of-turn-${String(turn)}`, own: door,
   };
-  const provider: Provider = codexChat(ctx, '/opt/codex/bin/codex').open({ resume: null });
+  const started = row === undefined ? null : startedOn(ctx, row);
+  const provider: Provider = (started ?? codexChat(ctx, BIN)).open(on);
+  /** What the newest row the chat left opens the next one on. */
+  const kept: { on: OpenedOn } = { on: { resume: null } };
+  provider.saved?.named((id, totals, of) => { kept.on = chatOpensOn({ type: 'front.saved', by: 'codex', id, ...(totals === undefined ? {} : { totals }), ...of, seq: 1, at: 1 }, 'codex'); });
   const sit = (whose: 'mine' | 'theirs') => {
     turn += 1;
     return provider.sits?.({ mine: whose === 'mine' }, new AbortController().signal);
   };
-  const stream = async (content: string, sat: object | undefined, o: { readonly signal?: AbortSignal; readonly effort?: 'high' } = {}): Promise<readonly StreamEvent[]> => {
+  const stream = async (content: string, sat: object | undefined, o: { readonly signal?: AbortSignal } & Picked = {}): Promise<readonly StreamEvent[]> => {
     const events: StreamEvent[] = [];
-    for await (const e of provider.stream({ model: 'm', prefix: 'told to everyone', messages: [{ role: 'user', content }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: o.effort ?? 'none', ...sat }, o.signal)) events.push(e);
+    for await (const e of provider.stream({ model: o.model ?? 'default', prefix: 'told to everyone', messages: [{ role: 'user', content }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: o.effort ?? 'none', ...sat }, o.signal)) events.push(e);
     return events;
   };
-  const line = async (whose: 'mine' | 'theirs', content: string, o: { readonly effort?: 'high' } = {}): Promise<readonly StreamEvent[]> => stream(content, await sit(whose), o);
-  return { provider, sit, stream, line, mine };
+  const line = async (whose: 'mine' | 'theirs', content: string, o: Picked = {}): Promise<readonly StreamEvent[]> => stream(content, await sit(whose), o);
+  return { provider, sit, stream, line, mine, kept, dial, model: started?.model ?? 'default' };
 };
 const notes = (events: readonly StreamEvent[], kind: string): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === kind ? [e.text] : []));
 const usedIn = (events: readonly StreamEvent[]): readonly (readonly number[])[] => events.flatMap((e) => (e.type === 'done' ? [[e.usage.input, e.usage.output]] : []));
@@ -274,7 +319,7 @@ describe('the two threads of a chat on the installed Codex', () => {
     }
   });
 
-  it('opens a new thread for the user’s lines where the old one could not be archived, and as one that was told nothing', async () => {
+  it('takes the user’s thread up again, whole, where it could not be archived', async () => {
     const c = await chat();
     await c.line('mine', 'one');
     const told = c.provider.threadOf?.('yours');
@@ -287,10 +332,197 @@ describe('the two threads of a chat on the installed Codex', () => {
     });
     vi.useRealTimers();
     world.refuses.clear();
-    expect((await c.sit('mine'))?.holds).toBe(false);
+    expect((await c.sit('mine'))?.holds).toBe(true);
     await c.line('mine', 'go on');
-    expect([calls(OWN, 'thread/start').length, c.provider.threadOf?.('yours') === told]).toEqual([2, false]);
+    expect([calls(OWN, 'thread/start').length, c.provider.threadOf?.('yours') === told]).toEqual([1, true]);
+    expect(new Set(calls(OWN, 'turn/start').map((params) => params['threadId'])).size).toBe(1);
     await c.provider.close();
+  });
+});
+
+describe('the model of a chat on the installed Codex', () => {
+  const LISTED = [['gpt-x', ['low', 'medium']], ['gpt-big', ['medium', 'high']]] as const;
+  const asked = (on: string) => calls(on, 'turn/start').map(({ model, effort }) => [model, effort]);
+
+  it('learns the models as the chat’s process answers, and sends none of its own accord', async () => {
+    world.models = LISTED;
+    const c = await chat();
+    await c.line('mine', 'one');
+    await vi.waitFor(() => { expect(catalog().families['acp:codex']).toEqual(['gpt-x', 'gpt-big']); });
+    expect(calls(OWN, 'turn/start')[0]).not.toHaveProperty('model');
+    await c.provider.close();
+  });
+
+  it('runs a pick on both threads as they stand, and goes back to what the user’s settings name', async () => {
+    world.models = LISTED;
+    world.config = { model: 'gpt-mine' };
+    const c = await chat();
+    for (const whose of ['mine', 'theirs'] as const) await c.line(whose, 'one');
+    for (const whose of ['mine', 'theirs'] as const) await c.line(whose, 'two', { model: 'gpt-big' });
+    for (const text of ['three', 'four']) await c.line('mine', text);
+    expect(calls(OWN, 'turn/start').map((p) => p['model'])).toEqual([undefined, 'gpt-big', 'gpt-mine', undefined]);
+    expect(calls(OTHER, 'turn/start').map((p) => p['model'])).toEqual([undefined, 'gpt-big']);
+    expect([OWN, OTHER].map((on) => ['thread/start', 'thread/archive', 'thread/resume'].map((method) => calls(on, method).length))).toEqual([[1, 0, 0], [1, 0, 0]]);
+    await c.provider.close();
+  });
+
+  it('opens on the saved pick after a restart, before Codex runs, and names it in the first turn', async () => {
+    const file = join(await tempDir(), 'models.json');
+    setCatalog(await loadCatalog(file));
+    world.models = LISTED;
+    const before = await chat();
+    await before.line('mine', 'one');
+    await expect.poll(() => readFile(file, 'utf8').catch(() => '')).toContain('gpt-big');
+    await before.line('mine', 'two', { model: 'gpt-big' });
+    await before.provider.close();
+    world.alive.clear();
+    world.asked.length = 0;
+    setCatalog(EMPTY_CATALOG);
+    setCatalog(await loadCatalog(file));
+    const after = await chat(before.kept.on, `${OWN_CLI_CHAT}:gpt-big`);
+    expect([world.asked, after.model]).toEqual([[], 'gpt-big']);
+    await after.line('mine', 'three', { model: after.model });
+    expect(calls(OWN, 'thread/resume')).toHaveLength(1);
+    expect(calls(OWN, 'turn/start').map((p) => p['model'])).toEqual(['gpt-big']);
+    await after.provider.close();
+  });
+
+  it('goes back to Codex’s default where the settings name none', async () => {
+    world.models = LISTED;
+    const c = await chat();
+    await c.line('mine', 'one', { model: 'gpt-big' });
+    await c.line('mine', 'two');
+    expect(calls(OWN, 'turn/start').map((p) => p['model'])).toEqual(['gpt-big', 'gpt-x']);
+    await c.provider.close();
+  });
+
+  it('sends the effort asked for where the model has it, else the model’s own', async () => {
+    world.models = [['gpt-x', ['low']], ['gpt-big', ['medium', 'high']], ['gpt-small', ['minimal']]];
+    const c = await chat();
+    for (const model of ['gpt-big', 'gpt-small', 'gpt-unlisted']) await c.line('mine', 'go', { model, effort: 'high' });
+    expect(asked(OWN)).toEqual([['gpt-big', 'high'], ['gpt-small', 'minimal'], ['gpt-unlisted', 'high']]);
+    await c.provider.close();
+  });
+
+  it('says which model answered, and says so of the pick', async () => {
+    world.models = LISTED;
+    const c = await chat(), of = (events: readonly StreamEvent[]) => events.flatMap((e) => (e.type === 'done' ? [e.reading?.asked ?? e.reading?.model] : []));
+    expect(of(await c.line('mine', 'one'))).toEqual(['gpt-x']);
+    // A model Codex refuses has answered nothing.
+    world.refuses.set(`${OWN} turn/start`, 'no such model');
+    expect((await c.line('mine', 'two', { model: 'gpt-gone' })).at(-1)?.type).toBe('error');
+    world.refuses.clear();
+    expect([of(await c.line('mine', 'three')), of(await c.line('mine', 'four', { model: 'gpt-big' }))]).toEqual([['gpt-x'], ['gpt-big']]);
+    await c.provider.close();
+  });
+});
+
+describe('the skills of the installed Codex in its chat', () => {
+  const skill = (name: string, more: Table = {}): Table => ({ name, description: `does ${name}`, path: `/skills/${name}/SKILL.md`, scope: 'user', enabled: true, ...more });
+  const inputs = (on: string): readonly unknown[] => calls(on, 'turn/start').map((p) => p['input']);
+  const text = (said: string): Table => ({ type: 'text', text: said, text_elements: [] });
+
+  it('lists the enabled ones for the chat’s folder with where each comes from, and starts no other sender’s process', async () => {
+    world.skills = [skill('ship', { scope: 'repo', shortDescription: 'ships it' }), skill('ship'), skill('tidy'), skill('off', { enabled: false }), skill('plugged', { pluginId: 'p@m' })];
+    const c = await chat();
+    expect(await c.provider.commands?.()).toEqual([
+      { name: 'ship', argumentHint: '', description: 'this project’s skill: ships it' },
+      { name: 'tidy', argumentHint: '', description: 'your skill: does tidy' },
+    ]);
+    expect(calls(OWN, 'skills/list')).toHaveLength(1);
+    expect(world.alive.has(OTHER)).toBe(false);
+    await c.provider.close();
+    expect(await c.provider.commands?.()).toEqual([]);
+  });
+
+  it('hands Codex the skill a typed line names, and the same line from anyone else as words', async () => {
+    world.skills = [skill('ship'), skill('off', { enabled: false })];
+    const c = await chat();
+    for (const whose of ['mine', 'theirs'] as const) await c.line(whose, '/ship the parser');
+    for (const said of ['/off now', '/tmp/ship is there', 'run /ship']) await c.line('mine', said);
+    expect(inputs(OWN)).toEqual([[{ type: 'skill', name: 'ship', path: '/skills/ship/SKILL.md' }, text('$ship the parser')], [text('/off now')], [text('/tmp/ship is there')], [text('run /ship')]]);
+    expect(inputs(OTHER)).toEqual([[text('/ship the parser')]]);
+    expect(calls(OTHER, 'skills/list')).toEqual([]);
+    await c.provider.close();
+  });
+});
+
+describe('the plan mode of the installed Codex in its chat', () => {
+  const ON = z.object({ config: z.object({ tools: z.unknown().optional(), include_collaboration_mode_instructions: z.boolean().optional(), mcp_servers: z.record(z.string(), z.object({ disabled_tools: z.array(z.string()).optional() }).loose()) }).loose() }).loose();
+  /** What the thread was opened with, each time: Codex's question, its words on modes, and what Briefy's bridge leaves out. */
+  const openings = (on: string): readonly unknown[] => world.asked.filter((a) => a.on === on && (a.method === 'thread/start' || a.method === 'thread/resume')).map((a) => {
+    const { config } = ON.parse(a.params), bridge = Object.entries(config.mcp_servers).find(([name]) => name.startsWith('briefy_'))?.[1];
+    return [config.tools === undefined, config.include_collaboration_mode_instructions !== false, bridge?.disabled_tools ?? []];
+  });
+  const named = (on: string): readonly unknown[] => calls(on, 'turn/start').map((p) => p['collaborationMode']);
+  const mode = (name: string, model = 'gpt-x'): Table => ({ mode: name, settings: { model, reasoning_effort: null, developer_instructions: null } });
+  const NEVER = [false, false, []], PLANS = [true, true, ['ask_user']], OVER = [false, true, []];
+
+  it('plans in Codex’s own mode while the dial is at plan, says when that is over, and changes no other thread', async () => {
+    world.modes = ['plan', 'default'];
+    const c = await chat();
+    await c.line('mine', 'one');
+    c.dial.at = 'plan';
+    for (const whose of ['mine', 'mine', 'theirs'] as const) await c.line(whose, 'plan it');
+    c.dial.at = 'full-auto';
+    for (const text of ['do it', 'go on']) await c.line('mine', text);
+    expect(openings(OWN)).toEqual([NEVER, PLANS, OVER]);
+    expect(named(OWN)).toEqual([undefined, mode('plan'), mode('plan'), mode('default'), mode('default')]);
+    expect([openings(OTHER), named(OTHER)]).toEqual([[NEVER], [undefined]]);
+    await c.provider.close();
+  });
+
+  it('names the picked model in the mode', async () => {
+    world.modes = ['plan', 'default'];
+    const c = await chat();
+    c.dial.at = 'plan';
+    await c.line('mine', 'plan it', { model: 'gpt-big' });
+    expect(named(OWN)).toEqual([mode('plan', 'gpt-big')]);
+    await c.provider.close();
+  });
+
+  it('stays as it is on a Codex that offers no such mode, or cannot say', async () => {
+    for (const refused of [false, true]) {
+      world.asked.length = 0;
+      if (refused) world.refuses.set(`${OWN} collaborationMode/list`, 'unknown method');
+      const c = await chat();
+      c.dial.at = 'plan';
+      await c.line('mine', 'plan it');
+      expect([openings(OWN), named(OWN)]).toEqual([[NEVER], [undefined]]);
+      await c.provider.close();
+    }
+  });
+
+  it('ends the mode of a thread a restart left planning, before its first turn', async () => {
+    world.modes = ['plan', 'default'];
+    const before = await chat();
+    before.dial.at = 'plan';
+    await before.line('mine', 'plan it');
+    await before.provider.close();
+    world.alive.clear();
+    world.asked.length = 0;
+    const after = await chat(before.kept.on);
+    await after.line('mine', 'do it');
+    expect([openings(OWN), named(OWN)]).toEqual([[NEVER, OVER], [mode('default')]]);
+    await after.provider.close();
+  });
+
+  it('goes on after a restart in the saved thread, on the picked model, in plan mode and with the pictures of today’s login', async () => {
+    world.modes = ['plan', 'default'];
+    world.login = 'apiKey';
+    const before = await chat();
+    await before.line('mine', 'one', { model: 'gpt-big' });
+    await before.provider.close();
+    world.login = 'chatgpt';
+    world.asked.length = 0;
+    world.alive.clear();
+    const after = await chat(before.kept.on);
+    after.dial.at = 'plan';
+    await after.line('mine', 'plan it', { model: 'gpt-big' });
+    expect([openings(OWN), named(OWN)]).toEqual([[PLANS], [mode('plan', 'gpt-big')]]);
+    const again = z.object({ threadId: z.string(), config: z.object({ features: z.record(z.string(), z.boolean()) }) }).parse(calls(OWN, 'thread/resume')[0]);
+    expect([again.threadId, 'image_generation' in again.config.features, calls(OWN, 'thread/start')]).toEqual([before.kept.on.yours?.resume, false, []]);
+    await after.provider.close();
   });
 });
 
@@ -338,5 +570,131 @@ describe('the user’s tool servers on the two threads', () => {
     expect(named).toEqual([expect.stringContaining('“notes” did not start here: port in use')]);
     expect(named.join('')).not.toContain(TOKEN);
     await c.provider.close();
+  });
+});
+
+describe('the two threads after Briefy restarts', () => {
+  /** A chat that answered a line of each, closed; and what its newest row opens the next one on. */
+  const before = async (): Promise<OpenedOn> => {
+    const c = await chat();
+    await c.line('mine', 'typed here');
+    await c.line('theirs', 'from a phone');
+    await c.provider.close();
+    for (const { end } of [...world.alive.values()]) end();
+    world.asked.length = 0;
+    return c.kept.on;
+  };
+  /** The restarted chat at another sender's line, and what became of the thread it was opened on. */
+  const atTheirs = async (saved: OpenedOn) => {
+    const c = await chat(saved), kept = () => c.provider.saved?.kept?.();
+    await c.sit('theirs');
+    return { ...c, became: kept, first: await kept(), script: () => c.stream('from a script', { launch: 'sandbox' }) };
+  };
+  const threadsOf = (on: string): readonly unknown[] => calls(on, 'turn/start').map((p) => p['threadId']);
+
+  it('go on in their own conversations, which are out of the archive again, and count each turn’s tokens once', async () => {
+    const saved = await before(), c = await chat(saved);
+    const sat = await c.sit('mine'), mine = await c.stream('typed again', sat);
+    await c.sit('theirs');
+    expect([sat?.holds, await c.provider.saved?.kept?.()]).toEqual([true, 'held']);
+    const theirs = await c.stream('from a script', { launch: 'sandbox' });
+    expect([threadsOf(OWN), threadsOf(OTHER)]).toEqual([[saved.yours?.resume], [saved.resume]]);
+    expect([...world.asked.filter((a) => a.method === 'thread/start')]).toEqual([]);
+    expect([OWN, OTHER].map((on) => calls(on, 'thread/unarchive').length)).toEqual([1, 1]);
+    expect([usedIn(mine), usedIn(theirs)]).toEqual([[[100, 10]], [[100, 10]]]);
+    expect([...mine, ...theirs].filter((e) => e.type === 'unmodeled' && e.text.includes('summary'))).toEqual([]);
+    await c.provider.close();
+  });
+
+  it('are each saved with the launch they belong to, and one is not opened as the other', async () => {
+    const saved = await before();
+    expect([saved.yours?.resume, saved.resume]).toEqual([expect.stringMatching(/^own-lines-/u), expect.stringMatching(/^shared-/u)]);
+    const c = await chat({ resume: null, yours: { resume: saved.yours?.resume ?? '' } });
+    expect(await c.provider.saved?.kept?.()).toBe('new');
+    await c.line('theirs', 'from a phone');
+    expect([calls(OTHER, 'thread/start').length, calls(OTHER, 'thread/resume')]).toEqual([1, []]);
+    await c.provider.close();
+  });
+
+  it('are taken up on the settings of today and told today’s instructions, with the bridge they have now', async () => {
+    const saved = await before();
+    world.config = { model_provider: 'mine', mcp_servers: { fresh: { command: 'fresh' } } };
+    const c = await chat(saved);
+    await c.line('mine', 'typed again');
+    const again = NOTES.parse(calls(OWN, 'thread/resume')[0]), bridge = Object.keys(again.config.mcp_servers).find((name) => name.startsWith('briefy_')) ?? 'none';
+    expect(again).toMatchObject({ sandbox: 'danger-full-access', approvalPolicy: 'untrusted', config: { model_provider: 'mine' } });
+    expect(Object.keys(again.config.mcp_servers)).toContain('fresh');
+    const told = JSON.stringify(calls(OWN, 'thread/inject_items'));
+    expect([told.includes('told by the user'), told.includes(bridge)]).toEqual([true, true]);
+    await c.provider.close();
+  });
+
+  it.each([['chatgpt', 'apiKey', false], ['apiKey', 'chatgpt', undefined]] as const)('make pictures or none by the login of today: saved on %s, taken up on %s', async (then, today, pictures) => {
+    world.login = then;
+    const saved = await before();
+    world.login = today;
+    const c = await chat(saved), takenUp = (on: string): unknown => z.object({ config: z.object({ features: z.record(z.string(), z.boolean()) }) }).parse(calls(on, 'thread/resume')[0]).config.features['image_generation'];
+    const heard = [...await c.line('mine', 'typed again'), ...await c.line('theirs', 'from a phone')];
+    expect([OWN, OTHER].map(takenUp)).toEqual([pictures, pictures]);
+    expect([threadsOf(OWN), threadsOf(OTHER)]).toEqual([[saved.yours?.resume], [saved.resume]]);
+    expect(notes(heard, 'setup').filter((text) => text.includes('makes no pictures'))).toHaveLength(today === 'apiKey' ? 1 : 0);
+    await c.provider.close();
+  });
+
+  it('starts a new thread for the user’s lines with one note where Codex has the old one no longer', async () => {
+    const saved = await before();
+    world.gone.add(saved.yours?.resume ?? '');
+    const c = await chat(saved), sat = await c.sit('mine');
+    const first = await c.stream('typed again', sat), second = await c.line('mine', 'and again');
+    expect([sat?.holds, calls(OWN, 'thread/start').length, lines(OWN)]).toEqual([false, 1, ['typed again', 'and again']]);
+    expect([first, second].map((events) => notes(events, 'setup').filter((text) => text.includes('summary')).length)).toEqual([1, 0]);
+    expect(c.kept.on.yours?.resume).not.toBe(saved.yours?.resume);
+    await c.provider.close();
+  });
+
+  it('says the other thread is gone where Codex does not open it but opens a new one', async () => {
+    const saved = await before();
+    world.gone.add(saved.resume ?? '');
+    const c = await atTheirs(saved);
+    await c.provider.saved?.anew?.({ blank: true });
+    expect([c.first, await c.became(), usedIn(await c.script())]).toEqual(['gone', 'new', [[100, 10]]]);
+    await c.provider.close();
+  });
+
+  it('keeps the other thread, and answers nothing without it, where the settings keep any thread shut', async () => {
+    const saved = await before();
+    for (const method of ['thread/resume', 'thread/start']) world.refuses.set(`${OTHER} ${method}`, 'a required server did not start');
+    const c = await atTheirs(saved), events = await c.script();
+    expect([c.first, events.map((e) => e.type), lines(OTHER)]).toEqual(['failed', ['error'], []]);
+    world.refuses.clear();
+    await c.provider.saved?.anew?.({ blank: false });
+    expect(await c.became()).toBe('held');
+    await c.provider.close();
+  });
+
+  it('starts no second process until another sender’s line, whatever runs ahead of one', async () => {
+    const saved = await before(), c = await chat(saved);
+    c.provider.warm?.();
+    c.provider.expects?.();
+    await c.line('mine', 'typed again');
+    expect([...world.alive.keys()]).toEqual([OWN]);
+    await c.line('theirs', 'from a phone');
+    expect([[...world.alive.keys()], lines(OTHER)]).toEqual([[OWN, OTHER], ['from a phone']]);
+    await c.provider.close();
+  });
+
+  it('goes on in the same thread once the user has signed in again, in the open chat and in one opened after', async () => {
+    const saved = await before();
+    world.refuses.set(`${OWN} turn/start`, 'not signed in');
+    const c = await chat(saved), refused = await c.line('mine', 'one');
+    expect(refused.at(-1)?.type).toBe('error');
+    world.refuses.clear();
+    await c.line('mine', 'two');
+    await c.provider.close();
+    const after = await chat(c.kept.on);
+    await after.line('mine', 'three');
+    expect(threadsOf(OWN)).toEqual(Array.from({ length: 3 }, () => saved.yours?.resume));
+    expect(calls(OWN, 'thread/start')).toEqual([]);
+    await after.provider.close();
   });
 });

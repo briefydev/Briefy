@@ -59,6 +59,8 @@ export const startsAnew = (home: string, r: Pick<RoomSpawn, 'resume'> & { readon
   writeMade(path, JSON.stringify({ ...places, ...(asked && r.session !== null ? { [r.session]: kept } : {}), last: here }));
   return asked && kept !== here;
 };
+/** The conversation a start takes up: a new one where this start does not keep its own in the place of the one asked for. */
+export const placed = <R extends Pick<RoomSpawn, 'session' | 'resume' | 'own'>>(r: R, home: string): R => (startsAnew(home, r) ? { ...r, resume: false } : r);
 /** What the row says of a conversation that a start leaves where it is. */
 const staysThere = ({ name, called }: ForkCli, { session, own }: { readonly session: string; readonly own: OwnStart | undefined }): string =>
   own === undefined ? `this is a new conversation: the one before stays in your own ${called}, where \`${name} --session ${session}\` in this folder opens it` : 'this is a new conversation: the one before stays with the sandbox it ran in and cannot be reached from this tab';

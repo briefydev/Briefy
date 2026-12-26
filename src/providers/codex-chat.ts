@@ -2,24 +2,50 @@
 // answered on one, and every other line on the other. Both run as the user; what differs is whose words a thread holds,
 // and so whose work its turns file. Each has a process, a bridge and an owner file of its own.
 import { isDeepStrictEqual } from 'node:util';
-import { ok, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inTime, releaseServer, warmServer } from './codex-app.js';
+import { modelsOn } from './codex-models.js';
+import { skillCommands } from './codex-skills.js';
 import { codexThreadProvider, type CodexOptions, type CodexThread } from './codex-thread.js';
 import type { Candidate, CandidateContext } from './index.js';
-import { FILED_WORDS, twoSeats, type Seat } from './two-sessions.js';
+import { filingSeats, type Seat } from './two-sessions.js';
 import type { Launch, OpenedOn, Provider } from './types.js';
 
 type Native = NonNullable<CodexOptions['native']>;
-type Given = Omit<CodexOptions, 'model' | 'cwd' | 'native'> & Pick<Native, 'mcp' | 'told' | 'unlearnt'> & { /** Its process, where it is not the one every other thread shares. */ readonly process?: string };
+type Given = Omit<CodexOptions, 'model' | 'cwd' | 'native'> & Pick<Native, 'mcp' | 'told' | 'unlearnt' | 'on' | 'plans'> & { /** Its process, where it is not the one every other thread shares. */ readonly process?: string };
+
+/** The process of the user's own lines. */
+const OWN_LINES = 'own-lines';
+
+/** The skills as the menu and the help list them, read on the process of the user's own lines: the other threads' is not
+ *  started for a menu. */
+const listedOn = (ctx: CandidateContext, bin: string): { readonly commands: NonNullable<Provider['commands']>; readonly release: () => void } => {
+  const owner = {};
+  let shut = false;
+  return {
+    commands: async () => {
+      if (shut) return [];
+      const server = await warmServer(bin, {}, { ownLogin: true, owner, name: OWN_LINES });
+      return server.ok ? skillCommands(server.value, ctx.cwd) : [];
+    },
+    release: () => { shut = true; releaseServer(owner); },
+  };
+};
 
 /** A thread and what lets go of its process, at once where the thread is still being opened. */
-const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
+const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, unlearnt, on, plans, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
   const owner = {}, release = (): void => { releaseServer(owner); };
+  const connect = async (): ReturnType<typeof warmServer> => {
+    const server = await warmServer(bin, {}, { ownLogin: true, owner, ...(process === undefined ? {} : { name: process }) });
+    // Learned for the picker while the line goes on.
+    if (server.ok) void tryCatch(() => modelsOn(server.value));
+    return server;
+  };
   const thread = codexThreadProvider({
     model: null, cwd: ctx.cwd, ...o,
     native: {
-      connect: () => warmServer(bin, {}, { ownLogin: true, owner, ...(process === undefined ? {} : { name: process }) }), before: () => Promise.resolve(ok(undefined)),
-      ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(unlearnt === undefined ? {} : { unlearnt }),
+      connect, picks: true, before: () => Promise.resolve(ok(undefined)),
+      ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(unlearnt === undefined ? {} : { unlearnt }), ...(on === undefined ? {} : { on }), ...(plans === undefined ? {} : { plans }),
     },
   });
   return { ...thread, release, close: async () => { try { await thread.close(); } finally { release(); } } };
@@ -43,6 +69,7 @@ const yours = (thread: ReturnType<typeof threadOn>, prefix: () => string): Seat 
   };
   const stands = async (r: Refusal): Promise<boolean> => opening !== null || isDeepStrictEqual(r.on, await thread.settings?.());
   return {
+    ...(thread.holds === undefined ? {} : { tookUp: thread.holds }),
     permits: async () => {
       const held = refusal;
       if (held !== null && await stands(held)) return held.said;
@@ -59,18 +86,48 @@ const yours = (thread: ReturnType<typeof threadOn>, prefix: () => string): Seat 
   };
 };
 
+type Kept = Awaited<ReturnType<NonNullable<NonNullable<Provider['saved']>['kept']>>>;
+/** The thread of every other line. Its process, bridge and tool servers start at its first line, never ahead of one: a
+ *  saved one is opened as that line asks what became of it. One that did not open answers no turn, so none is told the
+ *  chat on top of a whole conversation: it is opened again for the next (`anew`). */
+const others = (thread: ReturnType<typeof threadOn>, prefix: string, { resume }: OpenedOn): Seat => {
+  let kept: Promise<Kept> | null = null, shut: string | null = null;
+  const taken = async (): Promise<Kept> => {
+    const tried = await tryCatch(async () => thread.ready?.(prefix)), r = tried.ok ? tried.value ?? ok(undefined) : err(tried.error.message);
+    shut = r.ok ? null : r.error;
+    if (!r.ok) return 'failed';
+    return thread.holds?.() === true ? 'held' : 'gone';
+  };
+  return {
+    permits: () => Promise.resolve(null),
+    provider: {
+      ...thread,
+      warm: () => undefined,
+      async *stream(req, signal) {
+        if (shut === null) yield* thread.stream(req, signal);
+        else yield { type: 'error', message: `codex-thread: ${shut}` };
+      },
+      saved: {
+        named: (listener) => { thread.saved?.named((id, totals) => { listener(id, totals, { launch: 'sandbox' }); }); },
+        kept: () => (resume === null ? Promise.resolve('new') : kept ??= taken()),
+      },
+    },
+  };
+};
+
 export const codexChat = (ctx: CandidateContext, bin: string): Pick<Candidate, 'open'> & Required<Pick<Candidate, 'proof'>> => {
   const shared = { tools: ctx.tools, dispatch: ctx.dispatch, mcp: true, ...(ctx.toolOwner === undefined ? {} : { toolOwner: ctx.toolOwner }) } as const;
   const open = (on?: OpenedOn): Provider => {
     const { own } = ctx, asYou = own?.asYou, apart = own?.apart;
     if (on === undefined || asYou === undefined || apart === undefined) return threadOn(ctx, bin, { ...shared, prefix: ctx.prefix, ...(own === undefined ? {} : { own }) });
     const told = new Set<string>(), prefix = (): string => ctx.prefixFor?.('yours') ?? ctx.prefix;
-    const seat = (launch: Launch, mine: () => boolean): Seat => {
+    const seat = (launch: Launch, from: OpenedOn, mine: () => boolean): Seat => {
       const door = apart(mine, launch);
-      if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, prefix: prefix(), own: door, process: 'own-lines' }), prefix);
-      return { permits: () => Promise.resolve(null), provider: threadOn(ctx, bin, { ...shared, told, prefix: ctx.prefix, own: door, unlearnt: true }) };
+      if (launch === 'yours') return yours(threadOn(ctx, bin, { ...shared, told, prefix: prefix(), own: door, process: OWN_LINES, on: from, plans: () => asYou.dial() === 'plan' }), prefix);
+      return others(threadOn(ctx, bin, { ...shared, told, prefix: ctx.prefix, own: door, unlearnt: true, on: from }), ctx.prefix, from);
     };
-    return twoSeats({ mode: asYou.dial, turn: asYou.turn, words: FILED_WORDS, open: (launch, _from, mine) => seat(launch, mine) }, on);
+    const chat = filingSeats(asYou, seat, on), { commands, release } = listedOn(ctx, bin);
+    return { ...chat, commands, close: async () => { release(); await chat.close(); } };
   };
   // A pick's one-word check has no turn behind it, so no tools: the chat's own door refuses a call that names no turn.
   return { open, proof: () => threadOn(ctx, bin, { prefix: '', sealed: true }) };

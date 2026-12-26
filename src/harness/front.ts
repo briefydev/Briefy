@@ -28,7 +28,7 @@ import { fullAutoOn } from './shadow.js';
 import { command, knownTo, phoneRefusal, type Answer } from './front-commands.js';
 import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
-import { asideFor, chatOn, managed, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
+import { asideFor, chatOn, managed, managedDoor, modelTurn, moved, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
 import { EVENT_PREFIX, workInBrief } from './front-state.js';
 import { createTold } from './front-told.js';
@@ -210,7 +210,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const seated = onSandboxed(o, { sits: () => seat() === 'yours', stop: () => { inFlight?.abort(SET_TO_SANDBOX); }, unseat: () => { void session.provider.unseats?.(); } }), unheld = o.bus.subscribe((e) => { if (e.type === 'settings.changed') stopPlanChat(session.candidate.id, ctx.planChat, inFlight); });
   // A key kept, switched or forgotten (task row 109): the chat settles on a model it can run, at its next quiet moment.
   const unkeyed = refitOnKeys({ available, current: () => session.candidate.id, preferred: () => exact() ? (o.roles().front ?? null) : preferred(), keepChat, setup: { planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) }, run: (work) => lane.run(work), apply: async (fit) => { await session.provider.close(); open(session, fit.to, o.keys?.because() ?? fit.reason); } });
-  const selection = { cancelled: () => inFlight?.signal.aborted === true, current: () => session.candidate.id, available, keep: (id: string) => exact() ? o.chooseRole('front', id) : o.remember(id), apply: async (next: Candidate, reason: string) => { await session.provider.close(); open(session, next, reason); } };
+  const selection = { cancelled: () => inFlight?.signal.aborted === true, current: () => session.candidate.id, available, keep: (id: string) => exact() ? o.chooseRole('front', id) : o.remember(id), apply: (next: Candidate, reason: string) => moved(session, next, reason) };
   const transport = cliChoice({ ...selection, ready, saved: () => o.roles().front, preferred, lent: () => o.keys?.lent() ?? null, ...(o.chat === undefined ? {} : { chat: { ...o.chat, legacy, planOff: () => o.auth.sessionLogin && !planChatChoice(o.chat, o.preferred)() } }), ask: (text, options) => inFlight?.signal.aborted === true ? Promise.reject(new Error('Chat choice cancelled')) : asker.ask(text, options, { turnId, stopsWithTurn: turnKey(turnId) }).then((answer) => {
     if (!ownAnswer(answer) || inFlight?.signal.aborted === true) throw new Error('Chat choice cancelled');
     return answer;

@@ -2,16 +2,14 @@
 // and a turn on it per line, its words streamed as written (`codex-heard.ts`). It was `codex exec [resume]` through
 // the SDK, a process a turn that sent its answer only whole — first word 8.7–19.8 s on the owner's front, and the turn
 // open 1–2 s past its last word while the CLI exited and its log was read.
-import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Usage as CodexUsage } from '@openai/codex-sdk';
 import { channel } from '../core/channel.js';
 import { err, ok, toError, type Result } from '../core/result.js';
 import { causeIn, withCause } from '../core/fault.js';
 import { isObject, typeSaid } from '../core/schema.js';
-import { named } from './command-actions.js';
 import { turnBridge } from '../core/runtime.js';
-import { LISTS_OURS, OWN_TOOLS_OFF } from './codex-alone.js';
+import { listsIn, OWN_TOOLS_OFF } from './codex-alone.js';
 import { factsOf } from './catalog.js';
 import { codexBinary } from './cli-bins.js';
 import { limited } from './context-size.js';
@@ -19,18 +17,22 @@ import { capabilityOf } from './models.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
 import type { Jailing } from './codex-jail.js';
 import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
-import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
+import { ABANDONED } from './codex-heard.js';
 import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
-import { busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead, type Held } from './codex-installed.js';
+import { modelOf, type Asks } from './codex-models.js';
+import { leftPlanning, planningOn, turnOf, type Dial, type Planning } from './codex-plan.js';
+import type { Said } from './codex-skills.js';
+import { bridgeName, busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead } from './codex-installed.js';
 import { withPictures } from './codex-pictures.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
 import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
+import { savedBy, takenUp, threadOf, type Settings, type Thread } from './codex-saved.js';
 import { toolsAlone } from './codex-servers.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { serversTold } from './codex-told.js';
 import { codexDynamicAnswer, codexDynamicSettings } from './codex-dynamic.js';
-import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type ManagedTool, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
+import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type ManagedTool, type OpenedOn, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
 
 /** `tools` and `dispatch`: the front's own, served to the thread over MCP (`mcp-http.ts`) — none for a thread that
  *  only talks. `sealed`: the aside (B7) — no tool of ours, none of the CLI's, no MCP server of the person's. */
@@ -51,11 +53,13 @@ export type CodexOptions = CliTurnOptions & {
    *  omitted, the explicit native profile keeps its dynamic tools and admission checks. */
   readonly native?: { readonly connect: () => Promise<Result<AppServer, string>>; readonly before: () => Promise<Result<void, string>>; readonly mcp?: true; /** Told what this computer's Codex settings change of the thread, as it opens. */ readonly said?: (rows: readonly string[]) => void;
     /** What the chat was told, where its two threads tell it once between them. */ readonly told?: Set<string>;
-    /** Codex's own memory, where the user has it on, takes nothing from this thread. */ readonly unlearnt?: true };
+    /** Codex's own memory, where the user has it on, takes nothing from this thread. */ readonly unlearnt?: true;
+    /** The conversation the chat saved for this thread: given, it saves its own. */ readonly on?: OpenedOn;
+    /** Each turn runs on the model its request names, and a line typed at this machine may name a skill. */ readonly picks?: true; /** Whether the chat's dial is at plan: given, Codex plans on this thread in its own mode. */ readonly plans?: Dial };
 };
 
-/** `Ahead`: an installed chat's alone. */
-export type CodexThread = Provider & Partial<Ahead>;
+/** `Ahead`: an installed chat's alone. `holds`: whether its open thread has the chat's turns, on one that is saved. */
+export type CodexThread = Provider & Partial<Ahead> & { readonly holds?: () => boolean };
 
 /** **The least reasoning the thread's model takes** (task row 63). 'none' is the only zero the API takes for gpt-5.6 —
  *  400 on 'minimal' (measured 2026-08-26) — and gpt-6.1-sol refuses it: "Unsupported value: 'none' is not supported with
@@ -103,21 +107,7 @@ const launchOf = async (opts: CodexOptions, shared?: AppServer): Promise<Result<
 };
 const launched = (bin: string, made: Result<Sealed, string>, o: { readonly sealed: boolean }): Result<Launch, string> => (made.ok ? ok({ bin, ...made.value, features: {} }) : err(`${made.error}${o.sealed ? ', so no sealed thread is opened — `/role supervisor <model>` picks another' : ', so the chat is not opened on it'}`));
 
-/** A thread on its process: the model it answers on, and its usage so far, which prices each turn on it. */
-type Thread = Held & { readonly model: string | null; /** The level it was opened at, as Codex said it: your own, where nothing here names one. */ readonly level: string | null; before: Breakdown | null; readonly settings: Readonly<Record<string, unknown>>; readonly native: boolean; readonly bridge: string; readonly way: Way; /** What Codex said of it as it opened. */ readonly answer: Settings; /** Stops its own harness answering for it (task row 99). */ unasked?: () => void; /** What each sub-agent its turns started came to (`codex-agents.ts`). */ readonly agents: Map<string, Breakdown> };
-
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
-
-const TURN_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-/** **The chat's level on its turn** (task row 95): a thread opened at the least reasoning its model takes
- *  (`zeroReasoning`) answered every chat line there, whatever the dial said. `turn/start` takes an `effort` "for this
- *  turn and subsequent turns" (codex 0.160 app-server schema); so a request at the path's fastest sends the level the
- *  thread was opened with, or it would stay at the last one chosen. `xhigh` and `max` go as asked: the request carries them only where the
- *  model's catalog facts list them (`effort.ts levelFor`). */
-const turnEffort = (req: ChatRequest, t: Thread): { readonly effort?: string } => {
-  const level = TURN_LEVELS.find((l) => l === req.effort) ?? t.level;
-  return level === null ? {} : { effort: level };
-};
 
 /** The turn running on a thread, which a line typed while it answers is steered into (`turn/steer`). */
 type Active = { current: { readonly t: Thread; readonly turnId: string } | null };
@@ -126,10 +116,10 @@ const steered = async ({ current: on }: Active, input: readonly unknown[], ref?:
 
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
-async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly told: () => readonly string[] }): AsyncGenerator<StreamEvent> {
-  const { signal } = o;
+async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly told: () => readonly string[]; /** Codex took the turn; and again at its end, with its usage. */ readonly ran: () => void; readonly asks: () => Promise<Asks>; readonly said: (line: string) => Promise<Said> }): AsyncGenerator<StreamEvent> {
+  const { signal } = o, { picked, ...asks } = await o.asks(), model = modelOf(t, asks);
   const inbox = channel<Notice>();
-  const agents = watchAgents({ server: t.server, model: t.model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
+  const agents = watchAgents({ server: t.server, model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
   let turnId = '', drain = 0;
   const off = t.server.listen(t.id, (n) => {
     o.harness?.observe(n, t.server);
@@ -139,17 +129,21 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
   let input: Awaited<ReturnType<typeof inputOf>> = { items: [], done: () => Promise.resolve() };
   let stop = (): void => undefined;
   try {
-    yield* o.told().map((said) => ({ type: 'unmodeled', kind: 'setup', text: said }) as const);
-    input = await inputOf(lastUserContent(req.messages), lastUserImages(req.messages));
+    yield* o.told().map((text) => ({ type: 'unmodeled', kind: 'setup', text }) as const);
+    const said = await o.said(lastUserContent(req.messages));
+    input = await inputOf(said.text, lastUserImages(req.messages), said.items);
     // No reasoning summary: asked for, none came in 40 chat turns and the first word came ~0.4 s later (2026-10-07).
     t.idle = false;
-    const started = await t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...turnEffort(req, t) });
+    const started = await t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...asks });
     if (!started.ok) {
       yield { type: 'error', message: `codex-thread: ${started.error}` };
       return;
     }
     turnId = isObject(started.value['turn']) ? text(started.value['turn']['id']) : '';
     o.active.current = { t, turnId };
+    t.model = model;
+    t.picked = picked;
+    o.ran();
     stop = (): void => {
       o.active.current = null;
       void t.server.call('turn/interrupt', { threadId: t.id, turnId });
@@ -172,6 +166,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
     off();
     inbox.close();
     await input.done();
+    if (turnId !== '') o.ran();
   }
 }
 
@@ -183,16 +178,17 @@ const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined
  *  launch fields or rename resumed tools.
  *  The bridge's launch — the verb, its owner file, its home — is every bridge's (`core/runtime.ts turnBridge`): left
  *  to inherit a home, this one went to the daemon in `~/.briefy` (2026-11-15, eight of eight bench chat turns failed). */
-const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string }, on: On): Promise<Readonly<Record<string, unknown>>> => {
+const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string; readonly planning: Planning }, on: On): Promise<Readonly<Record<string, unknown>>> => {
   const own = opts.own !== undefined, under = await underWay(opts.cwd, on, { asked: own }); if (!under.ok) throw new Error(under.error);
   const servers = mcpServersOf(under.value.config);
   if (Object.hasOwn(servers, bridge.name)) throw new Error('owned MCP bridge name is already configured');
   const launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
-  const h = own ? HARNESSED : BRIDGED;
+  // While it plans, Codex asks the user itself.
+  const h = own ? HARNESSED : BRIDGED, hidden = bridge.planning === 'on' ? ['ask_user'] : [];
   return { cwd: opts.cwd, sandbox: h.sandbox, approvalPolicy: h.approvalPolicy, approvalsReviewer: 'user', allowProviderModelFallback: false, ...(own ? {} : { environments: [] }),
-    developerInstructions: [req.prefix, toolsSaid(toolsOf(opts), bridge.name), ...h.said].join('\n\n'),
-    config: { ...LISTS_OURS, features: withPictures(offFor(LISTS_OURS.features, { own }), under.value), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd), ...learntOf(opts), ...shellOf(on.way), ...under.value.config,
-      mcp_servers: { ...servers, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
+    developerInstructions: [req.prefix, toolsSaid(toolsOf(opts).filter((t) => !hidden.includes(t.name)), bridge.name), ...h.said].join('\n\n'),
+    config: { ...listsIn(bridge.planning), features: withPictures(offFor(OWN_TOOLS_OFF, { own }), under.value), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd), ...learntOf(opts), ...shellOf(on.way), ...under.value.config,
+      mcp_servers: { ...servers, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve', ...(hidden.length === 0 ? {} : { disabled_tools: hidden }) } },
     } };
 };
 
@@ -240,7 +236,6 @@ const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, la
   });
 };
 
-type Settings = Readonly<Record<string, unknown>>;
 const START_ONLY = new Set(['dynamicTools', 'environments', 'allowProviderModelFallback']);
 const nativeResumeSettings = (base: Settings): Settings => Object.fromEntries(Object.entries(base).filter(([name]) => !START_ONLY.has(name)));
 /** An installed chat's thread, or one archived to be opened on other settings, taken up again; null where it is neither,
@@ -253,23 +248,15 @@ const unarchived = async (server: AppServer, opts: CodexOptions, o: { readonly b
 /** A thread taken up again on a new process where the old one went (`kept`), else a new thread. An aside's is never
  *  taken up: it was never kept on disk, and its one call is over. */
 const begun = async (server: AppServer, opts: CodexOptions, o: { readonly base: Settings; readonly gone: Thread | null }): Promise<{ readonly r: Result<Settings, string>; readonly kept: boolean }> => {
+  const start = (): ReturnType<AppServer['call']> => server.call('thread/start', { ...(opts.model === null ? {} : { model: opts.model }), ephemeral: opts.sealed === true, ...o.base });
+  if (o.gone?.saved === true) return takenUp(server, { thread: o.gone, cwd: opts.cwd, settings: nativeResumeSettings(o.base), start });
   if (o.gone !== null && opts.sealed !== true) {
     const again = await unarchived(server, opts, { base: o.base, gone: o.gone });
     if (again !== null) return { r: again, kept: true };
     const resumed = await server.call('thread/resume', { threadId: o.gone.id, ...nativeResumeSettings(o.base) });
-    if (resumed.ok) return { r: resumed, kept: true };
-    if (opts.native !== undefined) return { r: resumed, kept: true };
+    if (resumed.ok || opts.native !== undefined) return { r: resumed, kept: true };
   }
-  return { r: await server.call('thread/start', { ...(opts.model === null ? {} : { model: opts.model }), ephemeral: opts.sealed === true, ...o.base }), kept: false };
-};
-
-/** The level a thread was opened at. One taken up again keeps what it had: Codex then names the last one asked for. */
-const openedAt = (answer: Settings, o: { readonly kept: boolean; readonly was: Thread | null }): string | null => (o.kept ? o.was?.level : null) ?? named(answer['reasoningEffort']);
-
-/** The thread an answer names, with its known usage baseline; installed turns retain it across archive/resume. */
-const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly way: Way; readonly was: Thread | null }): Result<Thread, string> => {
-  const id = isObject(answer['thread']) ? text(answer['thread']['id']) : '';
-  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? o.gone?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, way: o.way, answer, agents: new Map(o.kept ? o.gone?.agents : undefined) });
+  return { r: await start(), kept: false };
 };
 
 const answererFor = (opts: CodexOptions, hosting: Hosting | null, harness: CodexHarness | null, server: AppServer): Answerer | null =>
@@ -279,8 +266,8 @@ type Given = { readonly base: Settings; readonly bridge: string };
 /** What an installed chat's thread opens on for `req`: your servers and settings as they are now, and its bridge under a
  *  random name reserved for it, kept as long as the thread. */
 const installedBase = async (opts: CodexOptions, req: ChatRequest, o: { readonly file: string; readonly kept: Thread | null } & On): Promise<Given> => {
-  const bridge = o.kept?.bridge ?? `briefy_${randomUUID().replaceAll('-', '')}`;
-  return { bridge, base: await installedSettings(opts, req, { name: bridge, file: o.file }, o) };
+  const bridge = o.kept?.bridge ?? bridgeName();
+  return { bridge, base: await installedSettings(opts, req, { name: bridge, file: o.file, planning: await planningOn(o, opts.native?.plans) }, o) };
 };
 /** `jailing`: the sandbox the process starts in, where the thread runs in one (`codex-jail.ts`). */
 type Opening = { readonly req: ChatRequest; readonly gone: Thread | null; readonly harness: CodexHarness | null; readonly connection?: AppServer; /** What an installed chat's thread opens on (`installedBase`). */ readonly given: Given | null; readonly jailing: Jailing } & Omit<On, 'server'>;
@@ -315,8 +302,10 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const host = chatHost(opts, own === null ? opts.tools ?? [] : toolsOf(opts)), { hosting } = host;
   const harness = own === null ? null : codexHarness(own, opts.cwd, host.inside);
   const servers = serversTold(opts.native), policy = chatPolicy(own, { cwd: opts.cwd, inside: host.inside, said: servers.told });
+  const saved = savedBy(opts.native);
   const heard: On['heard'] = (way, under, server) => { policy.heard(way, under, server); servers.on(under, server); };
-  const running = (thread: Thread, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))] });
+  const turn = turnOf({ ...opts, own });
+  const running = (thread: Thread, req: ChatRequest, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...saved.told(thread), ...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); }, asks: () => turn.asks(thread, req), said: (line: string) => turn.said(thread, line) });
   let open: Promise<Result<Thread, string>> | null = null;
   const active: Active = { current: null };
   let last: Thread | null = null;
@@ -336,8 +325,8 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
     // Opened ahead, it has no turn yet to read a way from: an open thread stays on its own, and the turn reads one as it begins.
     const stays = onlyOpens(req) ? loadedOn(kept, at.connection) : null;
     const thread = await openedOn(req, kept, { ...at, way: stays?.way ?? await policy.way() });
-    if (!thread.ok || policy.known() || !(await policy.changed(thread.value.server, thread.value.answer))) return thread;
-    // Opened again before its first turn, on what this computer's settings leave it.
+    if (!thread.ok || !(leftPlanning(thread.value, opts.native?.plans) || (!policy.known() && await policy.changed(thread.value.server, thread.value.answer)))) return thread;
+    // Opened again before its first turn: on what this computer's settings leave it, or told that its plan mode is over.
     const left = await installedArchive(thread.value.server, thread.value);
     if (!left.ok) return left;
     await host.widened();
@@ -351,7 +340,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
         const kept = was?.ok === true ? was.value : last;
         const connection = opts.native === undefined ? ok(null) : await opts.native.connect();
         if (!connection.ok) return connection;
-        return await opened(req, kept, { connection: connection.value, ownerFile });
+        return await opened(req, kept ?? saved.thread(connection.value), { connection: connection.value, ownerFile });
       } catch (cause) {
         if (!installedMcp(opts)) throw cause;
         return err(toError(cause).message);
@@ -366,13 +355,13 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const native = installedOn(opts);
   const turns = native === null ? null : installedTurns<Thread>({
     cwd: opts.cwd, owner: () => opts.toolOwner?.(), connect: native.connect, open: threadFor, held: () => last, safe: servers.safe,
-    run: (thread, req, signal) => servers.along(turnOn(thread, req, running(thread, signal)), thread),
+    run: (thread, req, signal) => servers.along(turnOn(thread, req, running(thread, req, signal)), thread),
   });
   return {
     id: opts.native === undefined ? 'codex-thread' : 'codex-native-thread',
     // With the front's tools the thread runs them itself, through our server and our dispatcher; without, it talks.
     toolMode: hosting === null && !mcp ? 'none' : 'managed', ...(own === null ? {} : { ownEffort: true }),
-    keepsHistory: true, ...turns?.ahead,
+    keepsHistory: true, ...turns?.ahead, ...saved.offered(() => last),
     // The cached part is inside `input_tokens` on this path (`codexUsage`).
     heldTokens: (u) => u.input + u.cacheWrite + u.output,
     async *stream(req, signal) {
@@ -387,7 +376,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
       if (admitted?.ok === false) { yield { type: 'error', message: admitted.error, ...withCause(causeIn(admitted)) }; return; }
       const thread = await threadFor(req);
       if (!thread.ok) { yield { type: 'error', message: `codex-thread: ${thread.error}` }; return; }
-      yield* turnOn(thread.value, req, running(thread.value, signal));
+      yield* turnOn(thread.value, req, running(thread.value, req, signal));
     },
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
     // On Codex's own tools with no ask, one waits for a turn of its own: that turn reads who sent it.

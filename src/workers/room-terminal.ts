@@ -86,6 +86,7 @@ const isNested = (hook: Hook): boolean => hook.hook_event_name === 'PreToolUse' 
 const openAnswer = async (calls: SessionCalls, floor: RoomTerminal['floor'], { tool_name: tool, tool_input: input, tool_use_id: id = '', transcript_path: log, cwd = '', parent_tool_use_id: parent }: Called, waiting: Waiting | undefined): Promise<HookAnswer | null> => {
   const said = await calls({ tool, input, id, log, cwd, parent }, waiting);
   if (said === null) return null;
+  if ('allowed' in said) return { permissionDecision: 'allow' };
   return 'refused' in said ? { permissionDecision: 'deny', permissionDecisionReason: said.refused } : { permissionDecision: floor, permissionDecisionReason: `Briefy asks first: ${said.asks}` };
 };
 

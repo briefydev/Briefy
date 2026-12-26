@@ -38,6 +38,10 @@ import * as state from './front-state.js';
 import { keysChanged } from '../providers/keys.js';
 import * as keyStatus from '../providers/keys.js';
 import * as bins from '../providers/cli-bins.js';
+import type { AppServer } from '../providers/codex-app.js';
+import { codexHarness } from '../providers/codex-own.js';
+import { QUESTION_ASK } from '../providers/codex-tool-asks.js';
+import { scriptedNativeServer } from '../workers/native-fixture.js';
 import { keyDoor } from './key-door.js';
 import { tools } from '../tools/index.js';
 import { ADAPTER_IDS, familyOfAdapter } from '../workers/adapter.js';
@@ -677,6 +681,33 @@ describe('the repo’s explicit CLI chat choice', () => {
     for (const [line, by] of [['explain sqlite', { here: true }], ['explain sqlite', {}], ['explain sqlite', { here: true }], ['!true', { here: true }]] as const) await front.run(line, by);
     await own();
     expect(seen).toEqual([true, undefined, true, undefined]);
+  });
+
+  it('keeps the answer to a secret question of the CLI’s from every event, row and log, and takes its card down as the turn is stopped', async () => {
+    const id = 'codex-native-thread:cli', replies: unknown[] = [], told = vi.fn<AppServer['call']>(() => Promise.resolve(ok({}))), logged = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const questions = ['The password?', 'And again?'].map((question, i) => ({ id: `q${String(i)}`, header: '', question, isOther: true, isSecret: true, options: null }));
+    installedCli();
+    vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => [scriptedCandidate(id, async function* (req) {
+      if (ctx.own !== undefined) replies.push(await codexHarness(ctx.own, '/a').answer(QUESTION_ASK, { threadId: 't', questions }, scriptedNativeServer({ call: told })));
+      yield* model([]).stream(req);
+    })]);
+    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { '/a': { front: id } } }, () => Promise.resolve()), '/a');
+    const card = async (): Promise<string> => { await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); }); return h.asker.pending()[0]?.questionId ?? ''; };
+    const answered = front.run('explain sqlite', { here: true });
+    for (const said of ['hunter2-a', 'hunter2-b']) expect(h.asker.answer(await card(), said)).toBe(true);
+    expect((await answered).ok).toBe(true);
+    const stopped = front.run('explain sqlite', { here: true });
+    expect(h.asker.answer(await card(), 'hunter2-c')).toBe(true);
+    const left = await card();
+    expect(front.cancel()).toBe(true);
+    await stopped;
+    await vi.waitFor(() => { expect(replies).toHaveLength(2); });
+    expect([h.asker.pending(), h.asker.answer(left, 'hunter2-d')]).toEqual([[], false]);
+    expect(replies).toEqual([{ answers: { q0: { answers: ['hunter2-a'] }, q1: { answers: ['hunter2-b'] } } }, { answers: { q0: { answers: ['hunter2-c'] } } }]);
+    expect(h.seen.filter((e) => e.type === 'question.asked')).toHaveLength(4);
+    const kept = h.store.recent([...new Set(h.seen.map((e) => e.type))], 1_000);
+    expect(kept.ok && kept.value.some((e) => e.type === 'question.answered')).toBe(true);
+    expect(JSON.stringify([h.seen, kept, told.mock.calls, logged.mock.calls, h.asker.closed(left)])).not.toContain('hunter2');
   });
 
   it('takes no other sender’s line into a turn typed at a checked terminal, and takes one into any other turn', async () => {

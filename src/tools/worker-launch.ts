@@ -112,6 +112,13 @@ export const weighSession = (cwd: string): (call: OwnCall) => Promise<Weighed | 
   return (call) => weigh(call, {});
 };
 
+/** Whether nothing Briefy asks a worker about is in this call of a session, where no other check would read it: all of it is
+ *  read, as of a worker's whose CLI has none. */
+export const clearSession = (cwd: string): (call: OwnCall) => Promise<boolean> => {
+  const { weigh } = weighIn(cwd, () => ({ asYou: false, own: 'open' }));
+  return async (call) => (await weigh(call, {})) === null;
+};
+
 export const workerLaunch: OpenLaunch = {
   way: (git, shells) => workersWay(git, shells),
   others: (folder, way, terminal) => othersKept({ env: terminal === undefined ? workerEnv() : terminalEnv(terminal), folder, way }),

@@ -116,6 +116,8 @@ export type OwnDoor = {
   readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
   /** A question of the harness's own, put to the person as `ask_user` puts one: what they answered, or why nobody did. */
   readonly question?: (text: string, options: readonly string[], signal?: AbortSignal, /** More than one option may be the answer. */ several?: boolean) => Promise<Result<string, string>>;
+  /** The same for a question whose answer is a secret: typed as dots, and kept nowhere. */
+  readonly secret?: (text: string) => Promise<Result<string, string>>;
   /** Whether a call to one of Briefy's own tools waits while the harness plans (`tools/planning.ts heldInPlan`). */
   readonly held?: (tool: string, input: unknown) => Promise<boolean>;
   /** A finished plan, put to the person: null to go ahead with it, else why not, in the words the model reads. */
@@ -195,6 +197,8 @@ export type ChatRequest = {
   readonly launch?: Launch;
   /** …and what a session that holds none of the chat is told in front of this line: null where it is told nothing. */
   readonly anew?: () => string | null;
+  /** The line is a command of the CLI's own, typed at this machine: it goes alone, as it is. */
+  readonly bare?: true;
   /** The web searches the turn may make, on a path that bills each (`search.ts`); absent where none is asked for. */
   readonly search?: SearchAllowance;
 };
@@ -297,6 +301,8 @@ export type Provider = {
   stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
   /** Set where the model thinks at a level its own CLI holds: with none chosen here, it is told none. */
   readonly ownEffort?: true;
+  /** …and it is sent the word you chose, which it fits itself to the levels its CLI lists. */
+  readonly fitsEffort?: true;
   /** **The slash commands its CLI runs itself**, as the CLI lists them: a line sent whole and alone runs one. Waits for its start. */
   readonly commands?: () => Promise<readonly CliCommand[]>;
   /** **The effort dial reaches the chat** (2026-09-25): a path whose session is fixed at creation takes a new level

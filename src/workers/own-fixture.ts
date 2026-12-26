@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import type { RoomDoor, RoomSpawn, SpawnOptions, Worker } from './adapter.js';
 import { NO_RULES } from './claude-settings.js';
 import { pinFromRepo } from './daemon-git.js';
 import type { heardFirst } from './first-hook.js';
 import { gitIn, rawSpawn, tempDir, tempRepo } from './fixture.js';
+import { roomOnlyAdapters } from './index.js';
 import type { OwnStart } from './own-start.js';
 
 /** Files put under a folder, by their path in it. */
@@ -17,6 +18,29 @@ export const written = (root: string, files: Readonly<Record<string, string>>): 
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), text);
   }
+};
+/** The door of a CLI that opens as a tab alone. */
+export const tabDoor = (id: string): RoomDoor => {
+  const door = roomOnlyAdapters().find((each) => each.capability.id === id)?.room;
+  if (door === undefined) throw new Error(`${id} has no sessions`);
+  return door;
+};
+/** The user's own folder of a CLI, with these settings. */
+export const settingsFolder = async (settings: unknown, more: Readonly<Record<string, string>> = {}): Promise<string> => {
+  const home = await tempDir();
+  written(home, { 'settings.json': JSON.stringify(settings), ...more });
+  return home;
+};
+/** Why a tab of the CLI has the sandbox by its version, for each of these found on the PATH. */
+export const boxedByVersion = async (id: string, versions: readonly string[]): Promise<readonly unknown[]> => {
+  const bin = await tempDir(), found: unknown[] = [];
+  vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+  for (const version of versions) {
+    writeFileSync(join(bin, id), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+    const cli = await tabDoor(id).ready();
+    found.push(cli.ok ? cli.value.boxed : cli);
+  }
+  return found;
 };
 /** A repo, and a linked checkout of it the way Briefy cuts one (pinned). */
 export const cutCheckout = async (): Promise<{ readonly repo: string; readonly checkout: string }> => {
