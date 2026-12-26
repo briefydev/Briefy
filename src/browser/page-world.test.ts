@@ -1,10 +1,12 @@
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NUMBERS } from './protocol.js';
-import { ok, type Result } from '../core/result.js';
+import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
+import { err, ok, type Result } from '../core/result.js';
 import type { Look } from '../drive/hands.js';
 import { attachTab, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
+import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
 import { serveApp } from '../evals/app-fixture.js';
 import { boardRow } from '../evals/board-fixture.js';
 import { fixturePage } from '../evals/list-app.js';
@@ -84,13 +86,23 @@ const linksPage = fixturePage('Links', `<main><p><a href="data:text/plain,${'x'.
 const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
 
-/** The daemon's side of a side panel: five finished tasks on the board, and nothing else. */
-const boardOfFive = (): Promise<Result<Client, string>> => {
-  const board = Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` }));
-  return Promise.resolve(ok({ call: (method) => Promise.resolve(ok(method === 'board.list' ? board : {})), attach: () => undefined, onEvent: () => () => undefined, close: () => undefined }));
-};
+/** The daemon's side of a side panel: five finished tasks on the board, what it is made to say, and what it was asked. */
+const panelDaemon = (): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {}, 'turn.run': {} });
+const fromDaemon = { seq: 1, at: 0, repo: '' };
+/** What each state with no connection says: the header's word, whether the screen is up, its title, and whether `briefy` is there to copy. */
+const AWAY = {
+  silent: ['Connecting…', false, '', false],
+  closed: ['Reconnecting…', true, 'Start Briefy on this computer', true],
+  unpaired: ['Not paired', true, 'Pair this browser with Briefy', true],
+} as const;
+/** The composer: its words, whether the button is off, and what it is called. */
+const COMPOSER = `(() => { const send = document.querySelector('#send'); return [document.querySelector('#input').value, send.disabled, send.ariaLabel]; })()`;
+const typedIn = (text: string): string => `(() => { const field = document.querySelector('#input'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input')); return field.getBoundingClientRect().height; })()`;
+const AWAY_SHOWN = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
-onHost('the extension reads an article whole, says what a replay left out, and shows how many finished tasks there are', async () => {
+onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
+  const daemon = panelDaemon();
+  let front: Result<Client, string> = ok(daemon.client);
   const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
     ['article', async () => {
       const read = await readPage(s.link(), f.origin);
@@ -118,22 +130,125 @@ onHost('the extension reads an article whole, says what a replay left out, and s
       return held([['a cut answer says how much is left, a whole one nothing', true]]);
     }],
     ['panel', async () => {
-      const url = `chrome-extension://${chrome.extensionId}/panel.html`;
-      await chrome.cdp.call('Target.createTarget', { url });
-      const page = await attachTab(chrome, url);
-      if (page === null) throw new Error('the panel did not open');
-      const drawn = (): Promise<unknown> => evaluate(chrome, page, `[...document.querySelectorAll('#rows .row')].map((r) => r.classList.contains('older') ? r.querySelector('.state').textContent : r.querySelector('.brief').textContent)`);
-      const settled = async (rows: number): Promise<unknown> => {
-        await untilMs(async () => { const now = await drawn(); return Array.isArray(now) && now.length === rows; }, SETTLE_MS);
-        return drawn();
-      };
-      expect(await settled(4)).toEqual(['3 of 5 finished tasks shown', 'finished 2', 'finished 3', 'finished 4']);
-      await evaluate(chrome, page, `document.querySelector('#rows .older button').click()`);
-      expect(await settled(5)).toEqual(Array.from({ length: 5 }, (_, i) => `finished ${String(i)}`));
-      return held([['the panel says 3 of 5, and one press lists the rest', true]]);
+      const panel = await openPanel(chrome, { width: 320 });
+      const drawn = (rows: number): Promise<unknown> => panel.until(`document.querySelectorAll('#rows .row').length === ${String(rows)}`).then(() => panel.read(`[...document.querySelectorAll('#rows .row')].map((r) => r.classList.contains('older') ? r.querySelector('.state').textContent : r.querySelector('.brief').textContent)`));
+      expect(await drawn(4)).toEqual(['3 of 5 finished tasks shown', 'finished 2', 'finished 3', 'finished 4']);
+      await panel.read(`document.querySelector('#rows .older button').click()`);
+      expect(await drawn(5)).toEqual(Array.from({ length: 5 }, (_, i) => `finished ${String(i)}`));
+      const folds = `(() => { const at = [document.querySelector('#rows').checkVisibility()]; for (let i = 0; i < 2; i += 1) { document.querySelector('#board summary').click(); at.push(document.querySelector('#rows').checkVisibility()); } return [document.querySelector('#count').textContent, ...at]; })()`;
+      expect(await panel.read(folds)).toEqual(['5 tasks', true, false, true]);
+
+      expect(await panel.read(`(() => { const start = document.querySelector('[data-start]'); const before = document.querySelector('#welcome').checkVisibility(); start.click(); return [before, document.querySelector('#input').value, document.activeElement.id]; })()`)).toEqual([true, 'Sum up this page', 'input']);
+      expect(daemon.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
+
+      // One line high with nothing or one line in it, higher with more, and never past a third of the panel.
+      const heights = [await panel.read(typedIn('one')), await panel.read(typedIn('1\n2\n3')), await panel.read(typedIn('1\n'.repeat(60)))].map(Number);
+      expect([await panel.read(typedIn('')), heights[0]]).toEqual([44, 44]);
+      expect(heights[1]).toBeGreaterThan(44);
+      expect(heights[2]).toBeGreaterThan(heights[1] ?? 0);
+      expect(heights[2]).toBeLessThanOrEqual(820 / 3);
+      expect(await panel.read(`[document.querySelector('#input').placeholder, document.querySelector('#keys').textContent]`)).toEqual(['Ask Briefy', 'Enter sends, Shift+Enter makes a new line']);
+
+      daemon.emit({ type: 'question.asked', questionId: 'q1', text: 'merge?\nyes — lands it', options: ['yes', 'no'], ...fromDaemon });
+      await panel.until(`document.querySelectorAll('.answers button').length === 2`);
+      // The wire names no main answer, so none is drawn as one.
+      expect(await panel.read(`[document.querySelector('#welcome').checkVisibility(), ...[...document.querySelectorAll('.answers button')].map((b) => b.className)]`)).toEqual([false, '', '']);
+      expect(await panel.read(`[...document.querySelectorAll('button, summary')].filter((b) => b.checkVisibility()).filter((b) => { const r = b.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).map((b) => b.outerHTML)`)).toEqual([]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+      await panel.read(`document.querySelector('.answers button').click()`);
+      await untilMs(() => daemon.calls.some((c) => c.method === 'question.answer'), SETTLE_MS);
+      expect(daemon.calls.filter((c) => c.method === 'question.answer').map((c) => c.params)).toEqual([{ questionId: 'q1', answer: 'yes' }]);
+      daemon.emit({ type: 'question.answered', questionId: 'q1', answer: 'yes', ...fromDaemon });
+      await panel.until(`document.querySelector('.took')?.textContent === '→ yes' && [...document.querySelectorAll('.answers button')].every((b) => b.disabled)`);
+      await panel.close();
+
+      for (const [door, said] of Object.entries(AWAY)) {
+        const away = await openPanel(chrome, { width: 320, door: door === 'silent' || door === 'closed' ? door : 'unpaired' });
+        await away.until(`document.querySelector('#link').textContent === ${JSON.stringify(said[0])}`);
+        expect([door, await away.read(AWAY_SHOWN)]).toEqual([door, said]);
+        // Enter sends nothing here, and takes nothing away.
+        await away.read(typedIn('wait for me'));
+        await away.read(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+        expect(await away.read(COMPOSER)).toEqual(['wait for me', true, 'Send: Briefy is not connected']);
+        await away.close();
+      }
+      front = err('it is busy');
+      const refused = await openPanel(chrome, { width: 320 });
+      // Read in one step: the next try says it is connected until the daemon turns it away again.
+      const said = JSON.stringify(['Refused', "The daemon says: the daemon's socket did not answer — it is busy. The panel keeps trying.", false]);
+      await refused.until(`JSON.stringify([document.querySelector('#link').textContent, document.querySelector('#away-text').textContent, document.querySelector('#command').checkVisibility()]) === ${JSON.stringify(said)}`);
+      await refused.read(typedIn('keep this'));
+      front = ok(daemon.client);
+      // It leaves the screen by itself, on the next try.
+      await refused.until(`document.body.dataset.link === 'connected' && !document.querySelector('#away').checkVisibility()`);
+      await refused.until(`document.querySelectorAll('#rows .row').length > 0`);
+      // Connected again, the words are still the user's to send.
+      expect(await refused.read(COMPOSER)).toEqual(['keep this', false, 'Send']);
+      expect(daemon.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
+      await refused.read(`document.querySelector('#send').click()`);
+      await untilMs(() => daemon.calls.some((c) => c.method === 'turn.run'), SETTLE_MS);
+      expect(daemon.calls.filter((c) => c.method === 'turn.run').map((c) => c.params)).toMatchObject([{ input: 'keep this' }]);
+      await refused.close();
+      return held([['the panel lists, folds, welcomes, asks, and says why it is not connected', true]]);
     }],
-  ], { front: boardOfFive });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['panel', true]]);
+    ['reply', async () => {
+      const panel = await openPanel(chrome, { width: 320 });
+      await panel.until(`document.querySelectorAll('#rows .row').length > 0`);
+      const HTML = `document.querySelector('.line.briefy').innerHTML`;
+      const shows = async (piece: string, html: string): Promise<void> => {
+        daemon.emit({ type: 'turn.delta', turnId: 't1', text: piece, ...fromDaemon });
+        await panel.until(`${HTML} === ${JSON.stringify(html)}`);
+      };
+      daemon.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'what changed?', ...fromDaemon });
+      await panel.until(`document.querySelector('#heard').textContent === 'Briefy is replying'`);
+      const head = '<p class="head">Plan</p>';
+      await shows('## Plan\n\nIt is **bo', `${head}<p>It is <strong>bo</strong></p>`);
+      await shows('ld*', `${head}<p>It is <strong>bold</strong></p>`);
+      const site = '<a href="https://two.example/a?b=1" target="_blank" rel="noopener noreferrer" title="https://two.example/a?b=1 (opens in a new tab)">the notes</a>';
+      await shows('* in [the no', `${head}<p>It is <strong>bold</strong> in the no</p>`);
+      await shows('tes](https://two.exam', `${head}<p>It is <strong>bold</strong> in the notes</p>`);
+      const first = `${head}<p>It is <strong>bold</strong> in ${site}<span class="where"> (two.example)</span></p>`;
+      await shows('ple/a?b=1)\n\n', first);
+      // What is settled stays the same node for the rest of the reply.
+      await panel.read(`document.querySelector('.line.briefy').firstChild.kept = true`);
+      await shows('- run `np', `${first}<ul><li><p>run <code>np</code></p></li></ul>`);
+      await shows('m ci`\n- then', `${first}<ul><li><p>run <code>npm ci</code></p></li><li><p>then</p></li></ul>`);
+      const list = `${first}<ul><li><p>run <code>npm ci</code></p></li><li><p>then</p></li></ul>`;
+      // A page's words: markup is its characters, and an address that is not the web's is no link.
+      const words = `${list}<p>&lt;img src=x onerror=alert(1)&gt; [x](javascript:alert(1)) <span>mail</span><span class="where"> (mailto:a@b.example)</span></p>`;
+      await shows('\n\n<img src=x onerror=alert(1)> [x](javascript:alert(1)) [mail](mailto:a@b.example)\n', words);
+      await shows('\n``', words);
+      const code = (text: string): string => `${words}<pre data-lang="ts"><code>${text}</code></pre>`;
+      await shows('`ts\nconst a = "**";\n', code('const a = "**";\n'));
+      // The fence is never closed: its last line is code all the same, and is there when the reply ends.
+      await shows('``', code('const a = "**";\n'));
+      daemon.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...fromDaemon });
+      await panel.until(`${HTML} === ${JSON.stringify(code('const a = "**";\n``'))}`);
+      expect(await panel.read(`[document.querySelector('.line.briefy').firstChild.kept, document.querySelector('.line.open'), document.querySelector('#heard').textContent.includes('const a')]`)).toEqual([true, null, true]);
+
+      // A turn that failed sends no end of its own: its error line ends the reply, and so does the next turn.
+      const replies = `JSON.stringify([...document.querySelectorAll('.line.briefy')].slice(1).map((r) => [r.textContent, r.classList.contains('open')]))`;
+      const stand = (want: readonly (readonly [string, boolean])[]): Promise<void> => panel.until(`${replies} === ${JSON.stringify(JSON.stringify(want))}`);
+      const begin = (turnId: string, text: string): void => {
+        daemon.emit({ type: 'turn.started', turnId, kind: 'chat', input: 'go on', ...fromDaemon });
+        daemon.emit({ type: 'turn.delta', turnId, text, ...fromDaemon });
+      };
+      begin('t2', 'half');
+      await stand([['half', true]]);
+      daemon.emit({ type: 'turn.error', turnId: 't2', message: 'the model is down', ...fromDaemon });
+      await stand([['half', false]]);
+      begin('t3', 'one');
+      await stand([['half', false], ['one', true]]);
+      begin('t4', 'two');
+      await stand([['half', false], ['one', false], ['two', true]]);
+      // One that was not over loses nothing.
+      daemon.emit({ type: 'turn.delta', turnId: 't3', text: ' more', ...fromDaemon });
+      await stand([['half', false], ['one more', true], ['two', true]]);
+      await panel.close();
+      return held([['a reply is drawn from its Markdown as it streams, and a page’s words stay words', true]]);
+    }],
+  ], { front: () => Promise.resolve(front) });
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['panel', true], ['reply', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>
