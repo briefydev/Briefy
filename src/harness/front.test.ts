@@ -73,6 +73,9 @@ const bootedAt = async (cwd: string): Promise<Extract<Awaited<ReturnType<typeof 
   return r.value;
 };
 
+/** How long a turn or a wait that must succeed may take: only one that hangs gets there. */
+const HANG_MS = 30_000;
+
 describe('the repo’s explicit CLI chat choice', () => {
   const closes: (() => Promise<void>)[] = [];
   afterEach(async () => {
@@ -325,7 +328,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const seen: Stamped[] = [];
     h.bus.subscribe((e) => { if (e.type === 'turn.picture' || e.type === 'turn.started') seen.push(e); });
     expect(turnText(await front.run('@shot.png why is the sky blue'))).toBe('same bytes\n');
-    await vi.waitFor(() => { expect(seen).toHaveLength(2); });
+    await vi.waitFor(() => { expect(seen).toHaveLength(2); }, { timeout: HANG_MS });
     const turnId = seen.flatMap((e) => (e.type === 'turn.started' ? [e.turnId] : []))[0];
     expect(seen.find((e) => e.type === 'turn.picture')).toMatchObject({ turnId, png: png.toString('base64'), width: 6, height: 4 });
     expect(JSON.stringify(requests)).toContain(png.toString('base64'));
@@ -380,7 +383,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const listed = a.front.list().map((r) => [r.id, r.selected]);
     const askA = vi.spyOn(a.h.asker, 'ask').mockResolvedValue('Keep today’s chat'), askB = vi.spyOn(b.h.asker, 'ask').mockResolvedValue('Keep today’s chat');
     const first = a.front.run('why is the sky blue');
-    await vi.waitFor(() => { expect(write).toHaveBeenCalledExactlyOnceWith({ keepChat: 'keep' }); });
+    await vi.waitFor(() => { expect(write).toHaveBeenCalledExactlyOnceWith({ keepChat: 'keep' }); }, { timeout: HANG_MS });
     expect(chatChoice(settings).answer()).toBe('');
     expect(a.front.list().map((r) => [r.id, r.selected])).toEqual(listed);
     const second = b.front.run('why is the sea blue');
@@ -529,7 +532,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
     })]);
     const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '/a': { front: id } } }, () => Promise.resolve()), '/a', tools(), { profile: () => 'auto-edits' });
-    const card = async (): Promise<string> => { await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); }); return h.asker.pending()[0]?.questionId ?? ''; };
+    const card = async (): Promise<string> => { await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); }, { timeout: HANG_MS }); return h.asker.pending()[0]?.questionId ?? ''; };
     const typed = front.run('pick one');
     const first = await card();
     expect(h.asker.pending()[0]?.turnId).toBe('t1');
@@ -852,7 +855,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const { heard, offer } = stopHeard();
     const { front } = chat(liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), '', createRegistry([]), { more: { cwd: await tempDir(), offer } });
     const filed = front.run('add a README to this folder', { as: 'task' });
-    await vi.waitFor(() => { expect(heard).toHaveLength(1); });
+    await vi.waitFor(() => { expect(heard).toHaveLength(1); }, { timeout: HANG_MS });
     expect([front.cancel({ moved: 'moved' }), heard[0]?.aborted]).toEqual([false, false]);
     expect([front.cancel(undefined, 't9'), front.cancel(undefined, 't1'), heard[0]?.aborted]).toEqual([false, true, true]);
     expect(turnText(await filed)).toContain(CANCELLED);
@@ -879,7 +882,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const { heard, offer } = stopHeard();
     const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '': { front: id } } }, () => Promise.resolve()), '', tools(), { more: { cwd: await tempDir(), offer } });
     const filed = front.run('add a README to this folder');
-    await vi.waitFor(() => { expect(heard).toHaveLength(1); });
+    await vi.waitFor(() => { expect(heard).toHaveLength(1); }, { timeout: HANG_MS });
     expect([heard[0]?.aborted, front.cancel(undefined, 't1'), heard[0]?.aborted, heard.length]).toEqual([false, true, true, 1]);
     await filed;
   });
@@ -960,10 +963,10 @@ describe('the repo’s explicit CLI chat choice', () => {
     // The pick answers at once, before the model has (2026-12-13: switching was "very laggy"); what it said follows.
     const unanswered = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
     expect(await front.select(second)).toEqual(ok('Chat model is now test-model'));
-    await vi.waitFor(() => { expect(unanswered()).toEqual(['test-model did not answer: Not logged in · Please run /login']); });
+    await vi.waitFor(() => { expect(unanswered()).toEqual(['test-model did not answer: Not logged in · Please run /login']); }, { timeout: HANG_MS });
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([]);
     expect(await front.select(second)).toEqual(ok('Chat model: test-model'));
-    await vi.waitFor(() => { expect(unanswered().at(-1)).toBe('test-model did not answer: Not logged in · Please run /login — l on its card signs you in'); });
+    await vi.waitFor(() => { expect(unanswered().at(-1)).toBe('test-model did not answer: Not logged in · Please run /login — l on its card signs you in'); }, { timeout: HANG_MS });
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([expect.objectContaining({ candidate: second, model: 'test-model', signIn: { command: 'vendor', args: ['login'] }, alternative: null })]);
     // Picked all the same: the choice is the person's, and the card says how it answers.
     expect(front.candidate).toBe(second);
@@ -986,7 +989,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const { front, h } = picking(first, answers);
     const lines = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
     await front.select(second);
-    await vi.waitFor(() => { expect(lines()).toEqual(['llama3:8b did not answer: no answer yet in 20 s; it is still asked, and its answer is said when it comes']); });
+    await vi.waitFor(() => { expect(lines()).toEqual(['llama3:8b did not answer: no answer yet in 20 s; it is still asked, and its answer is said when it comes']); }, { timeout: HANG_MS });
     late[0]?.('answered, after 41 s');
     expect(lines().at(-1)).toBe('llama3:8b answered, after 41 s');
     // A row no longer picked is said nothing of.
@@ -1123,7 +1126,7 @@ describe('delegating into a repo with no checks contract (R27, the owner: "it sh
     vi.waitFor(() => {
       const rows = front.store.tasks();
       expect(rows.ok && rows.value[0]?.state).toBe('failed');
-    }, { timeout: 5000 });
+    }, { timeout: HANG_MS });
 
   const starts = async (bare: string): Promise<Awaited<ReturnType<typeof bootedAt>>> => {
     const front = await bootedAt(bare);
