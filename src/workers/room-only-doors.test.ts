@@ -509,7 +509,7 @@ describe('the grok door', () => {
 });
 
 describe('the crush door', () => {
-  it('reads its one hook as the room’s and refuses the rule with its decision, never an allow', async () => {
+  it('reads its one hook as the room’s and refuses the rule with its decision, never an allow for a question', async () => {
     const r = await room(DECISION_DIALECT, 'deny');
     const out = await fireHook(roomHookCommand(r.dir, 'PreToolUse'), { event: 'PreToolUse', session_id: 'c1', cwd: '/w', tool_name: 'bash', tool_input: { command: 'git push' } });
     expect(JSON.parse(out)).toEqual({ decision: 'deny', reason: RULE });
@@ -525,7 +525,7 @@ describe('the crush door', () => {
     const env = crushHome({ home, facts: join(home, 'briefy'), cwd: await tempDir(), masked: null });
     expect(env).toMatchObject({ XDG_CONFIG_HOME: join(home, 'xdg'), CRUSH_DISABLE_METRICS: '1' });
     const config: unknown = JSON.parse(readFileSync(join(home, 'xdg', 'crush', 'crush.json'), 'utf8'));
-    expect(config).toMatchObject({ options: { disable_metrics: true, disable_provider_auto_update: true }, hooks: { PreToolUse: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse'), timeout: LONGEST_S }] } });
+    expect(config).toMatchObject({ options: { disable_metrics: true, disable_provider_auto_update: true }, hooks: { PreToolUse: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse'), timeout: LONGEST_S, on_error: 'deny' }] } });
     expect(readFileSync(join(home, 'xdg', 'crush', 'CRUSH.md'), 'utf8').endsWith(ROOM_BROWSER_NOTE)).toBe(true);
   });
 });

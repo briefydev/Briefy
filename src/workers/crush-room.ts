@@ -39,6 +39,8 @@ import { createLoginMask } from './egress-link.js';
 import { anthropicKeyDoor } from './login-mask.js';
 import type { RepoSay } from './adapter.js';
 import type { RoomVersions } from './room-cli.js';
+import { dataDirOf, OWN_DOOR, ownArgs, ownCrushHome, takesUp } from './crush-own.js';
+import { placed } from './opencode-own.js';
 import { ANTHROPIC_KEY_LOGIN, asGiven, bundleLogin, roomDoor, type Opening, type Readied } from './room-door.js';
 import { DECISION_DIALECT, keepWithoutSay, writeInstructionsTo, writeMade, xdgRoom } from './room-home.js';
 import { LONGEST_S, roomHookCommand } from './hooks.js';
@@ -52,28 +54,26 @@ const masks = createLoginMask(anthropicKeyDoor());
 const ROOM_VERSIONS: RoomVersions = { oldest: '0.97.1', proven: '0.97.1' };
 
 /** The room's config: no metrics, no provider list fetched, the bell where it would notify you, and the room's hook on
- *  every call. */
+ *  every call, which refuses the call when it fails. */
 const roomConfig = (facts: string): Readonly<Record<string, unknown>> => ({
   options: { disable_metrics: true, disable_provider_auto_update: true, notifications: 'bell' },
-  hooks: { PreToolUse: [{ name: 'briefy-room', command: roomHookCommand(facts, 'PreToolUse'), timeout: LONGEST_S }] },
+  hooks: { PreToolUse: [{ name: 'briefy-room', command: roomHookCommand(facts, 'PreToolUse'), timeout: LONGEST_S, on_error: 'deny' }] },
 });
 
 /** What Crush reads as your say over its agent in a config it writes itself (0.98.1): hooks added, tools it runs
- *  without asking, and the MCP and LSP servers it starts. */
-const SAY: ReadonlySet<string> = new Set(['hooks', 'permissions', 'mcp', 'lsp']);
+ *  without asking, the MCP and LSP servers it starts, and the commands in its variables. */
+const SAY: ReadonlySet<string> = new Set(['hooks', 'permissions', 'mcp', 'lsp', 'env']);
 
 /** What Crush reads as your say in the checkout (0.98.1): the four files it names when it cannot read one. */
 const REPO_SAY: RepoSay = { files: ['.crushrc', 'crushrc', '.crush.json', 'crush.json'] };
-
-/** The room's project data folder: its database, and a config Crush writes there itself. */
-const dataDirOf = (home: string): string => join(home, 'data', 'project');
 
 /** The command line: its database in the room's home, and the room's latest session taken up again on a reopen. */
 export const roomArgs = (r: Pick<Opening, 'resume'> & { readonly home: string }): readonly string[] => ['--data-dir', dataDirOf(r.home), ...(r.resume ? ['--continue'] : [])];
 
 /** The room's home readied — its config, your instructions then Briefy's browser — and what Crush is told to find it by:
  *  on a key you gave its rooms, a placeholder for it and the bundle that trusts its authority. */
-export const crushHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>): Readonly<Record<string, string>> => {
+export const crushHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked' | 'own' | 'environment'>): Readonly<Record<string, string>> => {
+  if (o.own !== undefined) return ownCrushHome(o);
   const config = join(o.home, 'xdg', CLI);
   writeMade(join(config, 'crush.json'), JSON.stringify(roomConfig(o.facts)));
   for (const kept of [join(o.home, 'data', CLI, 'crush.json'), join(dataDirOf(o.home), 'crush.json')]) keepWithoutSay(kept, SAY);
@@ -82,6 +82,7 @@ export const crushHome = (o: Pick<Readied, 'home' | 'facts' | 'cwd' | 'masked'>)
 };
 
 export const crushRoom = roomDoor({
+  ...OWN_DOOR,
   guarded: REPO_SAY,
   // No first words on its command line: a switch's hand-over goes into its prompt instead (task row 113).
   takesFirst: false,
@@ -89,7 +90,7 @@ export const crushRoom = roomDoor({
   versions: ROOM_VERSIONS,
   update: 'npm i -g @charmland/crush',
   home: crushHome,
-  args: (r, home) => roomArgs({ resume: r.resume, home }),
+  args: (r, home) => (r.own === undefined ? roomArgs({ resume: takesUp(home, r), home }) : ownArgs(placed(r, home))),
   titles: null,
   floor: 'deny',
   dialect: DECISION_DIALECT,

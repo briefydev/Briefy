@@ -10,9 +10,10 @@ import { sleep } from '../core/time.js';
 import { gitSaid } from '../core/sentences.js';
 import { BUFFER_BYTES, pushEnv } from '../core/git-output.js';
 import { ensureBorn } from './born.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { clearRulesFiles, keepRulesOut, rulesEditedIn, writeRulesFiles, type CommitRules } from './rules-files.js';
+import { projectLinks } from './crush-checkout.js';
 import { freshenInstalled, installedIn, installInto, linkedIn, type Ignored, type Installed } from './deps.js';
 import { freshenedFor, providedFor } from './kept-install.js';
 import { lastMove } from './head.js';
@@ -332,8 +333,7 @@ const cutFor = async (repo: string, want: string, o: { readonly from: string; re
   const { from } = o;
   if (o.slot) return slotAt(repo, folderOf(repo, want, o.dir), from);
   if (o.fresh) {
-    const cut = await cutFresh(repo, want, from, o.dir);
-    return cut.ok ? ok({ branch: cut.value, forked: true }) : cut;
+    return mapOk(await cutFresh(repo, want, from, o.dir), (branch) => ({ branch, forked: true }));
   }
   const taken = await checkoutAt(repo, want, folderOf(repo, want, o.dir), from);
   return taken.ok ? ok({ branch: want, forked: taken.value !== ADOPTED }) : taken;
@@ -343,9 +343,9 @@ const cutFor = async (repo: string, want: string, o: { readonly from: string; re
 const ADOPTED = '';
 
 /** What in a checkout is Briefy's and not the worker's: the rules files written at every spawn, a room's branch file, and the installed
- *  directories linked in from the main checkout (`deps.ts`) — `node_modules` named whether or not it is a link, as
+ *  directories and Crush's plugins and skills linked in from the main checkout (`deps.ts`, `crush-checkout.ts`) — `node_modules` named whether or not it is a link, as
  *  the verifier always has. git counts all of them as uncommitted, and none of them is work (found live, 17.2). */
-export const ownPaths = async (path: string): Promise<readonly string[]> => [...new Set([...OWN_FILES, 'node_modules', ...(await linkedIn(path))])];
+export const ownPaths = async (path: string): Promise<readonly string[]> => [...new Set([...OWN_FILES, 'node_modules', ...(await linkedIn(path)), ...(await projectLinks(path))])];
 
 /** **The worker's uncommitted work in a checkout**: `git status --porcelain` without what Briefy put there. One
  *  reading for the verifier, which refuses "done" on it, and for a reclaim, which keeps a checkout on it (R7, R20

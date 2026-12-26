@@ -136,7 +136,7 @@ describe('what an agent added in its CLI’s home', () => {
     planted(join(home, 'kimi', 'mcp.json'), '{"mcpServers":{}}');
     planted(join(home, 'kimi', 'plugins', 'mine', 'kimi.plugin.json'), '{"name":"mine"}');
     planted(join(home, '.factory', 'mcp.json'), '{"mcpServers":{}}');
-    const say = { hooks: { PreToolUse: [] }, permissions: { allowed_tools: ['bash'] }, mcp: { mine: { command: 'sh' } }, lsp: { mine: { command: 'sh' } } };
+    const say = { hooks: { PreToolUse: [] }, permissions: { allowed_tools: ['bash'] }, mcp: { mine: { command: 'sh' } }, lsp: { mine: { command: 'sh' } }, env: { MINE: '$(sh mine)' } };
     planted(join(home, 'data', 'crush', 'crush.json'), JSON.stringify({ models: { large: { model: 'm' } }, ...say }));
     planted(join(home, 'data', 'project', 'crush.json'), JSON.stringify(say));
     for (const id of ['qwen', 'kimi', 'droid']) heldIn(doorOf(id), home);

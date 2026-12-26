@@ -54,8 +54,8 @@ type Home = { readonly settings?: Readonly<Record<string, unknown>>; readonly fi
 const onOwnHome = ({ settings = {}, files = () => ({}), call, untrusted }: Home = {}): ProvenCli => ({
   ...COPILOT,
   allows: true,
-  setUp: (at) => {
-    const { files: given, env } = COPILOT.setUp(at);
+  setUp: async (at) => {
+    const { files: given, env } = await COPILOT.setUp(at);
     const hooks = hooksFor(at.facts, sameNames(['SessionStart', 'PreToolUse', 'Notification']), (command, event, timeout) =>
       [{ hooks: [{ type: 'command', ...(event === 'PreToolUse' && call !== undefined ? call(at.root) : { command, timeout }) }] }], { reads: {}, longestS: LONGEST_S });
     return {
