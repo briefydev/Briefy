@@ -64,7 +64,7 @@ import { reserveDayTokens } from './spend.js';
 import { BUDGET } from '../core/budgets.js';
 import { heldByTheDay } from './park.js';
 import { refusedLogin } from './login-refused.js';
-import { daemonRound, restartRandom, seededRuns } from './restart-crash-fixture.js';
+import { daemonRound, seededRuns } from './restart-crash-fixture.js';
 import { CRASH_PARTS, runsOf } from './restart-crash-part-fixture.js';
 import { auditTasks, countsOf, preservedAfterBoot, snapshot } from './restart-proof-fixture.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
@@ -391,7 +391,7 @@ const repairCompletionBoot = (store: Store, path: string, id: string, cut: numbe
   return { bus, seen };
 };
 
-// The same seeded restart matrix also cuts completion at receipt, stale-row, event and committed boundaries.
+// The same restart matrix also cuts completion at receipt, stale-row, event and committed boundaries.
 const crashCompletionRun = (path: string, cut: number): void => {
   let store = freshStore(path);
   const id = filed(store, 'fake completion request', { state: 'running', workerId: 'fake-worker', repo: REPO });
@@ -435,7 +435,7 @@ const crashCompletionRun = (path: string, cut: number): void => {
   } finally { store.close(); }
 };
 
-it('survives 100 seeded transaction crashes/restarts without false outcomes or lost recorded states', async () => {
+it('survives a transaction crash and restart at every boundary, of a task and of a goal, without false outcomes or lost recorded states', async () => {
   const root = await tempDir();
   const sync = vi.spyOn(baseSync, 'syncBase').mockResolvedValue('');
   const ancestry = vi.spyOn(results, 'git').mockImplementation((_repo, args) => {
@@ -443,19 +443,13 @@ it('survives 100 seeded transaction crashes/restarts without false outcomes or l
     if (args[0] === 'rev-parse') return Promise.resolve(ok(args.includes('--abbrev-ref') ? 'main' : MERGE_SHA));
     return Promise.resolve(ok(''));
   });
-  const counts = [0, 0, 0, 0];
-  const random = restartRandom(288);
   try {
-    for (let batch = 0; batch < 25; batch += 1) {
-      const order = [0, 1, 2, 3];
-      for (let i = order.length - 1; i > 0; i -= 1) { const j = random() % (i + 1); [order[i], order[j]] = [order[j] ?? 0, order[i] ?? 0]; }
-      for (const cut of order) {
-        await crashMergeRun({ path: join(root, `run-${String(batch)}-${String(cut)}.sqlite`), cut, kind: random() % 2 === 0 ? 'task' : 'goal' });
-        crashCompletionRun(join(root, `completion-${String(batch)}-${String(cut)}.sqlite`), cut);
-        counts[cut] = (counts[cut] ?? 0) + 1;
+    for (const cut of [0, 1, 2, 3]) {
+      for (const kind of ['task', 'goal'] as const) {
+        await crashMergeRun({ path: join(root, `run-${kind}-${String(cut)}.sqlite`), cut, kind });
+        crashCompletionRun(join(root, `completion-${kind}-${String(cut)}.sqlite`), cut);
       }
     }
-    expect(counts).toEqual([25, 25, 25, 25]);
   } finally { sync.mockRestore(); ancestry.mockRestore(); }
 });
 

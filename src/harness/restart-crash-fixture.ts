@@ -17,7 +17,7 @@ const PROGRESS_EVERY = 25;
 // another left a processor idle, took 12-14 of the case's 15 minutes and met that limit on a slow machine.
 const LANES = 2;
 const XOR_LEFT = 13, XOR_RIGHT = 17, XOR_LAST = 5;
-export const restartRandom = (initial: number): (() => number) => {
+const restartRandom = (initial: number): (() => number) => {
   let seed = initial;
   return () => { seed ^= seed << XOR_LEFT; seed ^= seed >>> XOR_RIGHT; seed ^= seed << XOR_LAST; return seed >>> 0; };
 };
