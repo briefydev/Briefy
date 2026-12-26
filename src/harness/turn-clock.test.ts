@@ -17,6 +17,7 @@ import type { Stamped } from '../core/events.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { err, ok } from '../core/result.js';
 import { createSemaphore } from '../core/semaphore.js';
+import { onAbort } from '../core/abort.js';
 import { givenBack, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import type { Provider, StreamEvent } from '../providers/types.js';
 import { rawAdapter } from '../workers/raw.js';
@@ -53,7 +54,8 @@ const DROPPED = "API Error: Can't reach the API server — check your internet o
 const CHECKPOINTED: WorkerEvent = { type: 'output', output: emptyCheckpoint({ goal: 'make the proof', remaining: ['finish the proof'] }) };
 /** A call with an id, as a stream adapter sends it: its result, by that id, is what ends it. */
 const READ = { type: 'tool', id: 'read-a', name: 'Read', input: { file_path: 'a.txt' }, parent: null } as const satisfies WorkerEvent;
-const waitForAbort = (signal?: AbortSignal): Promise<unknown> => new Promise((resolve) => { signal?.addEventListener('abort', resolve, { once: true }); });
+/** Resolved by the stop, one that came before the wait began too. */
+const waitForAbort = (signal?: AbortSignal): Promise<void> => new Promise((resolve) => { onAbort(signal, resolve); });
 
 /** A scripted worker whose every turn is `send`, in the worktree at `cwd`, on the session `id`. */
 const adapterOf = (send: (input: string, signal?: AbortSignal, cwd?: string, id?: string) => AsyncGenerator<WorkerEvent>, more: Pick<Worker, 'waitsTurn'> = {}): WorkerAdapter => {
@@ -399,9 +401,10 @@ describe('a turn past its clock', () => {
         async *send(input, signal) {
           sessions.push(o.workerId); inputs.push(input); paths.push(o.cwd);
           if (sessions.length === 1) {
-            await writeFile(join(o.cwd, 'LEFT.md'), 'keep this work\n');
+            // Its first word is ahead of the write: a slow one would meet the first-event clock.
             yield { type: 'retry', reason: 'can’t connect to the API', attempt: 1, of: null, inMs: null };
-            await new Promise<void>((resolve) => { signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
+            await writeFile(join(o.cwd, 'LEFT.md'), 'keep this work\n');
+            await waitForAbort(signal);
             yield { type: 'error', message: 'interrupted' };
             return;
           }
