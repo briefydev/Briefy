@@ -24,7 +24,7 @@ import { newer } from '../core/update-check.js';
 import type { RoomSpawn } from './adapter.js';
 import { layOurs, type ForkCli } from './opencode-config.js';
 import { installWait } from './opencode-install.js';
-import { OPENCODE, opencodeUnheld, ownDoor, ownVariables, startsAnew, type OwnFork } from './opencode-own.js';
+import { OPENCODE, opencodeUnheld, ownDoor, ownVariables, placed, type OwnFork } from './opencode-own.js';
 import { pluginTell } from './room-plugin.js';
 import { asGiven, doorLogin, firstArg, resumedBy, roomDoor, type DoorSpec, type Opening, type Readied } from './room-door.js';
 import { createLoginMask } from './egress-link.js';
@@ -169,9 +169,6 @@ export const opencodeHome = ({ home, facts, cwd, masked = null, version = ROOM_V
  *  screen alone, and opens a session taken up again on that session's own screen (1.18.33 `routes/home.tsx`, `app.tsx`),
  *  so words `/tell` gave are never put there: they would be dropped, or sent to a new session. */
 export const roomArgs = (r: Opening): readonly string[] => resumedBy('--session', r) ?? firstArg('--prompt', r);
-
-/** The conversation a start takes up: a new one where this start does not keep its own in the place of the one asked for. */
-const placed = <R extends Pick<RoomSpawn, 'session' | 'resume' | 'own'>>(r: R, home: string): R => (startsAnew(home, r) ? { ...r, resume: false } : r);
 
 /** What OpenCode's room and its forks' are alike in: their command line, read by their plugin alone, a never-rule
  *  refused by a throw, and told words never put on a session taken up again. */

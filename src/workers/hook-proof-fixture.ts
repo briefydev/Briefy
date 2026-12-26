@@ -8,12 +8,13 @@ import { workerEnv } from './env.js';
 import { onPath } from '../providers/cli-bins.js';
 import { PTY } from '../core/budgets.js';
 import { standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
-import { watchHooks, type Hook, type HookDialect } from './hooks.js';
+import { watchHooks, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { needs, onHost } from './jail-fixture.js';
 import { unjailed } from './jail.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
 import { spawnPty } from './pty.js';
 import { hooksFor, roomHome, sameNames, writeMade } from './room-home.js';
+import type { Waiting } from './session-calls.js';
 
 /** How long a case may run, and its turn in it. */
 export const PROOF_MS = 150_000;
@@ -21,20 +22,22 @@ const TURN_MS = 90_000;
 /** How long a first prompt waits for a still screen, and for the model to be asked, each time it is typed. */
 const STILL_MS = 5000, ASKED_MS = 8000, TYPED = 3;
 const SHOWN = 4000;
-const RULE = 'not in this checkout, says the rule';
+export const RULE = 'not in this checkout, says the rule';
 const REFUSED = '-refused';
 /** What the subagent alone is told, by which the model knows its requests from the session's. */
 const SUBAGENT = 'you are the one that was started';
 const CALL = 'call-', FIRST = `${CALL}0`;
 
 /** A call the model makes: the tool's name, and arguments of which it is sent those this version takes. */
-type Call = { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
+export type Call = { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
 export type ProvenCli = {
   readonly cli: string;
   /** Left out for a CLI whose hooks speak as Briefy reads them. */
   readonly dialect?: HookDialect;
   /** Whether its first prompt is typed on its screen: it takes none on its command line. */
   readonly typed?: true;
+  /** Whether the hook itself allows what it does not refuse, for a CLI that is started with no permission of its own. */
+  readonly allows?: true;
   readonly shell: (command: string) => Call;
   readonly edit: (path: string) => Call;
   /** A call to the stand-in server's one tool, `touch`. Left out for a CLI that opens none in a session of Briefy's. */
@@ -122,18 +125,6 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 }).on('close', () => { said('its input ended'); });
 `;
 
-/** What the hook heard: each file by the call that would make it, and whether it was there by then. */
-const hears = (facts: string, { dialect, files, cwd }: Pick<ProvenCli, 'dialect'> & Pick<Calls, 'files'> & { readonly cwd: string }): { readonly heard: (readonly [string, boolean])[]; readonly close: () => void } => {
-  const heard: (readonly [string, boolean])[] = [];
-  const fileOf = (hook: Hook): string | undefined => { const input = hook.hook_event_name === 'PreToolUse' ? JSON.stringify(hook.tool_input) : ''; return files.find((file) => input.includes(file)); };
-  const watch = watchHooks(facts, (hook) => {
-    const file = fileOf(hook);
-    if (file !== undefined) heard.push([file, existsSync(join(cwd, file))]);
-    return Promise.resolve(file?.endsWith(REFUSED) === true ? { permissionDecision: 'deny', permissionDecisionReason: RULE } : null);
-  }, 'pass', dialect);
-  return { heard, close: () => { watch.close(); } };
-};
-
 /** Types a first prompt once the screen is still, again where the model is not asked: a CLI may drop what comes as it starts. */
 const typeFirst = async (type: (bytes: string) => void, is: { readonly still: () => boolean; readonly asked: () => boolean }): Promise<void> => {
   for (let times = 0; times < TYPED && !is.asked(); times += 1) {
@@ -151,19 +142,43 @@ const onNode = (path: string): string => {
   return path.split(delimiter).filter((folder) => !isBun(join(folder, 'node'))).join(delimiter);
 };
 
-/** Checks that this version's hook hears a shell command, an edit, a tool server's call and a subagent's before each runs, as far
- *  as the CLI has them, and that its refusal stops each. The CLI is on the PATH as `<cli>-<version>`. */
-const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, cli: ProvenCli): Promise<void> => {
+/** A session of the CLI, as a case looks at it. */
+export type ProofRun = {
+  readonly root: string;
+  /** Every event its hooks told, in order. */
+  readonly hooks: readonly Hook[];
+  /** Whether a call made this file in the checkout. */
+  readonly made: (file: string) => boolean;
+  /** Whether the model has the result of the session's last call. */
+  readonly over: () => boolean;
+  /** Requests that the stand-in model could not read. */
+  readonly unread: readonly string[];
+  readonly requests: readonly Heard[];
+  /** Keys pressed on its screen. */
+  readonly types: (bytes: string) => void;
+  /** What a red case prints. */
+  readonly told: () => string;
+};
+/** What Briefy answers a call. */
+export type Judge = (hook: Extract<Hook, { hook_event_name: 'PreToolUse' }>, made: ProofRun['made'], waiting?: Waiting) => Promise<HookAnswer | null>;
+type Proof = { readonly version: string; readonly cli: ProvenCli; readonly calls: (cwd: string) => Calls; readonly judge: Judge };
+
+/** Runs a session of the CLI on these calls, and ends it after `check`. The CLI is on the PATH as `<cli>-<version>`. */
+export const inSession = async (ctx: Parameters<typeof needs>[0], { version, cli, calls: made, judge }: Proof, check: (run: ProofRun) => Promise<void>): Promise<void> => {
   const name = `${cli.cli}-${version}`, file = onPath(name);
   needs(ctx, { [`${cli.cli} ${version} on the PATH as ${name}`]: file !== null });
-  const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout')), calls = callsOf(cli, cwd);
+  const root = realpathSync(await tempDir()), cwd = await tempRepo(join(root, 'checkout'));
   const { facts } = roomHome({ vendorHome: join(root, 'home'), workerId: '' });
-  const unread: string[] = [];
+  const unread: string[] = [], told: Hook[] = [], isMade = (each: string): boolean => existsSync(join(cwd, each));
   let over = false, drawn = '', wrote = Date.now();
-  const model = await standIn(turnOf(calls, cli, { over: () => { over = true; }, unread: (what) => { unread.push(what); } })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });
+  const model = await standIn(turnOf(made(cwd), cli, { over: () => { over = true; }, unread: (what) => { unread.push(what); } }));
+  const watch = watchHooks(facts, (hook, _at, waiting) => {
+    told.push(hook);
+    return hook.hook_event_name === 'PreToolUse' ? judge(hook, isMade, waiting) : Promise.resolve(null);
+  }, 'pass', cli.dialect);
   const hooks = hooksFor(facts, sameNames(['PreToolUse']), (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
   const { files, args, env } = cli.setUp({ root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } });
-  for (const [name, text] of Object.entries({ 'server.mjs': TOOL_SERVER, ...files })) writeMade(join(root, name), text);
+  for (const [path, text] of Object.entries({ 'server.mjs': TOOL_SERVER, ...files })) writeMade(join(root, path), text);
   const tab = spawnPty({
     file: file ?? '', args, cwd, jail: unjailed(), size: { cols: 120, rows: 40 },
     // Every address but loopback is closed.
@@ -174,21 +189,48 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
   try {
     if (!tab.ok) throw new Error(tab.error);
     if (cli.typed === true) await typeFirst((bytes) => { tab.value.write(bytes); }, { still: () => Date.now() - wrote >= PTY.draftQuietMs, asked: () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0) });
-    // A subagent may still run when the session's own turn is over.
-    const wanted = calls.files.filter((each) => !each.endsWith(REFUSED)), made = (each: string): boolean => existsSync(join(cwd, each));
-    const ended = await until(() => unread.length > 0 || (over && calls.files.every((each) => heard.some(([about]) => about === each)) && wanted.every(made)), TURN_MS);
-    expect(unread, 'requests that the stand-in model cannot read').toEqual([]);
-    const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
-    const log = join(root, SERVER_LOG), server = existsSync(log) ? readFileSync(log, 'utf8') : 'never asked';
-    expect(ended, JSON.stringify({ heard, offered, server, drawn })).toBe(true);
-    expect(heard.toSorted(([a], [b]) => calls.files.indexOf(a) - calls.files.indexOf(b))).toEqual(calls.files.map((each) => [each, false]));
-    expect(calls.files.filter(made)).toEqual(wanted);
-    expect(JSON.stringify(model.heard)).toContain(RULE);
+    await check({
+      root, hooks: told, made: isMade, over: () => over, unread, requests: model.heard, types: (bytes) => { tab.value.write(bytes); },
+      told: () => {
+        const offered = model.heard.map(({ body }) => asked.safeParse(body).data?.tools.map((tool) => tool.function.name) ?? []).findLast((tools) => tools.length > 0);
+        const log = join(root, SERVER_LOG), server = existsSync(log) ? readFileSync(log, 'utf8') : 'never asked';
+        return JSON.stringify({ hooks: told, offered, server, drawn });
+      },
+    });
   } finally {
     if (tab.ok) await tab.value.kill();
-    close();
+    watch.close();
     model.close();
   }
+};
+
+/** Waits until this holds of the session, and fails with what it told where it does not. */
+export const proven = async ({ unread, told }: ProofRun, holds: () => boolean): Promise<void> => {
+  const ended = await until(() => unread.length > 0 || holds(), TURN_MS);
+  expect(unread, 'requests that the stand-in model cannot read').toEqual([]);
+  expect(ended, told()).toBe(true);
+};
+
+/** Checks that this version's hook hears a shell command, an edit, a tool server's call and a subagent's before each runs, as far
+ *  as the CLI has them, and that its refusal stops each. */
+const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, cli: ProvenCli): Promise<void> => {
+  /** Each file by the call that would make it, and whether it was there by then. */
+  const heard: (readonly [string, boolean])[] = [], { files } = callsOf(cli, '');
+  const judge: Judge = ({ tool_input }, made) => {
+    const input = JSON.stringify(tool_input), file = files.find((each) => input.includes(each));
+    if (file !== undefined) heard.push([file, made(file)]);
+    if (file?.endsWith(REFUSED) === true) return Promise.resolve({ permissionDecision: 'deny', permissionDecisionReason: RULE });
+    return Promise.resolve(cli.allows === true ? { permissionDecision: 'allow' } : null);
+  };
+  await inSession(ctx, { version, cli, calls: (cwd) => callsOf(cli, cwd), judge }, async (run) => {
+    const { made, over, requests } = run;
+    // A subagent may still run when the session's own turn is over.
+    const wanted = files.filter((each) => !each.endsWith(REFUSED));
+    await proven(run, () => over() && files.every((each) => heard.some(([about]) => about === each)) && wanted.every(made));
+    expect(heard.toSorted(([a], [b]) => files.indexOf(a) - files.indexOf(b))).toEqual(files.map((each) => [each, false]));
+    expect(files.filter(made)).toEqual(wanted);
+    expect(JSON.stringify(requests)).toContain(RULE);
+  });
 };
 
 /** The proof of one CLI's hook, a case for each of its versions. `where` says how the CLI is given the hook. */

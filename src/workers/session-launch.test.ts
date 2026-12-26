@@ -14,13 +14,16 @@ import { saying } from './room-terminal.js';
 import type { PermissionRequest, RoomDoor, RoomNews, RoomPermit, RoomSpawn } from './adapter.js';
 import { claudeCodeAdapter } from './claude-code.js';
 import { CODEX_READS } from './codex-own.js';
+import { COPILOT_READS } from './copilot-own.js';
 import { describePermission, isUnjailed } from './describe.js';
 import { workerEnv } from './env.js';
 import type { Way } from './worker-git.js';
 import { branchesIn, remotePair, went } from '../tools/fixture.js';
 import { sessionsHeld } from '../tools/session-held.js';
 import { openLaunch } from '../tools/session-launch.js';
+import type { OwnCall } from '../providers/types.js';
 import type { SessionReads } from './session-calls.js';
+import { fieldOf } from './tool-calls.js';
 
 const PUSH = ['push', '-q', 'origin', 'HEAD:main'], COMMAND = 'git push -q origin HEAD:main';
 type Said = Awaited<ReturnType<RoomPermit>>;
@@ -194,6 +197,33 @@ describe('what the pool hands a session', () => {
   });
 });
 
+describe('a yes to a CLI that asks about each call Briefy does not answer', () => {
+  type Told = { readonly tool?: string; readonly command?: string };
+  const ALLOWED = { allowed: true };
+  /** What is said of a call at this dial, and on Briefy's card where it is asked about. */
+  const saidOf = async (dial: { readonly full: boolean }, { tool = 'Bash', command = 'npm test' }: Told = {}, takes: Pick<SessionReads, 'takesYes' | 'unread'> = { takesYes: true }): Promise<readonly unknown[]> => {
+    const cwd = await tempDir(), broken: OwnCall = { kind: 'shell', get command(): string { throw new Error('cannot be read'); } };
+    const { asks, card } = openLaunch.session({ cwd, reads: { callsIn: (name, input) => (name === 'broken' ? [broken] : readsFor({ recorded: false }).callsIn(name, input, '')), ...takes }, told: () => undefined, permit: () => Promise.resolve('allow'), fullAuto: () => dial.full });
+    const call = { tool, input: { command }, id: 'c-1', log: '', cwd: '' }, why = await asks?.(call);
+    return typeof why === 'string' ? [why, await card?.(call)] : [why];
+  };
+
+  it('is given on full-auto alone, and to no other CLI', async () => {
+    expect(await saidOf({ full: true })).toEqual([ALLOWED]);
+    expect(await saidOf({ full: false })).toEqual([null]);
+    expect(await saidOf({ full: true }, {}, {})).toEqual([null]);
+  });
+
+  it('is not given to a call that Briefy could not read whole', async () => {
+    for (const told of [{ tool: 'broken' }, { command: 'echo "open' }, { command: 'sudo ls' }]) expect(await saidOf({ full: true }, told), JSON.stringify(told)).toEqual([null]);
+    expect(await saidOf({ full: true }, { tool: 'terminal' }, { takesYes: true, unread: (tool) => tool === 'terminal' })).toEqual([null]);
+  });
+
+  it('is given to a publish on Briefy’s card alone, at every dial', async () => {
+    for (const full of [true, false]) expect(await saidOf({ full }, { command: 'npm publish' })).toEqual([expect.any(String), ALLOWED]);
+  });
+});
+
 describe('a call of a session with no sandbox', () => {
   it('is asked about for a secret, and not for ordinary work or a tool that only looks', () => run([], async (s) => {
     await writeFile(join(s.work, '.env'), 'SERVICE_KEY=held\n');
@@ -205,6 +235,15 @@ describe('a call of a session with no sandbox', () => {
     expect([await s.asks('c-1', 'echo "open'), await s.asks('c-2', 'sudo ls'), s.cards.length]).toEqual([null, null, 0]);
     expect([await s.pushes(), s.cards.length]).toEqual([false, 1]);
   }));
+
+  it.each([
+    ['git push{enter}', 1], ['git push {enter}', 1], ['npm test{enter}git push{enter}', 1], ['git push{left}{enter}', 1], ['{down}git push{enter}', 1], ['{up}{Backspace}git push{Enter}', 1], ['git push\r', 1], ['\u0003git push\n', 1],
+    ['npm test{enter}', 0], ['{down}{down}{enter}', 0], ['y', 0], ['echo ${enter}', 0], ['echo \'{"enter": 1}\'{enter}', 0], ['git pu', 0],
+  ] as const)('is read by itself where Copilot types it into a running terminal, and the push made there asks all the same: %j', (text, cards) => run([], async (s) => {
+    const said = await s.asks('c-1', text, { tool: 'write_bash' });
+    expect([said === null, s.cards.length]).toEqual([cards === 0, cards]);
+    expect([await s.pushes(), s.cards.length, branchesIn(s.remote)]).toEqual([false, cards + 1, '']);
+  }, { recorded: false, callsIn: (tool, input, log) => COPILOT_READS.callsIn(tool, { input: fieldOf(input, 'command') }, log) }));
 
   const CARDS = { recorded: false } as const;
   it('waits for a card at this machine where its CLI keeps no record of its prompt, and does not run without a yes', () => run(['allow', 'deny', null], async (s) => {
