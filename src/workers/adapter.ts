@@ -670,7 +670,7 @@ export type RoomDoor = {
   readonly masks?: true;
   /** Its sandbox gives no task port: a process that holds a credential runs in it, and no command there may read its memory. */
   readonly noTaskPort?: true;
-  readonly login?: RoomLogin; /** Whether the version of the CLI that `ready` last read runs on a key. Absent: each does. */ readonly readsKey?: () => boolean; /** Whether its sessions with no sandbox run on the user's own sign-ins now. */ readonly ownLogin?: () => boolean; /** Its sessions with no sandbox start as the user starts the CLI: a key given to Briefy is not used there. */ readonly asStarted?: true;
+  readonly login?: RoomLogin; /** Whether the version of the CLI that `ready` last read runs on a key. Absent: each does. */ readonly readsKey?: () => boolean; /** Whether its sessions with no sandbox run on the user's own sign-ins now. */ readonly ownLogin?: () => boolean; /** Its sessions with no sandbox start as the user starts the CLI: a key given to Briefy is not used there. */ readonly asStarted?: true; /** Such a session runs on the user's own sign-ins alone, with Briefy's hook: a key given to Briefy is not used there either. */ readonly ownKeys?: true;
   /** How you sign this CLI in its vendor's own way (`RoomSignIn`). Absent: it runs on a key you gave its agents. */
   readonly signIn?: RoomSignIn;
   /** **Signed in its vendor's own way, right now** (task row 106): Claude Code's own word on its login, Briefy's ChatGPT
