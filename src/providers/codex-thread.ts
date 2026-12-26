@@ -20,7 +20,7 @@ import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED } from './codex-heard.js';
 import { inputOf } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
-import { bridgeName, busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, type Ahead } from './codex-installed.js';
+import { bridgeName, busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead } from './codex-installed.js';
 import { codexHarness, HARNESS_SAID, KEPT_ON, type CodexHarness } from './codex-own.js';
 import { chatPolicy, underWay, type On, type Way } from './codex-policy.js';
 import { savedBy, takenUp, threadOf, type Settings, type Thread } from './codex-saved.js';
@@ -307,7 +307,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const servers = serversTold(opts.native), policy = chatPolicy(own, { cwd: opts.cwd, inside: host.inside, said: servers.told });
   const saved = savedBy(opts.native);
   const heard: On['heard'] = (way, under, server) => { policy.heard(way, under, server); servers.on(under, server); };
-  const running = (thread: Thread, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...saved.told(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); } });
+  const running = (thread: Thread, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...saved.told(thread), ...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); } });
   let open: Promise<Result<Thread, string>> | null = null;
   const active: Active = { current: null };
   let last: Thread | null = null;

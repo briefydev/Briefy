@@ -145,6 +145,8 @@ const chat = async (on: OpenedOn = { resume: null }) => {
 };
 const notes = (events: readonly StreamEvent[], kind: string): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === kind ? [e.text] : []));
 const usedIn = (events: readonly StreamEvent[]): readonly (readonly number[])[] => events.flatMap((e) => (e.type === 'done' ? [[e.usage.input, e.usage.output]] : []));
+/** Longer than a stopped turn is waited for. */
+const DRAINED_MS = 11_000;
 /** A line of the user's stopped once Codex has it. */
 const stopped = async (c: Awaited<ReturnType<typeof chat>>, before: () => Promise<void> = () => Promise.resolve()): Promise<void> => {
   const stop = new AbortController(), turn = c.stream('ESC and wait', await c.sit('mine'), { signal: stop.signal });
@@ -285,8 +287,14 @@ describe('the two threads of a chat on the installed Codex', () => {
     const c = await chat();
     await c.line('mine', 'one');
     const told = c.provider.threadOf?.('yours');
-    world.refuses.set(`${OWN} thread/archive`, 'busy');
-    await stopped(c);
+    for (const method of ['turn/interrupt', 'thread/archive']) world.refuses.set(`${OWN} ${method}`, 'busy');
+    // Given up on, its end unheard: only such a turn has its thread archived.
+    await stopped(c, () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      setImmediate(() => { void vi.advanceTimersByTimeAsync(DRAINED_MS); });
+      return Promise.resolve();
+    });
+    vi.useRealTimers();
     world.refuses.clear();
     expect((await c.sit('mine'))?.holds).toBe(true);
     await c.line('mine', 'go on');
