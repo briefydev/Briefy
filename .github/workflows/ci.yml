@@ -162,8 +162,8 @@ jobs:
         run: bun scripts/near.mts test
 
   # The whole suite in jobs side by side: a 2-CPU runner runs one file at a time, and the whole suite
-  # in one job met its 40-min cap on 6 of main's 7 nightly runs. vitest's own `--shard` cuts it by file
-  # (`near.mts suite`). On the commit the merge queue would land, weekly on macOS, on demand/call, or after each
+  # in one job met its 40-min cap on 6 of main's 7 nightly runs. vitest's `--shard` cuts it by how long its files take
+  # (`scripts/test-shards.ts`). On the commit the merge queue would land, weekly on macOS, on demand/call, or after each
   # landing with FULL_ON_LANDING='true'.
   # Pull requests that change how the suite runs still run every shard.
   # 45 minutes: a slow runner takes twice a good one's time, and a run cancelled at the cap says nothing of main.
@@ -251,7 +251,9 @@ jobs:
       # The headless shell the browser tests drive, at the revision playwright-core pins: without it they skip, and the
       # job is green on them unrun.
       - run: npx --no-install playwright-core install chromium --only-shell
-      - run: npm test -- --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 4 || 8 }}
+      # Weekly, on a run with macOS and for a release, the daemon's kill/restarts run the seeded hundred and not each point twice.
+      - env: { BRIEFY_RESTARTS: "${{ (github.event_name == 'schedule' || inputs.ref != '' || inputs.macos) && 'all' || '' }}" }
+        run: npm test -- --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 4 || 8 }}
       # One test file on a computer an administrator set Codex up on. Codex reads such settings from this one place, so they
       # are written after the suite, for this file alone, and removed as the step ends, green or red. Only on a machine
       # GitHub makes for the job: a kept one (`CI_RUNNER`) is somebody's own.

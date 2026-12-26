@@ -33,7 +33,7 @@ const TEST_ONLY = {
   'src/harness/retry-fixture.ts': 'constructs isolated harness tasks and temporary ownership scopes for retry and clock regressions; production uses supervised live task ownership',
   'src/harness/chat-fixture.ts': 'boots one chat on one model with no login and no worker, for the chat tests; the product opens chats from your own login',
   'src/harness/crash-point-fixture.ts': 'stops a flow at each durable store write and reboots it on the same store, for the crash-point tests of PR opening and the merge push; the product never interrupts its own writes',
-  'src/harness/restart-crash-part-fixture.ts': 'runs one part of the seeded daemon kill/restarts as a test, one file a part, so CI\'s jobs share them; the product never kills its own daemon',
+  'src/harness/restart-crash-part-fixture.ts': 'runs one part of the daemon kill/restarts as a test, one file a part, so CI\'s jobs share them; the product never kills its own daemon',
   'src/harness/pr-publication-fixture.ts': 'scripts remote PR responses and readbacks for publication recovery tests; production calls GitHub directly',
   'src/workers/gemini-fixture.ts': 'runs the real Gemini CLI on a stand-in model, for the test of the hooks Briefy writes for it; production opens the user\'s Gemini on their own login',
   'src/workers/hook-clock-fixture.ts': 'puts a `date` and a `sleep` a test counts before a hook, for the tests of how long a hook waits; the product\'s hooks read the machine\'s own clock',

@@ -64,9 +64,9 @@ import { reserveDayTokens } from './spend.js';
 import { BUDGET } from '../core/budgets.js';
 import { heldByTheDay } from './park.js';
 import { refusedLogin } from './login-refused.js';
-import { daemonRound, restartRandom, runsIn } from './restart-crash-fixture.js';
-import { CRASH_PARTS } from './restart-crash-part-fixture.js';
-import { auditTasks, countsOf, PROCESS_CUTS, preservedAfterBoot, snapshot } from './restart-proof-fixture.js';
+import { daemonRound, seededRuns } from './restart-crash-fixture.js';
+import { CRASH_PARTS, runsOf } from './restart-crash-part-fixture.js';
+import { auditTasks, countsOf, preservedAfterBoot, snapshot } from './restart-proof-fixture.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
 
 const REPO = '/repos/a';
@@ -391,7 +391,7 @@ const repairCompletionBoot = (store: Store, path: string, id: string, cut: numbe
   return { bus, seen };
 };
 
-// The same seeded restart matrix also cuts completion at receipt, stale-row, event and committed boundaries.
+// The same restart matrix also cuts completion at receipt, stale-row, event and committed boundaries.
 const crashCompletionRun = (path: string, cut: number): void => {
   let store = freshStore(path);
   const id = filed(store, 'fake completion request', { state: 'running', workerId: 'fake-worker', repo: REPO });
@@ -435,7 +435,7 @@ const crashCompletionRun = (path: string, cut: number): void => {
   } finally { store.close(); }
 };
 
-it('survives 100 seeded transaction crashes/restarts without false outcomes or lost recorded states', async () => {
+it('survives a transaction crash and restart at every boundary, of a task and of a goal, without false outcomes or lost recorded states', async () => {
   const root = await tempDir();
   const sync = vi.spyOn(baseSync, 'syncBase').mockResolvedValue('');
   const ancestry = vi.spyOn(results, 'git').mockImplementation((_repo, args) => {
@@ -443,19 +443,13 @@ it('survives 100 seeded transaction crashes/restarts without false outcomes or l
     if (args[0] === 'rev-parse') return Promise.resolve(ok(args.includes('--abbrev-ref') ? 'main' : MERGE_SHA));
     return Promise.resolve(ok(''));
   });
-  const counts = [0, 0, 0, 0];
-  const random = restartRandom(288);
   try {
-    for (let batch = 0; batch < 25; batch += 1) {
-      const order = [0, 1, 2, 3];
-      for (let i = order.length - 1; i > 0; i -= 1) { const j = random() % (i + 1); [order[i], order[j]] = [order[j] ?? 0, order[i] ?? 0]; }
-      for (const cut of order) {
-        await crashMergeRun({ path: join(root, `run-${String(batch)}-${String(cut)}.sqlite`), cut, kind: random() % 2 === 0 ? 'task' : 'goal' });
-        crashCompletionRun(join(root, `completion-${String(batch)}-${String(cut)}.sqlite`), cut);
-        counts[cut] = (counts[cut] ?? 0) + 1;
+    for (const cut of [0, 1, 2, 3]) {
+      for (const kind of ['task', 'goal'] as const) {
+        await crashMergeRun({ path: join(root, `run-${kind}-${String(cut)}.sqlite`), cut, kind });
+        crashCompletionRun(join(root, `completion-${kind}-${String(cut)}.sqlite`), cut);
       }
     }
-    expect(counts).toEqual([25, 25, 25, 25]);
   } finally { sync.mockRestore(); ancestry.mockRestore(); }
 });
 
@@ -534,11 +528,17 @@ onHost('names the step a daemon is stuck in, and what each step before it took, 
     .rejects.toThrow(/handshake timed out in step seed \d+ ms; before it: start \d+ ms, repo \d+ ms, boot \d+ ms\n/u);
 });
 
-it('cuts the 100 seeded daemon kill/restarts into parts that run each one once, every cut at least 9 times', () => {
-  const whole = runsIn({ part: 1, of: 1 });
-  expect(CRASH_PARTS.flatMap((part) => runsIn({ part, of: CRASH_PARTS.length }))).toEqual(whole);
+it('kills a daemon twice at each of the 11 points by name, and over the seeded hundred where asked for all', () => {
+  const points = [
+    'running', 'verifying', 'task-receipt', 'task-uncommitted', 'task-committed', 'goal-receipt', 'goal-uncommitted', 'goal-committed',
+    'pr-uncommitted', 'pr-committed', 'shutdown',
+  ];
+  expect(CRASH_PARTS.map((part) => runsOf(part, '').map((run) => run.cut))).toEqual([points, points]);
+  const whole = CRASH_PARTS.flatMap((part) => runsOf(part, 'all'));
+  expect(whole).toEqual(seededRuns());
   expect(whole).toHaveLength(100);
-  expect(PROCESS_CUTS.every((cut) => whole.filter((run) => run.cut === cut).length >= 9)).toBe(true);
+  expect(points.every((point) => whole.filter((run) => run.cut === point).length >= 9)).toBe(true);
+  expect(() => runsOf(1, 'full')).toThrow('BRIEFY_RESTARTS');
   expect(readdirSync(import.meta.dirname).filter((f) => /^restart-daemon-.*\.test\.ts$/u.test(f)).sort()).toEqual(CRASH_PARTS.map((part) => `restart-daemon-${String(part)}.test.ts`));
 });
 

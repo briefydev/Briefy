@@ -87,8 +87,6 @@
 14 src/harness/repos.test.ts
 99 src/harness/restart-daemon-1.test.ts
 103 src/harness/restart-daemon-2.test.ts
-88 src/harness/restart-daemon-3.test.ts
-92 src/harness/restart-daemon-4.test.ts
 87 src/harness/restart.test.ts
 136 src/harness/results.test.ts
 106 src/harness/resume-taken.test.ts
