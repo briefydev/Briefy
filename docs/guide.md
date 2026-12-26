@@ -526,7 +526,7 @@ Sixteen agent CLIs open inside Briefy, each on its own real screen, in its own w
 inside the sandbox unless the work is your own and runs without one ([Safety](#safety)). Codex and one more vendor's CLI
 also run as Briefy's own workers. The other fourteen open only as yours, and each needs a key or token first, given with
 `/drive login <cli>` or in the **+** form. Being signed in to the CLI already is not enough to open it, except for a
-Copilot, OpenCode, Aider or Amp tab with no sandbox. Kilo from 7.8.43 on is asked for none, since it reads no key. `aider`, `pi`, `crush` and
+Copilot, OpenCode, Aider, Amp or Pi tab with no sandbox. Kilo from 7.8.43 on is asked for none, since it reads no key. `aider`, `pi`, `crush` and
 `goose` need none of their own while `/key` shows the other vendor's API key on. The fourteen:
 
 `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` ·
@@ -1040,7 +1040,7 @@ in the sandbox too:
   a new task there starts with no sandbox and reads the project's settings as they landed. Where you leave landing to
   Briefy, that includes sandboxed work nobody read.
 - **An agent's tab with no sandbox.** Where work of your own runs outside the sandbox, a tab of the installed CLI
-  marked ✳, of Codex, of Gemini, of Qwen, of Copilot, of OpenCode 1, of Kilo, of Aider or of Amp, starts as that CLI does in your terminal: in the environment of the terminal you opened it
+  marked ✳, of Codex, of Gemini, of Qwen, of Copilot, of OpenCode 1, of Kilo, of Aider, of Amp or of Pi, starts as that CLI does in your terminal: in the environment of the terminal you opened it
   from, with your settings and the project's, your permission mode and your rules. Its row says there is no sandbox,
   and that the sites it reaches are not asked about. A call to a tool server of your own is asked about by the CLI, in
   its own way. Its project's declared checks run with no sandbox while it does. A
@@ -1189,12 +1189,22 @@ in the sandbox too:
   Amp's calls before they run, so it asks about none of them, and it does not promise a question before a push by Amp. A
   key you gave Briefy for Amp is used in the sandbox alone. Where the tab goes on in the sandbox, it starts a new
   conversation there; the one before is in your Amp threads.
-- **An OpenCode, Aider or Amp tab that has to have the sandbox** needs a key given to Briefy there. Without one it is not started: the
+- **A Pi tab with no sandbox** runs on your own Pi folder: your settings, sign-ins, extensions, packages, skills and tool
+  servers, and the project's once you trust it, as in your terminal. What you change in the tab is changed for your own Pi
+  too, and its conversations are in your own list. Briefy checks what the model asks for: each call to a tool, also one
+  that code mode makes. A command is shown as it runs, with the `shellCommandPrefix` and the `shellPath` of your settings.
+  Where an extension of yours changes what one of Pi's own tools was asked to do, Briefy looks at it again. Pi asks no question of its own
+  before a call, so Briefy asks on a card at this machine before a publish, a read of a secret or a deletion of your
+  files. The tab opens without a key given to Briefy; where you gave one, that key's provider runs on it if your Pi has
+  no sign-in for that provider. Where the tab goes on in the sandbox, it starts a new conversation there: the one before stays with your
+  own Pi, and the row names the command that opens it. The tab runs in the sandbox, and the row says why, with a Pi older
+  than 1.5.2.
+- **An OpenCode, Aider, Amp or Pi tab that has to have the sandbox** needs a key given to Briefy there. Without one it is not started: the
   row says how to give one and shows the text the tab was to start on, which was not sent. What you typed in the tab
   meanwhile was not sent either, and the row says so.
 - **While such a tab starts,** you see the CLI's own screen, and the row says "waiting for Gemini to start; what you
   type is kept", with the CLI's name. What you type then goes once, in its order, to the program that runs. Gemini,
-  Qwen, OpenCode, Kilo and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini and Qwen
+  Qwen, OpenCode, Kilo, Pi and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini, Qwen and Pi
   do so also while they ask about trust. Codex tells it only at the first prompt, so Briefy asks it for its hooks
   instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, or 5 minutes from an OpenCode that
   installs its plugin package first, the tab starts again in the sandbox, as a new session of that CLI unless it was
@@ -1776,8 +1786,8 @@ as that CLI would. Everything else may carry somebody else's text, so it stays i
 | a line you type at this machine to the chat on your plan's own CLI, on the Codex CLI you installed, on Cursor or on Copilot | as you |
 | a task that such a line starts, or that you file yourself: in the new-task form (<kbd>F2</kbd>), with `/race`, or with a line that starts with `delegate:` | as you |
 | a task the chat files for you while the chat is on any other CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
-| a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, Copilot, OpenCode 1, Kilo, Aider or Amp | as you |
-| a tab you open of Crush, Cursor, Droid, Goose, Grok, Kimi or Pi | in the sandbox |
+| a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, Copilot, OpenCode 1, Kilo, Aider, Amp or Pi | as you |
+| a tab you open of Crush, Cursor, Droid, Goose, Grok or Kimi | in the sandbox |
 | a review, and an answer read off your checkout | in the sandbox |
 | work from a phone, Slack, Telegram, `briefy say`, MCP, a script, the side panel, an issue, a pull request's comments or a schedule | in the sandbox |
 | your own work, once anyone else speaks to it or adds a task to its goal | in the sandbox, for good |
