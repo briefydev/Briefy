@@ -81,18 +81,23 @@ const fits = (row: ChoiceRow, room: number): boolean => (spansOf(row).at(-1)?.to
 export const choiceAt = (row: ChoiceRow, column: number, room: number): string | null =>
   fits(row, Math.min(room, SETTINGS_ROOM)) ? (spansOf(row).find((sp) => column >= sp.from && column < sp.to)?.word ?? null) : null;
 
-const segment = (label: string, o: { readonly current: boolean; readonly on: boolean }): Cell => {
+const segment = (label: string, o: { readonly current: boolean; readonly on: boolean; readonly idle: boolean }): Cell => {
   if (o.current && o.on) return chip(label, { open: true });
-  return o.current ? bold(c(inkOf('green'), ` ${label} `)) : c(inkOf('overlay1'), ` ${label} `);
+  return o.current ? bold(c(inkOf(o.idle ? 'subtext0' : 'green'), ` ${label} `)) : c(inkOf('overlay1'), ` ${label} `);
 };
 
 const choiceCells = (row: ChoiceRow, s: SettingsInput, o: { readonly on: boolean; readonly room: number }): readonly Cell[] => {
-  const now = row.current(s);
+  const now = row.current(s), why = row.idle?.(s) ?? '', idle = why !== '';
   if (!fits(row, o.room)) {
     const label = row.choices.find((x) => x.word === now)?.label ?? '…';
-    return [c(inkOf('overlay1'), '‹'), segment(label, { current: true, on: o.on }), c(inkOf('overlay1'), '›')];
+    return [c(inkOf('overlay1'), '‹'), segment(label, { current: true, on: o.on, idle }), c(inkOf('overlay1'), '›')];
   }
-  return row.choices.flatMap((x, i) => [...(i === 0 ? [] : [c('plain', ' ')]), segment(x.label, { current: x.word === now, on: o.on })]);
+  const beside = `${' '.repeat(GAP)}${why}`, end = spansOf(row).at(-1)?.to ?? 0;
+  return [
+    ...row.choices.flatMap((x, i) => [...(i === 0 ? [] : [c('plain', ' ')]), segment(x.label, { current: x.word === now, on: o.on, idle })]),
+    // Left out where it does not fit whole: the line under the list says it too.
+    ...(idle && end + widthOf(beside) <= o.room ? [c(inkOf('overlay1'), beside)] : []),
+  ];
 };
 
 /** The one cell a choice's chip spends before its word: every other value spends it too, so the first letter of every

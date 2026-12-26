@@ -27,6 +27,27 @@ export const creditOf = async (repo: string, at: string = repo): Promise<Credit>
   return coauthor.ok ? { attribution, coauthor: true, line: coauthor.value } : { attribution, coauthor: false, refused: coauthor.error };
 };
 
+/** The credit where your setting allows the line in `repo`, null where it does not: the declaration is not read then. */
+const allowedIn = async (repo: string): Promise<Credit | null> => (repo === '' || settingIn('coauthor', repo)?.value !== 'on' ? null : creditOf(repo));
+
+/** What in `repo`'s declaration keeps out the line your setting allows, or null. */
+export const coauthorOut = async (repo: string): Promise<'attribution' | 'identity' | null> => {
+  const credit = await allowedIn(repo);
+  if (credit === null || credit.coauthor) return null;
+  return credit.refused === undefined ? 'attribution' : 'identity';
+};
+
+/** What the chat is told of the commits it makes itself, as a worker's rules file tells it (`rules-files.ts`); '' where no
+ *  line goes in. Said for one turn alone, since the setting and the declaration can both change before the next. */
+export const creditTold = async (repo: string): Promise<string> => {
+  const line = (await allowedIn(repo))?.line;
+  return line === undefined ? '' : [
+    'commits you make here at this turn: end each message with this trailer, last, exactly as it is, beside any co-author line of your own:',
+    `    ${line}`,
+    'If the commit-msg hook refuses it, commit once more without it and say so.',
+  ].join('\n');
+};
+
 /** The caller's own line for a co-author line the credit allowed and the repo's identity kept out; '' where none was. */
 export const uncredited = (credit: Pick<Credit, 'refused'>): string => (credit.refused === undefined ? '' : `without Briefy’s co-author line: ${credit.refused}`);
 

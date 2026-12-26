@@ -65,15 +65,17 @@ export const loaded = async (tabId: number, frameId: number, since: number): Pro
   return false;
 };
 
-/** The page scripts into the frames named — every frame of the tab, or the ones listed: the tree script (T39)
+/** The page scripts into the frames named — every frame of the tab, or the ones listed: the facts script first, which counts
+ *  a page's requests from the moment it is in and keeps what it says until its second call, the last here; the tree script (T39)
  *  and the frame script (T38), the look (T6), the payment script and the mirror first so no fact is posted before anyone listens, the words script (T46), the
- *  settle script (T45), the typing script (T41) and the runner beside them in the same world; the facts script and the code names' half (T6) in the page's own.
+ *  settle script (T45), the typing script (T41) and the runner beside them in the same world; the code names' half (T6) in the page's own.
  *  Each script installs itself once; a second injection into the same document leaves. A frame that takes no
  *  script — a `chrome://` page, a blank one — is an error the caller reads. `real` (T6 row 3): a site known to
  *  refuse a script's click gets a runner whose first click asks for a real press straight away. */
 export const scriptsInto = async (tabId: number, frames: { readonly allFrames: true } | { readonly frameIds: readonly number[] }, n: Numbers, o: { readonly real: boolean }): Promise<void> => {
   const target = 'allFrames' in frames ? { tabId, allFrames: true } : { tabId, frameIds: [...frames.frameIds] };
   const real = o.real;
+  await chrome.scripting.executeScript({ target, func: installFacts, args: [n.idleMs, n.settleMs, 'alone'], world: 'MAIN', injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installTree, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installFrame, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installLook, injectImmediately: true });
