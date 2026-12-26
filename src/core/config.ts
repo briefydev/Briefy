@@ -61,7 +61,10 @@ const planChatKept: Step = (file) => {
   return { ...file, planChat: isPlanChat(file['front']) || roles.some((of) => isObject(of) && isPlanChat(of['front'])) };
 };
 
-const STEPS: readonly Step[] = [archivedNamed, doorNamed, ownCallsGone, planChatKept];
+/** `eye` was the choice to download a vision model, which nothing used. Every file written while it stood holds it. */
+const eyeGone: Step = (file) => without(file, 'eye');
+
+const STEPS: readonly Step[] = [archivedNamed, doorNamed, ownCallsGone, planChatKept, eyeGone];
 /** The version this build writes: every step taken. */
 const VERSION = STEPS.length;
 

@@ -57,9 +57,12 @@ describe('an open Codex worker’s thread', () => {
     await plain.turn();
     expect(JSON.stringify(plain.servers[0]?.named('thread/start'))).not.toContain('auto_compact');
     holdSettings({ '': { contextSize: 100_000 } });
-    const fresh = await opened({}), again = await opened({}, { resume: 'thread-1' });
-    await fresh.turn(); await again.turn();
+    const fresh = await opened({});
+    await fresh.turn();
     expect(fresh.servers[0]?.named('thread/start')).toMatchObject([{ config: { model_auto_compact_token_limit: 100_000 } }]);
+    // The stand-in keeps one list of servers, emptied as the next worker opens.
+    const again = await opened({}, { resume: 'thread-1' });
+    await again.turn();
     expect(again.servers[0]?.named('thread/resume')).toMatchObject([{ config: { model_auto_compact_token_limit: 100_000 } }]);
   });
 

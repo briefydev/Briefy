@@ -149,13 +149,13 @@ describe('config', () => {
     expect(JSON.parse(await readFile(path, 'utf8'))).not.toHaveProperty('limits.legs');
   });
 
-  it('reads a config that turned the local vision model on as any other, and drops the choice on its next write', async () => {
+  // Every config written while the choice stood holds it, off or on: named as unread, it would mark every user's settings.
+  it.each([false, true])('takes the local vision model’s choice (%s) out of a config as it reads it, and names nothing unread', async (local) => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-eye-')), 'config.json');
-    await writeFile(path, JSON.stringify({ repos: ['/a'], marks: 'symbols', eye: { local: true } }));
+    await writeFile(path, JSON.stringify({ version: 4, repos: ['/a'], marks: 'symbols', eye: { local } }));
     const read = await readConfig(path);
     expect([read.repos, read.marks, unreadFields(read)]).toEqual([['/a'], 'symbols', []]);
-    expect((await writeConfig(path, read)).ok).toBe(true);
-    expect(JSON.parse(await readFile(path, 'utf8'))).not.toHaveProperty('eye');
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ version: VERSION, repos: ['/a'], marks: 'symbols' });
   });
 
   // The developer drive, 2026-12-10: a second repo asked "choose who answers" again.
