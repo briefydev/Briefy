@@ -48,6 +48,7 @@ import { spawnEnv, workerEnv } from './env.js';
 import * as environment from './worker-git.js';
 import * as homes from './agent-homes.js';
 import * as config from '../core/config.js';
+import * as logging from '../core/log.js';
 import { seeNamed } from './named-folders.js';
 import * as unreached from './unreached.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -544,13 +545,25 @@ describe('a finished task’s worker', () => {
     }
     expect({ closed: closed.length, checkouts: paths.filter((path) => existsSync(path)).length }).toEqual({ closed: 6, checkouts: 6 });
     // The pool closes every worker it still holds.
-    const held = vi.spyOn(poolRoom, 'closeLeg');
+    const held = vi.spyOn(poolRoom, 'closeLeg'), logged = vi.spyOn(logging, 'log');
     try {
       await pool.close();
       expect(held).not.toHaveBeenCalled();
-    } finally { held.mockRestore(); }
-    // An ephemeral pool takes their checkouts with it all the same.
-    expect(paths.filter((path) => existsSync(path))).toEqual([]);
+      // An ephemeral pool takes their checkouts with it all the same.
+      expect(paths.filter((path) => existsSync(path)), logged.mock.calls.flat().join('\n')).toEqual([]);
+    } finally { held.mockRestore(); logged.mockRestore(); }
+  });
+
+  it('has the daemon log say why its checkout stayed where git would not remove it', async () => {
+    const { pool, lease } = await working(), { path, repo } = lease.worktree;
+    gitSync(repo, ['worktree', 'lock', path]);
+    await pool.park(lease);
+    const logged = vi.spyOn(logging, 'log').mockImplementation(() => undefined);
+    try {
+      await pool.close();
+      expect(existsSync(path)).toBe(true);
+      expect(logged.mock.calls.flat().filter((line) => line.startsWith(`${path} could not be removed: `) && line.includes('locked'))).toHaveLength(1);
+    } finally { logged.mockRestore(); gitSync(repo, ['worktree', 'unlock', path]); }
   });
 
   it('leaves its checkout to the next one: the first to end, then the other, then an earlier daemon’s', async () => {
