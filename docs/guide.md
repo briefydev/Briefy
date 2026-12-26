@@ -1131,12 +1131,16 @@ in the sandbox too:
   type is kept", with the CLI's name. What you type then goes once, in its order, to the program that runs. Gemini,
   Qwen, OpenCode, Kilo and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini and Qwen
   do so also while they ask about trust. Codex tells it only at the first prompt, so Briefy asks it for its hooks
-  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, the tab starts
-  again in the sandbox, as a new session of that CLI unless it was resumed, and the row says so. What you typed goes
-  there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
+  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, or 5 minutes from an OpenCode that
+  installs its plugin package first, the tab starts again in the sandbox, as a new session of that CLI unless it was
+  resumed, and the row says so. What you typed goes there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
   the first was heard, so your own start hooks and tool servers start twice. Where the second is not heard, the prompt
   is not given again: the row has its text and says that it may not have been read. Closing the tab ends the wait.
   This covers the start of the tab.
+- **The first OpenCode tab with no sandbox** can take a few minutes to start: OpenCode installs its own plugin package once in
+  each of its config folders, and loads no plugin before that. The row says so, and so it does where OpenCode waits for a start
+  you closed in the middle of it. Briefy installs nothing there. An install that is not done in 5 minutes is cut off: the tab
+  starts again in the sandbox, and the next tab with no sandbox starts the install again.
 - **Where the CLI marked ✳ may have a question for you first,** such as whether you trust the folder or approve a tool
   server the project names, it may not tell Briefy that it started before you answer. Briefy then checks its hook with
   that CLI in an empty folder. If it hears it there, the tab opens and you answer the question; if not, it starts in the
