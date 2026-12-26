@@ -26,7 +26,7 @@ import type { EventBus } from '../core/events.js';
 import { log } from '../core/log.js';
 import { bare, BULK, excludesOf, inCheckout, inEmptyStore, isBulk, isFolder, remade, stampOf, unsaidIn, walked, type Git } from './ignored-read.js';
 import { removeTree } from '../core/files.js';
-import { OWN_FILES } from './own-files.js';
+import { dropPlugins, OWN_FILES } from './own-files.js';
 import { checkoutFile, checkoutRecord } from './unfaithful.js';
 import { paths, writeOwnerOnly } from '../core/paths.js';
 import { fileSize, plural } from '../core/words.js';
@@ -244,6 +244,7 @@ const eachMoved = async (names: readonly string[], move: (name: string) => Promi
 /** **What git ignores in `path` that its task made, and each repo of its own there, moved aside** before the checkout goes. An error where git could
  *  not say what it ignores: then nothing may go, or what it ignores would go unread. */
 const setIgnoredAside = async (path: string, git: Git): Promise<Result<Aside, Error>> => {
+  await dropPlugins(path);
   const listed = await unsaidIn(path, git);
   if (!listed.ok) return err(new Error(`what git ignores in it could not be listed: ${listed.error.message}`));
   const cut = cutOf((await atCut(path))?.at ?? []);

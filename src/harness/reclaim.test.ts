@@ -3,6 +3,7 @@
 // event: the directory is gone, and the branch that carries the work is not.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync, readlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
@@ -35,7 +36,7 @@ import { createAsker, type Asker } from './ask.js';
 import { CUT_OFF } from '../core/cut-off.js';
 import * as results from './results.js';
 import { KILLED_BY_YOU } from '../core/words.js';
-import { excludeOwnFiles } from '../workers/own-files.js';
+import { excludeOwnFiles, PLUGIN, PLUGIN_LINE, PLUGINS } from '../workers/own-files.js';
 import * as rulesFiles from '../workers/rules-files.js';
 import { err } from '../core/result.js';
 import * as scratchFiles from '../workers/scratch.js';
@@ -1269,6 +1270,15 @@ describe('what git ignores that a task made outlives its checkout', () => {
     const { detail, folder } = await mergedNote(r);
     expect({ gone: !existsSync(r.path), kept: Object.keys(histories).map((name) => readFileSync(join(folder, name), 'utf8')), said: detail.includes(': .aider.chat.history.md, .aider.input.history, .env.local, latest, out, venv · not kept') })
       .toEqual({ gone: true, kept: Object.values(histories), said: true });
+  });
+
+  it('keeps nothing of Briefy’s plugin for a Goose tab that ended with the machine', async () => {
+    const r = await madeIgnored(), plugin = join(r.path, PLUGINS, `${PLUGIN}${randomUUID()}`);
+    expect(await excludeOwnFiles(r.path, [PLUGIN_LINE])).toBe(true);
+    mkdirSync(plugin, { recursive: true });
+    writeFileSync(join(plugin, 'hooks.json'), '{}');
+    const { detail, folder } = await mergedNote(r);
+    expect({ gone: !existsSync(r.path), kept: existsSync(join(folder, '.agents')), said: detail.includes('.agents') }).toEqual({ gone: true, kept: false, said: false });
   });
 
   // A build's output git ignores whole, thousands of files a build makes again, is not kept with each checkout.

@@ -3,7 +3,7 @@
 // home is the one the pool seeded with your login (`vendor-home.ts`), and a bare spawn gets an empty one.
 import { homedir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, fchmodSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { isObject } from '../core/schema.js';
 import { attempt, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
@@ -61,12 +61,14 @@ export const keepWithoutSay = (file: string, say: ReadonlySet<string>): void => 
 
 /** Briefy's own file, written whole with its folders made (`foldersMade`) — never through a link: one left in its place
  *  is put away, and the file is opened never following one (`O_NOFOLLOW`, as a rules file is). Through a link an agent
- *  left in its room's home, the daemon wrote over the file it named, outside the jail (task row 121, 2026-10-10). */
-export const writeMade = (file: string, text: string): void => {
+ *  left in its room's home, the daemon wrote over the file it named, outside the jail (task row 121, 2026-10-10). `mode`:
+ *  who may read it, also where it was there with another. */
+export const writeMade = (file: string, text: string, mode?: number): void => {
   foldersMade(dirname(file));
   putAway(file, { file: true });
-  const fd = openSync(file, NO_FOLLOW);
+  const fd = openSync(file, NO_FOLLOW, mode);
   try {
+    if (mode !== undefined) fchmodSync(fd, mode);
     writeFileSync(fd, text);
   } finally {
     closeSync(fd);

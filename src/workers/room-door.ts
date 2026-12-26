@@ -112,6 +112,11 @@ export type DoorSpec = {
   /** With `unheld`, what its sessions with no sandbox start with (`RoomDoor`). */
   readonly own?: RoomDoor['own'];
   readonly ownLogin?: RoomDoor['ownLogin'];
+  readonly ownKeys?: RoomDoor['ownKeys'];
+  /** What a session with no sandbox says on the row as a prompt comes, before its CLI goes on with it (`RoomTerminal.promptSaid`). */
+  readonly promptSaid?: (env: NodeJS.ProcessEnv) => NonNullable<RoomTerminal['promptSaid']>;
+  /** Takes back what `prepare` put outside the home, once the program has ended. What it could not, as the row says it. */
+  readonly ended?: (at: Pick<Readied, 'home' | 'cwd'>) => Promise<readonly string[]>;
   readonly boxes?: RoomDoor['boxes'];
   readonly firstHookMs?: number;
   readonly slowStart?: RoomDoor['slowStart'];
@@ -144,11 +149,20 @@ const releaseOf = (r: { readonly file: () => string | null; readonly update: str
   return { file: r.file, update: r.update, ...(pkg === undefined ? {} : { pkg }) };
 };
 
+/** Whose sign-ins its sessions with no sandbox run on. */
+const paysOf = ({ ownLogin, ownKeys, asStarted }: Partial<DoorSpec>): Pick<RoomDoor, 'ownLogin' | 'ownKeys' | 'asStarted'> => ({ ...(ownLogin === undefined ? {} : { ownLogin }), ...(ownKeys === undefined ? {} : { ownKeys }), ...(asStarted === undefined ? {} : { asStarted }) });
 /** What a door says of its sessions with no sandbox, where it has any. */
-const openOf = ({ own, ownLogin, asStarted, reads, boxes, firstHookMs, slowStart, trust, hooksAwaitTrust }: DoorSpec): Pick<RoomDoor, 'own' | 'ownLogin' | 'asStarted' | 'reads' | 'boxes' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust'> => ({ ...(slowStart === undefined ? {} : { slowStart }), ...(asStarted === undefined ? {} : { asStarted }), ...(trust === undefined ? {} : { trust }), ...(hooksAwaitTrust === undefined ? {} : { hooksAwaitTrust }), ...(ownLogin === undefined ? {} : { ownLogin }), ...(firstHookMs === undefined ? {} : { firstHookMs }), ...(own === undefined ? {} : { own }), ...(reads === undefined ? {} : { reads }), ...(boxes === undefined ? {} : { boxes }) });
+const openOf = ({ own, reads, boxes, firstHookMs, slowStart, trust, hooksAwaitTrust, ...spec }: DoorSpec): Pick<RoomDoor, 'own' | 'ownLogin' | 'ownKeys' | 'asStarted' | 'reads' | 'boxes' | 'firstHookMs' | 'slowStart' | 'trust' | 'hooksAwaitTrust'> => ({ ...paysOf(spec), ...(slowStart === undefined ? {} : { slowStart }), ...(trust === undefined ? {} : { trust }), ...(hooksAwaitTrust === undefined ? {} : { hooksAwaitTrust }), ...(firstHookMs === undefined ? {} : { firstHookMs }), ...(own === undefined ? {} : { own }), ...(reads === undefined ? {} : { reads }), ...(boxes === undefined ? {} : { boxes }) });
 
 /** How its hooks speak, and what is said where they do not. */
-const hearingOf = ({ dialect, unheard }: DoorSpec, home: string): Pick<RoomTerminal, 'dialect' | 'unheard'> => ({ ...(dialect === undefined ? {} : { dialect }), ...(unheard === undefined ? {} : { unheard: () => unheard(home) }) });
+const hearingOf = ({ dialect, unheard, promptSaid }: DoorSpec, { home, own, environment }: Pick<Readied, 'home' | 'own' | 'environment'>): Pick<RoomTerminal, 'dialect' | 'unheard' | 'promptSaid'> =>
+  ({ ...(dialect === undefined ? {} : { dialect }), ...(unheard === undefined ? {} : { unheard: () => unheard(home) }), ...(promptSaid === undefined || own === undefined ? {} : { promptSaid: promptSaid(environment?.variables() ?? process.env) }) });
+
+/** What `ended` does, once: as the program ends, and at the latest as the session closes. */
+const endingOf = ({ ended }: DoorSpec, at: Pick<Readied, 'home' | 'cwd'>, told: RoomSpawn['told']): (() => Promise<void>) => {
+  let over: Promise<void> | undefined;
+  return () => (over ??= (async () => { const left = await ended?.(at) ?? []; if (left.length > 0) await told({ kind: 'setup', said: left.join(' · ') }); })());
+};
 
 /** The check of the CLI before it opens, and whether the version last read there runs on a key. */
 const checkOf = (s: DoorSpec): Pick<RoomDoor, 'ready' | 'readsKey'> => {
@@ -183,14 +197,16 @@ export const roomDoor =
       const own = s.home({ home, facts, cwd: o.cwd, token: r.token, masked, own: r.own, environment: o.environment, version: r.cli.version }), env = (): Record<string, string> => ({ ...spawnEnv(o), ...ROOM_TERMINAL, ...own });
       // A masked CLI can also report quota refusals from its vendor's answers.
       const refusal = s.refusal ?? (masked?.heard === undefined ? undefined : { where: 'login' as const, heard: masked.heard });
-      const room = roomTerminal({ ...o, capability, told: r.told, file: r.cli.file, args: s.args(r, home, masked), env, secrets: secretsOf(masked, r.token), factsDir: facts, titles: s.titles, floor: s.floor, ...hearingOf(s, home), ...(refusal === undefined ? {} : { refusal }) });
-      return masked === null
+      const end = endingOf(s, { home, cwd: o.cwd }, r.told), told: RoomSpawn['told'] = (news) => { if (news.kind === 'exit') void end(); return r.told(news); };
+      const room = roomTerminal({ ...o, capability, told, file: r.cli.file, args: s.args(r, home, masked), env, secrets: secretsOf(masked, r.token), factsDir: facts, titles: s.titles, floor: s.floor, ...hearingOf(s, { home, own: r.own, environment: o.environment }), ...(refusal === undefined ? {} : { refusal }) });
+      return masked === null && s.ended === undefined
         ? room
         : {
             ...room,
             close: async () => {
-              masked.forget();
+              masked?.forget();
               await room.close();
+              await end();
             },
           };
     },
