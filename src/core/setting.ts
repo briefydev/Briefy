@@ -7,6 +7,9 @@ import { MERGE_WAYS } from './prefer.js';
 import { eachOf, exactEnum, wireEnum } from './schema.js';
 
 const OWN_WORK = ['sandbox', 'open'] as const;
+const LARGE = 200_000, SMALL = 100_000;
+/** The sizes, in tokens, a CLI can be told to compact a conversation at. */
+export const CONTEXT_SIZES = [LARGE, SMALL] as const;
 const fields = {
   coauthor: z.enum(['on', 'off']),
   way: z.enum(MERGE_WAYS),
@@ -16,6 +19,8 @@ const fields = {
   here: z.number().int().min(1),
   goalUsd: z.number().positive(),
   dayUsd: z.number().positive(),
+  /** Read for every project alone (`contextSize`). */
+  contextSize: z.literal(CONTEXT_SIZES),
   /** Whether the user's own work runs in the sandbox, as all other work does. Not in the patch below: only the user's own
    *  terminal at this machine sets it (`own-work.ts`). */
   ownWork: z.enum(OWN_WORK),
@@ -30,6 +35,7 @@ export type Settings = Readonly<Record<string, Setting>>;
 export const settingPatchSchema = z.object({
   coauthor: fields.coauthor.nullable(), way: fields.way.nullable(), into: fields.into.nullable(), fresh: fields.fresh.nullable(),
   workers: fields.workers.nullable(), here: fields.here.nullable(), goalUsd: fields.goalUsd.nullable(), dayUsd: fields.dayUsd.nullable(),
+  contextSize: fields.contextSize.nullable(),
 }).partial();
 export type SettingPatch = z.infer<typeof settingPatchSchema>;
 /** What the daemon itself may keep: the patch a client sends, and the setting no client's patch carries. */
@@ -58,6 +64,10 @@ export const rulesView = z
 /** Its part for the user's own work (`own-work.ts`): as `held`, whether this client `sets` it, and the CLI this `chat` runs its
  *  commands in as the user whatever is set, or ''. */
 export const ownWorkView = z.object({ held: ownWorkHeld, sets: z.boolean(), chat: z.string().default('') }).default({ held: null, sets: false, chat: '' });
+
+/** Its part for the context size: the size set, null for the CLI's own, and what of the user's own `wins` over it, or ''. */
+export const contextView = z.object({ tokens: z.number().nullable(), wins: z.string().default('') }).default({ tokens: null, wins: '' });
+export type ContextView = z.output<typeof contextView>;
 
 /** The scope that holds for every project. */
 export const EVERY = '';
@@ -101,6 +111,12 @@ export const holdSaved = (saved: Settings): void => {
   const stricter = (scope: string): Setting['ownWork'] => STRICTEST.find((own) => own === saved[scope]?.ownWork || own === held[scope]?.ownWork);
   holdSettings([...scopes].reduce((next, scope) => patched(next, scope, { ownWork: stricter(scope) ?? null }), saved));
 };
+
+/** The size, in tokens, the user set for a CLI to compact a conversation at; undefined leaves it to the CLI. */
+export const contextSize = (): number | undefined => settingIn('contextSize', EVERY)?.value;
+const THOUSAND = 1000;
+/** A size as the settings say it. */
+export const sizeSaid = (tokens: number | null): string => (tokens === null ? 'CLI’s own' : `${String(tokens / THOUSAND)}k`);
 
 /** The worker counts kept for `repo`: the daemon's own, and this repo's. */
 export const countsSet = (repo: string): { readonly workers?: number; readonly here?: number } => {

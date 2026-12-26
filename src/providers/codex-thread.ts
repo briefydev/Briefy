@@ -14,6 +14,7 @@ import { turnBridge } from '../core/runtime.js';
 import { LISTS_OURS, OWN_TOOLS_OFF } from './codex-alone.js';
 import { factsOf } from './catalog.js';
 import { codexBinary } from './cli-bins.js';
+import { limited } from './context-size.js';
 import { capabilityOf } from './models.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
 import type { Jailing } from './codex-jail.js';
@@ -283,7 +284,7 @@ const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Openin
   const launch = await launchOf(opts, o.connection); if (!launch.ok) return launch;
   const started = await o.jailing.start(launch.value, o.connection); if (!started.ok) return started; const { server, said } = started.value;
   const settings = await baseFor(opts, hosting, launch.value, { ...o, connection: server, said }); if (!settings.ok) return settings;
-  const base = settings.value, { r, kept } = await begun(server, opts, { base, gone: o.gone });
+  const base = settings.value, { r, kept } = await begun(server, opts, { base: limited(base), gone: o.gone });
   const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', way: o.way, gone: installedMcp(opts) ? o.gone : null, was: o.gone }) : r;
   const answerer = answererFor(opts, hosting, o.harness, server);
   if (thread.ok && answerer !== null) thread.value.unasked = server.asks(thread.value.id, answerer);

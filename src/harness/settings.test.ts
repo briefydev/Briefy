@@ -128,7 +128,7 @@ describe('/settings as text, for a client with no dialogs', () => {
     // Your rules that set how Briefy works (task row 93), with none of them kept: what each is by default.
     expect(lines[3]).toBe('rules · new memory stays in its project · co-author line off · merge into your checkout’s branch · work lands squashed, planned work by merge commit');
     expect(lines[4]).toBe(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);
-    expect(lines[5]).toBe(`limits · $${String(DEFAULT_LIMITS.goalUsd)} per planned work · $${String(DEFAULT_LIMITS.dayUsd)} a day · ${String(DEFAULT_LIMITS.workers)} tasks at once`);
+    expect(lines[5]).toBe(`limits · $${String(DEFAULT_LIMITS.goalUsd)} per planned work · $${String(DEFAULT_LIMITS.dayUsd)} a day · ${String(DEFAULT_LIMITS.workers)} tasks at once · context size CLI’s own`);
     // A folder git has never seen has no project to keep a rule in (task row 97): it says where they really go.
     const bare = await readSettings({ ...(await viewOn({})), repo: '' });
     expect(bare.rules).toEqual({ fresh: 'here', held: [], here: false });
@@ -407,7 +407,7 @@ describe('every row that keeps a value says so, and reads it back', () => {
         walked.push(row.id);
       }
     }
-    expect(walked).toEqual(expect.arrayContaining(['own-work', 'rules-coauthor', 'rules-into', 'goal', 'day', 'updates', 'native-codex-stop']));
+    expect(walked).toEqual(expect.arrayContaining(['own-work', 'context-size', 'rules-coauthor', 'rules-into', 'goal', 'day', 'updates', 'native-codex-stop']));
   });
 
   it('is said once when a ChatGPT sign-in is kept and once when it is signed out, naming no account', async () => {

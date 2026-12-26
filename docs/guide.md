@@ -927,6 +927,12 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 In Settings, changes save as you make them. Under the list, each choice says what it does and its default. A value you
 changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 
+**Context size**, in Settings → Work, sets when a CLI compacts its own conversation: near 200k tokens, near 100k, or
+the CLI's own choice, which is the default. Your plan's own CLI and Codex are given it, in every project, for the next
+chat and the next task; no other CLI is, and Briefy compacts nothing itself. On your plan's own CLI, a size in your
+environment wins over it, and one you set for a single model can; the row names either where it finds it, and says when
+automatic compaction is turned off there. A tab you drive keeps its CLI's own settings.
+
 ### Your own work and the sandbox
 
 What you type in a terminal on this machine runs as you, with your logins and no sandbox, on the agents that can: your

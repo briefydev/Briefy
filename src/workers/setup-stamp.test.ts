@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { holdSettings } from '../core/setting.js';
 import { tempDir } from './fixture.js';
 import { codexAdapterFor } from './codex.js';
 import { codexNativeAdapterFor } from './codex-native.js';
@@ -54,6 +55,15 @@ describe('the stamp of the setup a worker’s home is laid out from', () => {
       'a file manager’s own file': false, server: true, 'what the CLI counts for itself': false, 'the repo’s skill': true,
       'the repo’s settings, which no worker kept warm is given': false, transcript: false,
     });
+  });
+
+  it('moves with the context size, so that no worker kept warm starts a task on the old one', async () => {
+    onTestFinished(() => { holdSettings({}); });
+    const [from, cwd] = [await tempDir(), await tempDir()], changes = { size: () => { holdSettings({ '': { contextSize: 200_000 } }); }, 'the CLI’s own again': () => { holdSettings({}); } };
+    expect(await moves(() => setupStamp(cwd, from, { CLAUDE_CONFIG_DIR: from }), changes)).toEqual({ size: true, 'the CLI’s own again': true });
+    vi.stubEnv('CODEX_HOME', join(from, 'codex'));
+    try { expect(await moves(() => codexSetup('', from), changes)).toEqual({ size: true, 'the CLI’s own again': true }); }
+    finally { vi.unstubAllEnvs(); }
   });
 
   it('moves with the skills and plugins a Codex worker is handed', async () => {
