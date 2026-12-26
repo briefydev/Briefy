@@ -77,12 +77,13 @@ const startServer = (on: string): AppServer => {
   return server;
 };
 
-vi.mock('./codex-app.js', async (load) => ({
-  ...(await load<typeof import('./codex-app.js')>()), releaseServer: vi.fn(),
+vi.mock('./codex-app.js', async (real) => ({
+  ...(await real<typeof import('./codex-app.js')>()),
   warmServer: (_bin: string, _config: Table | undefined, o: { readonly name?: string } = {}): Promise<Result<AppServer, string>> => {
     const on = o.name ?? OTHER;
     return Promise.resolve(ok(world.alive.get(on)?.server ?? startServer(on)));
   },
+  releaseServer: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -169,17 +170,11 @@ describe('the two threads of a chat on the installed Codex', () => {
     expect(own.said.developerInstructions).not.toContain('told to everyone');
     expect(other.said.developerInstructions).toContain('told to everyone');
     expect([own.name === other.name, own.file === other.file]).toEqual([false, false]);
+    // Codex's own memory takes nothing from the other senders' lines, and the user's thread keeps their setting.
+    expect([own.said.config.memories, other.said.config.memories]).toEqual([undefined, { generate_memories: false }]);
     expect(await Promise.all([own, other].map((o) => readFile(o.file, 'utf8')))).toEqual(['', '']);
     const held = await Promise.all([own, other].map((o) => readFile(join(dirname(o.file), 'thread'), 'utf8')));
     expect(held.map((id) => id.replace(/-\d+$/u, ''))).toEqual([OWN, OTHER]);
-    await c.provider.close();
-  });
-
-  it('keeps the other senders’ lines out of Codex’s own memory, and leaves the user’s thread as they set it', async () => {
-    const c = await chat();
-    await c.line('theirs', 'one');
-    await c.line('mine', 'two');
-    expect([openedOn(OWN).said.config.memories, openedOn(OTHER).said.config.memories]).toEqual([undefined, { generate_memories: false }]);
     await c.provider.close();
   });
 
