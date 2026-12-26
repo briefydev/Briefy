@@ -784,7 +784,7 @@ describe('driveGoal', () => {
     ['not done', '{"pass": false, "reason": "no milk"}', 1],
   ] as const)('keeps the presses of a goal that is %s for whoever goes on only while they are owed, and never what it typed', async (_ending, verdict, owed) => {
     const typedWords = 'words only the page may hold', kept: string[] = [];
-    const r = rig({ page: page(), verdict, plans: [{ steps: [{ step: 'type', ref: 'e1', text: typedWords }, { step: 'click', ref: 'e2', does: 'changes' }, { step: 'wait', signal: 'idle' }] }, { steps: [] }] });
+    const r = rig({ page: page(), verdict, plans: [{ steps: [{ step: 'type', ref: 'e1', text: typedWords }, { step: 'click', ref: 'e2', does: 'changes', outcome: `sends “${typedWords}”` }, { step: 'wait', signal: 'idle' }] }, { steps: [] }] });
     const goals = goalsOn({ ...r.deps, pressed: (said) => { kept.push(said); }, link: () => r.link, caller: `owed-${String(owed)}`, mode: 'browse', zoom: null, looks: null });
     const ended = await goals.do('add milk to the list', ask().start);
     expect(ended.ok && ended.value.done).toBe(owed === 0);
