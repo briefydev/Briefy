@@ -1112,7 +1112,9 @@ in the sandbox too:
   those of this machine, turn all hooks off or name the extensions that may load. That task then stays in the
   sandbox, as does any task once work on it ran there; a new task is checked again. Where only the task's own checkout does so, Gemini is told not to trust it there, which leaves the project's settings out, and the row says so. A key you
   gave Briefy comes first: your commands there find it in place of one you export, and a program they start can use it.
-  A tool
+  Where the Gemini settings of this computer, an administrator's, choose the sign-in with Google, Gemini itself does not use
+  that key, and the row says so. Before you sign in there, check that Google's terms allow it in a tab of another program;
+  Gemini in a terminal of its own is the sure way. A tool
   server you signed in to may ask you to sign in again. In a tab in the sandbox your extensions are left out too, and the
   row names them. There, where Gemini works on a turn and Briefy
   has heard nothing from its hooks since the start, the row says once that Briefy does not ask before Gemini's calls there.
