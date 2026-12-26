@@ -1,17 +1,15 @@
-// **Work goes on with the lid closed** (the owner, 2026-12-04). `awake.ts` holds idle sleep off while work runs, but on
-// a Mac closing the lid sleeps the machine whatever a power assertion says, so a phone's task or a goal left overnight
-// stopped the moment the laptop was shut. The only switch past that is `pmset -a disablesleep 1`, and only root may
-// flip it — and, flipped, it stays flipped through a crash, a kill -9 or a reboot of whatever flipped it.
+// **Work goes on with the lid closed.** `awake.ts` holds idle sleep off, but closing a Mac's lid sleeps the machine whatever
+// a power assertion says. The only switch past that is `pmset -a disablesleep 1`, which only root may flip and which stays
+// flipped through a crash, a kill -9 or a reboot of whatever flipped it.
 //
 // So the switch is never the daemon's. A root launchd job runs a short sh script every `RUN_EVERY_S` seconds; the
 // script reads two plain files in the owner's Briefy home and decides from them alone, against fixed words:
 //   - `want`: `plugged` (only on the charger) or `battery` (on battery too, above `BATTERY_FLOOR` percent);
 //   - `beat`: its modified time is the daemon's heartbeat, touched every `BEAT_EVERY_MS` while work holds the machine.
 // Sleep is held off only while the beat is fresher than `FRESH_S`, the power allows it and the Mac reports no heat
-// warning; anything else — the work over, the daemon killed, a restart that never came back, a reboot, low battery,
-// heat — puts `disablesleep 0` back within `FRESH_S + RUN_EVERY_S` seconds. The script never runs or evaluates what
-// the files hold, writes nothing in the home, and calls pmset only when the state should change. No socket, no sudoers
-// line: the one admin prompt is the install (`briefy lid on`), and `briefy lid off` takes it all away again.
+// warning; anything else puts `disablesleep 0` back within `FRESH_S + RUN_EVERY_S` seconds. The script never runs or
+// evaluates what the files hold, writes nothing in the home, and calls pmset only when the state should change. No socket,
+// no sudoers line: the one admin prompt is the install (`briefy lid on`), and `briefy lid off` takes it all away again.
 import { readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Hold } from './awake.js';

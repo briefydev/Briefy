@@ -61,27 +61,18 @@ export const goalTasksMerged = async (store: TaskStore, git: Git, repo: string, 
   return went.map((row) => row.id);
 };
 
-// **And a task whose PR merged took its fixes with it** (the owner's board, 2026-11-26). A fix has a row and a branch of
-// its own. A re-checked fix is taken into the task it fixed and a PR's repair is pushed to that PR (`carry.ts`), so its
-// commits go out when that PR merges — and nothing marked the fix: in one repo of the owner's store 97 finished fixes
-// read `done` for good, the task of 51 of them merged days before, and the board listed each as waiting on a merge.
+// **And a task whose PR merged took its fixes with it.** A fix has a row and a branch of its own, but its commits go out
+// with the task it fixed (`carry.ts`), so that task's merge marks it.
 //
-// **Two exact commits, never a branch's name** (the independent read of the first draft). The draft asked git whether the
-// fix's branch was in the task's branch, both by name and after the merge: a fix carried into the branch after the head
-// that merged, or one queued behind an older build, read as landed when it had not. So the proof is the commit the fix's
-// own completion verified (`latestCompletion`), found in the head its task's PR was merged at (`pr.pushed`, which the
-// landing has just proved unchanged) — and past the fix's base, since a fix that committed nothing has nothing to land.
-// A fix that recorded no commit or no base is not marked. **Only a PR's merge is read.** A local merge is not: one that
-// keeps the fix's commits (a merge commit, a fast-forward) is already marked by `landed.ts landedOutside`, but a local
-// squash — a task's default way — leaves a carried fix `done` in the store, as do a goal PR's repairs and a repair
-// copied onto a PR as a new commit. Those are misses, never wrong marks, and the board keeps such a row out of needs you.
+// **Two exact commits, never a branch's name**: a fix carried into the branch after the head that merged would read as
+// landed by name. The proof is the commit the fix's own completion verified (`latestCompletion`), found in the head its
+// task's PR was merged at, and past the fix's base, since a fix that committed nothing has nothing to land. **Only a PR's
+// merge is read**: a local squash, a goal PR's repairs and a repair copied onto a PR as a new commit leave the fix `done`.
+// Those are misses, never wrong marks, and the board keeps such a row out of needs you (`ui/screens/board-waits.ts`).
 //
-// **After the task's own merge is saved, and never in its way.** A goal's carried task that changed under the
-// reconciliation fails it, and the next sweep tries again. A fix is given no such hold: the task is recorded first,
-// exactly as before, with no read added in front of it. A fix that was resumed, stopped, finished again or re-linked
-// while git was being read is left as it stands, and a git or store failure here leaves the fixes unmarked — the board
-// already keeps such a row out of needs you (`ui/screens/board-waits.ts`). Like a goal's carried tasks, a fix gets no
-// `task.merged` event of its own. A task gets one fix round in all (`review.ts roundSpent`).
+// **After the task's own merge is saved, and never in its way**: a fix that changed while git was being read is left as it
+// stands, and a git or store failure here leaves the fixes unmarked. Like a goal's carried tasks, a fix gets no
+// `task.merged` event of its own.
 type Landed = { readonly id: string; /** The commit that landed: the head the task's PR was merged at. */ readonly head: string };
 type FixStore = Pick<Store, 'tasks' | 'task' | 'updateTask' | 'events'>;
 

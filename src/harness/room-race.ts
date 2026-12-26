@@ -1,16 +1,13 @@
-// Two CLIs on one prompt (rooms P4, task row 6; the reference's "race two CLIs"): `/room race <cli> <cli> <prompt>`
-// opens a room for each from the same commit, each started on your prompt on its own command line — never typed in.
-// As each turn ends, its work goes through `/done` like any room's: its checks, then another model's review. When both
-// have a verdict, the evidence picks one: a room stopped at its checks is out, then the fewest blocking findings, then
-// the fewest findings of any kind, then the more tested, then the quicker, then the smaller change. The play-test's
-// race (2026-09-30) went to the quicker of two clean rooms: speed was the first measure that could tell clean ones
-// apart, and it says nothing about the work. Only the winner's ready card is shown; the other room says why it lost and
-// stays yours. A race lives while the daemon does: a restart leaves both rooms, each yours to `/done`.
+// Two CLIs on one prompt: `/room race <cli> <cli> <prompt>` opens a room for each from the same commit, each started on
+// your prompt on its own command line — never typed in. As each turn ends, its work goes through `/done` like any room's.
+// When both have a verdict, the evidence picks one: a room stopped at its checks is out, then the fewest blocking findings,
+// then the fewest of any kind, then the more tested, then the quicker, then the smaller change; speed comes late because it
+// says nothing about the work. Only the winner's ready card is shown; the other room says why it lost and stays yours. A
+// race lives while the daemon does: a restart leaves both rooms, each yours to `/done`.
 //
-// **Two results to look at, and you pick** (`kept-shown.ts pickCard`). Where every room passed its checks and each
-// made a file Briefy drew a sheet of — a film, a deck — the evidence above cannot say which is the better one, so that
-// race asks you: one card, each result with where its sheet is, and your answer is the winner. Nobody answering leaves
-// it to the evidence, said as such.
+// **Two results to look at, and you pick** (`kept-shown.ts pickCard`). Where every room passed its checks and each made a
+// file Briefy drew a sheet of, one card shows each and your answer is the winner. Nobody answering leaves it to the
+// evidence, said as such.
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { AsPerson } from '../memory/work-origin.js';
