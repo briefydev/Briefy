@@ -7,7 +7,8 @@
 // for a page that loads in pieces after its route. `options` is a combobox's wait: a visible option under what
 // it controls with the typed words, `OPTIONS_MS` at most for a list to show at all, so the suggestion is clickable in the next step with no wait written. What
 // is in flight is heard from the facts script as `busy` on the window — the one place `fetch` can be seen from
-// — and the facts themselves as activity. A wait the frame rule ended is said as an `idle` fact of its own, on
+// — and the facts themselves as activity. A request the page had open before the last act is not waited for: a chat
+// keeps one open for news and it never ends. A wait the frame rule ended is said as an `idle` fact of its own, on
 // the window like the facts script's, so the daemon, the validator and a recording (T7) hear the page settle
 // the moment it did and not half a second later. Beside the mirror in the isolated world; the runner reads the mark.
 //
@@ -15,7 +16,7 @@
 // and run in the page, so it reaches nothing outside itself; types are erased and free.
 
 /** What the runner reads off the mark: the two waits, and the combobox's. */
-type SettleMark = { readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null>; readonly options: (el: Element) => Promise<void> };
+type SettleMark = { /** A step that acts begins. */ readonly acting: () => void; readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null>; readonly options: (el: Element) => Promise<void> };
 
 /** The wire's numbers (`protocol.ts`, on `welcome`): `idleMs` is `IDLE_MS`, `frames` `SETTLE_FRAMES`, `ms`
  *  `SETTLE_MS`, `optionsMs` `OPTIONS_MS`. */
@@ -24,8 +25,39 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   if (Reflect.has(globalThis, MARK)) return;
   const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
-  /** The requests the page has in flight, as the facts script counts them. */
-  let inflight = 0;
+  type Flight = { readonly id: number; readonly key: string; readonly standing: boolean };
+  const isFlight = (v: unknown): v is Flight => isRecord(v) && typeof v['id'] === 'number' && typeof v['key'] === 'string' && typeof v['standing'] === 'boolean';
+  /** The requests the page has open, as the facts script lists them. */
+  let open: readonly Flight[] = [];
+  /** Those open before the last act; null before the first one here, when a load's own rule holds (`standing`). */
+  let before: Set<number> | null = null;
+  /** The page listens on some of them, long open: one that ends is asked again, and the next to its address, kept in
+   *  `ended`, takes its place. A short one, such as a save, has no such heir. */
+  const listening = new Set<number>();
+  let ended: string[] = [];
+  /** An act has begun that no wait has followed: a press the browser makes itself splits a batch in two. */
+  let owed = false;
+  const acting = (): void => {
+    if (owed) return;
+    owed = true;
+    before = new Set(open.map((f) => f.id));
+    listening.clear();
+    ended = [];
+  };
+  const listed = (now: readonly Flight[]): void => {
+    if (before !== null) {
+      for (const f of open) if (before.has(f.id) && (f.standing || listening.has(f.id)) && !now.some((x) => x.id === f.id)) ended.push(f.key);
+      for (const f of now) {
+        const at = before.has(f.id) ? -1 : ended.indexOf(f.key);
+        if (at < 0) continue;
+        ended.splice(at, 1);
+        before.add(f.id);
+        listening.add(f.id);
+      }
+    }
+    open = now;
+  };
+  const inflight = (): boolean => open.some((f) => (before === null ? !f.standing : !before.has(f.id)));
   /** Who hears a fact, by its kind, or a `busy`. */
   const listeners = new Set<(kind: string) => void>();
   const hear = (kind: string): void => {
@@ -34,8 +66,8 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   window.addEventListener('message', (e) => {
     const data: unknown = e.data;
     if (e.source !== window || !isRecord(data)) return;
-    if (data['briefy'] === 'busy' && typeof data['n'] === 'number') {
-      inflight = data['n'];
+    if (data['briefy'] === 'busy' && Array.isArray(data['open'])) {
+      listed(data['open'].filter(isFlight));
       hear('busy');
     }
     if (data['briefy'] === 'fact' && isRecord(data['fact']) && typeof data['fact']['kind'] === 'string') hear(data['fact']['kind']);
@@ -69,6 +101,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
       let since = performance.now();
       let hush: ReturnType<typeof setTimeout> | null = null;
       const done = (error: string | null): void => {
+        owed = false;
         cancelAnimationFrame(frame);
         clearTimeout(timer);
         if (hush !== null) clearTimeout(hush);
@@ -84,7 +117,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
       const arm = (): void => {
         if (hush !== null) clearTimeout(hush);
         hush = setTimeout(() => {
-          if (inflight === 0) settled();
+          if (!inflight()) settled();
           else arm();
         }, o.hushMs);
       };
@@ -99,7 +132,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
         else restart();
       };
       const tick = (): void => {
-        quiet = movedNow() || inflight > 0 ? 0 : quiet + 1;
+        quiet = movedNow() || inflight() ? 0 : quiet + 1;
         if (quiet >= o.frames) {
           settled();
           return;
@@ -148,6 +181,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
     });
 
   const mark: SettleMark = {
+    acting,
     settled: (ms) => waiting({ ms, hushMs: n.ms, frames: n.frames, what: 'idle' }),
     quiet: (ms) => waiting({ ms, hushMs: n.idleMs, frames: 0, what: 'quiet' }),
     options,

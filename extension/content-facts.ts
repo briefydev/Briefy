@@ -5,7 +5,8 @@
 // moves without a load, `dialog` when a modal opens or closes, `idle` after `IDLE_MS` with no mutation and
 // nothing in flight — what `quiet` waits on and the ceiling of `idle` (T45), never a sleep — `loaded` when the
 // document is complete with nothing in flight and a frame has been drawn since — what a navigate settles on
-// (T45): the page as a person first sees it whole, with the data it fetched as it loaded — `count` when a
+// (T45): the page as a person first sees it whole, with the data it fetched as it loaded. A load waits for each request
+// for `STANDING_MS` from its start: one open longer is a page listening for news, which never ends. `count` when a
 // watched selector's count changes, `console` at error or warn. The seventh, `network`, is the service
 // worker's (`pages.ts`, T8): a hook here misses what a page fetches before the hook is in, and the worker sees
 // every request from the first byte; the hook keeps counting what is in flight, which is what idle needs — and
@@ -28,7 +29,11 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   /** The mark a native box leaves on the document (T40); the runner spells it the same. */
   const BOX = 'data-briefy-box';
 
-  let inflight = 0;
+  /** Longer than a slow list takes, and well under the time a navigate is given. */
+  const STANDING_MS = 4000;
+  type Flight = { readonly id: number; /** Method and address, without the query: a page that listens asks the same one again. */ readonly key: string; standing: boolean };
+  const open = new Map<number, Flight>();
+  let flights = 0;
   let last = performance.now();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let idleSaid = false;
@@ -63,7 +68,7 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   /** The idle check: the page loaded, nothing in flight, and this is the first quiet since the last activity. */
   const check = (): void => {
     timer = null;
-    if (inflight > 0 || idleSaid || document.readyState !== 'complete') return;
+    if (open.size > 0 || idleSaid || document.readyState !== 'complete') return;
     idleSaid = true;
     post({ kind: 'idle', data: { ms: Math.round(performance.now() - last) } });
   };
@@ -98,11 +103,12 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
   /** The document complete, nothing in flight, and a frame drawn since (T45): what a navigate settles on. Said
    *  once the load's own requests are answered — a request still going at the frame owes it to the next — and
    *  again after a route the page changed by hand, where the document is complete already. */
+  const awaited = (): boolean => [...open.values()].some((f) => !f.standing);
   const loaded = (): void => {
-    if (!loadOwed || document.readyState !== 'complete' || inflight > 0) return;
+    if (!loadOwed || document.readyState !== 'complete' || awaited()) return;
     loadOwed = false;
     afterFrame(() => {
-      if (inflight === 0) post({ kind: 'loaded', data: { url: location.href } });
+      if (!awaited()) post({ kind: 'loaded', data: { url: location.href } });
       else loadOwed = true;
     });
   };
@@ -125,33 +131,50 @@ export const installFacts = (idleMs: number, settleMs: number): void => {
 
   /** What is in flight, said on the window for the settle script (T45) — never a fact, never sent up. */
   const busy = (): void => {
-    window.postMessage({ briefy: 'busy', n: inflight }, '*');
+    window.postMessage({ briefy: 'busy', open: [...open.values()] }, '*');
   };
-  const started = (): void => {
-    inflight += 1;
+  /** A request counted from its start; what ends it is handed back. */
+  const started = (method: string, url: string): (() => void) => {
+    const flight: Flight = { id: flights += 1, key: `${method.toUpperCase()} ${url.split(/[?#]/u)[0] ?? ''}`, standing: false };
+    open.set(flight.id, flight);
     active();
     busy();
-  };
-  const finished = (): void => {
-    inflight = Math.max(0, inflight - 1);
-    active();
-    busy();
-    loaded();
+    const stands = setTimeout(() => {
+      flight.standing = true;
+      busy();
+      loaded();
+    }, STANDING_MS);
+    return () => {
+      clearTimeout(stands);
+      open.delete(flight.id);
+      active();
+      busy();
+      loaded();
+    };
   };
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    started();
+    const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+    const finished = started(init?.method ?? (input instanceof Request ? input.method : 'GET'), url);
     try {
       return await nativeFetch(input, init);
     } finally {
       finished();
     }
   };
+  const addressed = new WeakMap<XMLHttpRequest, readonly [string, string]>();
+  const openXhr: unknown = Reflect.get(XMLHttpRequest.prototype, 'open');
+  if (typeof openXhr === 'function') {
+    Reflect.set(XMLHttpRequest.prototype, 'open', function (this: XMLHttpRequest, ...args: unknown[]): void {
+      addressed.set(this, [String(args[0]), String(args[1])]);
+      Reflect.apply(openXhr, this, args);
+    });
+  }
   const send: unknown = Reflect.get(XMLHttpRequest.prototype, 'send');
   if (typeof send === 'function') {
     Reflect.set(XMLHttpRequest.prototype, 'send', function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null): void {
-      started();
-      this.addEventListener('loadend', finished);
+      const [method, url] = addressed.get(this) ?? ['', ''];
+      this.addEventListener('loadend', started(method, url), { once: true });
       Reflect.apply(send, this, [body]);
     });
   }
