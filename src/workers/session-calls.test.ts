@@ -112,17 +112,6 @@ describe('a call of a session with no sandbox', () => {
     expect((await said('Bash', { command: 'cat .env' }, ok({ allowed: true }))).said).toBeNull();
   });
 
-  it('tells the daemon where the user’s settings have the CLI ask about none, as they were at the start', async () => {
-    const asked: unknown[] = [], cwd = await tempDir();
-    let all = true;
-    const by: SessionReads = { callsIn: reads.callsIn, takesYes: ({ env }) => all && env['ALL'] === '1' }, call = { tool: 'Bash', input: { command: 'ls' }, id: 'c-1', log: '', cwd: '' };
-    const callsIn = (env: NodeJS.ProcessEnv) => sessionCalls({ workerId: 'room-1', at: { cwd, env }, ask: (_method, value) => { asked.push(value); return Promise.resolve(ok(null)); }, reads: by, weigh: sessionsHeld.weigh(cwd), ...UNKNOWN, asks: () => undefined });
-    const unasked = callsIn({ ALL: '1' }), other = callsIn({});
-    all = false;
-    for (const each of [unasked, other]) await each(call);
-    expect(asked).toMatchObject([{ call: { unasked: true } }, { call: { unasked: undefined } }]);
-  });
-
   describe('and the daemon does not answer in time', () => {
     const VALUE = 'a-value-that-is-kept';
     /** The CLIs whose calls are asked about, by the tool each hands a command to. */
@@ -145,12 +134,14 @@ describe('a call of a session with no sandbox', () => {
       expect(readers.map(({ id }) => id).toSorted()).toEqual([...SHELLS.keys()].toSorted());
     });
 
-    it.each(readers)('lets $id run what was read to its end with nothing found, says once that Briefy is slow, and runs no publish, secret or deletion', async (cli) => {
+    it.each(readers)('lets $id run what was read to its end with nothing found, where that is not to wait for a yes, says once that Briefy is slow, and runs no publish, secret or deletion', async (cli) => {
       knows();
       const { said, slow } = await late(cli, ['ls', 'git push origin main', 'cat .env', 'git stash clear', 'npm test']);
       const no = refusedFor('Briefy could not be asked'), stashed: unknown = expect.stringContaining('stashed work'), asked = cli.by.record === undefined ? no : { asks: stashed };
-      expect(said).toEqual([null, no, no, asked, null]);
-      expect(slow).toBe(1);
+      // One that takes Briefy's yes may be in a mode that asks about none, so there no call goes on for want of an answer.
+      const [unheard, times] = cli.by.takesYes === true ? [{ refused: NOT_ANSWERING }, 0] : [null, 1];
+      expect(said).toEqual([unheard, no, no, asked, unheard]);
+      expect(slow).toBe(times);
     });
 
     it('runs none that holds a value Briefy knows, that could not be read whole or that was not read to its end', async () => {

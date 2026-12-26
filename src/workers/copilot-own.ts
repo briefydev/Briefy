@@ -23,10 +23,20 @@ const theirSettings = (env: NodeJS.ProcessEnv): Settings => commentedIn(join(hom
 /** The files of a checkout that Copilot takes `disableAllHooks` from. */
 const PROJECT = ['.github/copilot/settings.json', '.github/copilot/settings.local.json', '.claude/settings.json', '.claude/settings.local.json'] as const;
 
+const ON: ReadonlySet<string> = new Set(['1', 'true', 'yes', 'on', 'y']);
+/** Whether Copilot started in `env` would ask the user about no call, by a variable or their settings. A setting that keeps that
+ *  mode out counts first. */
+const allowsAll = (env: NodeJS.ProcessEnv): boolean => {
+  const settings = theirSettings(env), named = (env['COPILOT_ALLOW_ALL'] ?? '').trim().toLowerCase();
+  return sectionOf(settings, 'permissions')['disableBypassPermissionsMode'] === undefined && (ON.has(named) || settings['defaultPermissionMode'] === 'allow-all');
+};
 const hooksOff = (settings: Settings): boolean => settings['disableAllHooks'] === true;
 /** Why a session on the user's settings and those of `checkout` has the sandbox, or null. */
 const settingsBox = (checkout: string, env: NodeJS.ProcessEnv): string | null => {
   if (PROJECT.some((file) => hooksOff(commentedIn(join(checkout, file))))) return `the project’s Copilot settings turn all hooks off, ${UNASKED}`;
+  if (allowsAll(env)) return 'your Copilot is set to allow everything, and a tab that runs as you needs a mode that asks. Choose another one there, and /mode full-auto here, where Briefy answers its questions with yes';
+  const denied = theirSettings(env)['deniedUrls'];
+  if (Array.isArray(denied) && denied.length > 0) return 'your Copilot settings deny addresses, and a tab that runs as you is not checked with such a rule yet';
   return sectionOf(theirSettings(env), 'sandbox')['enabled'] === true ? 'Copilot is set to run commands in its own sandbox, and Briefy’s question before a publish, a read of a secret or a deletion of your files is not known to work in there' : null;
 };
 /** Where an administrator keeps settings and hooks for every Copilot on the machine. */
@@ -53,18 +63,9 @@ const prepare: NonNullable<RoomDoor['prepare']> = ({ home, cwd, own, environment
   ]);
 };
 
-const ON: ReadonlySet<string> = new Set(['1', 'true', 'yes', 'on', 'y']);
-/** Whether Copilot started in `env` would ask the user about no call, by a variable or their settings. A setting that keeps that
- *  mode out counts first. */
-const allowsAll = (env: NodeJS.ProcessEnv): boolean => {
-  const settings = theirSettings(env), named = (env['COPILOT_ALLOW_ALL'] ?? '').trim().toLowerCase();
-  return sectionOf(settings, 'permissions')['disableBypassPermissionsMode'] === undefined && (ON.has(named) || settings['defaultPermissionMode'] === 'allow-all');
-};
 const BY_RULES = 'Copilot asks by your own rules here, and on full-auto Briefy answers its questions with yes';
-const modeSaid = (env: NodeJS.ProcessEnv): string => {
-  if (allowsAll(env)) return 'your Copilot allows everything, so Briefy answers its questions with yes here, whatever /permissions says in the tab';
-  return theirSettings(env)['defaultPermissionMode'] === 'assisted' ? `Copilot starts in its manual mode here, not the assisted one of your settings. ${BY_RULES}: for fewer questions, set /mode full-auto` : BY_RULES;
-};
+const modeSaid = (env: NodeJS.ProcessEnv): string =>
+  theirSettings(env)['defaultPermissionMode'] === 'assisted' ? 'your settings start a new Copilot conversation in its assisted mode, and on full-auto Briefy answers its questions with yes: for fewer questions, set /mode full-auto' : BY_RULES;
 const own = (_checkout: string, env: NodeJS.ProcessEnv): Promise<OwnStart> =>
   Promise.resolve({ trusts: null, hooks: true, rules: NO_RULES, memory: null, hooksClosed: null, said: [modeSaid(env)] });
 
@@ -81,11 +82,12 @@ const TOOLS: ReadonlyMap<string, (input: unknown) => readonly OwnCall[]> = new M
   ['Bash', (input: unknown) => shellIn(input, 'cwd')], ['write_bash', typed], ['write_powershell', typed], ['Read', viewed], ['Write', edited], ['Edit', edited], ['Grep', searched],
 ]);
 /** Copilot's calls as Briefy weighs them. Its record does not say who allowed a call, so Briefy asks on its own card. */
-export const COPILOT_READS: SessionReads = { callsIn: (tool, input) => TOOLS.get(tool)?.(input) ?? [], takesYes: ({ env }) => allowsAll(env) };
+export const COPILOT_READS: SessionReads = {
+  callsIn: (tool, input) => TOOLS.get(tool)?.(input) ?? [], takesYes: true,
+  // A search that names no place looks in the session's folder.
+  unread: (tool, input) => tool !== 'Grep' && TOOLS.get(tool)?.(input).length === 0,
+};
 
 /** What a Copilot door has for its sessions with no sandbox. Copilot runs no hook before the user trusts the folder, and keeps those
  *  they trust in the file of its sign-in, which Briefy does not open: so each start is taken for one that may ask. */
 export const COPILOT_OWN = { own, ownLogin: () => true, reads: COPILOT_READS, boxes: boxesUnder(MANAGED), firstHookMs: PTY.copilotFirstHookMs, trust: () => 'asks', hooksAwaitTrust: true, unheld, prepare } as const satisfies Partial<DoorSpec>;
-/** As a session starts, before it takes a prompt: whatever mode the user's settings name, Copilot asks about a call that Briefy has
- *  not answered. */
-export const MANUAL = { sessionStart: [{ type: 'prompt', prompt: '/permissions manual' }] } as const;

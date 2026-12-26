@@ -19,14 +19,14 @@ import { TerminalEnvironment } from './terminal-env.js';
 const doorOf = () => tabDoor('copilot');
 /** The user's own Copilot home with these settings, as the environment names it. */
 const theirs = async (settings: unknown): Promise<{ readonly COPILOT_HOME: string }> => ({ COPILOT_HOME: await settingsFolder(settings) });
-const MASKED = { url: 'https://127.0.0.1:1', placeholder: 'gho_placeholder', forget: () => undefined };
-const ALL = { defaultPermissionMode: 'allow-all' };
+const MASKED = { url: 'https://127.0.0.1:1', placeholder: 'gho_placeholder', ca: 'CERTIFICATE', forget: () => undefined };
+const ALL = { defaultPermissionMode: 'allow-all' }, ASSISTED = { defaultPermissionMode: 'assisted' };
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('its start', () => {
   const start = async (o: { readonly env?: Readonly<Record<string, string>>; readonly key?: true; readonly trusts?: string } = {}) => {
-    const env = { ...(await theirs(ALL)), ...o.env }, home = await tempDir(), { facts } = roomHome({ vendorHome: home, workerId: '' });
+    const env = { ...(await theirs(ASSISTED)), ...o.env }, home = await tempDir(), { facts } = roomHome({ vendorHome: home, workerId: '' });
     const given = copilotHome({ home, facts, cwd: await tempDir(), token: null, masked: o.key === true ? MASKED : null, own: { ...OWN, trusts: o.trusts ?? null }, environment: TerminalEnvironment.from({ ...env }) });
     return { env, home, given };
   };
@@ -44,20 +44,21 @@ describe('its start', () => {
     const word = join(home, 'copilot-word');
     expect([given['COPILOT_HOME'], given['COPILOT_GITHUB_TOKEN'], given['COPILOT_CUSTOM_INSTRUCTIONS_DIRS']]).toEqual([undefined, undefined, `/theirs,${word}`]);
     expect(readFileSync(join(word, 'AGENTS.md'), 'utf8')).toContain(ROOM_BROWSER_NOTE);
-    expect([readdirSync(env.COPILOT_HOME), objectIn(join(env.COPILOT_HOME, 'settings.json'))]).toEqual([['settings.json'], ALL]);
+    expect([readdirSync(env.COPILOT_HOME), objectIn(join(env.COPILOT_HOME, 'settings.json'))]).toEqual([['settings.json'], ASSISTED]);
   });
 
-  it('is in manual approval whatever the user’s settings say, with a hook on each call that waits as long as a card may', async () => {
-    const { home, given } = await start(), { hooks } = objectIn(join(home, 'copilot-plugin', 'hooks.json'));
-    expect(given['COPILOT_ALLOW_ALL']).toBe('false');
-    expect(hooks).toMatchObject({ sessionStart: [{ type: 'prompt', prompt: '/permissions manual' }], SessionStart: [{ hooks: [{ type: 'command' }] }], PreToolUse: [{ hooks: [{ type: 'command', timeout: LONGEST_S }] }] });
+  it('has a hook on each call that waits as long as a card may', async () => {
+    const { home } = await start(), { hooks } = objectIn(join(home, 'copilot-plugin', 'hooks.json'));
+    expect(hooks).toMatchObject({ SessionStart: [{ hooks: [{ type: 'command' }] }], PreToolUse: [{ hooks: [{ type: 'command', timeout: LONGEST_S }] }] });
     // Copilot asks such a hook before it reads the rules by which the user allows a call.
     expect(hooks).not.toHaveProperty('PermissionRequest');
     expect(roomWaitFor('PreToolUse', { reads: COPILOT_READS })).toBeGreaterThan(PTY.askedHookS);
   });
 
-  it('is first heard in a home of the tab’s that trusts that start’s folder alone', async () => {
+  it('is first heard in a home of the tab’s that trusts that start’s folder alone, where no model is reached', async () => {
     const { given } = await start({ trusts: '/empty' }), home = given['COPILOT_HOME'] ?? '';
+    expect(given).toMatchObject({ COPILOT_OFFLINE: 'true', COPILOT_PROVIDER_BASE_URL: 'http://127.0.0.1:9' });
+    expect((await start()).given).not.toHaveProperty('COPILOT_OFFLINE');
     expect(objectIn(join(home, 'config.json'))).toMatchObject({ trustedFolders: ['/empty'] });
     expect([doorOf().trust?.({ home, cwd: home, own: OWN, env: {} }), doorOf().hooksAwaitTrust]).toEqual(['asks', true]);
   });
@@ -75,27 +76,28 @@ describe('its start', () => {
   });
 });
 
-describe('who answers Copilot’s questions', () => {
-  const BY_RULES = /^Copilot asks by your own rules here/u, BY_BRIEFY = /^your Copilot allows everything/u;
-  type Case = { readonly who: string; readonly settings?: unknown; readonly more?: Readonly<Record<string, string>>; readonly yes: boolean; readonly row: RegExp };
-  it.each<Case>([
-    { who: 'the user where nothing is set', yes: false, row: BY_RULES }, { who: 'the user where they chose the assisted mode, as its row says', settings: { defaultPermissionMode: 'assisted' }, yes: false, row: /manual mode here, not the assisted one .*\/mode full-auto$/u },
-    { who: 'Briefy where their settings allow all', settings: ALL, yes: true, row: BY_BRIEFY }, { who: 'Briefy where their terminal does', more: { COPILOT_ALLOW_ALL: ' Yes ' }, yes: true, row: BY_BRIEFY },
-    { who: 'the user where their terminal says no', more: { COPILOT_ALLOW_ALL: 'false' }, yes: false, row: BY_RULES }, { who: 'the user where their settings keep that mode out', settings: { ...ALL, permissions: { disableBypassPermissionsMode: 'disable' } }, yes: false, row: BY_RULES },
-  ])('is $who', async ({ settings = {}, more, yes, row }) => {
-    const env = { ...(await theirs(settings)), ...more };
-    expect(COPILOT_READS.takesYes?.({ cwd: '/w', env })).toBe(yes);
-    expect((await doorOf().own?.('/w', env))?.said).toEqual([expect.stringMatching(row)]);
-  });
+it.each([[{}, /^Copilot asks by your own rules here/u], [ASSISTED, /^your settings start a new Copilot conversation in its assisted mode.*\/mode full-auto$/u]])('says on its row whose rules Copilot asks by: %j', async (settings, row) => {
+  expect((await doorOf().own?.('/w', await theirs(settings)))?.said).toEqual([expect.stringMatching(row)]);
+});
+
+it.each([['Bash', {}, true], ['write_bash', { input: '' }, true], ['Edit', {}, true], ['Bash', { command: 'ls' }, false], ['Grep', { pattern: 'x' }, false], ['mcp__theirs__look', {}, false]])('tells a call it cannot read from one with nothing to ask about: %s %j', (tool, input, unread) => {
+  expect(COPILOT_READS.unread?.(tool, input)).toBe(unread);
 });
 
 describe('the sandbox it has', () => {
+  const ALLOWS = /^your Copilot is set to allow everything/u;
   it.each<BoxedCase>([
     { what: 'the project has hooks off', project: { disableAllHooks: true }, why: /^the project’s Copilot settings turn all hooks off/u },
     { what: 'the user has', user: { disableAllHooks: true }, why: null },
     { what: 'the user runs commands in Copilot’s own sandbox', user: { sandbox: { enabled: true } }, why: /own sandbox/u },
     { what: 'they turned that off', user: { sandbox: { enabled: false } }, why: null },
-    { what: 'they allow all', user: ALL, why: null },
+    { what: 'they chose the assisted mode', user: ASSISTED, why: null },
+    { what: 'they allow all', user: ALL, why: ALLOWS },
+    { what: 'their terminal does', env: { COPILOT_ALLOW_ALL: ' Yes ' }, why: ALLOWS },
+    { what: 'their terminal says no', env: { COPILOT_ALLOW_ALL: 'false' }, why: null },
+    { what: 'their settings keep that mode out', user: { ...ALL, permissions: { disableBypassPermissionsMode: 'disable' } }, why: null },
+    { what: 'they deny an address', user: { deniedUrls: ['denied.example'] }, why: /settings deny addresses/u },
+    { what: 'they deny none', user: { deniedUrls: [] }, why: null },
     { what: 'nothing is set', why: null },
   ])('is Briefy’s only where Briefy is not known to ask: $what', async (row) => {
     for (const at of ['.github/copilot/settings.json', '.github/copilot/settings.local.json', '.claude/settings.json', '.claude/settings.local.json']) await boxedAsSaid(boxesUnder([]), { repo: await tempDir(), at, env: await theirs(row.user ?? {}) }, row);

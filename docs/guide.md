@@ -1121,21 +1121,21 @@ in the sandbox too:
   sandbox of its own or to start in a mode that runs no hooks, where a `.env` in your home names your Qwen folder, where your settings or the project's turn
   all hooks off, and where an administrator keeps Qwen settings on this machine.
 - **A Copilot tab with no sandbox** runs on your own Copilot: your settings, instructions, hooks, plugins, skills, tool
-  servers and sign-in, and the project's once you trust the folder. What you change or save in the tab is changed for your
-  own Copilot too, and its conversations are in your own list. Briefy adds its hooks and a note for the agent, and turns
-  off Copilot's own update. It opens without a token given to Briefy, on the sign-in your Copilot has; where you gave one,
-  the tab runs on it. The tab starts in Copilot's manual mode, whatever mode your settings name, and Briefy changes no
-  setting of yours for that. The calls you allowed for the project stay allowed, and Copilot asks about the others. Briefy
-  answers those questions with yes for you on full-auto, set at this computer, and where your settings or your terminal
-  have Copilot allow everything. It then does so until the tab ends, also where you choose another mode with
-  `/permissions` in the tab. Where Briefy has not answered in time, Copilot asks you. Briefy still asks first, on a card at
-  this machine, before a push or a publish, a read of a secret and a deletion of your files; your yes there is the only one
-  needed. If your settings name the assisted mode, set `/mode full-auto` for fewer questions. Copilot runs no hook before
-  you trust the folder, so Briefy first starts it once in an empty folder and waits for its hook there. Copilot's own
-  questions are answered in the tab, not on a card. Where the tab goes on in the sandbox, it starts a new conversation
-  there: the one before stays in your own Copilot. The tab runs in the sandbox, and the row says why, with a Copilot older
-  than 1.0.129, where Copilot is set to run commands in its own sandbox, where the project's settings turn all hooks off,
-  and where an administrator keeps Copilot settings on this machine.
+  servers and sign-in, and the project's once you trust the folder. What you change or save in the tab is changed for
+  your own Copilot too, and its conversations are in your own list. Briefy adds its hooks and a note for the agent, and
+  turns off Copilot's own update. It opens without a token given to Briefy, on the sign-in your Copilot has; where you
+  gave one, the tab runs on it. A new conversation starts in the permission mode your settings name, and the calls you
+  allowed for the project stay allowed. On full-auto, set at this computer, Briefy answers Copilot's questions with yes
+  for you, whatever `/permissions` says in the tab, but for a command it could not read whole. Briefy still asks first,
+  on a card at this machine, before a push or a publish, a read of a secret and a deletion of your files; your yes there
+  is the only one needed. A call that Briefy has not judged in time is refused, and the agent is told to try it again.
+  Copilot runs no hook before you trust the folder, so Briefy first starts it once in an empty folder, with no sign-in
+  and no model, and waits for its hook there. Copilot's own questions are answered in the tab, not on a card. Where the
+  tab goes on in the sandbox, it starts a new conversation there: the one before stays in your own Copilot. The tab runs
+  in the sandbox, and the row says why, with a Copilot older than 1.0.129, where your settings or your terminal have
+  Copilot allow everything (choose another mode there, and full-auto in Briefy), where your settings deny addresses,
+  where Copilot is set to run commands in its own sandbox, where the project's settings turn all hooks off, and where an
+  administrator keeps Copilot settings on this machine.
 - **An OpenCode tab with no sandbox** runs on your own OpenCode: your settings, instructions, agents, commands, plugins,
   permission rules and sign-ins, and the project's, as in your terminal. What you change or save in the tab is changed for
   your own OpenCode too, and its conversations are in your own list. Briefy adds its plugin and a note for the agent, turns
@@ -1748,8 +1748,7 @@ it there, the task runs in the sandbox and its row says why.
   permission mode does not decide its calls, full-auto declines these, and the worker is told why
 - a command Briefy could not read whole, on a native Codex worker. On an API key or a local model full-auto declines it
   instead, and tells the worker how to send it so that it can be read
-- whatever the agent's own CLI asks in the mode your dial sets; a tab asks in that CLI's own mode, and a
-  Copilot tab in its manual one. A project
+- whatever the agent's own CLI asks in the mode your dial sets; a tab asks in that CLI's own mode. A project
   starts on full-auto, where your tasks run unattended; a mode set before stays as it is. Once another client moves the
   dial, such work runs as at `manual`, so a task you leave alone waits for you, until you set the dial again with `/mode`
   in Briefy's own terminal here

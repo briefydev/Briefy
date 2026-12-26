@@ -38,7 +38,7 @@ import { join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { PTY } from '../core/budgets.js';
-import { COPILOT_OWN, COPILOT_READS, MANUAL } from './copilot-own.js';
+import { COPILOT_OWN, COPILOT_READS } from './copilot-own.js';
 import { variablesOf } from './gemini-room.js';
 import { placed } from './opencode-own.js';
 import { doorLogin, firstArg, roomDoor, sessionArgs, type Opening, type Readied } from './room-door.js';
@@ -161,7 +161,10 @@ const STATE = { autoUpdate: false, banner: 'never' } as const;
 /** What an agent can add that Copilot runs unasked at the next start: a plugin, with its hooks, and an MCP server. */
 const ADDED: readonly string[] = ['installed-plugins', 'mcp-config.json'];
 
-/** An empty Copilot home that trusts this folder alone, for the start that Briefy's hook is first heard from (`first-hook.ts`). */
+/** Copilot tells its hooks nothing before it has a prompt. So the start that Briefy's hook is first heard from (`first-hook.ts`) has
+ *  one, on no sign-in and no network, for a model at an address where nothing answers. */
+const HEARD_ON = { COPILOT_OFFLINE: 'true', COPILOT_PROVIDER_BASE_URL: 'http://127.0.0.1:9', COPILOT_PROVIDERS_CONFIG: '', COPILOT_MODEL: 'none' } as const;
+/** An empty Copilot home that trusts this folder alone, for that start. */
 const homeTrusting = (home: string, folder: string): string => {
   const at = join(home, 'copilot-check');
   writeMade(join(at, 'config.json'), JSON.stringify({ ...STATE, trustedFolders: [folder] }));
@@ -170,7 +173,7 @@ const homeTrusting = (home: string, folder: string): string => {
 const pluginIn = (home: string): string => join(home, 'copilot-plugin');
 /** The command line of a session with no sandbox. `--session-id` takes up a session that is there, and else starts it. No allow-all:
  *  what Briefy's hook has not answered, Copilot asks about. */
-const ownArgs = (r: Opening, home: string): readonly string[] => ['--session-id', r.session, `--plugin-dir=${pluginIn(home)}`, '--no-auto-update', `--secret-env-vars=${TOKEN}`, ...firstArg('--interactive', r)];
+const ownArgs = (r: Opening, { home, trusts }: { readonly home: string } & Pick<OwnStart, 'trusts'>): readonly string[] => ['--session-id', r.session, `--plugin-dir=${pluginIn(home)}`, '--no-auto-update', `--secret-env-vars=${TOKEN}`, ...firstArg('--interactive', trusts === null ? r : { ...r, first: 'start' })];
 /** The user's own Copilot home as it stands, with Briefy's hooks in a plugin and its word in an instructions folder, both the tab's. */
 const inOwnHome = (o: Readied, { trusts }: OwnStart): Readonly<Record<string, string>> => {
   const plugin = pluginIn(o.home), word = join(o.home, 'copilot-word'), theirs = variablesOf(o.environment)[WORDS] ?? '';
@@ -178,9 +181,9 @@ const inOwnHome = (o: Readied, { trusts }: OwnStart): Readonly<Record<string, st
   const events = Object.fromEntries(Object.entries(EVENTS).filter(([event]) => event !== 'PermissionRequest'));
   const hooks = hooksFor(o.facts, events, (command, _event, timeout) => [{ hooks: [{ type: 'command', command, timeout }] }], { reads: COPILOT_READS, longestS: LONGEST_S });
   writeMade(join(plugin, 'plugin.json'), JSON.stringify({ name: 'briefy-session', version: '1.0.0', description: 'Briefy’s hooks for this tab' }));
-  writeMade(join(plugin, 'hooks.json'), JSON.stringify({ version: 1, hooks: { ...hooks, ...MANUAL } }));
+  writeMade(join(plugin, 'hooks.json'), JSON.stringify({ version: 1, hooks }));
   writeMade(join(word, 'AGENTS.md'), roomWord(o.home));
-  return { ...(trusts === null ? {} : { COPILOT_HOME: homeTrusting(o.home, trusts) }), COPILOT_AUTO_UPDATE: 'false', COPILOT_ALLOW_ALL: 'false', [WORDS]: [theirs, word].filter((each) => each !== '').join(','), ...doorLogin(o, TOKEN) };
+  return { ...(trusts === null ? {} : { ...HEARD_ON, COPILOT_HOME: homeTrusting(o.home, trusts) }), COPILOT_AUTO_UPDATE: 'false', [WORDS]: [theirs, word].filter((each) => each !== '').join(','), ...doorLogin(o, TOKEN) };
 };
 
 /** The command line: a new session on the room's id, or that session taken up again; a first prompt for `/again`, or
@@ -224,7 +227,7 @@ export const copilotRoom = roomDoor({
   guarded: REPO_SAY,
   home: copilotHome,
   ...COPILOT_OWN,
-  args: (r, home) => { const at = placed(r, home); return r.own === undefined ? roomArgs(at) : ownArgs(at, home); },
+  args: (r, home) => { const at = placed(r, home); return r.own === undefined ? roomArgs(at) : ownArgs(at, { home, trusts: r.own.trusts }); },
   titles: null,
   floor: 'ask',
   dialect: COPILOT_DIALECT,

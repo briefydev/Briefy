@@ -17,7 +17,7 @@ import { lastingCards, type LastingCards } from './lasting-card.js';
 import { secretRead } from './own.js';
 import type { Push } from './push-ask.js';
 import { takenSaid, takesYours } from './yours.js';
-import { commandIn, digestOf, personal, readAs, refusalOf, requestOf, unsigned, weighSession, workerLaunch } from './worker-launch.js';
+import { clearSession, commandIn, digestOf, personal, readAs, refusalOf, requestOf, unsigned, weighSession, workerLaunch } from './worker-launch.js';
 
 /** What a command names is read while its hook waits, which gives up at three seconds. */
 const NAMING_MS = 1500;
@@ -53,7 +53,7 @@ const GOOD_FOR = 'your yes is for the next call that is the same, once, and ends
 const FOR_AGENT = 'your yes is for this agent until the session ends or goes on in the sandbox, and not for one whose definition changes';
 
 const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, leaves, fullAuto }) => {
-  const reading = weighSession(cwd), lasting = permit === undefined || reads.cardOutlasts !== true ? null : lastingCards(permit);
+  const reading = weighSession(cwd), clear = clearSession(cwd), lasting = permit === undefined || reads.cardOutlasts !== true ? null : lastingCards(permit);
   /** What cannot be read is the CLI's to decide. */
   const weigh = async (call: OwnCall): ReturnType<typeof reading> => { const read = await tryCatch(() => reading(call)); return read.ok ? read.value : null; };
   onAbort(leaves, () => { lasting?.close(); });
@@ -92,8 +92,12 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
     const shown = deleted.get(parent), names = shown === undefined ? [] : await Promise.all(found.map(deletes));
     return names.length > 0 && names.every((each) => each?.every((name) => shown?.has(name) === true) === true);
   };
-  /** What is said of a call that Briefy does not ask about, of which all could be read. */
-  const passes = ({ unasked }: SessionCall): CallSaid => (reads.takesYes !== undefined && (unasked === true || fullAuto?.() === true) ? ALLOWED : null);
+  /** What is said of a call that Briefy does not ask about: a yes on full-auto, where Briefy could read all the call does. */
+  const passes = async ({ tool, input }: SessionCall, calls: readonly OwnCall[]): Promise<CallSaid> => {
+    if (reads.takesYes !== true || fullAuto?.() !== true || reads.unread?.(tool, input) === true) return null;
+    const read = await tryCatch(() => Promise.all(calls.map(clear)));
+    return read.ok && read.value.every(Boolean) ? ALLOWED : null;
+  };
   type By = Pick<SessionCall, 'id' | 'log'>;
   const keep = (found: readonly Found[], by: By, { allowed }: Pick<Asked, 'allowed'>): void => {
     for (const { call, push } of found) if (push !== null && call.kind === 'shell') asked = { id: by.id, log: by.log, command: call.command, push, allowed };
@@ -116,7 +120,7 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
     keep(found, by, { allowed: true });
     if (by.id !== '') deleted.set(by.id, new Set(names));
     // A CLI that takes a yes would ask a second time without one.
-    return reads.takesYes === undefined ? null : ALLOWED;
+    return reads.takesYes === true ? ALLOWED : null;
   };
   /** Whether this push is the one a command names that the user allowed, in the CLI's prompt for it (`byUser`: that call) or
    *  on Briefy's card, and that still runs. What a hook, a rule or a mode allowed was not the user's answer. The yes is taken
@@ -136,14 +140,9 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
       const calls = begun(made);
       // Its card names the push, once the hook knows to wait for it.
       if (reads.record === undefined) {
-        let unread = 0;
-        const found = await eachSaid(calls, async (call) => {
-          const read = await tryCatch(() => reading(call)), said = read.ok ? read.value : null;
-          if (!read.ok) unread += 1;
-          return said === null ? null : { call, why: said.why };
-        });
-        if (found.length > 0 && !await covered(found, made.parent ?? '')) return whyAll(found);
-        return unread === 0 ? passes(made) : null;
+        const found = await eachSaid(calls, async (call) => { const said = await weigh(call); return said === null ? null : { call, why: said.why }; });
+        if (found.length === 0) return passes(made, calls);
+        return await covered(found, made.parent ?? '') ? null : whyAll(found);
       }
       const found = await eachSaid(calls, whyOf);
       if (found.length === 0) return null;
