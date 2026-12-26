@@ -9,6 +9,7 @@ import { OPTION_DIGITS } from './keys.js';
 import { pickedSaid } from '../core/card-words.js';
 import { MASKED } from '../core/events.js';
 import { forWord } from '../core/schema.js';
+import { seenJson } from '../core/seen-card.js';
 import type { Login, Question } from './state.js';
 
 const p = (patch: Partial<Ui>): Command => ({ type: 'patch', patch });
@@ -277,7 +278,7 @@ const cardKey = (c: KeyContext, input: string): Command[] | null => {
   // re-reads the file before it runs anything. Dumping the plan's own JSON into the composer, which is what the
   // generic `e` does for every other card's input, would be editing a copy nothing reads (§1).
   if (input === 'e' && q.kind === 'plan') return [{ type: 'edit-plan' }];
-  if (input === 'e' && edits(q)) return [p(inRow(q)), { type: 'edit', action: { type: 'set', text: `edit:${JSON.stringify(q.input)}` } }];
+  if (input === 'e' && edits(q)) return [p(inRow(q)), { type: 'edit', action: { type: 'set', text: `edit:${seenJson(q.input)}` } }];
   return sendsTicked(q, input) ? sendTicked(c, q) : optionKey(c, q, input);
 };
 

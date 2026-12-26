@@ -96,6 +96,7 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     const card = (question: Question, ui: { readonly detail: boolean }): readonly string[] => (top({ ...asked(ui), question })?.cells ?? []).map((line) => line.map((cell) => cell.text).join(''));
     const change = ['    const kept = 1;', '  − const a = 1;', '  + const a = 2;'];
     expect(card(editing, { detail: false })).toEqual(['   Edit lib/store.js', ...change]);
+    expect(card({ ...editing, input: { file_path: '/w/a.js', old_string: 'a', new_string: 'b\u202ec' } }, { detail: false }).at(-1)).toBe(String.raw`  + b\u{202e}c`);
     // …and on the screen the client draws, not only in the model.
     expect(rowTexts(cockpitScreen(cockpitFrom({ ...asked(), question: editing }))).some((line) => line.includes('+ const a = 2;'))).toBe(true);
     // A long one is cut where every edit here is: the cut names the key, and `v` shows the rest.

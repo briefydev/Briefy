@@ -168,6 +168,20 @@ describe('a card as a registered phone reads it', () => {
     expect([(await s.whole(p, id)).n, (await s.whole(p, s.raise().id)).n === got.n]).toEqual([got.n, false]);
   });
 
+  it('shows every character of the call, and of the phone’s name', async () => {
+    const { s, p } = await registered(), command = 'ls \u202e\r\u2028\u200b\n\tnext\r';
+    expect((await s.whole(p, s.raise({ ...PUSH, input: { command, cwd: '/w' } }).id)).text).toContain(`${String.raw`ls \u{202e}\u{d}\u{2028}\u{200b}`}\n\tnext${String.raw`\u{d}`}\ncwd: /w`);
+    await s.offered(await phoneNamed('Tab\u202elet'));
+    expect(s.up().at(-1)?.text).toContain(String.raw`Let the phone “Tab\u{202e}let”`);
+  });
+
+  it('shows every character of a choice, which is signed as shown and returned as it was given', async () => {
+    const { s, p } = await registered(), { id, said } = s.raise({ here: true, kind: 'question', whole: () => undefined }, ['main', 'ma\u200bin']), w = await s.whole(p, id), shown = String.raw`ma\u{200b}in`;
+    expect(w.options).toEqual(['main', shown]);
+    await s.send(id, shown, await s.signed(p, id, w, shown));
+    expect(await said).toBe('ma\u200bin');
+  });
+
   it.each<[string, Asks, readonly string[]]>([
     ['a secret', { here: true, kind: 'question', secret: true, whole: () => undefined }, ['allow', 'deny']],
     ['a card that is not of the user’s own work', { kind: PUSH.kind, input: PUSH.input, detail: PUSH.detail }, ['allow', 'deny']],

@@ -401,6 +401,16 @@ describe('a worker that runs open beside sandboxed ones', () => {
     expect(g.asked()).toEqual([]);
   });
 
+  it('shows every character of the command on its card, and keeps the command as it is', async () => {
+    const g = gateFor('manual', null), command = 'touch \u202e\u200bsrc', asked = g.ask(OPEN, describePermission('Bash', { command }, '/repo'));
+    await vi.waitFor(() => { expect(g.asker.pending()).toHaveLength(1); });
+    const [card] = g.asker.pending(), shown = String.raw`run: touch \u{202e}\u{200b}src`;
+    expect(card?.text).toContain(shown);
+    expect(card).toMatchObject({ detail: { run: shown }, input: { command } });
+    g.asker.answer(card?.questionId ?? '', 'deny');
+    expect(await asked).toBe('deny');
+  });
+
   it('has its prompt answered at this machine alone, and a sandboxed one’s from any client', async () => {
     const g = gateFor('manual', null), asked = [REF, OPEN].map((ref) => g.ask(ref, WRITE));
     await vi.waitFor(() => { expect(g.asker.pending()).toHaveLength(2); });

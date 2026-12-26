@@ -66,6 +66,18 @@ describe('a card that takes several answers', () => {
     expect(seen).toMatchObject([{ type: 'question.asked', several: true }, { type: 'question.answered', answer: 'lint, unit, fast', picked: ['lint', 'unit, fast'] }]);
   });
 
+  it('tells who asked each choice as it was given, whatever it shows', async () => {
+    const { bus, seen } = recording(), asker = createAsker(bus), options = ['lint', 'un\u200bit, fast', 'types'], shown = String.raw`un\u{200b}it, fast`;
+    const ask = (): Promise<string> => asker.ask('which checks?', options, { id: 'c', kind: 'question', several: true });
+    const two = ask();
+    expect(asker.pending()[0]?.options).toEqual(['lint', shown, 'types']);
+    asker.answer('c', `${shown}, types, my own`, 'owner', { picked: [shown, 'types', 'my own'] });
+    expect([await two, seen.at(-1)]).toMatchObject(['un\u200bit, fast, types, my own', { picked: [shown, 'types', 'my own'] }]);
+    const one = ask();
+    asker.answer('c', shown, 'phone');
+    expect(await one).toBe(onlyOne('un\u200bit, fast'));
+  });
+
   it('answered with one option by a client that sends no list, says that it could send only one', async () => {
     const { asker, seen, said } = put(true);
     asker.answer('c', 'lint', 'phone');
