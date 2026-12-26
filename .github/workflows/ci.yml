@@ -20,7 +20,7 @@ jobs:
       - run: npm run build:extension
       - run: bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/browser/page-world.test.ts src/clients/panel.test.ts src/clients/panel-look.test.ts src/browser/page-scripts.test.ts src/test-extension.test.ts
       - if: always()
-        run: bun scripts/panel-shots.mts "$RUNNER_TEMP/panel-shots"
+        run: BRIEFY_HOME="$(mktemp -d)" bun scripts/panel-shots.mts "$RUNNER_TEMP/panel-shots"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: panel-shots, path: "${{ runner.temp }}/panel-shots" }
