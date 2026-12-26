@@ -2,7 +2,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { MASKED, type EventBus } from '../core/events.js';
 import { onAbort } from '../core/abort.js';
-import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
+import { optionSaid, PERMISSION_KEYS } from '../core/words.js'; import { onlyOne } from '../core/card-words.js';
 import type { Front } from './front.js';
 import type { SitesAsked } from '../memory/grants.js';
 import { isHere } from '../ui/repo-name.js'; import type { Off } from '../core/cut-off.js';
@@ -10,7 +10,7 @@ import { isHere } from '../ui/repo-name.js'; import type { Off } from '../core/c
 /** Whose words an answer is, as the chat runs a line of theirs; absent, nobody named them. */
 export type SentBy = Parameters<Front['run']>[1];
 /** What comes with an answer. `off`: why what it sets going is not begun once its own wait is over (`answeredOff`). */
-type Given = { readonly off?: Off; readonly sent?: SentBy };
+type Given = { readonly off?: Off; readonly sent?: SentBy; /** Each answer to a card that takes several, from a place that can send them. */ readonly picked?: readonly string[] | undefined };
 
 /** What a card is about, so a client can draw and answer it properly: a permission wants a decision, a bare
  *  question wants words, a plan wants an approval. */
@@ -152,7 +152,7 @@ export const answersCard = (card: Pick<PendingQuestion, 'options' | 'kind'>, lin
 
 /** Everything a card carries beside its text and its options, all optional and none of it behaviour. One declaration, for
  *  `AskExtra` and the pending card alike, so a field never reaches one of them and not the other. */
-type Carried = { readonly input?: unknown; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; /** The front's turn it was raised in. */ readonly turnId?: string; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; /** Raised by the chat or a worker that runs as the user: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; };
+type Carried = { readonly input?: unknown; /** More than one option may be picked. */ readonly several?: true; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; /** The front's turn it was raised in. */ readonly turnId?: string; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; /** Raised by the chat or a worker that runs as the user: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; };
 
 /** What `carried` reads it from: an ask's extra, or a `question.asked` event, whose absent fields are `undefined`. */
 type Carrying = { readonly [K in keyof Carried]?: Carried[K] | undefined } | undefined;
@@ -174,18 +174,16 @@ const beside = (extra: Carrying): Pick<Carried, 'kind' | 'consequences' | 'outco
 
 /** Whose goal a plan card is (`plan-card.ts`): its row and dialog show that goal's kept words. */
 const goalOf = (extra: Carrying): Pick<Carried, 'goalId'> => (extra?.goalId === undefined || extra.goalId === '' ? {} : { goalId: extra.goalId });
-const placeOf = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === undefined ? {} : { repo: extra.repo }), ...(extra?.raisedIn === undefined ? {} : { raisedIn: extra.raisedIn }) });
-const carried = (extra: Carrying): Carried => ({ ...about(extra), ...goalOf(extra), ...beside(extra), ...(extra?.here === true ? { here: true } : {}) });
+const carried = (extra: Carrying): Carried => ({ ...about(extra), ...goalOf(extra), ...beside(extra), ...(extra?.here === true ? { here: true } : {}), ...(extra?.several === true ? { several: true } : {}) });
 
 /** What the **card** keeps, which is a little more than what the event carries: a permission's own facts. The
  *  event has them already (`permission.request`), so the client that was there builds the card from those; this
  *  is for the client that was not — a restart, or a second terminal — which has only `status.pending` (R29). */
 const placed = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === undefined ? {} : { repo: extra.repo }), ...(extra?.sites === undefined ? {} : { sites: extra.sites }), ...(extra?.raisedIn === undefined ? {} : { raisedIn: extra.raisedIn }) });
 const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detail?: Detail } & AskedAgain & Placed => ({
-  ...carried(extra), ...placeOf(extra),
+  ...carried(extra), ...placed(extra),
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
   ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.toWorker === true ? { toWorker: true } : {}),
-  ...placed(extra),
 });
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
@@ -203,6 +201,8 @@ export const cardId = (...parts: readonly string[]): string => {
   return [...parts, STARTED, String(named)].join('-');
 };
 
+const listOf = (q: PendingQuestion | undefined, given: Given | undefined): { readonly picked?: string[] } => (q?.several === true && given?.picked !== undefined ? { picked: [...given.picked] } : {});
+const toldOf = (q: PendingQuestion, text: string, picked: readonly string[] | undefined): string => (q.several === true && picked === undefined && q.options.includes(text) ? onlyOne(text) : text);
 /** The bus a card is told on: its folder's stamp where it names one. */
 const stampedBy = (bus: EventBus, repo: string | undefined): EventBus => (repo === undefined ? bus : bus.forRepo(repo));
 
@@ -210,7 +210,7 @@ export const createAsker = (bus: EventBus): Asker => {
   const waiting = new Map<string, Waiting>();
   const closed = new Map<string, Kept>();
   /** The card closed: whoever raised it is answered `text`, and `why` is kept for an answer that comes after. */
-  const close = (questionId: string, text: string, why: string, by?: 'owner' | 'here' | 'phone'): boolean => {
+  const close = (questionId: string, text: string, why: string, { by, ...list }: { readonly by?: 'owner' | 'here' | 'phone' | undefined; readonly picked?: string[] } = {}): boolean => {
     const entry = waiting.get(questionId);
     if (!entry) return false;
     waiting.delete(questionId);
@@ -218,9 +218,9 @@ export const createAsker = (bus: EventBus): Asker => {
     remember(closed, questionId, { ...(entry.question.taskId === undefined ? {} : { taskId: entry.question.taskId }), why: keptWhy(why, text, entry.question), ...given });
     // A secret card's words reach the one who asked and nobody else: the bus, the transcript and every replay
     // hear the mask (T43).
-    bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...(by === undefined ? {} : { by: 'owner' }), ...(by === 'phone' ? { phone: true } : {}) });
+    bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...list, ...(by === undefined ? {} : { by: 'owner' }), ...(by === 'phone' ? { phone: true } : {}) });
     if (by === 'here') entry.answeredHere?.();
-    entry.resolve(text);
+    entry.resolve(toldOf(entry.question, text, list.picked));
     return true;
   };
   /** **The same answer again** (a reconnect): a client whose socket went before the daemon's ok reached it sends what it
@@ -230,7 +230,7 @@ export const createAsker = (bus: EventBus): Asker => {
     const card = waiting.get(questionId);
     card?.answeredOff?.(given?.off);
     card?.answeredBy?.(given?.sent);
-    return close(questionId, text, whyOf(text), by) || closed.get(questionId)?.given === seal(text);
+    return close(questionId, text, whyOf(text), { by, ...listOf(card?.question, given) }) || closed.get(questionId)?.given === seal(text);
   };
   /** Every open card `pick` takes, closed with `text`: how many there were. */
   const closeAll = (pick: (w: Waiting) => boolean, text: string, why = whyOf(text)): number => {

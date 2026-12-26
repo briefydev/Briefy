@@ -13,6 +13,8 @@ import { plainly } from '../core/sentences.js';
 import { daySaid, fetchAttachment, repos as listRepos, type Attachment } from './attach.js';
 import type { Session } from './session.js';
 import { fillHistory } from './card-line.js';
+import { pickedSaid } from '../core/card-words.js';
+import { tickedOn } from '../ui/card-model.js';
 import { carriedFrom, openCards } from '../ui/card-queue.js';
 import type { Question } from '../ui/state.js';
 import { keptTimelines } from '../ui/screens/live-extra.js';
@@ -182,6 +184,8 @@ export const createSwitch = (d: Deps) => async (target: string, move?: Move): Pr
 /** A card is answered in the repo that raised it (17.1): the asker there holds the promise, so the call names it. */
 export const answerCardIn = (s: Session, call: (method: string, params?: unknown) => void) => (questionId: string, answer: string): void => {
   s.patch({ choice: 0, answering: null });
-  const from = openCards(s.state().screen).find((q) => q.questionId === questionId)?.repo;
-  call('question.answer', { questionId, answer, ...(from === undefined || from === '' ? {} : { repo: from }) });
+  const card = openCards(s.state().screen).find((q) => q.questionId === questionId), from = card?.repo;
+  // Words typed at a card that takes several go with what is ticked on it.
+  const picked = card?.several === true ? [...tickedOn(s.state().ui, card), answer] : undefined;
+  call('question.answer', { questionId, answer: picked === undefined ? answer : pickedSaid(picked), ...(picked === undefined ? {} : { picked }), ...(from === undefined || from === '' ? {} : { repo: from }) });
 };

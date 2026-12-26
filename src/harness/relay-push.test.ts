@@ -17,6 +17,7 @@ describe('which buttons a pushed card may carry', () => {
   it('is the app\'s families: a permission\'s light answers, a yes or no, and every other card opens', () => {
     expect(familyOf({ kind: 'permission', options: ['allow', 'deny', 'always'] })).toBe('permission');
     expect(familyOf({ options: ['y', 'n'] })).toBe('confirmation');
+    expect(familyOf({ options: ['y', 'n'], several: true })).toBe('open');
     expect(familyOf({ kind: 'plan', options: ['Yes, and use auto mode', 'No, drop this plan'] })).toBe('open');
     expect(familyOf({ options: [] })).toBe('open');
     // No answer from the Lock Screen to a card only the terminal at the computer answers.

@@ -52,7 +52,7 @@ export const cuttable = (o: Channels): Channels & { readonly cut: () => void } =
         });
   return {
     onPermission: (req, signal) => hold(() => o.onPermission(req, untilCut(signal, () => cut)), { refused: PARKED_CALL }),
-    onAsk: (question, options, signal, whose) => hold(() => o.onAsk(question, options, untilCut(signal, () => cut), whose), PARKED_CALL),
+    onAsk: (question, options, signal, how) => hold(() => o.onAsk(question, options, untilCut(signal, () => cut), how), PARKED_CALL),
     cut: () => {
       cut = true;
       for (const drop of waiting) drop();

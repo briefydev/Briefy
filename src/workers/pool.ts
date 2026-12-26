@@ -9,7 +9,7 @@ import type { Ground } from '../core/vt-talk.js';
 import { dialOf, type Profile } from '../core/profile.js';
 import type { Compiled } from '../memory/compile.js';
 import type { Mode } from '../core/intent.js';
-import { listOf, type AskSaid, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
+import { listOf, type AskSaid, type HowAsked, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
 import { assignmentHome, lastWaits, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, refNow, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, keptOf, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, rulesKey, shellsOf, spareServes, spawnedAs, netOf, roomWorkerId, workerIdOf, type RoomClaim } from './pool-room.js'; import { endOpen } from './keeper-move.js';
 import type { Egress } from './egress.js';
 import { createHolds, type Parked } from './holds.js'; import { keptCheckouts } from './kept-checkouts.js';
@@ -53,7 +53,7 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   readonly onPermission: (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>;
   /** A question a worker raised, with the options it offered (P1): answered from memory, by a card, or parked.
    *  Every adapter gets the same channel, because a question is the developer's whichever vendor asked it. */
-  readonly onAsk: (ref: WorkerRef & { readonly whose?: 'owner' | undefined }, question: string, options: readonly string[], signal?: AbortSignal) => Promise<AskSaid>;
+  readonly onAsk: (ref: WorkerRef & HowAsked, question: string, options: readonly string[], signal?: AbortSignal) => Promise<AskSaid>;
   /** A worker id the pool has let go of: whoever kept something by it lets go too. */
   readonly onGone?: (workerId: string) => void;
   /** Re-read explicit standing restrictions for the worker’s current task before a native turn. */
@@ -235,7 +235,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const workerId = workerIdOf({ room, taskId, id }, () => `${adapter.capability.id}-${String(workers)}`);
     if (taskId !== null) tasks.set(workerId, { taskId, mode }); const leg = legMark(), policy = sessionAuthorityOf(o.sessionAuthority, () => refOf(workerId)), ownership = nativeOwner({ adapter: adapter.capability.id, read: o.nativeOwner, ref: () => refOf(workerId), policy, cleanup: (close) => endNativeLeg(leg, workerId, close, o.sweeper), denied: () => { tasks.delete(workerId); forget(workerId); if (allocated !== null) track(allocated.close().catch(() => undefined)); }, room, start: { workerId, leg } });
     // Kept with the spawn, not read from the task: a call made while this worker closes is still judged by how it runs.
-    const { run, egress, launch, checks: checking, joins = false } = runsOf({ adapter, taskId, mode, answer, room }), start = startOf({ open: run.open === true, opened: taskId !== null && left.may(taskId), backend: o.jail, session: sessionFor(room, taskId, { branch: worktree.branch, joins }) }), ref = (): WorkerRef => ({ ...refOf(workerId), ...(room === undefined ? run : start.run), ...refNow(allocated) }), { calling, ...asked } = holds.channels(workerId, { decided, ask: start.ask({ onPermission: (req, signal) => o.onPermission(ref(), req, signal), onAsk: (question, options, signal, whose) => o.onAsk({ ...ref(), whose }, question, options, signal) }) }), channels = start.gate(asked);
+    const { run, egress, launch, checks: checking, joins = false } = runsOf({ adapter, taskId, mode, answer, room }), start = startOf({ open: run.open === true, opened: taskId !== null && left.may(taskId), backend: o.jail, session: sessionFor(room, taskId, { branch: worktree.branch, joins }) }), ref = (): WorkerRef => ({ ...refOf(workerId), ...(room === undefined ? run : start.run), ...refNow(allocated) }), { calling, ...asked } = holds.channels(workerId, { decided, ask: start.ask({ onPermission: (req, signal) => o.onPermission(ref(), req, signal), onAsk: (question, options, signal, how) => o.onAsk({ ...ref(), ...how }, question, options, signal) }) }), channels = start.gate(asked);
     // A linked worktree writes its own gitdir, its objects to its own store, and none of the main repo's .git
     // (`checkout-common.ts gitWritableOf`). **Not even its own branch** (1.40): the
     // worker's HEAD is detached, so its commits land in this worktree's gitdir and the daemon moves the branch from

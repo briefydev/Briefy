@@ -365,6 +365,16 @@ describe('a question the worker asks, with its options', () => {
 
   // Row 41: a pause cut the worker's turn under its question and the client cancelled the call, but the question had no
   // cancel to hear — its card stayed up to be answered into nothing. It gets the permission card's.
+  it('says on its card where the question takes several, and hands the answer back whole', async () => {
+    const hows: unknown[] = [];
+    const onAsk: SpawnOptions['onAsk'] = (_question, _options, _signal, how) => { hows.push(how); return Promise.resolve({ answer: 'lint, types' }); };
+    const options = [{ label: 'lint' }, { label: 'types' }];
+    const input = { questions: [{ question: 'Which checks?', multiSelect: true, options }, { question: 'Which first?', multiSelect: false, options }] };
+    const decision = await permissionGate({ ...spawnOptions(), onAsk }, WALLS)(ASK_TOOL, input, gateOptions);
+    expect(hows).toEqual([{ several: true }, undefined]);
+    expect(decision).toMatchObject({ behavior: 'allow', updatedInput: { answers: { 'Which checks?': 'lint, types' } } });
+  });
+
   it('hands its card the call’s own abort signal, as a permission’s is', async () => {
     let handed: AbortSignal | undefined;
     const gate = permissionGate({ ...spawnOptions(), onAsk: (_question, _options, signal) => { handed = signal; return Promise.resolve('/v2'); } }, WALLS);

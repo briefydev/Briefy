@@ -488,4 +488,12 @@ describe('answerCardIn', () => {
     answer('qa', 'yes');
     expect(sent).toEqual([{ method: 'question.answer', params: { questionId: 'qb', answer: 'a', repo: '/b' } }, { method: 'question.answer', params: { questionId: 'qa', answer: 'yes' } }]);
   });
+
+  it('sends words typed at a card that takes several with what is ticked on it', () => {
+    const s = session(daemon().client), sent: Call[] = [];
+    s.dispatch({ type: 'local.restore', questions: [{ questionId: 'qc', text: 'which checks?', options: ['lint', 'types'], several: true }] });
+    s.patch({ ticks: { qc: ['types'] } });
+    answerCardIn(s, (method, params) => sent.push({ method, params }))('qc', 'and e2e');
+    expect(sent).toEqual([{ method: 'question.answer', params: { questionId: 'qc', answer: 'types, and e2e', picked: ['types', 'and e2e'] } }]);
+  });
 });

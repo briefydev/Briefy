@@ -115,6 +115,17 @@ it('answers the selected row’s visible choices through the card and refuses st
   expect(routeKey({ ...context, input: 't', question: kindless })).toEqual([{ type: 'say', text: 'this card does not take a written answer' }]);
 });
 
+it('opens a card that takes several with the picked answer ticked, and sends nothing yet', () => {
+  const question = { questionId: 'q81', taskId: '81', kind: 'question' as const, text: 'Which checks?', options: ['lint', 'types'], several: true as const };
+  const base = at({ question, board: ROWS.map((row) => row.key === '81' ? { ...row, answers: question.options } : row) });
+  const ui = { ...base.ui, cardHidden: question.questionId };
+  expect(routeKey({ ...base, ui, focus: focusOf(ui, base, base.editor), input: '2' })).toEqual([
+    { type: 'patch', patch: { cockpit: focusPane(onBoard, DOCK_PANE) } },
+    { type: 'patch', patch: { summoned: 'q81', cardHidden: null, choice: 0, answering: null, modalScroll: 0 } },
+    { type: 'patch', patch: { ticks: { q81: ['types'] }, choice: 1, answering: null } },
+  ]);
+});
+
 const sessionHere = (): ReturnType<typeof createSession> => createSession({
   client: fakeClient(() => null).client, caps: TEST_CAPS,
   repo: '/project', candidate: 'fake:one', adapters: [], pending: [],

@@ -9,7 +9,8 @@ import { BOARD_PANE, DIFF_PANE, boardTabOf, selectBoardTab, selectTab, focusPane
 import { wayBackOf } from './board-tab-state.js';
 import { boardTabKey } from './keymap-board-tabs.js';
 import { keysOpened } from './keymap-cockpit.js';
-import { addressCard, answerFor, answerWith } from './card-keys.js';
+import { addressCard, answerFor, answerWith, tick } from './card-keys.js';
+import { tickedOn } from './card-model.js';
 import { summon } from './card-home.js';
 import { OPTION_DIGITS } from './keys.js';
 import { DOCK_ID } from './screens/cockpit-dock.js';
@@ -165,6 +166,10 @@ const writtenAnswer = (c: KeyContext, question: NonNullable<KeyContext['question
 };
 const answerInput = (c: KeyContext): boolean => OPTION_DIGITS.includes(c.input) || c.input === 't';
 
+/** An answer picked beside the row. One of several opens the card with it ticked, where the rest are picked and sent. */
+const given = (c: KeyContext, q: Question, answer: string): Command[] =>
+  q.several !== true ? answerWith(q, answer) : [toChat(c), ...summon(c.ui, q), ...(tickedOn(c.ui, q).includes(answer) ? [] : [tick(c.ui, q, answer)])];
+
 /** The inspector's numbered answers use the card's own writer and words field. Refuse a stale row. */
 const answered = (c: KeyContext, row: BoardKey): Command[] | null => {
   if (row.answers === undefined || row.answers.length === 0 || !answerInput(c)) return null;
@@ -175,7 +180,7 @@ const answered = (c: KeyContext, row: BoardKey): Command[] | null => {
   const answer = answerFor(q, c.input);
   return answer === null || row.answers[OPTION_DIGITS.indexOf(c.input)] !== answer
     ? [{ type: 'say', text: 'that answer is no longer available' }]
-    : answerWith(q, answer);
+    : given(c, q, answer);
 };
 
 const taskShortcut = (c: KeyContext, row: BoardKey | undefined): Command[] | null => {

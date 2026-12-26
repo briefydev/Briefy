@@ -23,7 +23,7 @@ import { c, widthOf, type Cell } from '../paint/model.js';
 import { repoCalled } from '../repo-name.js';
 import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
-import { addressedCard, enterOff } from '../card-model.js';
+import { addressedCard, enterOff, tickedOn } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
@@ -189,7 +189,7 @@ const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
   if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${forRepo(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });
   const asked = keptAbout(f, q, room);
   return {
-    ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q, room), waiting: f.cards ?? 1, own: ownOf(f, q) }),
+    ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q, room), waiting: f.cards ?? 1, own: ownOf(f, q), ticked: tickedOn(f.ui, q) }),
     title: `${who} ${asks}${forRepo(f, q)}${moreOf(f)}`,
     ...reachOf(q),
     mark,

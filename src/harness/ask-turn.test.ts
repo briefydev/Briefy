@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { onlyOne } from '../core/card-words.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { createAsker, WITHDRAWN } from './ask.js';
 import { recording } from './fixture.js';
@@ -48,5 +49,36 @@ describe('a front turn\'s cards (2026-09-24)', () => {
     expect(await task).toBe(WITHDRAWN);
     asker.answer(asker.pending()[0]?.questionId ?? '', 'no');
     expect(await other).toBe('no');
+  });
+});
+
+describe('a card that takes several answers', () => {
+  const put = (several?: true): { readonly asker: ReturnType<typeof createAsker>; readonly seen: readonly Stamped[]; readonly said: Promise<string> } => {
+    const { bus, seen } = recording(), asker = createAsker(bus);
+    return { asker, seen, said: asker.ask('which checks?', ['lint', 'types', 'unit, fast'], { id: 'c', kind: 'question', ...(several === undefined ? {} : { several }) }) };
+  };
+
+  it('says so to every client, and tells who asked each answer picked', async () => {
+    const { asker, seen, said } = put(true);
+    expect(asker.pending()[0]?.several).toBe(true);
+    expect(asker.answer('c', 'lint, unit, fast', 'owner', { picked: ['lint', 'unit, fast'] })).toBe(true);
+    expect(await said).toBe('lint, unit, fast');
+    expect(seen).toMatchObject([{ type: 'question.asked', several: true }, { type: 'question.answered', answer: 'lint, unit, fast', picked: ['lint', 'unit, fast'] }]);
+  });
+
+  it('answered with one option by a client that sends no list, says that it could send only one', async () => {
+    const { asker, seen, said } = put(true);
+    asker.answer('c', 'lint', 'phone');
+    expect(await said).toBe(onlyOne('lint'));
+    expect(seen.at(-1)).toMatchObject({ type: 'question.answered', answer: 'lint' });
+    // The same answer again, after a reconnect, is still the one it took.
+    expect(asker.answer('c', 'lint', 'phone')).toBe(true);
+  });
+
+  it('leaves words of the person’s own, and a card that takes one answer, as they are', async () => {
+    const words = put(true), one = put();
+    words.asker.answer('c', 'only the quick ones', 'phone');
+    one.asker.answer('c', 'lint', 'phone');
+    expect([await words.said, await one.said]).toEqual(['only the quick ones', 'lint']);
   });
 });

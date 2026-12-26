@@ -237,6 +237,7 @@ export const questionOf = (q: StatusResult['pending'][number]): Question => ({
   ...(q.repo === undefined || q.repo === '' ? {} : { repo: q.repo }),
   text: q.text,
   options: q.options,
+  ...(q.several === true ? { several: true } : {}),
   ...(q.input === undefined ? {} : { input: q.input }),
   ...cardOwner(q),
   ...(q.kind === undefined ? {} : { kind: q.kind }),

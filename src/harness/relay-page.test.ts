@@ -4,7 +4,7 @@
 // sealing: a relay that answers each call with a box only this page's key opens (`core/seal.ts`).
 import { runInThisContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { newSealKey, seal, sealContext } from '../core/seal.js';
+import { newSealKey, seal, sealContext, unseal } from '../core/seal.js';
 import { isObject } from '../core/schema.js';
 import { until } from '../workers/fixture.js';
 import { CARD_HERE, CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js';
@@ -28,12 +28,13 @@ class Stream {
   }
 }
 
-type Page = { readonly press: (questionId: string, label: string) => unknown; readonly said: () => string; readonly feed: (event: Readonly<Record<string, unknown>>) => Promise<unknown>; readonly cards: () => string };
+type Page = { readonly press: (questionId: string, label: string) => unknown; readonly send: (questionId: string) => unknown; readonly calls: () => Promise<readonly unknown[]>; readonly said: () => string; readonly feed: (event: Readonly<Record<string, unknown>>) => Promise<unknown>; readonly cards: () => string };
 
 /** The page's script on stand-ins for the browser — one element per selector, the click it listens for, and a relay
  *  that answers every call with `answer`, sealed under the link's key — and the line it says under the cards. */
 const pageAnswering = (answer: Readonly<Record<string, unknown>>): Page => {
   const key = newSealKey();
+  const boxes: string[] = [];
   const shown = new Map<string, Shown>();
   const element = (selector: string): Shown => {
     const known = shown.get(selector) ?? { textContent: '', innerHTML: '', addEventListener: () => undefined };
@@ -49,6 +50,7 @@ const pageAnswering = (answer: Readonly<Record<string, unknown>>): Page => {
   };
   const relay = async (_url: string, init: { readonly body: string }): Promise<{ readonly json: () => Promise<unknown> }> => {
     const sent: unknown = JSON.parse(init.body);
+    boxes.push(isObject(sent) ? String(sent['box']) : '');
     const id = isObject(sent) && typeof sent['id'] === 'string' ? sent['id'] : '';
     const box = await seal(key, sealContext.answer(ID), { id, ...answer });
     return { json: () => Promise.resolve({ id, box }) };
@@ -60,6 +62,8 @@ const pageAnswering = (answer: Readonly<Record<string, unknown>>): Page => {
   const stream = streams.at(-1);
   return {
     press: (questionId, label) => click({ target: { closest: () => ({ disabled: false, dataset: { q: questionId, a: label } }) } }),
+    send: (questionId) => click({ target: { closest: () => ({ disabled: false, dataset: { q: questionId, send: '1' } }) } }),
+    calls: () => Promise.all(boxes.map(async (box) => { const sent = await unseal(key, sealContext.call(ID), box); return sent.ok && isObject(sent.value) ? sent.value['params'] : sent; })),
     said: () => element('#said').textContent,
     feed: async (event) => stream?.onmessage?.({ data: JSON.stringify({ box: await seal(key, sealContext.event(ID), event) }) }),
     cards: () => element('#cards').innerHTML,
@@ -81,6 +85,21 @@ describe('a button pressed on the phone’s page', () => {
     const page = pageAnswering({ result: true });
     await page.press('q7', 'allow');
     expect(await until(() => page.said() !== '', WAIT_MS / 4)).toBe(false);
+  });
+});
+
+describe('a card that takes several answers, on the phone’s page', () => {
+  it('ticks and unticks with a press, and sends the ticked ones together', async () => {
+    const page = pageAnswering({ result: true });
+    await page.feed({ type: 'question.asked', questionId: 'c', text: 'which checks?', options: ['lint', 'types', 'unit, fast'], several: true, kind: 'question' });
+    await page.send('c');
+    expect(page.said()).toBe('nothing is ticked yet');
+    for (const label of ['unit, fast', 'types', 'lint', 'types']) await page.press('c', label);
+    expect(page.cards()).toContain('☑ lint');
+    expect(page.cards()).toContain('☐ types');
+    expect(await page.calls()).toEqual([]);
+    await page.send('c');
+    expect(await page.calls()).toEqual([{ questionId: 'c', answer: 'lint, unit, fast', picked: ['lint', 'unit, fast'] }]);
   });
 });
 

@@ -19,10 +19,6 @@ const wordsOf = (q: Question): string => {
   return [q.header === '' ? q.question : `${q.header}: ${q.question}`, ...meant].join('\n');
 };
 
-/** Its card takes one choice: where the question allowed several, the model is told so beside the one taken. */
-const answerTo = (q: Question, said: string): string =>
-  q.multiSelect && q.options.some((o) => o.label === said) ? `${said} (the card takes one choice, so this is the only one they could pick; others may hold too)` : said;
-
 /** What the model reads where a question went unanswered: each answer the person did give, then why the rest have none. */
 const partly = (answers: Readonly<Record<string, string>>, unanswered: ReadonlyMap<string, readonly string[]>): string =>
   [
@@ -36,8 +32,8 @@ export const answered = async (own: OwnDoor, input: Record<string, unknown>): Pr
   const answers: Record<string, string> = {};
   const unanswered = new Map<string, readonly string[]>();
   for (const q of asked.data.questions) {
-    const said = await own.question(wordsOf(q), q.options.map((o) => o.label));
-    if (said.ok) answers[q.question] = answerTo(q, said.value);
+    const said = await own.question(wordsOf(q), q.options.map((o) => o.label), undefined, q.multiSelect);
+    if (said.ok) answers[q.question] = said.value;
     else unanswered.set(said.error, [...(unanswered.get(said.error) ?? []), q.question]);
   }
   if (unanswered.size > 0) return { behavior: 'deny', message: partly(answers, unanswered) };

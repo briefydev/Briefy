@@ -142,3 +142,39 @@ describe('a card opened after one answered in another window', () => {
     expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q2', answer }]);
   });
 });
+
+describe('a card that takes several answers', () => {
+  const CHECKS = { type: 'question.asked' as const, questionId: 'q7', text: 'Which checks?', options: ['lint', 'types', 'unit, fast'], several: true as const, taskId: '7', kind: 'question' as const, seq: 1, at: 1 };
+  const up = (): Mounted => {
+    const m = mount();
+    m.fake.emit(CHECKS);
+    m.app.flush();
+    return m;
+  };
+  const press = (m: Mounted, ...keys: readonly string[]): string => {
+    for (const key of keys) {
+      m.term.feed(key);
+      m.app.flush();
+    }
+    return m.frame().join('\n');
+  };
+
+  it('ticks and unticks by number, and sends the ticked ones from their own row', () => {
+    const m = up();
+    expect(m.frame().join('\n')).toMatch(/❯ 1\. \[ \] lint[^]*2\. \[ \] types[^]*3\. \[ \] unit, fast[^]*4\. Send the ticked answers[^]*5\. Add your own words/u);
+    expect(m.frame().join('\n')).toContain('↵ tick');
+    // Nothing ticked: the send row sends nothing, and the card stays.
+    expect(press(m, '4')).toContain('nothing is ticked yet');
+    expect(press(m, '3', '2', '1', '2')).toMatch(/\[x\] lint[^]*❯ 2\. \[ \] types[^]*\[x\] unit, fast/u);
+    expect(askedFor(m, 'question.answer')).toEqual([]);
+    press(m, '4');
+    expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q7', answer: 'lint, unit, fast', picked: ['lint', 'unit, fast'] }]);
+  });
+
+  it('sends a line of your own with what is ticked', () => {
+    const m = up();
+    press(m, '2', '5');
+    typeLine(m, 'and e2e');
+    expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q7', answer: 'types, and e2e', picked: ['types', 'and e2e'] }]);
+  });
+});

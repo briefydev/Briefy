@@ -26,8 +26,8 @@ const openCards = async (c: Client): Promise<readonly Question[] | null> => {
 type Sent = { readonly took: 'answered' | 'refused'; readonly said: string };
 
 /** An answer sent: taken, or refused in the daemon's own sentence — or its socket gone under it. */
-const answerOpen = async (c: Client, q: Question, answer: string): Promise<Sent> => {
-  const sent = await c.call('question.answer', { ...answerParams(q, answer), via: 'say' });
+const answerOpen = async (c: Client, q: Question, { answer, picked }: Exclude<Took, string>): Promise<Sent> => {
+  const sent = await c.call('question.answer', { ...answerParams(q, answer, picked), via: 'say' });
   if (sent.ok) return { took: 'answered', said: typeof sent.value === 'string' ? sent.value : saidFor(q, answer) };
   return { took: 'refused', said: sent.error.startsWith(DISCONNECTED) ? `${askerOf(q)}'s card: the daemon went before the answer could go` : sent.error };
 };
@@ -39,7 +39,7 @@ type At = { readonly io: TermIo; readonly c: Holder; readonly q: Question; reado
 
 /** The key's answer sent: said on the terminal when it went, and said as the error it is when the daemon did not take
  *  it — a card already closed included — the wait reads the board next, and draws the card again if it still stands. */
-const sendKey = async (at: At, answer: string): Promise<'on'> => {
+const sendKey = async (at: At, answer: Exclude<Took, string>): Promise<'on'> => {
   const sent = await answerOpen(at.c, at.q, answer);
   if (sent.took === 'refused') at.fail(sent.said);
   else at.io.stdout.write(`${sent.said}\n`);
@@ -66,7 +66,7 @@ const reread = async (at: At): Promise<'on' | null> => {
  *  A key pressed as the clock runs out is still the person's answer, and goes. */
 const settled = (at: At, first: Took | Woke, until: number): Promise<'on' | 'quit' | null> | 'on' | 'quit' => {
   if (first === 'quit') return 'quit';
-  if (typeof first === 'object') return sendKey(at, first.answer);
+  if (typeof first === 'object') return sendKey(at, first);
   return first === 'gone' || first === 'stopped' || Date.now() >= until ? 'on' : reread(at);
 };
 
@@ -97,6 +97,9 @@ const listed = (open: readonly Question[]): string =>
 
 const ELSEWHERE = 'a card is open in another project, and nothing was answered — answer it there, or on your phone';
 
+/** A bare line is one answer, and a card that takes several is told that it could send no more. */
+const SENT_ONE = 'one answer sent, and the agent is told others may hold too: to choose more than one, answer in briefy, or at the card `briefy say --wait` draws';
+
 const UNPLACED = 'a card is open that names no folder, and nothing was answered — answer it in briefy, or on your phone';
 
 /** `briefy say y` at a terminal, in `folder` as the daemon keys it: with the one card open here taking the line as an
@@ -114,6 +117,6 @@ export const bareAnswer = async (c: Client, folder: string, line: string): Promi
   if (q === undefined) return err(ELSEWHERE);
   const here = open.filter((k) => k.repo === folder);
   if (here.length > 1) return err(listed(here));
-  const sent = await answerOpen(c, q, answerFor(q, line) ?? line);
-  return sent.took === 'answered' ? ok({ text: `${sent.said} — ${q.text}`, task: q.taskId ?? null }) : err(sent.said);
+  const sent = await answerOpen(c, q, { answer: answerFor(q, line) ?? line });
+  return sent.took === 'answered' ? ok({ text: `${sent.said} — ${q.text}${q.several === true ? ` (${SENT_ONE})` : ''}`, task: q.taskId ?? null }) : err(sent.said);
 };

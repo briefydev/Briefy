@@ -76,7 +76,7 @@ export type Question = {
   /** What the card is about: a permission wants a decision, a question wants words, a plan wants an approval. */
   readonly kind?: 'permission' | 'question' | 'plan' | Unknown;
   /** The words are a password (T43): the composer echoes dots, the corner and the transcript say `••••`. */
-  readonly secret?: true; /** Only the terminal at this machine answers it (`core/card-words.ts CARD_HERE`). */ readonly here?: true;
+  readonly secret?: true; /** More than one option may be picked: a key ticks one, and the ticked are sent together. */ readonly several?: true; /** Only the terminal at this machine answers it (`core/card-words.ts CARD_HERE`). */ readonly here?: true;
   /** What each answer costs, keyed by the answer. A card that names its own consequences is drawn with them
    *  under the row you are on; one that does not falls back to the permission table (`live-dock.ts`). */
   readonly consequences?: Readonly<Record<string, string>>;
@@ -98,7 +98,7 @@ export type Question = {
 
 /** The card on screen and whether your keys are its yet (`engine/card-ready.ts`): `drawn` once the terminal has shown it,
  *  `held` while you are still typing the line it came up over. Absent where nothing paints: a card there has the keys. */
-export type CardHeld = { readonly cardKeys?: { readonly id: string; /** On the screen, and not yet given the keys. */ readonly seen?: boolean; readonly drawn: boolean; readonly held: boolean } | undefined; /** The card whose own-words row you left with Esc: the bar stands on it, and its keys are the card's until you go back in. */ readonly rowLeft?: string | undefined; /** The cards words came over, though they may be sent by now (`card-model.ts enterOff`). */ readonly wordsOver?: readonly string[] | undefined; /** The answer you moved the bar to over a kept line: Enter takes that one. */ readonly movedTo?: { readonly id: string; readonly choice: number } | undefined; /** The row of the login card a letter lit, and whose card it was: Enter does what it says. */ readonly loginPick?: { readonly id: string; readonly key: string } | undefined; /** A line you had begun waits under the card that is up (`engine/card-line.ts`): letters are that line's, never the card's. */ readonly draftHeld?: boolean };
+export type CardHeld = { /** The options ticked on each card that takes several, by its id. */ readonly ticks?: Readonly<Record<string, readonly string[]>> | undefined; readonly cardKeys?: { readonly id: string; /** On the screen, and not yet given the keys. */ readonly seen?: boolean; readonly drawn: boolean; readonly held: boolean } | undefined; /** The card whose own-words row you left with Esc: the bar stands on it, and its keys are the card's until you go back in. */ readonly rowLeft?: string | undefined; /** The cards words came over, though they may be sent by now (`card-model.ts enterOff`). */ readonly wordsOver?: readonly string[] | undefined; /** The answer you moved the bar to over a kept line: Enter takes that one. */ readonly movedTo?: { readonly id: string; readonly choice: number } | undefined; /** The row of the login card a letter lit, and whose card it was: Enter does what it says. */ readonly loginPick?: { readonly id: string; readonly key: string } | undefined; /** A line you had begun waits under the card that is up (`engine/card-line.ts`): letters are that line's, never the card's. */ readonly draftHeld?: boolean };
 
 /** A login that lapsed and the ways out of it — drawn as a card until one is taken (S5). */
 export type Login = { readonly candidate: string; readonly model: string; readonly signIn: { readonly command: string; readonly args: readonly string[] } | null; readonly alternative: { readonly id: string; readonly model: string } | null; /** On your API key, refused: its name and the `/key` word. */ readonly key?: { readonly name: string; readonly word: string } | undefined };
@@ -476,8 +476,8 @@ const reduceTool = (s: Screen, e: Extract<Rest, { type: 'tool.called' | 'tool.re
 };
 
 /** What a card says beside its text: a secret's mask, what each answer costs, and what each makes true. */
-const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'secret' | 'here' | 'consequences' | 'outcomes'> => ({
-  ...(e.goalId === undefined || e.goalId === '' ? {} : { goalId: e.goalId }), ...(e.secret === true ? { secret: true } : {}), ...(e.here === true ? { here: true } : {}),
+const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'several' | 'secret' | 'here' | 'consequences' | 'outcomes'> => ({
+  ...(e.several === true ? { several: true } : {}), ...(e.goalId === undefined || e.goalId === '' ? {} : { goalId: e.goalId }), ...(e.secret === true ? { secret: true } : {}), ...(e.here === true ? { here: true } : {}),
   ...(e.consequences === undefined ? {} : { consequences: e.consequences }),
   ...(e.outcomes === undefined ? {} : { outcomes: e.outcomes }),
 });

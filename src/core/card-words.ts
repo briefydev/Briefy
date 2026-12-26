@@ -9,4 +9,10 @@
 export const CARD_IN_WORDS = 'answer it in Briefy, in words — a message here is not its answer';
 /** A card only the terminal at this machine answers: said at every other door, and by the refusal of an answer sent from one. */
 export const CARD_HERE = 'this card is for Briefy’s own terminal window on this machine, because what asks runs as you, with no sandbox: answer it there';
+/** Said on a card that takes several answers, at a door whose press sends one. */
+export const CARD_SENDS_ONE = 'several answers can be right, and a button here sends only the one you press: to choose more than one, answer it in Briefy';
+/** Several picked answers as one line: the form the question tool that allows several reads (`answers`, comma-separated). */
+export const pickedSaid = (picked: readonly string[]): string => picked.join(', ');
+/** One answer to a card that takes several, from a place that can send only one: whoever asked is told, so it is never read as all of them. */
+export const onlyOne = (answer: string): string => `${answer} (answered from a place that can send only one choice; others may hold too)`;
 export const CARD_SECRET = 'a secret: answer it in Briefy, where it shows as dots — never type it here';
