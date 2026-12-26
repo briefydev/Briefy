@@ -3,18 +3,21 @@
 // as a question with two answers, the planner's `ask` as a question the user may skip, and a choice with its
 // options — and the workflows a goal done on two sites leaves (T9). One seed, so `browser` and `device` say the
 // same things to the same doors.
+import { randomUUID } from 'node:crypto';
 import { decided } from '../browser/learn.js';
 import { learnSeed, storeSeed } from '../browser/goals.js';
 import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
 import { err, type Result } from '../core/result.js';
+import { knownSaidHidden } from '../core/secrets.js';
 import { ownAnswer } from '../harness/ask.js';
 import { endsAt } from '../drive/person-wait.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { DeviceGoalDeps } from '../device/goals.js';
 import type { Sites } from '../drive/keep.js';
 import type { GoalDeps } from '../browser/goals.js';
+import { secretsKnown } from '../providers/keys.js';
 import type { ToolContext } from './types.js';
 
 const ALLOW = 'allow';
@@ -40,6 +43,11 @@ const stopOf = (...signals: readonly (AbortSignal | undefined)[]): { readonly si
 
 /** A read plans nothing and judges nothing: a goal's plan and its check are a browse worker's (`chatHands`). */
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));
+
+/** The goal's presses, kept on its turn for the next one: a stopped call's answer reaches no model. */
+const pressing = (ctx: ToolContext, goal = randomUUID()): Required<Pick<GoalDeps, 'pressed'>> => ({
+  pressed: (said) => { ctx.bus.emit({ type: 'turn.acted', turnId: ctx.turnId, goal, said: knownSaidHidden(said, secretsKnown()) }); },
+});
 
 export const handsSeed = (ctx: ToolContext, worker: Partial<WorkerDrive> = {}): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal' | 'calledAt' | 'borrowedMs'> => ({
   ...storeSeed(ctx.goalStore ?? ctx.store, ctx.repo, Date.now()),
@@ -67,6 +75,7 @@ export const handsSeed = (ctx: ToolContext, worker: Partial<WorkerDrive> = {}): 
   // A line somebody typed has somebody there: the own window is headed for them, whatever the dial (`backend.ts`).
   present: ctx.turnKind !== 'event',
   ...stopOf(ctx.signal, worker.signal?.()),
+  ...pressing(ctx),
   calledAt: ctx.calledAt,
   log,
 });

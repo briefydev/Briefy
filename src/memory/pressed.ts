@@ -1,5 +1,6 @@
-// What a browser goal pressed, for whoever goes on after a turn that ended before the goal's answer was read: a stop drops
-// the call, and a daemon that dies takes the answer with it. Read off the rows kept before each run (`turn.acted`).
+// What a goal on a page or in a phone app pressed, for whoever goes on after a turn that ended before the goal's answer was
+// read: a stop drops the call, and a daemon that dies takes the answer with it. Read off the rows kept before each run
+// (`turn.acted`).
 import type { Stamped, TurnKind } from '../core/events.js';
 import { valuesOf } from '../core/result.js';
 import type { Store } from './store.js';
@@ -42,6 +43,6 @@ export const withPresses = (s: Chat, t: Line, carry: string | null, since: () =>
   if (!s.provider.keepsHistory || t.bare !== undefined || (t.kind === 'event' && t.launch === 'yours')) return carry;
   const said = untold(valuesOf(s.o.store.recent(PRESS_ROWS, READ, undefined, since())), t.launch);
   if (said === '' || carry?.includes(said) === true) return carry;
-  const note = `An earlier turn ended before its browser goal was answered (the names in quotes are the page's own words): ${said}.`;
+  const note = `An earlier turn ended before its goal on a page or in an app was answered (the names in quotes are the screen's own words): ${said}.`;
   return carry === null ? note : `${carry}\n\n${note}`;
 };

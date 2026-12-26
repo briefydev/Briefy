@@ -762,7 +762,7 @@ describe('a chat whose CLI saves its own conversation', () => {
 
     it('is told of its presses once, before the next line', async () => {
       const at = cli(), { first } = await cut(at), [next, later] = await linesAfter(at, first.s);
-      expect(next).toMatch(/^An earlier turn ended before its browser goal was answered[\s\S]*\n\ngo on$/u);
+      expect(next).toMatch(/^An earlier turn ended before its goal on a page or in an app was answered[\s\S]*\n\ngo on$/u);
       expect([times(next), later]).toEqual([1, 'and now?']);
     });
 
