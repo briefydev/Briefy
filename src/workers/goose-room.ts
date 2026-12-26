@@ -62,13 +62,16 @@ export const GOOSE_DIALECT: HookDialect = {
  *  provider the room's key is for. */
 export const roomArgs = (r: Opening): readonly string[] => ['session', '--provider', PROVIDER, ...(r.resume ? ['--resume'] : []), '--name', r.session];
 
+/** Briefy's hooks, as the `hooks/hooks.json` of a Goose plugin. */
+export const pluginHooks = (facts: string): string =>
+  JSON.stringify({ hooks: hooksFor(facts, EVENTS, (command, event, timeout) => [{ hooks: [{ type: 'command', command, timeout, ...(event === 'PreToolUse' ? { on_failure: REFUSES } : {}) }] }], { longestS: LONGEST_S }) });
+
 /** The room's home readied — its config, its hooks plugin, your hints then Briefy's browser — and what Goose is told to
  *  find it by: on a key you gave its rooms, a placeholder for it and the forwarder as its Anthropic host. */
 export const gooseHome = (o: Pick<Readied, 'home' | 'facts' | 'masked'>): Readonly<Record<string, string>> => {
   const root = join(o.home, CLI);
   writeMade(join(root, 'config', 'config.yaml'), `GOOSE_PROVIDER: ${PROVIDER}\nGOOSE_TELEMETRY_ENABLED: false\n`);
-  const hooks = hooksFor(o.facts, EVENTS, (command, event, timeout) => [{ hooks: [{ type: 'command', command, timeout, ...(event === 'PreToolUse' ? { on_failure: REFUSES } : {}) }] }], { longestS: LONGEST_S });
-  writeMade(hookFileIn(o.home), JSON.stringify({ hooks }));
+  writeMade(hookFileIn(o.home), pluginHooks(o.facts));
   writeMade(join(root, 'config', '.goosehints'), [textIn(join(homedir(), '.config', CLI, '.goosehints')), roomWord(o.home)].filter((t) => t !== null).join('\n\n'));
   const login = o.masked === null ? {} : { [ANTHROPIC_KEY_LOGIN.env]: o.masked.placeholder, ANTHROPIC_HOST: o.masked.url };
   return { GOOSE_PATH_ROOT: root, GOOSE_DISABLE_KEYRING: '1', GOOSE_TELEMETRY_OFF: '1', ...login };

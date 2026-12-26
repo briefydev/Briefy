@@ -18,7 +18,7 @@ import { hooksFor, roomHome, sameNames, writeMade } from './room-home.js';
 /** How long a case may run, and its turn in it. */
 export const PROOF_MS = 150_000;
 const TURN_MS = 90_000;
-/** How long a first prompt waits for a still screen, and for the model to be asked, each time it is typed. */
+/** How long a typed line waits for a still screen, and for the CLI to take it, each time it is typed. */
 const STILL_MS = 5000, ASKED_MS = 8000, TYPED = 3;
 const SHOWN = 4000;
 const RULE = 'not in this checkout, says the rule';
@@ -45,6 +45,8 @@ export type ProvenCli = {
   readonly answersWith?: readonly string[];
   /** The user's own setup under `root`, their home, with the hook as Briefy gives it, and how the CLI is started on it. */
   readonly setUp: (at: ProofPlace) => { readonly files: Readonly<Record<string, string>>; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
+  /** What else holds of that setup once the calls are made. The CLI is still open: `says` types a line there until `done`. */
+  readonly after?: (at: ProofPlace, says: (line: string, done: () => boolean) => Promise<void>) => Promise<void>;
 };
 type ProofPlace = { readonly root: string; readonly cwd: string; /** Where the hook leaves its requests. */ readonly facts: string; /** Briefy's hook for a tool call, in the form that most CLIs take it. */ readonly hooks: Readonly<Record<string, unknown>>; /** An OpenAI-compatible address. */ readonly model: string; readonly server: { readonly command: string; readonly args: readonly string[] } };
 /** The name each CLI's setup gives the stand-in server. */
@@ -134,14 +136,14 @@ const hears = (facts: string, { dialect, files, cwd }: Pick<ProvenCli, 'dialect'
   return { heard, close: () => { watch.close(); } };
 };
 
-/** Types a first prompt once the screen is still, again where the model is not asked: a CLI may drop what comes as it starts. */
-const typeFirst = async (type: (bytes: string) => void, is: { readonly still: () => boolean; readonly asked: () => boolean }): Promise<void> => {
-  for (let times = 0; times < TYPED && !is.asked(); times += 1) {
-    for (const bytes of ['go', '\r']) {
+/** Types a line once the screen is still, again where it is not taken: a CLI may drop what comes as it starts. */
+const typeLine = async (type: (bytes: string) => void, line: string, is: { readonly still: () => boolean; readonly taken: () => boolean }): Promise<void> => {
+  for (let times = 0; times < TYPED && !is.taken(); times += 1) {
+    for (const bytes of [line, '\r']) {
       await until(is.still, STILL_MS);
       type(bytes);
     }
-    await until(is.asked, ASKED_MS);
+    await until(is.taken, ASKED_MS);
   }
 };
 
@@ -162,7 +164,7 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
   let over = false, drawn = '', wrote = Date.now();
   const model = await standIn(turnOf(calls, cli, { over: () => { over = true; }, unread: (what) => { unread.push(what); } })), { heard, close } = hears(facts, { ...cli, ...calls, cwd });
   const hooks = hooksFor(facts, sameNames(['PreToolUse']), (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
-  const { files, args, env } = cli.setUp({ root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } });
+  const at: ProofPlace = { root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } }, { files, args, env } = cli.setUp(at);
   for (const [name, text] of Object.entries({ 'server.mjs': TOOL_SERVER, ...files })) writeMade(join(root, name), text);
   const tab = spawnPty({
     file: file ?? '', args, cwd, jail: unjailed(), size: { cols: 120, rows: 40 },
@@ -173,7 +175,8 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
   });
   try {
     if (!tab.ok) throw new Error(tab.error);
-    if (cli.typed === true) await typeFirst((bytes) => { tab.value.write(bytes); }, { still: () => Date.now() - wrote >= PTY.draftQuietMs, asked: () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0) });
+    const says = (line: string, taken: () => boolean): Promise<void> => typeLine((bytes) => { tab.value.write(bytes); }, line, { still: () => Date.now() - wrote >= PTY.draftQuietMs, taken });
+    if (cli.typed === true) await says('go', () => unread.length > 0 || model.heard.some(({ body }) => (asked.safeParse(body).data?.messages.length ?? 0) > 0));
     // A subagent may still run when the session's own turn is over.
     const wanted = calls.files.filter((each) => !each.endsWith(REFUSED)), made = (each: string): boolean => existsSync(join(cwd, each));
     const ended = await until(() => unread.length > 0 || (over && calls.files.every((each) => heard.some(([about]) => about === each)) && wanted.every(made)), TURN_MS);
@@ -184,6 +187,7 @@ const hearsEachCall = async (ctx: Parameters<typeof needs>[0], version: string, 
     expect(heard.toSorted(([a], [b]) => calls.files.indexOf(a) - calls.files.indexOf(b))).toEqual(calls.files.map((each) => [each, false]));
     expect(calls.files.filter(made)).toEqual(wanted);
     expect(JSON.stringify(model.heard)).toContain(RULE);
+    await cli.after?.(at, says);
   } finally {
     if (tab.ok) await tab.value.kill();
     close();
