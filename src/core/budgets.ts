@@ -153,6 +153,7 @@ export const PTY = {
   geminiFirstHookMs: 30_000, // two program starts, its own and the one it starts itself in, and the user's instructions, skills and agents read; no wait for a tool server
   qwenFirstHookMs: 30_000, // two program starts too, and the user's extensions, skills and instructions read before the event
   copilotFirstHookMs: 30_000, // one program start, and the user's settings, plugins, instructions and own start hooks; from the vendor's documentation, as its source is not public
+  grokFirstHookMs: 30_000, // one program start, and the user's settings, plugins, tool servers and own start hooks; from the vendor's guide, as its source is not public
   opencodeFirstHookMs: 45_000, // one program start, with OpenCode's plugin package in each of its config folders
   gooseFirstHookMs: 30_000, // one program start, and the user's config, plugins and provider read; no wait for a tool server
   piFirstHookMs: 30_000, // one program start, and the user's settings and extensions read before the event; no wait for a tool server

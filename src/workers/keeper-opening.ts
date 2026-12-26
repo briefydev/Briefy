@@ -10,7 +10,7 @@ import type { RoomDoor, RoomNews, SpawnOptions, Worker } from './adapter.js';
 import { forSandbox, storeTo } from './checkout-common.js';
 import { createEgress, onList, type Egress, type EgressPolicy } from './egress.js';
 import { forwarderPorts } from './egress-link.js';
-import { CLOSED, heardElsewhere, heardFirst, Unheard, type Underway } from './first-hook.js';
+import { CLOSED, heardElsewhere, heardFirst, UNHEARD, Unheard, type Underway } from './first-hook.js';
 import { jailFor } from './jail.js';
 import type { LeftAsking } from './keeper-left.js';
 import { endOf, endRoom, type HeldRoom } from './keeper-operations.js';
@@ -126,9 +126,10 @@ const waitsFor = (adapter: string, { undecided, door }: Pick<Given, 'undecided'>
   return `waiting for ${name} to start; what you type is ${door.hooksAwaitTrust === true ? 'sent once it has started' : 'kept'}`;
 };
 /** Whether a CLI that was not heard in the checkout may have a question open there that comes before its hook. */
-const mayAsk = (door: RoomDoor | undefined, made: NeedsSandbox): boolean => door?.hooksAwaitTrust === true && made instanceof Unheard && made.where === 'checkout';
+const mayAsk = (door: RoomDoor | undefined, made: NeedsSandbox): boolean => door?.hooksAwaitTrust === true && door.heardHere === undefined && made instanceof Unheard && made.where === 'checkout';
 type After = { readonly s: KeeperOpen; readonly askedAs?: string; readonly unread: string | null };
 const unreadOf = (after: After | undefined): readonly string[] => (after === undefined || after.unread === null ? [] : [after.unread]);
+const helpOf = (heardHere: RoomDoor['heardHere'], why?: NeedsSandbox): readonly string[] => (heardHere?.unheard === undefined || (why !== undefined && !(why instanceof Unheard)) ? [] : [heardHere.unheard]);
 /** What a session goes on with after a program was not heard: where that one ran on the session's id, a new
  *  one, as a CLI refuses an id it has written under; and none of the words it was given, which it may have read. */
 const afterUnheard = (s: KeeperOpen, { ran, gave }: Pick<Unheard, 'ran' | 'gave'>, { brought }: { readonly brought: boolean }): After => {
@@ -139,6 +140,10 @@ const afterUnheard = (s: KeeperOpen, { ran, gave }: Pick<Unheard, 'ran' | 'gave'
 
 export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Promise<Result<unknown, string>>) => {
   const { rooms, environments, ask } = o;
+  /** Sessions that go into the sandbox at their next opening, as their own start was not heard after the user's answer, with what their row then says. */
+  const unheardHere = new Map<string, readonly string[]>();
+  /** The daemon closes it and opens it again. Until then it takes no line. */
+  const again = (workerId: string, unsent: readonly string[]): void => { unheardHere.set(workerId, unsent); void ask('news', { workerId, news: { kind: 'move' } }); };
   const keptOn = (h: HeldRoom, s: KeeperOpen): unknown => {
     if (h.open) environments.keep(s.workerId, s.open?.environment);
     if (h.open || s.open === null || h.told.has(STAYS_SANDBOXED)) return status(h);
@@ -221,16 +226,16 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     return { jail, home, news, say: (more) => setup(s, more === undefined ? early : [...early, more]) };
   };
   /** What waits for the user's answer, in a session whose CLI may ask about trust, or more, as it starts. */
-  const trustIn = (s: KeeperOpen, { door: { trust, hooksAwaitTrust, firstHookMs }, environment, unheard }: Starting, { own, home, say, worker }: Pick<Ready, 'home' | 'say'> & { readonly own: OwnStart | undefined; readonly worker: () => Worker | null }): HeldRoom['trust'] => {
+  const trustIn = async (s: KeeperOpen, { door: { trust, signedOut, hooksAwaitTrust, firstHookMs, heardHere }, environment, unheard }: Starting, { own, home, say, worker }: Pick<Ready, 'home' | 'say'> & { readonly own: OwnStart | undefined; readonly worker: () => Worker | null }): Promise<HeldRoom['trust']> => {
     if (own === undefined || trust === undefined) return undefined;
-    const env = environment?.variables() ?? process.env, tell = (line?: string): void => { void say(line); };
-    return { say: tell, waits: trustAsked({ answers: hooksAwaitTrust, unheard: unheard !== undefined, waitMs: firstHookMs, said: () => trust({ home, cwd: s.cwd, own, env }), say: tell, draft: (text) => worker()?.draft?.(text) ?? false }) };
+    const env = environment?.variables() ?? process.env, tell = (line?: string): void => { void say(line); }, now = signedOut === undefined ? undefined : () => signedOut({ env, keyed: s.room.token !== null });
+    return { say: tell, waits: trustAsked({ answers: hooksAwaitTrust, unheard: unheard !== undefined, waitMs: firstHookMs, said: () => trust({ home, cwd: s.cwd, own, env }), signIn: now === undefined ? undefined : { out: await now(), now }, say: tell, draft: (text) => worker()?.draft?.(text) ?? false, ...(heardHere === undefined ? {} : { heardHere: { ...heardHere, type: (keys) => { worker()?.screen?.type(Buffer.from(keys)); }, again: (unsent) => { again(s.workerId, [...helpOf(heardHere), ...unsent]); } } }) }) };
   };
   /** Its first words, where they wait for the user's answer about trust: a CLI that starts itself again after a yes would be
    *  given them twice. */
-  const keptFirst = ({ room: { first } }: KeeperOpen, trust: HeldRoom['trust'], { hooksAwaitTrust }: RoomDoor): string | null => {
+  const keptFirst = ({ room: { first } }: KeeperOpen, trust: HeldRoom['trust'], { hooksAwaitTrust, heardHere }: RoomDoor): string | null => {
     // A CLI that runs no hook before the answer goes on in the program it asked in, and gives it its words then.
-    if (first === null || hooksAwaitTrust === true || trust?.waits.undecided() !== true) return null;
+    if (first === null || (hooksAwaitTrust === true && heardHere === undefined) || trust?.waits.undecided() !== true) return null;
     trust.waits.keep(first);
     return first;
   };
@@ -238,7 +243,7 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
   const programIn = async (s: KeeperOpen, by: Starting, { home, news, say, options, own, at }: Ready & { readonly options: SpawnOptions; readonly own: OwnStart | undefined; readonly at: Underway }): Promise<Running> => {
     const { door, start } = by;
     let worker: Worker | null = null;
-    const trust = trustIn(s, by, { own, home, say, worker: () => worker }), held = { news, ...(trust === undefined ? {} : { trust }) };
+    const trust = await trustIn(s, by, { own, home, say, worker: () => worker }), held = { news, ...(trust === undefined ? {} : { trust }) };
     const kept = keptFirst(s, trust, door), room = { ...roomOf(kept === null ? s : { ...s, room: { ...s.room, first: null } }, held), ...(own === undefined ? {} : { own }) };
     const undecided = trust?.waits.undecided() === true, slow = longerIn(s, by);
     const waits = async (): Promise<unknown> => { const longer = await slow?.() ?? null; return setup(s, [waitsFor(s.adapter, { undecided, door }), ...(longer === null ? [] : [longer.said])]); };
@@ -294,13 +299,16 @@ export const sessionOpener = (o: Holder): ((s: KeeperOpen, at: Underway) => Prom
     const { s: next, askedAs } = after, ids = askedAs === undefined ? {} : { askedAs };
     const again = mayAsk(door, made) ? await tried(next, { environment, ...ids, unheard: after, at }) : made;
     if (!(again instanceof NeedsSandbox)) return again;
-    return inSandbox(next, { boxed: [`runs in the sandbox: ${again.message}`, ...unreadOf(after)].join(' · '), ...ids, at });
+    return inSandbox(next, { boxed: [`runs in the sandbox: ${again.message}`, ...helpOf(door?.heardHere, again), ...unreadOf(after)].join(' · '), ...ids, at });
   };
   return async (s, at) => {
     if (o.stopping()) return err(STOPPING);
     const environment = environments.asked(s), before = await previousRoom(s);
     if (!before.ok) return before;
     if (before.value !== null) return ok(keptOn(before.value, s));
+    const unsent = unheardHere.get(s.workerId);
+    unheardHere.delete(s.workerId);
+    if (unsent !== undefined && s.open !== null) return inSandbox(s, { boxed: [`runs in the sandbox: ${UNHEARD}`, ...unsent].join(' · '), at });
     // Asked for only as it ran, and it no longer runs: a new one is sandboxed.
     return s.open?.joins === true ? inSandbox(s, { boxed: BOXED, at }) : startedOrBoxed(s, environment, at);
   };

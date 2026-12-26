@@ -3,16 +3,14 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PTY } from '../core/budgets.js';
-import { newer } from '../core/update-check.js';
 import type { OwnCall } from '../providers/types.js';
 import type { RoomCli, RoomDoor } from './adapter.js';
 import { NO_RULES } from './claude-settings.js';
 import { patchCalls } from './codex-own.js';
 import { commentedIn, sectionOf, shellIn, type Settings } from './gemini-own.js';
-import { variablesOf } from './gemini-room.js';
-import { startsAnew } from './opencode-own.js';
+import { readiesOwn, tooOld } from './opencode-own.js';
 import { isThere } from './own-links.js';
-import { NeedsSandbox, UNASKED, type OwnStart } from './own-start.js';
+import { UNASKED, type OwnStart } from './own-start.js';
 import type { DoorSpec } from './room-door.js';
 import type { SessionAt, SessionReads } from './session-calls.js';
 import { fieldOf, searchCalls } from './tool-calls.js';
@@ -47,19 +45,8 @@ export const boxesUnder = (managed: readonly string[]): NonNullable<RoomDoor['bo
 
 /** The oldest Copilot a session with no sandbox was checked on. */
 const OPEN_FROM = '1.0.129';
-const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> =>
-  Promise.resolve(newer(OPEN_FROM, version) ? `Copilot ${version} is older than ${OPEN_FROM}, the oldest on which Briefy was checked to ask before a command publishes, reads a secret or deletes your files` : null);
-/** A checkout may have settings that the repository does not. A conversation stays where it was held: in the user's Copilot home, or
- *  in the tab's. */
-const prepare: NonNullable<RoomDoor['prepare']> = ({ home, cwd, own, environment, opening }) => {
-  const why = own === undefined ? null : settingsBox(cwd, variablesOf(environment));
-  if (why !== null) return Promise.reject(new NeedsSandbox(why));
-  const anew = opening !== undefined && startsAnew(home, { ...opening, own });
-  return Promise.resolve([
-    ...(!anew ? [] : [own === undefined ? 'this is a new conversation: the one before stays in your own Copilot' : 'this is a new conversation: the one before stays with the sandbox it ran in and cannot be reached from this tab']),
-    ...(own === undefined || opening === undefined ? [] : [opening.token === null ? 'runs on your own Copilot sign-in, as in your terminal' : 'Copilot runs here on the GitHub token you gave Briefy']),
-  ]);
-};
+const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> => Promise.resolve(tooOld('Copilot', version, OPEN_FROM));
+const prepare = readiesOwn('Copilot', 'GitHub token', settingsBox);
 
 const BY_RULES = 'Copilot asks by your own rules here, and on full-auto Briefy answers its questions with yes';
 /** Whether the user's settings, or the project's, name an address that Copilot is not to open. */

@@ -109,7 +109,7 @@ const weighIn = (cwd: string, reading: Reading): Weighs => {
 /** The same in a session with no sandbox: a publish, a secret and a deletion of the user's files. A reading that fails rejects, and says nothing of the call. */
 export const weighSession = (cwd: string): (call: OwnCall) => Promise<Weighed | null> => {
   const { weigh } = weighLines(cwd, () => ({ asYou: true, own: 'open' }));
-  return (call) => weigh(call, {});
+  return (call) => (call.kind === 'other' && call.unread === true ? Promise.resolve({ why: `Briefy cannot tell what ${call.name} does here`, secret: false }) : weigh(call, {}));
 };
 
 /** Whether nothing Briefy asks a worker about is in this call of a session, where no other check would read it: all of it is

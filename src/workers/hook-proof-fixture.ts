@@ -2,13 +2,15 @@
 // model and a tool server stood in on this machine. Each CLI says how it is set up and what its tools are called.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { describe, expect } from 'vitest';
 import { workerEnv } from './env.js';
 import { onPath } from '../providers/cli-bins.js';
 import { PTY } from '../core/budgets.js';
+import { NOT_ANSWERING } from '../core/words.js';
 import { standIn, tempDir, tempRepo, until, type Heard, type Said } from './fixture.js';
-import { watchHooks, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
+import { UNTAKEN, watchHooks, type Hook, type HookAnswer, type HookDialect } from './hooks.js';
 import { needs, onHost } from './jail-fixture.js';
 import { unjailed } from './jail.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
@@ -250,4 +252,52 @@ export const provesHook = (where: string, cli: ProvenCli, versions: readonly str
   describe(where, () => {
     for (const version of versions) onHost(`hears ${heard} before each runs, and its refusal stops each (${version})`, { timeout: PROOF_MS }, (ctx) => hearsEachCall(ctx, version, cli));
   });
+};
+
+export const ALLOW: HookAnswer = { permissionDecision: 'allow' };
+export const REFUSE: HookAnswer = { permissionDecision: 'deny', permissionDecisionReason: RULE };
+const allows: Judge = () => Promise.resolve(ALLOW);
+/** Briefy has no word on the call, so the CLI goes by its own rules. */
+export const silent: Judge = () => Promise.resolve(null);
+/** Whether the CLI has put a question to the user. */
+export const asks = ({ hooks }: Pick<ProofRun, 'hooks'>): boolean => hooks.some((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt');
+export const callsTo = (hooks: readonly Hook[], file: string): number => hooks.filter((hook) => hook.hook_event_name === 'PreToolUse' && JSON.stringify(hook.tool_input).includes(file)).length;
+/** The one call to this file was heard, and it ran. */
+export const heardOnce = (run: ProofRun, file: string): Promise<void> => proven(run, () => callsTo(run.hooks, file) === 1 && run.made(file));
+/** The CLI asks the user about the call to the file `asked`, and does not run it before. */
+export const asksOfIt = async (run: ProofRun): Promise<void> => {
+  await proven(run, () => asks(run) || run.over());
+  expect([asks(run), run.made('asked')], run.told()).toEqual([true, false]);
+};
+
+type Holds = { readonly cli: ProvenCli; readonly calls: readonly Call[]; readonly judge?: Judge };
+type Cases = {
+  readonly holds: (what: string, on: Holds, check: (run: ProofRun) => Promise<void>) => void;
+  /** A question of Briefy's is the user's to answer, and a call it did not take is not made. */
+  readonly keepsTo: (cli: ProvenCli, where: string) => void;
+  /** `cardMs`: longer than the CLI gives a hook where it is told nothing else. */
+  readonly waitsForCard: (cli: ProvenCli, cardMs: number) => void;
+};
+/** Cases of one version's sessions, in which the model makes these calls, each allowed where nothing else is said. */
+export const casesOf = (version: string): Cases => {
+  const holds: Cases['holds'] = (what, { cli, calls, judge = allows }, check) => {
+    onHost(`${what} (${version})`, { timeout: PROOF_MS }, (ctx) => inSession(ctx, { version, cli, calls: () => ({ session: calls, inside: [], files: [] }), judge }, check));
+  };
+  return {
+    holds,
+    keepsTo: (cli, where) => {
+      holds(`asks the user where Briefy says to ask, ${where}`, { cli, calls: [cli.shell('touch asked')], judge: () => Promise.resolve({ permissionDecision: 'ask', permissionDecisionReason: NOT_ANSWERING }) }, asksOfIt);
+      holds(`makes no call that Briefy did not take, and tells the model, ${where}`, { cli, calls: [cli.shell('touch untaken')], judge: () => new Promise(() => undefined) }, async (run) => {
+        await proven(run, run.over);
+        expect(run.made('untaken'), run.told()).toBe(false);
+        expect(JSON.stringify(run.requests)).toContain(UNTAKEN.silent);
+      });
+    },
+    waitsForCard: (cli, cardMs) => {
+      holds('waits for the user’s answer on a card of Briefy’s', { cli, calls: [cli.shell('touch answered')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(cardMs); return ALLOW; } }, async (run) => {
+        await proven(run, () => run.over() && run.made('answered'));
+        expect(asks(run), run.told()).toBe(false);
+      });
+    },
+  };
 };
