@@ -77,22 +77,24 @@ const edited = (input: unknown): readonly OwnCall[] => {
   const path = fieldOf(input, 'path');
   return path === null ? patchCalls(patchIn(input)) : [{ kind: 'edit', path }];
 };
-/** Text typed into a running terminal, as shell lines: Copilot writes Enter as `{enter}`, which ends no line for a reader of shell. */
+/** Text typed into a running terminal, as shell lines. Copilot's text for these tools names the keys it presses for a word in
+ *  braces: Enter ends a line, as a control character does, and the others are no part of a word. Any other braces are text. */
 const typed = (input: unknown): readonly OwnCall[] => {
   const text = fieldOf(input, 'input');
-  return text === null ? [] : [{ kind: 'shell', command: text.replaceAll(/\{enter\}|\r/giu, '\n'), asYou: true }];
+  return text === null ? [] : [{ kind: 'shell', command: text.replaceAll(/\{(?:up|down|left|right|backspace)\}/giu, '').replaceAll(/\{enter\}|(?!\t)\p{Cc}/giu, '\n'), asYou: true }];
 };
 const viewed = (input: unknown): readonly OwnCall[] => { const path = fieldOf(input, 'path'); return path === null ? [] : [{ kind: 'read', path }]; };
 const searched = (input: unknown): readonly OwnCall[] => searchCalls(input, { path: fieldOf(input, 'path') === null ? 'paths' : 'path', files: 'glob' });
+const TYPED: ReadonlySet<string> = new Set(['write_bash', 'write_powershell']);
 /** To a hook under these events' names, Copilot names its tools as the CLI does whose names they are, and the rest by its own. */
 const TOOLS: ReadonlyMap<string, (input: unknown) => readonly OwnCall[]> = new Map([
-  ['Bash', (input: unknown) => shellIn(input, 'cwd')], ['write_bash', typed], ['write_powershell', typed], ['Read', viewed], ['Write', edited], ['Edit', edited], ['Grep', searched],
+  ['Bash', (input: unknown) => shellIn(input, 'cwd')], ...[...TYPED].map((tool) => [tool, typed] as const), ['Read', viewed], ['Write', edited], ['Edit', edited], ['Grep', searched],
 ]);
 /** Copilot's calls as Briefy weighs them. Its record does not say who allowed a call, so Briefy asks on its own card. */
 export const COPILOT_READS: SessionReads = {
   callsIn: (tool, input) => TOOLS.get(tool)?.(input) ?? [], takesYes: true, keepsRules: deniesAddress, refusesLate: true,
-  // A search that names no place looks in the session's folder.
-  unread: (tool, input) => tool !== 'Grep' && TOOLS.get(tool)?.(input).length === 0,
+  // A search that names no place looks in the session's folder. A text typed into a terminal need not be the line that runs there.
+  unread: (tool, input) => TYPED.has(tool) || tool !== 'Grep' && TOOLS.get(tool)?.(input).length === 0,
 };
 
 /** What a Copilot door has for its sessions with no sandbox. Copilot runs no hook before the user trusts the folder, and keeps those

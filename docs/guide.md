@@ -1129,17 +1129,19 @@ in the sandbox too:
   turns off Copilot's own update. It opens without a token given to Briefy, on the sign-in your Copilot has; where you
   gave one, the tab runs on it. A new conversation starts in the permission mode your settings name, and the calls you
   allowed for the project stay allowed. On full-auto, set at this computer, Briefy answers Copilot's questions with yes
-  for you, whatever `/permissions` says in the tab, but for a command it could not read whole. Briefy still asks first,
-  on a card at this machine, before a push or a publish, a read of a secret and a deletion of your files; your yes there
-  is the only one needed. Where your settings deny addresses, Briefy gives Copilot no yes, on full-auto or after a card,
-  and Copilot asks its own questions. A call that Briefy has not judged in time is refused, and the agent is told to try
-  it again. Copilot runs no hook before you trust the folder, so Briefy first starts it once in an empty folder, with no
-  sign-in and no model, and waits for its hook there. Copilot's own questions are answered in the tab, not on a card.
-  Where the tab goes on in the sandbox, it starts a new conversation there: the one before stays in your own Copilot.
-  The tab runs in the sandbox, and the row says why, with a Copilot older than 1.0.129, where your settings or your
-  terminal have Copilot allow everything (choose another mode there, and full-auto in Briefy), where Copilot is set to
-  run commands in its own sandbox, where the project's settings turn all hooks off, and where an administrator keeps
-  Copilot settings on this machine.
+  for you, whatever `/permissions` says in the tab, but for a command it could not read whole and for text typed into a
+  running terminal. Briefy still asks first, on a card at this machine, before a push or a publish, a read of a secret
+  and a deletion of your files; your yes there is the only one needed. Briefy reads each text that Copilot types into a
+  running terminal by itself: a command sent in several pieces, or changed by keys such as arrows or backspace, is not
+  read as one line. A `git push` that such a terminal starts is still asked about, by git itself. Where your settings
+  deny addresses, Briefy gives Copilot no yes, on full-auto or after a card, and Copilot asks its own questions. A call
+  that Briefy has not judged in time is refused, and the agent is told to try it again. Copilot runs no hook before you
+  trust the folder, so Briefy first starts it once in an empty folder, with no sign-in and no model, and waits for its
+  hook there. Copilot's own questions are answered in the tab, not on a card. Where the tab goes on in the sandbox, it
+  starts a new conversation there: the one before stays in your own Copilot. The tab runs in the sandbox, and the row
+  says why, with a Copilot older than 1.0.129, where your settings or your terminal have Copilot allow everything
+  (choose another mode there, and full-auto in Briefy), where Copilot is set to run commands in its own sandbox, where
+  the project's settings turn all hooks off, and where an administrator keeps Copilot settings on this machine.
 - **An OpenCode tab with no sandbox** runs on your own OpenCode: your settings, instructions, agents, commands, plugins,
   permission rules and sign-ins, and the project's, as in your terminal. What you change or save in the tab is changed for
   your own OpenCode too, and its conversations are in your own list. Briefy adds its plugin and a note for the agent, turns

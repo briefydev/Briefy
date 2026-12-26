@@ -80,7 +80,7 @@ it.each([[{}, /^Copilot asks by your own rules here/u], [ASSISTED, /^your settin
   expect((await doorOf().own?.('/w', await theirs(settings)))?.said).toEqual([expect.stringMatching(row)]);
 });
 
-it.each([['Bash', {}, true], ['write_bash', { input: '' }, true], ['Edit', {}, true], ['Bash', { command: 'ls' }, false], ['Grep', { pattern: 'x' }, false], ['mcp__theirs__look', {}, false]])('tells a call it cannot read from one with nothing to ask about: %s %j', (tool, input, unread) => {
+it.each([['Bash', {}, true], ['write_bash', { input: '' }, true], ['write_bash', { input: 'ls{enter}' }, true], ['Edit', {}, true], ['Bash', { command: 'ls' }, false], ['Grep', { pattern: 'x' }, false], ['mcp__theirs__look', {}, false]])('tells a call it cannot read from one with nothing to ask about: %s %j', (tool, input, unread) => {
   expect(COPILOT_READS.unread?.(tool, input)).toBe(unread);
 });
 
