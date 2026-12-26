@@ -526,7 +526,7 @@ Sixteen agent CLIs open inside Briefy, each on its own real screen, in its own w
 inside the sandbox unless the work is your own and runs without one ([Safety](#safety)). Codex and one more vendor's CLI
 also run as Briefy's own workers. The other fourteen open only as yours, and each needs a key or token first, given with
 `/drive login <cli>` or in the **+** form. Being signed in to the CLI already is not enough to open it, except for a
-Copilot, Grok, OpenCode, Aider, Amp, Pi or Goose tab with no sandbox. Kilo from 7.8.43 on is asked for none, since it reads no key. `aider`, `pi`, `crush` and
+Copilot, Grok, OpenCode, Crush, Aider, Amp, Pi or Goose tab with no sandbox. Kilo from 7.8.43 on is asked for none, since it reads no key. `aider`, `pi`, `crush` and
 `goose` need none of their own while `/key` shows the other vendor's API key on. The fourteen:
 
 `gemini` · `copilot` · `cursor` · `opencode` · `amp` · `aider` · `kilo` · `pi` · `droid` · `qwen` · `kimi` · `grok` ·
@@ -1045,7 +1045,7 @@ in the sandbox too:
   a new task there starts with no sandbox and reads the project's settings as they landed. Where you leave landing to
   Briefy, that includes sandboxed work nobody read.
 - **An agent's tab with no sandbox.** Where work of your own runs outside the sandbox, a tab of the installed CLI
-  marked ✳, of Codex, of Gemini, of Qwen, of Copilot, of Grok 1, of OpenCode 1, of Kilo, of Aider, of Amp, of Pi or of Goose, starts as that CLI does in your terminal: in the environment of the terminal you opened it
+  marked ✳, of Codex, of Gemini, of Qwen, of Copilot, of Grok 1, of OpenCode 1, of Kilo, of Crush, of Aider, of Amp, of Pi or of Goose, starts as that CLI does in your terminal: in the environment of the terminal you opened it
   from, with your settings and the project's, your permission mode and your rules. Its row says there is no sandbox,
   and that the sites it reaches are not asked about. A call to a tool server of your own is asked about by the CLI, in
   its own way. Its project's declared checks run with no sandbox while it does. A
@@ -1197,6 +1197,18 @@ in the sandbox too:
   A push of theirs on which git runs its pre-push hook is asked about by Briefy. Where Kilo's temp folder can be written by others and Kilo's own sandbox is on, a push is
   refused; push from your terminal. A wake-up or
   a scheduled task the agent sets for later runs in the Kilo that is open in that folder then.
+- **A Crush tab with no sandbox** runs on your own Crush: your settings, instructions, hooks, tool servers, plugins and
+  sign-ins, and the project's, as in your terminal. Its conversations are in your own Crush's list for your checkout,
+  and a tab you open again goes on with its own. It opens without a key given to Briefy. Where you gave one, the models
+  of that key's vendor run on it unless your Crush settings have a key for them. Crush asks its own questions in the
+  tab, by the permission mode you set. On full-auto, set at this computer, Briefy answers them with yes for you, but for
+  a command it could not read whole and for text typed into a running terminal. Briefy still asks first, on a card at
+  this machine, before a push or a publish, a read of a secret and a deletion of your files; your yes there is the only
+  one needed. Briefy reads each text that Crush types into a running terminal by itself: a command sent in several
+  pieces, or changed by keys such as arrows or backspace, is not read as one line. A call that Briefy has not judged in
+  time is refused, and the agent is told to try it again. Where the tab goes on in the sandbox, it starts a new
+  conversation there: the one before stays in your own list. The tab runs in the sandbox, and the row says why, with a
+  Crush older than 1.1.0.
 - **An Aider tab with no sandbox** starts as Aider does in your terminal, on your own settings and keys. Briefy does not see
   Aider's calls before they run, so it asks about none of them. A push asks where git runs its pre-push hook. A key you
   gave Briefy for Aider is used in the sandbox alone. Aider keeps its chat history where your settings say, by default in
@@ -1243,14 +1255,14 @@ in the sandbox too:
   provider is set up or your Goose settings cannot be read, where `.agents` or `.agents/plugins` in the checkout is a
   link or cannot be written to, and where the project's git includes `.agents/plugins`. Where the tab goes on in the
   sandbox, it starts a new conversation there, and the row names the command that opens the one before.
-- **An OpenCode, Aider, Amp, Pi or Goose tab that has to have the sandbox** needs a key given to Briefy there. Without one it is not started: the
+- **An OpenCode, Crush, Aider, Amp, Pi or Goose tab that has to have the sandbox** needs a key given to Briefy there. Without one it is not started: the
   row says how to give one and shows the text the tab was to start on, which was not sent. What you typed in the tab
   meanwhile was not sent either, and the row says so.
 - **While such a tab starts,** you see the CLI's own screen, and the row says "waiting for Gemini to start; what you
   type is kept", with the CLI's name. What you type then goes once, in its order, to the program that runs. Gemini,
-  Qwen, OpenCode, Kilo, Pi, Goose and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini, Qwen and Pi
+  Qwen, OpenCode, Kilo, Crush, Pi, Goose and the CLI marked ✳ tell Briefy through its hook that they started, before they take a prompt; Gemini, Qwen and Pi
   do so also while they ask about trust. Codex tells it only at the first prompt, so Briefy asks it for its hooks
-  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode or Kilo, or 5 minutes from an OpenCode that
+  instead. Where Briefy hears nothing in 30 seconds, or 45 from OpenCode, Kilo or Crush, or 5 minutes from an OpenCode that
   installs its plugin package first, the tab starts again in the sandbox, as a new session of that CLI unless it was
   resumed, and the row says so. What you typed goes there. A tab opened with a first prompt starts the CLI once without it, and gives the prompt to a second start once
   the first was heard, so your own start hooks and tool servers start twice. Where the second is not heard, the prompt
@@ -1273,7 +1285,7 @@ in the sandbox too:
 - **What Briefy asks about in such a tab.** In an Aider tab, a push made by git alone. For an Amp tab,
   Briefy promises no question. In every other, three things: a publish, a read of a secret and a deletion of your files:
   files outside the project, anything in a `.git` folder and stashed work. A deletion in the task's own checkout is not
-  asked about. The question is that CLI's own prompt, with Briefy's reason, or for Codex, Gemini, Qwen, Copilot, OpenCode, Kilo, Pi and Goose a card. Everything else is decided by that CLI's
+  asked about. The question is that CLI's own prompt, with Briefy's reason, or for Codex, Gemini, Qwen, Copilot, OpenCode, Kilo, Crush, Pi and Goose a card. Everything else is decided by that CLI's
   own permission mode
   and rules, also a command that runs as the administrator or reaches another machine.
   With Briefy closed, a publish, a read of a secret and a call that could not be read are refused, and say so. Where a CLI does not say who answered its
@@ -1837,8 +1849,8 @@ as that CLI would. Everything else may carry somebody else's text, so it stays i
 | a line you type at this machine to the chat on your plan's own CLI, on the Codex CLI you installed, on Cursor or on Copilot | as you |
 | a task that such a line starts, or that you file yourself: in the new-task form (<kbd>F2</kbd>), with `/race`, or with a line that starts with `delegate:` | as you |
 | a task the chat files for you while the chat is on any other CLI, an API key or a local model | in the sandbox; file it yourself, as above, to run it as you |
-| a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, Copilot, Grok 1, OpenCode 1, Kilo, Aider, Amp, Pi or Goose | as you |
-| a tab you open of Crush, Cursor, Droid, Grok 2 or Kimi | in the sandbox |
+| a tab you open of the installed CLI marked ✳, Codex, Gemini, Qwen, Copilot, Grok 1, OpenCode 1, Kilo, Crush, Aider, Amp, Pi or Goose | as you |
+| a tab you open of Cursor, Droid, Grok 2 or Kimi | in the sandbox |
 | a review, and an answer read off your checkout | in the sandbox |
 | work from a phone, Slack, Telegram, `briefy say`, MCP, a script, the side panel, an issue, a pull request's comments or a schedule | in the sandbox |
 | your own work, once anyone else speaks to it or adds a task to its goal | in the sandbox, for good |

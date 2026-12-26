@@ -157,6 +157,7 @@ export const PTY = {
   opencodeFirstHookMs: 45_000, // one program start, with OpenCode's plugin package in each of its config folders
   gooseFirstHookMs: 30_000, // one program start, and the user's config, plugins and provider read; no wait for a tool server
   piFirstHookMs: 30_000, // one program start, and the user's settings and extensions read before the event; no wait for a tool server
+  crushFirstHookMs: 45_000, // one program start, with the lists of model providers fetched before its settings are run
   installMs: 300_000, // the same start where a config folder lacks that package, which OpenCode installs first; twice the longest install measured
   /** How long the `+` form goes by what a CLI said of its version. */
   ownLoginMs: 60_000,

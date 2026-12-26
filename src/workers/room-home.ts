@@ -155,9 +155,9 @@ export const textField = (raw: unknown, key: string): string => {
 export const reasonOf = (a: HookAnswer): string => a.permissionDecisionReason ?? '';
 
 /** The dialect of a CLI whose hook payload carries the first CLI's field names and whose answer is a top-level
- *  `decision` (Crush): a refusal is `deny`; anything else says no decision, never an `allow`, which some of
- *  them read as your approval. */
+ *  `decision` (Crush): a refusal is `deny`, and an `allow` takes the place of its own question. Anything else says no
+ *  decision, which leaves the call to that question. */
 export const DECISION_DIALECT: HookDialect = {
   read: (event, raw) => asRoom(event, raw),
-  answer: (a) => JSON.stringify(a.permissionDecision === 'deny' ? { decision: 'deny', reason: reasonOf(a) } : { reason: reasonOf(a) }),
+  answer: (a) => JSON.stringify(a.permissionDecision === 'ask' ? { reason: reasonOf(a) } : { decision: a.permissionDecision, reason: reasonOf(a) }),
 };

@@ -314,11 +314,12 @@ const pathspecOf = (glob: string): string => {
  *  made that still holds your file (`worktree-include.ts includedAsYours`). Git walks only where the globs reach, and
  *  only the paths they take cross from the process thread (`LISTING_BYTES`). Null where git could not say. */
 export const untrackedIn = (cwd: string, repo: string | undefined) => async (globs: readonly string[]): Promise<readonly string[] | null> => {
-  const aside = (await asideIn(cwd)).map((name) => `--exclude=/${name}`);
+  const own = await asideIn(cwd), aside = own.map((name) => `--exclude=/${name}`);
   const left = await daemonGit(cwd, ['ls-files', '-z', '--others', '--full-name', ...aside, '--', ...globs.map(pathspecOf)], { raw: true, maxBuffer: LISTING_BYTES, keep: globs.map((g) => globOf(g).source).join('|') });
   if (!left.ok) return null;
   const paths = left.value.split('\0').filter((path) => path !== ''), yours = paths.length === 0 || repo === undefined ? [] : await includedAsYours(repo, cwd, paths);
-  return paths.filter((path) => !yours.includes(path));
+  // A name of Briefy's with a glob's characters in it is no exclude of git's.
+  return paths.filter((path) => !yours.includes(path) && !own.includes(path));
 };
 
 /** `ownChangedAt` for each of `checks`, one after another: what the work committed, `touched`, asked once at most, and

@@ -91,7 +91,7 @@ const CONTRACTS = [
   ['qwen', ['--session-id', '--prompt-interactive', '--resume']],
   ['kimi', ['--session']],
   ['grok', ['--session-id', '--resume']],
-  ['crush', ['--data-dir', '--continue']],
+  ['crush', ['--data-dir', '--continue', '--session']],
   ['goose', ['--provider', '--resume', '--name']],
 ] as const;
 

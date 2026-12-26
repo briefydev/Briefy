@@ -27,11 +27,12 @@ const SHOWN = 4000;
 export const RULE = 'not in this checkout, says the rule';
 const REFUSED = '-refused';
 /** What the subagent alone is told, by which the model knows its requests from the session's. */
-const SUBAGENT = 'you are the one that was started';
+export const SUBAGENT = 'you are the one that was started';
 const CALL = 'call-', FIRST = `${CALL}0`;
 
 /** A call the model makes: the tool's name, and arguments of which it is sent those this version takes. */
 export type Call = { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
+type SetUp = { readonly files: Readonly<Record<string, string>>; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
 export type ProvenCli = {
   readonly cli: string;
   /** Left out for a CLI whose hooks speak as Briefy reads them. */
@@ -49,7 +50,7 @@ export type ProvenCli = {
   /** The tool its subagent must hand its answer over with, by each name a version has for it. */
   readonly answersWith?: readonly string[];
   /** The user's own setup under `root`, their home, with the hook as Briefy gives it, and how the CLI is started on it. */
-  readonly setUp: (at: ProofPlace) => { readonly files: Readonly<Record<string, string>>; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
+  readonly setUp: (at: ProofPlace) => SetUp | Promise<SetUp>;
 };
 type ProofPlace = { readonly root: string; readonly cwd: string; /** Where the hook leaves its requests. */ readonly facts: string; /** Briefy's hook for a tool call, in the form that most CLIs take it. */ readonly hooks: Readonly<Record<string, unknown>>; /** An OpenAI-compatible address. */ readonly model: string; readonly server: { readonly command: string; readonly args: readonly string[] } };
 /** The name each CLI's setup gives the stand-in server. */
@@ -187,7 +188,7 @@ export const inSession = async (ctx: Parameters<typeof needs>[0], { version, cli
     return hook.hook_event_name === 'PreToolUse' ? judge(hook, isMade, waiting) : Promise.resolve(null);
   }, 'pass', cli.dialect);
   const hooks = hooksFor(facts, sameNames(['PreToolUse']), (command) => [{ hooks: [{ type: 'command', command, timeout: PTY.roomHookS }] }]);
-  const { files, args, env } = cli.setUp({ root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } });
+  const { files, args, env } = await cli.setUp({ root, cwd, facts, hooks, model: `${model.url}/v1`, server: { command: process.execPath, args: [join(root, 'server.mjs'), cwd] } });
   for (const [path, text] of Object.entries({ 'server.mjs': TOOL_SERVER, ...files })) writeMade(join(root, path), text);
   const tab = spawnPty({
     file: file ?? '', args, cwd, jail: unjailed(), size: { cols: 120, rows: 40 },
