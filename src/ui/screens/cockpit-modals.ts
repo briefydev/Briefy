@@ -12,6 +12,7 @@
 // as the floor's did (R7), and the keys, the answers, the events and the routing are untouched — this file
 // decides what a dialog says, never what a key does.
 import { workLabel } from '../../core/goal.js';
+import { seenText } from '../../core/seen-text.js';
 import { usageModal } from './usage-card.js';
 import { runsNoWorker } from '../../workers/adapter.js';
 import { spawns } from '../../harness/roles.js';
@@ -273,9 +274,12 @@ const aboutOf = (q: Question, room: number, o: { readonly whole: boolean }): { r
 const changeOf = (input: unknown, room: number, o: { readonly whole: boolean }): readonly (readonly Cell[])[] => {
   const edit = changeIn(input);
   if (edit === null) return [];
-  const drawn = (lines: readonly DiffLine[]): readonly (readonly Cell[])[] => lines.flatMap((l) => diffLineRows(l, { lang: edit.lang, to: room, look: 'flat' }));
+  const drawn = (lines: readonly DiffLine[]): readonly (readonly Cell[])[] => lines.flatMap((l) => diffLineRows({ ...l, text: seenLine(l.text) }, { lang: edit.lang, to: room, look: 'flat' }));
   return o.whole || !longEdit(edit) ? drawn(edit.lines) : [...drawn(edit.lines.slice(0, EDIT_ROWS)), [c('t3', `  … +${String(edit.lines.length - EDIT_ROWS)} lines · v`)]];
 };
+
+/** A line of the change, read with the line break that ended it. */
+const seenLine = (text: string): string => seenText(`${text}\n`).slice(0, -1);
 
 /** The sentence over a card's options: the reference CLI's for a permission, the card's own text when that is one
  *  sentence, and none when the text is the thing asked about — a question drawn twice is a question asked twice. */

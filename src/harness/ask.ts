@@ -2,6 +2,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { MASKED, type EventBus } from '../core/events.js';
 import { onAbort } from '../core/abort.js';
+import { givenAnswer, seenCard, seenEach } from '../core/seen-card.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js'; import { onlyOne } from '../core/card-words.js';
 import type { Front } from './front.js';
 import type { SitesAsked } from '../memory/grants.js';
@@ -167,8 +168,8 @@ const about = (extra: Carrying): Pick<Carried, 'input' | 'taskId' | 'callId' | '
 /** What the card **says** beside it: what kind of card it is, and what each answer costs. */
 const beside = (extra: Carrying): Pick<Carried, 'kind' | 'consequences' | 'outcomes' | 'secret'> => ({
   ...(extra?.kind === undefined ? {} : { kind: extra.kind }),
-  ...(extra?.consequences === undefined ? {} : { consequences: extra.consequences }),
-  ...(extra?.outcomes === undefined ? {} : { outcomes: extra.outcomes }),
+  ...(extra?.consequences === undefined ? {} : { consequences: seenEach(extra.consequences) }),
+  ...(extra?.outcomes === undefined ? {} : { outcomes: seenEach(extra.outcomes) }),
   ...(extra?.secret === true ? { secret: true } : {}),
 });
 
@@ -188,8 +189,8 @@ const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detai
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
  *  no run waits on), and whether the dial reaching full-auto does. */
-type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: AskExtra['dialTakes']; readonly stands: boolean; readonly turn: string; readonly answeredHere: (() => void) | undefined; readonly answeredOff: AskExtra['answeredOff']; readonly answeredBy: AskedAgain['answeredBy'] | undefined };
-const closedBy = (extra: AskExtra = {}): Omit<Waiting, 'resolve' | 'question'> => ({ stopsWith: extra.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra.dialTakes, stands: extra.stands === true, turn: extra.stopsWithTurn ?? '', answeredHere: extra.answeredHere, answeredOff: extra.answeredOff, answeredBy: extra.answeredBy });
+type Waiting = { readonly resolve: (answer: string) => void; /** Its options as they were given; the question has them as they are shown. */ readonly options: readonly string[]; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: AskExtra['dialTakes']; readonly stands: boolean; readonly turn: string; readonly answeredHere: (() => void) | undefined; readonly answeredOff: AskExtra['answeredOff']; readonly answeredBy: AskedAgain['answeredBy'] | undefined };
+const closedBy = (extra: AskExtra = {}): Omit<Waiting, 'resolve' | 'options' | 'question'> => ({ stopsWith: extra.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra.dialTakes, stands: extra.stands === true, turn: extra.stopsWithTurn ?? '', answeredHere: extra.answeredHere, answeredOff: extra.answeredOff, answeredBy: extra.answeredBy });
 
 /** **A card's name, given once**: its name answers it, so no two cards may ever share one, across gates and daemons — a
  *  stale card on a phone would answer the new one. Every name counts on in this process and carries when it started. */
@@ -202,7 +203,7 @@ export const cardId = (...parts: readonly string[]): string => {
 };
 
 const listOf = (q: PendingQuestion | undefined, given: Given | undefined): { readonly picked?: string[]; readonly from?: string | undefined } => ({ ...(q?.several === true && given?.picked !== undefined ? { picked: [...given.picked] } : {}), from: given?.from });
-const toldOf = (q: PendingQuestion, text: string, picked: readonly string[] | undefined): string => (q.several === true && picked === undefined && q.options.includes(text) ? onlyOne(text) : text);
+const toldOf = ({ question: q, options }: Waiting, text: string, picked: readonly string[] | undefined): string => (q.several === true && picked === undefined && q.options.includes(text) ? onlyOne : String)(givenAnswer(options, text, picked));
 /** The bus a card is told on: its folder's stamp where it names one. */
 const stampedBy = (bus: EventBus, repo: string | undefined): EventBus => (repo === undefined ? bus : bus.forRepo(repo));
 
@@ -220,7 +221,7 @@ export const createAsker = (bus: EventBus): Asker => {
     // hear the mask (T43).
     bus.emit({ type: 'question.answered', questionId, answer: entry.question.secret === true ? MASKED : text, ...list, ...(by === undefined ? {} : { by: 'owner' }), ...(by === 'phone' ? { phone: true } : {}) });
     if (by === 'here') entry.answeredHere?.();
-    entry.resolve(toldOf(entry.question, text, list.picked));
+    entry.resolve(toldOf(entry, text, list.picked));
     return true;
   };
   /** **The same answer again** (a reconnect): a client whose socket went before the daemon's ok reached it sends what it
@@ -247,10 +248,10 @@ export const createAsker = (bus: EventBus): Asker => {
       return new Promise<string>((resolve) => {
         const questionId = extra?.id ?? cardId('q');
         const shown = carried(extra);
-        const question = { questionId, at: Date.now(), text, options, ...held(extra) };
-        waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, question, ...closedBy(extra) });
+        const question = seenCard({ questionId, at: Date.now(), text, options, ...held(extra) });
+        waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, options, question, ...closedBy(extra) });
         // A folder that is no repo asks on the machine's asker, whose bus stamps nothing: the card names its folder itself.
-        stampedBy(bus, question.repo).emit({ type: 'question.asked', questionId, text, options: [...options], ...shown });
+        stampedBy(bus, question.repo).emit({ type: 'question.asked', questionId, text: question.text, options: [...question.options], ...shown });
         detach = onAbort(signal, () => { close(questionId, WITHDRAWN, NOTHING_WAITS); });
         // A listener can answer or cancel synchronously while the asked event is delivered.
         if (!waiting.has(questionId)) detach();

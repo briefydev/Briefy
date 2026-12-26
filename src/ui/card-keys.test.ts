@@ -61,3 +61,8 @@ describe('a draft of only blanks leaves the card its keys', () => {
     expect(focusOf({ ...c.ui, focus: 'input' }, { question: REMOVE, login: null }, c.editor)).toBe('input');
   });
 });
+
+it('opens the call to edit with every character of it shown', () => {
+  const commands = cardFocusKey(keyContext({ question: { ...PERMISSION, input: { command: 'ls \u202ea' } }, focus: 'card', input: 'e' }));
+  expect(commands).toContainEqual({ type: 'edit', action: { type: 'set', text: String.raw`edit:{"command":"ls \u202ea"}` } });
+});

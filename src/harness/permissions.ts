@@ -20,6 +20,7 @@ import { createTaint, type Taint } from '../tools/taint.js';
 import { secretHeld } from '../workers/kept-out.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
 import { EVERY_REPO } from '../memory/grants.js';
+import { seenCall, seenWhy } from '../core/seen-card.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
 
 type Deps = {
@@ -287,7 +288,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
       // person — a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
       if (ref.taskId !== null && silentBefore(deps.store, ref.taskId, start)) silent.add(ref.workerId);
-      return askTheUser(deps, { workerId: ref.workerId, open: ref.open, why: why === undefined ? {} : { why }, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: { ...dialTakes(deps, ref, req), ...(ref.open === true ? { here: true as const } : {}) }, target: targetOf(deps, ref, req), signal, stands: waits !== undefined || silent.has(ref.workerId), silent }, req);
+      return askTheUser(deps, { workerId: ref.workerId, open: ref.open, why: seenWhy(why), taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: { ...dialTakes(deps, ref, req), ...(ref.open === true ? { here: true as const } : {}) }, target: targetOf(deps, ref, req), signal, stands: waits !== undefined || silent.has(ref.workerId), silent }, seenCall(req));
     };
     // At full-auto nobody is asked: what would raise a card parks or is allowed and listed instead.
     const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps) && dialSettles(deps, ref), card, signal };

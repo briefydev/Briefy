@@ -8,6 +8,7 @@ import { err, mapOk, ok, type Result } from '../core/result.js';
 import { cardParams } from '../core/rpc.js';
 import { isObject } from '../core/schema.js';
 import { newSealKey } from '../core/seal.js';
+import { seenText } from '../core/seen-text.js';
 import type { Asker } from '../harness/ask.js';
 import type { Route } from '../harness/serve.js';
 import { taking, type Handler } from '../harness/taking.js';
@@ -30,7 +31,7 @@ const NOT_REGISTERED = 'this phone is not registered to answer cards of work tha
 /** A name on one line; a long one ends in the mark that there is more of it. */
 const nameOf = (said: string): string => {
   const { text, left } = fit(said.toWellFormed().replace(/[\s\p{Cc}]+/gu, ' ').trim(), NAME_CHARS);
-  return left === 0 ? text : `${text}…`;
+  return seenText(left === 0 ? text : `${text}…`);
 };
 const cardText = (name: string): string =>
   `Let the phone “${name}” answer cards of your own work?\nIt will be able to allow commands that run as you, with no sandbox. Type the six digits the phone shows; anything else ends this.`;

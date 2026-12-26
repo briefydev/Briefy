@@ -30,6 +30,18 @@ describe('an agent’s permission dialog as a card', () => {
     expect(seen.find((e) => e.type === 'permission.decision')).toMatchObject({ decision: 'deny' });
   });
 
+  it('shows every character of a card, and answers with the choice as it was given', async () => {
+    const { asker, seen, permit } = harness(), what = String.raw`Read a\u{202e}b`;
+    void permit({ ...READ, what: 'Read a\u202eb' }, new AbortController().signal);
+    expect(seen.find((e) => e.type === 'permission.request')).toMatchObject({ what });
+    expect(seen.find((e) => e.type === 'question.asked')).toMatchObject({ text: `room-worker-4818: ${what}` });
+    expect(asker.pending()).toMatchObject([{ detail: { run: what } }]);
+    const choice = 'a\u200bb', shown = String.raw`a\u{200b}b`, said = asker.ask('which?', ['ab', choice], { consequences: { [choice]: 'opens \u202ea' }, outcomes: { [choice]: 'opened' } });
+    for (const card of [asker.pending()[1], seen.at(-1)]) expect(card).toMatchObject({ options: ['ab', shown], consequences: { [shown]: String.raw`opens \u{202e}a` }, outcomes: { [shown]: 'opened' } });
+    expect(asker.answer(asker.pending()[1]?.questionId ?? '', shown, 'owner')).toBe(true);
+    expect(await said).toBe(choice);
+  });
+
   it('is only for this machine where the session that asks runs as the user', async () => {
     const { asker, permit } = harness(), over = new AbortController();
     const said = [permit(READ, over.signal, { here: true }), permit(READ, over.signal)];

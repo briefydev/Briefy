@@ -55,6 +55,13 @@ describe('a plan opens as a dialog on the cockpit, never as a screen over it', (
     expect(rows.some((line) => line.includes('plan mode · g1'))).toBe(true);
   });
 
+  it('shows every character of the plan it asks about', () => {
+    const view = screenFromEvent({ ...PLANNED, line: 'ship a\u202eb', note: 'as c\u200bd', tasks: PLANNED.tasks.map((task) => ({ ...task, line: 'run e\u2066f' })) });
+    const said = JSON.stringify(view);
+    for (const part of ['ship a', 'as c', 'run e']) expect(said).toContain(`${part}${String.raw`\\u{`}`);
+    expect(said).not.toMatch(/[\u202e\u200b\u2066]/u);
+  });
+
   it('names the goal and leaves the plan file quiet at the right of the title row', () => {
     const title = drawn(planned()).find((line) => line.includes('plan mode · g1')) ?? '';
     expect(title).toContain('plan mode · g1');

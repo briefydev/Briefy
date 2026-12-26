@@ -4,6 +4,7 @@
 // screens prove. A failed check opens no screen: a rule is told text, so no check names one, and a check stored with
 // one from before is read like any other.
 import { goalDropState, type Stamped } from '../../core/events.js';
+import { seenText } from '../../core/seen-text.js';
 import { localDate } from '../../core/time.js';
 import { memoryRef } from '../../memory/rules.js';
 import type { Why } from './gate.js';
@@ -49,11 +50,11 @@ const planModel = (e: PlannedEvent): Plan => {
     // The file the daemon wrote, not a guess at it: `~/.briefy/plans/<id>.md` named neither the slug nor a
     // `BRIEFY_HOME` that is not `~/.briefy` (§25.87 row 6).
     file: e.file,
-    goal: e.line,
-    why: e.note,
-    lanes: e.tasks.map((t, i) => ({ indent: t.dependsOn.length === 0 ? 0 : 1, parts: [['node', `${String(i + 1)} ${t.line}`] as const, ...t.dependsOn.map((d): readonly ['edge', string] => ['edge', `← ${String(d + 1)}`])] })),
+    goal: seenText(e.line),
+    why: seenText(e.note),
+    lanes: e.tasks.map((t, i) => ({ indent: t.dependsOn.length === 0 ? 0 : 1, parts: [['node', `${String(i + 1)} ${seenText(t.line)}`] as const, ...t.dependsOn.map((d): readonly ['edge', string] => ['edge', `← ${String(d + 1)}`])] })),
     shape: planShape(e.tasks.map((t) => ({ depends_on: t.dependsOn, shares: t.shares, shares_on: t.sharesOn }))),
-    steps: e.tasks.map((t, i) => ({ n: String(i + 1), text: t.line, ref: t.mode, cost: '' })),
+    steps: e.tasks.map((t, i) => ({ n: String(i + 1), text: seenText(t.line), ref: t.mode, cost: '' })),
     estimate: est === null ? { fraction: 0, tokens: '—', spend: '—', note: 'no history yet to estimate from' } : planEstimate(est),
     applies: [],
     rulesKey: '',

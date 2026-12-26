@@ -10,6 +10,7 @@ import type { answerParams } from '../core/rpc.js';
 import { isObject } from '../core/schema.js';
 import { newSealKey } from '../core/seal.js';
 import type { Asker } from '../harness/ask.js';
+import { seenText } from '../core/seen-text.js';
 import type { SecretStore } from '../memory/store-secrets.js';
 import { riskOf } from '../ui/forms.js';
 
@@ -45,7 +46,8 @@ const textOf = (c: Card): string => {
   const where = [c.repo === undefined ? '' : `In ${c.repo}`, c.taskId === undefined ? '' : `task #${c.taskId}`].filter((w) => w !== '').join(', ');
   const reach = c.detail === undefined ? '' : `Reaches: ${c.detail.reach} · ${riskOf(c.detail.reach, { reversible: c.detail.reversible })}`;
   const costs = offered(c).flatMap((o) => { const cost = c.consequences?.[o]; return cost === undefined ? [] : [`${o}: ${cost}`]; });
-  return ['Runs as you, with no sandbox', where, reach, ...costs, c.text, ...givenLines(c.whole?.() ?? c.input)].filter((l) => l !== '').join('\n').toWellFormed();
+  // Each part by itself: a return that ends one is not the end of a line.
+  return ['Runs as you, with no sandbox', where, reach, ...costs, c.text, ...givenLines(c.whole?.() ?? c.input)].filter((l) => l !== '').map((l) => seenText(l.toWellFormed())).join('\n');
 };
 
 /** The card for that phone, or why it is not given one. */
