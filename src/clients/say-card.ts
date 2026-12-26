@@ -6,6 +6,7 @@
 // words opens a line on its words key, and a secret card's words are echoed as dots. Nothing here is reached by a
 // program: `--json` is a program's, and so is any stream that is not a terminal — a card is the person's word, and
 // an agent answering one would be the agent approving its own push (`mcp.ts`).
+import { CARD_HERE } from '../core/card-words.js';
 import { createDecoder, type Input } from '../engine/input.js';
 import { rawRead, type TermIo } from '../engine/terminal.js';
 import { answerFor, opensWords } from '../ui/card-keys.js';
@@ -31,12 +32,12 @@ const letterOf = (c: CardChoice): string => (c.key === '' || OPTION_DIGITS.inclu
 export const cardLines = (q: Question): string => {
   if (q.options.length === 0) return `${askedBy(q)}\n${wordsPrompt(q)}\n> `;
   const rows = walkable(q).map((c, i) => `  ${OPTION_DIGITS[i] ?? ' '} ${letterOf(c)}  ${c.label}${c.cost === undefined ? '' : ` — ${c.cost}`}`);
-  return `${askedBy(q)}\n${rows.join('\n')}\npress a row's number or letter (Enter alone does nothing) — briefy and your phone can answer it too\n`;
+  return `${askedBy(q)}\n${rows.join('\n')}\npress a row's number or letter (Enter alone does nothing) — ${q.here === true ? 'Briefy’s own window here can answer it too' : 'briefy and your phone can answer it too'}\n`;
 };
 
 /** A card where no person is at the terminal: what it asks, its answers, and where the person answers it — the room
  *  in that repo, or their phone. A shell cannot, and is not told to say the line again: no permission is answered so. */
-export const cardElsewhere = (q: Question, cwd: string): string => [askedBy(q), ...q.options.map((o) => `  · ${o}`), `the person answers it in briefy, in ${cwd}, or on their phone`].join('\n');
+export const cardElsewhere = (q: Question, cwd: string): string => [askedBy(q), ...q.options.map((o) => `  · ${o}`), q.here === true ? `${CARD_HERE}, in ${cwd}` : `the person answers it in briefy, in ${cwd}, or on their phone`].join('\n');
 
 /** What a person did at the card: an answer, ^C, or nothing before the read was stopped. */
 export type Took = { readonly answer: string } | 'quit' | 'stopped';

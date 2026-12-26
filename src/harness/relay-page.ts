@@ -32,7 +32,7 @@ const $=s=>document.querySelector(s);const esc=t=>String(t).replace(/[&<>"]/g,c=
 const WORDS_NOTE=${JSON.stringify(CARD_IN_WORDS)};const SECRET_NOTE=${JSON.stringify(CARD_SECRET)};
 const st={cards:new Map(),tasks:new Map(),away:0,replies:'',said:''};
 const GROUP={queued:'queued',running:'working',verifying:'working',done:'ready',merged:'done',failed:'failed'};
-const of=e=>e.repo?e.repo.split('/').pop()+': ':'';const apply=e=>{if(e.type==='question.asked')st.cards.set(e.questionId,{text:of(e)+e.text,options:e.secret||!e.options.length?[]:e.options,note:e.secret?SECRET_NOTE:e.options.length?'':WORDS_NOTE,costs:e.consequences||{}});
+const of=e=>e.repo?e.repo.split('/').pop()+': ':'';const apply=e=>{if(e.type==='question.asked')st.cards.set(e.questionId,{text:of(e)+e.text,options:e.secret||e.here||!e.options.length?[]:e.options,note:e.secret?SECRET_NOTE:e.here||e.options.length?'':WORDS_NOTE,costs:e.consequences||{}});
 if(e.type==='permission.request')st.cards.set(e.requestId,{text:of(e)+e.workerId+': '+e.what+' · '+e.blastRadius+(e.why?' · '+e.why:''),options:['allow','deny','always']});
 if(e.type==='question.answered')st.cards.delete(e.questionId);if(e.type==='permission.decision')st.cards.delete(e.requestId);
 if(e.type==='task.created')st.tasks.set(e.taskId,{brief:e.brief,state:'queued',summary:''});

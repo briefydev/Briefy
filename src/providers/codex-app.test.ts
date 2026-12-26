@@ -119,6 +119,9 @@ describe('the codex CLI as one warm process', () => {
       expect(serverOf(legacy).alive()).toBe(true);
       expect((await warmServer('/stand-in/own-cli', {}, { ownLogin: true, owner: firstOwner })).ok).toBe(true);
       expect(spawn).toHaveBeenCalledTimes(3);
+      const third = {}, named = await warmServer('/stand-in/own-cli', {}, { ownLogin: true, owner: third, name: 'apart' });
+      expect([named === await warmServer('/stand-in/own-cli', {}, { ownLogin: true, owner: firstOwner }), named === await warmServer('/stand-in/own-cli', {}, { ownLogin: true, owner: third, name: 'apart' })]).toEqual([false, true]);
+      expect(spawn).toHaveBeenCalledTimes(4);
       expect(login).toHaveBeenCalledTimes(1);
     } finally {
       for (const child of children) child.emit('exit', 0, null);

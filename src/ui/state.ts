@@ -76,7 +76,7 @@ export type Question = {
   /** What the card is about: a permission wants a decision, a question wants words, a plan wants an approval. */
   readonly kind?: 'permission' | 'question' | 'plan' | Unknown;
   /** The words are a password (T43): the composer echoes dots, the corner and the transcript say `••••`. */
-  readonly secret?: true;
+  readonly secret?: true; /** Only the terminal at this machine answers it (`core/card-words.ts CARD_HERE`). */ readonly here?: true;
   /** What each answer costs, keyed by the answer. A card that names its own consequences is drawn with them
    *  under the row you are on; one that does not falls back to the permission table (`live-dock.ts`). */
   readonly consequences?: Readonly<Record<string, string>>;
@@ -476,8 +476,8 @@ const reduceTool = (s: Screen, e: Extract<Rest, { type: 'tool.called' | 'tool.re
 };
 
 /** What a card says beside its text: a secret's mask, what each answer costs, and what each makes true. */
-const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'secret' | 'consequences' | 'outcomes'> => ({
-  ...(e.goalId === undefined || e.goalId === '' ? {} : { goalId: e.goalId }), ...(e.secret === true ? { secret: true } : {}),
+const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'secret' | 'here' | 'consequences' | 'outcomes'> => ({
+  ...(e.goalId === undefined || e.goalId === '' ? {} : { goalId: e.goalId }), ...(e.secret === true ? { secret: true } : {}), ...(e.here === true ? { here: true } : {}),
   ...(e.consequences === undefined ? {} : { consequences: e.consequences }),
   ...(e.outcomes === undefined ? {} : { outcomes: e.outcomes }),
 });

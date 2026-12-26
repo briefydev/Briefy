@@ -116,7 +116,7 @@ export const entriesHidden = ({ config, layers }: ConfigLayers): ((said: string)
 };
 
 /** What a thread's config is given for the settings its process loads, and what a reader is told of it. */
-export type ThreadUnder = { readonly config: Table; readonly said: readonly string[] };
+export type ThreadUnder = { readonly config: Table; readonly said: readonly string[]; /** Codex's words without the credentials of its servers' entries (`entriesHidden`). */ readonly hidden?: (said: string) => string };
 
 /** **The person's MCP servers, as a chat thread runs them**, read off every layer of the config its process loads:
  *  `asked`, in its own harness, each call asks whatever that config approves, and is put to the same card as every
@@ -125,7 +125,7 @@ export const personServers = async (server: AppServer, cwd: string, o: { readonl
   const read = await configLayers(server, cwd);
   if (!read.ok) return err(`cannot inspect MCP configuration: ${read.error}`);
   const { servers, said, kept } = serversFor(read.value, o.asked ? 'asking' : 'off', o.unasked);
-  return ok({ config: { mcp_servers: servers }, said: [...said, ...kept] });
+  return ok({ config: { mcp_servers: servers }, said: [...said, ...kept], hidden: entriesHidden(read.value) });
 };
 
 /** A thread whose one hold on this computer is Briefy's tools: whatever else its settings give it is off, and what stays
