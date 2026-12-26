@@ -37,6 +37,8 @@ import { kept, rowsOf, valueSaid, type SettingRow, type SettingsInput } from '..
 import { TABS } from '../ui/settings-rows.js';
 import { attachRepo, bootShared, type BootOptions, type Booted } from './boot.js';
 
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
+
 const FLEET: FleetStatus = { wip: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, reviews: { taken: 0, waiting: 0, limit: DEFAULT_LIMITS.workers }, view: { limits: DEFAULT_LIMITS, asked: DEFAULT_LIMITS.workers, holds: 8, note: '', settings: {} }, quota: '' };
 
 /** A config file written with these fields, and the deps a view is read with. */

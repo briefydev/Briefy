@@ -45,6 +45,8 @@ import { act } from '../tools/act.js';
 import { toolCtx } from '../tools/fixture.js';
 import type { ToolContext } from '../tools/types.js';
 
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
+
 const [ONE = 'codex'] = ADAPTER_IDS;
 
 // F-e59 file ledger: run.ts + sets/e59.jsonl e59-01 ("surface"), M13.8 / plan §0f.

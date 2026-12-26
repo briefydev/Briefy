@@ -34,6 +34,8 @@ import * as environment from '../workers/worker-git.js';
 import * as pids from '../pid.js';
 import { openStore, SCHEMA_VERSION } from '../memory/store.js';
 
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
+
 vi.mock('node:child_process', { spy: true });
 
 vi.mock('node:fs', async (original) => {
