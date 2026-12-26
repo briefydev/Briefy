@@ -491,9 +491,9 @@ const reduceQuestion = (s: Screen, e: Extract<Rest, { type: 'question.asked' | '
 /** The card you answered closes — and a permission you **refused** leaves one row in the fail ink where it stood
  *  (T19 row 5). Only your own `deny`: a rule's refusal is `permission.decision`'s row, and an allow is not news. */
 const answered = (s: Screen, e: Extract<Rest, { type: 'question.answered' }>): Screen => {
-  const card = cardOf(s, e.questionId);
-  const left = without(s, e.questionId);
-  return card?.kind === 'permission' && e.answer === 'deny' ? push(left, refusedForm(card)) : left;
+  const card = cardOf(s, e.questionId), left = without(s, e.questionId);
+  const closed = card?.kind === 'permission' && e.answer === 'deny' ? push(left, refusedForm(card)) : left;
+  return e.from === undefined ? closed : note(closed, `Answered “${e.answer}” on ${e.from}${card === undefined ? '' : `: ${card.text}`}`);
 };
 
 /** A goal's estimate stands while the goal does: planned with one, it is the number the status row sets the

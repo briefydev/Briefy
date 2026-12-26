@@ -79,8 +79,9 @@ export const RELAY_NEVER: ReadonlySet<string> = new Set(['memory.forget', 'task.
  *  `task.screen` joined on 2026-12-01 (the owner: "i still cant see live stream in agent mode"): a room's terminal as
  *  it stands, read and never typed into — `task.keys` stays at the machine, and the phone's words still go by `task.tell`.
  *  `task.session` joined on 2026-12-02 (the owner: live activity, not turns): the same agent's conversation as its CLI
- *  keeps it, read only. */
-export const RELAY_METHODS: ReadonlySet<string> = new Set(['status', 'board.list', 'question.answer', 'task.tell', 'task.pause', 'task.kill', 'task.resume', 'task.switch', 'task.offers', 'task.merge', 'task.diff', 'task.report', 'turn.run', 'repos.list', 'room.clis', 'task.room', 'push.register', 'push.summary', 'push.activity', 'project.roots', 'project.create', 'task.image', 'task.screen', 'task.session', 'front.list', 'role.set']);
+ *  keeps it, read only. `phone.key` registers a phone's own key, on a yes typed at Briefy's own terminal, and
+ *  `card.whole` reads a card to it that it may then answer with that key (`clients/phone-keys.ts`). */
+export const RELAY_METHODS: ReadonlySet<string> = new Set(['status', 'board.list', 'question.answer', 'task.tell', 'task.pause', 'task.kill', 'task.resume', 'task.switch', 'task.offers', 'task.merge', 'task.diff', 'task.report', 'turn.run', 'repos.list', 'room.clis', 'task.room', 'push.register', 'push.summary', 'push.activity', 'project.roots', 'project.create', 'task.image', 'task.screen', 'task.session', 'front.list', 'role.set', 'phone.key', 'card.whole']);
 
 /** Where a turn was typed (security pass 2026-09-25): at this machine, or at a door away from it — the relay, Telegram.
  *  The daemon marks the relay's turns itself (`relay-dial.ts`); what a phone says of where it is counts for nothing. */

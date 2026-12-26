@@ -10,7 +10,7 @@ import { isHere } from '../ui/repo-name.js'; import type { Off } from '../core/c
 /** Whose words an answer is, as the chat runs a line of theirs; absent, nobody named them. */
 export type SentBy = Parameters<Front['run']>[1];
 /** What comes with an answer. `off`: why what it sets going is not begun once its own wait is over (`answeredOff`). */
-type Given = { readonly off?: Off; readonly sent?: SentBy; /** Each answer to a card that takes several, from a place that can send them. */ readonly picked?: readonly string[] | undefined };
+type Given = { readonly off?: Off; readonly sent?: SentBy; /** Each answer to a card that takes several, from a place that can send them. */ readonly picked?: readonly string[] | undefined; /** The registered phone that signed it, by name. */ readonly from?: string | undefined };
 
 /** What a card is about, so a client can draw and answer it properly: a permission wants a decision, a bare
  *  question wants words, a plan wants an approval. */
@@ -35,7 +35,7 @@ type Consequences = Readonly<Record<string, string>>;
 type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true | 'here'; /** It waits for a person however long they are away: the last client going leaves it up. */ readonly stands?: boolean; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string; /** Hears the `off` of the answer it gets. */ readonly answeredOff?: ((off: Off | undefined) => void) | undefined } & AskedAgain & Placed;
 /** Asked again after a restart by what raised it — a boot's scan, a goal's revive, the next attempt — so an update need
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
-type AskedAgain = { readonly kept?: true; /** Its answer is input for the task's worker, one picked too (`handlers.ts onlyPicked`). */ readonly toWorker?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void; /** Told whose answer it is, just before the card closes with it. */ readonly answeredBy?: (by: SentBy) => void };
+type AskedAgain = { readonly kept?: true; /** What the call it asks for was given, uncut; a registered phone may answer a card that has it. */ readonly whole?: () => unknown; /** Its answer is input for the task's worker, one picked too (`handlers.ts onlyPicked`). */ readonly toWorker?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void; /** Told whose answer it is, just before the card closes with it. */ readonly answeredBy?: (by: SentBy) => void };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
  *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: whose chat asked. */
 type Placed = { readonly repo?: string; readonly raisedIn?: string; /** Of a chat's card for sites. Never on the event. */ readonly sites?: SitesAsked };
@@ -183,7 +183,7 @@ const placed = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === u
 const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detail?: Detail } & AskedAgain & Placed => ({
   ...carried(extra), ...placed(extra),
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
-  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.toWorker === true ? { toWorker: true } : {}),
+  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.whole === undefined ? {} : { whole: extra.whole }), ...(extra?.toWorker === true ? { toWorker: true } : {}),
 });
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
@@ -201,7 +201,7 @@ export const cardId = (...parts: readonly string[]): string => {
   return [...parts, STARTED, String(named)].join('-');
 };
 
-const listOf = (q: PendingQuestion | undefined, given: Given | undefined): { readonly picked?: string[] } => (q?.several === true && given?.picked !== undefined ? { picked: [...given.picked] } : {});
+const listOf = (q: PendingQuestion | undefined, given: Given | undefined): { readonly picked?: string[]; readonly from?: string | undefined } => ({ ...(q?.several === true && given?.picked !== undefined ? { picked: [...given.picked] } : {}), from: given?.from });
 const toldOf = (q: PendingQuestion, text: string, picked: readonly string[] | undefined): string => (q.several === true && picked === undefined && q.options.includes(text) ? onlyOne(text) : text);
 /** The bus a card is told on: its folder's stamp where it names one. */
 const stampedBy = (bus: EventBus, repo: string | undefined): EventBus => (repo === undefined ? bus : bus.forRepo(repo));
@@ -210,7 +210,7 @@ export const createAsker = (bus: EventBus): Asker => {
   const waiting = new Map<string, Waiting>();
   const closed = new Map<string, Kept>();
   /** The card closed: whoever raised it is answered `text`, and `why` is kept for an answer that comes after. */
-  const close = (questionId: string, text: string, why: string, { by, ...list }: { readonly by?: 'owner' | 'here' | 'phone' | undefined; readonly picked?: string[] } = {}): boolean => {
+  const close = (questionId: string, text: string, why: string, { by, ...list }: { readonly by?: 'owner' | 'here' | 'phone' | undefined } & Partial<ReturnType<typeof listOf>> = {}): boolean => {
     const entry = waiting.get(questionId);
     if (!entry) return false;
     waiting.delete(questionId);

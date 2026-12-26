@@ -833,6 +833,11 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   merge queue is named as such, and lands unless you take it out there. The command says first whether the phone is cut
   off, and names a project whose work it could not pause. It shows a new link; the phone you keep scans it again.
   Settings changed from a phone before that stay as they are, so look through them.
+  A phone can also answer cards of work that runs as you, once you register it: the phone shows six digits, and you type
+  them on the card in Briefy's own terminal on the Mac, within two minutes and in one try. The phone then signs each
+  answer for that one card, after showing the card whole, and the chat names the phone that answered. It can allow or deny
+  one call and answer a question, with several choices where the question takes several; "always allow", a password, a plan, a deletion and the mode stay at the Mac. Settings →
+  Connections lists the registered phones, and <kbd>↵</kbd> removes one; `briefy pair --new` removes them all.
 - **Reviews of pull requests.** With `/review prs on`, Briefy watches the newest 30 open pull requests and reviews each
   one it did not open, once per push. A draft waits until it is ready, and a bot's is reviewed only when you ask. Where
   more than 30 are open, the chat says so once, with the count; `/review pr <n>` reviews any open one, an older one or a
@@ -1700,8 +1705,8 @@ in the sandbox too:
     not start is named once in the chat. Where a server you marked `required` keeps your Codex session from opening, the
     other one answers your lines, a note says which server and why, and Briefy tries yours again when it restarts or your
     Codex settings change.
-  - A card of a line you typed is answered in Briefy's own terminal window on this machine; everywhere else the card says
-    so and has no buttons.
+  - A card of a line you typed is answered in Briefy's own terminal window on this machine, or on a phone you registered
+    there ("Your phone"); everywhere else the card says so and has no buttons.
   - Full-auto is set at this computer: a phone can move the mode only toward more asking.
   - Where you have Codex's own memory on, it learns from your session and not from the other one.
   - A restart of Briefy opens both sessions new, on a summary of the chat's newest turns. On Cursor and Copilot a session
@@ -1731,7 +1736,7 @@ With `BRIEFY_JAIL=off` nothing is sandboxed, whatever the table says. A machine 
 worker. Where git cannot ask at a push in the shell a task's commands run in, or a setting of the agent's own CLI keeps
 it there, the task runs in the sandbox and its row says why.
 
-**What still asks**, on a card answered at this machine:
+**What still asks**, on a card answered at this machine or on a phone you registered here:
 
 - a git push on which git runs its pre-push hook, read for secrets first; on full-auto a task's is held, or a card where
   the agent's own permission mode decides its calls

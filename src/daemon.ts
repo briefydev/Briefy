@@ -20,7 +20,7 @@ import { onceIn, type Once } from './harness/once.js';
 import { cardsGrace } from './harness/cards-left.js';
 import { pruneWorktreeRoots } from './workers/worktree.js'; import { withOrigin } from './workers/repo-origin.js'; import { installsWith } from './workers/kept-install.js'; import { freshIn } from './harness/throwaway.js';
 import { foldersNear } from './harness/folders.js'; import { projectRoutes } from './harness/project-create.js';
-import { closeRepos, createRepos } from './harness/repos.js'; import type { Handler } from './harness/taking.js'; import { phoneCuts, RENEW } from './clients/phone-renew.js';
+import { closeRepos, createRepos } from './harness/repos.js'; import type { Handler } from './harness/taking.js'; import { phoneCuts, RENEW } from './clients/phone-renew.js'; import { phoneKeys } from './clients/phone-keys.js';
 import { goOnEverywhere } from './harness/restart.js';
 import { firstRun } from './harness/first-run.js';
 import { keepAwake, type Awake } from './harness/awake.js'; import { lidHold } from './harness/lid.js';
@@ -240,7 +240,9 @@ const start = async (standing: (folder: string) => number, windows: () => number
     const answer = spanning.get(method);
     return answer === undefined ? (welcome.routes.get(method) ?? route(method, params)) : (...asked) => Promise.resolve(answer(...asked));
   };
-  const commands = onceIn(shared.value.store), cuts = phoneCuts({ repos, store: shared.value.store, bus }); const dial = dialRelay(bus, cuts.route(phoneAttaches(withRepos, { rows: repos.rows, attach: repos.attach })), commands, { ...phoneReads({ store: shared.value.store, archived: () => shared.value.config().archived, cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()) }), doors: shared.value.store });
+  const commands = onceIn(shared.value.store), cuts = phoneCuts({ repos, store: shared.value.store, bus }), cards = () => [asker, ...shared.value.askers].flatMap((a) => a.pending());
+  const keys = phoneKeys({ store: shared.value.store, ask: asker.ask, cards, changed: () => { bus.emit({ type: 'settings.changed', what: '/settings' }); }, log });
+  const dial = dialRelay(bus, cuts.route(phoneAttaches(withRepos, { rows: repos.rows, attach: repos.attach })), commands, { ...phoneReads({ store: shared.value.store, archived: () => shared.value.config().archived, cards }), doors: shared.value.store, keys });
   // The paired Chrome's door (T3): listening from boot where a token is kept, so the extension is back on its own.
   // The side panel's seat (T10): a client of this daemon's own socket, opened when a panel says hello.
   // A Chrome of the daemon's own (T11): the fallback when no extension is on the socket, launched on the first
@@ -263,7 +265,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   startLearning({ config: shared.value.config, save: shared.value.save, store: shared.value.store, binary: findChrome, log });
   // The Slack door (plan step 2c): open where its tokens are kept and a folder was connected; nothing otherwise.
   void ensureSlack(slackDepsOf(shared.value.store, log));
-  spanning.set('browser.key', browser.key); spanning.set(RENEW, cuts.renews(dial.renew));
+  spanning.set('browser.key', browser.key); spanning.set(RENEW, cuts.renews(dial.renew)); spanning.set('phone.remove', keys.remove);
   // `/browser pair` is the person naming this daemon: its host is registered whatever its home.
   spanning.set('browser.pair', async () => {
     await registerForThisMachine(paths.home, log, { asked: true });
@@ -276,7 +278,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // attachment, no task, no worker (#79).
   const sites = await openSites({ store: () => shared.value.store });
   if (!sites.ok) log(sites.error);
-  const menu = menuFor({ home: paths.home, log, held: () => heldIn(repos.all()), cards: () => [asker, ...shared.value.askers].flatMap((a) => a.pending()).length, answer: ON_YOUR_ANSWER, chats: openChats((l) => bus.subscribe(l)) }); // the Mac's menu bar
+  const menu = menuFor({ home: paths.home, log, held: () => heldIn(repos.all()), cards: () => cards().length, answer: ON_YOUR_ANSWER, chats: openChats((l) => bus.subscribe(l)) }); // the Mac's menu bar
   return ok({
     route: withRepos,
     onEvent: (l) => bus.subscribe(l),
@@ -311,7 +313,7 @@ const reapLeft = async (holders: Holders): Promise<void> => {
 
 /** The daemon dials its relay when the config names one (M14): out, never in — nothing here listens for a phone.
  *  The config is watched, so `briefy pair` connects a running daemon within seconds. */
-const dialRelay = (bus: EventBus, route: Route, once: Once, reads: PhoneReads & { readonly doors: PhoneDoors }): ReturnType<typeof watchRelay> =>
+const dialRelay = (bus: EventBus, route: Route, once: Once, reads: PhoneReads & { readonly doors: PhoneDoors; readonly keys: Pick<ReturnType<typeof phoneKeys>, 'route'> }): ReturnType<typeof watchRelay> =>
   watchRelay({
     path: paths.config,
     doors: reads.doors,
@@ -319,7 +321,7 @@ const dialRelay = (bus: EventBus, route: Route, once: Once, reads: PhoneReads & 
     everyMs: RELAY_WATCH_MS,
     start: (relay) => {
       const phones = startPhones({ ...reads, bus, relay, path: paths.config, log });
-      log(`relay: dialing ${relay.url} as ${relay.id}`); const dial = startRelayDial({ url: relay.url, id: relay.id, token: relay.daemonToken, phoneToken: relay.phoneToken, sealKey: relay.sealKey, bus, route: phoneRoute(phoneModels(route), paths.config), log, once, onWatch: phones.watch });
+      log(`relay: dialing ${relay.url} as ${relay.id}`); const dial = startRelayDial({ url: relay.url, id: relay.id, token: relay.daemonToken, phoneToken: relay.phoneToken, sealKey: relay.sealKey, bus, route: reads.keys.route(relay.id, phoneRoute(phoneModels(route), paths.config)), log, once, onWatch: phones.watch });
       return { connects: dial.connects, phone: dial.phone, stop: () => { dial.stop(); phones.stop(); }, cut: () => { phones.stop(); return dial.cut(); } };
     },
   });

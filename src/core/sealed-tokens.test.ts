@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { seedStore } from '../memory/fixture.js';
 import { tempDir } from '../workers/fixture.js';
 import { DEFAULT_CONFIG } from './config.js';
+import { keepPhone, phonesKept } from './phones-kept.js';
 import { err, ok } from './result.js';
 import { BROWSER_TOKEN, relayTokens, renewPhone, sealedConfig, sealOldTokens, type Doors, type PhoneDoors } from './sealed-tokens.js';
 
@@ -27,9 +28,17 @@ const olderConfig = (): Promise<string> => configWith(JSON.stringify({ version: 
 /** A store of the test's own, sealing as the daemon's does. */
 const sealed = (): PhoneDoors => seedStore([]);
 /** A store that holds nothing and keeps nothing, for `why`. */
-const refusing = (why: string): PhoneDoors => ({ doorOf: () => null, hasDoor: () => false, keepDoor: () => err(new Error(why)), cutLater: () => ok(undefined) });
+const refusing = (why: string): PhoneDoors => ({ doorOf: () => null, hasDoor: () => false, keepDoor: () => err(new Error(why)), forgetDoor: () => err(new Error(why)), cutLater: () => ok(undefined) });
 
 describe('a phone cut off', () => {
+  it('may answer no card any more, and is said where it could not be removed', async () => {
+    const path = await configWith(JSON.stringify({ version: VERSION, relay: RELAY })), doors = sealed(), phone = { keyId: 'k', key: 'p', name: 'Pocket', at: 1 };
+    expect([keepPhone(doors, phone), phonesKept(doors)]).toEqual([ok(undefined), [phone]]);
+    const stuck = await renewPhone(path, { ...doors, forgetDoor: () => err(new Error('disk full')) });
+    expect(stuck.ok && stuck.value).toContain('the phones that may answer cards could not be removed: disk full');
+    expect([await renewPhone(path, doors), phonesKept(doors)]).toEqual([ok(''), []]);
+  });
+
   it('has its two keys replaced and its push tickets gone; the daemon’s own key and the relay stay', async () => {
     const path = await configWith(JSON.stringify({ version: VERSION, relay: { ...RELAY, activityTickets: ['a'] } })), doors = sealed(), before = relayTokens(doors);
     expect(await renewPhone(path, doors)).toEqual(ok(''));

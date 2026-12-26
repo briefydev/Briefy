@@ -458,6 +458,8 @@ describe('a refused permission (T19 row 5)', () => {
     const allowed = reduce(s, { type: 'question.answered', questionId: 'r1', answer: 'allow', seq: 2, at: 0, repo: '' });
     expect(allowed.questions).toEqual([]);
     expect(allowed.lines).toEqual([]);
+    const byPhone = reduce(s, { type: 'question.answered', questionId: 'r1', answer: 'allow', phone: true, from: 'Pocket', seq: 2, at: 0, repo: '' });
+    expect(byPhone.lines.map((l) => (l.kind === 'note' ? l.text : l.kind))).toEqual(['Answered “allow” on Pocket: w4: run: rm -rf build · the worktree · irreversible']);
     // The daemon's own decision for the card you answered adds nothing more.
     expect(reduce(denied, { type: 'permission.decision', requestId: 'r1', decision: 'deny', seq: 3, at: 0, repo: '' }).lines).toHaveLength(1);
   });

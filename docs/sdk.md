@@ -96,8 +96,8 @@ A connection is about one repo at a time. Attach first; call again to move.
 
 After it, the events that come are that repo's, and the few every repo shares, its cards among them. Calls do not
 follow: put the answer's `folder` in each call's `params` as `repo`, or the call goes to the folder the daemon was
-started in. Sixteen methods need no attach: `hello`, `daemon.update`, `daemon.held`, `daemon.stop`, `client.frame`,
-`repo.attach`, `repos.list`, `folders.list`, `project.roots`, `project.create`, `browser.pair`, `browser.key`, and the
+started in. Seventeen methods need no attach: `hello`, `daemon.update`, `daemon.held`, `daemon.stop`, `client.frame`,
+`repo.attach`, `repos.list`, `folders.list`, `project.roots`, `project.create`, `browser.pair`, `browser.key`, `phone.remove`, and the
 first run's four, `tour.offer`,
 `tour.start`, `tour.end`, `tour.skip`.
 
@@ -308,6 +308,17 @@ of the phone's Live Activity, kept; `gone` drops that one ticket; `ask: true` ch
 every phone's. Each answers `{endedAt}`, when the last push that ended an activity was accepted (unix ms, 0 for never). While no phone watches, the Mac sends that ticket counts and nothing else
 (needs you, working, ready and rooms, the time, and whether the activity ends) when they change: no title, name,
 project, path or id.
+
+Three calls are for a phone that has a signing key of its own, and only the relay carries them; `status` says `phoneKeys: true`
+there. `phone.key` registers the key: the user types the six digits the phone shows at Briefy's own terminal. `card.whole`
+gives a registered phone the whole text of a card of work that runs as the user, its options, its number and whether it
+takes several. `question.answer` then takes `signed: {keyId, sig}`, a signature over that card and that answer, or over the
+`picked` list in its order where the card takes several. `question.answered` names
+the phone in `from`.
+
+| Method | Params | What it does |
+|---|---|---|
+| `phone.remove` | `keyId` | removes a registered phone (`settings.get` lists them in `phones`); answered only for Briefy's own terminal on this machine |
 
 ### Your browser
 

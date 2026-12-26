@@ -19,7 +19,7 @@ import type { TaskControls } from '../tools/types.js';
 import { contextNow } from '../workers/context-size.js';
 import { detectJailBackend } from '../workers/jail.js';
 import { everyLease } from '../workers/egress-link.js';
-import { holdsPlan } from '../providers/chatgpt-plan.js';
+import { phonesKept } from '../core/phones-kept.js'; import { holdsPlan } from '../providers/chatgpt-plan.js';
 import { keyRows } from '../providers/keys.js';
 import { nativeUsage } from '../providers/native-control.js';
 import { nativeLoginCommand } from './native-settings.js';
@@ -33,7 +33,7 @@ import { BOOT_AT } from '../core/boot.js';
 export type ViewDeps = {
   /** The folder the attachment stands for: what the per-folder fields are keyed by, as their writers key them. */
   readonly cwd: string;
-  readonly store: Pick<SecretStore, 'hasDoor' | 'loginOrigins'>;
+  readonly store: Pick<SecretStore, 'doorOf' | 'hasDoor' | 'loginOrigins'>;
   readonly tasks: Pick<TaskControls, 'effort' | 'reviewMode' | 'suggestMode' | 'roomClis'>;
   readonly fleet: () => FleetStatus;
   /** The repo the attachment serves, '' for a folder git has never seen: where a rule can be kept for this folder alone. */
@@ -88,7 +88,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
     maskedLogins: everyLease().length,
     chatgpt: holdsPlan(d.store),
     nativeCodex: { ...config.nativeCodex, command: await nativeLoginCommand(), usage: await nativeUsage() },
-    keys: [...keyRows()],
+    keys: [...keyRows()], phones: phonesKept(d.store).map(({ keyId, name, at }) => ({ keyId, name, at })),
     rules: await rulesOf(d.repo), ownWork: { held: settingIn('ownWork', d.repo ?? ''), sets: d.setsOwnWork === true, chat: d.chat }, contextSize: await contextNow(),
     drives: ((await d.tasks.roomClis?.()) ?? []).map((c) => ({ name: c.name ?? c.id, login: c.login ?? 'ready', ...(c.signIn?.plan === undefined ? {} : { plan: c.signIn.plan }) })),
     about: { version: runningVersion() ?? '', build: buildStamp(), bootAt: BOOT_AT, home: paths.home, jail: jailWord(), latest: config.update.latest, checkedAt: config.update.checkedAt, checks: config.update.check, auto: config.update.auto, skipped: [...unreadFields(config)] },
