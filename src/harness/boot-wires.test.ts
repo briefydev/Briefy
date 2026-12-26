@@ -39,6 +39,8 @@ import * as prConstructors from './pr-auto.js';
 import type * as gates from './permissions.js';
 import { join } from 'node:path';
 
+vi.mock('../core/paths.js', async (real) => (await import('../core/paths-fixture.js')).ownConfig(real));
+
 type Dial = (() => Profile) | null;
 type Handed = { disposition: Dial; auto: (() => boolean) | null; gate: Dial; gateDial: Dial; answererDial: Dial; pool: Dial };
 const handed: Handed = { disposition: null, auto: null, gate: null, gateDial: null, answererDial: null, pool: null };

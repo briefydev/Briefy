@@ -12,6 +12,7 @@ import { endings, questionOf } from './attach.js';
 import type { Holder } from './reconnect.js';
 import type { Session } from './session.js';
 import { handsAsked } from '../ui/tree-board.js';
+import { leftAfterAll } from '../ui/waiting.js';
 
 /** How far before the newest event heard the rows are read from: a row written in the same moment as its event, or
  *  just before it, is read again rather than missed — a row read twice is drawn the same. */
@@ -80,7 +81,7 @@ export const resumeRoom = async (holder: Holder, s: Session, m: Marks): Promise<
   holder.release((e) => seqs.has(e.seq) || (e.type === 'turn.delta' && e.seq <= m.seq));
   // The cards up are the daemon's to say, as on a whole read (`switch.ts landed`): a restarted daemon's own, never the
   // ones the last one held — those went with it.
-  s.setExtra((x) => ({ ...x, day: missed.status.day ?? null }));
+  s.setExtra((x) => ({ ...x, day: missed.status.day ?? null, queue: leftAfterAll(x.queue, missed.events) }));
   s.dispatch({ type: 'local.restore', questions: missed.status.pending.map((p) => questionOf(p)) });
   return true;
 };

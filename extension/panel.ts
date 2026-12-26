@@ -10,7 +10,10 @@
 // there, and the daemon is told whenever it changes.
 import type { FromPanel, ToPanel } from '../src/browser/protocol.js';
 import type { Named } from './context.js';
+import { isRecord, must } from './page.js';
+import { drawBoard } from './panel-board.js';
 import { installLines, type Line } from './panel-lines.js';
+import { showLink } from './panel-link.js';
 import { openDoor } from './handshake.js';
 
 const BACKOFF_MIN_MS = 1000;
@@ -18,18 +21,11 @@ const BACKOFF_MAX_MS = 30_000;
 const DOUBLE = 2;
 const NO_TAB = -1;
 
-const must = (id: string): HTMLElement => {
-  const el = document.getElementById(id);
-  if (el === null) throw new Error(`panel.html has no #${id}`);
-  return el;
-};
-const link = must('link');
 const chip = must('chip');
 const what = chip.querySelector<HTMLElement>('.what');
 const input = must('input');
 const form = must('ask');
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isNamed = (v: unknown): v is Named => isRecord(v) && typeof v['tabId'] === 'number' && isRecord(v['context']) && typeof v['context']['url'] === 'string';
 
 let socket: WebSocket | null = null;
@@ -39,6 +35,8 @@ let trusted: WebSocket | null = null;
 let backoffMs = BACKOFF_MIN_MS;
 let retry: ReturnType<typeof setTimeout> | null = null;
 let named: Named | null = null;
+/** Why the daemon turned this session away, kept past the close that follows it; '' while it has not. */
+let refused = '';
 
 const ready = (): boolean => socket !== null && socket === trusted && socket.readyState === WebSocket.OPEN;
 const send = (m: FromPanel): void => {
@@ -46,13 +44,7 @@ const send = (m: FromPanel): void => {
 };
 const lines = installLines({
   onAnswer: (questionId, answer) => { send({ type: 'answer', questionId, answer }); },
-  onMore: (rows) => { send({ type: 'finished', rows }); },
 });
-
-const state = (word: string, cls: 'on' | 'off' | ''): void => {
-  link.textContent = word;
-  link.className = cls;
-};
 
 const str = (p: Record<string, unknown>, key: string): string => (typeof p[key] === 'string' ? p[key] : '');
 const isRow = (v: unknown): v is { id: string; state: string; brief: string } => isRecord(v) && typeof v['id'] === 'string' && typeof v['state'] === 'string' && typeof v['brief'] === 'string';
@@ -86,6 +78,7 @@ const messageOf = (raw: unknown): ToPanel | null => {
 
 /** A card asked again — the daemon says what waits on every hello — is the card already drawn. */
 const card = (m: Extract<ToPanel, { type: 'line' }>): void => {
+  if (m.questionId === undefined && m.text.startsWith(FAILED)) endReplies();
   const known = m.questionId === undefined ? null : lines.card(m.questionId);
   if (known !== null && known.taken === undefined) return;
   const line: Line = { who: 'daemon', text: m.text, ...(m.questionId === undefined ? {} : { questionId: m.questionId, options: m.options ?? [] }) };
@@ -99,25 +92,43 @@ const taken = (questionId: string, answer: string): void => {
   c.taken = answer;
   lines.redraw(c);
 };
+/** Replies ended without their own `done`, by turn: one that was not over after all goes on where it stopped. */
+const ended = new Map<string, Line>();
+const endReplies = (): void => {
+  for (const reply of lines.closeAll()) if (reply.turnId !== undefined) ended.set(reply.turnId, reply);
+};
+/** How the daemon opens the line of a turn that failed (`src/clients/outbound.ts`): the wire sends no `done` for one and
+ *  names no turn. The same words can open the line of an answer that did not go through, while a turn runs. */
+const FAILED = 'error: ';
+
 /** The reply as it streams: appended while open, closed on done. */
 const replied = (turnId: string, delta: string | null): void => {
-  const reply = lines.openReply(turnId);
+  const again = ended.get(turnId);
+  ended.delete(turnId);
+  const reply = lines.openReply(turnId) ?? (delta === null ? null : again ?? null);
   if (reply === null) return;
-  if (delta === null) reply.open = false;
-  else reply.text += delta;
+  reply.open = delta !== null;
+  reply.text += delta ?? '';
   lines.redraw(reply);
+};
+/** A turn begun: its line, whoever's it is, and its reply. */
+const begun = (m: Extract<ToPanel, { type: 'turn' }>): void => {
+  endReplies();
+  if (m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
+  lines.push({ who: 'briefy', text: '', turnId: m.turnId, open: true });
 };
 
 const hear = (m: ToPanel): void => {
   if (m.type === 'line') card(m);
   else if (m.type === 'answered') taken(m.questionId, m.answer);
-  else if (m.type === 'turn') {
-    if (m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
-    lines.push({ who: 'briefy', text: '', turnId: m.turnId, open: true });
-  } else if (m.type === 'delta') replied(m.turnId, m.text);
+  else if (m.type === 'turn') begun(m);
+  else if (m.type === 'delta') replied(m.turnId, m.text);
   else if (m.type === 'done') replied(m.turnId, null);
-  else if (m.type === 'rows') lines.rows(m);
-  else state(`the daemon says: ${m.text}`, 'off');
+  else if (m.type === 'rows') drawBoard(m, (rows) => { send({ type: 'finished', rows }); });
+  else {
+    refused = m.text;
+    showLink('refused', refused);
+  }
 };
 
 const schedule = (): void => {
@@ -142,7 +153,7 @@ const connect = async (): Promise<void> => {
   if (socket !== null) return;
   const p = await paired();
   if (p === null) {
-    state('not paired — run briefy in a terminal; briefy browser pair registers the host in this browser', 'off');
+    showLink('unpaired');
     return;
   }
   const { ws, proof } = openDoor('/front', p);
@@ -157,13 +168,16 @@ const connect = async (): Promise<void> => {
     };
     send({ type: 'hello', proof: mine });
     if (named !== null) send({ type: 'context', tabId: named.tabId, context: named.context });
-    state('connected', 'on');
+    refused = '';
+    showLink('connected');
   });
   ws.onclose = () => {
     if (socket !== ws) return;
     socket = null;
+    // What was said while the socket was down is not sent again, so no reply goes on past it.
     lines.closeAll();
-    state('disconnected — reconnecting', 'off');
+    ended.clear();
+    showLink(refused === '' ? 'away' : 'refused', refused);
     schedule();
   };
   ws.onerror = () => {
@@ -179,7 +193,7 @@ const drawChip = (): void => {
   what.replaceChildren();
   const b = document.createElement('b');
   b.textContent = c.title === '' ? c.url : c.title;
-  what.append('this tab: ', b);
+  what.append('This tab: ', b);
   if (c.ref !== null) what.append(` · ${c.ref.role} “${c.ref.name}”`);
   if (c.selection !== '') what.append(` · “${c.selection}”`);
 };
@@ -189,11 +203,18 @@ const nameTab = (v: unknown): void => {
   send({ type: 'context', tabId: named?.tabId ?? NO_TAB, context: named?.context ?? null });
 };
 
+/** The composer's words, and the copy of them that gives the field its height (`panel.css`). */
+const fitField = (): void => {
+  if (input instanceof HTMLTextAreaElement && input.parentElement !== null) input.parentElement.dataset['words'] = input.value;
+};
+input.addEventListener('input', fitField);
+
 const submit = (): void => {
   const text = input instanceof HTMLTextAreaElement ? input.value.trim() : '';
   if (text === '' || !ready()) return;
   send({ type: 'turn', input: text });
   if (input instanceof HTMLTextAreaElement) input.value = '';
+  fitField();
 };
 
 form.addEventListener('submit', (e) => {
@@ -206,6 +227,15 @@ input.addEventListener('keydown', (e) => {
     submit();
   }
 });
+/** A starting line goes into the composer, under what is written there already, and is sent by nobody but the user. */
+for (const start of document.querySelectorAll<HTMLElement>('[data-start]')) {
+  start.addEventListener('click', () => {
+    if (!(input instanceof HTMLTextAreaElement)) return;
+    input.value = [input.value.trim(), start.dataset['start'] ?? ''].filter((l) => l !== '').join('\n');
+    fitField();
+    input.focus();
+  });
+}
 must('tab').addEventListener('click', () => {
   void chrome.runtime.sendMessage({ type: 'this-tab' });
 });
@@ -218,6 +248,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const old = socket;
     socket = null;
     old?.close();
+    showLink('connecting');
     backoffMs = BACKOFF_MIN_MS;
     void connect();
   }

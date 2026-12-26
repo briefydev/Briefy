@@ -21,7 +21,7 @@ import { readSettings } from './settings-view.js';
 
 /** The commands a choice in the dialog runs, and nothing else — `/model` for a server of yours typed in its row (task row
  *  127), whose answer the row says. */
-export const QUIET: ReadonlySet<string> = new Set(['/effort', '/review', '/github', '/suggest', '/theme', '/marks', '/settings', '/browser', '/learn', '/eye', '/model', '/codex-login', '/update']);
+export const QUIET: ReadonlySet<string> = new Set(['/effort', '/review', '/github', '/suggest', '/theme', '/marks', '/settings', '/browser', '/learn', '/model', '/codex-login', '/update']);
 /** A rule the rules tab sets back to Briefy's default, by its id: forgotten by the one curator, with no line in the chat. */
 const FORGET = /^\/forget\s+(\S+)$/u;
 
@@ -37,7 +37,7 @@ export const settingsHandlers = (b: Pick<Booted, 'bus' | 'folder' | 'repo' | 'st
   ...commandOptionHandlers(b),
   ...commandPreviewHandlers(b),
   // Briefy's own ChatGPT plan (task row 106): its account, kept, signed out — the tokens stay in the daemon.
-  ...chatgptHandlers(b.store),
+  ...chatgptHandlers(b),
   ['settings.get', async (_params, _signal, who) => ok(await readSettings({ setsOwnWork: await who?.() === 'here', chat: asYouIn(b.front.candidate), cwd: b.folder, repo: b.repo, store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet }))],
   ['ownwork.set', taking(ownWorkParams, 'ownwork.set needs {own: sandbox|open|null, here?}', async (p, who) => (await who?.() === 'here' ? b.front.settings.ownWork(p) : err(OWN_WORK_HERE)))],
   ['settings.set', taking(settingsSetParams, 'settings.set needs {line} or {setting}', (p) => {

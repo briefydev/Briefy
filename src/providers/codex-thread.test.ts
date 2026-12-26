@@ -104,7 +104,7 @@ const server: AppServer = {
       return Promise.resolve(ok({ turn: { id: 'tu1' } }));
     }
     // A line steered in is taken once the words being written are done: its own message, then the turn goes on.
-    if (method === 'turn/steer') setTimeout(() => { listeners.get(threadId)?.({ method: 'item/started', params: { threadId, item: { type: 'userMessage', id: 'u1', content: p['input'] } } }); }, 0);
+    if (method === 'turn/steer') setTimeout(() => { listeners.get(threadId)?.({ method: 'item/started', params: { threadId, item: { type: 'userMessage', id: 'u1', clientId: p['clientUserMessageId'] ?? null, content: p['input'] } } }); }, 0);
     if (method === 'turn/interrupt') {
       const on = listeners.get(threadId);
       setTimeout(() => { on?.({ method: 'turn/completed', params: { threadId, turn: { id: 'tu1', status: 'interrupted', error: null } } }); }, 0);
@@ -1246,15 +1246,16 @@ describe('a codex thread streams its turn', () => {
     const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp' });
     expect(await p.steer?.('only the failing ones')).toBe(false);
     const { turn, stop } = await answering(p);
-    expect(await p.steer?.('only the failing ones')).toBe(true);
-    expect(sent('turn/steer')).toEqual([{ threadId: 'th1', input: [{ type: 'text', text: 'only the failing ones', text_elements: [] }], expectedTurnId: 'tu1' }]);
+    expect(await p.steer?.('only the failing ones', 'r1')).toBe(true);
+    expect(sent('turn/steer')).toEqual([{ threadId: 'th1', input: [{ type: 'text', text: 'only the failing ones', text_elements: [] }], expectedTurnId: 'tu1', clientUserMessageId: 'r1' }]);
     // A picture a tool opened goes in the same way, and is nobody's line.
     expect(await p.show?.([{ mediaType: 'image/png', data: 'AAAA' }])).toBe(true);
     expect(sent('turn/steer').at(-1)).toMatchObject({ input: [{ type: 'image', url: 'data:image/png;base64,AAAA' }], expectedTurnId: 'tu1' });
     await new Promise((r) => setTimeout(r, 5));
     stop.abort();
+    expect(await p.steer?.('after the stop')).toBe(false);
     // The turn's own line is no steer; the one taken in later is, where the turn took it.
-    expect((await turn).filter((ev) => ev.type === 'steered')).toEqual([{ type: 'steered', text: 'only the failing ones' }]);
+    expect((await turn).filter((ev) => ev.type === 'steered')).toEqual([{ type: 'steered', text: 'only the failing ones', ref: 'r1' }]);
     expect(await p.steer?.('too late')).toBe(false);
   });
 

@@ -2,9 +2,9 @@
 // `npm run build:extension` — the extension as Chrome loads it, under `extension/dist` (T3). tsc only, no bundler:
 // the service worker, the options page and the side panel are ES modules Chrome runs as written. From `src` they import
 // the wire's *types* (`src/browser/protocol.ts`), which the compiler erases, and the modules of `SHARED`, which are
-// copied in beside them. tsc emits with the repo as its root so those imports resolve, so the build lands in a scratch
-// directory first and only what the extension runs is copied out, beside the manifest, the page and the vendored
-// recorder (T7).
+// copied in beside them, as the browser module of the Markdown reader is (`READER`). tsc emits with the repo as its
+// root so those imports resolve, so the build lands in a scratch directory first and only what the extension runs is
+// copied out, beside the manifest, the pages and the vendored recorder (T7).
 //
 // Built only when a source is newer than the build (T31): every browser eval's stand calls this before its Chrome
 // opens, and the build empties `dist` first — four evals at once would hand a Chrome a half-copied folder. The
@@ -22,8 +22,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ext = join(root, 'extension');
 /** The modules of `src` the extension runs, by their names there: each imports nothing itself. */
 const SHARED = ['core/fit'];
-/** An emitted file with its imports of `SHARED` pointed at the copies beside it. */
-const besideIt = (js) => SHARED.reduce((text, name) => text.replaceAll(`'../src/${name}.js'`, `'./${basename(name)}.js'`), js);
+/** The side panel's Markdown reader, one file with no import of its own, and its licence. */
+const READER = { from: 'markdown-it/browser', file: join(root, 'node_modules', 'markdown-it', 'dist', 'browser', 'markdown-it.esm.min.mjs'), licence: join(root, 'node_modules', 'markdown-it', 'LICENSE') };
+/** The pages, their styles and the mark, copied as they are. */
+const PAGES = ['options.html', 'options.css', 'panel.html', 'panel.css', 'look.css', 'icon.svg'];
+/** An emitted file with its imports of `SHARED` and `READER` pointed at the copies beside it. */
+const besideIt = (js) => SHARED.reduce((text, name) => text.replaceAll(`'../src/${name}.js'`, `'./${basename(name)}.js'`), js.replaceAll(`'${READER.from}'`, "'./markdown-it.js'"));
 // Firefox's build (2026-09-24, "any browser"): the same files beside a manifest of Firefox's own — a background page
 // that stays (a socket kept open is the pairing), its sidebar, its add-on id; loaded at about:debugging.
 const directories = (base) => ({ out: join(base, 'dist'), firefox: join(base, 'dist-firefox'), safari: join(base, 'dist-safari'), stamp: join(base, 'dist', 'manifest.json') });
@@ -43,15 +47,16 @@ const destination = (fallbackDir) => {
   }
 };
 
-/** The compiled modules the extension runs, its own and `SHARED`, put side by side in `out`. */
+/** The modules the extension runs, its own, `SHARED` and `READER`, put side by side in `out`. */
 const copyModules = (build, out) => {
   for (const file of readdirSync(join(build, 'extension'))) writeFileSync(join(out, file), besideIt(readFileSync(join(build, 'extension', file), 'utf8')));
   for (const name of SHARED) cpSync(join(build, 'src', `${name}.js`), join(out, `${basename(name)}.js`));
+  cpSync(READER.file, join(out, 'markdown-it.js'));
 };
 
 export const buildExtension = ({ fallbackDir } = {}) => {
   const checkout = directories(ext);
-  const sources = [...filesUnder(ext).filter((f) => ![checkout.out, checkout.firefox, checkout.safari].some((d) => f.startsWith(d + sep))), join(root, 'src', 'browser', 'protocol.ts'), ...SHARED.map((name) => join(root, 'src', `${name}.ts`))];
+  const sources = [...filesUnder(ext).filter((f) => ![checkout.out, checkout.firefox, checkout.safari].some((d) => f.startsWith(d + sep))), join(root, 'src', 'browser', 'protocol.ts'), ...SHARED.map((name) => join(root, 'src', `${name}.ts`)), READER.file];
   if (existsSync(checkout.stamp) && existsSync(join(checkout.firefox, 'manifest.json')) && existsSync(join(checkout.safari, 'manifest.json')) && Math.max(...sources.map((f) => statSync(f).mtimeMs)) <= statSync(checkout.stamp).mtimeMs) {
     return { ...checkout, fresh: true };
   }
@@ -63,9 +68,10 @@ export const buildExtension = ({ fallbackDir } = {}) => {
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     copyModules(build, out);
-    for (const file of ['options.html', 'panel.html']) cpSync(join(ext, file), join(out, file));
+    for (const file of PAGES) cpSync(join(ext, file), join(out, file));
     // The vendored recorder and its licence (T7), as they are: the worker loads the file into a page by its path.
     cpSync(join(ext, 'vendor'), join(out, 'vendor'), { recursive: true });
+    cpSync(READER.licence, join(out, 'vendor', 'markdown-it-LICENSE'));
     // Firefox's copy first, so the stamp below is still the build's last word.
     rmSync(firefox, { recursive: true, force: true });
     cpSync(out, firefox, { recursive: true });
