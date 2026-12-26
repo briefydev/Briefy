@@ -3,6 +3,10 @@
 import type { Stamped } from '../core/events.js';
 import { isHere } from './repo-name.js';
 import type { Question, Screen } from './state.js';
+import { wordOf } from './card-model.js';
+
+/** What is said of a card that a registered phone, `from`, answered. */
+export const answeredOn = (card: Question | undefined, answer: string, from: string): string => `Answered “${wordOf(card, answer)}” on ${from}${card === undefined ? '' : `: ${card.text}`}`;
 
 /** Whether a card is this window's to open: its repo's, the machine's, or one a call of its own chat raised about another
  *  folder — a project being made has no window yet. Any call of the chat's: a git card outlives the turn that raised it. */

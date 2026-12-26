@@ -168,6 +168,13 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(press({ at: { tab: connections, row: linear }, key: { return: true } })).toEqual([{ type: 'line', text: '/linear' }]);
   });
 
+  it('lists each registered phone with the key that removes it, and none where none is', () => {
+    const s = answered({ phones: [{ keyId: 'k1', name: 'Pocket', at: Date.UTC(2026, 0, 2) }, { keyId: 'k2', name: 'Tablet', at: 0 }] }), at = rowAt('connections', 'phone-2', s);
+    expect(dialogText(SETTINGS_DEMO, { tab: tabNamed('connections') })).not.toContain('Answering phone');
+    expect(dialogText(s, at)).toMatch(/Answering phone 1 .*Pocket.*since 2026-01-02[\s\S]*Answering phone 2 .*Tablet/u);
+    expect(press({ at, key: { return: true }, s })).toEqual([{ type: 'call', method: 'phone.remove', params: { keyId: 'k2' } }]);
+  });
+
   // 2026-12-12 (the owner: "we can remove some which users wont need"): rows a user never needs are gone — each still a
   // command — and rows that act only in one setup are on screen only there.
   it('has no row a user never needs, and shows a row only where it can act', () => {

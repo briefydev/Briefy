@@ -17,7 +17,7 @@ import { open, thought, type Thinking } from './thinking.js';
 import { openedBy, type OpenTurns } from './open-turns.js';
 import { planningLast, replanned } from './planning-lines.js';
 import { blockNear, pastLine } from './ack-lines.js';
-import { cardKept, cardSent, deferCard, restoreQuestions, timedWaits, withQuestion, without, workedOf, type Wait } from './card-queue.js';
+import { answeredOn, cardKept, cardSent, deferCard, restoreQuestions, timedWaits, withQuestion, without, workedOf, type Wait } from './card-queue.js';
 import { answeredBy, heldFrom, intoReply, opened, saidOnce, settledBy, settledOf } from './said-once.js';
 
 /** What the conversation is made of (UITodo C, the flow map): your turns on a spine, the block a line compiled
@@ -491,9 +491,9 @@ const reduceQuestion = (s: Screen, e: Extract<Rest, { type: 'question.asked' | '
 /** The card you answered closes — and a permission you **refused** leaves one row in the fail ink where it stood
  *  (T19 row 5). Only your own `deny`: a rule's refusal is `permission.decision`'s row, and an allow is not news. */
 const answered = (s: Screen, e: Extract<Rest, { type: 'question.answered' }>): Screen => {
-  const card = cardOf(s, e.questionId);
-  const left = without(s, e.questionId);
-  return card?.kind === 'permission' && e.answer === 'deny' ? push(left, refusedForm(card)) : left;
+  const card = cardOf(s, e.questionId), left = without(s, e.questionId);
+  const closed = card?.kind === 'permission' && e.answer === 'deny' ? push(left, refusedForm(card)) : left;
+  return e.from === undefined ? closed : note(closed, answeredOn(card, e.answer, e.from));
 };
 
 /** A goal's estimate stands while the goal does: planned with one, it is the number the status row sets the

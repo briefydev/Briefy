@@ -244,7 +244,7 @@ export type ToolContext = {
   readonly dialElsewhere?: (() => Profile | undefined) | undefined;
   /** Route a question to the user through the TUI; resolves with the chosen answer. */
   /** `kind: 'question'` draws the card as words to answer (S5); without it the card is a permission to run something. */
-  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** More than one option may be picked. */ readonly several?: true; /** Its answer is typed as dots, and the bus and the transcript hold the mask. */ readonly secret?: true; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Only the terminal at this machine answers it (`harness/ask.ts`). */ readonly here?: true; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal; /** The sites the card asks about. */ readonly sites?: SitesAsked }) => Promise<string>;
+  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** More than one option may be picked. */ readonly several?: true; /** Its answer is typed as dots, and the bus and the transcript hold the mask. */ readonly secret?: true; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Only the terminal at this machine answers it (`harness/ask.ts`). */ readonly here?: true; /** What the call was given, uncut: a registered phone may answer the card (`clients/phone-card.ts`). */ readonly whole?: () => unknown; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal; /** The sites the card asks about. */ readonly sites?: SitesAsked }) => Promise<string>;
   /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
    *  the dispatcher for the call in hand; absent outside one. */
   readonly progress?: (text: string) => void;
@@ -362,10 +362,14 @@ export const calledAs = (name: string, raw: unknown): string => {
 export const atPlan = (ctx: Pick<ToolContext, 'tasks'>, words: string): string =>
   ctx.tasks.profile() === 'plan' ? `Plan mode is on, so nothing changes unless you say yes here.\n${words}` : words;
 
-/** The rest of a card's ask where its call shows something (`ToolDef.shown`): nothing more is passed where it does not. */
-export const shownOn = (tool: Pick<Tool, 'shownOf'>, raw: unknown): readonly [] | readonly [{ readonly input: unknown }] => {
-  const shown = tool.shownOf?.(raw);
-  return shown === undefined ? [] : [{ input: shown }];
+/** The tools whose card a registered phone may answer: a command, a file or another tool's call. Briefy's own acts, a drop or
+ *  the mode among them, are answered at the terminal. */
+const BY_PHONE: ReadonlySet<string> = new Set(['shell', 'edit', 'edit_file', 'read_file', 'git', 'github', 'other']);
+/** The rest of a card's ask where its call shows something (`ToolDef.shown`) or a phone may answer it: nothing more is passed
+ *  where neither holds. */
+export const shownOn = (tool: Pick<Tool, 'name' | 'shownOf'>, raw: unknown): readonly [] | readonly [{ readonly input?: unknown; readonly whole?: () => unknown }] => {
+  const shown = tool.shownOf?.(raw), whole = BY_PHONE.has(tool.name);
+  return shown === undefined && !whole ? [] : [{ ...(shown === undefined ? {} : { input: shown }), ...(whole ? { whole: () => raw } : {}) }];
 };
 
 export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool => ({

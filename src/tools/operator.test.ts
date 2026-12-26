@@ -388,10 +388,11 @@ describe('the git tool (know and act)', () => {
     expect(await putProjectBack({ id: ran?.type === 'chat.ran' ? ran.id : '' }, bus)).toEqual(ok(''));
     expect(readFileSync(join(repo, 'wip.txt'), 'utf8')).toBe('uncommitted\n');
     // A branch deleted, or a soft reset, keeps its card at manual.
+    const whole: unknown = expect.any(Function);
     expect(await at('manual').call('delete', 'git', { args: ['branch', '-D', 'old'] })).toEqual({ ok: false, error: 'denied by user: git' });
-    expect(ask).toHaveBeenLastCalledWith('run “git branch -D old” in this checkout?', ['y', 'n'], { callId: 'delete' });
+    expect(ask).toHaveBeenLastCalledWith('run “git branch -D old” in this checkout?', ['y', 'n'], { callId: 'delete', whole });
     expect(await at('manual').call('soft', 'git', { args: ['reset', '--soft', 'HEAD~1'] })).toEqual({ ok: false, error: 'denied by user: git' });
-    expect(ask).toHaveBeenLastCalledWith("run “git reset --soft 'HEAD~1'” in this checkout?", ['y', 'n'], { callId: 'soft' });
+    expect(ask).toHaveBeenLastCalledWith("run “git reset --soft 'HEAD~1'” in this checkout?", ['y', 'n'], { callId: 'soft', whole });
     // A batch may carry any command now, run in order; it asks what its strictest command asks.
     expect(git.permissionOf({ args: ['add', 'x'], then: [['merge', 'main']] })).toBe('write');
     expect(git.permissionOf({ args: ['status'], then: [['push', 'origin', 'main']] })).toBe('outward');

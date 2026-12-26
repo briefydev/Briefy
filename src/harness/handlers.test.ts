@@ -61,7 +61,7 @@ const [ONE = 'codex'] = ADAPTER_IDS;
 // Deck coverage moves to deck.test.ts's existing "reaches commands, tasks and files from one query",
 // with the same empty rows/files and limit 100. tour-routes.test.ts checks the real tour table.
 // Only the duplicate standalone run/set/registrations retire; E82 still drives commands.
-const DAEMON_METHODS = ['repo.attach', 'repos.list', 'daemon.held', 'daemon.stop', 'folders.list', 'project.roots', 'project.create', 'browser.pair', 'browser.key', 'daemon.update', 'ownwork.get', 'client.frame', 'hello', ...TOUR_METHODS];
+const DAEMON_METHODS = ['repo.attach', 'repos.list', 'daemon.held', 'daemon.stop', 'folders.list', 'project.roots', 'project.create', 'browser.pair', 'browser.key', 'phone.remove', 'daemon.update', 'ownwork.get', 'client.frame', 'hello', ...TOUR_METHODS];
 const PATHS: Readonly<Record<string, string>> = {
   'client.frame': 'on connect the live client keeps its last drawn picture; briefy paints it before attaching (task row 128)',
   status: 'the banner and hint bar, drawn from status on connect',
@@ -165,6 +165,7 @@ const PATHS: Readonly<Record<string, string>> = {
   'project.create': 'never a developer action: the phone sends it with the name you typed there; at the desk a folder joins with /repo add',
   'task.image': 'never a developer action: the phone asks it for a picture a task\'s thread names, since it has no disk here',
   'task.session': 'never a developer action: the phone reads an agent\'s conversation as it goes; at the desk its own terminal shows it',
+  'phone.remove': '/settings, a registered phone under Connections, whose ↵ removes it',
   'browser.pair': '/browser pair · `briefy browser pair` from the shell: the extension\'s state, or the one step that loads it',
   'browser.key': 'never a developer action: the browser runs `briefy browser host` for the extension, and that asks it — the port and the token (T33)',
   // Task row 106: the shell owns the account steps; /chatgpt explains them.

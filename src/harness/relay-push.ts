@@ -44,7 +44,7 @@ const alertOf = (card: Asked): Record<string, unknown> => ({
   repo: card.repo ?? '',
   question: card.questionId,
   headline: (card.text.split('\n')[0] ?? '').slice(0, HEADLINE_CHARS),
-  options: card.here === true ? [] : card.options,
+  ...(card.here === true ? { here: true, options: [] } : { options: card.options }),
   ...(card.taskId === undefined ? {} : { taskId: card.taskId }),
 });
 

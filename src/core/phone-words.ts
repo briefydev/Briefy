@@ -2,7 +2,7 @@
 // exit 1 — ^A a tries again" on the phone, a key only the terminal has. The desk keeps its keys; everything that
 // leaves through the relay (`relay-dial.ts`) says instead what a phone can do — its words reopen a room (`/tell`,
 // the baton) — or that the act is the Mac's. One table, so a line the desk changes is changed here once.
-import { CARD_HERE } from './card-words.js';
+import { CARD_AT_COMPUTER } from './card-words.js';
 import { isObject } from './schema.js';
 
 /** Each desk hint, as its line ends, and what a phone reads in its place. Longest first: one hint is the head of
@@ -45,7 +45,7 @@ export const phoneLine = (line: string): string => {
 
 /** A card the phone cannot answer says where it is answered, under its own words. */
 const cardHere = (value: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> =>
-  (value['here'] === true && typeof value['questionId'] === 'string' && typeof value['text'] === 'string' ? { ...value, text: `${value['text']}\n${CARD_HERE}` } : value);
+  (value['here'] === true && typeof value['questionId'] === 'string' && typeof value['text'] === 'string' ? { ...value, text: `${value['text']}\n${CARD_AT_COMPUTER}` } : value);
 
 /** Every string in what goes to a phone — an event, a call's answer, a board's rows — as a phone reads it. */
 export const phoneWords = (value: unknown): unknown => {

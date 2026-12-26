@@ -146,6 +146,10 @@ export const choicesFor = (q: Question): readonly CardChoice[] => {
 /** The choices that send an answer straight to the daemon — what a digit picks by its place. */
 export const answerable = (q: Question): readonly CardChoice[] => choicesFor(q).filter((c) => c.answer !== '');
 
+/** An answer in the words its card shows; one of a card that is not here, in the words such an answer has anywhere. */
+export const wordOf = (q: Question | undefined, answer: string): string =>
+  (q === undefined ? undefined : answerable(q).find((c) => c.answer === answer)?.label) ?? forWord({ ...LETTER_LABELS, ...PERMISSION_LABELS }, answer, answer);
+
 const answerLists = new WeakMap<Question, readonly string[]>();
 /** Those answers alone, in the card's order: what any other list of them numbers. One list for one card, so a row that
  *  holds it is not read again each frame. */

@@ -97,7 +97,7 @@ export const watchRelay = (o: { readonly path: string; readonly doors: PhoneDoor
       dial?.stop();
     },
     phone: () => dial?.phone() ?? false,
-    renew: async () => { const renewed = await renewPhone(o.path, o.doors); if (renewed.ok) { cut(); dial = null; seen = phoneKeys = ''; } await look(); await cutting; return renewed.ok ? dropTickets(o.path, renewed.value) : renewed; },
+    renew: async () => { const renewed = await renewPhone(o.path, o.doors); if (renewed.ok) { cut(); dial = null; seen = phoneKeys = ''; } await look(); await cutting; return renewed.ok ? dropTickets(o.path, o.doors, renewed.value) : renewed; },
     relay: () => held,
   };
 };

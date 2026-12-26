@@ -69,7 +69,7 @@ export const ownLaunch = (o: Launching): AsYou => {
       if (!asks.ok) throw new Error(asks.error);
       const started = await startedAsking(pushed({
         named: o.commands.pushNamed,
-        ask: async (push, replaced) => (await o.context().ask(`A command this chat runs pushes: ${pushSaid(push, replaced)}. Let it?`, ['y', 'n']) === 'y' ? null : 'not pushed: denied by user'),
+        ask: async (push, replaced) => (await o.context().ask(`A command this chat runs pushes: ${pushSaid(push, replaced)}. Let it?`, ['y', 'n'], { whole: () => undefined }) === 'y' ? null : 'not pushed: denied by user'),
       }), { ...from, way: asks.value });
       unsaid = asks.value;
       return { ...started, ...(asks.value === 'folder' ? { said: FOLDER_TOLD } : {}) };

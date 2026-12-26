@@ -12,7 +12,7 @@ import { ANSWER_LABELS, CARD_IN_WORDS, CARD_SECRET } from '../core/card-words.js
 const STYLE = `
 :root{color-scheme:dark;font:16px/1.4 -apple-system,system-ui,sans-serif;background:#0b0f14;color:#c6d0da}
 body{margin:0;padding:12px;max-width:640px}h1{font-size:18px;margin:0 0 4px}#state{color:#7d8894;font-size:13px;margin-bottom:12px}
-.card{background:#241d0b;border-left:3px solid #e3b341;padding:10px;margin:8px 0;border-radius:4px}.card p{margin:0 0 8px;word-break:break-word}
+.card{background:#241d0b;border-left:3px solid #e3b341;padding:10px;margin:8px 0;border-radius:4px}.card p{margin:0 0 8px;word-break:break-word;white-space:pre-line}
 button{font:inherit;padding:8px 14px;margin:0 6px 6px 0;border:0;border-radius:6px;background:#131a23;color:#f0f6fc}button.yes{background:#0c2116}button.no{background:#241318}
 .group{margin:14px 0 4px;color:#7d8894;font-size:13px;text-transform:uppercase;letter-spacing:.04em}.task{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid #131a23}
 .task .id{color:#d97757;min-width:36px}.task .brief{flex:1}.task .sum{color:#7d8894;font-size:13px}#said{color:#e3b341;font-size:13px;margin:4px 0}
