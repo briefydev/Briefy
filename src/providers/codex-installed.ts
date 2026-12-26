@@ -13,7 +13,15 @@ import { leftThreads, toolOwner, type ToolOwner } from './tool-owner.js';
 import type { ChatRequest, StreamEvent } from './types.js';
 
 type Answer = Readonly<Record<string, unknown>>;
-export type Held = { readonly server: AppServer; readonly id: string; /** False or absent: open, or left so by a process that died. */ archived?: boolean; /** False while a turn of it, or of a sub-agent it started, may still run. */ idle?: boolean };
+export type Held = {
+  readonly server: AppServer; readonly id: string;
+  /** False or absent: open, or left so by a process that died. */
+  archived?: boolean;
+  /** False while a turn of it, or of a sub-agent it started, may still run. */
+  idle?: boolean;
+  /** Changed settings wait for a command left running in it (`busyThread`), and whether the chat has said so. */
+  settingsWait?: 'unsaid' | 'said';
+};
 
 const OWNER_CHARS = 32;
 const UNREADY = 'needs an idle, open provider and this turn’s tool-owner capability';
@@ -32,7 +40,15 @@ const leftRunning = async (thread: Held): Promise<boolean> => {
  *  terminal, which reads them as it starts. Not a changed way, which says whose tools a turn has. */
 export const busyThread = async <T extends Held & { readonly way: unknown }>(kept: T | null, connection: AppServer | null, way: T['way']): Promise<T | null> => {
   const open = loadedOn(kept, connection);
-  return open?.way === way && await leftRunning(open) ? open : null;
+  if (open?.way !== way || !(await leftRunning(open))) return null;
+  open.settingsWait ??= 'unsaid';
+  return open;
+};
+/** That changed settings wait, said once for each open thread. */
+export const waitTold = (thread: Held): readonly string[] => {
+  if (thread.settingsWait !== 'unsaid') return [];
+  thread.settingsWait = 'said';
+  return ['Codex’s settings changed. This chat takes them once the command the agent left running has ended, or with /clear.'];
 };
 
 /** A dead process has already unloaded its bridge; keep the archive state so its history can still resume. */
