@@ -1,6 +1,6 @@
 // Briefy's hook in the real Grok, given as a plugin folder on its command line.
-import { existsSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect } from 'vitest';
 import { onPath } from '../providers/cli-bins.js';
@@ -156,6 +156,8 @@ for (const version of RELEASES.versions) describe(`a Grok ${version} session on 
     cli: own({ files: settled }), calls: [toolsOf(version).shell('cp /dev/null allowed')], judge: async (_hook, _made, waiting) => { waiting?.asked(); await sleep(3000); return null; },
   }, async (run) => {
     await proven(run, () => run.made('allowed'));
+    const at = run.hooks.find((hook) => hook.hook_event_name === 'PreToolUse')?.transcript_path ?? '';
+    console.log('LOGLOOK', version, readFileSync(join(dirname(at), 'events.jsonl'), 'utf8').split('\n').filter((each) => /permission|tool_|turn_/u.test(each)).join('\nLOGLOOK '));
     expect([asksOnCard(await readsAt(GROK_READS, { cwd: join(run.root, 'checkout'), env: {} })), callsTo(run.hooks, 'allowed'), run.hooks.filter((hook) => hook.hook_event_name === 'Notification' && hook.notification_type === 'permission_prompt')], run.told()).toEqual([true, 1, []]);
   });
 
