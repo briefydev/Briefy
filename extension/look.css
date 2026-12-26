@@ -65,7 +65,8 @@
   }
 }
 
-* { box-sizing: border-box; scrollbar-width: thin; }
+*, ::before, ::after { box-sizing: border-box; }
+* { scrollbar-width: thin; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--ground); color: var(--text); font: var(--size)/var(--leading) var(--font); overflow-wrap: anywhere; }
 h1, h2, p { margin: 0; }
