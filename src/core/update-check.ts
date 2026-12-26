@@ -3,7 +3,8 @@
 // restarts at its next safe point, as agent CLIs do. What the person sees is **one pill** at the
 // status line's right end (`ui/screens/cockpit-bar.ts`): a release out, one downloading, one installed and waiting for
 // the restart, the version it updated to, or an update that failed. A press on it runs `/update`, which checks now and
-// says where it stands. Everything here is pure: the state is the config's `update` block and the caller's clock.
+// says where it stands, or `/update agents` where it counts agent CLIs' updates. Everything here is pure: the
+// state is the config's `update` block and the caller's clock.
 import { z } from 'zod';
 import { wireEnum, forWord, wordOf } from './schema.js';
 import type { Config } from './config.js';
@@ -31,7 +32,8 @@ export const noticed = (s: UpdateState, latest: string, now: number): UpdateStat
  *  has come, '42%'),
  *  `restart` one installed and waiting for the daemon's safe point, `updated` the version this daemon came up on, and
  *  `failed` an update that did not install (`how` says why). `agents`: nothing of Briefy's own, but an agent CLI's update
- *  or a new model, counted in `version` (`providers/cli-news.ts`). The daemon's word, on `status` and `update.changed`. */
+ *  or a new model, counted in `version` (`providers/cli-news.ts`), and `how` is the line a press runs.
+ *  The daemon's word, on `status` and `update.changed`. */
 export const updateShown = z.object({ kind: wireEnum(['out', 'getting', 'restart', 'updated', 'failed', 'agents']), version: z.string(), how: z.string().default('') });
 export type UpdateShown = z.infer<typeof updateShown>;
 

@@ -84,6 +84,8 @@ type CliNewsDeps = {
 export type CliNews = {
   /** The pill's words, or null where nothing is new. */
   readonly words: () => string | null;
+  /** How many of what the pill counts are agent CLIs behind their release: what `/update agents` can bring up to date. */
+  readonly updates: () => number;
   /** The releases asked now — with `daily`, only where a day has passed since they last were. */
   readonly look: (o?: { readonly daily?: true }) => Promise<void>;
   /** The model lists landed: what they list that they never listed before. */
@@ -111,7 +113,9 @@ export const cliNews = (d: CliNewsDeps): CliNews => {
   const behindOf = async (row: CliRelease): Promise<readonly Behind[]> => {
     const at = row.file();
     if (at === null || row.pkg === undefined) return [];
-    const [from, to] = await Promise.all([cliVersion(at), latest(row.pkg)]);
+    const [from, answered] = await Promise.all([cliVersion(at), latest(row.pkg)]);
+    // No answer is not "up to date": a release found before stands until the CLI has reached it.
+    const to = answered ?? behind.find((b) => b.row.name === row.name)?.to ?? null;
     return from.ok && to !== null && newer(to, from.value) ? [{ row, file: at, from: from.value, to }] : [];
   };
   const fresh = (): readonly Behind[] => behind.filter((b) => kept?.said[b.row.name] !== b.to);
@@ -134,6 +138,7 @@ export const cliNews = (d: CliNewsDeps): CliNews => {
       const parts = [...(clis === 0 ? [] : [counted(clis, 'agent update')]), ...(models.length === 0 ? [] : [counted(models.length, 'new model')]), ...(drifted === 0 ? [] : [counted(drifted, 'agent', 'shown plainly')])];
       return parts.length === 0 ? null : parts.join(' · ');
     },
+    updates: () => fresh().length,
     look,
     listed: async () => {
       const { said, seen } = await held();

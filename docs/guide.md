@@ -18,7 +18,8 @@ read. Whichever answers, the script checks the release's signature and the binar
 copy installed that way updates itself, looking each time you open a window and every hour: it restarts between agent turns, or after two minutes if they are still going
 (`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). A pill at the right end of the
 status line says where an update stands — a release out, downloading, ready and waiting for the restart, updated, or
-failed — and a press on it runs `/update`, which checks now and links the release notes.
+failed — and a press on it runs `/update`, which checks now and links the release notes. With no news of Briefy’s own,
+the pill counts what is new for your agents, and a press installs their updates (see `/update agents` below).
 
 Run again while Briefy is open, the script asks the Briefy already running to restart onto the new copy once its agents
 are between turns. Where that is refused — a card is waiting on you — it says why, and that `briefy restart` does it
@@ -168,7 +169,9 @@ the card shows that action.
 warnings stay visible. Use `/status details` for worker limits and usage breakdowns.
 `/update` checks for a newer Briefy now and says where its update stands, with a link to what is new. It also lists
 each installed agent CLI with a newer release (looked up once a day on the npm registry) and any model your sign-ins
-did not list before; the same pill counts them. `/update agents` runs each one’s own update command.
+did not list before; the same pill counts them. `/update agents` runs each one’s own update command and says how each
+went. A press on the pill does the same while it counts agent updates; one that failed stays counted, and new models
+counted beside them stay on the pill for the next press, which lists them.
 Text clients get a short `/help`; use `/help status` for one command, `/help task` for a group, or `/help all`
 for the complete reference. Questions about the current mode show the current choice and any permission warning.
 
@@ -715,11 +718,13 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). That own
   browser closes once no page is open in it: a task's page closes with the task, and the chat's page stays open. You
   stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`.
-  A goal goes on
-  while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after 250 steps or
-  10 minutes in all, and says which. A goal runs on a worker, so it can wait for a worker's place: its row says what
-  holds it, as a queued task's does, and its 10 minutes start once it has one. A plan used up faster than its time slows
-  new tasks, never a goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
+  A goal goes on while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after
+  250 steps or 10 minutes in all, and says which. The time you take over one of its cards or questions is not counted:
+  the goal goes on once you answer, and asks again if the page changed there meanwhile. Counted from when it was asked
+  for, every wait included, a goal ends after 14 minutes: a card still open then closes with nothing pressed. A goal
+  runs on a worker, so it can wait for a worker's place: its row says what holds it, as a queued task's does, and its
+  10 minutes start once it has one, its 14 when you ask. A plan used up faster than its time slows new tasks, never a
+  goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
   The model
   that plans each press (the planner of a browser or phone goal, or a worker clicking in its own browser) declares
   what the press does: it only reads, it changes the site (a send, a save, a booking), it removes something (a

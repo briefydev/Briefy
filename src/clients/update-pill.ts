@@ -19,7 +19,7 @@ export type PillDeps = Pick<NoticeDeps, 'config' | 'save' | 'version'> & {
   /** The release asked now (`UpdateNotice.check`): why it did not answer, or ''. `doubted` is told why a newer one may be out. */
   readonly check: (doubted: (why: string) => void) => Promise<string>;
   /** The agent CLIs' updates and the new models (`providers/cli-news.ts`), shown where Briefy has no news of its own. */
-  readonly agents?: Pick<CliNews, 'words' | 'look' | 'told' | 'updateAll'>;
+  readonly agents?: Pick<CliNews, 'words' | 'updates' | 'look' | 'told' | 'updateAll'>;
   /** Said in the chat: how the agents' updates went, and why a download that `/update` had answered for failed. */
   readonly say?: (text: string) => void;
 };
@@ -70,7 +70,10 @@ export const startUpdatePill = (d: PillDeps): UpdatePill => {
   let updating = false;
   const agents = (): UpdateShown | null => {
     const words = updating ? 'Updating agents' : (d.agents?.words() ?? null);
-    return words === null || !d.config().update.check ? null : { kind: 'agents', version: words, how: '/update' };
+    if (words === null || !d.config().update.check) return null;
+    // Updates go first: listing would mark them as said, and what else is counted stays for the next press.
+    const installs = updating || (d.agents?.updates() ?? 0) > 0;
+    return { kind: 'agents', version: words, how: installs ? `/update ${AGENTS}` : '/update' };
   };
   const own = (): UpdateShown | null => live ?? outOf(d.config().update, d.version(), d.how());
   const shown = (): UpdateShown | null => own() ?? agents();

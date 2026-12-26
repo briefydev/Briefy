@@ -4,7 +4,7 @@
 // asks which; the planner is told by the hands' words (`plan.ts Words`).
 import type { Result } from '../core/result.js';
 import type { Request } from './flows.js';
-import type { RunStep } from './plan.js';
+import type { PlanStep, RunStep } from './plan.js';
 import type { Trees } from './tree.js';
 
 /** A screen as the driver sees it after a look: the tree kept under its route, the diff from the look before,
@@ -39,3 +39,19 @@ export type Hands = {
   readonly calls?: () => number;
   readonly close: () => void;
 };
+
+/** The hands, telling `stepping` each batch before it runs. */
+export const told = (h: Hands, tell: ((steps: readonly PlanStep[]) => void) | undefined): Hands =>
+  tell === undefined
+    ? h
+    : {
+        ...h,
+        navigate: (url) => {
+          tell([{ step: 'navigate', url }]);
+          return h.navigate(url);
+        },
+        run: (steps, basis) => {
+          tell(steps);
+          return h.run(steps, basis);
+        },
+      };

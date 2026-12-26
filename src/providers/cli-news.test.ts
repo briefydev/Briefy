@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ok } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import * as bins from './cli-bins.js';
 import { cliNews, driftLines, packageIn, ranApart, type CliRelease } from './cli-news.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -21,12 +21,12 @@ const world = () => {
   const versions = new Map([['/cli/alpha', '1.0.0'], ['/cli/beta', '2.0.0'], ['/cli/quiet', '1.0.0']]);
   vi.spyOn(bins, 'cliVersion').mockImplementation((file) => Promise.resolve(ok(versions.get(file) ?? '')));
   const listed: { models: Record<string, readonly string[]> } = { models: { family: ['one'] } };
-  const file = join(mkdtempSync(join(tmpdir(), 'briefy-news-')), 'agent-news.json'), updated: string[] = [];
+  const file = join(mkdtempSync(join(tmpdir(), 'briefy-news-')), 'agent-news.json'), updated: string[] = [], net = { up: true };
   const open = (release = '2.0.0') => cliNews({
-    rows: () => ROWS, models: () => listed.models, changed: () => undefined, file, latest: () => Promise.resolve(release),
-    update: (b) => { updated.push(b.row.name); versions.set(b.file, b.to); return Promise.resolve(ok(undefined)); },
+    rows: () => ROWS, models: () => listed.models, changed: () => undefined, file, latest: () => Promise.resolve(net.up ? release : null),
+    update: (b) => { if (!net.up) return Promise.resolve(err('no network')); updated.push(b.row.name); versions.set(b.file, b.to); return Promise.resolve(ok(undefined)); },
   });
-  return { open, listed, updated };
+  return { open, listed, updated, net };
 };
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -81,8 +81,12 @@ describe('what is new for the agents you run', () => {
     expect(news.words()).toBeNull();
   });
 
-  it('updates only the CLIs behind, and says what each runs now', async () => {
+  it('updates only the CLIs behind, says what each runs now, and keeps counting one that failed', async () => {
     const w = world(), news = w.open();
+    await news.look();
+    w.net.up = false;
+    expect([await news.updateAll(), news.words(), news.updates()]).toEqual(['Alpha is still 1.0.0: no network', '1 agent update', 1]);
+    w.net.up = true;
     expect(await news.updateAll()).toBe('Alpha updated: 1.0.0 → 2.0.0');
     expect([w.updated, news.words(), await news.updateAll()]).toEqual([['Alpha'], null, 'every agent installed here is on its latest release']);
   });

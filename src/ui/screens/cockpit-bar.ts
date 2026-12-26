@@ -159,7 +159,8 @@ const rightOf = (s: StatusLine, gone: ReadonlySet<Shed>): readonly Part[] => [
 
 /** **The update pill** (the owner, 2026-12-11: Ghostty's, "in the bottom right of the terminal nice looking"): a capsule
  *  at the row's very end — the accent's own ground where there is news for you, a quiet chip while it downloads and
- *  waits for its restart, the warning's where it failed. A press runs `/update`. */
+ *  waits for its restart, the warning's where it failed. A press runs `/update`, or
+ *  `/update agents` where it counts agent updates. */
 const PILL: Readonly<Record<UpdateShown['kind'], { readonly mark: string; readonly ink: Ink; readonly surface: Surface; readonly loud?: true }>> = {
   out: { mark: GLYPH.take, ink: 'onaccent', surface: 'spot', loud: true },
   getting: { mark: '↓', ink: 't2', surface: 'chip' },

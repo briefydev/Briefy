@@ -11,6 +11,7 @@ import { BROWSER_WORDS } from '../browser/words.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
 import type { Flows, Kept } from './flows.js';
+import { TOO_LATE } from './person-wait.js';
 import { GOAL_PAYS } from './simulate.js';
 import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
@@ -737,7 +738,9 @@ describe('driveGoal', () => {
   describe('the presses an unfinished goal made', () => {
     const add = { step: 'click', ref: 'e2', does: 'changes', outcome: 'adds milk' }, idle = { step: 'wait', signal: 'idle' };
     const missed = { step: 'expect', fact: 'text', value: 'milk' }, ADDED = 'click e2 "Add" (meant to do: adds milk)';
-    const failing = (steps: readonly Step[]): Ran => {
+    /** Each run moves the page on, and a check never holds. */
+    const failing: NonNullable<RigOptions['run']> = (steps, screen) => {
+      screen.lines = [...screen.lines, `text "${String(screen.lines.length)}"`];
       const at = steps.findIndex((s) => s.step === 'expect');
       return at < 0 ? allDone(steps) : { of: 'run', done: at, error: `step ${String(at + 1)} expect: expected text milk, and it does not hold`, facts: [] };
     };
@@ -748,9 +751,17 @@ describe('driveGoal', () => {
     };
 
     it('are named in order with what they were meant to do, each but one declared to only read', async () => {
-      const line = await lineOf([{ step: 'click', ref: 'e1', does: 'reads' }, { step: 'key', text: 'Enter' }, add, idle, missed], failing);
-      expect(line).toContain(`these steps ran on the page, their effect not confirmed: key Enter; ${ADDED} · look at the page before doing any of them again`);
+      const line = await lineOf([{ step: 'click', ref: 'e1', does: 'reads' }, { step: 'key', text: 'Enter' }, { step: 'select', ref: 'e1', value: 'private words' }, add, idle, missed], failing);
+      expect(line).toContain(`these steps ran on the page, their effect not confirmed: key Enter; select e1 "New item"; ${ADDED} · look at the page before doing any of them again`);
       expect(line).not.toContain('click e1');
+      expect(line).not.toContain('private words');
+    });
+
+    it('are the last ten where there are more, and the line says the rest are not kept', async () => {
+      const keys = Array.from({ length: 12 }, (_, i) => ({ step: 'key', text: `F${String(i + 1)}` }));
+      const line = await lineOf([...keys, idle, missed], failing);
+      expect(line).toContain('(the last 10 of 12; the ones before are not kept) key F3; key F4;');
+      expect(line).not.toContain('key F2;');
     });
 
     it('are said as ones that may have run where the press failed on the page', async () => {
@@ -1840,6 +1851,78 @@ describe('driveGoal', () => {
     const plain = await checkedOut({ lines: checkout.lines, text: checkout.text }, [{ step: 'key', text: 'Enter', does: 'reads' }]);
     const beside = await checkedOut(checkout, [{ step: 'click', ref: 'e3', does: 'reads' }]);
     expect([plain.cards, plain.runs.length, beside.cards, beside.runs.length]).toEqual([[], 1, [], 1]);
+  });
+
+  const SEND = { steps: [{ step: 'click', ref: 'e2', does: 'changes', outcome: 'milk is added' }, { step: 'wait', signal: 'idle' }] };
+  /** The rig with a person who takes `ms` over each card and question, and what the page does meanwhile. */
+  const answeredAfter = (r: Rig, ms: number, meanwhile: () => void = () => undefined): Rig => {
+    const wait = (): void => { vi.setSystemTime(Date.now() + ms); meanwhile(); };
+    return { ...r, deps: { ...r.deps, card: (req) => { wait(); return r.deps.card(req); }, question: () => { wait(); return Promise.resolve('the small one'); } } };
+  };
+
+  it.each([
+    ['a card', [SEND]],
+    ['a question', [{ steps: [{ step: 'ask', what: 'which list?', for: 'code' }] }, CLICK_WAIT]],
+  ])('does not count the wait for %s against the goal, and goes on where it was', (_what, plans) => withDateClock(async () => {
+    const r = answeredAfter(rig({ page: page(), plans }), GOAL.ms + 10_000);
+    expect((await outcomeOf(r)).done).toBe(true);
+    expect(r.runs).toHaveLength(1);
+    expect(r.logged).toContain('browser: waited 100 s for an answer, which the goal\'s time does not count');
+  }));
+
+  it.each([
+    ['as late as a goal may take', undefined, GOAL.callMs],
+    ['late for its call, which waited five minutes for a worker', -300_000, GOAL.callMs - 300_000],
+  ])('presses nothing where an answer came %s, and says so', (_how, calledAt, ms) => withDateClock(async () => {
+    const r = answeredAfter(rig({ page: page(), plans: [SEND] }), ms);
+    await expectUnfinished({ ...r, deps: { ...r.deps, ...(calledAt === undefined ? {} : { calledAt }) } }, 'the longest a goal may take from its call, every wait included (840 s) is spent');
+    expect(r.runs).toEqual([]);
+  }));
+
+  it('opens no page once the longest a goal may take from its call is over, and says nothing was run', () => withDateClock(async () => {
+    const r = rig({ page: page(), plans: [SEND] });
+    expect(await driveGoal({ ...r.deps, calledAt: -GOAL.callMs }, ask())).toEqual(err(TOO_LATE));
+    expect([r.asked, r.prompts]).toEqual([[], []]);
+  }));
+
+  it('presses nothing on a yes that comes after the call was given up', async () => {
+    const r = rig({ page: page(), plans: [SEND] }), stop = new AbortController(), caller = 'given-up-under-a-card';
+    const carded = Promise.withResolvers<undefined>(), said = Promise.withResolvers<'allowed'>();
+    const card = (): typeof said.promise => { carded.resolve(undefined); return said.promise; };
+    const result = goalsOn({ ...r.deps, card, signal: stop.signal, caller, link: () => r.link, mode: 'browse', looks: null, zoom: null }).do('add milk to the list', ask().start);
+    await carded.promise;
+    stop.abort();
+    expect(await result).toEqual(err(TURN_STOPPED));
+    said.resolve('allowed');
+    await inTurn(caller, () => Promise.resolve());
+    expect(r.runs).toEqual([]);
+  });
+
+  it('asks again where what the press lands on changed under its card, and once where the page only drew it anew', () => withDateClock(async () => {
+    const changing = async (lines: string[], plan: object): Promise<Rig> => {
+      const shown = page(), r = rig({ page: shown, plans: [SEND, plan] });
+      expect((await outcomeOf(answeredAfter(r, 5000, () => { shown.lines = lines; }))).done).toBe(true);
+      return r;
+    };
+    const other = await changing(['textbox "New item" [e1]', 'button "Archive" [e2]', 'button "Add" [e9]'], { steps: [{ ...SEND.steps[0], ref: 'e9' }, SEND.steps[1]] });
+    expect([other.cards.map((c) => c.input), other.prompts.length]).toEqual([[expect.objectContaining({ step: 'click e2' }), expect.objectContaining({ step: 'click e9' })], 2]);
+    expect(other.runs.flat().filter((x) => x.step === 'click')).toEqual([expect.objectContaining({ ref: 'e9' })]);
+    const anew = await changing(['textbox "New item" [e7]', 'button "Add" [e8]'], {});
+    expect([anew.cards.length, anew.prompts.length, anew.runs.length]).toEqual([1, 1, 1]);
+  }));
+
+  it('takes the card down and ends the goal where nobody answers within the longest a goal may take', async () => {
+    vi.useFakeTimers();
+    const r = rig({ page: page(), plans: [SEND] });
+    const asked = Promise.withResolvers<AbortSignal | undefined>();
+    try {
+      const done = outcomeOf({ ...r, deps: { ...r.deps, card: (_req, signal) => { asked.resolve(signal); return new Promise(() => undefined); } } });
+      await vi.advanceTimersByTimeAsync(1000);
+      const signal = await asked.promise;
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(GOAL.callMs);
+      expect([signal?.aborted, (await done).why, r.runs]).toEqual([true, expect.stringContaining(UNANSWERED_CALL), []]);
+    } finally { vi.useRealTimers(); }
   });
 
   // Silence is nobody's refusal: the goal stops at each of its cards saying so, and a refusal keeps its own words.

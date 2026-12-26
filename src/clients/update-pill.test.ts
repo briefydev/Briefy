@@ -31,19 +31,31 @@ afterEach(() => {
 
 describe('the agents’ updates on the pill (2026-12-13)', () => {
   it('shows them where Briefy has no news of its own, lists them on /update, and installs them only on /update agents', async () => {
-    let words: string | null = '2 agent updates';
-    const told = vi.fn(() => { words = null; return Promise.resolve('Alpha 2.0.0 is out'); }), updateAll = vi.fn(() => Promise.resolve('Alpha updated')), say = vi.fn();
-    const { p, said, set } = pill({ agents: { words: () => words, look: () => Promise.resolve(), told, updateAll }, say });
-    expect(p.shown()).toEqual({ kind: 'agents', version: '2 agent updates', how: '/update' });
+    let words: string | null = '2 agent updates', updates = 2;
+    const told = vi.fn(() => { words = null; updates = 0; return Promise.resolve('Alpha 2.0.0 is out'); }), updateAll = vi.fn(() => Promise.resolve('Alpha updated')), say = vi.fn();
+    const { p, said, set } = pill({ agents: { words: () => words, updates: () => updates, look: () => Promise.resolve(), told, updateAll }, say });
+    expect(p.shown()).toEqual({ kind: 'agents', version: '2 agent updates', how: '/update agents' });
     set({ latest: '0.3.0' });
     expect(p.shown()?.kind).toBe('out');
     set({ latest: '' });
     expect((await p.answer()).split('\n').at(-1)).toBe('Alpha 2.0.0 is out');
     expect([p.shown(), updateAll.mock.calls.length]).toEqual([null, 0]);
     expect(await p.choose('agents')).toMatchObject({ ok: true });
-    expect(said.at(-1)).toMatchObject({ kind: 'agents', version: 'Updating agents' });
+    expect(said.at(-1)).toMatchObject({ kind: 'agents', version: 'Updating agents', how: '/update agents' });
+    expect([await p.choose('agents'), updateAll.mock.calls.length]).toEqual([{ ok: true, value: 'the agents are updating already' }, 1]);
     await vi.waitFor(() => { expect(say).toHaveBeenCalledWith('Alpha updated'); });
     expect(p.shown()).toBeNull();
+  });
+
+  it('updates the agents first where new models are counted too, and keeps the models for the next press', async () => {
+    let words = '1 agent update · 1 new model', updates = 1;
+    const told = vi.fn(() => Promise.resolve('')), say = vi.fn();
+    const updateAll = (): Promise<string> => { words = '1 new model'; updates = 0; return Promise.resolve('Alpha updated'); };
+    const { p } = pill({ agents: { words: () => words, updates: () => updates, look: () => Promise.resolve(), told, updateAll }, say });
+    expect(p.shown()?.how).toBe('/update agents');
+    await p.choose('agents');
+    await vi.waitFor(() => { expect(say).toHaveBeenCalledWith('Alpha updated'); });
+    expect([p.shown(), told.mock.calls.length]).toEqual([{ kind: 'agents', version: '1 new model', how: '/update' }, 0]);
   });
 });
 

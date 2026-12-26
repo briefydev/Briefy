@@ -12,6 +12,7 @@ import { goneFrom } from '../core/repo.js';
 import { plainly } from '../core/sentences.js';
 import { daySaid, fetchAttachment, repos as listRepos, type Attachment } from './attach.js';
 import type { Session } from './session.js';
+import { fillHistory } from './card-line.js';
 import { carriedFrom, openCards } from '../ui/card-queue.js';
 import type { Question } from '../ui/state.js';
 import { keptTimelines } from '../ui/screens/live-extra.js';
@@ -117,6 +118,7 @@ export const landed = (s: Session, a: Attachment, carried: readonly Question[], 
   for (const e of a.tail) s.event(e, { replayed: true });
   s.dispatch({ type: 'local.reopen', older: a.older === true });
   restored(s, a, carried);
+  fillHistory(s, a.tail);
   readKept(s, before);
   const folder = a.folder ?? a.repo;
   for (const e of a.heard ?? []) if (e.repo === undefined || e.repo === folder) s.event(e);
