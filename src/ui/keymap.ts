@@ -137,7 +137,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
    *  running, quits (`keymap-quit.ts ctrlC`). */
   readonly ctrlCTurn: string | null;
   readonly lastCtrlD: number;
-  readonly lastEsc: number;
+  readonly lastEsc: number; /** The last Enter pressed, or line queued: what `sendNow` waits past. Absent before any. */ readonly lastEnter?: number;
   readonly focused: boolean;
   /** Mouse reporting on: rows and the board answer a click. Off frees the terminal's own text selection. */
   readonly mouse: boolean;
@@ -251,7 +251,7 @@ export type Command =
   | { readonly type: 'clearDraft' }
   | { readonly type: 'quit' }
   /** ↑ on an empty composer while lines are queued: the last one comes back into the draft (C3 `↑ to take back`). */
-  | { readonly type: 'unqueue' }
+  | { readonly type: 'unqueue' | 'send-now' }
   /** Enter on the row the pointer rests on (T18): what a click there does, keyed from the keyboard. */
   | { readonly type: 'press-hovered' }
   /** `y`: the pane's selection to the clipboard (T18 row 7). */

@@ -164,7 +164,7 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     expects: () => { if (!closed) void yours.start().catch(() => undefined); },
     unseats: () => { last = { launch: 'sandbox', turn: '' }; return yours.letGo(); },
     // A line joins the answer being written, whichever session writes it, and no other: between two there is none.
-    steer: (text) => running?.steer?.(text) ?? Promise.resolve(false),
+    steer: (text, ref) => running?.steer?.(text, ref) ?? Promise.resolve(false),
     unsteer: (text) => running?.unsteer?.(text) ?? Promise.resolve(false),
     commands: () => now().commands?.() ?? Promise.resolve([]),
     tune: async (level) => {

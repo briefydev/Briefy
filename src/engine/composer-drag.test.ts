@@ -84,7 +84,7 @@ const rig = (text: string, copy: (text: string) => void = () => undefined): Rig 
 
 /** Every view action the apply table needs and no case here uses. */
 const BLANK_VIEW = { tour: () => undefined,
-  transcript: () => undefined, pick: () => undefined, unqueue: () => undefined, pressHovered: () => undefined, copySelection: () => undefined, jumpTurn: () => undefined, editPlan: () => undefined, editDraft: () => undefined, pastePicture: () => undefined, openCheckout: () => undefined,
+  transcript: () => undefined, pick: () => undefined, unqueue: () => undefined, sendNow: () => undefined, pressHovered: () => undefined, copySelection: () => undefined, jumpTurn: () => undefined, editPlan: () => undefined, editDraft: () => undefined, pastePicture: () => undefined, openCheckout: () => undefined,
   signIn: () => undefined, roomSignIn: () => undefined, dismissLogin: () => undefined, attachRepo: () => undefined, review: () => undefined,
   reviewKey: () => undefined, rowMenu: () => undefined, boardMenu: () => undefined, menuAct: () => undefined, browse: () => undefined, fileTask: () => undefined, openRoom: () => undefined, goRoom: () => undefined, openSwitch: () => undefined, switchTask: () => undefined, openLine: () => undefined, lineBox: () => undefined, settingsKeep: () => undefined,
   scrollModal: () => undefined, runLine: () => undefined,

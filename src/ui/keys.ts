@@ -3,7 +3,7 @@
 export type Binding = { readonly keys: string; readonly action: string; readonly when: string };
 
 export const BINDINGS: readonly Binding[] = [
-  { keys: 'Enter', action: 'send · queue while a turn runs · run the highlighted command', when: 'input' },
+  { keys: 'Enter', action: 'send · queue while a turn runs · on an empty line, a second or more after your last Enter, stop the answer and send the queued lines now · run the highlighted command', when: 'input' },
   { keys: '\\ Enter · ⇧Enter · ⌥Enter · ^J', action: 'newline (the first and last work in every terminal)', when: 'input' },
   { keys: 'Esc', action: 'back exactly one level: close the menu · stop addressing a worker · let the selection go. It never closes briefy — and in a worker\'s own terminal it is that program\'s Esc', when: 'always' },
   { keys: 'Esc Esc', action: 'clear the draft (kept in history)', when: 'input' },

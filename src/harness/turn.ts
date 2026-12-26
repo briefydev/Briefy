@@ -8,7 +8,7 @@ import { LATENCY, RAW } from '../core/budgets.js'; import { letsGoAt, restartsAt
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { faulted, tryAgain, withCause, type Cause, type Fault } from '../core/fault.js';
-import type { ChatMessage, ChatRequest, Finish, Image, Launch, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
+import type { ChatMessage, ChatRequest, Finish, Image, Launch, Provider, Reading, ReplayBlock, SaidLine, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, CAPPED, shortOf } from '../providers/models.js';
 import { untilFirstWord, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { addUsage, answered, EMPTY_USAGE } from '../providers/types.js';
@@ -46,7 +46,7 @@ export type TurnOptions = {
   /** The user's interrupt (Esc): aborts the round in flight; the partial reply stays. */
   readonly signal?: AbortSignal;
   /** The lines said to this turn while it runs, each handed over once: taken between rounds, where Briefy runs the tools. */
-  readonly inbox?: () => readonly string[];
+  readonly inbox?: () => readonly SaidLine[];
   /** Whether the turn filed any work, off the rows it is kept on, for the receipt (`turn-checked.ts`). */
   readonly filed?: () => boolean;
   /** How many of the thread's oldest tool outputs it no longer sends: the thread's own count, raised here once it is full. */
@@ -129,7 +129,7 @@ const news = (t: TurnOptions, ev: News): void => {
   else if (ev.type === 'thinking') t.bus.emit({ type: 'turn.thinking', turnId: t.turnId, tokens: ev.tokens, ended: ev.ended });
   else if (ev.type === 'calling') t.bus.emit({ type: 'turn.calling', turnId: t.turnId, callId: ev.id, name: ev.name, input: ev.input, lines: ev.lines });
   else if (ev.type === 'unmodeled') t.bus.emit({ type: 'turn.unmodeled', turnId: t.turnId, kind: ev.kind, text: ev.text });
-  else t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: ev.text });
+  else t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: ev.text, ref: ev.ref });
 };
 
 /** **A round's model requests**: as its vendor's loop counted them, else one where Briefy runs the loop, else unknown. */
@@ -331,8 +331,8 @@ const ranOf = (t: TurnOptions): { readonly ran: readonly string[]; readonly open
 
 /** **What was said to the turn since its last round**, each line part of it from here (`turn.steered`): the work goes on
  *  with the line in front of it. A turn being stopped takes none: the line waits for the next. */
-const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted === true ? [] : t.inbox?.() ?? []).map((content) => {
-  t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content });
+const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted === true ? [] : t.inbox?.() ?? []).map(({ text: content, ref }) => {
+  t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content, ref });
   return { role: 'user', content };
 });
 /** **What the model hears between two rounds**: what its calls brought beside their answers, and what was said. */
