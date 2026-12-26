@@ -6,8 +6,8 @@ jobs:
   goal:
     name: hook
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
-    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4, 5, 6] } }
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -19,9 +19,9 @@ jobs:
       - run: npm ci
       - run: sudo apt-get install -y bubblewrap
       - run: npm run build:extension
-      # Four of them side by side, beside other heavy files, as in a full shard.
+      # One process and one home for all of them, as in the shard it hung in; the whole file, its other cases first.
       - run: |
-          for i in 1 2 3 4; do bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/harness/parking.test.ts -t 'raises no card, and its next leg' > "$RUNNER_TEMP/$i.log" 2>&1 & done
-          bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/harness/front-news src/harness/turn > "$RUNNER_TEMP/load.log" 2>&1 &
-          wait
-          for i in 1 2 3 4; do echo "== $i"; grep -aE "HUNG|SEEN|Tests |FAIL|Error" "$RUNNER_TEMP/$i.log" | cut -c1-900 | head -400; done
+          for i in 1 2 3 4 5; do
+            bun --bun node_modules/vitest/vitest.mjs run --configLoader runner src/harness/parking.test.ts src/harness/prove.test.ts src/tools/git.test.ts src/engine/outcomes.test.ts src/harness/install-script.test.ts src/harness/review-state.test.ts src/harness/issues.test.ts src/engine/attach.test.ts > "$RUNNER_TEMP/$i.log" 2>&1
+            echo "== $i"; grep -aE "HUNG|SEEN|Tests |FAIL|Error:" "$RUNNER_TEMP/$i.log" | cut -c1-900 | head -300
+          done
