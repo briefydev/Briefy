@@ -1,16 +1,9 @@
-// **A saved pick follows its model's retirement** (task row 63; the owner, 2026-10-04: "whatever providers we are using
-// they keep on changing or updating their models"). A model the front or a role was pinned to stays the pick until the
-// vendor says it is going: the second vendor dates a retirement and names the model to move to ("GPT-5.5 retires on
-// October 14, 2026. Switch to GPT-6.1 Sol", its catalog on 2026-10-04), and a login whose list no longer carries a model
-// says so by leaving it out. Then the pick moves — to the named model once the date has passed, else to the newest of the
-// gone model's own line, never to an older one — is saved, and is said once on the bus. A choice is never moved while
-// its model is offered: the vendor's newer model is the default's to follow (`front.ts`), not a pick's. Only a family
-// whose door answered this time can say a model is gone: one that did not answer kept its last list, and one whose login
-// lapsed lists nothing at all.
+// **A saved pick follows its model's retirement.** It stays until the vendor retires the model or a login that answered
+// lists it no longer. Then it moves to the model the vendor names, else to the newest of the gone model's own line and
+// never an older one, is saved, and is said once on the bus. A login that did not answer says nothing of its models.
 import type { Config } from '../core/config.js';
 import { isSignIn, type Catalog, type Family, type SignIn } from '../providers/catalog.js';
-import { OWN_CLI_CHAT } from '../providers/index.js';
-import { bareModel, lineOf } from '../providers/models.js';
+import { bareModel, lineOf, ownCodexChat } from '../providers/models.js';
 import { familyOfAdapter, splitIdentity } from '../workers/adapter.js';
 
 type Move = { readonly to: string; readonly said: string };
@@ -38,12 +31,10 @@ export const successorOf = (o: Saved): Move | null => {
   return newer === undefined ? null : { to: newer, said: `${from} is no longer offered` };
 };
 
-/** A saved pick's family and model: a front candidate (`codex-thread:gpt-5.5`) or a worker identity
- *  (`codex:gpt-5.5`), whose adapter runs on a family's login. Null for a bare adapter, and for a local model or an
- *  endpoint of the developer's own — theirs to keep, not a vendor's to retire. Null too for the installed CLI's own row
- *  (`OWN_CLI_CHAT`): its `cli` is no model, and looked up as one it was never in its sign-in's list (2026-11-24). */
+/** The family and model of a saved chat row or worker identity. Null where no sign-in's list answers for it: a bare
+ *  adapter, a local model, an endpoint of yours, and the chat on the installed Codex. */
 export const pickOf = (pick: string): { readonly family: SignIn; readonly model: string } | null => {
-  if (pick === OWN_CLI_CHAT) return null;
+  if (ownCodexChat(pick)) return null;
   const { adapter, model } = splitIdentity(pick);
   const family = isSignIn(adapter) ? adapter : familyOfAdapter(adapter);
   return model === '' || family === null || !isSignIn(family) ? null : { family, model };
@@ -51,8 +42,7 @@ export const pickOf = (pick: string): { readonly family: SignIn; readonly model:
 
 export type Picks = { readonly config: () => Config; readonly save: (patch: Partial<Config>) => Promise<void> };
 
-/** Every saved pick whose model the catalog says is going, moved and saved; what moved, as one line for the bus — '' where
- *  nothing did. */
+/** Moves and saves every pick whose model is going. Answers what moved, as one line for the bus, or ''. */
 export const movePicks = async (picks: Picks, o: { readonly catalog: Catalog; readonly answered: readonly Family[]; readonly now: number }): Promise<string> => {
   const answered = new Set(o.answered);
   const said = new Set<string>();

@@ -115,6 +115,10 @@ export const rowsCalled = <T extends Shown>(rows: readonly T[], word: string): r
   return word === '' ? [] : rows.filter((c) => c.short === word || calledOf(c) === word);
 };
 
+/** Whether a row is the chat on the Codex you installed: its own, `codex-native-thread:cli`, or one of its models', whose
+ *  name follows that. */
+export const ownCodexChat = (candidate: string): boolean => `${candidate}:`.startsWith('codex-native-thread:cli:');
+
 /** A candidate's or a worker's identity (`<path>:<model>`) by its model's short name — what a card names a reviewer by,
  *  never the id it was picked by (task row 107). */
 export const shortOfIdentity = (id: string): string => shortOf(id.includes(':') ? id.slice(id.indexOf(':') + 1) : id);

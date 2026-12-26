@@ -5,7 +5,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, RECAP_ROWS, turnsKept, wordOf, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
+import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, lastSaved, turnsKept, wordOf, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf, searchOpens, toldFirst, type SearchAllowance } from '../providers/search.js'; import { spentToday } from './spend.js';
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
@@ -101,8 +101,8 @@ const guessed = (s: Session, line: string): void => {
 
 /** The chat on `c`, on the conversation its CLI last saved for this folder since it started, whatever another CLI saved after it, or a new one. */
 export const chatOn = (o: SessionDeps, c: Candidate, blank = false): Provider => {
-  const read = blank || c.saves === undefined ? null : o.store.recent(['front.saved'], RECAP_ROWS, undefined, sinceStart(o.store, folderKey(o.cwd, o.repo)));
-  return c.open(openedOn(read?.ok === true ? read.value.findLast((e) => e.type === 'front.saved' && e.by === c.saves) : undefined, c.saves));
+  const row = blank || c.saves === undefined ? undefined : lastSaved(o.store, c.saves, { start: sinceStart(o.store, folderKey(o.cwd, o.repo)) });
+  return c.open(openedOn(row, c.saves));
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string, blank = false): void => {
@@ -113,6 +113,16 @@ export const open = (s: Session, candidate: Candidate, reason: string, blank = f
   [s.history, s.starts, s.recent] = [[], [], s.recent.map((turn) => ({ ...turn, at: undefined }))];
   s.hidden = { count: 0 };
   delete s.tunedTo; delete s.search;
+};
+
+/** **The chat on another row.** Another model of the same chat is named by the next turn, on the thread as it stands; any
+ *  other row, and the same one asked for afresh, closes the chat and opens it there. */
+export const moved = async (s: Session, next: Candidate, reason: string): Promise<void> => {
+  if (next.chat === undefined || next.chat !== s.candidate.chat || next.id === s.candidate.id) { await s.provider.close(); open(s, next, reason); return; }
+  s.o.bus.emit({ type: 'front.selected', candidate: next.id, reason, kept: true });
+  s.candidate = next;
+  delete s.tunedTo; delete s.search;
+  chatIs(next, asideFor(s, null));
 };
 
 /** **The same model opened again**, the old one closed first: on what its CLI saved, unless `blank`; else on nothing. */
@@ -143,7 +153,7 @@ export const readied = (s: Session): void => {
 const dialed = (s: Session): ModelEffort | null => {
   const own = s.provider.tune !== undefined || s.provider.ownEffort === true || s.candidate.model === 'default';
   const chosen = s.o.tasks.effort();
-  return chosen === null && own ? null : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
+  return chosen === null && own ? null : chosen !== null && s.provider.fitsEffort === true ? chosen : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
 };
 
 /** **The effort dial reaches the chat**: set on a session that takes one mid-flight, only when the dial moved. */
@@ -234,7 +244,7 @@ const shared = (s: Session, { turnId, kind, input, bare, from, here, launch, con
     // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
     maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
-    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }) }),
+    ...(launch === undefined ? {} : { launch, anew: () => carriedTo(s, { kind, launch, holds: false, ...(bare === undefined ? {} : { bare }) }), ...(bare === undefined ? {} : { bare: true }) }),
     ...searchOf(s.search),
   },
   dispatcher: s.dispatcher,

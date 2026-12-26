@@ -10,6 +10,7 @@ import { access } from 'node:fs/promises';
 import { quoted } from '../core/shell.js';
 import { splitIdentity, workerOfFront } from '../workers/adapter.js';
 import { keyIn, keysOf, ollamaServing, type AuthStatus } from './auth.js';
+import { ownCodexChat } from './models.js';
 import { OLLAMA_WORDS, windowSaid } from './local-window.js';
 import { endpointRow, endpointWindow } from './server-window.js';
 import type { Config } from '../core/config.js';
@@ -132,7 +133,7 @@ export const roleLogins = async (rows: readonly RoleRoute[], auth: AuthStatus, p
     'raw-ollama': (model) => localLogin(auth, model),
   };
   const loginFor = async (model: string): Promise<LoginRow> => {
-    if (model === 'codex-native-thread:cli') return installed ??= installedStatus();
+    if (ownCodexChat(model)) return installed ??= installedStatus();
     if (model === 'claude-binary:cli') return session ??= installedSession();
     const { adapter, model: named } = splitIdentity(workerOfFront(model) ?? model);
     const check = byAdapter[adapter];

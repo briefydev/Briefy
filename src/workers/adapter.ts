@@ -5,7 +5,7 @@ import type { TextFate } from '../core/words.js'; import type { Size } from '../
 import type { Ground } from '../core/vt-talk.js';
 import type { EventBus, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
 import type { BrowserAccess } from './browser-tool.js'; import type { Profile } from '../core/profile.js'; import type { Result } from '../core/result.js';
-import { bareModel } from '../providers/models.js';
+import { bareModel, ownCodexChat } from '../providers/models.js';
 import type { StreamEvent, Usage } from '../providers/types.js';
 import type { Jail, WorkerNetwork } from './jail.js'; import type { CommandShell, LaunchAsYou } from './open-launch.js';
 import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js'; import type { CallSaid, HeldPush, RoomPush, SessionCall, SessionCalls, SessionReads } from './session-calls.js';
@@ -118,7 +118,7 @@ export const onModelServer = (candidate: string): boolean => splitIdentity(candi
 /** Installed Codex chat owns the ambient login; native workers use a separate profile. ACP also has no task worker.
  *  Nor has a model server (2026-11-28): since its rows stand beside the installed CLIs, a worker's or reviewer's pick
  *  of one was saved as a choice nothing can run, and the picker did not say so. */
-export const runsNoWorker = (candidate: string): boolean => candidate === 'codex-native-thread:cli' || splitIdentity(candidate).adapter === 'acp' || onModelServer(candidate);
+export const runsNoWorker = (candidate: string): boolean => ownCodexChat(candidate) || splitIdentity(candidate).adapter === 'acp' || onModelServer(candidate);
 
 /** **What Briefy can do to a route's running work, declared by the route itself.** Each field is a closed list and
  *  each has a value that says "not here": a control a route lacks is stated, never left to a call that quietly does

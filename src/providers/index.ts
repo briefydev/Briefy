@@ -9,11 +9,12 @@ import { claudeBinaryCandidates, claudeChatProvider } from './claude-chat.js';
 import type { FrontTools } from './mcp-rpc.js';
 import { codexThreadProvider } from './codex-thread.js';
 import { codexChat } from './codex-chat.js';
+import { codexModels } from './codex-models.js';
 import type { HeardLimit } from '../core/meter.js';
 import { nativeChat, nativeSignIn } from './native-chat.js';
 import { nativeProblem } from './native-control.js';
 import { COMPAT, compatFamily, discovered, mergeModels, offered } from './catalog.js';
-import { capabilityOf, costUsd, isModelId, MODELS, modelIds, searchesOnly, shortOf, type Known } from './models.js';
+import { capabilityOf, costUsd, isModelId, MODELS, modelIds, ownCodexChat, searchesOnly, shortOf, type Known } from './models.js';
 import { sessionPlanNow, keyNow, planNow } from './keys.js';
 import { planSaid } from './plan-limits.js';
 import { offlineCandidate } from './offline.js';
@@ -43,6 +44,9 @@ export type Candidate = {
   readonly signIn?: { readonly command: string; readonly args: readonly string[] };
   /** Lazy: plan sessions spawn a CLI on construction, so only selected candidates may open. */
   readonly open: (on?: OpenedOn) => Provider;
+  /** The chat whose turns each name their model: rows with one word are that chat's models, and a pick among them goes on in
+   *  its conversation and its process. */
+  readonly chat?: string;
   /** Whose saved conversations it takes up: rows with one word share them. Only a path opened with `OpenedOn` saves its
    *  own, so a question asked on a fresh connection leaves none in your CLI's list. */
   readonly saves?: string;
@@ -107,7 +111,7 @@ const FACES: Readonly<Record<string, CliFace>> = { 'claude-code': { name: 'Claud
 export const cliFace = (id: string): CliFace => FACES[id === 'codex-native' ? 'codex' : id] ?? { name: id, mark: OTHER_MARK };
 /** The CLI a chat runs its commands in as the user whatever the switch for their own work says, by its name, or '' where that covers it. */
 export const asYouIn = (candidate: string): string => {
-  if (candidate === OWN_CLI_CHAT) return `the installed ${cliFace('codex').name} CLI`;
+  if (ownCodexChat(candidate)) return `the installed ${cliFace('codex').name} CLI`;
   const [family, cli = ''] = candidate.split(':');
   return family === 'acp' ? cliFace(cli).name : '';
 };
@@ -279,16 +283,19 @@ export const unavailableCliChats = async (installed: readonly string[] = []): Pr
   ].join('\n');
 };
 
-/** The installed CLI's default model and login, on the existing app-server and dynamic tool connection.
+/** The installed CLI's default model, and a row for each model it listed, on its login, on the existing app-server and dynamic tool connection.
  *  No private profile, catalog assumption, credential reader or forwarder participates in this path. */
 const ownCliCandidates = (ctx: CandidateContext): Candidate[] => {
   const bin = ctx.cliBin?.() ?? null;
   if (bin === null) return [];
-  return [{
-    id: OWN_CLI_CHAT, model: 'default', mark: OPENAI_MARK, short: `${cliFace('codex').name} · installed CLI`,
-    effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, signIn: { command: 'codex', args: ['login'] },
-    sealed: null, ...codexChat(ctx, bin),
-  }];
+  const row = (at: Pick<Candidate, 'id' | 'model' | 'short'>): Candidate => ({
+    ...at, mark: OPENAI_MARK, chat: OWN_CLI_CHAT, effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, signIn: { command: 'codex', args: ['login'] },
+    sealed: null, saves: 'codex', ...codexChat(ctx, bin),
+  });
+  return [
+    row({ id: OWN_CLI_CHAT, model: 'default', short: `${cliFace('codex').name} · installed CLI` }),
+    ...codexModels().map((model) => row({ id: `${OWN_CLI_CHAT}:${model}`, model, short: model })),
+  ];
 };
 
 /** What the price table cannot speak for (D18): a local model, and a model an endpoint of the developer's own
