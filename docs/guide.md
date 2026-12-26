@@ -1676,8 +1676,13 @@ in the sandbox too:
   sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;
   Briefy reads each one first and holds one that publishes, reads a secret or deletes past the project for your
   card. That is a
-  reading of the command's text, as above. On Cursor and Copilot the card comes only for the calls their CLI asks
-  about; what it allows by itself, Briefy shows and does not hold. The chat says so once, as above.
+  reading of the command's text, as above. Copilot tells Briefy of each call before its own check, so the card comes
+  whatever Copilot's settings allow; ordinary work gets no card from Briefy there. Where the project's settings turn
+  all hooks off, the chat says so before your first line, and Copilot's own questions are the only ones: Briefy then
+  starts it without `COPILOT_ALLOW_ALL`. A Copilot older than 1.0.129 is started without Briefy's hook, and the chat
+  says so too. Briefy asks about the calls that the CLI reports to its hook. Where a call ran without such a report,
+  the chat says so once, after it. On Cursor the card comes only for the calls its CLI asks about; what it allows by
+  itself, Briefy shows and does not hold. The chat says so once, as above.
 - **A line you run yourself, `!npm test`, reaches the chat too.** It runs at once, as you, with no turn of the model. The
   next line you type carries what you ran and what it printed, so you can ask about it. Keys Briefy knows are hidden in
   it, and very long output keeps its start and end.

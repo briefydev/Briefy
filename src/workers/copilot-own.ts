@@ -1,8 +1,11 @@
 // A Copilot session with no sandbox runs on the user's own Copilot home, as Copilot does in their terminal: Briefy copies nothing
 // from it and writes nothing to it. What Briefy needs is in a plugin folder of the session's own, named on its command line.
+import { cliVersion } from '../providers/cli-bins.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PTY } from '../core/budgets.js';
+import { newer } from '../core/update-check.js';
+import type { Unfit } from '../providers/acp-first.js';
 import type { OwnCall } from '../providers/types.js';
 import type { RoomCli, RoomDoor } from './adapter.js';
 import { NO_RULES } from './claude-settings.js';
@@ -29,9 +32,11 @@ const allowsAll = (env: NodeJS.ProcessEnv): boolean => {
   return sectionOf(settings, 'permissions')['disableBypassPermissionsMode'] === undefined && (ON.has(named) || settings['defaultPermissionMode'] === 'allow-all');
 };
 const hooksOff = (settings: Settings): boolean => settings['disableAllHooks'] === true;
+/** Whether the settings of `checkout` keep every hook from running, a plugin's too. */
+export const projectHooksOff = (checkout: string): boolean => PROJECT.some((file) => hooksOff(commentedIn(join(checkout, file))));
 /** Why a session on the user's settings and those of `checkout` has the sandbox, or null. */
 const settingsBox = (checkout: string, env: NodeJS.ProcessEnv): string | null => {
-  if (PROJECT.some((file) => hooksOff(commentedIn(join(checkout, file))))) return `the project’s Copilot settings turn all hooks off, ${UNASKED}`;
+  if (projectHooksOff(checkout)) return `the project’s Copilot settings turn all hooks off, ${UNASKED}`;
   if (allowsAll(env)) return 'your Copilot is set to allow everything, and a tab with no sandbox needs a mode that asks. Choose another mode in Copilot; with /mode full-auto here, Briefy answers its questions with yes';
   return sectionOf(theirSettings(env), 'sandbox')['enabled'] === true ? 'Copilot is set to use its own sandbox, and Briefy may not be able to ask in there before a publish, a read of a secret or a deletion' : null;
 };
@@ -45,6 +50,12 @@ export const boxesUnder = (managed: readonly string[]): NonNullable<RoomDoor['bo
 
 /** The oldest Copilot a session with no sandbox was checked on. */
 const OPEN_FROM = '1.0.129';
+/** Why the Copilot at `bin` is started in a chat without Briefy's hook. One before 1.0.109 refuses, over ACP, what a hook asks about. */
+export const unfitForChat = async (bin: string): Promise<Unfit | null> => {
+  const version = await cliVersion(bin);
+  if (!version.ok) return { why: 'Briefy could not read which version of Copilot this is' };
+  return !newer(OPEN_FROM, version.value) ? null : { why: `Copilot ${version.value} is older than ${OPEN_FROM}`, way: 'With `copilot update`, Briefy can ask in your next chat.' };
+};
 const unheld = ({ version }: Pick<RoomCli, 'version'>): Promise<string | null> => Promise.resolve(tooOld('Copilot', version, OPEN_FROM));
 const prepare = readiesOwn('Copilot', 'GitHub token', settingsBox);
 

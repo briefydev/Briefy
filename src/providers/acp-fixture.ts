@@ -1,12 +1,21 @@
 // An ACP process on pipes, not a process or account. Tests decide when its prompt ends.
 import * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { vi } from 'vitest';
 import { z } from 'zod';
 
 const rpc = z.object({ id: z.union([z.number(), z.string()]).optional(), method: z.string().optional(), params: z.record(z.string(), z.unknown()).optional(), result: z.unknown().optional(), error: z.unknown().optional() });
 export type AcpMessage = z.infer<typeof rpc>;
+
+const hooksFile = z.object({ hooks: z.object({ PreToolUse: z.tuple([z.object({ hooks: z.tuple([z.object({ command: z.string() })]) })]) }) });
+/** The command that a CLI started with these words runs before each call. */
+export const callHookIn = (args: readonly string[]): string => {
+  const plugin = args.find((arg) => arg.startsWith('--plugin-dir='))?.replace('--plugin-dir=', '') ?? '';
+  return hooksFile.parse(JSON.parse(readFileSync(join(plugin, 'hooks.json'), 'utf8'))).hooks.PreToolUse[0].hooks[0].command;
+};
 
 type StandIn = {
   readonly process: childProcess.ChildProcessWithoutNullStreams;

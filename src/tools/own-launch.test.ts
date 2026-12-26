@@ -11,6 +11,7 @@ import { takesYours } from './yours.js';
 import type { ToolContext } from './types.js';
 import type { OwnCall } from '../providers/types.js';
 import { createOwnDoor } from '../harness/own-door.js';
+import { editsDir } from '../harness/snapshot.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { err, ok } from '../core/result.js';
 import type { Way } from '../workers/worker-git.js';
@@ -21,7 +22,7 @@ import { NOT_DIALLED_HERE, type Profile } from '../core/profile.js';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { tempDir } from '../workers/fixture.js';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const line = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true });
@@ -265,6 +266,18 @@ describe('the person’s own launch', () => {
     door.said('u1', '', false);
     await vi.waitFor(() => { expect(events.filter((e) => e.type === 'chat.ran')).toHaveLength(1); });
     expect([cards, lastUndo(events).kind]).toEqual([[], 'call']);
+  });
+
+  it('keeps the project once for a command its CLI asks about too, by the call’s id, and anew for another', async () => {
+    const { dir, ctx } = watchedCtx('own-launch'), { door, asYou } = doorOn(ctx), command = 'touch made';
+    mkdirSync(join(dir, '.git'));
+    const copies = (): number => (existsSync(editsDir()) ? readdirSync(editsDir()).length : 0), before = copies(), made: number[] = [];
+    await asYou.first('u1', line(command), false);
+    for (const id of ['u1', 'u2']) {
+      expect(await door.permit({ kind: 'shell', command }, undefined, id)).toBeNull();
+      made.push(copies() - before);
+    }
+    expect(made).toEqual([1, 2]);
   });
 
   it('asks at a push whatever started it, and once where the command’s own card already named it', async () => {
