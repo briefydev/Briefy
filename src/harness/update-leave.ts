@@ -1,16 +1,11 @@
-// A task left where it stands at an update's deadline (scale step 4; the owner 2026-10-23: "Checkpoint, then cut" and
-// "Re-check at boot"). An update asks every worker for its checkpoint at once (`safe-update.ts`); two minutes on, the old
-// daemon stops anyway, and what still works is cut: its row paused for the update, so the next daemon takes it up by
-// itself (`restart.ts pausedForUpdate`). A task cut while its checks ran keeps the report they were checking, in a file
-// of its own beside the store, and the next daemon runs those checks again on it — no new worker step.
-// Once a task is left, nothing the runner still says of it is kept: its leg or its checks ending as the daemon goes
-// would have overwritten the pause with a failure.
-// **A stop leaves every task as a crash would** (stop means pause): a SIGTERM — a reboot, the supervisor, `kill` — closed
-// the pool under each running task, and the runner wrote it failed ("the pool for this repo has closed", "The installed
-// CLI chat is closed."): nine at once at the 2026-10-29 02:40 reboot, each then a person's `/resume`, while a daemon
-// killed outright left its rows running and the next boot paused and went on with them (`restart.ts cutShort`, E58).
-// At a stop the runner says nothing more of any task, so the store is what that crash leaves, and the boot's one way
-// takes it up.
+// A task left where it stands at an update's deadline. An update asks every worker for its checkpoint at once
+// (`safe-update.ts`); at the deadline the old daemon stops anyway, and what still works is cut: its row paused for the
+// update, so the next daemon takes it up by itself (`restart.ts pausedForUpdate`). A task cut while its checks ran keeps
+// the report they were checking, in a file of its own beside the store, and the next daemon runs those checks again on it.
+// Once a task is left, nothing the runner still says of it is kept: its leg or its checks ending as the daemon goes would
+// overwrite the pause with a failure.
+// **A stop leaves every task as a crash would**: a SIGTERM closes the pool under each running task, and the runner would
+// write it failed. It says nothing more of any task then, so the next boot takes them up its one way (`restart.ts cutShort`).
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';

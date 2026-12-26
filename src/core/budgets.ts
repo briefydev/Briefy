@@ -22,6 +22,7 @@ export const FRONT = {
   accountShare: 0.1, // of the window, and never more than accountTokens: the closing thread's own account of itself
   accountTokens: 4_000,
   cardHoldMs: 20_000, // a card unanswered this long holds only the call that raised it, and the answer goes on
+  stopHoldMs: 1_000, // a stopped turn waits this long for a call that only reads to end by itself, then goes without its answer
   searchesPerTurn: 10, // web searches one turn may make on a key that bills each, a cent apiece
   picturesMost: 20, // pictures in one thread: past it a vendor refuses any whose side is over 2,000 pixels, the earlier ones too
   picturesLine: 4, // pictures one typed line carries
