@@ -22,8 +22,7 @@ import { FOOT, LINE_SIDE, RIM } from '../../../ui/screens/glass.js';
 export type Failure = { readonly row: number; readonly col: number; readonly rule: string };
 
 /** A cell drawing nothing. A continuation column of a wide glyph is not blank. A focused entry's lip
- *  (`sidebar-lift.ts LIP`, the owner, 2026-11-28) is air too: half a cell of the entry's own ground on a blank
- *  row, never text. */
+ *  (`sidebar-lift.ts LIP`) is air too: half a cell of the entry's own ground on a blank row, never text. */
 const LIPS: readonly string[] = Object.values(LIP);
 const air = (grid: Grid, y: number, x: number): boolean => {
   const ch = grid[y]?.[x]?.ch ?? ' ';

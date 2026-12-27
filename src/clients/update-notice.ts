@@ -1,8 +1,8 @@
-// The daemon's half of "a newer Briefy" (T30 row 3): the release's signed `latest.json` read as a window opens and
-// every hour — over `fetch`, a miss ignored — and folded into the config's `update` block. **An install updates itself** (the owner, 2026-10-13, as
-// agent CLIs do): a copy the install laid out (`core/versions.ts`) fetches the newer binary and moves its link
-// (`self-update.ts`), and the daemon restarts onto it at its next safe point (`safe-update.ts`). Each step is said to
-// `phase`, which the status line's pill draws (`clients/update-pill.ts`). `update.auto` false, a checkout or an npm
+// The daemon's half of "a newer Briefy": the release's signed `latest.json` read as a window opens and
+// every hour — over `fetch`, a miss ignored — and folded into the config's `update` block. **An install updates
+// itself**, as agent CLIs do: a copy the install laid out (`core/versions.ts`) fetches the newer binary and moves its
+// link (`self-update.ts`), and the daemon restarts onto it at its next safe point (`safe-update.ts`). Each step is said
+// to `phase`, which the status line's pill draws (`clients/update-pill.ts`). `update.auto` false, a checkout or an npm
 // install: the pill says the release is out. Never a fetch in tests or under an eval set; none with `update.check` false.
 import type { Config } from '../core/config.js';
 import { err, type Result } from '../core/result.js';

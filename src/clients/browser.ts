@@ -87,8 +87,7 @@ export type BrowserDeps = {
 
 export type BrowserLink = {
   readonly status: () => BrowserState;
-  /** Every browser Briefy is connected in now, by name (2026-09-24, the owner: "if the user is using more than one
-   *  browser, it should ask which to connect"): the one driven first, then the ones waiting. */
+  /** Every browser Briefy is connected in now, by name: the one driven first, then the ones waiting. */
   readonly browsers: () => readonly string[];
   /** The browser named driven from here on, and kept driven — bringing another to the front no longer moves it —
    *  until it goes; false when none by that name is connected. */
@@ -97,9 +96,9 @@ export type BrowserLink = {
   readonly key: () => Promise<Result<Key, string>>;
   /** `/browser pair`, `briefy browser pair`: the human line — the state, and the one load step when nothing is on.
    *  `open` is what opens the extensions page in the person's browser: the human line and the door card pass it;
-   *  a line composed to say why a goal failed never does. The step was opened whenever it was *spelled* — the
-   *  picker's error lines went through it too — so a run with nobody to act (full-auto, a worker's ask) threw
-   *  Brave onto its extensions page and then reported done (the owner's other machine, 2026-09-21). */
+   *  a line composed to say why a goal failed never does. Opened whenever it is *spelled* — the picker's error lines
+   *  come through here too — it would throw the browser onto its extensions page in a run with nobody to act
+   *  (full-auto, a worker's ask). */
   readonly pair: (o?: { readonly open?: boolean }) => string;
   /** An extension asked for the key a moment ago and is not on the socket yet: worth a short wait, not a card. */
   readonly coming: () => boolean;
@@ -227,9 +226,9 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     live.missed += 1;
     tell(live.peer, { type: 'ping', t: Date.now() });
   };
-  /** Every other browser with Briefy in it (2026-09-24, the owner: "whichever browser he is using"): paired, kept
-   *  open — never closed for the newer one, which had two browsers throw each other off for ever — and waiting.
-   *  The one the person brings to the front is driven (`focused`); the one driven is `live.peer`. */
+  /** Every other browser with Briefy in it: paired, kept open — never closed for the newer one, or two browsers throw
+   *  each other off for ever — and waiting. The one the person brings to the front is driven (`focused`); the one
+   *  driven is `live.peer`. */
   const standby = new Set<Peer>();
   /** Each browser's name, as its hello said it: what the log calls it whenever it is driven. */
   const names = new WeakMap<Peer, string>();

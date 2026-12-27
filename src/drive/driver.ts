@@ -232,8 +232,8 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
         return obstacle(`navigate ${step.url} refused: outside the goal's scope`, before);
       }
       const acts = s.steps.slice(s.at + 1).filter(isWrite).map(stepSaid).join(', ');
-      // Full-auto asks nobody (the owner, 2026-09-24), and a write off the goal's sites is what a page's words would
-      // steer a planner to: refused as a read is, never carried out unasked.
+      // Full-auto asks nobody, and a write off the goal's sites is what a page's words would steer a planner to:
+      // refused as a read is, never carried out unasked.
       if (d.profile() === 'full-auto') {
         d.log(`${d.words.hands}: refused navigate ${step.url} — writes outside the goal's scope (${scopeSaid(scope)}), and full-auto asks nobody`);
         return obstacle(`navigate ${step.url} refused: writes outside the goal's scope`, before);
@@ -272,9 +272,9 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** An ask the planner answers itself: a decision on full-auto, never a login or a code only the person holds. A
    *  removal it decides on stays the person's: the press it plans is declared `removes`, and carded on every dial. */
   const decides = (step: Extract<PlanStep, { step: 'ask' }>): boolean => d.profile() === 'full-auto' && step.for !== 'login' && step.for !== 'code';
-  /** An `ask` on full-auto (the owner, 2026-09-24: "I'm in fully auto mode and it keeps asking me"): nobody is
-   *  asked a decision. The screen is read again and the planner decides as a careful user would — twice at most.
-   *  A secret only the person holds — a login nobody kept, a code, a CAPTCHA — is no decision, and is still asked. */
+  /** An `ask` on full-auto: nobody is asked a decision. The screen is read again and the planner decides as a careful
+   *  user would — twice at most. A secret only the person holds — a login nobody kept, a code, a CAPTCHA — is no
+   *  decision, and is still asked. */
   const alone = (what: string): Promise<Stop | null> => {
     if (s.alone >= ALONE_MAX) return Promise.resolve(stop(`the planner kept asking on full-auto: ${what}`));
     s.alone += 1;

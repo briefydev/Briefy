@@ -1,6 +1,6 @@
-// Row 52, item 3: a fact is reconfirmed by being used, not by being typed again. On the owner's store not one of 61
-// worker facts was ever reconfirmed (2026-10-03): a worker repeating a lesson reworded it, and the curator only renews
-// an exact repeat. The brief now prints each fact's id, and the report says which ids the work stood on.
+// A fact is reconfirmed by being used, not by being typed again: a worker repeating a lesson rewords it, and the
+// curator only renews an exact repeat. The brief prints each fact's id, and the report says which ids the work stood
+// on.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MEMORY } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';

@@ -1,11 +1,11 @@
-// Routines (2026-09-24, "beat Jev in every area"; Agentic Plan Caching, NeurIPS 2025; WALT, ICLR 2026): a goal done on
-// a site is a routine of that site with blanks — the texts its goal spelled and its steps typed. "search flights from
-// Zürich to London" kept is "search flights from {1} to {2}" for the next goal of that kind: the same steps, the
-// blanks filled with the new goal's words, and no planner turn. Nothing new is stored: a routine is read off the
-// flows the site keeps (`flows.ts`). A goal is matched by its words first — the routine's fixed words in order, the
-// blanks anything — at no cost; failing that, one small call on the cheapest door picks among the site's routines
-// closest to it and fills the blanks, or says none. A filled routine is new values on proven steps, not proof: the
-// validator judges it every time, and a routine that stops is the planner's again, its source flow untouched.
+// Routines (after Agentic Plan Caching, NeurIPS 2025, and WALT, ICLR 2026): a goal done on a site is a routine of that
+// site with blanks — the texts its goal spelled and its steps typed. "search flights from Zürich to London" kept is
+// "search flights from {1} to {2}" for the next goal of that kind: the same steps, the blanks filled with the new
+// goal's words, and no planner turn. Nothing new is stored: a routine is read off the flows the site keeps
+// (`flows.ts`). A goal is matched by its words first — the routine's fixed words in order, the blanks anything — at no
+// cost; failing that, one small call on the cheapest door picks among the site's routines closest to it and fills the
+// blanks, or says none. A filled routine is new values on proven steps, not proof: the validator judges it every time,
+// and a routine that stops is the planner's again, its source flow untouched.
 import type { PlanStep } from './plan.js';
 import type { Once } from '../harness/answerer.js';
 import { GOAL } from '../core/budgets.js';

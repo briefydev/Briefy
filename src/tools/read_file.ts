@@ -20,11 +20,10 @@ const looksBinary = (buf: Buffer): boolean => buf.subarray(0, SNIFF_BYTES).inclu
 const tooBig = (path: string, bytes: number): string =>
   `${path} is a PDF of ${megabytes(bytes)}, and one of ${megabytes(PDF_BYTES)} at most is shown whole. Read its text, or take out the pages you need, with the shell`;
 
-/** The manager may look, never do: read-only, and never at a worker's own sandbox — a task's files stay behind
- *  the OS jail (M11), unaffected by this. But a person dragging in a screenshot from Downloads is not a model
- *  wandering the filesystem on its own; the two calls for different boundaries, so this one has none beyond
- *  what this OS account can already read (R27, the owner: a developer used to another coding agent won't
- *  accept a boundary here that agent doesn't have). */
+/** The manager may look, never do: read-only, and never at a worker's own sandbox — a task's files stay behind the OS
+ *  jail, unaffected by this. But a person dragging in a screenshot from Downloads is not a model wandering the
+ *  filesystem on its own; the two calls for different boundaries, so this one has none beyond what this OS account can
+ *  already read: a developer used to another coding agent won't accept a boundary here that agent doesn't have. */
 export const readFileTool = defineTool({
   name: 'read_file',
   description: 'Read a file by path — inside the repo, or anywhere else on this machine (e.g. where a dropped screenshot or log file actually lives). Up to 2,000 whole lines a call; when there is more, `next` is the line to read from, and `nextChar` the character in it where one line is longer than a call holds (pass it as `from_char`). A PNG, JPEG or PDF is shown to you. Other binary files are refused with a plain reason.',

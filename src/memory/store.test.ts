@@ -72,8 +72,8 @@ describe('store', () => {
     store.close();
   });
 
-  // 2026-09-25 (the owner's #83): a worker's pane read back is its calls and words, never its usage rows — a third of
-  // a task's events on the owner's store — so the read names its types and gets the newest of them, oldest first.
+  // A worker's pane read back is its calls and words, never its usage rows — about a third of a task's events — so the
+  // read names its types and gets the newest of them, oldest first.
   it("reads one task's events of the given types only, the newest of them, oldest first", () => {
     const store = seedStore([]);
     const tool = (taskId: string, seq: number) => ({ type: 'worker.tool' as const, taskId, workerId: 'w', name: 'Read', input: {}, parent: null, id: `c${String(seq)}`, seq, at: seq });
@@ -180,9 +180,9 @@ describe('store', () => {
     } finally { migrated.value.close(); }
   });
 
-  // Row 20 (the owner, 2026-09-16: a finished row stays in the crew "until a user removes it"). The removal is a
-  // fact about the row, kept on it (v22 `dismissed_at`, 0 for a row in the crew) so the next client reads the same
-  // crew as the one that removed it; a task started again is back in it.
+  // A finished row stays in the crew until the user removes it. The removal is a fact about the row, kept on it (v22
+  // `dismissed_at`, 0 for a row in the crew) so the next client reads the same crew as the one that removed it; a task
+  // started again is back in it.
   it('keeps when a row was dismissed from the crew, and 0 for a row that was not', () => {
     const opened = openStore(':memory:');
     if (!opened.ok) throw opened.error;
@@ -244,8 +244,7 @@ describe('store', () => {
       expect(store.findReceipt('refused')).toEqual({ ok: true, value: null });
       expect(raw.prepare('SELECT count(*) AS n FROM receipts').get()?.['n']).toBe(2000);
       // Read last: the plan's statement holds its read of the file until this connection closes. Every save prunes, so the prune reads no event's body to learn which receipts are referenced: one pass over the
-      // index of those references, and an unsettled record's alert sought among its own task's events (the owner's
-      // store, 2026-11-23: 0.2-1.8 s of the daemon's loop a save, every completion and alert body read twice).
+      // index of those references, and an unsettled record's alert sought among its own task's events.
       const reads = raw.prepare(`EXPLAIN QUERY PLAN ${PRUNE_RECEIPTS}`).all('k', 2000).map((row) => String(row['detail']).replace('COVERING ', '')).filter((step) => /^(?:SCAN|SEARCH) (?:events|e)\b/.test(step));
       expect(reads.toSorted()).toEqual(['SCAN events USING INDEX events_receipt', 'SEARCH e USING INDEX events_task (task_id=?)', 'SEARCH e USING INDEX events_task (task_id=?)']);
       expect(eventColumnsRead(raw, PRUNE_RECEIPTS)).toBe(0);

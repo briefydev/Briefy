@@ -43,8 +43,8 @@ describe('the board tool (know)', () => {
     c.store.updateTask(b.value, { state: 'running', adapter: 'raw-openai', lastAction: 'Read src/x.ts' });
     const text = boardText(c.store, { all: false });
     expect(text).toContain('#1 · done · implement · no worker yet · $0.42 · branch briefy/task-1 · add a readme [12 of 33 characters of the brief shown; board with id "1" has it whole] · summary: README added');
-    // Who pays, and no `$0.00` for a turn not billed yet: on that, the chat told the owner a key worker ran on his
-    // plan (step 4, 2026-10-12 t15).
+    // Who pays, and no `$0.00` for a turn not billed yet: on that, the chat would tell the user that a key worker runs
+    // on their plan.
     expect(text).toContain('#2 · running · investigate · raw-openai · paid by your API key · no cost billed yet — a turn is billed when it ends · no branch · why does the build fail · last: Read src/x.ts');
     // The model, the limits and the spend, in `/status details`' own words: no typed line carries them.
     const commands: string[] = [];
@@ -233,7 +233,7 @@ describe('the act tool (act)', () => {
     expect(act.askedOf?.({ verb: 'pr', id: '#1', text: '' })).toBe('push #1’s branch to origin, and open its pull request where origin is on GitHub?');
   });
 
-  // The owner, 2026-11-30: "undo that" in the chat is `^Z` itself — the daemon's one undo, answered in its own words.
+  // "Undo that" in the chat is `^Z` itself — the daemon's one undo, answered in its own words.
   it('takes back through ^Z’s own door with one confirm on its turn, and says what it said', async () => {
     const asked: string[] = [];
     // The door asks the chat's confirm of the step the log picked, as `undo-door.ts` does, and answers as ^Z would.
@@ -365,8 +365,7 @@ describe('the git tool (know and act)', () => {
     expect(await git.invoke({ args: ['status'] }, { ...c, repo: '' })).toEqual({ ok: true, value: NO_REPO });
   });
 
-  // The owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows". A merge, reset or stash was refused
-  // with "delegate it"; it runs on the person's checkout behind the dial now, the project kept for ^Z first.
+  // A merge, reset or stash runs on the person's checkout behind the dial, the project kept for ^Z first.
   it('runs a checkout change behind the dial, kept for ^Z first: no card on full-auto, one at manual', async () => {
     const repo = await tempRepo();
     const ask = vi.fn().mockResolvedValue('n');
@@ -501,9 +500,8 @@ describe('the git tool (know and act)', () => {
     expect(await git.askedOf?.({ args: ['push', '--delete', 'origin', 'old'] }, { repo })).toBe('run “git push --delete origin old” in this checkout? origin is https://example.com/me/app.git');
   });
 
-  // T32 (the owner, 2026-09-20): the model was told to use this tool, ran `git init` in a folder with no repo, and
-  // read "not a git repo — nothing to run git in" from it — so the owner typed `git init` by hand. `init` where
-  // there is no repo is the offer: the same card, the same first commit, the same re-attach as `/init`.
+  // The model is told to use this tool, so `git init` in a folder with no repo must not read "not a git repo" from it.
+  // `init` where there is no repo is the offer: the same card, the same first commit, the same re-attach as `/init`.
   it('runs /init for `git init` in a folder that is not a repo, with no permission card of its own', async () => {
     const c = { ...toolCtx(await tempRepo()), repo: '' };
     expect(await git.invoke({ args: ['init'] }, c)).toEqual({ ok: true, value: 'ran /init' });

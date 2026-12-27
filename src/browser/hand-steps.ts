@@ -1,11 +1,10 @@
-// The browser's own hands, as the planner writes them (2026-09-24, the owner: "it should be able to do anything —
-// lets not limit things"). The page's runner (`protocol.ts step`) clicks and types as a script can; these are what
-// a person does that a script cannot: a pointer held down along any path — a drag, a signature, a line on a
-// canvas, a right-click, a double-click — real keys, the wheel over a map, a file put into a picker or dropped on
-// a zone, a paste of text or an image, and code run in the page for what no hand reaches. Each names where by an
-// element's ref — `dx`/`dy` a fraction of its box, the centre when unsaid — or by viewport pixels, `x`/`y`, for a
-// canvas read off a picture. The daemon makes them (`hand-acts.ts`) with the browser's own debugger, on either
-// backend, between the runner's batches (`hand-run.ts`).
+// The browser's own hands, as the planner writes them. The page's runner (`protocol.ts step`) clicks and types as a
+// script can; these are what a person does that a script cannot: a pointer held down along any path — a drag, a
+// signature, a line on a canvas, a right-click, a double-click — real keys, the wheel over a map, a file put into a
+// picker or dropped on a zone, a paste of text or an image, and code run in the page for what no hand reaches. Each
+// names where by an element's ref — `dx`/`dy` a fraction of its box, the centre when unsaid — or by viewport pixels,
+// `x`/`y`, for a canvas read off a picture. The daemon makes them (`hand-acts.ts`) with the browser's own debugger, on
+// either backend, between the runner's batches (`hand-run.ts`).
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';

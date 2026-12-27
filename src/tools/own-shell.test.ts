@@ -81,8 +81,8 @@ describe('a command in the model’s own harness', () => {
     await vi.waitFor(() => { expect(lastUndo(events).kind).toBe('call'); });
   });
 
-  // The owner, 2026-12-16: on full-auto nothing waits on a card for a look or a secret, on any route. This CLI runs its
-  // own command, so nothing here can keep Briefy's own home read-only for it: the call is answered at once instead.
+  // On full-auto nothing waits on a card for a look or a secret, on any route. This CLI runs its own command, so
+  // nothing here can keep Briefy's own home read-only for it: the call is answered at once instead.
   it('answers at once on full-auto for a secret, a file where keys are kept and Briefy’s own home, with no card', async () => {
     const { dir, door, cards } = at('full-auto');
     writeFileSync(join(dir, '.env'), 'KEY=1\n');

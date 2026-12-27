@@ -1,5 +1,5 @@
-// `briefy memory import` (scale step 4, one writer; the owner 2026-10-22: "Through the daemon"): while a daemon runs, the
-// file goes to it and this process never opens the store; with none, this process imports straight into the store.
+// `briefy memory import` (one writer): while a daemon runs, the file goes to it and this process never opens the store;
+// with none, this process imports straight into the store.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';

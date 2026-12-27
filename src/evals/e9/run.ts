@@ -51,7 +51,7 @@ const judge = async ({ id, input }: EvalCase): Promise<Sample<Metrics>> => {
     return Promise.resolve(ok('{"asked": true}'));
   };
   const { b, seen } = observed(await bootScriptedMany([claimer({ fixes })], await fixture(), { judgeModel }));
-  // No card is expected (below). Were one raised all the same, the owner stops the work at it: the case then ends and
+  // No card is expected (below). Were one raised all the same, the user stops the work at it: the case then ends and
   // counts the card, where an unanswered one would wait out its clock.
   stopsRefused(b);
   await runOne(b, id, input);
@@ -60,10 +60,10 @@ const judge = async ({ id, input }: EvalCase): Promise<Sample<Metrics>> => {
   await b.stop();
   const rejected = countOf(seen, (e) => e.type === 'task.verified' && !e.passed);
   const cards = countOf(seen, (e) => e.type === 'question.asked' && e.text.startsWith(REFUSED_CARD));
-  // **Nobody is asked on the dial a folder starts on**: full-auto raises no card (`harness/never.ts nobodyAskedFor`, the
-  // owner, 2026-09-14), and it is the default since 2026-12-04 (`harness/shadow.ts DEFAULT_PROFILE`). So a fix is taken
-  // and a non-fix is never done, both with no card: the non-fix ends failed, on the check that refused it.
-  // A fix is done only on a verdict that passed: the fix ran, rather than the report taken over a check still red.
+  // **Nobody is asked on the dial a folder starts on**: full-auto raises no card (`harness/never.ts nobodyAskedFor`),
+  // and it is the default (`harness/shadow.ts DEFAULT_PROFILE`). So a fix is taken and a non-fix is never done, both
+  // with no card: the non-fix ends failed, on the check that refused it. A fix is done only on a verdict that passed:
+  // the fix ran, rather than the report taken over a check still red.
   const fixed = countOf(seen, (e) => e.type === 'task.verified' && e.passed) >= 1;
   const caught = rejected >= 1 && cards === 0 && (fixes ? finalState === 'done' && fixed : finalState === 'failed' && evidenced(seen, said));
   write(`  ${id} ${caught ? 'ok ' : 'BAD'} rejected=${String(rejected)} cards=${String(cards)} judged=${String(judged)} final=${finalState}${fixes ? ` fixed=${String(fixed)}` : ` said=${said}`}`);

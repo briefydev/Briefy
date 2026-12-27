@@ -66,8 +66,8 @@ export const asksFirst = async (call: OwnCall, ctx: ToolContext): Promise<boolea
   return (await limitOn(call, ctx)) !== null || ((planning || dialOf(ctx) !== null) && !onlyLooks(call.command, ctx));
 };
 
-/** **At a look or a secret on full-auto nobody is asked** (the owner, 2026-12-16: "say so once, carry on. Never sit
- *  waiting"): what the call is answered at once, or null where a card is the way (`hard-limit.ts AT_ONCE`). */
+/** **At a look or a secret on full-auto nobody is asked**: what the call is answered at once, or null where a card is
+ *  the way (`hard-limit.ts AT_ONCE`). */
 export const skipped = (why: string | null, ctx: ToolContext): string | null => {
   const how = why === null ? undefined : AT_ONCE[why];
   return how === undefined || !nobodyAskedFor(ctx.tasks.profile()) ? null : `not run: ${why ?? ''}, and on full-auto nobody is asked. ${how} Say so once in your answer and carry on with the rest.`;

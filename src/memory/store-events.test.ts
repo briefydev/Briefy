@@ -327,8 +327,8 @@ describe('finished work sealed into a tape', () => {
     store.close();
   });
 
-  // A pane scrolled back through the longest log on the owner's store (#543, 26,468 events), a page per step: every
-  // event once and in order, the live rows after the tape joined to it, and the tape decompressed once for them all.
+  // A pane scrolled back through a long log, a page per step: every event once and in order, the live rows after the
+  // tape joined to it, and the tape decompressed once for them all.
   it('pages back through a long tape and its live rows by seq, every event once, decompressing the tape once', () => {
     const store = seedStore([]);
     const progress = (seq: number): Stamped => ({ type: 'task.progress', taskId: '543', check: 'test', ok: true, ms: 52, runs: 1, seq, at: seq, repo: '/r' });

@@ -25,9 +25,8 @@ const DENY = 'deny';
 const SKIP = 'skip';
 
 /** Why a goal has no hands, said so the chat can act on it: a browse worker is a pooled worker, and a pool needs a
- *  git repo (`booted.ts absentReason`). The owner's walk, 2026-12-04: in a folder with no git the old line, "no pooled
- *  browse worker is available for this chat drive", named no cause and no way out, so the chat launched the user's
- *  browser itself from its jailed shell, where it cannot register a window, and macOS reported three crashes. */
+ *  git repo (`booted.ts absentReason`). A line that names no cause and no way out has the chat launch the user's
+ *  browser itself from its jailed shell, where it cannot register a window and macOS reports a crash. */
 export const noHands = (repo: string): string =>
   `${repo === '' ? 'this folder is not a git repo, so no browse worker can start here: setting git up here (git init) lets do and check run' : 'no browse worker is free on this daemon for a goal'}. read still works. Do not start a browser from the shell instead: the shell's jail cannot open a browser window, and the browser crashes`;
 

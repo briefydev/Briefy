@@ -42,8 +42,8 @@ export const SECRETS_V26: readonly string[] = ['CREATE TABLE IF NOT EXISTS secre
 /** v33 (plan step 2c): a door's token, sealed. */
 export const DOORS_V33: readonly string[] = ['CREATE TABLE IF NOT EXISTS doors (name TEXT PRIMARY KEY, at INTEGER NOT NULL, token BLOB NOT NULL)'];
 
-/** The key beside the store: read when it is there, made — and kept for the owner alone — when it is not. Named only once
- *  it is whole: half a key would open nothing sealed under it, at every start after. */
+/** The key beside the store: read when it is there, made — and kept for the user alone — when it is not. Named only
+ *  once it is whole: half a key would open nothing sealed under it, at every start after. */
 const keyAt = (file: string | null): Buffer => {
   if (file === null) return randomBytes(KEY_BYTES);
   const kept = attempt(() => readFileSync(file));

@@ -453,7 +453,7 @@ describe('the chat’s own tools over stdio', () => {
   });
 
 
-  // A plan worker runs the installed CLI, its browser on this bridge (the owner, 2026-10-29).
+  // A plan worker runs the installed CLI, its browser on this bridge.
   it('carries task-owned MCP images directly and refuses malformed results and revoked owners', async () => {
     const room = chatRoom('/r');
     const bridge = createToolBridge('/r');
@@ -560,7 +560,7 @@ describe('the chat’s own tools over stdio', () => {
       cli.tool({ sessionUpdate: 'tool_call', ...toolCall, status: 'pending' }, 'another-session');
       expect(room.seen.filter((e) => e.type === 'tool.called')).toEqual([]);
       cli.tool({ sessionUpdate: 'tool_call', ...toolCall, status: 'pending' });
-      // The owner, 2026-11-30 (D1/D2): an edit ^Z puts back runs with no card at auto-edits, on every route.
+      // An edit ^Z puts back runs with no card at auto-edits, on every route.
       const allowed = cli.request('edit', 'session/request_permission', { sessionId: 's1', toolCall, options: [{ kind: 'allow_once', optionId: 'once' }] });
       expect((await allowed).result).toEqual({ outcome: { outcome: 'selected', optionId: 'once' } });
       expect(room.asker.pending()).toEqual([]);

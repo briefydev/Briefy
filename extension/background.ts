@@ -305,8 +305,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && ('token' in changes || 'port' in changes)) repaired(changes);
 });
 chrome.tabs.onCreated.addListener(pushTabs);
-// The person came to this browser (2026-09-24, "whichever browser he is using"): with Briefy in two, this one is
-// driven from now. A focus leaving for another app says nothing.
+// The person came to this browser: with Briefy in two, this one is driven from now. A focus leaving for another app
+// says nothing.
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
   void tabsNow().then((tabs) => { send({ type: 'focused', tabs }); });

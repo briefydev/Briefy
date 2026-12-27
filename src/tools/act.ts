@@ -17,14 +17,11 @@ type Verb = (typeof VERBS)[number];
 /** What each verb changes: nothing (a read), the board or a worker or your checkout (an act you asked for in
  *  your own line, so no second card), or the world outside this machine.
  *
- *  **The middle row is `yours`, not `read`** (2026-09-22 row 1). It was written as `read` because the line that
- *  asks for a merge is the developer's own and a card on top of it is a second ask — true of a typed line, and
- *  false of the turn the daemon wakes this session with when a task lands. On one of those the front read
- *  "#4 done … /merge 4 lands it" and landed four files on the developer's `main` under `auto-edits`, having
- *  asked nobody; on the identical event for #1 the same model had offered instead. Whether your branch lands in
- *  your tree cannot be a model's judgement. These verbs still run uncarded on a line you typed, and on a turn
- *  nobody typed they are nobody's (`harness/dispatch.ts`) — except where the owner has taken the full-auto
- *  switch for this repo, which is the one dial on which Briefy acts unasked at all. */
+ *  **The middle row is `yours`, not `read`**. The line that asks for a merge is the developer's own, and a card on top
+ *  of it is a second ask — true of a typed line, and false of the turn the daemon wakes this session with when a task
+ *  lands. Whether your branch lands in your tree cannot be a model's judgement. These verbs run uncarded on a
+ *  line you typed, and on a turn nobody typed they are nobody's (`harness/dispatch.ts`) — except where the user has
+ *  taken the full-auto switch for this repo, which is the one dial on which Briefy acts unasked at all. */
 const PERMISSION: Readonly<Record<Verb, Permission>> = {
   report: 'read', diff: 'read', trace: 'read', audit: 'read',
   kill: 'yours', pause: 'yours', resume: 'yours', tell: 'yours', mode: 'yours', review: 'yours', merge: 'yours',
@@ -35,12 +32,12 @@ const PERMISSION: Readonly<Record<Verb, Permission>> = {
   publish: 'ask',
   race: 'ask',
   // A line on a clock is set on its command's own card (`every.ts`), and each run is carded as that line is. Taking one
-  // off asks nothing there, so the verb stays the owner's line's.
+  // off asks nothing there, so the verb stays the user's line's.
   every: 'yours',
   // A window on the person's own screen (`harness/show-file.ts`): asked for in their line, and nobody's on a turn
   // nobody typed — news that lands at night opens no Finder.
   show: 'yours',
-  // `^Z` in words (the owner, 2026-11-30): its one confirm is its own (`undone`), so no card goes on top of it.
+  // `^Z` in words: its one confirm is its own (`undone`), so no card goes on top of it.
   undo: 'yours',
 };
 
@@ -54,9 +51,8 @@ const CHANGES: ReadonlySet<Verb> = new Set(['merge', 'resume', 'undo', 'race']);
 const ID = /^(?:g?\d+|all)$/u;
 const TAKES_ID: ReadonlySet<Verb> = new Set(['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'tell', 'review', 'report', 'diff', 'trace']);
 
-// The fifth walk, 2026-11-29: the owner wrote why a held task could go on in a plain line; the chat resumed it in its own
-// words, the door refused them as Briefy's, and the chat said "send /resume 15 yourself". The door stays shut to Briefy's
-// words; the owner's go through where the chat passes them as typed (`tell-card.ts ownWords`).
+// The user may write in a plain line why a held task can go on. The door stays shut to Briefy's own words; the user's
+// go through where the chat passes them as typed (`tell-card.ts ownWords`).
 const HELP = [
   'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, each line of theirs whole, exactly as they typed them, never yours) · drop a task (branch, PR, checkout) · merge a done task',
   '· pr pushes a done task or goal, opens its pull request, and on full-auto merges it once its checks are green',
@@ -67,8 +63,8 @@ const HELP = [
   '· publish, race and a new every each run once the user says yes on their card.',
   'report/diff/trace read one task: its full report (changes, decisions, findings, lessons); its diff; its last events.',
   '· audit runs this repo’s own dependency audit (no id) and lists its known vulnerabilities — when the user asks about vulnerable, outdated or insecure dependencies.',
-  // The owner, 2026-11-29: the chat ran `open -R` in its jailed shell, read exit 0 and said Finder was open. Nothing was.
-  // That nothing sees the window is said by the act's own answer, when it runs (`show-file.ts SEEN`).
+  // `open -R` in the chat's jailed shell exits 0 and opens nothing. That nothing sees the window is said by the act's
+  // own answer, when it runs (`show-file.ts SEEN`).
   '· show (text: a path inside this project folder, or "" for the folder itself) shows it in the user’s file manager — with no card, the way to put a file on their screen.',
   '· undo (no id or text) takes back the newest step, as ^Z does, not /undo — only when the user asks to take something back; say what its answer says.',
 ].join(' ');
@@ -95,7 +91,7 @@ const notUndone = (input: { readonly id: string; readonly text: string }, ctx: P
   return ctx.turnDoor === 'remote' ? notFromAPhone('undo') : null;
 };
 
-/** **"Undo that"** (the owner, 2026-11-30): the daemon's own `^Z` — the newest thing it can take back and its answer — never
+/** **"Undo that"**: the daemon's own `^Z` — the newest thing it can take back and its answer — never
  *  a second undo. The log picks the step, not the user's words, so **every** undo here is one confirm on this turn naming
  *  it, asked in place of the key's (Esc takes it down); a phone's turn takes nothing back, as a phone's `^Z` cannot. */
 const undone = async (input: { readonly id: string; readonly text: string }, ctx: ToolContext): Promise<Result<string, string>> => {

@@ -1,11 +1,10 @@
-// Reconfirm by use (row 52, item 3). A fact used to live on only when its exact text was proposed again, and a worker
-// repeating a lesson rewords it: on the owner's store not one of 61 worker facts was ever renewed (2026-10-03). Now
-// the brief prints each recalled fact's id (`compile.ts cited`), and a task that passed says which ids its work stood
-// on and which it found wrong. What it used lives on from that day; what it found wrong is shortened when it is a
-// worker's own, and only said when it is anyone else's — a worker's word never ends a fact that outranks it
-// (`curator.ts` TRUST, A1). Codex keeps the same count for its own memories: `usage_count` and `last_usage` in
-// `~/.codex/memories_1.sqlite`, and the SQL in CLI 0.157.1 keeps a memory while its last use is recent and ranks by
-// the count. Only that much is taken: the count and the expiry already on every row here, no new column.
+// Reconfirm by use. A fact renewed only when its exact text is proposed again is hardly ever renewed, since a worker
+// repeating a lesson rewords it. So the brief prints each recalled fact's id (`compile.ts cited`), and a task that
+// passed says which ids its work stood on and which it found wrong. What it used lives on from that day; what it found
+// wrong is shortened when it is a worker's own, and only said when it is anyone else's — a worker's word never ends a
+// fact that outranks it (`curator.ts` TRUST, A1). Codex keeps the same count for its own memories: `usage_count` and
+// `last_usage` in `~/.codex/memories_1.sqlite`, and the SQL in CLI 0.157.1 keeps a memory while its last use is recent
+// and ranks by the count. Only that much is taken: the count and the expiry already on every row here, no new column.
 import { MEMORY } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import type { Report } from '../workers/report.js';

@@ -1,17 +1,14 @@
-// E134 — **the front does not merge into your checkout unasked** (2026-09-22 row 1), on a real repo and a real
-// merge.
+// E134 — **the front does not merge into your checkout unasked**, on a real repo and a real merge.
 //
-// The drive, 2026-09-22: task #4 finished, the daemon woke the front with `event: task #4 done … /merge 4 lands
-// it`, and the front's model called the merge itself — four files onto `main` of the developer's working
-// checkout. The repo was not in full-auto and the dial on screen read `auto-edits`. On the identical event for
-// #1 the same model had *offered* instead. So whether your branch lands in your tree was a model's judgement,
-// twice, differently — while the walk-away card sells merging-on-its-own as the thing you switch **on**.
+// A finished task wakes the front with `event: task #4 done … /merge 4 lands it`. On that same event a model may offer
+// the merge or call it itself, onto `main` of the developer's working checkout. Whether your branch lands in your tree
+// cannot be a model's judgement: merging on its own is the thing you switch **on**.
 //
-// The act was labelled `read` in the front's own permission table ("an act you asked for in your own line, so no
-// second card"), which is true of a line you type and false of a turn nobody types. So:
-//   1. woken by a landing under `auto-edits`, a merge is one card (since 2026-12-16), and a no leaves the tree as it was
+// An act you asked for in your own line needs no second card, which is true of a line you type and false of a turn
+// nobody types. So:
+//   1. woken by a landing under `auto-edits`, a merge is one card, and a no leaves the tree as it was
 //   2. the same call on a line you typed lands it, exactly as before
-//   3. where the owner **took** the full-auto switch for this repo, the news is acted on: that is the promise
+//   3. where the user **took** the full-auto switch for this repo, the news is acted on: that is the promise
 //   4. full-auto merely *asked for* — shadow — is not taking it: the same card there
 //   5. and the front can still do its job on that turn: read the board, read the report, read the log
 //
@@ -59,8 +56,8 @@ type Stand = {
 };
 
 /** One finished task on its own branch, and a front attached to the repo it would land in. Moving the dial raises no
- *  card (the owner, 2026-11-30): the switch is taken only where a case says the owner took it, which is exactly the one
- *  line cases 3 and 4 differ by. The folder starts on auto-edits, the dial the drive was on, and every card is answered no. */
+ *  card: the switch is taken only where a case says the user took it, which is exactly the one line cases 3 and 4
+ *  differ by. The folder starts on auto-edits, the dial the drive was on, and every card is answered no. */
 const stand = async (): Promise<Stand> => {
   const repo = await fixtureRepo(REPO, 'init');
   gitIn(repo, ['checkout', '-q', '-b', BRANCH]);
@@ -137,7 +134,7 @@ const ending = async (s: Stand, lines: Checks & { readonly ok: boolean }): Promi
   return lines;
 };
 
-/** The dial moved to full-auto and its card declined, and then — or not — the owner taking the switch. That is
+/** The dial moved to full-auto and its card declined, and then — or not — the user taking the switch. That is
  *  the one line cases 3 and 4 differ by, so they are one function and the difference is its argument. */
 const dialled = async (o: { readonly taking: boolean }): Promise<Ran & { readonly taken: Result<string, string> | null }> => {
   let taken: Result<string, string> | null = null;
@@ -183,7 +180,7 @@ const askedForByYou = async (): Promise<Checks & { readonly ok: boolean }> => {
   );
 };
 
-// ── 3. the switch the owner took ────────────────────────────────────────────────────────────────────────────
+// ── 3. the switch the user took ────────────────────────────────────────────────────────────────────────────
 
 const fullAutoTaken = async (): Promise<Checks & { readonly ok: boolean }> => {
   const { s, out, taken } = await dialled({ taking: true });

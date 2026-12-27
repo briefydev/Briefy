@@ -1,5 +1,5 @@
 // The chat's own small edit, where its model has no harness of its own: in a checkout or not, the dial decides it as
-// the native routes' edits (`dispatch.ts undoable`, the owner, 2026-11-30, D1/D2), and ^Z puts it back.
+// the native routes' edits (`dispatch.ts undoable`), and ^Z puts it back.
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';

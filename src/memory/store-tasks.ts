@@ -78,9 +78,9 @@ export type TaskRow = RowHead & WithMustPass & WithUnnamed & Landings &
    *  developer drive reached nobody. Both shapes file the list here now, so the three commands read one list.
    *  Null on every row reviewed before v27, which still reads through the review row. */
   readonly reviewFindings: string | null;
-  /** When the owner removed this row from the crew (row 20, 2026-09-16), or 0 while it is in it — a finished row
-   *  stays in the sidebar until they do, because each worker has a diff. A task started again is back in the
-   *  crew, so the start writes 0 here. Nothing else reads it: `/tasks`, `/diff`, `/merge` see the row as ever. */
+  /** When the user removed this row from the crew, or 0 while it is in it — a finished row stays in the sidebar until
+   *  they do, because each worker has a diff. A task started again is back in the crew, so the start writes 0 here.
+   *  Nothing else reads it: `/tasks`, `/diff`, `/merge` see the row as ever. */
   readonly dismissedAt: number;
   /** **The vendor session a room owns** (rooms P1b, task row 4): the developer's own CLI on its own terminal in this
    *  task's worktree, taken up again by this id after a crash or a restart. '' for every task that is not a room —

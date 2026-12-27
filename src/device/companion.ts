@@ -1,7 +1,7 @@
-// The companion door (T22): gRPC to `idb_companion` on its unix socket, by hand — Node's own HTTP/2, the five-
+// The companion door: gRPC to `idb_companion` on its unix socket, by hand — Node's own HTTP/2, the five-
 // byte gRPC frame, protobuf from `proto.ts` — because a tap through the Python CLI is a process start and a
-// tap through the socket is two milliseconds, and the whole point of the phone's hands is a tester's speed
-// (owner, 2026-09-18: "extremely slow"). Six calls: the tree, the apps, HID (a stream of presses and swipes:
+// tap through the socket is two milliseconds, and the whole point of the phone's hands is a tester's speed. Six calls:
+// the tree, the apps, HID (a stream of presses and swipes:
 // a tap, a swipe, a key, a character shifted or not, a button, the pause between two keys), a screenshot.
 // The socket is idb's; the companion is idb's; only the client is ours.
 import { connect as http2Connect, type ClientHttp2Session } from 'node:http2';

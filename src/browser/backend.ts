@@ -1,19 +1,17 @@
-// The backend a browser call runs on (T11, T44): the interface all three implement, and the one rule that picks.
+// The backend a browser call runs on: the interface all three implement, and the one rule that picks.
 // The interface is the wire's calls — `snapshot` · `get_text` · `navigate` · `run` · `capture` — under one `ask`,
 // and the facts a tab pushes under `onFact`; the extension in the user's Chrome (`clients/browser.ts`) answers
 // them over its socket, the user's own browser through its debug door and the daemon's own Chrome
 // (`backend-chrome.ts`) over the DevTools wire, and the driver, the reader, the goals and the replay above hold a
-// `Backend` and never know which. The rule, in order: the extension when it is paired and on its socket — or on
-// its way there (T33: it asked for the key and is a moment from the socket; waited for, a few seconds at most);
-// the door when its toggle is on (T44: the person ticked "Allow remote debugging for this browser instance" at
-// `chrome://inspect`, and their browser answers on the port it wrote — signed in as them, no extension); else
+// `Backend` and never know which. The rule, in order: the extension when it is paired and on its socket — or on its way
+// there (it asked for the key and is a moment from the socket; waited for, a few seconds at most); the door when its
+// toggle is on (the person ticked "Allow remote debugging for this browser instance" at `chrome://inspect`, and
+// their browser answers on the port it wrote — signed in as them, no extension); else
 // **Briefy's own window, signed in to nothing, at once**, and the line says so with the way to use yours (`IN_OWN`).
-// It was a card — whose browser? — and a vague brief waited 8 minutes on it (live drive, 2026-12-11): choosing a
-// browser is none of what may hold work (the owner, 2026-12-05), and the own window is the least it can reach. The
-// 2026-09-20 fault (the own Chrome opened without a word) is answered by the word on its line. `/browser always
-// extension|door|own` is the one keeper (`config.json browser.always`). Headless where nobody typed the line on
-// full-auto, headed where a person may have to sign in. Every backend says where it ran, so a goal's line can. One
-// picker per process, as there is one link.
+// No card asks whose browser: choosing one is none of what may hold work, and the own window is the least it can reach.
+// It never opens without a word: its line says so. `/browser always extension|door|own` is the one keeper (`config.json
+// browser.always`). Headless where nobody typed the line on full-auto, headed where a person may have to sign in. Every
+// backend says where it ran, so a goal's line can. One picker per process, as there is one link.
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import type { Profile } from '../harness/modes.js';
@@ -58,9 +56,8 @@ export type BackendDeps = Pick<BrowserDeps, 'config' | 'save'> & {
 };
 
 /** Who the caller is: the question it can ask (which of two connected browsers), and the dial it is on. `present`:
- *  somebody typed the line this call serves, so the own window is headed for them on every dial, full-auto too
- *  (2026-09-23 23:27: the owner moved to full-auto mid-conversation and the next read ran in the own Chrome,
- *  headless, where "sign in manually" could not be done). `signal`: the caller's stop — a wait gives up on it. */
+ *  somebody typed the line this call serves, so the own window is headed for them on every dial, full-auto too:
+ *  headless, they could not sign in by hand. `signal`: the caller's stop — a wait gives up on it. */
 export type Caller = { readonly choose: Choose | null; readonly profile: (() => Profile) | null; readonly present?: boolean; readonly signal?: AbortSignal };
 
 /** The three doors, as `config.json` keeps one. */
@@ -176,10 +173,9 @@ const backendsOn = (d: BackendDeps): Backends => {
     d.door?.step({ open: true });
     return throughDoor(LOAD_WAIT_MS, signal);
   };
-  /** Which browser, when Briefy is connected in more than one (2026-09-24, the owner: "if the user is using more
-   *  than one browser, it should ask which to connect … if one, there is no confusion"): one is driven with no
-   *  word; two or more are the person's question, asked once and kept while the one chosen stays connected. A
-   *  caller with nobody to ask gets the one in front. */
+  /** Which browser, when Briefy is connected in more than one: one is driven with no word; two or more are the person's
+   *  question, asked once and kept while the one chosen stays connected. A caller with nobody to ask gets the one in
+   *  front. */
   const whichOf = async (ext: BrowserLink, caller: Caller): Promise<Result<Picked, string>> => {
     const names = ext.browsers();
     if (names.length <= 1 || caller.choose === null || (chosenBrowser !== '' && ext.drive(chosenBrowser))) return ok(fromExtension(ext));

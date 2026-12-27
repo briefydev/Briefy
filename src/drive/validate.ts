@@ -25,8 +25,7 @@ const HUMAN_RULE = 'Only if the current page explicitly requires a person to com
  *  "no summaries were reported" with the posts on the screen): the words go back to the caller with the result
  *  (`drive.ts said`), so reaching them is reaching the goal. */
 const READ_RULE = 'A goal that asks to read, report, list or summarise what a screen says is reached when the screen shows those words: the caller reads them from the result, so pass then and name in the reason what is shown.';
-/** The goal is a model's reading of the person's line (2026-09-24: "i applied for devshow lisbon" became "report the
- *  project name and submission status", and the home page listing the application failed for want of a project). */
+/** The goal is a model's reading of the person's line, and can add details they never asked for. */
 const SAID_RULE = 'The user\'s own words are below the goal. Judge by what they asked: a detail the goal added that they never said — a field, a name, a status — is not needed to pass. Something the user did not ask to lose, gone from the screen, is a fail: name it.';
 const FACT_LINES = 40;
 

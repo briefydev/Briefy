@@ -70,7 +70,7 @@ describe('eval event waits (S238)', () => {
   });
 });
 
-// The owner, 2026-11-30: the Reel may be cut here or handed on, so its case passes on a film made in the folder.
+// The Reel may be cut here or handed on, so its case passes on a film made in the folder.
 it('lists the files a run made in a folder that match, and none of git’s own', () => {
   const dir = mkdtempSync(join(tmpdir(), 'made-in-'));
   mkdirSync(join(dir, 'Exports'));

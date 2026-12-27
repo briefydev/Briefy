@@ -7,8 +7,8 @@ import { fromExtension, readWire, TOKEN_BYTES, type FromExtension } from '../bro
 const NOT_FOUND = 404;
 const MS_PER_S = 1000;
 const JSON_TYPE = 'application/json';
-/** Where the extension's own pages come from — the Chrome family's, Firefox's, Safari's (2026-09-24, "any
- *  browser"): the socket admits nothing a web page opened. */
+/** Where the extension's own pages come from — the Chrome family's, Firefox's, Safari's: the socket admits nothing a
+ *  web page opened. */
 const EXTENSION_ORIGINS = ['chrome-extension://', 'moz-extension://', 'safari-web-extension://'];
 
 export const newToken = (): string => randomBytes(TOKEN_BYTES).toString('hex');

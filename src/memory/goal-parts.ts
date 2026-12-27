@@ -14,7 +14,7 @@ type Source = Pick<Store, 'recent' | 'findReceipt' | 'workRequest'>;
 const HISTORY = 5000;
 /** Why a goal approved before parts were kept has none: it is judged from its tasks as they are (`partsOrRows`). */
 export const LEGACY_PARTS = 'it was approved before Briefy kept a goal’s required parts';
-/** A goal approved before parts were kept, with none recorded since: the one its owner's recovery card is for. */
+/** A goal approved before parts were kept, with none recorded since: the one the user's recovery card is for. */
 export const legacyGoal = (store: Source, row: GoalRow): boolean => acceptedGoalParts(store, row).length === 0 && goalPartEvents(store, row, ['goal.approved']).some(legacyApproval);
 /** Task events cannot read goalId-only records. Overflow is a hold, never a truncated acceptance history. */
 export const goalPartEvents = (store: Pick<Store, 'recent'>, row: Pick<GoalRow, 'id' | 'at' | 'repo'>, types: readonly string[]): readonly Stamped[] => {
@@ -49,7 +49,7 @@ const checkEvent = (event: Stamped, key: string, value: AcceptedParts): void => 
 };
 /** An approval from before parts were kept: it names no receipt. */
 const legacyApproval = (event: Stamped): boolean => event.type === 'goal.approved' && event.planReceipt === undefined;
-/** Only the owner's recovery may follow a legacy approval, and only as the first record; none may come after it. */
+/** Only the user's recovery may follow a legacy approval, and only as the first record; none may come after it. */
 const legacyCovered = (relevant: readonly Stamped[], first: AcceptedParts | undefined): boolean => {
   const recovered = relevant.find((event) => event.type === 'goal.parts-recorded' && event.source === 'recovery');
   return first?.source === 'recovery' && recovered !== undefined && !relevant.some((event) => legacyApproval(event) && event.seq > recovered.seq);
@@ -81,7 +81,7 @@ export const requireGoalParts = (store: Source, row: GoalRow): ReturnType<typeof
   if (first === undefined || !['approval', 'recovery'].includes(first.source) || first.parts.length === 0) throw new Error(LEGACY_PARTS);
   return parts;
 };
-/** **Judged from its rows as they are** (owner, 2026-12-05: Briefy's own bookkeeping never holds work). The parts a goal
+/** **Judged from its rows as they are**: Briefy's own bookkeeping never holds work. The parts a goal
  *  was accepted with; none where it has none, or where their record cannot be read — its tasks and checks judge it then,
  *  and `unread` says why, for its report to say. */
 export const partsOrRows = (store: Source, row: GoalRow): { readonly parts: ReturnType<typeof acceptedGoalParts>; readonly unread: string } => {

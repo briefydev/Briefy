@@ -26,7 +26,7 @@ const doorHears = async (calls: readonly (readonly [Parameters<typeof delegate.i
   return file.mock.calls.map((call) => call[1]);
 };
 
-/** The owner's own line from the proof runs, as typed. */
+/** A line as a user typed it. */
 const DASHBOARD = 'Build an admin dashboard. Features - (1) app shell with a collapsible sidebar, (2) Overview page with 4 KPI cards, (3) Users page with a table, (4) Orders page with status tabs, (5) Settings page with a profile form. Ship it as separate pull requests, one per feature with the shell first, and merge each PR into main before starting the next one.';
 const brief = { task: 'Build only the app shell', doneWhen: [], constraints: [] };
 const startedIds = (s: ReturnType<typeof goalRunnerOn>): readonly string[] => s.started.map((r) => r.taskId);
@@ -171,8 +171,8 @@ describe('the pieces the chat lists go out as one goal', () => {
     } finally { s.goals.stop(); git.mockRestore(); h.store.close(); }
   });
 
-  // The owner, 2026-12-05: never a refusal. Wave 7: Briefy plans nothing itself — pieces the chat did not list are one
-  // task: the chat lists them, or files a call each.
+  // Never a refusal. Briefy plans nothing itself — pieces the chat did not list are one task: the chat lists them, or
+  // files a call each.
   it('files a line that numbers pieces none were listed for as one task, and says nothing of its own about the list', async () => {
     for (const mode of [undefined, 'implement'] as const) {
       const ctx = { ...toolCtx(), turnLine: DASHBOARD };
@@ -183,8 +183,8 @@ describe('the pieces the chat lists go out as one goal', () => {
     }
   });
 
-  // Wave 7 (the owner's plan, "One-task requests run as a plain task"): two or more listed pieces are a goal's linked
-  // tasks, each started once what it builds on has landed; one listed piece is a plain task, with no goal.
+  // A request of one task runs as a plain task: two or more listed pieces are a goal's linked tasks, each started once
+  // what it builds on has landed; one listed piece is a plain task, with no goal.
   it('hands two or more listed pieces to the filing door as linked tasks, and one as a plain task with no goal', async () => {
     const ctx = toolCtx();
     const file = vi.fn(ctx.file);
@@ -315,8 +315,8 @@ describe('the pieces the chat lists go out as one goal', () => {
     } finally { restore(); }
   });
 
-  // The owner's plan, wave 4: a call that names no mode files implement, whatever its words say, and its brief is the
-  // task as given — no template line and no done-when Briefy writes for it.
+  // A call that names no mode files implement, whatever its words say, and its brief is the task as given — no template
+  // line and no done-when Briefy writes for it.
   it('files a call with no mode as implement, its brief the task as given with no line added', async () => {
     const line = 'Review the error paths and investigate why the parser drops a field';
     await filedOne(line, (h) => { expect(taskRows(h.store).map((r) => [r.mode, r.brief])).toEqual([['implement', line]]); });

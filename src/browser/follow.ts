@@ -1,7 +1,7 @@
-// The tab the hands are on, followed as a person follows it (2026-09-24, "anything a human can do"): a click that
-// opens a tab or a popup — a link to a new tab, a "Sign in with Google" window — takes the hands to it once the
-// batch that opened it is over, and a tab that closes under them — the popup done with its sign-in — takes them
-// back to the one that opened it. What moved is said, for the validator and the next plan.
+// The tab the hands are on, followed as a person follows it: a click that opens a tab or a popup — a link to a new tab,
+// a "Sign in with Google" window — takes the hands to it once the batch that opened it is over, and a tab that closes
+// under them — the popup done with its sign-in — takes them back to the one that opened it. What moved is said, for the
+// validator and the next plan.
 import type { Ears } from './read.js';
 
 type Place = { readonly tabId: number; readonly url: string };

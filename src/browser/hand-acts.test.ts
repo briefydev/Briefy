@@ -37,9 +37,8 @@ const fromDraggable = async (events: Record<string, Record<string, unknown> | nu
 };
 const types = (sent: readonly Sent[]): string[] => sent.map((s) => `${s.method}${typeof s.params['type'] === 'string' ? `:${s.params['type']}` : ''}`);
 
-// E150, owner 2026-09-24; g113 audit 2026-10-22: these are the five original actual-page groups, with
-// their trusted events, disk download and dialog-field evidence intact. Both standalone backends remain
-// until host execution proves these receiving tests; the debugger recorder below cannot supply that proof.
+// E150's groups on an actual page, with trusted events, a download on disk and the fields of a dialog: what the
+// debugger recorder below cannot prove.
 onHost.each([
   { backend: 'extension', run: () => onStand('e150', serveFixture, e150Cases) },
   { backend: 'own Chrome', run: () => onOwnChrome('e150', serveFixture, e150Cases) },

@@ -250,7 +250,7 @@ const evals = (names: readonly string[]): never => {
     process.exit(0);
   }
   console.log(`near: evals ${names.join(' ')} — ${String(reached.length)} of ${String(changed.length)} changed files reach what they draw (${reached.slice(0, 3).join(', ')}${reached.length > 3 ? ', …' : ''})`);
-  // Each eval's home is one `evals.sh` makes and removes: a caller's BRIEFY_HOME would be kept, and never the owner's.
+  // Each eval's home is one `evals.sh` makes and removes: a caller's BRIEFY_HOME would be kept, and never the user's.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'BRIEFY_HOME'));
   // Its stderr into its stdout, in order: a check's evidence is stdout then stderr, and evals.sh's notice on stderr
   // would push each eval's last words — the screen and row that moved — out of the last 600 characters.

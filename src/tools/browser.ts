@@ -17,8 +17,8 @@ import type { WorkerDrive } from '../drive/worker.js';
 import { chatPictures } from '../workers/scratch.js';
 import { defineTool, type ToolContext } from './types.js';
 
-/** The words under a goal's row while its model plans or checks (task row 100): those turns are most of a goal's time
- *  (25.1 of 28.1 s on the owner's X search, 2026-10-08), and its steps are said as they run (`drive/plan.ts captionOf`). */
+/** The words under a goal's row while its model plans or checks: those turns are most of a goal's time (25.1 of 28.1 s
+ *  in one measured search), and its steps are said as they run (`drive/plan.ts captionOf`). */
 const PLANNING = 'planning the next steps';
 const CHECKING = 'checking the page';
 const saying = (o: Once, said: string, tell: (text: string) => void): Once => (prompt, max, ms) => {

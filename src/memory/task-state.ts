@@ -16,8 +16,8 @@ type Kept = { readonly small: TaskRow; readonly missing: ReadonlySet<string> };
 const FIELD_CHARS = 200;
 /** What a listing reads of a row past its title — the words it says of where a task stands (summary, last action, a red
  *  check's excerpt) and the tasks it waits on — kept whole up to this, so the board and the listeners are answered from
- *  here, never from a body read per row (scale step 1). The owner's 1,489 rows held 497 KB of summaries, 10 of them
- *  over 5,000 characters, and every waiting list under 72; past this a field is read by its key, as a body is. */
+ *  here, never from a body read per row. On a real store of 1,489 rows the summaries were 497 KB, 10 of them over 5,000
+ *  characters, and every waiting list under 72; past this a field is read by its key, as a body is. */
 const LISTED_CHARS = 4096;
 const nullFields = new Set<keyof TaskRow>([
   'adapter', 'repo', 'workerId', 'model', 'checkpoint', 'report', 'goalId', 'dependsOn', 'base',

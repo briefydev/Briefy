@@ -1,8 +1,8 @@
-// **A value that changed is said as changed** (task row 76; after Oracle Agent Memory, which keeps both sides of an
+// **A value that changed is said as changed** (after Oracle Agent Memory, which keeps both sides of an
 // update and links them, so a reader is never handed two answers as if they were one). The curator keeps two facts that
 // differ by a number or a name (`near.ts`: losing a fact is worse than keeping a near-duplicate), so "the dev server runs
 // on port 3000" and "…port 4000", "…packages with pnpm" and "…with bun", "auth tokens are kept in redis" and "…no
-// longer kept in redis" all rode the brief side by side, and nothing said which came later (proven on dev, 2026-10-06).
+// longer kept in redis" would all ride the brief side by side, with nothing to say which came later.
 //
 // Which one holds is a reading only someone looking at the repo can make — "the api service uses postgres" and "the web
 // service uses postgres" are two services, not one that changed — so nothing is hidden here. The older line is told
@@ -10,9 +10,9 @@
 // one sentence bar a short stretch: the same opening and the same ending, at least three words of them, and at most
 // two words different on each side. Both are found by their first two or last two words, never by every pair.
 //
-// **Never a scan against a scan** (task row 114): a scan says each fact once and the next scan replaces it (`kinds.ts`),
-// so "repo: phone-live-repo" and "README: phone-live-repo", written by one scan a millisecond apart, are two facts — the
-// one note the owner's store put on a card, and a wrong one (2026-10-09).
+// **Never a scan against a scan**: a scan says each fact once and the next scan replaces it (`kinds.ts`),
+// so "repo: phone-live-repo" and "README: phone-live-repo", written by one scan a millisecond apart, are two facts, and
+// a note that pairs them is wrong.
 import type { Memory } from './store-memories.js';
 
 /** At most this many words differ on either side. */

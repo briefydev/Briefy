@@ -1,6 +1,6 @@
 import { fakeDone } from '../harness/completion-fixture.js';
-// A repo's rows move as one: the owner's recreated `~/Desktop/f_0` inherited the old repo's facts and tasks
-// because every table keyed them by path alone (2026-09-15).
+// A repo's rows move as one: keyed by path alone, a folder deleted and made again would inherit the old repo's facts
+// and tasks.
 import { describe, expect, it } from 'vitest';
 import { freshStore } from '../harness/fixture.js';
 import { forRepo } from './store-repo.js';

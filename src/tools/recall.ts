@@ -6,10 +6,9 @@ import { defineTool, type ToolContext } from './types.js';
 
 const DEFAULT_LIMIT = 5;
 
-/** **Every word said here, since the first turn** (the owner, 2026-10-17: "I want briefy to manage its chat smarter
- *  than you"): your lines, the lines you steered a turn with, and Briefy's answers. Read from the event log the
- *  transcript is already kept in (never a second store), and from its first row — not from a `/clear`, and not
- *  from what the chat's own thread still holds after a summary. */
+/** **Every word said here, since the first turn**: your lines, the lines you steered a turn with, and Briefy's answers.
+ *  Read from the event log the transcript is already kept in (never a second store), and from its first row — not from
+ *  a `/clear`, and not from what the chat's own thread still holds after a summary. */
 const SAID: readonly string[] = ['turn.started', 'turn.steered', 'turn.delta'];
 
 /** One thing said, word for word: when, in which turn (the seq its `turn.started` was given, as the ledger names a

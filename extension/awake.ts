@@ -1,11 +1,10 @@
-// A tab of Briefy's own that nobody can see (2026-09-24). Briefy's window stands behind the user's, the OS says it
-// is covered, and Chrome draws it no frames — measured: no animation frame in half a second — so a page that loads
-// what it shows as it comes into view never loads it: LinkedIn's Featured list stayed a spinner for eleven seconds
-// and more, and the goal said "only the profile shell". `captureVisibleTab` does not wake it (Chromium copies the
-// last frame and counts no capturer); the debugger's focus emulation does — Chromium counts the tab as captured
-// and shown (`EmulationHandler::SetFocusEmulationEnabled`), T50's 0 → 31 frames. So a tab of Briefy's that says it
-// is hidden is woken so while a caller works in it, on the attach a real press makes (`trusted.ts`); the daemon
-// drops it when the goal or the read is over, and the link going drops them all. A tab of the user's is never woken.
+// A tab of Briefy's own that nobody can see. Briefy's window stands behind the user's, the OS says it is covered, and
+// Chrome draws it no frames, so a page that loads what it shows as it comes into view never loads it.
+// `captureVisibleTab` does not wake it (Chromium copies the last frame and counts no capturer); the debugger's focus
+// emulation does: Chromium counts the tab as captured and shown (`EmulationHandler::SetFocusEmulationEnabled`). So a
+// tab of Briefy's that says it is hidden is woken while a caller works in it, on the attach a real press makes
+// (`trusted.ts`); the daemon drops it when the goal or the read is over, and the link going drops them all. A tab of
+// the user's is never woken.
 import { isMine } from './tabs.js';
 import { attachFor, dropTrusted } from './trusted.js';
 import { hasDebugger, onLinux, warmup } from './can.js';
@@ -48,10 +47,10 @@ export const wakeIfHidden = async (tabId: number): Promise<void> => {
   if ((await attachFor(tabId)) !== '') return;
   const on = await chrome.debugger.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true }).then(() => true).catch(() => false);
   if (on) woken.add(tabId);
-  // On Linux the focus emulation draws no frame (requestAnimationFrame never ran, a screenshot waited for ever: E151,
-  // E107 on CI's Chromium, 2026-10-02); a screencast does — the compositor draws for its capturer. A thumbnail, one
-  // frame in thirty, each acknowledged (`watchAwake`): the cost of keeping a page alive, not of watching it. It
-  // ends with the attach. Elsewhere the emulation draws already, and nothing is added.
+  // On Linux the focus emulation draws no frame (requestAnimationFrame never runs, a screenshot waits for ever);
+  // a screencast does — the compositor draws for its capturer. A thumbnail, one frame in thirty, each acknowledged
+  // (`watchAwake`): the cost of keeping a page alive, not of watching it. It ends with the attach. Elsewhere the
+  // emulation draws already, and nothing is added.
   if (onLinux()) await chrome.debugger.sendCommand({ tabId }, 'Page.startScreencast', KEEP_DRAWING).catch(() => null);
 };
 /** The screencast that keeps a woken tab drawing: the smallest picture, rarely sent. */

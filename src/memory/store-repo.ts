@@ -34,14 +34,14 @@ const own = <T extends { readonly repo: string | null }>(row: Result<T | null, E
  *
  *  `mayOpen`: whether the person's own work may open in this repo now, which each root filed here keeps. */
 export const forRepo = (store: Store, repo: string, stamp: string = repo, mayOpen?: () => boolean): Store => {
-  // `from` passes through: a view that dropped it read "this week" as all time (found on the owner's store, 2026-09-25).
+  // `from` passes through: a view that drops it reads "this week" as all time.
   const recent: Store['recent'] = (types, limit, _repo, from) => store.recent(types, limit, stamp, from);
   // **A memory list names its repo, or reads this one's** (row 53): this repo's facts and the global ones, so a rule
   // `/import` kept for one repo reaches that repo's workers alone. A search still names its own scope.
   const byKind: Store['byKind'] = (kind, of, goalId) => store.byKind(kind, of ?? repo, goalId);
-  // **A bare folder lists no task and no goal** (2026-10-01). Nothing is filed there (`delegated.ts beforeFiling`),
-  // and `''` is every bare folder at once: read as this folder's, one folder's failed goal sat on the board of every
-  // bare folder opened after it — the owner's `ni1` showed another folder's g2, two weeks old.
+  // **A bare folder lists no task and no goal**. Nothing is filed there (`delegated.ts beforeFiling`),
+  // and `''` is every bare folder at once: read as this folder's, one folder's failed goal would sit on the board of
+  // every bare folder opened after it.
   if (repo === '') return { ...store, tasks: () => ok([]), task: () => ok(null), tasksIn: () => ok({ rows: [], next: null }), goalTasks: () => ok([]), taskCounts: () => ok([]), taskOutcomes: () => ok(new Map()), goals: () => ok([]), goal: () => ok(null), recent, byKind };
   // **A view's tasks are read by the index**: `WHERE repo = ?` finds this repo's rows, where reading every
   // repo's 10,000 and filtering them here held the daemon's loop on each of the hundred callers of `tasks()`.

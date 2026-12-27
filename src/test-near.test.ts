@@ -306,8 +306,8 @@ describe('a wider pass’s related tests', () => {
     expect(out).toContain('near: 1 test files for 1 changed files\n');
   });
 
-  // The owner, 2026-10-28: the tests that start a real Chrome raced 800 other files in one parallel pass, and page-world,
-  // hand-acts and E150 went red in most full runs and green alone. `npm test` runs them after the rest, two at a time.
+  // Tests that start a real Chrome go red beside 800 other files in one parallel pass, and green alone. `npm test` runs
+  // them after the rest, two at a time.
   it('runs the suite in two passes, the browser lane after the rest on two workers, and a file given in one', async () => {
     const then = async (cwd: string): Promise<void> => {
       await commitFiles(cwd, { 'src/browser/eyes.test.ts': `import { findChrome } from './chrome-find.js';`, 'src/browser/chrome-find.ts': 'export const findChrome = 1;' }, 'a test that starts Chrome');
@@ -484,18 +484,16 @@ describe.skipIf(insideJail())('the gate’s red test files, run again alone (S16
     expect((await gate(`${gateFn('days')}\ndays "$1"`, `${record}\n`)).out).toBe('gate: full runs red by day: 10-21 0/1 · 10-22 2/3\n');
   });
 
-  // Root-fix step 1: main moves only to a candidate whose full run is green. The full run is a stub here: a candidate is
+  // Main moves only to a candidate whose full run is green. The full run is a stub here: a candidate is
   // red where its tree holds RED. Entries, oldest first: task-1 green, sess red, task-3 green but beside task-1 (a merge),
-  // task-4 at odds with task-1 in one file. Then task-5 lands on main by hand at the owner's word, its entry left on the
-  // queue: the next round lands it at once and runs no suite for it (2026-10-27 22:15, a round ran ~30 min for entries
-  // main had taken by hand). Then main goes red by hand, and task-6 is red only where main is: nothing is sent back
-  // (2026-10-27 23:14, five entries were sent back for main's own red, nine more were being halved toward it). Main goes
-  // red by hand again with no run of its own on record: the red file is run on main alone, red there, and task-6 is held
-  // again (2026-10-29: g138, g202, g207 and g212 were sent back for main's red, a fix worker each). Then main
-  // is fixed by hand, and task-7 and task-8 each fit big.ts's cap alone but not together: the red check names big.ts, so
-  // they are the suspects — task-9 lands first, then each alone — never a blind halving (goals.ts at 304, 2026-10-28).
-  // Last, task-10 comes back with the red that sent sess out, beside task-11: the red test is run first on the candidate
-  // and task-10 goes back with no round run for it, then task-11 lands (task-2526, 15:22: a 27-min round found it again).
+  // task-4 at odds with task-1 in one file. Then task-5 lands on main by hand at a maintainer's word, its entry left on
+  // the queue: the next round lands it at once and runs no suite for it. Then main goes red by hand, and task-6 is red
+  // only where main is: nothing is sent back for main's own red. Main goes red by hand again with no run of its own on
+  // record: the red file is run on main alone, red there, and task-6 is held again. Then main is fixed by hand, and
+  // task-7 and task-8 each fit big.ts's cap alone but not together: the red check names big.ts, so they are the
+  // suspects — task-9 lands first, then each alone — never a blind halving. Last, task-10 comes back with the red that
+  // sent sess out, beside task-11: the red test is run first on the candidate and task-10 goes back with no round run
+  // for it, then task-11 lands.
   it('lands the green entries of a batch, halves a red one until the red entry is alone, and sends back one that does not merge', async () => {
     const fns = ['seen', 'note', 'running', 'lock', 'fresh', 'unlock', 'queue_on', 'queued_tree', 'fetched', 'entries', 'first_seen', 'waited_min', 'qnote', 'told', 'out', 'reap_hand', 'land_entry', 'held_landed', 'landed', 'candidate', 'said_of', 'red_files', 'mains_red', 'red_names', 'red_on', 'hold', 'unheld', 'check_files', 'touching', 'split_red', 'known_reds', 'known_first', 'without', 'sha_in', 'signalled', 'checks_wait', 'turn', 'full_step', 'batch', 'queue', 'queue_days', 'said', 'queue_said'].map(gateFn).join('\n');
     const run = await gate(`${fns}
@@ -607,7 +605,7 @@ EOF
     ].join('\n'));
   });
 
-  // The owner, 2026-10-29: main locked against every direct push — three by hand with the queue's word left it red that day.
+  // Main is locked against every direct push, one with the queue's word too.
   it('with the queue on, the pre-push hook refuses a push to main but the queue’s own of a tree green on record, and lets a queue branch go', async () => {
     const hooks = join(import.meta.dirname, '../.githooks');
     const state = await tempDir();
@@ -693,7 +691,7 @@ ${fns}
     expect(run.out).toBe('ended 0 after 1 nap\n');
   });
 
-  // 2026-10-29: 59 hand worktrees (~48 GB) stood beside the owner's checkout, each one's work long on main.
+  // A hand worktree whose work is on main is only disk space taken beside the checkout.
   it('removes the clean hand worktree beside the checkout that holds a landed entry, and keeps a changed one and Briefy’s own', async () => {
     const fns = ['qnote', 'waited_min', 'told', 'reap_hand', 'land_entry'].map(gateFn).join('\n');
     const run = await gate(`${fns}
@@ -794,8 +792,8 @@ ${fns}
     expect([existsSync(`${log}.evals`), existsSync(`${log}.flaky`)]).toEqual([false, false]);
   });
 
-  // The owner's "side by side" (2026-10-28): a round ran the static checks, the suite, the CI evals and the flaky set one
-  // after another. Each stub says it started, then waits (100 looks at most) until its pair has started too.
+  // The static checks run beside the suite, and the flaky set beside the CI evals. Each stub says it started, then
+  // waits (100 looks at most) until its pair has started too.
   it('runs the static checks beside the suite and the flaky set beside the CI evals, each read from its own log', async () => {
     const meet = 'meet() { echo "start $1" >> met; n=0; while [ "$(grep -c "^start" met)" -lt "$2" ] && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n + 1)); done; echo "end $1" >> met; }';
     const steps = {

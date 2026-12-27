@@ -39,13 +39,13 @@ permissions: { contents: read }
 concurrency:
   group: "ci-${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.run_attempt == 1 && 'merge-queue') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# The machines: GitHub's own (the owner, 2026-11-28: "dont use Blacksmith ci any more, use github free ci"), or the one
-# the repository variable CI_RUNNER names — the owner's own always-on machine. Ubuntu 24.04 either way: the jail's bubblewrap and its apparmor
-# userns sysctl never ran on Ubuntu 26, so the matrices below keep naming the platform `ubuntu-24.04`.
+# The machines: GitHub's own, or the one the repository variable CI_RUNNER names — a maintainer's own always-on machine.
+# Ubuntu 24.04 either way: the jail's bubblewrap and its apparmor userns sysctl never ran on Ubuntu 26, so the matrices
+# below keep naming the platform `ubuntu-24.04`.
 # A pull request from a fork runs on GitHub's own machine whatever CI_RUNNER says, free on a public repository: a
-# stranger's code is not sent to the owner's machine by this file. A fork can edit its own copy of this file, so
-# the guard is the repository's own setting: Actions, "Require approval for all outside collaborators". No runner of
-# the owner's is ever registered for pull requests on a public repository.
+# stranger's code is not sent to a maintainer's machine by this file. A fork can edit its own copy of this file, so
+# the guard is the repository's own setting: Actions, "Require approval for all outside collaborators". No runner of a
+# maintainer's is ever registered for pull requests on a public repository.
 jobs:
   # The last green full run of main on this platform: skipped checks and gates-only pushes are never one.
   # It is also where suspects' range starts. An API failure is visible and stops scheduled full jobs.
@@ -417,11 +417,11 @@ jobs:
           echo "::error::not landable: gates $GATES, nearest tests $NEAR, whole suite $TESTS, CLI hooks $CLI_HOOKS, evals $EVALS"
           exit 1
 
-  # **Main red: revert first** (the owner, 2026-11-07). The merges since main's last green run whose change reaches a
-  # red test file (`near.mts suspects`), written on the run's page: the suspect is reverted, then its goal fixes it
-  # forward. With no red test file named (gates or evals red), every merge since the last green run is a suspect.
-  # The red files come from the jobs' raw logs, which are coloured: `gh api` refuses such a body ("the response
-  # contains terminal escape sequences") and prints nothing, so curl reads them (main b08eed9: 10 red files, none named).
+  # **Main red: revert first**. The merges since main's last green run whose change reaches a red test file (`near.mts
+  # suspects`), written on the run's page: the suspect is reverted, then its goal fixes it forward. With no red test
+  # file named (gates or evals red), every merge since the last green run is a suspect. The red files come from the
+  # jobs' raw logs, which are coloured: `gh api` refuses such a body ("the response contains terminal escape sequences")
+  # and prints nothing, so curl reads them.
   suspects:
     needs: [nightly, gates, tests, cli-hooks, evals]
     if: ${{ failure() && inputs.ref == '' && ((github.event_name == 'schedule' && needs.nightly.outputs.run == 'true') || (github.event_name == 'push' && vars.FULL_ON_LANDING == 'true')) }}

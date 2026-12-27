@@ -182,8 +182,8 @@ export type Answer = z.infer<typeof answer>;
 const errorMessage = z.object({ type: z.literal('error'), code: z.string(), text: z.string() });
 
 export const fromExtension = z.discriminatedUnion('type', [
-  /** `focused`: a window of this browser is the one in front (2026-09-24, "whichever browser he is using": with
-   *  Briefy in two browsers, the one in use is the one driven); `browser`: its name, for the log and the line. */
+  /** `focused`: a window of this browser is the one in front (with Briefy in two browsers, the one in use is the one
+   *  driven); `browser`: its name, for the log and the line. */
   z.object({ type: z.literal('hello'), proof: z.string(), version: z.string(), tabs: z.array(tab), focused: z.boolean().optional(), browser: z.string().optional(), started: z.number().optional() }),
   /** The person brought a window of this browser to the front: it is the one in use from now. */
   z.object({ type: z.literal('focused'), tabs: z.array(tab) }),
@@ -249,12 +249,11 @@ export const toExtension = z.discriminatedUnion('type', [
    *  already. With no box the attach is dropped instead — the goal is over and the bar goes with it. `hover`
    *  (T41): the pointer moved there and nothing pressed, for a page that ignores a script's hover. */
   z.object({ type: z.literal('press'), id: z.number(), tabId: z.number(), box: box.optional(), hover: z.boolean().optional() }),
-  /** One command on the browser's own debugger for the tab (2026-09-24, "it should be able to do anything"): a
-   *  person's hands — a pointer held down along a path, keys, the wheel, a file put into a picker or dropped, a
-   *  paste — and code in the page, all made by the daemon (`hand-acts.ts`) out of these, so neither backend holds
-   *  a copy. The extension attaches as a real press does and takes the four domains a hand needs (`CDP_DOMAINS`);
-   *  the own Chrome sends it on the tab's session. `wait`: an event armed before the command is sent — the file
-   *  picker a press opens — and answered with it. */
+  /** One command on the browser's own debugger for the tab: a person's hands — a pointer held down along a path, keys,
+   *  the wheel, a file put into a picker or dropped, a paste — and code in the page, all made by the daemon
+   *  (`hand-acts.ts`) out of these, so neither backend holds a copy. The extension attaches as a real press does and
+   *  takes the four domains a hand needs (`CDP_DOMAINS`); the own Chrome sends it on the tab's session. `wait`: an
+   *  event armed before the command is sent — the file picker a press opens — and answered with it. */
   z.object({ type: z.literal('cdp'), id: z.number(), tabId: z.number(), method: z.string(), params: z.record(z.string(), z.unknown()).optional(), wait: z.object({ event: z.string(), ms: z.number() }).optional() }),
   errorMessage,
 ]);

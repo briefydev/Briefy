@@ -1,18 +1,13 @@
-// User flow: walk-away mode — the dial set to full-auto, then every permission and every merge taken without the owner.
-// E132 — **the walk-away mode, end to end** (T69, T71, T72, T73). The owner, 2026-09-22: *"i wanted a mode which
-// can take care of every permission, even the merging part … once i switch i can leave the entire task and entire
-// responsibility on it."*
+// User flow: walk-away mode — the dial set to full-auto, then every permission and every merge taken without the user.
+// E132 — **the walk-away mode, end to end**: a mode that takes care of every permission, the merge too, so that once it
+// is switched on the work can be left to it.
 //
-// The mode was built (M16 16.4) and then could not be reached. `full-auto` on the dial entered **shadow**, and
-// shadow only ended when twenty of the owner's own answers could be set beside the supervisor's — but shadow
-// stopped raising cards on 2026-09-14, so nothing has written a `shadow.compared` row since and no repo can ever
-// earn its twenty. The owner moved the dial, read `full-auto` on the screen, and every finished task went on
-// waiting for a `/merge`, because `inForce` was still `auto-edits` underneath. Nothing was wrong with the
-// disposition; the door to it was locked from the inside.
+// A mode can be built and not be reachable: the dial reads `full-auto` while `inForce` is still `auto-edits`
+// underneath, and every finished task goes on waiting for a `/merge`.
 //
-// So this drives the whole of what "leave it to it" now means, on real boots and real git:
-//   1. the switch is **one act**, the owner's own where they moved the dial — ↵ on full-auto, and no card for it
-//      (the owner, 2026-11-30); left untaken, the repo stays in shadow
+// So this drives the whole of what "leave it to it" means, on real boots and real git:
+//   1. the switch is **one act**, the user's own where they moved the dial — ↵ on full-auto, and no card for it; left
+//   untaken, the repo stays in shadow
 //   2. a merge that breaks the developer's tree **never lands**: checked on a trial first, with the check that broke named
 //   3. the undo reverts the merge's **own commit**, not the newest thing that looks like it
 //   4. a local merge **pushes nothing**, whatever a kept rule says
@@ -66,10 +61,10 @@ const deps = (s: Store) => ({ store: s, bus: createBus() });
 
 // ── 1. the switch ───────────────────────────────────────────────────────────────────────────────────────────
 
-/** The dial moved to full-auto on a real boot, by an owner who had it on a position that asks. `owner` is whether they
+/** The dial moved to full-auto on a real boot, by a user who had it on a position that asks. `owner` is whether they
  *  then take the switch — ↵ on full-auto in the dial, the one call it makes (`profile.confirm`) — or leave it, which is
  *  the developer who dialled and then went to lunch. The boot starts on `auto-edits`: a folder nobody dialled is on
- *  full-auto and switched on already (`shadow.ts DEFAULT_PROFILE`, the owner 2026-12-04), with no switch left to take. */
+ *  full-auto and switched on already (`shadow.ts DEFAULT_PROFILE`), with no switch left to take. */
 const dialled = async (owner: 'takes it' | 'leaves it'): Promise<{ readonly state: string; readonly cards: readonly string[]; readonly said: string }> => {
   const { b, seen } = observed(await mustBoot({ cwd: await fixtureRepo(REPO, 'init'), db: ':memory:', auth: NO_AUTH, workers: 'none', preferred: null, dial: 'auto-edits' }));
   b.tasks.setProfile('full-auto');
@@ -168,7 +163,7 @@ const thePush = async (): Promise<Checks & { readonly ok: boolean }> => {
 
 // ── 5. the goal ─────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A goal is done only over the parts its owner accepted (`memory/goal-parts.ts`). This goal's task was filed by
+/** A goal is done only over the parts the user accepted (`memory/goal-parts.ts`). This goal's task was filed by
  *  hand, so it is recorded as the goal's part, as `accepted-goal-fixture.ts recordExistingGoalParts` does for a test,
  *  and the part is finished with evidence after that. */
 const partAccepted = async (d: ReturnType<typeof deps>, goalId: string, taskId: string): Promise<void> => {

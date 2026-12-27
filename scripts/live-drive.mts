@@ -1,8 +1,7 @@
-// The real-machine drive (2026-09-24): Briefy run the way a person runs it — the real TUI on a pty, the real models
+// The real-machine drive: Briefy run the way a person runs it — the real TUI on a pty, the real models
 // on this machine's logins — through the seams the evals stand in for, each one timed and judged. The evals prove
-// each part against a stand-in; the owner's night of 2026-09-23 failed between the parts — a screenshot whose name
-// has spaces, a card left under a stopped turn holding the browser for two hours, a codex front with no tools —
-// every one of them green in the evals. Run it before a lane is called done:
+// each part against a stand-in, and none sees what fails between the parts: a screenshot whose name has spaces, a card
+// left under a stopped turn that holds the browser, a codex front with no tools. Run it before a lane is called done:
 //
 //   npm run drive:live            the checks below, a table, exit 1 on any miss
 //

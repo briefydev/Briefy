@@ -47,9 +47,9 @@ const EVAL_MACHINE = { totalBytes: EVAL_GB * GB, cores: EVAL_CORES };
 
 /** **The machine a scripted worker's leg ends on**: this one, its table read as the daemon reads it — and, where a jail
  *  refuses `ps` itself (setuid root), what these workers started, which is nothing: they are functions in this process.
- *  Refused, a daemon holds the leg, as it must, and from 18 Nov 2026 every jailed run of a test that booted one through
- *  here failed at its stop ("attachment shutdown failed"): the owner paid seven repairs of right code. A table that
- *  fails any other way stays a failure, and a pool or a sweep tested for what it stops reads the real one. */
+ *  Refused, a daemon holds the leg, as it must, and a jailed run of a test that boots one through here would fail at
+ *  its stop ("attachment shutdown failed"). A table that fails any other way stays a failure, and a pool or a sweep
+ *  tested for what it stops reads the real one. */
 const PS_REFUSED = /\bEPERM\b.*\bps\b|\bps EPERM\b/u;
 export const SCRIPTED_MACHINE: Sweeper = { ...THIS_MACHINE, table: async () => {
   const read = await heldTable();
@@ -128,10 +128,9 @@ export const readIn = (dir: string, file: string): string => {
 /** The verifier's refusal card, by its first words (`recourse.ts cardOf`). */
 export const REFUSED_CARD = 'the verifier refused the report';
 
-/** **The owner at that card, stopping the work**: with own calls on, the default since the owner's decision 1
- *  (2026-11-16), a report refused with no retry left is put to the owner rather than stopped by the judge alone
- *  (`arbiter.ts recourse`), and a run nobody answers waits on it. For a case whose worker never fixes what was refused
- *  (E9, `pause.test.ts`, both red on main's full CI, 2026-11-17). */
+/** **The user at that card, stopping the work**: with own calls on, the default, a report refused with no retry left is
+ *  put to the user rather than stopped by the judge alone (`arbiter.ts recourse`), and a run nobody answers waits on
+ *  it. For a case whose worker never fixes what was refused (E9, `pause.test.ts`). */
 export const stopsRefused = (b: Pick<Booted, 'bus' | 'asker'>): void => {
   b.bus.subscribe((e) => {
     if (e.type === 'question.asked' && e.text.startsWith(REFUSED_CARD)) b.asker.answer(e.questionId, 'kill');
@@ -146,9 +145,8 @@ export const bootPlanned = async (repo: string, adapters: readonly WorkerAdapter
   return b;
 };
 
-/** **Full-auto, taken** (part E item 3; T69): the owner's real confirm at the daemon — `''`, or why it refused.
- *  It used to have to write twenty `shadow.compared` rows first, because the offer rested on them; the switch is
- *  one answer now, so this is the one call the owner's own card makes. */
+/** **Full-auto, taken**: the user's real confirm at the daemon — `''`, or why it refused. The switch is one answer, so
+ *  this is the one call the user's own card makes. */
 export const switchFullAutoOn = async (b: Booted): Promise<string> => {
   const took = await b.tasks.confirmFullAuto();
   return took.ok ? '' : took.error;

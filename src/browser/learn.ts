@@ -1,13 +1,13 @@
-// Learning (2026-09-24, "beat Jev in every area"), both off until the person says `/learn`:
+// Learning, both off until the person says `/learn`:
 //
 // `idle`       while nothing runs on a tab, one site a pass — a site the person's goals go to, with no search routine
 //              yet — has its search found in a throwaway browser (`discover.ts`) and kept as a routine: the person's
 //              first real search there is one navigate. Every `IDLE_EVERY_MS`, never while a goal or a read runs.
 // `decisions`  each plan the planner answers is kept on this machine — the goal, the screen, the steps — one JSON line
 //              a plan, `DECISIONS_MB` at most (the older half dropped past it): the data a local picker model is
-//              trained on later (jev's 178 ms choice, measured 2026-09-24: small local models are fast enough —
-//              58 ms — and not yet right; our own decisions are what would make one right). Never a step that
-//              typed a secret, never a plan whose goal asked the person for something.
+//              trained on later (small local models are fast enough, 58 ms a choice as measured, and not yet right;
+//              decisions of Briefy's own are what would make one right). Never a step that typed a secret, never a plan
+//              whose goal asked the person for something.
 import { appendFile, mkdir, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from '../core/config.js';

@@ -1,12 +1,11 @@
-// **A command sent again never runs twice** (scale step 6c, design §4.6; the owner, 2026-10-23: "All mutating, 24 h"):
-// each command a client or the phone sends under an id is remembered here — running, done with its answer, or cut —
-// for a day, across a restart, which the relay's memory in the daemon never was (a phone's re-send within its minute
-// after a restart ran twice). A command still running when its daemon died is not run again: the daemon that finds it
-// says it was cut, and the sender sends it anew under a new id if it still wants it.
+// **A command sent again never runs twice**: each command a client or the phone sends under an id is remembered here —
+// running, done with its answer, or cut — for a day, across a restart, which a memory in the daemon alone is not. A
+// command still running when its daemon died is not run again: the daemon that finds it says it was cut, and the sender
+// sends it anew under a new id if it still wants it.
 //
-// The table is added beside the schema, not by a version step (the owner's "no version bump", amendments 12:0x): the
-// daemon makes it when it opens the store to write, so an older Briefy still opens this store, and a store opened
-// read-only (`doctor`) that has none is read as remembering nothing.
+// The table is added beside the schema, not by a version step: the daemon makes it when it opens the store to write, so
+// an older Briefy still opens this store, and a store opened read-only (`doctor`) that has none is read as remembering
+// nothing.
 import type { Db } from './db.js';
 import { attempt, type Result } from '../core/result.js';
 import { RELAY } from '../core/relay.js';

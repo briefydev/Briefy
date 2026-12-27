@@ -217,13 +217,13 @@ export const invocationStore = (db: Db, keep: <T>(work: () => T) => Result<T, Er
     // Unresolved invocations cannot age out: an old call may still be spending in the current window.
     invocationIssues: (filter) => attempt(() => {
       const query = filter.allowReservedPending === true ? db.prepare(`SELECT id, issue FROM invocations i WHERE (usage_state <> 'complete' OR consumer_outcome IS NULL OR terminal = 0) AND (? IS NULL OR task_id = ? OR task_id IS NULL) AND NOT (usage_state = 'pending' AND EXISTS (SELECT 1 FROM spend_reservations r WHERE r.dispatch_id = i.dispatch_id AND r.request_hash = json_extract(i.start, '$.requestHash') AND r.task_id IS i.task_id AND r.worker_id = i.worker_id AND r.producer = 'raw-openai-invocation' AND r.ended_at IS NULL AND r.settled_at IS NULL)) AND NOT ${BOUNDED}`) : unresolved;
-      // **An ended call that reserved its most holds no other work** (the owner's store, 2026-11-23: two chat turns the
-      // vendor refused at its usage limit ended with no usage, and every new task paused on them for good). Its request's
-      // room holds what it reserved, for good, and its day too where it bills a key — each once more for every counted
-      // retry (`spend-reservations.ts callsHeld`, `callsToday`): the bound the plan asks for. A start ends one a gone
-      // process left open (`abandonInvocations`, the owner, 2026-11-25), so it is held the same way.
-      // One with any other recorded problem — a retry nobody counted, a conflict — still holds admission.
-      // Admission does not pause on a call that is running here with no recorded problem: it books its usage when it ends.
+      // **An ended call that reserved its most holds no other work**: a turn the vendor refuses at its usage limit ends
+      // with no usage, and every new task would pause on it for good. Its request's room holds what it reserved, for
+      // good, and its day too where it bills a key — each once more for every counted retry (`spend-reservations.ts
+      // callsHeld`, `callsToday`): the bound the plan asks for. A start ends one a gone process left open
+      // (`abandonInvocations`), so it is held the same way. One with any other recorded problem — a retry nobody
+      // counted, a conflict — still holds admission. Admission does not pause on a call that is running here with no
+      // recorded problem: it books its usage when it ends.
       const running = (row: Record<string, unknown>): boolean => filter.allowReservedPending === true && row['issue'] === '' && live.has(String(row['id']));
       return query.all(filter.taskId ?? null, filter.taskId ?? null).filter((row) => !running(row)).map((row) => `${String(row['id'])}: ${String(row['issue']) || USAGE_UNFINISHED}`);
     }),

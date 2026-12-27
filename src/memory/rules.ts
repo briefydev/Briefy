@@ -19,7 +19,7 @@ export const memoryIdOf = (typed: string): number | null => {
 /** A row a write took the place of. `was`: the rest of the row, enough to put it back as it was. */
 export type Replaced = { readonly id: number; readonly text: string; readonly at: number; readonly was?: (Omit<Memory, 'id' | 'at' | 'text' | 'confirmed' | 'before' | 'declaredIn'> & { readonly kept?: z.infer<typeof keptWhen> | undefined }) | undefined };
 
-/** The older words and their day are said, because a fact the owner forgot writing is the one they will fight. */
+/** The older words and their day are said, because a fact the user forgot writing is the one they will fight. */
 const replacesLine = (rows: readonly Replaced[]): string => `replaced ${rows.map((r) => `${memoryRef(r.id)} “${r.text}” from ${localDate(r.at)}`).join(' and ')}`;
 
 /** What a write did: `kept mN`, or `replaced mM “…” from <day> with mN`, so an ack never hides a loss. */

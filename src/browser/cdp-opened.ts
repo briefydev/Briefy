@@ -1,7 +1,7 @@
-// What a tab of the daemon's own Chrome leads to (2026-09-24, "anything a human can do") — the same two facts the
-// extension says (`extension/opened.ts`): a page target one of our tabs opened — a link to a new tab, a sign-in
-// popup — adopted as a tab of ours and said on its opener, so the hands can follow it (`follow.ts`); and a file a
-// page saves, allowed into the Downloads folder, said as it starts and where it went once it is done.
+// What a tab of the daemon's own Chrome leads to — the same two facts the extension says (`extension/opened.ts`): a
+// page target one of our tabs opened — a link to a new tab, a sign-in popup — adopted as a tab of ours and said on its
+// opener, so the hands can follow it (`follow.ts`); and a file a page saves, allowed into the Downloads folder, said as
+// it starts and where it went once it is done.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { tryCatch } from '../core/result.js';

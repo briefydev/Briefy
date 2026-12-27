@@ -1,15 +1,12 @@
-// Who may drive the daemon from Telegram (security pass 2026-09-25). With no TELEGRAM_CHAT_ID the relay took "the
-// first chat seen" — in practice every chat, and the last one to write got the replies. A bot's username is public
-// (Telegram's search lists it), so a stranger's `!cat ~/.ssh/id_ed25519` ran on the owner's machine and its output
-// went back to them. Now a chat drives only if it is TELEGRAM_CHAT_ID's, or the first to send the code printed in the
-// terminal that started the relay — a thing only the person at that terminal has.
+// Who may drive the daemon from Telegram. A bot's username is public (Telegram's search lists it), so anyone can write
+// to it, and a line runs on the user's machine: a chat drives only if it is TELEGRAM_CHAT_ID's, or the first to send
+// the code printed in the terminal that started the relay — a thing only the person at that terminal has.
 //
-// And a button pressed there, answered (row 41): the half of the relay that runs nothing on load, so a test drives it
+// And a button pressed there, answered: the half of the relay that runs nothing on load, so a test drives it
 // over a Telegram of its own (`telegram.ts` runs its relay the moment it is imported). And Telegram not answering,
-// lived through (row 41): one Bot API fetch that failed ended the relay — Bun ends the process on a rejection nobody
-// catches (`bun -e "void Promise.reject(new Error('x'))"` exits 1 on 1.4.2) — and a poll Telegram refused, a revoked
-// token's 401, was made again at once and for ever: 22 polls in five seconds, measured. Every call goes out through
-// `telegramOf` now, made until Telegram answers it, and the updates loop outlives any outage.
+// lived through: Bun ends the process on a rejection nobody catches (`bun -e "void Promise.reject(new Error('x'))"`
+// exits 1 on 1.4.2), and a poll Telegram refuses, a revoked token's 401, must not be made again at once for ever. Every
+// call goes out through `telegramOf`, made until Telegram answers it, and the updates loop outlives any outage.
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { answerLabel } from '../core/card-words.js';

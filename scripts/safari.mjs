@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-// `npm run build:safari` — Briefy's extension as Safari takes it (2026-09-24, the owner: "the extension should be
-// connected to any of them"): inside a small Mac app, built by Xcode and signed. The app's project is generated
-// fresh from the extension's Safari build by Apple's converter every time (nothing generated is kept in git), then
-// given Briefy's own handler — the native host Safari talks to, answering the daemon's key — and its entitlements,
-// and built with the first Apple Development identity in the keychain (`BRIEFY_SIGN_IDENTITY` names another).
-// `--install` puts the app in ~/Applications and opens it once, which is what registers the extension with Safari;
-// the person then turns it on in Safari → Settings → Extensions.
+// `npm run build:safari` — Briefy's extension as Safari takes it: inside a small Mac app, built by Xcode and signed.
+// The app's project is generated fresh from the extension's Safari build by Apple's converter every time (nothing
+// generated is kept in git), then given Briefy's own handler — the native host Safari talks to, answering the daemon's
+// key — and its entitlements, and built with the first Apple Development identity in the keychain
+// (`BRIEFY_SIGN_IDENTITY` names another). `--install` puts the app in ~/Applications and opens it once, which is what
+// registers the extension with Safari; the person then turns it on in Safari → Settings → Extensions.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';

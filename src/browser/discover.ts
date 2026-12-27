@@ -1,10 +1,10 @@
-// A site's search, found while nothing runs (2026-09-24, "beat Jev in every area"; WALT, ICLR 2026: what a site
-// already offers — its search — is a tool). For a site the person has run goals on, Briefy opens it in a throwaway
-// browser — a fresh profile, signed in to nothing, headless, deleted after — finds its search box by its role and
-// name (no model), types one probe word, presses Enter and reads the address the site answers with. An address that
-// carries the word is the site's search as a routine (`drive/routines.ts`): "search <host> for {1}", one navigate for
-// the person's first real search there. Nothing is pressed but Enter in a search box, and never in the person's own
-// browser: their history, their account and their logins are not touched.
+// A site's search, found while nothing runs: what a site already offers is a tool (the idea of WALT, ICLR 2026). For a
+// site the person has run goals on, Briefy opens it in a throwaway browser — a fresh profile, signed in to nothing,
+// headless, deleted after — finds its search box by its role and name (no model), types one probe word, presses Enter
+// and reads the address the site answers with. An address that carries the word is the site's search as a routine
+// (`drive/routines.ts`): "search <host> for {1}", one navigate for the person's first real search there. Nothing is
+// pressed but Enter in a search box, and never in the person's own browser: their history, their account and their
+// logins are not touched.
 import { rm } from 'node:fs/promises';
 import type { Look } from '../drive/hands.js';
 import type { PlanStep } from '../drive/plan.js';

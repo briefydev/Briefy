@@ -13,8 +13,8 @@ import { createRegistry } from './registry.js';
 const folder = (): ReturnType<typeof watchedCtx> => watchedCtx('edit-file');
 
 describe('edit_file', () => {
-  // The owner, 2026-11-30 (D1/D2): one rule on every route. A checkout edit was refused here with "delegate the change
-  // instead"; it is now an edit ^Z undoes, which the dial decides as the native routes' edits (`own.test.ts`).
+  // One rule on every route: a checkout edit is an edit ^Z undoes, which the dial decides as the native routes' edits
+  // (`own.test.ts`).
   it.each([
     { profile: 'auto-edits', turnKind: 'chat', asks: 0, edited: 1, after: 'after\n' },
     { profile: 'full-auto', turnKind: 'chat', asks: 0, edited: 1, after: 'after\n' },

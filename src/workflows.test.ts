@@ -507,7 +507,7 @@ jobs:
     expect(bump).toContain('git diff --binary > sdk-bump.patch');
     expect(jobs.get('push')).toContain('git apply --index bumped/sdk-bump.patch');
     // The same versions are not pushed and asked for again while a request for them is open; a merged or closed one is
-    // never the one edited. Same is judged on the pins alone, so an owner's commit on the branch or a later edit on
+    // never the one edited. Same is judged on the pins alone, so a maintainer's commit on the branch or a later edit on
     // main to a file the bump also wrote does not close the open request. With no request open the branch is cut again
     // from main. The push job reads the request and holds no write to it. It reads the whole history, so a commit on
     // the branch that main lacks is told apart (run below on a local origin).
@@ -624,7 +624,8 @@ jobs:
     expect(top).toMatch(/^ {6}macos: \{ type: boolean, default: false/mu);
     expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.run_attempt == 1 && 'merge-queue') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
     expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
-    // A fork's pull request goes to GitHub's own machine whatever CI_RUNNER names: never a stranger's code on the owner's machine.
+    // A fork's pull request goes to GitHub's own machine whatever CI_RUNNER names: never a stranger's code on the
+    // maintainer's machine.
     const runner = "github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04'";
     expect(top).toContain('Require approval for all outside collaborators');
     const near = jobs.get('near') ?? '';
@@ -875,9 +876,9 @@ describe('the daily SDK job\'s push, run on a local origin', () => {
     writeFileSync(join(dir, 'package-lock.json'), `${JSON.stringify({ main: script, sdk: version })}\n`);
   };
 
-  /** Main, and `sdks-latest` cut from it with the job's bump to 2 and, where `owner`, a commit of the owner's on top
-   *  (`landed`: one main holds a copy of too); `script`: main's later edit to package.json and the lockfile beside the
-   *  pins. The step then runs on a checkout of main with the bump's patch to `version` and request #7 open. What it
+  /** Main, and `sdks-latest` cut from it with the job's bump to 2 and, where `owner`, a commit of the maintainer's on
+   *  top (`landed`: one main holds a copy of too); `script`: main's later edit to package.json and the lockfile beside
+   *  the pins. The step then runs on a checkout of main with the bump's patch to `version` and request #7 open. What it
    *  printed and returned, and the branch as the origin holds it after. */
   const push = (o: { readonly version: string; readonly owner?: 'branch' | 'landed'; readonly script?: string }) => {
     const root = mkdtempSync(join(tmpdir(), 'sdks-push-'));
@@ -943,7 +944,7 @@ describe('the daily SDK job\'s push, run on a local origin', () => {
     }
   });
 
-  // Cutting the branch again from main would drop the owner's commit from the open request without a word.
+  // Cutting the branch again from main would drop the maintainer's commit from the open request without a word.
   onHost('stops red, and leaves the branch alone, where newer versions would drop a commit the job did not make', () => {
     const r = push({ version: '3', owner: 'branch' });
     expect(r.status).toBe(1);

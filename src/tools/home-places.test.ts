@@ -11,7 +11,7 @@ const home = vi.hoisted(() => ({ at: '' }));
 vi.mock('node:os', async (real) => { const os = await real<typeof import('node:os')>(); return { ...os, homedir: () => (home.at === '' ? os.homedir() : home.at) }; });
 
 describe('a secret named from the home', () => {
-  // The owner's read, 2026-12-16: `cat ~/proj/.env` ran with no card, since `~` was looked for in the project.
+  // `~` is the home, never a folder looked for in the project: `cat ~/proj/.env` is a card.
   it('is read as the file in the home: opened it asks, named or absent it does not', async () => {
     home.at = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? '/tmp', 'home-places-')));
     for (const dir of ['proj', '.ssh']) mkdirSync(join(home.at, dir));

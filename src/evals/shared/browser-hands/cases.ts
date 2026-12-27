@@ -1,9 +1,8 @@
-// E150's cases (2026-09-24, the owner: "it should be able to do anything… lets not limit things"): the browser's
-// own hands on the real extension in a throwaway Chrome, each on a fresh tab of the fixture and each read back from
-// what the page itself heard — a CV into a picker whose input is hidden, files dropped, an image and text pasted,
-// a stroke drawn on a canvas with a held pointer, a card carried by the page's own HTML drag, a right-click, a
-// double-click, the wheel, real keys, and code in the page answering. Every event the page hears says it was a
-// person's (`isTrusted`).
+// E150's cases: the browser's own hands on the real extension in a throwaway Chrome, each on a fresh tab of the fixture
+// and each read back from what the page itself heard — a CV into a picker whose input is hidden, files dropped, an
+// image and text pasted, a stroke drawn on a canvas with a held pointer, a card carried by the page's own HTML drag, a
+// right-click, a double-click, the wheel, real keys, and code in the page answering. Every event the page hears says it
+// was a person's (`isTrusted`).
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';

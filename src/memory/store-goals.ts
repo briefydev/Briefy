@@ -22,9 +22,9 @@ export type GoalRow = RowHead &
     readonly base: string | null;
     /** The repo this goal belongs to (A8). */
     readonly repo: string | null;
-    /** **The owner's own words that made it** (task row 102), kept as the door that filed it knew them: the line they
-     *  typed, the chat line a delegate answered, '' where nobody typed one. Never looked up by time — `/plan` was a
-     *  command turn, the lookup took the chat question before it, and the plan built the question. */
+    /** **The user's own words that made it**, kept as the door that filed it knew them: the line they
+     *  typed, the chat line a delegate answered, '' where nobody typed one. Never looked up by time — `/plan` is a
+     *  command turn, and a lookup would take the chat question before it for the goal. */
     readonly owner: string;
     /** The door it was filed through and the turn that filed it there (`work-origin.ts`); absent where none was kept. */
     readonly origin?: Origin;
@@ -69,7 +69,7 @@ export const ownWorkIn = (store: () => Pick<TaskStore, 'task' | 'goalTasks'> & P
 /** v39 (S2): what the merge gate passed — the same column tasks grew, for the same reason `landed` is on both (R7). */
 export const GOALS_V39: readonly string[] = ['ALTER TABLE goals ADD COLUMN gated TEXT'];
 
-/** v36 (task row 102): the owner's own words, with the goal they made. */
+/** v36: the user's own words, with the goal they made. */
 export const GOALS_V36: readonly string[] = ["ALTER TABLE goals ADD COLUMN owner TEXT NOT NULL DEFAULT ''"];
 
 /** v28 (T72): the commit that landed this goal — the same column tasks grew, because a goal merges through the

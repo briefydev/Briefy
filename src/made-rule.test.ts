@@ -1,9 +1,8 @@
-// **What a task made is read in one place** (the owner, 2026-11-29: "we cant keep on fixing always, so try to understand
-// root cause and fix it permanently"). Each surface once read a check's kept files and said them its own way, and the
-// chat's inputs read none of them: asked to open a film the board showed kept, it said the film had never been kept.
-// `core/made.ts` is the one record of what a task made and the one set of words for it. This holds every other module to
-// it, as `daemon-loop.test.ts` holds the loop: outside the record and the code that writes or measures the facts it reads,
-// no module reads a check's kept list or a `task.saved` itself — so a new surface cannot say a made file its own way.
+// **What a task made is read in one place**. Where each surface reads a check's kept files and says them its own way,
+// one can say that a film was never kept while the board shows it kept. `core/made.ts` is the one record of what a task
+// made and the one set of words for it. This holds every other module to it, as `daemon-loop.test.ts` holds the loop:
+// outside the record and the code that writes or measures the facts it reads, no module reads a check's kept list or a
+// `task.saved` itself — so a new surface cannot say a made file its own way.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';

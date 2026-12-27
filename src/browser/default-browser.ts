@@ -1,7 +1,6 @@
-// The browser the person uses (2026-09-24, the owner: "always open Briefy in the user's logged-in browser, whichever
-// he is using"): the one the system opens a link in. It decides where Briefy's load step is opened and what the step
-// says — the Chrome family loads the extension, Firefox and Safari take their own builds, and a browser that lets no
-// extension in (DuckDuckGo) is told so plainly, never met with a window signed in to nothing.
+// The browser the person uses: the one the system opens a link in. It decides where Briefy's load step is opened and
+// what the step says — the Chrome family loads the extension, Firefox and Safari take their own builds, and a browser
+// that lets no extension in (DuckDuckGo) is told so plainly, never met with a window signed in to nothing.
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';

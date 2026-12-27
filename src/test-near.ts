@@ -64,10 +64,9 @@ const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bvi\.mock\(\s*|\bimport\s+)['"](\.{
 const SOURCE = /\.(?:ts|tsx|mts)$/u;
 const isTest = (path: string): boolean => /\.test\.tsx?$/u.test(path);
 
-/** **The browser lane** (the owner, 2026-10-28): the test files that start a real Chrome — each imports its finder or a
- *  stand that drives one. In the suite's one parallel pass they raced 800 other files for the cores, and
- *  page-world, hand-acts and E150 went red in most full runs and green alone; they run after it, two at a time
- *  (`near.mts suite`). Read off each file's own imports, so a new one joins by itself. */
+/** **The browser lane**: the test files that start a real Chrome — each imports its finder or a stand that drives one.
+ *  In the suite's one parallel pass they race 800 other files for the cores and go red where they are green alone; they
+ *  run after it, two at a time (`near.mts suite`). Read off each file's own imports, so a new one joins by itself. */
 const CHROME = /from\s+['"][^'"]*\/(?:chrome-find|browser-stand|own-stand)\.js['"]/u;
 export const browserLane = (files: readonly string[], read: (path: string) => string): readonly string[] => files.filter((f) => isTest(f) && CHROME.test(read(f)));
 

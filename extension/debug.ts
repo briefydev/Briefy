@@ -1,10 +1,9 @@
-// The browser's own hands, for the daemon (2026-09-24, "it should be able to do anything"): one command on the
-// debugger attached to the tab — the attach a real press makes (`trusted.ts`), bar and all, dropped with the goal
-// — and, when asked, the event it leads to, armed before the command goes so it cannot be missed (the file
-// picker a press opens). What the commands are — a pointer held along a path, keys, the wheel, files into a
-// picker or dropped, a paste, code in the page — is the daemon's (`src/browser/hand-acts.ts`), made once for this
-// backend and the daemon's own Chrome alike. Only the four domains a hand needs pass (`CDP_DOMAINS`): never the
-// browser's cookies, storage or network.
+// The browser's own hands, for the daemon: one command on the debugger attached to the tab — the attach a real press
+// makes (`trusted.ts`), bar and all, dropped with the goal — and, when asked, the event it leads to, armed before the
+// command goes so it cannot be missed (the file picker a press opens). What the commands are — a pointer held along a
+// path, keys, the wheel, files into a picker or dropped, a paste, code in the page — is the daemon's
+// (`src/browser/hand-acts.ts`), made once for this backend and the daemon's own Chrome alike. Only the four domains a
+// hand needs pass (`CDP_DOMAINS`): never the browser's cookies, storage or network.
 import type { Answer } from '../src/browser/protocol.js';
 import { hasDebugger } from './can.js';
 import { earFor } from './heard.js';

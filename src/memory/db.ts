@@ -163,6 +163,6 @@ export const transact = <T>(db: Db, work: () => T): T => {
   return out;
 };
 
-/** The runtime's name for what the store runs on — the doctor says it to the owner, and saying it from
+/** The runtime's name for what the store runs on — the doctor says it to the user, and saying it from
  *  here keeps the name out of every other file. */
 export const SQLITE_NAME = 'bun:sqlite';

@@ -101,10 +101,9 @@ export const memoryGoalOf = (m: Pick<Memory, 'tags'>): string | null => {
 export const reachableFrom = (m: Pick<Memory, 'repo'>, repo: string): boolean => m.repo === null || m.repo === repo;
 
 /** Whose facts a read may see. Absent: every fact — an export or an explicit search across repos. A
- *  repo's own view lists its own instead (`store-repo.ts`, row 53), so the judge reading through it no longer reads
- *  every repo's rules. `''`: a caller with no repo — a folder git has never seen — and it sees only what belongs
- *  everywhere. It used to see every repo's: the owner's empty folder greeted him with another project's card
- *  (2026-09-15). */
+ *  repo's own view lists its own instead (`store-repo.ts`), so the judge reading through it does not read every repo's
+ *  rules. `''`: a caller with no repo — a folder git has never seen — and it sees only what belongs everywhere, never
+ *  another project's card. */
 const scopeOf = (repo: string | undefined): string | null => repo ?? null;
 
 type NewMemory = Omit<Memory, 'id' | 'at' | 'confirmed' | 'repo'>;
@@ -151,7 +150,7 @@ export type MemoryStore = {
   /** The facts' repos moved under them (`store-marks.ts rekeyRepo`): every list kept of them is read again. */
   factsMoved(): void;
   /** What each rule compiled to while Briefy still enforced rules, by memory id: v17's `memory_ratchet`, written no
-   *  more and read only to tell the owner which rules held an act (`dialog-rules.ts`). */
+   *  more and read only to tell the user which rules held an act (`dialog-rules.ts`). */
   targetsBefore(): Result<ReadonlyMap<number, string>, Error>;
 };
 
@@ -234,7 +233,7 @@ const FROM = 'FROM memories m LEFT JOIN memory_scope s ON s.memory_id = m.rowid 
 
 /** Whose fact this is. A repo's own facts are its project notes and its decisions; rules, feedback and who the
  *  developer is are the developer's and stay global (`kinds.ts`) — except a line kept for this repo (`here`): one
- *  `/import` read off the repo's own files, or one the owner's `fresh` setting places here. The curator asks the same
+ *  `/import` read off the repo's own files, or one the user's `fresh` setting places here. The curator asks the same
  *  question before a write (`near.ts replaceableBy`), so what may be replaced and where a row lands are one reading. */
 const belongsToRepo = (m: Pick<Memory, 'kind'> & Pick<Scope, 'here'>): boolean => m.here === true || SCOPED_KINDS.has(m.kind);
 

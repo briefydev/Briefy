@@ -1,15 +1,14 @@
-// Briefy's tabs inside the user's Chrome (T42): one per caller — the front, a task, a replay — opened on the
+// Briefy's tabs inside the user's Chrome: one per caller — the front, a task, a replay — opened on the
 // caller's first `navigate`, reused after, closed when the caller is done (a task's end, a replay's); every one
 // marked `briefy: true` on the tab list, so nothing above mistakes them for the user's. A tab the user closes is
 // forgotten here, and the caller gets a fresh one on its next navigate. The cap on callers at once is the daemon's
 // (`browser/read.ts`), not the extension's: a tab is made for whoever asks.
 //
-// Where they live (2026-09-24, the owner: "a Briefy group in the browser"): in one tab group, "Briefy", collapsed,
-// in the window the user works in — one small chip on their tab strip that says what Briefy has open, a click away,
-// never a window of its own stacked behind theirs. A tab in the background is hidden and Chrome throttles it (a
-// flow of a second took 2.7 s beside a neighbour, T42's measure); that is why the tabs once had windows of their
-// own, and it is what the wake answers now (`awake.ts`): a hidden tab of Briefy's draws like a shown one while a
-// caller works in it. With no normal window to put it in, a tab still gets a window of its own.
+// Where they live: in one tab group, "Briefy", collapsed, in the window the user works in — one small chip on their tab
+// strip that says what Briefy has open, a click away, never a window of its own stacked behind theirs. A tab in the
+// background is hidden and Chrome throttles it (a flow of a second takes 2.7 s beside a neighbour), which the wake
+// answers (`awake.ts`): a hidden tab of Briefy's draws like a shown one while a caller works in it. With no normal
+// window to put it in, a tab still gets a window of its own.
 import { hasGroups } from './can.js';
 
 const BLANK = 'about:blank';
@@ -125,9 +124,9 @@ export const ownWindow = async (tabId: number): Promise<void> => {
   await chrome.windows.create({ tabId, focused: false }).catch(() => null);
 };
 
-/** A tab brought in front of the person (2026-09-24, "show me features in my browser"): the tab made the one shown
- *  in its window, its group opened, and the window focused. Asked for, never done on its own. Chrome opens the group
- *  for an active tab by itself; Edge leaves it folded around the tab it was asked to show (E147, CI). */
+/** A tab brought in front of the person: the tab made the one shown in its window, its group opened, and the window
+ *  focused. Asked for, never done on its own. Chrome opens the group for an active tab by itself; Edge leaves it folded
+ *  around the tab it was asked to show (E147, CI). */
 export const shown = async (tabId: number): Promise<void> => {
   const tab = await chrome.tabs.update(tabId, { active: true }).catch(() => null);
   if (hasGroups() && tab?.groupId !== undefined && tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) await chrome.tabGroups.update(tab.groupId, { collapsed: false }).catch(() => null);

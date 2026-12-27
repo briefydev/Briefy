@@ -490,8 +490,8 @@ describe('createBrowserLink', () => {
     await back.link.stop();
   });
 
-  // Task row 103 (2026-10-09): the owner's door sat on 58326, inside macOS's ephemeral range, where a test server's
-  // `listen(0)` can be given the same port and its supertest calls reach the door. A paired daemon's boot moves it.
+  // A door inside macOS's ephemeral range (58326 here) can be given to a test server's `listen(0)` too, whose calls
+  // then reach the door. A paired daemon's boot moves it.
   it('a door kept on a port a test server can be given moves to one of Briefy\'s own at boot, and the key file says so — without the token an older build wrote there', async () => {
     const home = mkdtempSync(join('/tmp', 'briefy-key-'));
     try {
@@ -574,8 +574,8 @@ describe('the host registration (T33, 2026-09-24)', () => {
   });
 
   onHost('never registers from a throwaway home, and the script asks the daemon — never a key file an older build left — framed, marking the ask', async () => {
-    // An eval's daemon had pointed the person's browser at a home gone a minute later; and a browser's child that
-    // reads a checkout in ~/Documents hangs on macOS's prompt — the owner's Brave, for an hour.
+    // An eval's daemon must not point the person's browser at a home gone a minute later; and a browser's child that
+    // reads a checkout in ~/Documents hangs on macOS's prompt.
     const home = mkdtempSync(join('/tmp', 'briefy-host-'));
     try {
       const said: string[] = [];
@@ -597,7 +597,7 @@ describe('the host registration (T33, 2026-09-24)', () => {
 
 describe('an extension loaded but not on the socket (2026-09-24)', () => {
   it('is found in the person\'s browser profile, and the step says what is wrong with it instead of "load it"', () => {
-    // The owner had loaded it; the card kept saying it was not in Brave yet.
+    // It is loaded: the card must not say it is not in Brave yet.
     const root = mkdtempSync(join('/tmp', 'briefy-prefs-'));
     try {
       const id = 'opljgchoclgefamhbeomgchddldgibmn';
@@ -623,8 +623,8 @@ describe('an extension loaded but not on the socket (2026-09-24)', () => {
 
 describe('the host program, with no key file yet (2026-09-24)', () => {
   onHost('asks the daemon on the home\'s socket and answers framed, reading nothing but itself', async () => {
-    // Run by the runtime's own binary, never the checkout: Chrome for Testing hung on a worktree in ~/Documents in
-    // every browser eval, and the owner's Brave on the checkout it was loaded from.
+    // Run by the runtime's own binary, never the checkout: Chrome for Testing and Brave both hang on one in
+    // ~/Documents.
     const home = mkdtempSync(join('/tmp', 'bh-'));
     const daemon = socketServer((c) => {
       c.setEncoding('utf8');

@@ -1,12 +1,11 @@
 // User flow: merging — a done task's work read with /diff, landed with /merge, kept with /kill, gone with /drop.
-// E21 — the results loop (pain 9, R26): a done task's work is one command away — /diff shows it, /merge lands
-// it on the checkout's branch (never over an edit it would write), /kill keeps the worktree, /drop removes it.
+// E21 — the results loop: a done task's work is one command away — /diff shows it, /merge lands it on the checkout's
+// branch (never over an edit it would write), /kill keeps the worktree, /drop removes it.
 //
-// The order changed with A14 (plan.md 25.13): a merged task gives its checkout back on the merge itself, since
-// its commits are in the developer's history by then and 1,481 orphaned directories were the cost of keeping
-// them. So `/open` is asserted *before* the merge, where a ready-to-take checkout is exactly what it is for,
-// and the assertion after it is that the directory is gone. `/drop` on a reclaimed task answers rather than
-// refuses — the state it asks for already holds.
+// A merged task gives its checkout back on the merge itself, since its commits are in the developer's history by then.
+// So `/open` is asserted *before* the merge, where a ready-to-take checkout is exactly what it is for, and the
+// assertion after it is that the directory is gone. `/drop` on a reclaimed task answers rather than refuses — the
+// state it asks for already holds.
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -35,7 +34,7 @@ const exercise = async (b: Booted, repo: string, id: string): Promise<Metrics> =
   // While the task is done and waiting to be taken, its checkout is real and openable.
   const openable = (await openTask(b.store, id)).ok;
   const diffLines = diff.ok ? diff.value.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).length : 0;
-  // With nobody to ask, as here (2026-12-11, `merge-card.ts outOfTheWay`): an uncommitted edit to a file the merge
+  // With nobody to ask, as here (`merge-card.ts outOfTheWay`): an uncommitted edit to a file the merge
   // writes is refused, never landed on...
   await staged(repo, FILE, 'mine, uncommitted');
   const refused = await mergeTask({ store: b.store, bus: b.bus }, repo, id);

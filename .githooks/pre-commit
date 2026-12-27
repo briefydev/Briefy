@@ -1,7 +1,7 @@
 #!/bin/sh
 # R18 (hard): no local config dirs, no private root docs, no vendor-tool trace in commits
-# The skills for other coding agents (T26) live in `skills/` and the three hosts' plugin folders — the one
-# place tracked files name the hosts, on the owner's word (2026-09-21).
+# The skills for other coding agents live in `skills/` and the three hosts' plugin folders — the one place tracked files
+# name the hosts.
 # Explicit arguments expose the evidence command; Git's ordinary no-argument hook keeps all existing rules.
 # .githooks/pre-commit --staged [--brief <task-brief-file>]
 # With no --brief, the task's own brief is the one Briefy keeps in this checkout's Git dir (`briefy-task-brief`).

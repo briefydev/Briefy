@@ -124,8 +124,8 @@ export const flowStore = (db: Db): FlowStore => {
   const retire = db.prepare('UPDATE flows SET superseded_by = ? WHERE id = ?');
   const setModule = db.prepare('UPDATE flows SET module = ? WHERE id = ?');
   const sites = db.prepare('SELECT origin FROM flows WHERE hands = ? AND superseded_by IS NULL GROUP BY origin ORDER BY SUM(ok_runs) DESC LIMIT ?');
-  // A site keeps `FLOWS_PER_SITE` live flows (2026-09-24, "it wont hurt the user on long run"): past it, the ones
-  // run to done least lately are retired, as a flow that stopped is — the next run of their goal plans afresh.
+  // A site keeps `FLOWS_PER_SITE` live flows: past it, the ones run to done least lately are retired, as a flow that
+  // stopped is — the next run of their goal plans afresh.
   const trim = db.prepare('UPDATE flows SET superseded_by = 0 WHERE id IN (SELECT id FROM flows WHERE hands = ? AND origin = ? AND superseded_by IS NULL ORDER BY COALESCE(last_ok, at) DESC, id DESC LIMIT -1 OFFSET ?)');
   return {
     flowOf: (hands, origin, key) =>

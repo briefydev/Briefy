@@ -1,8 +1,8 @@
-// The fixture E150 drives (2026-09-24, "it should be able to do anything"): one page with a place for every hand
-// a script cannot be — a file picker behind a styled label with its input hidden at 0×0, a drop zone, a paste box,
-// a signature pad (a canvas that counts the moves of a held pointer), a card the page's own HTML drag carries to a
-// column, a context menu, a double-click, a map that hears the wheel, and a key listener. Each writes one line of
-// what it heard, with whether the browser said the event was a person's (`isTrusted`), and the case reads the lines.
+// The fixture E150 drives: one page with a place for every hand a script cannot be — a file picker behind a styled
+// label with its input hidden at 0×0, a drop zone, a paste box, a signature pad (a canvas that counts the moves of a
+// held pointer), a card the page's own HTML drag carries to a column, a context menu, a double-click, a map that hears
+// the wheel, and a key listener. Each writes one line of what it heard, with whether the browser said the event was a
+// person's (`isTrusted`), and the case reads the lines.
 import { randomUUID } from 'node:crypto';
 import { serveApp, type Fixture } from '../../app-fixture.js';
 import { fixturePage as page } from '../../list-app.js';

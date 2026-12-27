@@ -281,9 +281,9 @@ describe('briefy restart', () => {
   });
 });
 
-// 2026-09-25, on the owner's machine: `briefy restart` waited for the old daemon's socket to go quiet and started the
-// new one while the old was still closing its work — its pid file still named it — so the new one left ("another
-// daemon is starting") and the old one finished: no daemon at all. A daemon mid-shutdown is waited for, not obeyed.
+// A daemon whose socket went quiet may still be closing its work, its pid file still naming it: a new one started then
+// leaves ("another daemon is starting"), the old one finishes, and no daemon is left. A daemon mid-shutdown is waited
+// for, not obeyed.
 /** An old daemon's few seconds of shutdown and a real daemon's boot, with room for a loaded machine. */
 const HANDOVER_TEST_MS = 45_000;
 

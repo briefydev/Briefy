@@ -69,8 +69,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** A line begun in this repo's composer (task row 128): its spares warmed now, so a task the line files starts on an
    *  agent already up — and a daemon nobody is typing to holds none. */
   readonly warm: () => void;
-  /** The pieces the chat listed for a line of several, as linked tasks on one goal: carded, then run in dependency order
-   *  (A1). `owner`: the owner's own words that made it (task row 102). */
+  /** The pieces the chat listed for a line of several, as linked tasks on one goal: carded, then run in dependency
+   *  order. `owner`: the user's own words that made it. */
   readonly plan: (line: string, plan: Plan, owner: string | undefined, from: PlanFrom) => Result<{ readonly goalId: string; readonly ack: string }, string>;
   /** One more task on a goal not merged yet: from its branch, landing back on it (`goal-stack.ts`). */
   readonly join: JoinTask;
@@ -120,7 +120,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly pausing?: (taskId: string) => boolean;
   /** `door` is the command the kill came through (`/kill`), named in the row's reason; none is the board. */
   readonly kill: (taskId: string, door?: string) => Result<string, string>;
-  /** The owner's override (S58, `/first`): a queued task goes ahead of every rank and starts when the next slot frees;
+  /** The user's override (`/first`): a queued task goes ahead of every rank and starts when the next slot frees;
    *  it frees no slot and stops nothing running. */
   readonly first: (taskId: string) => Result<string, string>;
   /** A task waiting for a slot held where it stands, its row saying `held: <why>` (S197, `/pause gN`); '' lifts it.
@@ -186,17 +186,17 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly dialMoves: () => number;
   /** `here`: the user sets it at this machine's own terminal. */
   readonly setProfile: (p: Profile, by?: { readonly here: boolean }) => void;
-  /** Where this repo stands with full-auto, and the one sentence about it every surface prints (part E item 3,
-   *  split 3). `full-auto` asked for on a repo that has not confirmed it is **shadow**: nobody is asked, as in live
-   *  (the owner, 2026-09-14), but a worker acts under the position below and nothing merges on its own. */
+  /** Where this repo stands with full-auto, and the one sentence about it every surface prints. `full-auto` asked for
+   *  on a repo that has not confirmed it is **shadow**: nobody is asked, as in live, but a worker acts under the
+   *  position below and nothing merges on its own. */
   readonly shadow: () => ShadowStatus;
-  /** The owner takes the switch, with the rate on screen. Refuses before twenty answers. */
+  /** The user takes the switch, with the rate on screen. Refuses before twenty answers. */
   readonly confirmFullAuto: (by?: { readonly here: boolean }) => Promise<Result<string, string>>;
   /** What a task filed here can hold (tasks 2026-09-17 row 2): a browser, when the daemon has one and a worker can
    *  host it. Filing reads it before it promises a page; nothing is promised and failed eleven minutes later. */
   readonly capabilities: () => Promise<{ readonly browser: boolean }>;
   /** Whether a task of this mode filed now would first run on a key paid per call (`assign.ts Placement.billed`): the one
-   *  start that still waits on your card (the owner, 2026-11-30). No pool, nothing is billed. */
+   *  start that still waits on your card. No pool, nothing is billed. */
   readonly billedStart: (mode: Mode) => boolean;
 };
 
@@ -267,7 +267,7 @@ export type ToolContext = {
    *  handler the typed line reaches (`harness/front-commands.ts`), so `kill 77` from the model and `/kill 77` from
    *  the composer are one act (R7). The front is an operator, and these are its hands (row 1). */
   readonly command: (line: string, said?: { /** The call that runs it: every card the command raises names it, so its row waits on you. */ readonly callId?: string }) => Promise<Result<string, string>>;
-  /** **`^Z` itself** (the owner, 2026-11-30): the daemon's one undo, answered in its words — `ask` is the one confirm, asked
+  /** **`^Z` itself**: the daemon's one undo, answered in its words — `ask` is the one confirm, asked
    *  of every undo in place of the key's own. Absent where no daemon table serves the front. */
   readonly undo?: (ask: UndoAsk) => Promise<Result<string, string>>;
 };
@@ -282,15 +282,13 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
    *  Absent, `permission` stands for every call. */
   readonly permissionOf?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'cwd' | 'answering'>) => Permission | Promise<Permission>;
   readonly cost: Cost;
-  /** **The card's sentence for this call**, in words (the owner's run, 2026-09-26: the publish card read
-   *  `act {"verb":"publish","id":"","text":"admin-dashboard-3"}`). Absent, the tool's name and its input. */
+  /** **The card's sentence for this call**, in words. Absent, the tool's name and its input. */
   readonly asked?: (input: z.output<z.ZodObject<S>>, place?: Pick<ToolContext, 'repo'>) => string | Promise<string>;
   /** **What the call would change, shown on its card** (the walk, 2026-12-08: manual mode asked "change
    *  public/index.html?" with no lines, where a plain agent CLI shows the diff in its prompt). An edit's file, old text
    *  and new, in the shape every diff here is drawn from (`ui/screens/edit-diff.ts editOf`); absent, the card is its words. */
   readonly shown?: (input: z.output<z.ZodObject<S>>) => unknown;
-  /** **The typed line already asked for this very call** (row 12, proof run 20: "create a new private GitHub repo
-   *  named admin-dashboard-20" and then a card asking the same). An outward act the owner's own line names is that
+  /** **The typed line already asked for this very call**. An outward act the user's own line names is that
    *  line's yes; absent, every outward call is a card. */
   readonly named?: (input: z.output<z.ZodObject<S>>, line: string) => boolean;
   /** **Whether an outward call only brings something in** (a fetch, a clone): no card on full-auto. */

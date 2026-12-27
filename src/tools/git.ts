@@ -83,11 +83,11 @@ const listing = (verb: string, rest: readonly string[]): boolean => {
   return verb === 'branch' || verb === 'tag' ? rest.some((a) => LISTING_FLAG.test(a)) || names.length === 0 : true;
 };
 
-/** **A line that hands git a program** (security pass 2026-09-25, measured on git 2.50): `grep -O<cmd>`, `rebase -x
- *  <cmd>`, `-c alias.x='!<cmd>' x`, or `config core.fsmonitor <cmd>` and then any `status` — Briefy's own included —
- *  runs <cmd> as the owner, unjailed, where a worker's runs in its jail. A card on every dial, as a push is: <cmd> can
- *  leave the machine, and full-auto was never consent to that (§13). Never a phone's, whose `!` line is refused for
- *  the same reason. Before the verb only look-only options and plain settings pass (`unknownOption`). */
+/** **A line that hands git a program** (measured on git 2.50): `grep -O<cmd>`, `rebase -x <cmd>`, `-c alias.x='!<cmd>'
+ *  x`, or `config core.fsmonitor <cmd>` and then any `status` — Briefy's own included — runs <cmd> as the user,
+ *  unjailed, where a worker's runs in its jail. A card on every dial, as a push is: <cmd> can leave the machine, and
+ *  full-auto was never consent to that. Never a phone's, whose `!` line is refused for the same reason. Before
+ *  the verb only look-only options and plain settings pass (`unknownOption`). */
 const PROGRAM_VERBS: ReadonlySet<string> = new Set(['difftool', 'mergetool', 'filter-branch']);
 /** By verb, the word of the line that does it; '' where the verb alone does. */
 const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => string | undefined> = new Map<string, (rest: readonly string[]) => string | undefined>([
@@ -321,12 +321,11 @@ const allCommitted = async (repo: string): Promise<boolean> => {
   return now.ok && now.value.trim() === '';
 };
 
-/** **A checkout change kept first** (the owner, 2026-12-05: "Briefy may add proof, never replace what the agent knows"):
- *  a merge, rebase, reset, restore, stash, switch or amend runs on the person's checkout once the project is kept as a
- *  shell line's is (`snapshot.ts`), and ^Z takes it back. Where nothing keeps it — no snapshot, or a `clean`, which
- *  deletes the build and package folders a snapshot leaves out — one that throws work away (`DISCARDS`) is the card, where
- *  the dial asked nobody already; git itself refuses a merge or a rebase that would write over yours. With
- *  nothing uncommitted there is nothing to lose, and no card. */
+/** **A checkout change kept first**: a merge, rebase, reset, restore, stash, switch or amend runs on the person's
+ *  checkout once the project is kept as a shell line's is (`snapshot.ts`), and ^Z takes it back. Where nothing keeps it
+ *  — no snapshot, or a `clean`, which deletes the build and package folders a snapshot leaves out — one that throws
+ *  work away (`DISCARDS`) is the card, where the dial asked nobody already; git itself refuses a merge or a rebase that
+ *  would write over yours. With nothing uncommitted there is nothing to lose, and no card. */
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
@@ -371,9 +370,9 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   schema: z.object({ args: ARG_LIST, then: z.array(ARG_LIST).optional(), pr: z.boolean().optional().describe('open a pull request for the branch this push sends; only where the person asked for one'), from: z.number().int().positive().optional().describe('the character to read on from, of one line that only reads: the one its last answer named') }),
   permission: 'write',
   cost: 'io',
-  // **A line this tool refuses never raises a card** (task row 102): `-C <path>` was asked of the owner, taken, and then
-  // refused by the handler below — a yes for something that was never going to run. This tool's alone: `gitPermission`
-  // also judges the lines a model's own harness runs unjailed (`own.ts gitRead`), where no handler refuses anything.
+  // **A line this tool refuses never raises a card**: a yes to `-C <path>`, which the handler below refuses, would be a
+  // yes for something that never runs. This tool's alone: `gitPermission` also judges the lines a model's own harness
+  // runs unjailed (`own.ts gitRead`), where no handler refuses anything.
   permissionOf: (input, place) => asGitReads(place?.cwd, input, permitted),
   // The line as it would be typed (task row 102): the card printed its JSON. A push says where it goes (`git-push-said.ts`).
   // One that hands git a program says first what in it does, since the line alone can look like a local change.
@@ -391,9 +390,9 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
     const refused = refusedLine(input);
     if (refused !== null) return refused;
     if (chained(input)) return ctx.repo === '' ? toolOk(commandsIn(input).some((args) => verbOf(args).verb === 'init') ? INIT_ALONE : NO_REPO) : planted(ctx, commandsIn(input), async () => batchRan(ctx, input, g));
-    // **`init` where there is no repo is the offer** (T32): the same card `/init` raises, the same first commit,
-    // the same `repo.initialised` that moves this session onto an attachment with a pool. Refused here, the model
-    // read "not a git repo" from the very tool it was told to use, and the owner typed `git init` by hand.
+    // **`init` where there is no repo is the offer**: the same card `/init` raises, the same first commit,
+    // the same `repo.initialised` that moves this session onto an attachment with a pool. Refused here, the model would
+    // read "not a git repo" from the very tool it is told to use.
     if (ctx.repo === '') return verbOf(input.args).verb === 'init' ? ctx.command('/init') : toolOk(NO_REPO);
     // This repo, and only this repo: `-C ~/other` or `--git-dir` would make every reading above about the wrong store.
     const branch = prPush(input.args);
