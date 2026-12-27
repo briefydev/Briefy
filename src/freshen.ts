@@ -1,8 +1,8 @@
 // A daemon left over from before a pull answers with yesterday's code and yesterday's bugs, and nothing on
-// screen says so: the owner pulled three fixes and watched none of them exist (R27). The client compares the
-// daemon's build stamp with its own; an older daemon with nothing running is stopped and a fresh one started —
-// the developer never learns the pid file exists. With agents at work it asks the daemon to restart itself at their
-// next safe point (`harness/safe-update.ts`, task row 128) — and an open client starts the newer daemon as it goes.
+// screen says so: a fix that was pulled seems not to exist. The client compares the daemon's build stamp with its own;
+// an older daemon with nothing running is stopped and a fresh one started — the developer never learns the pid file
+// exists. With agents at work it asks the daemon to restart itself at their next safe point (`harness/safe-update.ts`)
+// — and an open client starts the newer daemon as it goes.
 import type { BoardRow } from './core/rpc.js';
 import type { Result } from './core/result.js';
 import type { Env } from './ui/caps.js';

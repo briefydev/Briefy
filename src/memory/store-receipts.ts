@@ -42,10 +42,9 @@ const REFERENCED = `CASE WHEN type IN ('task.done', 'task.reverted') AND json_ty
     WHEN type = 'review.priced' AND json_type(body, '$.inputReceipt') = 'text' THEN json_extract(body, '$.inputReceipt')
     WHEN type = 'goal.done' AND json_type(body, '$.completion') = 'text' THEN json_extract(body, '$.completion') END`;
 
-/** **The receipts events refer to, as an index** (2026-11-23): every save prunes, and the prune read the body of every
- *  completion, review and approval event to learn which receipts are history, then every `task.alert` once for each
- *  unsettled record, and all of it twice: 0.2-1.8 s of the daemon's loop a save on the owner's store (383 slow-loop
- *  lines). The index holds only the rows that name a receipt, so the prune reads it and no event body. Made where
+/** **The receipts events refer to, as an index**: every save prunes, and a prune that reads the body of every
+ *  completion, review and approval event to learn which receipts are history holds the daemon's loop for 0.2-1.8 s on a
+ *  large store. The index holds only the rows that name a receipt, so the prune reads it and no event body. Made where
  *  missing at every writer's open, like `EVENTS_BY_REPO`: no column, no version. */
 export const EVENTS_BY_RECEIPT = `CREATE INDEX IF NOT EXISTS events_receipt ON events (${REFERENCED}) WHERE ${REFERENCED} IS NOT NULL`;
 

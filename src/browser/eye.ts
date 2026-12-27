@@ -1,9 +1,9 @@
-// The eye (T6, D4), and the one rule the owner set on 2026-09-19: **do not make the look faster — make it rare,
-// early and once.** A model look at a screen costs about a second whatever the runtime and whatever the machine
-// (measured: `notes/research-eyes-2026-09.md`), so the way to be fast is to need one almost never.
+// The eye, and its one rule: **do not make the look faster — make it rare, early and once.** A model look at a screen
+// costs about a second whatever the runtime and whatever the machine (measured), so the way to be fast is to need one
+// almost never.
 //
-// - **Rare.** The describing tree (T6 row 1) and the app's own code names (row 2) name nearly everything with no
-//   picture at all. Only a ref the page leaves with no name reaches here, and at most `EYE.refs` of them.
+// - **Rare.** The describing tree and the app's own code names name nearly everything with no picture at all. Only a
+//   ref the page leaves with no name reaches here, and at most `EYE.refs` of them.
 // - **Early.** A screen read is a screen looked at: the looks start the moment the snapshot comes back and run
 //   while the planner's turn runs, so the wait is the planner's, not the user's. Nothing here is awaited on the
 //   way in; the answers are taken when the acts are about to run.

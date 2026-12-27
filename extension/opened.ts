@@ -1,7 +1,7 @@
-// What a watched tab leads to (2026-09-24, "anything a human can do"): a tab or a popup it opened — a link to a new
-// tab, a "Sign in with Google" window — said on the tab that opened it and watched from its first commit, so the
-// daemon's hands can follow it there (`src/browser/follow.ts`); and a file the page gave the browser to save, said
-// as it starts and where it went once it is done, on the tab a program last ran in — Chrome's download names no tab.
+// What a watched tab leads to: a tab or a popup it opened — a link to a new tab, a "Sign in with Google" window — said
+// on the tab that opened it and watched from its first commit, so the daemon's hands can follow it there
+// (`src/browser/follow.ts`); and a file the page gave the browser to save, said as it starts and where it went once it
+// is done, on the tab a program last ran in — Chrome's download names no tab.
 import type { Fact } from '../src/browser/protocol.js';
 import { hasDownloads, hasNavigation } from './can.js';
 import { openedFrom } from './tabs.js';

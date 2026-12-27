@@ -1,6 +1,6 @@
-// `briefy --host <machine>`: the client here, the daemon there (owner, 2026-10-02: Superset adds any machine as a host
-// over ssh; this is Briefy's). The tasks, the jail, the worktrees and the logins stay on that machine; only the screen
-// is here. One ssh master per client, in a folder `mkdtemp` makes 0700, and three steps:
+// `briefy --host <machine>`: the client here, the daemon there, over ssh. The tasks, the jail, the worktrees and the
+// logins stay on that machine; only the screen is here. One ssh master per client, in a folder `mkdtemp` makes 0700,
+// and three steps:
 //   1. `ssh <machine> briefy socket`: the first session makes the master (ControlMaster=auto, ControlPersist), so a
 //      passphrase or a new host key is asked once, here, before the screen opens. There, `briefy socket` starts the
 //      daemon where none answers, makes it fresh where it runs an older build (`freshen`, on its own machine), and
@@ -10,7 +10,7 @@
 //   3. the client connects to it as to a daemon of its own.
 // The master goes with the client (`-O exit` as the process exits, every way out but -9) and on its own once nothing
 // has used it for `SSH.persistS`: ControlPersist counts a live connection through the forward as use. ssh leaves its
-// forwarded socket behind when it exits, so the folder goes too. (Each measured on OpenSSH 10.2p1, 2026-10-02.) Your
+// forwarded socket behind when it exits, so the folder goes too. (Each measured on OpenSSH 10.2p1.) Your
 // ssh config is the whole of how the machine is reached — keys, agent, jump hosts; Briefy keeps no password, and no
 // variable shaped like a secret (`isSecret`) is handed to ssh.
 import { execFile, spawnSync } from 'node:child_process';

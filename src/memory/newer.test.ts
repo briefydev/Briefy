@@ -55,7 +55,7 @@ describe('which older line a later one says otherwise', () => {
     expect(newerOf([row(older), row(newer)]).size).toBe(0);
   });
 
-  // Task row 114: the one note the owner's store put on a card paired these two, written by one scan 1 ms apart.
+  // One scan writes these two 1 ms apart: they are two facts, never a pair.
   it('never pairs two lines a scan wrote: the next scan replaces them', () => {
     const scanned = (text: string): Memory => ({ ...row(text), provenance: 'scan', source: 'scan' });
     expect(newerOf([scanned('repo: phone-live-repo'), scanned('README: phone-live-repo')]).size).toBe(0);
@@ -76,7 +76,7 @@ describe('which older line a later one says otherwise', () => {
 describe('the brief and /memory say it', () => {
   const store = freshStore();
   const curator = createCurator(store, recording().bus, REPO);
-  // These are explicit owner decisions; worker inferences are candidates, not settled card authority.
+  // These are decisions the user made; worker inferences are candidates, not settled card authority.
   for (const text of ['the dev server runs on port 3000', 'the dev server runs on port 4000', 'the api service uses postgres'])
     curator.propose({ text, kind: 'project', source: 'you', provenance: 'user' });
   curator.propose({ text: 'auth tokens are kept in redis', why: 'sessions must survive a restart', kind: 'decision', source: 'turn:owner-1', provenance: 'user' });

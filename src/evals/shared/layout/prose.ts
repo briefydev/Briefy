@@ -12,12 +12,12 @@ import type { Failure } from './rules.js';
 
 const textOf = (l: Line): string => l.map((s) => s.text).join('');
 
-/** B7 — **one blank row between blocks, none inside one**: the reference CLI's spacing of lines, which the owner
- *  asked for by name (2026-09-16). It was "between turns", and a turn's tool rows, its answer and the task lines
- *  under it ran together. The blocks are the conversation's own (`transcriptBlocks`), so what is asserted is that
- *  the rows laid out are those blocks with exactly one blank row laid between each two: a blank row inside a
- *  block is a defect, and so is a block opening on a row that is not blank. A block's own rows may be blank —
- *  a reply keeps one between two of its paragraphs — and those are the block's, not the rhythm's. */
+/** B7 — **one blank row between blocks, none inside one**: the reference CLI's spacing of lines. "Between turns" alone
+ *  would let a turn's tool rows, its answer and the task lines under it run together. The blocks are the conversation's
+ *  own (`transcriptBlocks`), so what is asserted is that the rows laid out are those blocks with exactly one blank row
+ *  laid between each two: a blank row inside a block is a defect, and so is a block opening on a row that is not blank.
+ *  A block's own rows may be blank — a reply keeps one between two of its paragraphs — and those are the block's, not
+ *  the rhythm's. */
 export const b7 = (lines: readonly Line[], blocks: readonly (readonly Row[])[]): readonly Failure[] => {
   const out: Failure[] = [];
   const blank = (i: number): boolean => textOf(lines[i] ?? []).trim() === '';

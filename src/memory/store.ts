@@ -319,12 +319,11 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
     const events = eventLog(db, persistEvent, () => closed);
     // Three readings of `repo`: absent is the daemon's own — everything; a path is that attachment's stamp; ''
     // is the rows stamped with nothing — no key (the bus omits it outside a repo) or an empty one (v15's
-    // legacy rows) — and **nothing else**. '' read as "no filter" once, so a bare folder — whose store view is
-    // keyed '' — replayed every repo's transcript on open (the owner's `f_test`, 2026-09-21: another repo's
-    // failed task and its own questions, in a folder made minutes before).
+    // legacy rows) — and **nothing else**. '' read as "no filter" would have a bare folder — whose store view is keyed
+    // '' — replay every repo's transcript on open.
     // The stamp is read where the index on it reads it (`EVENTS_BY_REPO`), one statement a reading: a parameter OR'd
     // in beside it would keep the planner off the index, and a quiet repo's tail read back through every row of the
-    // log — 200–460 ms on the owner's 80,227 rows (2026-10-23), held on the loop at every switch to that repo.
+    // log — 200–460 ms on 80,227 rows, held on the loop at every switch to that repo.
     const recentIn = (order: 'ASC' | 'DESC', scope: Scope) => db.prepare(`SELECT body FROM (SELECT seq, body FROM events WHERE type IN (SELECT value FROM json_each(?)) AND ${SCOPES[scope]} AND seq >= ? AND seq < ? AND at >= ? AND at < ? AND (? = '[]' OR NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE COALESCE(json_extract(body, '$.input'), json_extract(body, '$.text'), '') NOT LIKE w.value ESCAPE '\\')) AND (? = '[]' OR json_extract(body, '$.turnId') IN (SELECT value FROM json_each(?))) AND (? = '' OR json_extract(body, '$.goalId') = ?) ORDER BY seq ${order} LIMIT ?) ORDER BY seq ASC`);
     const scoped = (order: 'ASC' | 'DESC'): Readonly<Record<Scope, ReturnType<typeof recentIn>>> => ({ all: recentIn(order, 'all'), repo: recentIn(order, 'repo'), unstamped: recentIn(order, 'unstamped') });
     const selectRecent = { newest: scoped('DESC'), oldest: scoped('ASC') };

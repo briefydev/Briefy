@@ -6,10 +6,9 @@ import { nobodyAskedFor } from '../harness/never.js';
 import { askedElsewhere } from './own.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 
-/** What the front hears where nobody is asked (the owner, 2026-09-24: "I'm in fully auto mode and it keeps asking
- *  me"): no card — it decides, as full-auto's supervisor does for a task (`never.ts nobodyAskedFor`). **Except what the
- *  user means** (task row 99): asked "which product?" and told to decide, the front guessed one and a worker wrote a
- *  generic document. A dial lets Briefy act without asking; it never says what the user wants. */
+/** What the front hears where nobody is asked: no card — it decides, as full-auto's supervisor does for a task
+ *  (`never.ts nobodyAskedFor`). **Except what the user means**: told to decide "which product?", the front can only
+ *  guess one, and the work is generic. A dial lets Briefy act without asking; it never says what the user wants. */
 const ALONE = 'Briefy did not put this question to the user, so this is not their answer: Briefy is set to full-auto, where nobody is asked on a card. If this is about what the user means and your tools cannot settle it, ask it in your answer in one short line and start nothing. Otherwise decide yourself: look it up with your tools first (never guess a site or a place), take the option a careful engineer would, go on with it, and say in one line what you chose';
 
 /** A card that closed with no answer, in words that never read as the user's. */

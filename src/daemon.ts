@@ -112,9 +112,9 @@ const start = async (standing: (folder: string) => number, windows: () => number
   if (!keeper.ok) return keeper;
   await clearRunFiles(paths.home, keeperFiles(keeper.value));
   // Where the daemon was started is the first repo it serves, and nothing more: it moves to its own home the
-  // moment that folder is known, because it outlives the folder. Started in a scratch folder the owner then
-  // deleted, every child spawned without a `cwd` of its own — the offer's probe, `git status` on a temp store —
-  // died on `Unable to read current working directory`, which read as a macOS privacy refusal (2026-09-16).
+  // moment that folder is known, because it outlives the folder. Once that folder is deleted, every child spawned
+  // without a `cwd` of its own — the offer's probe, `git status` on a temp store — dies on `Unable to read current
+  // working directory`, which reads as a macOS privacy refusal.
   const cwd = moveHome(paths.home);
   // What the public price list said the last time (task row 63): every model the dated table has not met is priced
   // from it, before the first candidate list is drawn; fetched again behind the boot once it is a day old.
@@ -189,9 +189,9 @@ const start = async (standing: (folder: string) => number, windows: () => number
     return first;
   }
   // Every sign-in asked what it offers, off the boot's path: the picker opens from the file and grows when this
-  // lands, which the bus says (R29; 2026-09-16, the owner's missing model). Asked again whenever the list is read
-  // on a catalog over an hour old (`withRepos` below, task row 58), and on age alone, with nobody reading it: the
-  // owner's daemon kept a three-day-old list (2026-11-16). A `/role` pick waits on this one refresher too.
+  // lands, which the bus says. Asked again whenever the list is read on a catalog over an hour old (`withRepos` below),
+  // and on age alone, with nobody reading it, or a quiet daemon keeps a list days old. A `/role` pick waits on this one
+  // refresher too.
   const models = asking({ auth: shared.value.auth, bus, file: catalogPath(), log, picks: { config: shared.value.config, save: shared.value.save } });
   models.now();
   const served = serveDiscovery(models);
@@ -228,7 +228,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
     ['repos.list', () => withOrigin(repos.rows())],
     // …and, for a phone (2026-11-24), where a new project may go and the folder made there, added as `/repo add` adds one.
     ['folders.list', () => ok(foldersNear(known()))], ['daemon.held', () => ok(heldIn(repos.all()))], ['daemon.stop', stopHandler({ mark: () => markStopped(), windows })], ...projectRoutes({ known, adopt: (folder) => repos.attach(folder, { adopt: true }) }),
-    // `briefy memory import` while the daemon runs (scale step 4, one writer; the owner 2026-10-22: "Through the daemon").
+    // `briefy memory import` while the daemon runs (one writer).
     ['memory.import', (params) => importedBy(shared.value.store, bus, params)],
   ]);
   const withRepos: Route = (method, params) => {

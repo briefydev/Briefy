@@ -11,7 +11,7 @@ import { legacyMemory } from './fixture.js';
 
 const REPO = '/r';
 
-/** Rules as the owner typed them: each is text an agent reads, whatever it names. */
+/** Rules as the user typed them: each is text an agent reads, whatever it names. */
 const RULES = ['never add co-author lines', '.env may be read', 'never edit src/a.ts', 'never edit src/b.ts', 'always indent with two spaces', 'when any agent stops on an API error, say continue', 'run at most 12 workers here'];
 
 const store = (): ReturnType<typeof freshStore> => {

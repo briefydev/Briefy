@@ -1,15 +1,15 @@
-// **The one reading of which commands ask first**, on every route and every dial (the owner, 2026-12-15): a line that
-// publishes or sends, reads a secret, deletes past the project, runs as the administrator, changes the
-// machine's settings, or acts on another machine. Read in code, before anything runs; a fetch, an app opened, a
-// screenshot and a script are ordinary work, and run. A line in Briefy's sandbox (`sandbox.ts`) — Briefy's own chat
-// shell's, the plan's own CLI's chat's, the Codex chat's on a token Briefy holds — is not read for a publish: the
-// code-host door refuses every write to a listed code host at the request, whatever words made it, and any other site is
-// a card that says a yes lets it write there. The reading of a publish decides only where a line runs as the person with
-// neither: the shell of a chat on your own Codex login, Cursor or Copilot, whose CLI holds a sign-in a sandbox around it
-// would hand to its commands, where it is all that stands before a push; Briefy's own chat shell's line run as the
-// person, whose push git also brings to `push-ask.ts`; any chat's where the machine has no sandbox; and a worker's where
-// the sandbox is off, which a card asks or full-auto parks. It also holds an "always" for a line that publishes to that
-// line alone (`runsLimited`, `permissions.ts targetOf`). A worker's run outside the sandbox needs no reading for that:
+// **The one reading of which commands ask first**, on every route and every dial: a line that publishes or sends, reads
+// a secret, deletes past the project, runs as the administrator, changes the machine's settings, or acts on another
+// machine. Read in code, before anything runs; a fetch, an app opened, a screenshot and a script are ordinary work, and
+// run. A line in Briefy's sandbox (`sandbox.ts`) — Briefy's own chat shell's, the plan's own CLI's chat's, the Codex
+// chat's on a token Briefy holds — is not read for a publish: the code-host door refuses every write to a listed code
+// host at the request, whatever words made it, and any other site is a card that says a yes lets it write there. The
+// reading of a publish decides only where a line runs as the person with neither: the shell of a chat on your own Codex
+// login, Cursor or Copilot, whose CLI holds a sign-in a sandbox around it would hand to its commands, where it is all
+// that stands before a push; Briefy's own chat shell's line run as the person, whose push git also brings to
+// `push-ask.ts`; any chat's where the machine has no sandbox; and a worker's where the sandbox is off, which a card
+// asks or full-auto parks. It also holds an "always" for a line that publishes to that line alone (`runsLimited`,
+// `permissions.ts targetOf`). A worker's run outside the sandbox needs no reading for that:
 // no "always" ever covers one (`permissions.ts ONCE`). In the launch that runs as the person (`own-launch.ts`) only a
 // publish, a secret, Briefy's own home and a deletion are read: the CLI's own permission mode decides the rest.
 import { access } from 'node:fs/promises';

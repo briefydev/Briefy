@@ -1,9 +1,9 @@
-// The test rule, held by a check (AGENTS.md "Tests and evals", owner, 2026-10-20): CI runs 20 evals at most, each with
-// a one-line reason, and an eval is for a whole user flow, so each one CI runs — and each new one, numbered above
-// E171 — names its flow in a `// User flow:` line of its header. A rule only written down was 115 CI evals by then.
+// The test rule, held by a check (AGENTS.md): CI runs 20 evals at most, each with a one-line reason, and an eval is for
+// a whole user flow, so each one CI runs — and each new one, numbered above E171 — names its flow in a `// User flow:`
+// line of its header. A rule only written down does not hold.
 //
 // What CI runs is every set `.github/workflows/ci.yml` names (`npm run eval:<set>`, `<SET>_EVALS="…"` in
-// `scripts/evals.sh`), all counted: capping CI_EVALS alone left 27 timing evals in CI beside it, 46 in all. The reasons
+// `scripts/evals.sh`), all counted: a cap on CI_EVALS alone leaves the others free to grow beside it. The reasons
 // are the `# eN: why` comment lines straight above each set's line; a header is the run of `//` lines an eval's entry
 // opens with. `npm run tests:policy` runs it, in the gate and in `check`.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

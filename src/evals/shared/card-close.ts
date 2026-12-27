@@ -26,7 +26,7 @@ import { closedLine } from '../../harness/ask.js';
 import type { Saw } from '../kit.js';
 import { faultOf } from '../../harness/fault.js';
 
-/** A card of two rows, as the dial's handover was before full-auto took no card (the owner, 2026-11-30). */
+/** A card of two rows, as the dial's handover was before full-auto took no card. */
 const ON = 'switch it on';
 const LATER = 'not yet';
 const HANDOVER = { type: 'question.asked' as const, questionId: 'qsw', text: 'full-auto is on the dial for /repo. Switch it on?', options: [ON, LATER], seq: 1, at: 1 };

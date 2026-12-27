@@ -1,15 +1,15 @@
-// A worker's fact about a file lives until that file changes (row 52, item a), not for a flat 14 days. A fact is
-// kept with the files its text names (read the curator's way) that its own task changed — a file a task committed
-// is one git has. Once per brief one `git log` over every such fact since the oldest of them says which files
-// changed after the fact was learnt: those facts lapse at once. One whose task has landed and whose files have not
-// changed since loses its fixed expiry: it lives until they do. Never one git call per fact.
+// A worker's fact about a file lives until that file changes, not for a flat 14 days. A fact is kept with the files its
+// text names (read the curator's way) that its own task changed — a file a task committed is one git has. Once per
+// brief one `git log` over every such fact since the oldest of them says which files changed after the fact was learnt:
+// those facts lapse at once. One whose task has landed and whose files have not changed since loses its fixed expiry:
+// it lives until they do. Never one git call per fact.
 //
-// Landed first, because until then the fact is about a change the base does not hold: the owner's ledger holds 68
-// task.done against 6 task.merged (2026-10-03), and a done task that is never merged keeps the 14 days it always had.
-// "After" is the author's time, which a rebase or a cherry-pick keeps, and the one commit that never counts is the
-// fact's own task landing: Briefy squashes a task by default (`merge-way.ts`), and that squash is the change the
-// fact is about, made after it. A `--no-ff` merge is not listed for a path at all — git follows the side that
-// brought the file — so the task's own commits are what show, and they are older than the fact.
+// Landed first, because until then the fact is about a change the base does not hold: far more tasks are done than
+// merged, and a done task that is never merged keeps the 14 days it always had. "After" is the author's time, which a
+// rebase or a cherry-pick keeps, and the one commit that never counts is the fact's own task landing: Briefy squashes a
+// task by default (`merge-way.ts`), and that squash is the change the fact is about, made after it. A `--no-ff` merge
+// is not listed for a path at all — git follows the side that brought the file — so the task's own commits are what
+// show, and they are older than the fact.
 import type { Report } from '../workers/report.js';
 import type { Memory, Store } from './store.js';
 

@@ -115,7 +115,8 @@ export const verdictOf = (findings: readonly { readonly severity: string }[]): V
 export type Score = { readonly caught: number; readonly defects: number; readonly falseAlarms: number; readonly controls: number; readonly unanswered: readonly string[] };
 
 /** **The reviewer's score on known answers**: seeded defects it refused out of all of them, and correct controls it
- *  refused out of all of those. Pure, so a verdict from any reviewer — this eval's call or the owner's own — scores alike. */
+ *  refused out of all of those. Pure, so a verdict from any reviewer — this eval's call or the user's own — scores
+ *  alike. */
 export const scored = (cases: readonly Pick<Seeded, 'id' | 'expect'>[], verdicts: ReadonlyMap<string, Verdict>): Score => {
   const defects = cases.filter((c) => c.expect === 'reject'), controls = cases.filter((c) => c.expect === 'accept');
   const refused = (c: Pick<Seeded, 'id'>): boolean => verdicts.get(c.id) === 'reject';

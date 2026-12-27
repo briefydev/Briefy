@@ -17,8 +17,8 @@
 // so a note written here is under the alternate screen where nobody reads it. A save that changes nothing is
 // said out loud too — "I saved and nothing happened" is otherwise indistinguishable from a broken watch.
 //
-// The owner's own daemon on ~/.briefy is never touched: a different home is a different socket, a different
-// store and a different pid file (plan.md §23.4).
+// The user's own daemon on ~/.briefy is never touched: a different home is a different socket, a different store and a
+// different pid file.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -36,7 +36,7 @@ const DEBOUNCE_MS = 250;
 // is the net for the run where it cannot (a crash before it installed its handlers).
 const HANDBACK = '\u001b[0m\u001b[?1000;1003;1006l\u001b[<u\u001b[?1004l\u001b[?2004l\u001b[?25h\u001b[?1049l';
 
-// The owner's alone, as the daemon keeps every home (`makeHome`); it closes an older one at its own start.
+// The user's alone, as the daemon keeps every home (`makeHome`); it closes an older one at its own start.
 mkdirSync(home, { recursive: true, mode: 0o700 });
 const log = join(home, 'dev.log');
 const note = (line) => {

@@ -107,9 +107,9 @@ export type Proposal = z.infer<typeof proposalSchema> & { readonly here: boolean
  *  kept, so it is their own where their session keeps it (`curator.ts forOwner`); left out, it never is. */
 export type ProposalInput = z.input<typeof proposalSchema> & { readonly theirs?: true };
 
-/** What the source of a dismissal's reason opens with, before its task. The row is `user` feedback because the owner
+/** What the source of a dismissal's reason opens with, before its task. The row is `user` feedback because the user
  *  said it, and it is the next review's to read: never a correction a later task is judged by (`spec-expand.ts
- *  recalled`), never an answer to a worker (`answers.ts`), and below what the owner said themselves (`compile.ts`). */
+ *  recalled`), never an answer to a worker (`answers.ts`), and below what the user said themselves (`compile.ts`). */
 export const DISMISS = 'dismiss:';
 /** What the source of a line learned on a pull request opens with, whoever approved it. */
 export const GITHUB = 'github:';

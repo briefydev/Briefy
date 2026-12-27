@@ -13,17 +13,15 @@
 # `.git/config` — `npm ci` runs every dependency's install script — and no bun or npm cache another workflow
 # wrote: the compiler is fetched fresh. Only `publish` can write, and it runs nothing but GitHub's own `gh`.
 #
-# **Nothing is published before the owner approves it.** `publish` and `latest` each wait in the `release`
+# **Nothing is published before a maintainer approves it.** `publish` and `latest` each wait in the `release`
 # environment for its required reviewer, and `npm` waits for `publish`: the release on GitHub, the packages on npm and
 # what briefy.sh serves all come after an approval. GitHub asks once for each job that names the environment.
 #
 # **The way back** (docs/releasing.md): started by hand on a release's tag with an older `version`, only `latest`
 # runs — behind the same approval — and makes that older release the newest again. Nothing is built.
 #
-# The machines are GitHub's own, as CI's are (`ci.yml`; the owner, 2026-11-28: "dont use Blacksmith ci any more, use
-# github free ci"). While the repository is private they draw on the account's included minutes: on 2026-11-26 GitHub
-# would not start a job here ("recent account payments have failed or your spending limit needs to be increased") and
-# the first tag built nothing.
+# The machines are GitHub's own, as CI's are (`ci.yml`). While a repository is private they draw on the account's
+# included minutes, and GitHub starts no job once those or the spending limit are used up.
 name: release
 on:
   push: { tags: ['v*'] }
@@ -120,13 +118,13 @@ jobs:
           files="dist/briefy-* dist/THIRD-PARTY-NOTICES.txt"
           gh release create "$GITHUB_REF_NAME" $files --verify-tag --title "$GITHUB_REF_NAME" --generate-notes || gh release upload "$GITHUB_REF_NAME" $files --clobber
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-  # **The release made the newest, after one approval** (the owner, 2026-12-11: no passphrase typed by hand each
-  # release). This job waits in the `release` environment until its required reviewer approves it, and only `v*` tags
-  # may enter it (`scripts/release-key.sh --ci` sets up both, and the three secrets). Then it runs
-  # `scripts/publish-latest.sh` as the owner's machine did: `latest.json` from the release's sums, signed with the
-  # release key, and with its `.sig` and `install.sh` committed to the site briefy.sh serves. The push uses a deploy
-  # key that may write to that one repository, against GitHub's pinned host key. The release key is decrypted only in
-  # the runner's temp folder, gone with the machine. No dependency, compiler or cache runs here.
+  # **The release made the newest, after one approval**, with no passphrase typed by hand. This job waits in the
+  # `release` environment until its required reviewer approves it, and only `v*` tags may enter it
+  # (`scripts/release-key.sh --ci` sets up both, and the three secrets). Then it runs `scripts/publish-latest.sh` as a
+  # maintainer's machine would: `latest.json` from the release's sums, signed with the release key, and with its `.sig`
+  # and `install.sh` committed to the site briefy.sh serves. The push uses a deploy key that may write to that one
+  # repository, against GitHub's pinned host key. The release key is decrypted only in the runner's temp folder, gone
+  # with the machine. No dependency, compiler or cache runs here.
   # Started by hand it is the way back: `publish` never ran, and the release made the newest is the older one named.
   latest:
     needs: publish
@@ -152,7 +150,7 @@ jobs:
           printf 'github.com %s\n' "$GITHUB_HOST_KEY" > "$RUNNER_TEMP/known_hosts"
           export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/site-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
           git clone -q --depth 1 git@github.com:briefydev/briefydev.github.io.git "$RUNNER_TEMP/site"
-          # The release's files at dl.briefy.sh too (Cloudflare R2, the owner 2026-12-16: GitHub gave 60 KB a second), before
+          # The release's files at dl.briefy.sh too (Cloudflare R2: GitHub was measured at 60 KB a second), before
           # anything names them there. `aws` is the runner image's own, so nothing is installed here.
           if [ -n "$AWS_ACCESS_KEY_ID" ]; then
             gh release download "$TAG" -p 'briefy-*' -D "$RUNNER_TEMP/files"

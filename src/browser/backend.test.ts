@@ -284,9 +284,8 @@ describe('the backend picked (T11, T33, T44)', () => {
   });
 
   it('never opens the extensions page: a line that says why a goal failed is spelled, never opened', async () => {
-    // A caller with no Chrome to open is told the ways in — and Brave stays where it was. Before, every spelling of
-    // the step opened the page, so a run nobody could act on threw the person's browser onto its extensions page and
-    // then reported done (the owner's other machine, 2026-09-21).
+    // A caller with no Chrome to open is told the ways in — and Brave stays where it was. Spelling the step opens no
+    // page: a run nobody can act on must not throw the person's browser onto its extensions page and then report done.
     const none = stand({ state: 'not paired', own: false });
     expect(text(await none.b.for({ choose: null, ...auto }).ask(NAV))).toContain(STEP);
     expect(text(await none.b.for({ choose: person(none, ANY), ...manual }).ask(NAV))).toContain(STEP);
@@ -294,9 +293,8 @@ describe('the backend picked (T11, T33, T44)', () => {
   });
 
   it('a full-auto caller with nobody at the keys gets the own Chrome headless; a person at the keys gets it headed', async () => {
-    // 2026-09-23 23:27: the owner moved the dial to full-auto mid-conversation, the next read ran in the own Chrome
-    // headless with no word, and "sign in manually" came back for a window nobody could see. A caller with nobody to
-    // ask at all gets the own window too.
+    // On full-auto too, a person in the conversation may have to sign in by hand, which a headless window does not let
+    // them. A caller with nobody to ask at all gets the own window too.
     const s = stand({ state: 'not paired', own: true, door: 'shut' });
     const callers = [{ choose: person(s, ANY), ...auto }, { choose: person(s, ANY), ...auto, present: true }, { choose: person(s, ANY), ...manual }, { choose: null, profile: null }];
     for (const caller of callers) expect(text(await s.b.for(caller).ask(NAV))).toBe('own');

@@ -1,8 +1,8 @@
-// The repo's own test policy (AGENTS.md "Tests and evals", the owner, 2026-10-20), held by the compiler's reading of
-// every test file rather than by review. A test that needs a server or another program is `onHost`; a test that
-// only listens on and connects to a Unix socket is `onSocket` (`workers/jail-fixture.ts`). No test is committed run
-// alone or switched off: one is left out only on a fact about the machine, by `skipIf`/`runIf` as the file loads or
-// by `needs`, which says what is missing in the run's own output.
+// The repo's own test policy (AGENTS.md), held by the compiler's reading of every test file rather than by review. A
+// test that needs a server or another program is `onHost`; a test that only listens on and connects to a Unix socket is
+// `onSocket` (`workers/jail-fixture.ts`). No test is committed run alone or switched off: one is left out only on a
+// fact about the machine, by `skipIf`/`runIf` as the file loads or by `needs`, which says what is missing in the run's
+// own output.
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import ts from 'typescript';

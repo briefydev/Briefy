@@ -1,5 +1,5 @@
-// Security pass 2026-09-25: with no TELEGRAM_CHAT_ID the relay took every chat. A bot's username is public — Telegram's
-// search lists it — so a stranger's `!cat ~/.ssh/id_ed25519` ran on the owner's machine and the output went back to them.
+// A bot's username is public — Telegram's search lists it — so with no TELEGRAM_CHAT_ID a chat drives only once it has
+// sent the code from the terminal.
 import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';

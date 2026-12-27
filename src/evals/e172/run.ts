@@ -1,13 +1,13 @@
-// E172 — a reviewer measured on known answers (plan review S2). Each case of the seeded set (`seeded.ts`) is a fixture
+// E172 — a reviewer measured on known answers. Each case of the seeded set (`seeded.ts`) is a fixture
 // repo with one change on it that passes every test it brings — a wrong-but-plausible defect, or a correct control —
 // and the verifier is asked first: a defect it refuses measures the verifier, not the reviewer, so the set holds only
 // while every case passes it. Then, where a reviewer is named, Briefy's own one-call review prompt (the task's request,
 // the diff, the touched files) is put to it and its findings read as a merge reads them: anything blocking refuses.
 // The footer is the score with its denominators — seeded defects caught, correct controls refused.
-// User flow: the owner names a reviewer and reads how many wrong-but-green changes its review would have stopped.
+// User flow: the user names a reviewer and reads how many wrong-but-green changes its review would have stopped.
 //
 // No reviewer is called unless BRIEFY_E172_REVIEWER names one: a shell command handed the review prompt on stdin that
-// prints the reviewer's answer on stdout — the owner's own CLI and model, never one chosen here. Unset, the eval only
+// prints the reviewer's answer on stdout — the user's own CLI and model, never one chosen here. Unset, the eval only
 // proves the set (the verifier passes every case) and spends nothing.
 import { execFileSync } from 'node:child_process';
 import { err, type Result } from '../../core/result.js';
@@ -19,13 +19,13 @@ import { allPass, OK_COLUMN, ratio, runEval, sampleOf, write, type Sample } from
 import { oracleSays, scored, scoreLine, SEEDED, verdictOf, verifiedCase, type Seeded, type Verdict } from './seeded.js';
 
 const REVIEWER = process.env['BRIEFY_E172_REVIEWER'] ?? '';
-/** One review's wait for the owner's command, and what of its answer is read. */
+/** One review's wait for the user's command, and what of its answer is read. */
 const REVIEW_MS = 600_000;
 const ANSWER_BYTES = 4_000_000;
 
 type Metrics = { readonly verified: boolean; readonly oracle: Verdict; readonly expected: Verdict; readonly verdict: Verdict | 'none' };
 
-/** The owner's reviewer: Briefy's one-call prompt in, the answer out and read as a one-call review reads it, a failure
+/** The user's reviewer: Briefy's one-call prompt in, the answer out and read as a one-call review reads it, a failure
  *  said as the command's own. */
 const commandReview = (command: string, input: CallInput): Result<Called, string> => {
   try {

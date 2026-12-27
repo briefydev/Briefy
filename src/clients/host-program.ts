@@ -1,10 +1,10 @@
-// The native messaging host as a program of its own (2026-09-24): plain JavaScript, written into the home beside
+// The native messaging host as a program of its own: plain JavaScript, written into the home beside
 // the host script and run by the runtime's own binary — node or bun, never the checkout. A browser's child that
-// reads a checkout in ~/Documents hangs on macOS's privacy prompt (the owner's Brave did, for an hour, and Chrome
-// for Testing did in every browser eval run from a worktree there): `briefy browser host` on the source is a runtime
-// loading the checkout, so the script runs this instead — on every ask, as no file holds the token. It does what `hostVerb` does
-// (`browser-host.ts`): one framed ask in, `browser.key` asked on the home's socket (one JSON object a line, R25),
-// one framed answer out. The compiled binary lives outside such folders and keeps its own verb.
+// reads a checkout in ~/Documents hangs on macOS's privacy prompt (Brave and Chrome for Testing both do): `briefy
+// browser host` on the source is a runtime loading the checkout, so the script runs this instead — on every ask, as no
+// file holds the token. It does what `hostVerb` does (`browser-host.ts`): one framed ask in, `browser.key` asked on the
+// home's socket (one JSON object a line), one framed answer out. The compiled binary lives outside such folders
+// and keeps its own verb.
 
 /** The program's source, whole. Nothing but the runtime's own modules, so nothing is read but itself. */
 export const HOST_PROGRAM_SOURCE = `// Briefy's native messaging host program: written by the daemon on every start; do not edit.

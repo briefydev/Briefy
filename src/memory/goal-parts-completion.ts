@@ -1,5 +1,5 @@
 // Mechanical coverage follows retained parts and their continuation children. A worker can never drop a part, nor can
-// Briefy's own crew sweep: the one waiver is the owner dropping that part's task — `/kill` or the board's stop
+// Briefy's own crew sweep: the one waiver is the user dropping that part's task — `/kill` or the board's stop
 // (`stopReason`, `task-stop.ts`), or `/remove` and `/drop` (`crew.ts leaveCrew`, the dismissal marked `by: 'owner'`). A blocked
 // dependent keeps its own requirement. A resume, or the task back on the board, makes the part required again.
 import { z } from 'zod';
@@ -35,7 +35,7 @@ const removedByOwner = (store: Source, task: TaskRow): boolean => {
   const last = read.value[0];
   return task.dismissedAt > 0 && last?.type === 'task.dismissed' && last.by === 'owner' && last.at >= task.at;
 };
-/** The part's own task, as it was accepted, dropped by its owner. */
+/** The part's own task, as it was accepted, dropped by the user. */
 const ownerWaived = (store: Source, part: PartTask): boolean => {
   const task = taskOf(store, part.task.id);
   return task?.at === part.task.at && ((task.stopReason ?? '') !== '' || removedByOwner(store, task));
@@ -52,7 +52,7 @@ const covered = (d: Coverage, entry: Kept, index: number, seen: ReadonlySet<stri
   return children.length > 0 && children.every((child) => child.value.parts.length > 0 && child.value.parts.every((_part, at) => covered(d, child, at, new Set([...seen, id]))));
 };
 /** **A goal whose accepted parts cannot be read** — one approved before parts were kept — **is judged from its tasks as
- *  they are**: each of its own work tasks done with current proof, or dropped by its owner. Never done on none. */
+ *  they are**: each of its own work tasks done with current proof, or dropped by the user. Never done on none. */
 const rowsCovered = (store: Source, row: GoalRow, unread: string): void => {
   const crew = store.goalTasks(row.id);
   if (!crew.ok) throw crew.error;

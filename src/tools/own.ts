@@ -63,8 +63,8 @@ const edit: UndoableEdit = { ...asEdit, undoable: () => true };
 const editAsked: Tool = asEdit;
 
 /** A change outside the folder, or to git's own files: nothing here takes it back, so overwriting a file there is a card
- *  on every dial. **A new file in the home is a write** (the owner, 2026-12-05): it loses nothing, so the dial decides
- *  it — never one in git's store, Briefy's home, a dot or Library folder of the home, or a secret (`guarded`). */
+ *  on every dial. **A new file in the home is a write**: it loses nothing, so the dial decides it — never one in git's
+ *  store, Briefy's home, a dot or Library folder of the home, or a secret (`guarded`). */
 const editOutside = defineTool({ name: 'edit', description: 'a change outside this folder', schema: onEdit, permission: 'outward', cost: 'io', asked: (i) => `${doing(i)}, outside this folder?`, shown: (i) => i.change, handler: never,
   permissionOf: async (i, place) => ((await guarded(i.path)) || (await tryCatch(() => lstat(i.path))).ok || (place !== undefined && (await heldEdit(place.cwd, i.path))) ? 'outward' : 'write') });
 

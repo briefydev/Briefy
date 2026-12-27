@@ -1,7 +1,7 @@
-// A throwaway Chrome for the browser evals (T3; tasks 2026-09-17 §2 "Browser lane only"): the extension loaded
-// from `extension/dist` into a fresh profile, headless, spoken to over its debugging pipe as the own Chrome is
-// (`browser/cdp.ts`), no dependency. The user's Chrome is never touched: since 136 a debugging port on the
-// default profile is ignored anyway, and an eval that reached for the owner's tabs would be the wrong eval.
+// A throwaway Chrome for the browser evals: the extension loaded from `extension/dist` into a fresh profile, headless,
+// spoken to over its debugging pipe as the own Chrome is (`browser/cdp.ts`), no dependency. The user's Chrome is never
+// touched: since 136 a debugging port on the default profile is ignored anyway, and an eval that reached for the user's
+// tabs would be the wrong eval.
 //
 // Which binary: a developer's own (`BRIEFY_CHROME`), then the build Playwright keeps — the full one, the one
 // `briefy setup browser` does not install, because the headless shell has no extensions — then a Chromium or

@@ -2,8 +2,8 @@
 // `npm run link` — put *this* checkout on your PATH, and say so.
 //
 // Plain `npm link` does nothing when another clone already claimed the name: it prints "up to date" and leaves
-// the command pointing at the other copy, which then runs its code from your directory (R27, the owner hit it).
-// This drops the old name first, links this one, and checks the command a new shell would actually find.
+// the command pointing at the other copy, which then runs its code from your directory. This drops the old name first,
+// links this one, and checks the command a new shell would actually find.
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

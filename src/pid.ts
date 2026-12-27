@@ -52,10 +52,10 @@ export const endedGroup = async (pgid: number): Promise<boolean> => {
 export const stateIn = (stat: string): string => stat.charAt(stat.lastIndexOf(')') + ') '.length);
 
 /** Whether a process that answers signal 0 has in fact ended: a **zombie**, its exit not yet collected by its parent,
- *  answers it as a living one does. The owner's client held its ended daemon 10468 so for hours (2026-10-22), and a
- *  restart waited its 20 s out on another and left no daemon running (S245). Linux says it in `/proc/<pid>/stat`;
- *  macOS's `getpriority` finds no zombie (ESRCH) where signal 0 still does — a call, never a `ps`, since a client asks
- *  every second. Unreadable is not ended: signal 0's answer stands. */
+ *  answers it as a living one does. A client can hold its ended daemon so for hours, and a restart that waits on one
+ *  runs its 20 s out and leaves no daemon running. Linux says it in `/proc/<pid>/stat`; macOS's `getpriority` finds no
+ *  zombie (ESRCH) where signal 0 still does — a call, never a `ps`, since a client asks every second. Unreadable is not
+ *  ended: signal 0's answer stands. */
 export const ended = (pid: number): boolean => {
   if (process.platform === 'linux') {
     const stat = attempt(() => readFileSync(`/proc/${String(pid)}/stat`, 'utf8'));

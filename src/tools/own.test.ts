@@ -104,8 +104,7 @@ describe('ownTool', () => {
   });
 });
 
-// The owner, 2026-11-30 (D1/D2): the chat makes a small change itself. An edit in a checkout was refused outright with
-// "delegate the change instead"; it is now a write the dial decides, kept as it was for `^Z`.
+// The chat makes a small change itself: an edit in a checkout is a write the dial decides, kept as it was for `^Z`.
 describe('the chat’s own edit in a checkout', () => {
   it('runs with no card at auto-edits and keeps one copy for ^Z', async () => {
     expect(await editIn('auto-edits')).toEqual({ said: null, asks: 0, edited: 1, file: 'Install deps\n' });
@@ -173,7 +172,7 @@ describe('the edits the dial lets through unasked', () => {
     expect(await asks(dir, 'notes.md')).toBe(0);
   });
 
-  // The owner, 2026-12-05: a new file outside the folder loses nothing, so the dial decides it; one there keeps its card.
+  // A new file outside the folder loses nothing, so the dial decides it; one there keeps its card.
   it('decides a new file in the home by the dial, and keeps the card for one that is there or guarded', async () => {
     const at = async (path: string) => { const { tool, input } = await ownTool({ kind: 'edit', path }, '/repo'); return tool.permissionOf(input); };
     expect(await at(join(homedir(), `own-new-${String(process.pid)}.md`))).toBe('write');
@@ -182,8 +181,8 @@ describe('the edits the dial lets through unasked', () => {
     expect(await at('/repo/.git/hooks/new')).toBe('outward');
   });
 
-  // The owner, 2026-11-30: a helper written to /private/tmp/briefy-wpdf-build/md2pdf.py asked "change …, outside this
-  // folder?", where a plain agent CLI writes its helpers to its scratch space unasked.
+  // A helper written to a scratch folder under /private/tmp asks nothing, as a plain agent CLI writes its helpers there
+  // unasked.
   it('lets the chat write in a temp folder, one it makes or one that is there, and asks for a file of yours', async () => {
     const { door, cards } = doorIn(mkdtempSync(join(tmpdir(), 'own-project-')));
     const scratch = join(tmpdir(), `own-scratch-${String(process.pid)}-${String(Date.now())}`);

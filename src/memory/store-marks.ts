@@ -1,10 +1,9 @@
 // A repo's identity beside its path, and the rows that move with it.
 //
-// Every table that names a repo names it by path, and a path is not a repo: the owner deleted `~/Desktop/f_0`
-// and made an empty folder there, and the empty folder inherited 37 facts and six tasks that were about a
-// project that no longer existed (2026-09-15). The mark is what tells the two apart — the `briefy.id` the
-// daemon writes into a repo's own git config, remembered here beside the path it was seen at, with the root
-// commits as the one clue left when a fresh clone has no id yet.
+// Every table that names a repo names it by path, and a path is not a repo: an empty folder made where a deleted one
+// stood would inherit facts and tasks about a project that no longer exists. The mark is what tells the two apart — the
+// `briefy.id` the daemon writes into a repo's own git config, remembered here beside the path it was seen at, with the
+// root commits as the one clue left when a fresh clone has no id yet.
 //
 // When a path turns out to hold a different repo, nothing is deleted: every row filed under the path is re-keyed
 // under a spelling no folder can have (`previousKey`, core/repo.ts), where `/repo` still lists it and `^Z` still

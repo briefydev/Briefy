@@ -348,8 +348,8 @@ export const caseGroup = async (evalId: string, candidate: string, cases: readon
 };
 
 /** **The files a run made in a folder**, by path from it, that `named` matches: git's own store left out. A case that
- *  may be done here or handed on is judged by what is on disk (the owner, 2026-11-30: a film made in the person's folder
- *  passes as a task does). */
+ *  may be done here or handed on is judged by what is on disk: a film made in the person's folder passes as a task
+ *  does. */
 export const madeIn = (dir: string, named: RegExp): readonly string[] => {
   const listed = attempt(() => readdirSync(dir, { recursive: true, encoding: 'utf8' }));
   return (listed.ok ? listed.value : []).filter((path) => path.split(/[\\/]/u)[0] !== '.git' && named.test(path));

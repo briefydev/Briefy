@@ -45,8 +45,8 @@ const cutOff = async (): Promise<Result<Renewed, string>> => {
   return renewed.ok ? ok({ work: NO_DAEMON, left: renewed.value }) : renewed;
 };
 
-/** The pairing text: the QR of the link where a terminal shows it, then the link for a paste (owner 2026-10-01: "QR
- *  code first, paste as backup"). The link holds both of the phone's keys: it is a secret, and this terminal's. */
+/** The pairing text: the QR of the link where a terminal shows it, then the link for a paste. The link holds both of
+ *  the phone's keys: it is a secret, and this terminal's. */
 const pairingText = (links: readonly string[]): string => `${process.stdout.isTTY ? scanText(links[0]) : ''}${links.map((link) => `phone: ${link}`).join('\n')}\n`;
 
 /** `briefy pair [--new] [url]`: this Mac on the relay Briefy hosts (or `url`), its keys made once, and the link a phone

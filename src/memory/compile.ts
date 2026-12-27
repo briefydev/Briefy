@@ -51,10 +51,10 @@ const items = (memories: readonly Memory[], say: Say, newer: ReadonlyMap<number,
 const imported = (m: Memory): boolean => m.source.startsWith(IMPORTED);
 
 /** A kind's live facts, the last ranked highest: a segment keeps its newest first when its cap is full. **What you said
- *  yourself outranks what `/import` read off your CLIs** (task row 52): an import is newer than every line you typed,
- *  and sixty imported notes took the feedback cap and dropped your own words from every brief. Imported facts go
- *  below yours; each keeps its own order. A dismissed review finding goes between: 32 of them took the same cap and
- *  dropped the one line the owner had typed (2026-11-24). */
+ *  yourself outranks what `/import` read off your CLIs**: an import is newer than every line you typed, and enough
+ *  imported notes would take the feedback cap and drop your own words from every brief. Imported facts go
+ *  below yours; each keeps its own order. A dismissed review finding goes between, or enough of them would take the
+ *  same cap and drop a line the user typed. */
 const read = (store: Store, kind: MemoryKind, context: MemoryContext, seen: Memory[]): Memory[] => {
   const r = store.byKind(kind, context.repo);
   const rows = (r.ok ? r.value : []).filter((m) => applicableMemory(m, context));
@@ -78,16 +78,17 @@ const segment = (name: string, cap: number, memories: readonly Memory[], o: { re
   return { spec, made: assembleBrief([spec], cap), imports: new Set(items(memories.filter(imported), say, newer).map((i) => i.text)) };
 };
 
-/** Worker inferences remain candidates even when their task passed. Only owner-authored decisions are settled card authority. */
+/** Worker inferences remain candidates even when their task passed. Only decisions the user wrote are settled card
+ *  authority. */
 const unproven = (store: Store, repo: string): ReadonlySet<number> => {
   const decided = store.byKind('decision', repo);
   if (!decided.ok) return new Set();
   return new Set(decided.value.filter((m) => m.provenance === 'worker').map((m) => m.id));
 };
 
-/** The co-author setting, said to every agent: off until the owner turns it on. Id 0 is no row, so nothing to `/forget`. */
+/** The co-author setting, said to every agent: off until the user turns it on. Id 0 is no row, so nothing to `/forget`. */
 const COAUTHOR_OFF_ROW: Memory = { id: 0, at: 0, kind: 'rule', text: COAUTHOR_OFF, tags: [], source: 'setting', provenance: 'user', confidence: 1, expiresAt: null, why: 'your co-author setting', confirmed: 0, repo: null };
-/** The co-author setting as a rule, unless it is on or the owner said the same line. */
+/** The co-author setting as a rule, unless it is on or the user said the same line. */
 const coauthorRule = (repo: string, said: readonly Memory[]): readonly Memory[] =>
   settingIn('coauthor', repo)?.value === 'on' || said.some((m) => m.text === COAUTHOR_OFF) ? [] : [COAUTHOR_OFF_ROW];
 

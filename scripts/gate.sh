@@ -260,9 +260,8 @@ full_step() {
   full_pid=""
   return "$rc"
 }
-# **Two commands side by side in one full step** (the owner's "side by side", 2026-10-28): `npm run check` ran its static
-# checks first, one after another, about 2 of a queue round's 11 min, and the suite only after them; the flaky set, which
-# never decides a run, waited for the CI evals to end. Run as the step's own bash (`bash -c "$(declare -f beside)…"`),
+# **Two commands side by side in one full step**: the static checks of `npm run check` beside the suite, and the flaky
+# set, which never decides a run, beside the CI evals. Run as the step's own bash (`bash -c "$(declare -f beside)…"`),
 # both are in its group, so a kill ends both. `beside <side log> <side…> -- <main…>`: the side command's output goes to
 # its log and `<exit code> <seconds>` to `<side log>.rc`; the main one's output and exit code are the step's. Each says
 # its time last, as `verdict` does, so a round measures its own steps.
@@ -436,11 +435,10 @@ take_main() {
   said=$(cd "$top" && env -i HOME="$HOME" USER="$USER" PATH="$PATH" LANG="${LANG:-en_US.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" SHELL="${SHELL:-/bin/sh}" ${BRIEFY_HOME:+BRIEFY_HOME="$BRIEFY_HOME"} bun src/cli.ts restart --if-no-card 2>&1 | tail -1)
   qnote "take-main: took ${1:0:8}: $said"
 }
-# **A hand worktree goes once its entry lands** (the owner, 2026-10-29: "why do i so many folder created under Briefy?"):
-# a session builds a hand fix in a worktree beside the checkout and pushes it to `queue/<name>`, and nothing removed the
-# worktree after the landing: 59 of them (~48 GB) stood beside Briefy, every one's work on main. The worktree beside the
-# owner's checkout whose commit is the landed one goes, never forced: a changed or new file, or a commit after the push,
-# keeps it. Briefy's own worker copies (under its home, not beside the checkout) and the copy this run is in stay.
+# **A hand worktree goes once its entry lands**: a session builds a hand fix in a worktree beside the checkout and
+# pushes it to `queue/<name>`, and nothing else removes the worktree after the landing. The worktree beside the
+# maintainer's checkout whose commit is the landed one goes, never forced: a changed or new file, or a commit after the
+# push, keeps it. Briefy's own worker copies (under its home, not beside the checkout) and the copy this run is in stay.
 reap_hand() {
   local top here head path
   top=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
@@ -587,12 +585,10 @@ split_red() {
   [ -n "$held" ] && [ -n "$clean" ] && printf '%s\n%s\n' "${clean# }" "${held# }"
   return 0
 }
-# **A test file red in a recent round runs first where an entry reaches it** (the owner, 2026-10-28: "find the industry
-# standard … we cant waste time on these"). Trunk's queue reuses a result it already knows fails while it isolates a red
-# batch; GitHub's and GitLab's let work back in only once its own checks pass again. Here a retry came back with the red
-# that sent the same work out — task-2496 out at 14:40 on e91's retention-load, task-2526 red on it again at 15:22 — and a
-# 27-min round and one more alone found it again while five entries waited. The test files still red alone in the last six
-# hours of rounds (main moves only on green, so none is main's own), a line each…
+# **A test file red in a recent round runs first where an entry reaches it**. Trunk's queue reuses a result it already
+# knows fails while it isolates a red batch; GitHub's and GitLab's let work back in only once its own checks pass again.
+# So a retry that still has the red that sent it out is found before a whole round is run for it. The test files still
+# red alone in the last six hours of rounds (main moves only on green, so none is main's own), a line each…
 known_reds() {
   local now since
   now=$(date +%s)

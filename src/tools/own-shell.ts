@@ -1,6 +1,5 @@
-// **A command the model's own harness runs** (the owner, 2026-12-15: "end its entire clumsiness"). It was refused with "use
-// your shell tool", so the same model had fewer tools here than in its own CLI. Now it runs as that CLI runs it, decided
-// as every route's commands are (`weighed.ts`).
+// **A command the model's own harness runs**: refused, the same model would have fewer tools here than in its own CLI.
+// It runs as that CLI runs it, decided as every route's commands are (`weighed.ts`).
 import { tryCatch } from '../core/result.js';
 import { taken } from '../core/taken.js';
 import { settleSnap } from '../harness/snapshot.js';

@@ -125,7 +125,7 @@ const SETTLE_MS = 30;
 export type Booted = { readonly app: App; readonly term: FakeTerm; readonly calls: string[]; readonly asked: { readonly method: string; readonly params: unknown }[]; readonly emit: (e: Stamped) => void };
 /** What a boot can be given beside its crew: the worker screen the daemon answers with, and a wider terminal
  *  than the stand's own for a check about what the work area has room for. */
-type BootOptions = { readonly screen?: () => ScreenView | null; readonly cols?: number; /** The owner's own terminal height (T21's replay): the stand's forty otherwise. */ readonly rows?: number; /** The cockpit's edges as the daemon kept them for this folder (T20): what a client booted after a restart is handed. */ readonly sizes?: CockpitSizes; /** A terminal that takes OSC 22 pointer shapes (T20). */ readonly pointer?: boolean };
+type BootOptions = { readonly screen?: () => ScreenView | null; readonly cols?: number; /** A real terminal's height, for a trace replayed: the stand's forty otherwise. */ readonly rows?: number; /** The cockpit's edges as the daemon kept them for this folder (T20): what a client booted after a restart is handed. */ readonly sizes?: CockpitSizes; /** A terminal that takes OSC 22 pointer shapes (T20). */ readonly pointer?: boolean };
 export const boot = async (o: BootOptions & { readonly crew: boolean } = { crew: false }): Promise<Booted> => {
   const term = fakeTerm({ cols: o.cols ?? COLS, rows: o.rows ?? ROWS });
   const { client, calls, asked, emit } = daemonOf(o.screen === undefined ? {} : { screen: o.screen });
@@ -134,8 +134,8 @@ export const boot = async (o: BootOptions & { readonly crew: boolean } = { crew:
     term,
   );
   // The repos the daemon answers with land on a microtask. The client opens on the Briefy tab and stays there
-  // whatever its crew is doing (the owner, 2026-09-25) — the conversation, the region the wheel has something to
-  // move; `withCrew` opens a worker the way you would.
+  // whatever its crew is doing — the conversation, the region the wheel has something to move; `withCrew` opens a
+  // worker the way you would.
   await sleep(SETTLE_MS);
   app.flush();
   return { app, term, calls, asked, emit };

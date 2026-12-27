@@ -1,6 +1,5 @@
-// The event log at the size heavy work makes it (2026-09-25, the owner: "think in terms of heavy workspaces and many
-// workers"). One worker writes 15–45 events a minute, so twenty of them write the owner's whole store every twenty
-// minutes. Measured on a copy of that store grown fifty-fold before any of this was written:
+// The event log at the size heavy work makes it: one worker writes 15–45 events a minute, and many run at once.
+// Measured on a copy of a real store grown fifty-fold:
 //
 // - **A task is read by its id.** `task_id` is read out of the body by SQLite itself — a generated column, so no row is
 //   rewritten and it can never disagree with the body — and indexed with `seq`: one task in 0.4 ms at any size, where
@@ -28,12 +27,11 @@ export const EVENTS_V32: readonly string[] = [
   'CREATE TABLE IF NOT EXISTS upkeep (name TEXT PRIMARY KEY, value INTEGER NOT NULL)',
 ];
 
-/** **A repo's rows found by their stamp and type** (2026-10-23): the index the repo-scoped reads read (`store.ts
+/** **A repo's rows found by their stamp and type**: the index the repo-scoped reads read (`store.ts
  *  recent`), on the stamp's own expression, so no column and no version: made where missing at every writer's open, and
  *  an older Briefy opens the store as it always did and leaves the index alone. The type is its second key: a read asks
- *  for a few types, and one keyed by stamp and seq alone walked the whole repo for a rare one — the owner's 60,069 rows
- *  of Briefy for 1,561 `task.edited`, a 274-542 ms hold every ten minutes (live). Its first shape
- *  (`events_repo`) is dropped where an earlier build made it. */
+ *  for a few types, and one keyed by stamp and seq alone walks the whole repo for a rare one (60,069 rows for 1,561
+ *  `task.edited`, a hold of 274-542 ms). Its first shape (`events_repo`) is dropped where an earlier build made it. */
 export const EVENTS_BY_REPO = "DROP INDEX IF EXISTS events_repo; CREATE INDEX IF NOT EXISTS events_repo_type ON events (json_extract(body, '$.repo'), type, seq)";
 
 /** Which rows a read of the log keeps by their stamp, in the index's own words: every one (the daemon's own), one
@@ -142,9 +140,9 @@ const runsOf = (rows: readonly Row[]): { readonly runs: readonly Run[]; readonly
   return { runs, resume: at.open?.rows[0]?.seq ?? null };
 };
 
-/** The rows of a run that may become one: a row may not *start* with an ack when none of its pieces did — the owner's
- *  #84 ack streamed as `→` then ` implement #84 · …`, neither an ack alone, their join one the client drops — so the
- *  head is kept on its own row until the rest does not (found replaying the owner's store, 2026-09-25). */
+/** The rows of a run that may become one: a row may not *start* with an ack when none of its pieces did — an ack can
+ *  stream as `→` then ` implement #84 · …`, neither an ack alone, their join one the client drops — so the
+ *  head is kept on its own row until the rest does not. */
 const packable = (run: Run): Run => {
   let from = 0;
   while (from < run.rows.length - 1 && run.texts.slice(from).join('').startsWith(ACK)) from += 1;

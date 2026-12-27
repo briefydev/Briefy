@@ -8,8 +8,8 @@ name: sdks
 # red, not by GitHub; nothing merges on its own either way. A merge without a record leaves the range as it is, so the
 # runtime check still meets the new CLI. No login runs in CI, so the body asks for `npm run drive:live` on a machine
 # with them before merging. The run on a red request can be recorded on the branch or on main. This run is green once the request
-# is open or already holds these versions, and red, changing nothing, where newer versions would drop a commit of the
-# owner's from the open request's branch (the `push` job).
+# is open or already holds these versions, and red, changing nothing, where newer versions would drop a commit of a
+# maintainer's from the open request's branch (the `push` job).
 #
 # A schedule runs the copy of this file on the default branch. Opening the request needs the repository's "Allow GitHub
 # Actions to create and approve pull requests" (Settings → Actions → General); without it the branch is still pushed and
@@ -59,8 +59,8 @@ jobs:
   # The write token, and nothing that runs a package: the bump's patch committed onto main's tip as `sdks-latest` — made
   # anew, its old self (and the request on it) gone first — unless the branch already pins those versions and a request
   # for it is open. Same is judged on the pins alone, the bump's SDK pins against the branch's package.json: the
-  # branch's other files, package.json and the lockfile among them, may hold the owner's own commits, such as a recorded
-  # run on a new CLI, or lag a busier main, which is no reason to close the request. An open request whose
+  # branch's other files, package.json and the lockfile among them, may hold a maintainer's own commits, such as a
+  # recorded run on a new CLI, or lag a busier main, which is no reason to close the request. An open request whose
   # branch holds a commit this job did not make, and main holds no copy of, is never cut again: that would drop the
   # commit from the way to main. The job stops red naming it, and the newer versions wait until the request merges or
   # closes. With no request open the branch is cut again from main as it is now. The request is only read here

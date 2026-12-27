@@ -27,9 +27,9 @@ export const systemChromes = (): readonly string[] => {
   return own.filter((b) => existsSync(b));
 };
 
-/** The rest of the Chrome family a person may use (2026-09-24, "whichever browser he is using"): Briefy's extension
- *  loads in each, and each is where its host is registered — never a Chrome Briefy opens as its own. By the app on
- *  macOS (in /Applications or ~/Applications), spelled as its binary would be so the brand reads off the path. */
+/** The rest of the Chrome family a person may use: Briefy's extension loads in each, and each is where its host is
+ *  registered — never a Chrome Briefy opens as its own. By the app on macOS (in /Applications or ~/Applications),
+ *  spelled as its binary would be so the brand reads off the path. */
 const MORE_MAC = ['Arc', 'Vivaldi', 'Opera', 'Opera GX', 'Comet', 'Dia', 'Google Chrome Beta', 'Google Chrome Dev', 'Google Chrome Canary', 'Microsoft Edge Beta', 'Microsoft Edge Dev', 'Microsoft Edge Canary'];
 const MORE_LINUX = ['vivaldi', 'vivaldi-stable', 'opera', 'google-chrome-beta', 'google-chrome-unstable', 'microsoft-edge-beta', 'microsoft-edge-dev'];
 export const personChromes = (): readonly string[] => {
@@ -107,8 +107,8 @@ export const toggleOn = (profile: string): boolean => {
 /** Where Briefy's extension is loaded in a browser of the person's — the one hand step already done: the browser,
  *  the folder it was loaded from, and whether it is switched off. Chromium keeps an unpacked extension's folder in
  *  each profile's `Secure Preferences` (or `Preferences`) under `extensions.settings.<id>`, and a `disable_reasons`
- *  only while it is off (measured on Brave 1.95). The card had said "not in Brave yet" of an extension the owner
- *  had loaded — it was loaded; it could not reach Briefy (2026-09-23). */
+ *  only while it is off (measured on Brave 1.95). So an extension that is loaded and cannot reach Briefy is never said
+ *  to be missing. */
 export type Installed = { readonly browser: string; readonly path: string; readonly off: boolean };
 
 const extensionEntries = z.object({ extensions: z.object({ settings: z.record(z.string(), z.object({ path: z.string().optional(), disable_reasons: z.unknown().optional() }).loose()) }) });

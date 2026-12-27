@@ -96,8 +96,7 @@ describe('forRepo: the events a view replays', () => {
     return store;
   };
 
-  // 2026-09-25: `from` asks by meaning — "this week" — and a view that dropped it read all time (found replaying the
-  // owner's store: a repo with nothing done this week was counted fifteen verdicts).
+  // `from` asks by meaning — "this week" — and a view that drops it reads all time.
   it('reads from a seq or a moment through the view, as the raw store does', () => {
     const store = stamped();
     expect(inputs(forRepo(store, A).recent(TYPES, TAIL, A, { at: 3 }))).toEqual(['api again']);
@@ -125,11 +124,10 @@ describe('forRepo: the events a view replays', () => {
   });
 });
 
-// 2026-10-23: a quiet repo's tail read back through every row of the log — 200–460 ms on the owner's 80,227 rows, held
-// on the daemon's loop at every switch to it. Its stamp is read through the stamp's own index now, made where missing
-// at a writer's open: the plan says so, whatever the rows. That index's first shape (stamp, seq) walked the whole repo
-// for a rare type — the owner's 60,069 rows of Briefy for 1,561 `task.edited`, a 274-542 ms hold every ten minutes
-// (live, the same day): the type is sought in the index now, and the first shape is dropped at a writer's open.
+// A quiet repo's tail read back through every row of the log takes 200–460 ms on 80,227 rows, held on the daemon's loop
+// at every switch to it. Its stamp is read through the stamp's own index, made where missing at a writer's open: the
+// plan says so, whatever the rows. An index of stamp and seq alone walks the whole repo for a rare type, so the type is
+// sought in the index too, and that first shape is dropped at a writer's open.
 describe('a repo’s rows, by the stamp’s index', () => {
   it('seeks a repo’s rows of a type through the index a writer’s open made', async () => {
     const path = join(await tempDir(), 'events.db');
@@ -151,9 +149,9 @@ describe('a repo’s rows, by the stamp’s index', () => {
   });
 });
 
-// The rows a view lists (2026-10-01): a bare folder owns no task and no goal — nothing is filed there
-// (`delegated.ts beforeFiling`) — and `''` is every bare folder at once. Read as the folder's, one folder's failed
-// goal sat on the board of every bare folder opened after it: the owner's `ni1` showed another folder's g2.
+// The rows a view lists: a bare folder owns no task and no goal — nothing is filed there (`delegated.ts beforeFiling`)
+// — and `''` is every bare folder at once. Read as the folder's, one folder's failed goal would sit on the board of
+// every bare folder opened after it.
 const listed = <T>(rows: Result<readonly T[], Error>, of: (row: T) => string): readonly string[] => (rows.ok ? rows.value.map(of) : ['unreadable']);
 
 describe('forRepo: the rows a view lists', () => {

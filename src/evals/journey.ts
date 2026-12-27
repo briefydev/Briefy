@@ -11,7 +11,7 @@ import { scoreChecks, type Check, type Metrics } from './daemon-fixture.js';
 import { OK_COLUMN, runEval, type EvalCase } from './kit.js';
 import type { Group } from './runner.js';
 
-/** The two windows a journey is driven at: the owner's, and the smallest herdr's captures are gated at. */
+/** The two windows a journey is driven at: a large one, and the smallest herdr's captures are gated at. */
 const SIZES: readonly Size[] = [
   { cols: 120, rows: 40 },
   { cols: 80, rows: 24 },

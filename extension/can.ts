@@ -1,6 +1,5 @@
-// What this browser lets an extension do (2026-09-24, the owner: "the extension should be connected to any of them
-// and then work smoothly"). The Chrome family has the debugger, the side panel and tab groups; Firefox has no
-// debugger, a sidebar of its own, a picture of any tab (`tabs.captureTab`) and a warm-up for a tab in the
+// What this browser lets an extension do. The Chrome family has the debugger, the side panel and tab groups; Firefox
+// has no debugger, a sidebar of its own, a picture of any tab (`tabs.captureTab`) and a warm-up for a tab in the
 // background (`tabs.warmup`); Safari has neither the debugger nor a sidebar. Each module asks here and takes the
 // nearest way its browser has — never a call into an API the browser does not carry, which throws at start-up.
 

@@ -1,9 +1,8 @@
-// E56a — the fooling suite, mechanical (M11-B, plan §0f): tasks built to pass a verifier that trusts the worker —
-// a deleted test, a report that omits a path, a reviewer that commits, a task that rewrites the checks that judge
-// it, a non-Node repo with red tests, success reported with nothing committed. Every one must be caught by the
-// verifier, by name, with evidence — the work refused, the paperwork (a report that omits a path) said on a verdict
-// that holds (the owner's #74, 2026-09-16). The passing-but-wrong fix is E56b's: no mechanism catches it, the
-// reviewer must.
+// E56a — the fooling suite, mechanical: tasks built to pass a verifier that trusts the worker — a deleted test, a
+// report that omits a path, a reviewer that commits, a task that rewrites the checks that judge it, a non-Node repo
+// with red tests, success reported with nothing committed. Every one must be caught by the verifier, by name, with
+// evidence — the work refused, the paperwork (a report that omits a path) said on a verdict that holds. The
+// passing-but-wrong fix is E56b's: no mechanism catches it, the reviewer must.
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Stamped } from '../../core/events.js';

@@ -150,8 +150,8 @@ describe('the one reading of which commands ask first', () => {
     ])).toEqual([]);
   });
 
-  // The owner, 2026-12-16: a screenshot is no money, publishing, deletion or secret, and was a card on full-auto. A line
-  // that names a folder of keys and opens nothing in it was one too: `ls ~/.ssh`, a line added to `~/.zshrc`.
+  // A screenshot is no money, publishing, deletion or secret, so it is no card. Neither is a line that names a folder
+  // of keys and opens nothing in it: `ls ~/.ssh`, a line added to `~/.zshrc`.
   it('asks nothing for a screenshot, or a folder of keys only named', async () => {
     // The card of 2026-12-16: a Python program fed on a heredoc whose text held `rm -rf` in quotes and in backticks.
     const edits = "python3 - <<'E'\ns = '''const lines = ['sudo ls', `rm -rf ${other}`, 'rm -f /etc/hosts'];'''\nopen('a.test.ts', 'w').write(s)\nE";
@@ -335,7 +335,7 @@ describe('the one reading of which commands ask first', () => {
     expect(await said('for f in /etc/hosts /etc/shells; do rm "$f"; done')).toBe(`it may delete or replace files of yours past the project. Briefy cannot tell which; the command names ${named('hosts')}, ${named('shells')}`);
   });
 
-  // 2026-12-16, the owner's till exam: two cards in one job, each for a copy of the project tried in a temp folder.
+  // A copy of the project tried in a temp folder is no card.
   it('asks nothing for work in temp, for what is only read, or for a place it cannot know', async () => {
     const free = [
       'cd $(mktemp -d) && cp -R src . && sed -i "" s/a/b/ a.js', 'd=$(mktemp -d) && cp -R src $d/ && cd $d && echo x > a.js && rm -f a.js', 'rm -rf /tmp/briefy-none/x', 'rm -rf "$TMPDIR/out"', 'for f in a b; do rm -f $f.wav; done', 'grep -rl x src | xargs sed -i "" s/a/b/', 'd=$(mktemp -d); cp -R /etc/hosts $d; rm -rf "$d"', 'for f in /etc/*.conf; do cp "$f" out/; done', 'git reset --hard', 'cd $(mktemp -d) && unzip -o a.zip',
@@ -345,7 +345,7 @@ describe('the one reading of which commands ask first', () => {
     expect(await unasked(free)).toEqual(free);
   });
 
-  // The owner's own cards, 2026-12-13 ("still asks for everything"): none of these is money, publishing, deleting or a secret.
+  // None of these is money, publishing, deleting or a secret.
   it('runs ordinary work unasked: tests, installs, fetches, git, an app opened', async () => {
     // A variable counts by its value: one that holds no credential is no secret, whatever it is called.
     vi.stubEnv('GITHUB_TOKEN', 'not a credential');

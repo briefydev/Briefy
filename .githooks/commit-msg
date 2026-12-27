@@ -6,7 +6,7 @@
 # A `#` line is git's own comment only in a message written in its editor; a commit made with `-m` or `--no-verify`
 # keeps it, so a message as committed (`trace`, pre-push's) is read whole.
 if [ "${2:-}" = trace ]; then msg=$(cat "$1"); else msg=$(grep -v '^#' "$1"); fi
-# One co-author line is allowed whole, as the owner chose (2026-12-16); any other mention below is still refused.
+# One co-author line is allowed whole; any other mention below is still refused.
 msg=$(printf '%s\n' "$msg" | grep -vxF 'Co-Authored-By: Claude <noreply@anthropic.com>')
 if printf '%s\n' "$msg" | grep -qiE 'claude|anthropic|generated with|🤖'; then
   printf 'blocked (R18): commit message mentions the vendor tool\n' >&2
@@ -31,10 +31,9 @@ if [ "${#subject}" -gt 60 ]; then
   printf 'blocked (R20): subject is %s chars, max 60\n' "${#subject}" >&2
   exit 1
 fi
-# R20: a subject says what changed in words, never by a handle (the owner, 2026-10-29: "the commits, PRs etc should look
-# meaningfull instead of just g123"): no goal or task id (g123, #123, task 12), no id placeholder (gN, #N), no branch
-# (carry/…, feat/…, fix/…, queue/…) — the same handles src/ui/links.ts namesWork reads. Only the trailer
-# `Briefy-Task: <id>` keeps an id.
+# R20: a subject says what changed in words, never by a handle: no goal or task id (g123, #123, task 12), no id
+# placeholder (gN, #N), no branch (carry/…, feat/…, fix/…, queue/…) — the same handles src/ui/links.ts namesWork reads.
+# Only the trailer `Briefy-Task: <id>` keeps an id.
 if printf '%s\n' "$subject" | grep -qE '(^|[^[:alnum:]_/.#-])g([0-9]+|N)([^[:alnum:]_]|$)|#([0-9]+|N)([^[:alnum:]_]|$)|(^|[^[:alnum:]_])task [0-9]+([^[:alnum:]_]|$)|(^|[^[:alnum:]_/.-])(carry|feat|fix|queue)/[[:alnum:]_.-]'; then
   printf 'blocked (R20): the subject names a goal or task id, a branch or an id placeholder; say what changed in words\n' >&2
   exit 1

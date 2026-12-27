@@ -1,7 +1,7 @@
 // `briefy memory export [file]` / `briefy memory import <file>`: what Briefy keeps for you, carried to another machine as
-// one JSONL file and proposed back through the curator there (M15.3). One writer (scale step 4; the owner 2026-10-22:
-// "Through the daemon"): an export opens the store for reading alone, and an import is the daemon's to write where one
-// runs (`memory.import`); with none running, this process is the only one there, and opens the store as the daemon would.
+// one JSONL file and proposed back through the curator there. One writer: an export opens the store for reading alone,
+// and an import is the daemon's to write where one runs (`memory.import`); with none running, this process is the only
+// one there, and opens the store as the daemon would.
 import { readFile } from 'node:fs/promises';
 import { createBus } from '../core/events.js';
 import { paths, writeWhole } from '../core/paths.js';

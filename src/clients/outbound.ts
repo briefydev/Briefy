@@ -40,9 +40,9 @@ export const card = (q: { readonly questionId: string; readonly text: string; re
   return { text: `${text}\n${q.secret === true ? CARD_SECRET : CARD_IN_WORDS}`, questionId: q.questionId };
 };
 
-/** **A finish is its headline and what needs you, here as in the chat** (the owner, 2026-10-15): the phone sent the
- *  stored summary whole — a worker's 16,013-character story once — where the chat's line reads the headline
- *  (`headlineOf`) and the questions, one a line (`ui/forms.ts finished`). The rest is `/report`'s. */
+/** **A finish is its headline and what needs you, here as in the chat**: never the stored summary whole, which can be a
+ *  story of many thousand characters, but the headline (`headlineOf`) and the questions, one a line (`ui/forms.ts
+ *  finished`). The rest is `/report`'s. */
 const doneText = (e: Extract<Stamped, { type: 'task.done' }>): string => {
   const listed = (head: string, lines: readonly string[] = []): readonly string[] => (lines.length === 0 ? [] : [head, ...lines.map((q) => `• ${q}`)]);
   return [`task #${e.taskId} done: ${headlineOf(e.summary)}`, ...listed('needs you:', e.needs), ...listed('left open:', e.leftOpen)].join('\n');
@@ -61,7 +61,8 @@ export const outbound = (e: Stamped, place: Place = {}): Outbound | null => {
   if (e.type === 'task.done') return { text: doneText(e) };
   if (e.type === 'task.failed') return { text: failedText(e) };
   if (e.type === 'task.paused') return { text: `task #${e.taskId} ${pausedLine(e.why, e.lift)}` };
-  // "Kept" over a fact that took another's place says which: the phone is where the owner can least check for themselves.
+  // "Kept" over a fact that took another's place says which: the phone is where the user can least check for
+  // themselves.
   if (e.type === 'memory.written') return { text: writtenLine(e) };
   return null;
 };

@@ -59,8 +59,8 @@ describe('daemonBehind', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  // S245: an ended daemon its starter had not collected still answered signal 0, so a restart waited its 20 s out on it
-  // and left no daemon running; the owner's client held one for hours (2026-10-22).
+  // An ended daemon its starter has not collected still answers signal 0: a restart that takes it for living waits its
+  // 20 s out on it and leaves no daemon running.
   onHost('a zombie is not living, and its pid file gives no check, as a dead pid does', async () => {
     const { dir, file } = await pidFile();
     const listed = (field: string, pid: number | undefined): string => execFileSync('ps', ['-o', `${field}=`, '-p', String(pid)], { encoding: 'utf8' }).trim();

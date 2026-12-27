@@ -1,13 +1,13 @@
-// The native messaging host (T33): how the extension is handed the daemon's key with no hand on it. A browser
+// The native messaging host: how the extension is handed the daemon's key with no hand on it. A browser
 // spawns a program it finds registered under a name in its `NativeMessagingHosts` folder — and only for the
 // extension whose id the registration allows — and talks to it over stdin and stdout, each message a 4-byte
 // little-endian length and the JSON. The daemon writes that registration on every start: a shell script under
 // its home, and a manifest in each installed browser's folder naming the script and the extension's id. The
 // script runs the host program beside it (`host-program.ts`), never a checkout: macOS holds a browser's child that
-// reads ~/Documents or ~/Desktop — where a checkout often lives — on a privacy prompt nobody sees (measured
-// 2026-09-24: the owner's Brave started it, it hung in `openat` for an hour). The program reads the extension's one
-// ask, asks the daemon `browser.key` on its socket — the owner's alone, as the token is sealed in the store
-// (`core/sealed-tokens.ts`) and in no file — writes the one answer and exits. It never
+// reads ~/Documents or ~/Desktop — where a checkout often lives — on a privacy prompt nobody sees (measured with Brave:
+// it hangs in `openat`). The program reads the extension's one ask, asks the daemon `browser.key` on its socket — the
+// user's alone, as the token is sealed in the store (`core/sealed-tokens.ts`) and in no file — writes the one answer
+// and exits. It never
 // starts the daemon — a browser opening is not a reason to boot Briefy; the extension asks again on its own
 // beat (`extension/background.ts`) and finds the daemon once it is up. The extension's id is fixed by the `key`
 // in its manifest, so it is the same in every browser on every machine, and computed here from that key the
@@ -193,7 +193,7 @@ export const registerForThisMachine = async (home: string, log: (line: string) =
 const openInBrowser = (page: string): string => {
   // A drive of a throwaway home (`scripts/live-drive.mts`) must not throw pages open in the person's own browser.
   if (process.env['BRIEFY_OPEN_PAGES'] === 'never') return '';
-  // The one the person uses when it takes the extension (2026-09-24, "whichever browser he is using"), else the first.
+  // The one the person uses when it takes the extension, else the first.
   const used = defaultBrowser();
   const [binary] = usersBrowsers();
   if (process.platform === 'darwin' && used?.kind === 'chromium') return launched('open', ['-b', used.id, page], used.name);

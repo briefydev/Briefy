@@ -56,8 +56,8 @@ describe('memory a developer can see', () => {
     expect([compileMemory(store, '/repos/api').rules, compileMemory(store, '/repos/site').rules].map((rules) => rules.includes('keep the api changelog'))).toEqual([true, false]);
     // Unscoped reads still see everything: that is what /memory does without a repo.
     expect(listMemories(store).length).toBe(4);
-    // A caller with no repo — a folder git has never seen — sees only what belongs everywhere, and reaches no
-    // other repo's fact: the owner's empty folder used to be greeted with another project's card (2026-09-15).
+    // A caller with no repo — a folder git has never seen — sees only what belongs everywhere, and reaches no other
+    // repo's fact.
     const bare = store.byKind('project', '');
     expect(bare.ok && bare.value).toEqual([]);
     const found = store.recall('api boots', 5, '');

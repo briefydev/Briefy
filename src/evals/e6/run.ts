@@ -22,8 +22,8 @@ const EDIT: PermissionRequest = { tool: 'Edit', input: { file_path: 'a.ts' }, wh
  *  measured where a card could have gone up instead. */
 const bootAsking = (adapter: Parameters<typeof bootScripted>[0]): Promise<Booted> => bootScriptedMany([adapter], undefined, { dial: 'auto-edits' });
 
-/** M17: a review that would edit the code it judges is refused, in the rule's own words — never a silent `deny` that
- *  told the worker a developer who had seen nothing refused it (the owner, 2026-09-03, task #40: eight retries, no card). */
+/** A review that would edit the code it judges is refused, in the rule's own words — never a silent `deny` that
+ *  tells the worker a developer who saw nothing refused it: it would only try again, with no card up. */
 const WRITE: PermissionRequest = { tool: 'Write', input: { file_path: 'app/page.tsx' }, what: 'Write app/page.tsx', blastRadius: 'one file in the worktree', reversible: true };
 
 type Refused = { readonly ran: string[]; readonly told: string[]; cards: number };

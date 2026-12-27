@@ -1,8 +1,7 @@
-// The update pill, the daemon's side (the owner, 2026-12-11: "like Ghostty, in the bottom right of the terminal"): where
-// this copy's update stands, one word for every client — on `status` when it attaches and on `update.changed` after —
-// and what `/update` answers. The steps of an install's own update come from `update-notice.ts`; a release out
-// that this copy does not take by itself is read off the config's `update` block; the version the daemon came up on,
-// newer than the one that ran before, is said for a minute after it started.
+// The update pill, the daemon's side: where this copy's update stands, one word for every client — on `status` when it
+// attaches and on `update.changed` after — and what `/update` answers. The steps of an install's own update come from
+// `update-notice.ts`; a release out that this copy does not take by itself is read off the config's `update` block; the
+// version the daemon came up on, newer than the one that ran before, is said for a minute after it started.
 import { newer, notesOf, outOf, type UpdateShown } from '../core/update-check.js';
 import { UPDATE_SAID } from '../harness/safe-update.js';
 import type { CliNews } from '../providers/cli-news.js';
@@ -46,7 +45,7 @@ const UPDATE_WORDS: Readonly<Record<string, { readonly check: boolean; readonly 
 };
 
 /** How long the daemon says the version it came up on: long enough for the window that reloaded onto it to show it,
- *  and no longer (the owner, 2026-12-11: "update should be removed after sometime" — an hour stood too long). */
+ *  and no longer. */
 const UPDATED_FOR_MS = 60_000;
 
 const WORDS: Readonly<Record<UpdateShown['kind'], (u: UpdateShown, current: string) => string>> = {

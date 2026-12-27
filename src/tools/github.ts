@@ -1,10 +1,9 @@
-// GitHub as the user, read-only (2026-09-24: "i have submitted a proposal for northwind dev fund 2.0, check the status"
-// — the proposal was the user's own pull request, northwind-labs/northwind-dev-fund#142, one `gh search` away, and the
-// front guessed a marketing site instead). Through the developer's own `gh` login, run by the daemon as `/pr` is
-// (`harness/gh.ts`); a worker never reaches it. Two reads and nothing else — the tool builds every `gh` line itself,
-// so no write verb and no `gh api -f` (a POST) can be asked of it:
+// GitHub as the user, read-only: the status of something the user sent in is often on a pull request of their own, one
+// `gh search` away. Through the developer's own `gh` login, run by the daemon as `/pr` is (`harness/gh.ts`); a worker
+// never reaches it. Two reads and nothing else — the tool builds every `gh` line itself, so no write verb and no `gh
+// api -f` (a POST) can be asked of it:
 //   mine  the user's own pull requests and issues, anywhere on GitHub, matching some words — all the words, else any
-//         of them (GitHub's search wants every word, and "northwind dev fund 2.0" matched nothing), else their most
+//         of them (GitHub's search wants every word, and a name typed from memory may match nothing), else their most
 //         recently updated ones, for the model to pick from by title and repo
 //   read  one pull request or issue by its URL: its state, its review, its labels and what was said on it, the latest
 //         first and the rest a page at a time — where a status is said

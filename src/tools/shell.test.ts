@@ -732,7 +732,7 @@ describe('the shell on the dial', () => {
     expect(existsSync(join(dir, '.git', 'HEAD'))).toBe(true);
   });
 
-  // The owner, 2026-12-16: a screenshot is no money, publishing, deletion or secret, and was a card on full-auto.
+  // A screenshot is no money, publishing, deletion or secret: no card on full-auto.
   it('asks nothing on full-auto for a screenshot, or for a search whose pattern names its program', async () => {
     const lines = ['screencapture -x Exports/shot.png', 'grep -n "a|screencapture|b" tracked.txt'];
     const run = vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
@@ -744,7 +744,7 @@ describe('the shell on the dial', () => {
     } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 
-  // The owner, 2026-12-16: "On full-auto at a real secret: skip that step, say so once, carry on. Never sit waiting."
+  // On full-auto at a real secret: that step is skipped, said once, and the work goes on. Nothing sits waiting.
   it('skips a secret on full-auto with no card, asks for it below, and runs it where the person typed it', async () => {
     const dir = await folder();
     writeFileSync(join(dir, '.env'), 'KEY=1\n');
@@ -808,8 +808,8 @@ describe('the shell on the dial', () => {
   });
 });
 
-// The owner, 2026-12-16: on full-auto every `ls` and `sqlite3 -readonly` of Briefy's own records was a card, six in a
-// row. The chat's sandbox reads that home and never writes it: the system lets a look pass and refuses a change.
+// An `ls` or `sqlite3 -readonly` of Briefy's own records is no card on full-auto. The chat's sandbox reads that home
+// and never writes it: the system lets a look pass and refuses a change.
 describe('Briefy’s own home in the chat’s sandbox', () => {
   const mark = `wall-${String(process.pid)}`;
   const note = join(paths.home, `${mark}.json`), log = join(paths.home, `${mark}.log`);
@@ -897,9 +897,9 @@ const cardsFor = async (dir: string, profile: Profile, input: { readonly command
   return at.asked.length;
 };
 
-// The owner, 2026-11-30, on the 17-job matrix: ordinary work in the person's own folder asked cards a plain agent CLI
-// did not — a CSV cleaned with `python3 -c`, files sorted with mv, a plot, a CSV made a workbook, `ffplay -ss 14` left
-// running. Now each is kept first and run, and ^Z puts the project back as it was.
+// Ordinary work in the person's own folder asks no card a plain agent CLI does not — a CSV cleaned with `python3 -c`,
+// files sorted with mv, a plot, a CSV made a workbook, `ffplay -ss 14` left running. Each is kept first and run, and ^Z
+// puts the project back as it was.
 describe('an undo snapshot instead of a card', () => {
   const FILES = { 'data.csv': 'a,1\nb,2\na,1\n', 'data.xlsx': 'old book', 'a.jpg': 'jpg a', 'b.jpg': 'jpg b', 'Photos/a.jpg': 'older a' };
   const MEASURED = [
@@ -1003,9 +1003,9 @@ describe('an undo snapshot instead of a card', () => {
   });
 });
 
-// The owner, 2026-11-30, the third 17-job matrix: 7 cards where a plain agent CLI asked none — a check that named a
-// system folder it only read, a build folder in /tmp an earlier run had left, a folder one line made that the next edit
-// called "outside this folder". Each typed turn now has a temp folder of its own, handed to its lines as TMPDIR.
+// No card where a plain agent CLI asks none — a check that names a system folder it only reads, a build folder in /tmp
+// an earlier run left, a folder one line made that the next edit writes in. Each typed turn now has a temp folder of
+// its own, handed to its lines as TMPDIR.
 describe('the turn’s own scratch folder', () => {
   const mark = `briefy-turn-test-${String(process.pid)}`;
   const project = (): Promise<string> => fixtureRepo({ 'tracked.txt': 'kept\n', 'data.csv': 'a,1\na,1\n' }, 'base');
