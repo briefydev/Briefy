@@ -109,8 +109,8 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
   // `✕ exit` (2026-10-05): Briefy stopped whole, the daemon and every agent in it, then this screen (`exit.ts`).
   const exited = createExit({ client, say, quit });
   const answerCard = answerCardIn(s, call);
-  // The folder you just added opens on the Briefy tab, with the keys on the composer (§C11): somewhere to type at once.
-  // It opened an empty tab of its own, a number on the strip with nothing in it (the owner, 2026-10-04).
+  // The folder you just added opens on the Briefy tab, with the keys on the composer: somewhere to type at once, never
+  // an empty tab of its own, a number on the strip with nothing in it.
   const switchRepo = createSwitch({ client, session: s, say, after: o.after, adopted: () => { s.patch({ cockpit: focusPane(gotoTab(s.state().ui.cockpit, 0), DOCK_PANE), focus: 'input', selected: null }); } });
   const tour = createTour({ client, session: s, switchRepo, say });
   // `addRepo` is defined below and reaches back through a box: the picker runs a line, and the line router calls
@@ -185,7 +185,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
   };
   const apply = (input: string, key: Input & { kind: 'key' }): void => {
     // ^L is the whole screen again from the terminal's own size: a frame that ever drifted from the window is
-    // put right here (readline's redraw, R27: a gap on the right the owner could not close).
+    // put right here (readline's redraw), such as a gap on the right nothing else closes.
     if (key.key.ctrl && input === 'l') {
       s.set({ size: term.size() });
       painter.resized();

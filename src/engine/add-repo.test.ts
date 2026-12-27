@@ -1,5 +1,5 @@
-// The machine's folder picker is modal (owner, 2026-09-24: "i want a picker like when everything gets blocked
-// when a picker is opened"). Driven through the whole client on a fake terminal, with the dialog itself mocked:
+// The machine's folder picker is modal. Driven through the whole client on a fake terminal, with the dialog itself
+// mocked:
 // while it is out the cockpit says so and nothing typed, pasted or clicked reaches it; Esc takes it down.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, send, sgrReport, THERE, until } from './loop-fixture.js';
@@ -72,9 +72,8 @@ describe('adding a repo through the machine’s folder picker', () => {
   });
 });
 
-// Task row 127 (the owner, 2026-10-10: "it should show composer inside the modal and not take a user to briefy composer"):
-// with the daemon on another machine, the picker would show this machine's folders — a box asks for a path there instead
-// of leaving `/repo add ` in the composer to finish.
+// With the daemon on another machine, the picker would show this machine's folders — a box asks for a path there
+// instead of leaving `/repo add ` in the composer to finish.
 describe('adding a repo when the daemon runs on another machine', () => {
   it('opens a box asking for a path there, with the composer left empty, and adds what is typed as the picker would', async () => {
     dialog.calls = [];

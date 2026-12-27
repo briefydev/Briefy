@@ -386,9 +386,9 @@ describe('the cockpit, driven', () => {
     f.quit();
   });
 
-  // What the owner saw at 16:31 on 2026-09-08: `/model` typed into this box was filed as task #60, a worker read
-  // "/model" as the work, added `"model"` to `checks` in `.briefy.json` and committed it. The box refuses it
-  // where it stands now: nothing leaves the client, no tab opens, and the line is still there to retype.
+  // `/model` typed into this box is no work: filed as a task, a worker would read "/model" as the work and commit
+  // something for it. The box refuses it where it stands: nothing leaves the client, no tab opens, and the line is
+  // still there to retype.
   it('refuses a command in place: nothing is sent, no tab opens, and the line stays in the box', async () => {
     const { fake, term, app, frame } = await atPlus();
     term.feed('/model');
@@ -468,9 +468,8 @@ describe('the cockpit, driven', () => {
     delete process.env['BRIEFY_TUI_PICKER'];
   });
 
-  // §7: the owner right-clicked a worker, took `diff`, and was thrown off it — the selection dropped, the
-  // contextual diff pane closed and the focused pane flipped to a transcript full of raw git output. A reply
-  // does not move the selection any more, and `diff` never runs a turn at all.
+  // `diff` from a worker's right-click menu keeps you on that worker: a reply does not move the selection, close the
+  // diff pane or flip the focused pane to a transcript, and `diff` never runs a turn at all.
   it('opens worker Changes from its menu and row, and the whole change only from /diff', async () => {
     const stand = await onWorker31();
     const { fake, term, app, frame } = stand;
@@ -564,9 +563,8 @@ describe('the cockpit, driven', () => {
     app.quit();
   });
 
-  // Changed on purpose (the owner, 2026-11-27): a worker that started took the pane from the one you were reading
-  // — a finished task's result gave way to its review as it began. It now takes only a pane that shows nobody; the
-  // crew list shows the one that started.
+  // A worker that starts takes only a pane that shows nobody, never the one you are reading, or a finished task's
+  // result would give way to its review as it begins; the crew list shows the one that started.
   it('keeps you on the worker you are looking at when another starts, and lists the new one in the crew', async () => {
     const stand = await onWorker31();
     const { fake, app, frame } = stand;
@@ -583,10 +581,9 @@ describe('the cockpit, driven', () => {
     app.quit();
   });
 
-  // Row 20 (the owner, 2026-09-16): "it should be there until a user removes it, that's the whole point, since
-  // each worker has a diff". A finished row stays in the crew; the row menu's last item is the removal, it is the
-  // one call and no turn, and the daemon's `task.dismissed` — from this client or another — takes the row and the
-  // selection with it, so the diff pane does not stand on a row the crew no longer draws.
+  // A finished row stays in the crew until the user removes it, since each worker has a diff; the row menu's last item
+  // is the removal, it is the one call and no turn, and the daemon's `task.dismissed` — from this client or another —
+  // takes the row and the selection with it, so the diff pane does not stand on a row the crew no longer draws.
   it('keeps a finished row until `remove from the crew`, and lets the selection go when the daemon says it left', async () => {
     const finished = { ...row('31', 'task 31'), state: 'failed', summary: 'killed by you' };
     const stand = mount((m) => (m === 'task.hunks' ? { checkout: '', hunks: [], findings: [] } : null));
@@ -658,8 +655,8 @@ describe('the cockpit, driven', () => {
   });
 });
 
-// UI slice 7 (design #286), drawn by the real client at the two sizes the owner reads: the board is not on screen at
-// either, so the menu is a worker row's in the sidebar, and the confirm is the one its `stop` asks first.
+// Drawn by the real client at two sizes: the board is not on screen at either, so the menu is a worker row's in the
+// sidebar, and the confirm is the one its `stop` asks first.
 describe.each([{ cols: 80, rows: 24 }, { cols: 120, rows: 40 }])('a worker row’s menu and its stop box at $cols × $rows', (size) => {
   it('says diff, tell, pause and stop, and the box keeps one risk line and two short answers', async () => {
     const { term, app, frame } = stand({ repos: REPOS, board: [row('31', 'task 31')], size });

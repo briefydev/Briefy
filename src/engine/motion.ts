@@ -45,8 +45,8 @@ export type Motion = {
    *  along, 0 to 1, and the clock's reading when it was last moved. Settled is 1: a frame with motion off is always the
    *  settled one. */
   readonly capsule: Way;
-  /** **The card tray** (the owner, 2026-10-14): a card grows up out of the composer and back into it (`glass-box.ts`).
-   *  `rows`: how tall the tray last stood open, which its glass shrinks from once the card is gone. */
+  /** **The card tray**: a card grows up out of the composer and back into it (`glass-box.ts`). `rows`: how tall the
+   *  tray last stood open, which its glass shrinks from once the card is gone. */
   readonly tray: Way & { readonly rows: number; /** How far it had grown when it turned to sink. */ readonly part?: number; /** The card it sinks with, its words still on it. */ readonly card?: Modal | undefined };
 };
 
@@ -73,9 +73,8 @@ export const FLASH_FRAMES = 5;
 /** The overlay rises in two frames. */
 const OVERLAY_FRAMES = 2;
 /** `+`'s panel grows out of the bar, and back into it, in 150 ms — five frames at 30 fps, eased where it is drawn
- *  (`capsule-modal.ts`). **By the clock, not by frames** (the owner, 2026-10-13: "the animation is damn slow"): under
- *  load a frame of the owner's client took 50–200 ms, and seven frames stretched the way past a second. A late frame
- *  now skips ahead, and the glass lands on time. */
+ *  (`capsule-modal.ts`). **By the clock, not by frames**: under load a frame can take 50–200 ms, and seven frames would
+ *  stretch the way past a second. A late frame skips ahead, and the glass lands on time. */
 const GROW_MS = 150;
 /** The card tray slides up out of the composer, and back into it: long enough to be seen moving, short enough to be read at once. */
 const TRAY_MS = 200;

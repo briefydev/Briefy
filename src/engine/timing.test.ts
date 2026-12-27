@@ -1,10 +1,10 @@
-// The client's timing regressions (S17, the owner's 2026-10-16 targets), held in frames and reads, never milliseconds
-// (AGENTS.md "Tests and evals", rule 3; speed itself is proven only in the scale eval): a switch to a pane already
-// cached shows in the first frame after the click, the switched folder's own state fetched and shown in the first
-// frame too, on a bounded number of calls, and a daemon that came back the same from the socket opening again. Each
-// count closes on the write of the first frame that **shows** the state (`paintedAt`), never on the first frame after
-// the input — which is what the stall watch times, and which a frame of the old state would satisfy. The idle clock's
-// tick (S167, #496) is held in plans counted, in `session.test.ts`.
+// The client's timing regressions, held in frames and reads, never milliseconds (AGENTS.md; speed itself is proven only
+// in the scale eval): a switch to a pane already cached shows in the first frame after the click, the switched folder's
+// own state fetched and shown in the first frame too, on a bounded number of calls, and a daemon that came back the
+// same from the socket opening again. Each count closes on the write of the first frame that
+// **shows** the state (`paintedAt`), never on the first frame after the input — which is what the stall watch times,
+// and which a frame of the old state would satisfy. The idle clock's tick is held in plans counted, in
+// `session.test.ts`.
 import { describe, expect, it } from 'vitest';
 import { click, findText, mount, paintedAt, settle, type Mounted, type Stand } from './drive-fixture.js';
 import { BACK } from './reconnect.js';

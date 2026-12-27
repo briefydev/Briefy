@@ -1,16 +1,14 @@
-// The anchor: a region you scrolled up to stays where it is while rows arrive below it (the owner: the reply
-// moved under the pointer). One rule, `anchoredBack`, and the regions that keep it: the conversation in the dock, and
+// The anchor: a region you scrolled up to stays where it is while rows arrive below it, or the reply moves under the
+// pointer. One rule, `anchoredBack`, and the regions that keep it: the conversation in the dock, and
 // every pane of the current tab.
 //
-// It lived in `loop.ts settle()`, and a settle follows an input or a batch of events. But rows do not only
-// arrive that way: a worker's screen lands from the daemon on a promise and paints at once, `say` puts a line
-// in the conversation and paints at once, the diff pane's hunks land the same way — none of them a settle. The
-// frame painted from those rows was one the anchor had never seen, so the view drifted by what arrived and the
-// next settle snapped it back. Measured on the fake terminal (row 18, 2026-09-16): rows arriving under a
-// scrolled-back worker pane, four frames painted, all four with the top row two or three rows off; a notch
-// landing between the two read as five rows or one. So the anchor runs **before every paint** as well — the
-// painter asks for it — and a frame the anchor has already seen costs nothing: the frame input is memoised per
-// state, and the same object is not anchored twice.
+// A settle (`loop.ts settle()`) follows an input or a batch of events. But rows do not only arrive that way: a worker's
+// screen lands from the daemon on a promise and paints at once, `say` puts a line in the conversation and paints at
+// once, the diff pane's hunks land the same way — none of them a settle. Anchored at a settle alone, the frame painted
+// from those rows is one the anchor has never seen: the view drifts by what arrived and the next settle snaps it back,
+// and a notch landing between the two reads as five rows or one. So the anchor runs
+// **before every paint** as well — the painter asks for it — and a frame the anchor has already seen costs nothing: the
+// frame input is memoised per state, and the same object is not anchored twice.
 import type { FrameInput } from '../ui/screens/frame.js';
 import { anchorPanes, tabOf, type Cockpit, type PaneRows } from '../ui/cockpit-tree.js';
 import { paneRowsOf } from '../ui/screens/cockpit-live.js';

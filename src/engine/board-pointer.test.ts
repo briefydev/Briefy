@@ -185,8 +185,7 @@ const transitionStand = (mode: 'rest' | 'pick' | 'peek') => {
 };
 
 // F-e35 ledger: src/evals/e35/run.ts drags + src/evals/sets/e35.jsonl
-// {"id":"e35-01","input":"a click on a row selects it"}; M8/§11l step 8
-// (ed486cc7f, 2026-08-27), rendered-owner regression §12 phase 2 (e7935ae96, 2026-08-27).
+// {"id":"e35-01","input":"a click on a row selects it"}.
 // Move e35-01 to its exact kept name below and all four original [from,to,want] triples to
 // src/engine/board-pointer.test.ts / E35 pointer dispatch / "drag $from → $to".
 // Retirement reason: retain the original dropCommand predicate AND exercise createPointing → screenPointer
@@ -368,9 +367,8 @@ describe('the board under the pointer', () => {
     } finally { built.mockRestore(); call.mockRestore(); vi.unstubAllEnvs(); vi.useRealTimers(); }
   });
 
-  // The owner, 2026-10-25 and 2026-10-28: the wheel under Landing scrolled only Needs you; then "let the sections grow
-  // vertically with scrolling allowed". One list: the wheel anywhere on the board — a heading, a blank between lanes,
-  // an empty lane, the details band — moves the whole list, and every lane moves with it.
+  // The sections grow downwards and scroll together. One list: the wheel anywhere on the board — a heading, a blank
+  // between lanes, an empty lane, the details band — moves the whole list, and every lane moves with it.
   it('wheels the whole list from a heading, a blank between lanes or the details band', () => {
     const size = { cols: 200, rows: 50 };
     const { s, painter, build } = laneStand(size, 60, 10);

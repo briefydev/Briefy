@@ -432,8 +432,8 @@ describe('createReconnect', () => {
     r.stop();
   });
 
-  // S208: connected all along, the owner's client drew task 693 working for an hour after the daemon had merged it.
-  // Now the board is read every `checkMs` and on focus, and a crew that differs is logged and drawn again.
+  // A client connected all along can still draw a task working after the daemon has merged it. So the board is read
+  // every `checkMs` and on focus, and a crew that differs is logged and drawn again.
   describe('the crew checked against the daemon’s board (S208)', () => {
     afterEach(() => {
       vi.useRealTimers();
@@ -450,9 +450,8 @@ describe('createReconnect', () => {
       return { first, s, said, r, written: clientLogFrom() };
     };
 
-    // The owner, 2026-10-23: a window on older code than its daemon dropped four kinds of live line from 14:11 to 16:40,
-    // until R. It takes the update by itself now, as R would, once nothing has been typed for a while — never under a
-    // person typing, and once.
+    // A window on older code than its daemon drops the kinds of live line it does not know. It takes the update by
+    // itself, as R would, once nothing has been typed for a while — never under a person typing, and once.
     it('takes the update by itself once nothing has been typed for a while, never while typing, and once', async () => {
       const build = String(Number(buildStamp()) + 1_000);
       let quiet = 0;
@@ -716,11 +715,11 @@ describe('createReconnect', () => {
       stop();
     });
 
-    // The owner, 2026-10-24: rows drawn twice and out of place after the daemon came back mid-turn. What it kept once the
-    // new socket was there came on that socket live, and the loop drew it ahead of the read of what was missed (the
-    // answer above its question) and again from the read; heard before that read was asked, it moved the mark past what
-    // was kept while away, which was never drawn. Each is drawn once and in order now, on every frame the client writes
-    // on its own clock, mid-animation ones included.
+    // No row drawn twice or out of place after the daemon comes back mid-turn. What it keeps once the new socket is
+    // there comes on that socket live: drawn ahead of the read of what was missed, the answer would stand above its
+    // question and be drawn again from the read; heard before that read is asked, it would move the mark past what was
+    // kept while away. Each is drawn once and in order, on every frame the client writes on its own clock,
+    // mid-animation ones included.
     const ASKED = 'put the limiter on the retry path';
     const SAID = 'The limiter now wraps the retry.';
     const repo = '/r/triage';

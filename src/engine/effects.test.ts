@@ -414,8 +414,8 @@ describe('the effects', () => {
     expect(count(fake.calls, 'task.events')).toBe(1);
   });
 
-  // 2026-09-25 (the owner's #83): a merged task's change is still on its branch, and the pane still stands — it
-  // said `no changes yet · watching` because a merged row was never asked about. Asked once, since it cannot move.
+  // A merged task's change is still on its branch, and the pane still stands: never asked about, it would say `no
+  // changes yet · watching`. Asked once, since it cannot move.
   it("retains a merged task's change through every inner tab with no further fetch", async () => {
     const stand = delayedPrs();
     const { fake, s, fx, prs } = stand;
@@ -966,11 +966,11 @@ const arrived = () => {
 describe('arriving in a repo', () => {
   it('lands on the front, and stays there while its crew keeps running', () => {
     const { s, fx, opened } = arrived();
-    // The boot opens on the Briefy tab and stays there, a running crew or not (the owner, 2026-09-25).
+    // The boot opens on the Briefy tab and stays there, a running crew or not.
     expect({ opened, front: s.state().ui.cockpit.front }).toEqual({ opened: null, front: true });
     // A repo click is a second attach. Its crew was already running when we got there, so none of it is news:
-    // the selection the switch cleared must survive, or the click reads as no click at all and takes a second
-    // one to land (the owner, 2026-09-04: "i have to click on projects twice").
+    // the selection the switch cleared must survive, or the click reads as no click at all and takes a second one to
+    // land.
     expect(s.state().ui.selected).toBeNull();
     // And one pass later, too — `opened` must not be left false for the boot branch to catch on the next tick.
     fx.run();
@@ -998,8 +998,8 @@ describe('arriving in a repo', () => {
     return stand;
   };
 
-  // The owner, 2026-11-27: a finished task's pane went to its review the moment the review started. A worker that
-  // starts takes a pane that shows nobody (§7), and leaves one you are looking at.
+  // A worker that starts takes a pane that shows nobody, and leaves one you are looking at: a finished task's pane does
+  // not go to its review the moment the review starts.
   it.each([[null, '52'], ['7', '7']] as const)('gives a worker tab’s pane to a worker that starts only where it shows nobody (looking at %s)', (looking, shown) => {
     const { s, fx } = onWorkerTab(looking);
     starts(s);

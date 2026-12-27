@@ -37,7 +37,7 @@ export const closesCards = (s: Pick<Session, 'dispatch'>, call: (method: string,
 /** The refusal half, handed to `createCall`: the card is open again, where it stood — unless it was the socket that
  *  went, not the daemon that refused. Then nobody said no: the daemon may never have read the answer, or read it and
  *  lost its ok on the way. So the answer is held (`Extra.held`), the card stays closed, and `sendsHeldAnswers` sends
- *  it once the daemon is back. A reply the owner gave is never asked of them again, and a socket's timeout is never
+ *  it once the daemon is back. A reply the user gave is never asked of them again, and a socket's timeout is never
  *  said as a `rejected:` (true: this said its own line). */
 export const keepsRefusedCards = (s: Pick<Session, 'dispatch' | 'setExtra'>, say: Say) => (method: string, params: unknown, error: string, said?: string): boolean => {
   const questionId = answeredCard(method, params);

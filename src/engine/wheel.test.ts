@@ -1,9 +1,8 @@
-// The wheel's own feel (§2, T21): a trackpad flick is many reports inside one frame, and moving the desktop's
+// The wheel's own feel: a trackpad flick is many reports inside one frame, and moving the desktop's
 // whole step for each of them jumps the pane in multiples of three — and moving one row for each of them, all
-// in the frame they came, jumps it by the chunk (the owner's trace, 2026-09-17). So a report owes, and the
-// clock pays: the first at once, the rest a frame at a time by halves (`wheel.ts`). The clock is injected, so a
-// burst two milliseconds apart and a notch two hundred are both exactly reproducible, and the frames are
-// paid by hand.
+// in the frame they came, jumps it by the chunk. So a report owes, and the clock pays: the first at once, the rest a
+// frame at a time by halves (`wheel.ts`). The clock is injected, so a burst two milliseconds apart and a notch two
+// hundred are both exactly reproducible, and the frames are paid by hand.
 import { describe, expect, it } from 'vitest';
 import { pointerStand, rectsIn, taskStarted } from './loop-fixture.js';
 import { regionUnder } from './pointing.js';
@@ -68,15 +67,15 @@ const BURST_MS = 2;
 /** Two hundred: a separate notch of a mouse wheel by anyone's reckoning. */
 const APART_MS = 200;
 const BURST = 5;
-/** The owner's trackpad chunk: one report, then eight inside a millisecond. */
+/** A trackpad's chunk: one report, then eight inside a millisecond. */
 const CHUNK = 9;
 
 describe('the wheel over a pane', () => {
   it('a sideways report inside a stream is consumed and never a reversal: the pane climbs, it does not see-saw', () => {
     // A two-finger scroll in a terminal that reports the other axis (iTerm2, Ghostty, kitty, WezTerm — never
     // Terminal.app) lands 67s and 66s between the 64s. Read as down and up, each was a reversal paid a whole
-    // notch the other way at once, and the pane went 3, 4, 1, 4, 5 … — two rows a frame, for as long as the
-    // finger moved (the owner's recording, 2026-09-21). Here `back` never falls while the finger goes one way.
+    // notch the other way at once, and the pane went 3, 4, 1, 4, 5 … — two rows a frame, for as long as the finger
+    // moved. Here `back` never falls while the finger goes one way.
     const w = wheelStand();
     const seq: readonly ('up' | 'right' | 'left')[] = ['up', 'up', 'right', 'up', 'up', 'left', 'up', 'right', 'up'];
     const climbed: number[] = [];
@@ -222,8 +221,8 @@ describe('the wheel over a pane with no room', () => {
 describe('the rule and the step', () => {
   it('reads a stream across the gaps a trackpad leaves, and a mouse’s notches as notches', () => {
     const key = 'dock:true';
-    // Two reports inside a frame: a stream. The next chunk, fifty milliseconds on, still is (the owner's trace
-    // has gaps of sixteen to sixty between chunks of one movement); after `STREAM_MS` of nothing it is over.
+    // Two reports inside a frame: a stream. The next chunk, fifty milliseconds on, still is (a measured trace has gaps
+    // of sixteen to sixty between chunks of one movement); after `STREAM_MS` of nothing it is over.
     const first = rowsOwed(NO_GESTURE, key, 0);
     expect(first.rows).toBe(UI.wheelLines);
     const second = rowsOwed(first.gesture, key, 1);
@@ -358,8 +357,7 @@ describe('the wheel over a row that stands for something', () => {
   });
 });
 
-/** The Briefy tab wide enough for the board beside the conversation, with more running tasks than fit in its list
- *  (the owner, 2026-10-17: "board is not scrollable"). The approved compact lanes now fit the original 22 tasks. */
+/** The Briefy tab wide enough for the board beside the conversation, with more running tasks than fit in its list. */
 const BOARD_SIZE = { cols: 160, rows: 45 };
 const BOARD_TASKS = BOARD_SIZE.rows;
 const FIRST_TASK = 682;

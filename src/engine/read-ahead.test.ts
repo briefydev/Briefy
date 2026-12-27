@@ -1,5 +1,5 @@
-// 2026-10-24 (the owner: "Load ahead"): a board row lit long enough has its worker read before its ⏎ — a walk down the
-// board reads nothing on the way, the row it stops on is read once, and what is read ahead is held a few at a time.
+// A board row lit long enough has its worker read before its ⏎ — a walk down the board reads nothing on the way, the
+// row it stops on is read once, and what is read ahead is held a few at a time.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aheadKept, litAhead } from './read-ahead.js';
 

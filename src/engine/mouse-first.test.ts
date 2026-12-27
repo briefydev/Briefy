@@ -1,7 +1,6 @@
-// Mouse-first (R11, the owner 2026-09-14: "mouse click should work even for models and for everything"). Every
-// case is the real client loop on a real terminal, driven twice — once by the key, once by the pointer — and
-// what is asserted is that the two did the same thing (`drive-fixture.ts`, M1's method). Each one is a row or a
-// button that was on screen and answered nothing, or answered for its neighbour.
+// Mouse-first: a click works wherever a key does. Every case is the real client loop on a real terminal, driven twice —
+// once by the key, once by the pointer — and what is asserted is that the two did the same thing (`drive-fixture.ts`).
+// Each one is a row or a button on screen, which must answer, and never for its neighbour.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -99,8 +99,8 @@ describe('a picture in a pane', () => {
     expect(out).toContain(`${ESC}_Gf=100,a=t,i=100,q=2,m=0;${png.slice(0, 8)}`);
     expect(out).toMatch(/\u001b_Ga=p,i=100,p=1,c=\d+,r=\d+,C=1,q=2\u001b\\/u);
     expect(out).not.toContain(`${ESC}_Ga=d,d=A${ESC}\\`);
-    // The owner, 2026-10-27 22:37: a working pane's pictures flickered "like hail" — every frame cleared every placement
-    // and sent each PNG again. A frame that moves no picture writes none.
+    // A working pane's pictures flicker where every frame clears every placement and sends each PNG again. A frame that
+    // moves no picture writes none.
     const before = m.term.written.length;
     m.term.feed('x');
     m.app.flush();
@@ -111,8 +111,7 @@ describe('a picture in a pane', () => {
   });
 
   it.each(['clay', 'paper'] as const)('grows on a click on any row it covers, opens in the system viewer from the row under it as the exact PNG, and shrinks on a second click, in %s', (theme) => {
-    // The owner, 2026-10-28 10:55: "i should also be able to click the image and see it in preview". A picture carried
-    // no hit, so a click on it did nothing. In both themes: a theme's repaint keeps the picture's hit (goal g188).
+    // A picture carries a hit, so a click on it opens it. In both themes: a theme's repaint keeps the picture's hit.
     const m = shotOn({ depth: 'truecolor' });
     if (theme === 'paper') emitted(m, { type: 'theme.changed', theme, seq: 5, at: at + 3, repo: '' });
     m.term.feed(`${ESC}_Gi=31;OK${ESC}\\`);

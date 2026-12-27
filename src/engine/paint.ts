@@ -175,14 +175,13 @@ export const createPainter = (s: Session, term: Term, bell: Notifier, o: Painter
     return image === null ? null : { png: image.base64, y: PREVIEW_ROW - 1, column: PREVIEW_AT + GUTTER, cols: previewColumns(st.size.cols - GUTTERS), rows: Math.max(0, st.size.rows - PREVIEW_CHROME) };
   };
 
-  /** The pictures the panes placed on their rows (T18 row 9), drawn after the text at the cell each row says —
-   *  every kitty placement of the last frame gone first, so a pane that scrolled leaves nothing behind.
+  /** The pictures the panes placed on their rows, drawn after the text at the cell each row says — every kitty
+   *  placement of the last frame gone first, so a pane that scrolled leaves nothing behind.
    *
-   *  **Placed once while nothing about them moves** (the owner, 2026-10-27 22:37: two pictures in a working worker's
-   *  pane flickered "like hail"): every frame cleared every placement and sent each PNG again, and a working pane's
-   *  moving parts paint every 125 ms — 156 KB of base64 a frame, ~1.2 MB/s on a synchronous stdout. The same pictures at
-   *  the same cells, on the same protocol, cell size and screen, write nothing; a grid drawn whole again (`whole`: a
-   *  resize, a hand-back) places them again. */
+   *  **Placed once while nothing about them moves**: cleared and sent again on every frame, the pictures flicker, and a
+   *  working pane's moving parts paint every 125 ms — 156 KB of base64 a frame, ~1.2 MB/s on a synchronous stdout. The
+   *  same pictures at the same cells, on the same protocol, cell size and screen, write nothing; a grid drawn whole
+   *  again (`whole`: a resize, a hand-back) places them again. */
   let shownPictures: Shown | null = null;
   // …and on kitty, each picture sent once and then only placed by its id (`images.ts kittyFrame`).
   let kittyShown: readonly KittySlot[] = [];
@@ -207,16 +206,15 @@ export const createPainter = (s: Session, term: Term, bell: Notifier, o: Painter
     term.write(pictureFrame(protocol, placed.map((p) => ({ ...p, at: { row: p.y + 1, column: p.column + 1, screen: s.state().size, cell: imageCell } })), { whole }));
   };
 
-  /** The pointer's shape (OSC 22): a hand over anything a click would land on (the owner, 2026-09-05; task row 71),
-   *  the text beam over the line you type into, the resize arrows over a drag handle (T20), the default everywhere
-   *  else — and only on a terminal that speaks the sequence: one that **answered the probe** `terminal.ts` sends
-   *  on the way in, or one the environment names as taking it without answering (`caps.pointer` — Ghostty,
-   *  measured 2026-09-17: it answers the DEC 2026 query and none of OSC 22's). Anywhere else not a byte is
-   *  written for it. Two dialects, one per kind of terminal: a terminal that answered speaks kitty's protocol,
-   *  where a name list is fallbacks and the first it knows wins — `col-resize` where it has it, `ew-resize` where
-   *  it has not; a seeded one takes one CSS name at a time, and `col-resize` / `row-resize` are the spec's own
-   *  words for a column and a row. Written only when it changes, and put back before the terminal is handed over
-   *  or closed. */
+  /** The pointer's shape (OSC 22): a hand over anything a click would land on, the text beam over the line you type
+   *  into, the resize arrows over a drag handle, the default everywhere else — and only on a terminal that speaks
+   *  the sequence: one that **answered the probe** `terminal.ts` sends on the way in, or one the environment names as
+   *  taking it without answering (`caps.pointer` — Ghostty, measured: it answers the DEC 2026 query and none
+   *  of OSC 22's). Anywhere else not a byte is written for it. Two dialects, one per kind of terminal: a terminal that
+   *  answered speaks kitty's protocol, where a name list is fallbacks and the first it knows wins — `col-resize` where
+   *  it has it, `ew-resize` where it has not; a seeded one takes one CSS name at a time, and `col-resize` /
+   *  `row-resize` are the spec's own words for a column and a row. Written only when it changes, and put back before
+   *  the terminal is handed over or closed. */
   const NAMES = { hand: ['pointer'], text: ['text'], arrow: ['default'], ew: ['col-resize', 'ew-resize'], ns: ['row-resize', 'ns-resize'] } as const;
   let answered = false;
   const shapes = (of: keyof typeof NAMES): string => {
@@ -296,10 +294,9 @@ export const createPainter = (s: Session, term: Term, bell: Notifier, o: Painter
     if (stopped) return;
     const began = performance.now();
     o.before?.();
-    // **Nothing to write is still an answer** (task row 62, 2026-10-04). Returning here without a word kept every
-    // input before it open in the stall watch until the next unrelated frame — the living tick, 125 ms on — so
-    // the owner's client.log held 6,564 `input→paint` stalls after a mouse report, p50 125 ms, each over a
-    // frame that took 3 ms to plan and 2 to paint. A stall nobody waited on is a log nobody can read. A plan already
+    // **Nothing to write is still an answer**. Returning here without a word would keep every input before it open in
+    // the stall watch until the next unrelated frame — the living tick, 125 ms on — and log an `input→paint` stall
+    // after every such mouse report. A stall nobody waited on is a log nobody can read. A plan already
     // shown with parts that move is drawn again for them alone (`moved`).
     // The tab's progress bar follows whether anything is in progress (`live-fact.ts activitiesOf`), as the clock does.
     progress({ working: !s.derived().idle });

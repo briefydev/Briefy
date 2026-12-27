@@ -33,10 +33,10 @@ export const createAddRepo = (s: Session, painter: Painter, o: { readonly runLin
   /** The picker that is out, so Esc can take it down — and so a second `+ new` under it opens no second one. */
   let out: AbortController | null = null;
 
-  /** The picker is **modal** (owner, 2026-09-24): `osPicker` puts the cockpit under it — a dialog says the
-   *  picker is out, and `holds` lets no key, paste or press through but Esc. A cancel says nothing at all. The
-   *  chosen folder goes through `/repo add <path>`, which is the one command that registers a folder as a repo: a
-   *  second path into the daemon for the same act is a second place for it to go wrong. */
+  /** The picker is **modal**: `osPicker` puts the cockpit under it — a dialog says the picker is out, and `holds` lets
+   *  no key, paste or press through but Esc. A cancel says nothing at all. The chosen folder goes through `/repo add
+   *  <path>`, which is the one command that registers a folder as a repo: a second path into the daemon for the same
+   *  act is a second place for it to go wrong. */
   const addRepo = (): void => {
     // With the daemon on another machine (`briefy --host`) the picker and the browser would both show *this* machine's
     // folders, and a folder chosen here is a path that machine may not have — or has as something else. A box asks for
@@ -68,9 +68,9 @@ export const createAddRepo = (s: Session, painter: Painter, o: { readonly runLin
       });
   };
 
-  /** The picker is out and modal (owner, 2026-09-24): the cockpit waits under it as a window waits under its
-   *  sheet. No key, paste or press reaches it; Esc — a fast Esc Esc too — takes the picker down, which is a
-   *  cancel. The terminal's own answers and its focus still land: they are not the person asking for anything. */
+  /** The picker is out and modal: the cockpit waits under it as a window waits under its sheet. No key, paste or press
+   *  reaches it; Esc — a fast Esc Esc too — takes the picker down, which is a cancel. The terminal's own answers and
+   *  its focus still land: they are not the person asking for anything. */
   const holds = (i: Input): boolean => {
     if (out === null || (i.kind !== 'key' && i.kind !== 'paste' && i.kind !== 'mouse')) return false;
     if (i.kind === 'key' && i.key.escape) out.abort();

@@ -37,8 +37,8 @@ describe('the painter', () => {
     }
   });
 
-  // tmux built with sixel answers DA1 with the sixel attribute for itself. Behind it the owner's terminal drew none,
-  // and tmux printed `SIXEL IMAGE (2x1)` over the screen for every icon, where it stayed (2026-11-28).
+  // tmux built with sixel answers DA1 with the sixel attribute for itself. With a terminal behind it that draws none,
+  // tmux prints `SIXEL IMAGE (2x1)` over the screen for every icon, where it stays.
   it('does not believe a sixel answer inside a multiplexer, and still draws sixel where the environment asked for it', () => {
     const answered = (caps: Caps): string => {
       const { s, painter } = setup(caps);
@@ -232,9 +232,8 @@ describe('the painter', () => {
   });
 });
 
-// Task row 62, 2026-10-04: the owner's client.log held 6,960 `stall input→paint` lines, 6,564 of them after a
-// mouse report, p50 125 ms — with the frame itself 3 ms plan and 2 ms paint. A mouse move that changes nothing
-// paints nothing, and the watch kept that input open until the next unrelated frame: the living tick, 125 ms on.
+// A mouse move that changes nothing paints nothing. A watch that kept that input open until the next unrelated frame,
+// the living tick 125 ms on, would log a stall nobody waited on.
 describe('the stall watch hears every paint, including one with nothing to write (task row 62)', () => {
   /** The client's own wiring (`loop.ts`): the painter tells the watch, on a clock the test turns. */
   const watched = (): { readonly said: Stall[]; readonly frames: number[]; readonly at: (ms: number) => void; readonly watch: ReturnType<typeof createStallWatch> } & ReturnType<typeof stand> => {

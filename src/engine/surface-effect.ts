@@ -22,8 +22,8 @@ type Deps = {
  *  cleared both and a second try worked (the 2026-09-22 drive, row 20: the daemon answered every call in time). */
 /** …and **read again on every line the conversation gains** while it is up. A key on an open list acts through the
  *  daemon — `d` forgets, `w` writes `.briefy.json` — and its answer lands as a line, so the list re-reads only once
- *  the act is done. Keyed on the ask alone, `d` forgot a memory and the list went on showing it, and `/checks` still
- *  said "1 not declared" over the commit that declared it (owner, 2026-10-07). `nextSeq`, not the count of lines:
+ *  the act is done. Keyed on the ask alone, `d` would forget a memory and the list go on showing it, and `/checks`
+ *  still say "1 not declared" over the commit that declared it. `nextSeq`, not the count of lines:
  *  the count stops at its cap. */
 const keyOf = (st: { readonly ui: Pick<Ui, 'surface' | 'screen'>; readonly screen: { readonly nextSeq: number } }): string =>
   st.ui.surface === null || st.ui.screen?.kind !== st.ui.surface.kind ? '' : `${st.ui.surface.kind}:${st.ui.surface.arg}:${String(st.screen.nextSeq)}`;

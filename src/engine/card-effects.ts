@@ -1,7 +1,7 @@
-// The effects that watch the cards and the keys, split from `effects.ts` at the 300-line cap (R6): the window's title
+// The effects that watch the cards and the keys, split from `effects.ts` at the 300-line cap: the window's title
 // counts the cards awaiting you; a card `ctrl+q` opened over a CLI whose keys you held gives them back once it is
 // answered or put away (`ui/card-home.ts keysBack`); and **a room's tab is its CLI** — whatever path left you on one
-// with the keys elsewhere, they go back into it (`ui/room-keys.ts keysDue`, the owner, 2026-10-05).
+// with the keys elsewhere, they go back into it (`ui/room-keys.ts keysDue`).
 import { keysBack } from '../ui/card-home.js';
 import type { Command } from '../ui/keymap.js';
 import { topModal } from '../ui/modal-stack.js';

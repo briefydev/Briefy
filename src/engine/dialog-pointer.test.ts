@@ -1,4 +1,4 @@
-// M1 — the mouse inside a dialog, driven the way the owner drives it: the real client loop on a real terminal,
+// The mouse inside a dialog, driven as a person drives it: the real client loop on a real terminal,
 // real SGR reports, no unit test standing in for the thing being claimed.
 //
 // **Every case asserts the click against the key**, not merely that something happened: the same scenario is
@@ -293,8 +293,7 @@ describe('the plan card', () => {
     m.app.flush();
   };
 
-  // D6 (the owner, 2026-09-16): "nothing clickable" — the plan dialog drew no answer rows, so there was no row
-  // to press. Its rows are the card's now, and a press on one is the card's own `↑↓` then `↵`.
+  // The plan dialog's answer rows are the card's, and a press on one is the card's own `↑↓` then `↵`.
   it('takes the answer whose row you clicked, exactly as pressing its digit does', () => {
     const byKey = mount();
     raise(byKey);

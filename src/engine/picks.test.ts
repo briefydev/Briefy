@@ -1,6 +1,6 @@
-// A pick, through the real client (§6): what it sends, what it asks for afterwards, and whether the dialog is
-// still there when it lands. The owner's report was "it does not save" — and the picker closing on the pick is
-// most of why: what was saved could only be seen by reopening it.
+// A pick, through the real client: what it sends, what it asks for afterwards, and whether the dialog is
+// still there when it lands. A picker that closed on the pick would look as if it had not saved: what was saved could
+// only be seen by reopening it.
 import { describe, expect, it } from 'vitest';
 import { mount, until } from './loop-fixture.js';
 import { mount as drive, settle } from './drive-fixture.js';

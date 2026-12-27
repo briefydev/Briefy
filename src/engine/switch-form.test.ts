@@ -1,4 +1,4 @@
-// A switch onto a CLI with no login to run on was the owner's 403 (task row 113): Enter on the switch form now runs that
+// A switch onto a CLI with no login to run on would end in a 403: Enter on the switch form runs that
 // CLI's sign-in first — Briefy's OK on your plan, or its own login — on this terminal, as `+`'s opening runs it, and asks
 // the switch again once it is there; a CLI whose agents run on a key takes the key in the form's field; a refusal keeps
 // the form, your words and why. The answer is said once, and the form closes on it.

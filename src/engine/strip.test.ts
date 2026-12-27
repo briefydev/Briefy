@@ -1,6 +1,5 @@
-// The tab strip scrolled by hand (the owner, 2026-10-05: "the left and right arrow icon in the tab is not working … i am
-// unable to scroll the tabs if there are more"). `<` and `>` were drawn and answered nothing; the wheel over the strip
-// moved nothing. Both move it a tab at a time now, read off the strip the frame drew.
+// The tab strip scrolled by hand: `<` and `>`, and the wheel over the strip, move it a tab at a time, read off the
+// strip the frame drew.
 import { describe, expect, it } from 'vitest';
 import { newTab, selectedIn, type Cockpit } from '../ui/cockpit-tree.js';
 import { stripScrollOf } from '../ui/tab-strip.js';

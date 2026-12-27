@@ -113,8 +113,8 @@ describe('the dry run, from the client (task row 54)', () => {
     expect(said.at(-1)).toBe('now yours — your line is in the box, Enter sends it');
   });
 
-  // The owner's run, 2026-10-03: `/tour` typed inside the run took the run's own folder as the way home, the new run
-  // put that folder away, and Esc landed in it — no model, no picker, every `/model` dead (task row 55).
+  // `/tour` typed inside the run must not take the run's own folder as the way home: the new run puts that folder away,
+  // and Esc would land in it, with no model and no picker.
   it('keeps the first way home when /tour starts the run again from inside it', async () => {
     const t = tourOn();
     await t.tour.act('start');

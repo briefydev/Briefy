@@ -93,8 +93,8 @@ export const regionUnder = (s: Session, col: number, row: number): Region | null
 };
 
 /** The crew **as the sidebar drew it** (E35's rule): an index into the tree's own list of workers is an index
- *  into a different list the moment one has been rotated or told to stop — the sidebar leaves those out, and a
- *  click on the second row selected the worker the tree held second (the owner, 2026-09-14). */
+ *  into a different list the moment one has been rotated or told to stop — the sidebar leaves those out, and a click on
+ *  the second row would select the worker the tree holds second. */
 export const crewOf = (s: Session): readonly { readonly taskId: string }[] => cockpitFrom(s.frame()).sidebar.workers.flatMap((w) => (w.taskId === undefined ? [] : [{ taskId: w.taskId }]));
 
 /** What the pointer rests on, for the frame (T18 row 4): a row of a headless pane that stands for something,
@@ -210,8 +210,8 @@ export const createPointing = (s: Session, painter: Painter, o: { readonly say: 
 
   /** The wheel over whatever the cursor is on. It **owes** the region its rows — a notch for an isolated report,
    *  one row inside a stream, one entry on a sidebar half — and pays at once when nothing was owed or the way
-   *  reversed, else on the motion clock, a frame at a time (`wheel.ts`; T21, the owner's trace). A sidebar
-   *  half counts down from its top in whole entries; a pane counts back from its live end in rows. */
+   *  reversed, else on the motion clock, a frame at a time (`wheel.ts`). A sidebar half counts down from its top in
+   *  whole entries; a pane counts back from its live end in rows. */
   let gesture = NO_GESTURE;
   const wheel = (under: Region | null, spin: { readonly up: boolean }): boolean => {
     const { up } = spin;

@@ -1,6 +1,5 @@
-// An agent's terminal is told its pane's size until it says it is so (`resize-effect.ts`; the owner, 2026-10-14: "one
-// never faces any scrolling issue ever"). Task 187, switched from Codex to another CLI, kept the default 78×40 under a
-// 55×35 pane: the client had told the task its size once and never again, and the new terminal never heard it.
+// An agent's terminal is told its pane's size until it says it is so (`resize-effect.ts`). A task switched to another
+// CLI has a new terminal: told its size once and never again, it would keep the default 78×40 under a 55×35 pane.
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { emitted, settle, type Mounted } from './drive-fixture.js';

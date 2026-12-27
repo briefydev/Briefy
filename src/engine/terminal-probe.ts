@@ -1,9 +1,8 @@
-// `briefy doctor`'s terminal row (T21, 2026-09-17): what this terminal **answers**, not what the environment
-// says about it. The scroll fluctuated on the owner's terminal and nobody could say whether that terminal kept
-// frames back until whole (DEC 2026), spoke the kitty keyboard protocol, or took a pointer shape (OSC 22) —
-// three questions the client asks on its way in (`terminal.ts`) and never reports. Asked here in raw mode for
-// a fraction of a second, read by the client's own decoder (`input.ts`), and said in one line, so the first
-// question about a fluctuation is answered by the tool before anyone guesses (R21).
+// `briefy doctor`'s terminal row: what this terminal **answers**, not what the environment says about it. Whether it
+// keeps frames back until whole (DEC 2026), speaks the kitty keyboard protocol, or takes a pointer shape (OSC 22) are
+// three questions the client asks on its way in (`terminal.ts`) and never reports. Asked here in raw mode for a
+// fraction of a second, read by the client's own decoder (`input.ts`), and said in one line, so the first question
+// about a fluctuation is answered by the tool before anyone guesses.
 import { ASK_KITTY, ASK_POINTER, ASK_SYNC, rawRead, type TermIo } from './terminal.js';
 import { createDecoder } from './input.js';
 import type { Caps } from '../ui/caps.js';

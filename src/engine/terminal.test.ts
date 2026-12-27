@@ -27,7 +27,7 @@ const closed = (io: { readonly written: string[] }, term: { readonly close: () =
 
 describe('the terminal lifecycle', () => {
   it('exits on a hang-up even when the gone terminal refuses the modes back (the orphans of 2026-10-14)', () => {
-    // A revoked tty: every write after the hang-up throws, as the owner's orphans' did (EIO).
+    // A revoked tty: every write after the hang-up throws (EIO).
     let gone = false;
     const base = fakeTermIo({ tty: true });
     const io: FakeIo = { ...base, stdout: { ...base.stdout, write: (text: string) => (gone ? eio() : base.stdout.write(text)) } };
@@ -68,8 +68,8 @@ describe('the terminal lifecycle', () => {
     expect(io.raw).toEqual([true, false]);
   });
 
-  // The owner, 2026-10-14: after a stop the screen showed the tab strip twice and a row drawn over the row under it —
-  // the terminal had scrolled a line under a painter that writes only what changed.
+  // A terminal that scrolls a line under a painter that writes only what changed shows the tab strip twice and a row
+  // drawn over the row under it.
   it('turns wrap off while the screen is its own, so a row drawn a cell too wide never scrolls it, and on again after', () => {
     const { io, term, entered } = everything();
     expect(entered).toContain(`${ESC}[?7l`);

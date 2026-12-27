@@ -1,6 +1,6 @@
-// Task row 118: an error's exact fix is the composer's suggestion — drawn dim in the empty composer, Tab takes it into
-// the line and Enter sends that line (the owner, 2026-11-12: Enter alone never sends a guess) — and a failure with no
-// exact fix leaves the composer as it was. Driven on the real client loop.
+// An error's exact fix is the composer's suggestion — drawn dim in the empty composer, Tab takes it into
+// the line and Enter sends that line (Enter alone never sends a guess) — and a failure with no exact fix leaves the
+// composer as it was. Driven on the real client loop.
 import { describe, expect, it } from 'vitest';
 import { emitted, mount, type Mounted } from './drive-fixture.js';
 import { stampedSchema, type Stamped } from '../core/events.js';

@@ -118,10 +118,10 @@ const unchanged = (o: RowInput, cell: Cell, col: number): boolean => o.prev !== 
 
 /** Every changed run on one row: moved to, painted, written; the pen carries across rows.
  *
- *  **The column after a glyph whose width the terminal decides is always rewritten** (§25). A terminal that drew
+ *  **The column after a glyph whose width the terminal decides is always rewritten**. A terminal that drew
  *  such a glyph in two cells has put its own second half in that column, so "the terminal already shows this"
  *  is false there however sure the model is — and the model *was* sure, because the cell either side of the
- *  dial's mark is a space in every state of the row. That is the cell the owner saw keep the row before it.
+ *  dial's mark is a space in every state of the row. That is the cell that would keep the row before it.
  *  The second half of a glyph **this** model calls wide is never written: the first half drew it. */
 const emitRow = (o: RowInput, pen: Pen, out: string[]): void => {
   let col = 0;

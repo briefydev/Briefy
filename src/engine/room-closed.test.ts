@@ -1,6 +1,6 @@
-// The owner, 2026-10-01: "when someone exited the room clicking ctrl c or anything, what should happen after that".
-// The room is closed, the keys come back once, still aimed at it: your words open it again on them, ^A a opens it and
-// takes the keys, Esc lets it go — and nothing more goes into a program that is gone.
+// A room its user exits, by ^C or anything else. The room is closed, the keys come back once, still aimed at it: your
+// words open it again on them, ^A a opens it and takes the keys, Esc lets it go — and nothing more goes into a program
+// that is gone.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { screenOf } from '../workers/fixture.js';
@@ -31,8 +31,8 @@ const shownIn = async (detail: string): Promise<ReturnType<typeof mount>> => {
 
 /** The bar's head over a room at its own prompt (`status.ts ROOM_WORDS`): its fact. */
 const YOUR_TURN = '#110 your turn';
-/** The one key the bar says, while a terminal holds the keys (the owner, 2026-11-28, `status.ts leaveHint`): kept after
- *  the room's state as the bar narrows (`cockpit-bar.ts WAITING_LADDER`), so it stands alone at eighty columns. */
+/** The one key the bar says, while a terminal holds the keys (`status.ts leaveHint`): kept after the room's state as
+ *  the bar narrows (`cockpit-bar.ts WAITING_LADDER`), so it stands alone at eighty columns. */
 const WAY_BACK = 'ctrl+q to Briefy';
 
 /** The next key typed goes into the room's CLI, not Briefy's composer. */
@@ -79,7 +79,7 @@ describe('a room whose CLI could not start', () => {
   });
 });
 
-// The owner, 2026-10-01: "i see worker composer disabled? … then what is the point of showing the composer?"
+// A composer that takes no words is not shown.
 describe('a room you are in', () => {
   it('has the dock as its state under it — no line to type on, no dial, no key but the way back — and takes your first key', async () => {
     const m = await shownIn('idle · your turn');
@@ -98,7 +98,7 @@ describe('a room you are in', () => {
     await takesTheKey(m);
   });
 
-  // A room's tab is its CLI (the owner, 2026-10-05): signing in happens in it, so it has the keys there too.
+  // A room's tab is its CLI: signing in happens in it, so it has the keys there too.
   it('takes your keys when its CLI has no login to use too, and says how to sign in', async () => {
     const signIn = 'no codex login on this machine to copy into its rooms — sign in with codex once in your own terminal';
     const { fake, term, frame } = mount({}, (method) => (method === 'task.room' ? { taskId: '111', signIn } : null));
@@ -110,13 +110,13 @@ describe('a room you are in', () => {
   });
 });
 
-// The owner's screenshot, 2026-10-05: "i can still see briefy composer when in a room — also inside the room i can see
-// model gpt 5.6 terra medium but outside i see old gpt 5.6 sol since i changed it from room".
+// No composer of Briefy's in a room, and the bar names the model the room's CLI is on, also after it was changed in the
+// room.
 describe('under a room whose keys you hold', () => {
   it('is the bar alone — no folded box, no row to type on — and it says the model the CLI is on now', async () => {
     const m = await shownIn('idle · your turn');
     expect(m.frame()).not.toContain('collapsed');
-    // As wide as the owner's window: an eighty-column bar sheds the model before the way out.
+    // Wide enough for the model: an eighty-column bar sheds the model before the way out.
     m.term.resize({ cols: 140, rows: 40 });
     m.fake.emit({ type: 'worker.retargeted', taskId: '110', workerId: 'w110', model: 'gpt-5.6-terra', effort: 'medium', seq: 4, at: at + 2, repo: 'demo' });
     await until(() => m.frame().includes('gpt-5.6-terra medium'));
@@ -124,7 +124,7 @@ describe('under a room whose keys you hold', () => {
   });
 });
 
-// The owner, 2026-10-05: "i am in a codex room but when i am typing its getting typed in briefy composer".
+// What is typed in a room goes to its CLI, never to Briefy's composer.
 describe('a room’s tab is its CLI', () => {
   const closedAt = (seq: number): Stamped => ({ type: 'task.alert', taskId: '110', kind: 'room', detail: 'closed · its CLI was closed — ^A a opens it again on its session', seq, at: at + seq, repo: 'demo' });
   const reading = (seq: number, detail: string): Stamped => ({ type: 'task.alert', taskId: '110', kind: 'room', detail, seq, at: at + seq, repo: 'demo' });

@@ -1,6 +1,6 @@
-// The board, driven through the real client (the owner, 2026-09-24: "make sure up, down and enter, esc … all work in
-// board"). Every key goes in as the bytes a terminal sends — Tab, the arrows, Enter, a lone Esc, `^A 0`, letters —
-// through the byte reader, the keymap and the session, and every check reads the frame the client painted.
+// The board, driven through the real client. Every key goes in as the bytes a terminal sends — Tab, the arrows, Enter,
+// a lone Esc, `^A 0`, letters — through the byte reader, the keymap and the session, and every check reads the frame
+// the client painted.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { boardRow } from '../evals/board-fixture.js';
 import { asStamped, type Stamped } from '../core/events.js';
@@ -28,10 +28,10 @@ const CHECKS = ['task.verified', 'merge.red', 'task.merged'];
 const CREW = [boardRow(0, 'done'), boardRow(1, 'running'), boardRow(2, 'done')];
 const PR = { workId: '2', number: 7, url: 'https://github.com/o/r/pull/7', base: 'main', branch: 'feat/two', state: 'open', fixing: '' };
 
-// F-e34 ledger: src/evals/e34/run.ts, e34/board/rules, R25 (14e34e407, 2026-08-27; owner 2026-10-22).
-// Move its pure columnOf predicate here: all eight STATES fixtures and the waiting=false/true twin stay below.
-// Destination: src/engine/board-drive.test.ts, exact kept name template "rules/R25: $state waiting=$waiting maps to $column".
-// Retirement reason: every original column must match independently; eight passing rows replace columnsRight===8.
+// F-e34 ledger: src/evals/e34/run.ts, e34/board/rules, R25. Move its pure columnOf predicate here: all eight STATES
+// fixtures and the waiting=false/true twin stay below. Destination: src/engine/board-drive.test.ts, exact kept name
+// template "rules/R25: $state waiting=$waiting maps to $column". Retirement reason: every original column must match
+// independently; eight passing rows replace columnsRight===8.
 it.each([
   { state: 'queued', waiting: false, column: 'inbox' }, { state: 'paused', waiting: false, column: 'inbox' },
   { state: 'running', waiting: false, column: 'running' }, { state: 'verifying', waiting: false, column: 'running' },
@@ -41,8 +41,8 @@ it.each([
   expect(columnOf(state, { waiting })).toBe(column);
 });
 
-/** A booted client, on the Briefy tab — where it opens, and stays, whatever its crew is doing (the owner,
- *  2026-09-25) — with the pull request on its board. */
+/** A booted client, on the Briefy tab — where it opens, and stays, whatever its crew is doing — with the pull request
+ *  on its board. */
 const onBoard = async (): Promise<Mounted> => {
   const m = booted();
   await until(() => strip(m) === 'briefy + ▸ agents' && /Pull requests +1/u.test(text(m)));
@@ -492,8 +492,8 @@ describe('the board, driven through the real client', () => {
     } finally { m.app.quit(); }
   });
 
-  // The owner, 2026-09-25: "go with your recommendation of staying put". A worker opening its tab under you pulled
-  // you out of the conversation with every task you filed there.
+  // The Briefy tab stays put: a worker opening its tab under you would pull you out of the conversation with every task
+  // you file there.
   it('boots on the Briefy tab with a worker running, and stays there when another starts — the board shows it', async () => {
     const m = await onBoard();
     expect(text(m)).toMatch(/Working +1/u);
@@ -561,7 +561,7 @@ describe('the board, driven through the real client', () => {
   it('gives the worker the whole height on its tab, the chat its bar until you type, and ^A - opens the chat under it', async () => {
     const m = await onBoard();
     press(m, TAB, DOWN, ENTER);
-    // Nothing typed on a worker's tab with no terminal: no box of Briefy's under it, the bar alone (the owner, 2026-10-13).
+    // Nothing typed on a worker's tab with no terminal: no box of Briefy's under it, the bar alone.
     expect(m.frame().some((r) => r.includes('┌ triage'))).toBe(false);
     expect(m.frame().join('\n')).toContain('#3');
     // The first key opens the line with it: the chat's own box — titled with the repo — within the strip's rows at the foot.
@@ -575,8 +575,8 @@ describe('the board, driven through the real client', () => {
     m.app.quit();
   });
 
-  // The owner, 2026-09-25: "when i type something in composer are we sending that to a worker?" No — the strip
-  // under a worker is Briefy's composer. A worker hears you only by the doors that say so: `tell #n` and `^A a`.
+  // The strip under a worker is Briefy's composer. A worker hears you only by the doors that say so: `tell #n` and `^A
+  // a`.
   it('sends a line typed on a worker tab to Briefy, and never a key to the worker', async () => {
     const m = await onBoard();
     press(m, TAB, DOWN, DOWN, ENTER);
@@ -588,8 +588,8 @@ describe('the board, driven through the real client', () => {
     m.app.quit();
   });
 
-  // The owner's screen, 2026-09-24: a boot whose conversation held an old answer to an old line opened the chat
-  // on every worker tab — history read back as if it were an answer arriving now.
+  // A boot whose conversation holds an old answer to an old line must not open the chat on a worker tab: history read
+  // back is no answer arriving now.
   it('boots with the worker tab’s chat folded, whatever the conversation it read back holds', async () => {
     const tail: readonly Stamped[] = [
       asStamped({ type: 'turn.started', turnId: 'old', kind: 'chat', input: 'hi' }, { seq: 1, at: 1, repo: '/r/triage' }),
@@ -633,9 +633,8 @@ describe('the board, driven through the real client', () => {
   });
 });
 
-// Task row 74: a right click on a row of the board opens that row's menu, lit, and an act that cannot be undone asks in
-// a box first — `No` on the bar, so a stray Enter or a second stray click keeps everything as it was (the owner,
-// 2026-10-06: "someone may have clicked it accidentally").
+// A right click on a row of the board opens that row's menu, lit, and an act that cannot be undone asks in
+// a box first — `No` on the bar, so a stray Enter or a second stray click keeps everything as it was.
 
 const BOARD_FROM = 110;
 /** The grid draws titles rather than ids. Find the fixture's visible title in the board; a revealed PR

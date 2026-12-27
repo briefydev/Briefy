@@ -14,9 +14,9 @@ type At = { readonly column: number; readonly row: number };
 const INSIDE = 2;
 
 /** The menu a right click opens on what it landed on: a repo or a worker of the sidebar — a worker that has ended is
- *  offered no pause and no stop, each could only be refused (the owner, 2026-10-05) — or a row of the board, which it
- *  lights as a click does, so the detail under the list speaks for the row the menu is about. A board row's menu opens
- *  just under it: a box drawn over its own row hid which task a merge or a stop was about (seen in the picture). */
+ *  offered no pause and no stop, each could only be refused — or a row of the board, which it lights as a click does,
+ *  so the detail under the list speaks for the row the menu is about. A board row's menu opens just under it: a box
+ *  drawn over its own row would hide which task a merge or a stop is about. */
 export const menuOn = (s: Session, target: Target | null, at: At, crew: readonly { readonly taskId: string }[]): Partial<Ui> | null => {
   const spot = { x: at.column, y: at.row, at: 0 };
   if (target === null) return null;

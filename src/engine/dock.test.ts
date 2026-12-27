@@ -143,8 +143,8 @@ describe('every line goes to Briefy, and `tell #60` goes to the worker', () => {
 });
 
 describe('the fold, and what gives way to it', () => {
-  // A worker tab folds the chat to its strip (the owner, 2026-09-24), so it opens by itself only for what you are
-  // waiting to read: the answer to a line you typed. Everything else still lands in the conversation.
+  // A worker tab folds the chat to its strip, so it opens by itself only for what you are waiting to read: the answer
+  // to a line you typed. Everything else still lands in the conversation.
   it('an answer to a line you typed unfolds a collapsed dock, and the words land in it', () => {
     const { s, frame } = stand();
     s.patch({ cockpit: { ...s.state().ui.cockpit, front: false, dockCollapsed: true } });
@@ -215,8 +215,8 @@ describe('the drag, and what follows it', () => {
   });
 
   it('a draft that grows the composer never reaches the worker’s terminal', async () => {
-    // **The composer grows inside the dock, not the dock inside the work area** (1.37). A wrapped draft takes
-    // its rows from the conversation above it; `dockRows` is what the owner dragged the border to and nothing
+    // **The composer grows inside the dock, not the dock inside the work area**. A wrapped draft takes
+    // its rows from the conversation above it; `dockRows` is what the user dragged the border to and nothing
     // else, so `layout()` hands the panes the same rectangle whatever is typed. The right number of resizes for
     // a keystroke is none at all, which is a stronger answer than "one after the settle" — and this is the case
     // that holds it there, because a composer whose height moved the panes would restart every worker's `stty`
@@ -247,7 +247,7 @@ describe('the drag, and what follows it', () => {
   });
 
   it('is folded to its bar again when you come back from the Briefy tab: an open dock is not every worker tab’s', () => {
-    // The owner, 2026-10-13: "briefy composer is still visible in worker" — the fold is one flag for every tab.
+    // The fold is one flag for every tab.
     const { s, frame } = atDock();
     expect(frame().join('\n')).toContain('Ask Briefy');
     s.patch({ cockpit: { ...s.state().ui.cockpit, front: true } });

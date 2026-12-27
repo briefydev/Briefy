@@ -58,8 +58,8 @@ describe('the corner names a card and a failure', () => {
     expect(after).toContain('#13 asks for permission');
   });
 
-  // Task row 113: a red `✕ #157 failed · killed by you: handed over…` sat over the switch's own answer — the owner's
-  // "3 vertical ugly errors". A stop you made is no failure: what you did answers in its own words.
+  // No red `✕ #157 failed · killed by you: handed over…` over the switch's own answer: a stop you made is no failure:
+  // what you did answers in its own words.
   it('says nothing in red of a stop you made', () => {
     const m = mount();
     emitted(m, { type: 'task.failed', taskId: '14', message: 'killed by you: removed from the crew', seq: 3, at: 3, repo: '' });

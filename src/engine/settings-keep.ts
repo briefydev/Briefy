@@ -1,5 +1,4 @@
-// A line typed into a settings row, kept (task row 127; the owner, 2026-10-10: "it should show composer inside the modal
-// and not take a user to briefy composer"): a ceiling, the branch work lands on, a server of yours — sent through the
+// A line typed into a settings row, kept: a ceiling, the branch work lands on, a server of yours — sent through the
 // dialog's quiet door (`settings.set`), and the daemon's answer said on the row it was typed in. Its yes closes the
 // typing; its no keeps what you typed, with why. A dialog closed meanwhile has no row to say it on: a no goes to the
 // corner, and a yes is already the value the row shows.

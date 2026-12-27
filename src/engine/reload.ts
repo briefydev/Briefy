@@ -77,11 +77,11 @@ const ownDialog = (s: Session): boolean => {
   return topModal({ ui: st.ui, question: null, popup: s.derived().popup, fronts: st.extra.fronts }) !== null;
 };
 
-/** **The update taken by itself** (the owner, 2026-10-23: a window on older code than its daemon dropped the live lines
- *  of four event kinds for two and a half hours, until R). Armed with the daemon's build where the window is older: once
- *  nothing has been typed for `CLIENT.reloadQuietMs` and no dialog of yours is open, `reload` takes it as R would — the
- *  draft and the view carried over, as web apps take a deploy at idle. Never twice for one build: a client started by
- *  it shows the card. `everyMs` is for a test. */
+/** **The update taken by itself**: a window on older code than its daemon drops the live lines of the event kinds it
+ *  does not know. Armed with the daemon's build where the window is older: once nothing has been typed for
+ *  `CLIENT.reloadQuietMs` and no dialog of yours is open, `reload` takes it as R would — the draft and the view carried
+ *  over, as web apps take a deploy at idle. Never twice for one build: a client started by it shows the card. `everyMs`
+ *  is for a test. */
 export const quietUpdate = (s: Session, o: { readonly reload?: (build: string) => void; readonly quietFor?: () => number; readonly everyMs?: number }): { readonly arm: (build: string) => void; readonly stop: () => void } => {
   let taking: NodeJS.Timeout | null = null;
   const stop = (): void => {

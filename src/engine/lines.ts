@@ -172,20 +172,19 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
     if (openCommandFlow(s, text, d.changed, { changed: d.changed, runLine })) return;
     // Every line run is a use (T19 row 3): its command and the files it named rank first next time.
     s.setExtra((x) => ({ ...x, recent: noted(x.recent, text, st.now) }));
-    // **A question the pane asked wins the line** (pass 4 §1). `x` in the review put the caret in the composer
-    // and said what it wants; without this the reason would be read as a plain line and filed as new work — the
-    // same defect a card that takes words was given `answering` to avoid (the owner, 2026-09-03). A command or a
-    // shell line is still its own thing, and leaves the question standing.
+    // **A question the pane asked wins the line**. `x` in the review put the caret in the composer and said what it
+    // wants; without this the reason would be read as a plain line and filed as new work — the same defect a card that
+    // takes words was given `answering` to avoid. A command or a shell line is still its own thing, and leaves the
+    // question standing.
     if (asking(st.review) !== null && !text.startsWith('/') && !text.startsWith('!')) {
       d.dismiss(text);
       return;
     }
     // A line that goes out while you hold a room's keys — one queued before you went in — is Briefy's, never the
-    // room's: addressed to the room it would restart your CLI on it (the review, 2026-10-01). A room hears its keys.
-    // So is one typed on Briefy's line over a room (`room-keys.ts openLine`), which it shuts: the keys go back.
-    // Selection is viewing: a plain line is new work unless you addressed a worker (`t`, Space, `a`) or a card
-    // (Space, or its bar standing on the field — `addressedCard`). Treating the selection as addressed is how
-    // three task lines became one worker (the owner, 2026-09-03).
+    // room's: addressed to the room it would restart your CLI on it. A room hears its keys. So is one typed on Briefy's
+    // line over a room (`room-keys.ts openLine`), which it shuts: the keys go back. Selection is viewing: a plain line
+    // is new work unless you addressed a worker (`t`, Space, `a`) or a card (Space, or its bar standing on the field —
+    // `addressedCard`). Treating the selection as addressed would turn several task lines into one worker.
     const to = routeLine(text, { question: derived.question, attached: addressOf(st.ui), answering: st.ui.answering, choice: st.ui.choice, cardHidden: st.ui.cardHidden, cardKeys: st.ui.cardKeys, rowLeft: st.ui.rowLeft, busy: st.screen.busy || st.extra.gone, fronts: st.extra.fronts, selected: st.ui.selected, rows: derived.rows, cockpit: st.ui.cockpit, diffPin: st.ui.diffPin, motion: st.ui.motion, details: st.ui.details });
     shutOnSend(text);
     const go: Readonly<Record<LineRoute['go'], () => void>> = {

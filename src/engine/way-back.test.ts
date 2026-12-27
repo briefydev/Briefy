@@ -1,9 +1,7 @@
-// The way back to the board (task row 78, the owner 2026-10-06: "i clicked on board pane and clicked on \"open it\" then
-// i got confused for how can see the \"board\" again" → "think from different developer's perspective"). Driven through
-// the real client: what a developer tries first from an agent's tab lands on the board as they left it — the row lit,
-// the board holding the keys, so ↓ Enter opens the next agent. And with many agents open (task row 80, the owner
-// 2026-10-07: "how do i remember a worker where i need to go i cant keep on switching every tab"): the board lists the
-// ones waiting on you, ⏎ opens the lit one, `ctrl+q` comes back with the next one lit, and `^A ;` is the tab before.
+// The way back to the board. Driven through the real client: what a developer tries first from an agent's tab lands on
+// the board as they left it — the row lit, the board holding the keys, so ↓ Enter opens the next agent. And with many
+// agents open, where nobody remembers which tab to go to: the board lists the ones waiting on you, ⏎ opens the lit one,
+// `ctrl+q` comes back with the next one lit, and `^A ;` is the tab before.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { taskStarted } from './loop-fixture.js';
@@ -31,7 +29,7 @@ const standing = async (o: { readonly cols?: number; readonly rows?: number; rea
 const text = (m: Mounted): string => m.frame().join('\n');
 /** The board in front, and with the keys: its foot offers its own keys, not `tab moves the keys here`. */
 const boardWithKeys = (m: Mounted): boolean => text(m).includes('┌ Board ') && text(m).includes('⏎ open');
-/** Standing, with #110 opened the owner's way — a right click on its board row, then `open it` — and on its tab. */
+/** Standing, with #110 opened by a right click on its board row, then `open it` — and on its tab. */
 const onAgent = async (): Promise<Mounted> => {
   const m = await standing();
   const at = findText(m, 'agent 110');
@@ -74,9 +72,8 @@ describe('the way back to the board', () => {
     m.app.quit();
   });
 
-  // Slice 6a (design #286): the bar said `ctrl+q briefy`, then `ctrl+q ↩ board`, and the chord went to the `?` overlay.
-  // The owner put it back for the one place it is the way out (2026-11-28): the bar names it while your agent's CLI
-  // holds the keys, and no longer once Briefy's line is open over it. It goes where it went.
+  // The chord stands in the `?` overlay, and on the bar only where it is the way out: the bar names it while your
+  // agent's CLI holds the keys, and no longer once Briefy's line is open over it. It goes where it went.
   it('takes `ctrl+q` to Briefy’s line first, then the board — and the bar names the key only while the CLI holds the keys', async () => {
     const m = await onAgent();
     // In your agent's CLI the first press opens Briefy's line over it: that is Briefy, not the board yet.

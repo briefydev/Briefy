@@ -1,5 +1,5 @@
-// The input trace (T21): what the writer puts down is what the reader gets back, byte for byte and stamp for
-// stamp — the owner's gesture survives the round trip, or the replay is replaying something else.
+// The input trace: what the writer puts down is what the reader gets back, byte for byte and stamp for
+// stamp — the user's gesture survives the round trip, or the replay is replaying something else.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -70,8 +70,8 @@ describe('the round trip', () => {
     expect(read?.inputs).toEqual([{ at: 0, bytes: 'a' }, { at: 2000, bytes: WHEEL }, { at: 20000, bytes: `${WHEEL}${WHEEL}` }, { at: 21000, bytes: 'q' }]);
     expect(read?.frames).toEqual([{ at: 3500, plan: 0.4, paint: 1.25, write: 0.05 }]);
     expect(read?.replies).toEqual([{ at: 1000, text: SYNC_ANSWER }]);
-    // The window grew ten milliseconds in: the stand replays what follows at the new size (the owner's first
-    // trace had no such line, and was replayed at a size most of its gesture fell outside of).
+    // The window grew ten milliseconds in: the stand replays what follows at the new size, or it would replay at a size
+    // most of the gesture falls outside of.
     expect(read?.resizes).toEqual([{ at: 10000, size: { cols: 164, rows: 42 } }]);
   });
 

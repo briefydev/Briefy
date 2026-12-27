@@ -134,9 +134,9 @@ describe('the grid', () => {
     expect(composeRow([{ text: 'abcdefgh' }], 6, 'g').map((c) => c.ch).join('')).toBe(' abcd ');
   });
 
-  // A worker's multi-line commit message reached a permission card and its newlines were joined onto the cell
-  // before them, exactly as a combining mark is. The emitter then wrote them, and the frame broke from that
-  // column to the end of the screen - the vendor's text appeared *through* the card (the owner, 2026-09-04).
+  // The newlines of a worker's multi-line commit message must not be joined onto the cell before them, as a combining
+  // mark is: the emitter would write them, and the frame would break from that column to the end of the screen, with
+  // the vendor's text *through* the card.
   it('drops a control character instead of joining it to the glyph before it', () => {
     const cells = composeRow([{ text: 'a\nb\tc' }], 8, 'g');
     expect(cells.map((c) => c.ch).join('')).toBe(' abc    ');

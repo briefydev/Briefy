@@ -23,9 +23,8 @@ type Deps<X extends Holds> = EffectDeps<Reads, X> & { readonly patch: (p: Partia
 /** The diff pane is on screen: a worker tab with the pane open by the selection or by its pin. */
 const diffShown = (ui: Reads['ui']): boolean => !ui.cockpit.front && diffOpen(ui.diffPin, ui.selected);
 
-/** A queued task has written nothing. A merged one was closed here too (31.8, when the pane closed with it), but
- *  the pane stays up now and its branch still answers (A14): left out, it said `no changes yet · watching` over
- *  a merged change of 14 files (the owner's #83, 2026-09-25). */
+/** A queued task has written nothing. A merged one is still asked: the pane stays up and its branch still answers, and
+ *  left out it would say `no changes yet · watching` over a merged change. */
 const CLOSED: ReadonlySet<string> = new Set(['queued']);
 export const diffReadDue = (tree: Tree, taskId: string): boolean =>
   taskId !== '' && !CLOSED.has(tree.tasks[taskId]?.state ?? '');

@@ -76,7 +76,7 @@ describe('a folder that became a repo, heard by the client standing in it', () =
   });
 });
 
-// The owner, 2026-11-30: a project Briefy made for a line typed where no project lives, the line filed there by the daemon
+// A project Briefy made for a line typed where no project lives, the line filed there by the daemon
 // in the same call. Its birth moves nobody; the filing moves the client whose line it was, after its turn, sending nothing.
 describe('a project made for a line, heard by the clients', () => {
   const folder = '/Users/someone/Movies/Briefy/Spring Sale';
@@ -129,8 +129,8 @@ describe('a project made for a line, heard by the clients', () => {
   });
 });
 
-// The owner, 2026-10-13: two windows were started in a folder that was then removed — one went to the folder added
-// next, the other kept the removed folder's chat under a sidebar listing only the new one. The chat follows the sidebar.
+// Two windows started in a folder that is then removed: neither may keep the removed folder's chat under a sidebar that
+// lists only the new one. The chat follows the sidebar.
 describe('the chat follows the sidebar', () => {
   const follow = async (e: Stamped, listed: readonly string[]): Promise<{ readonly moved: readonly string[]; readonly said: readonly string[] }> => {
     const moved: string[] = [];

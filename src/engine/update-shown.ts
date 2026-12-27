@@ -1,5 +1,4 @@
-// The update pill, the window's side (the owner, 2026-12-11: "updated pill should be removed after few seconds, but its
-// staying on screen all the time"). What the daemon says about an update stands while it stands — out, downloading,
+// The update pill, the window's side. What the daemon says about an update stands while it stands — out, downloading,
 // ready, failed — but "updated to X" is news for the window that shows it: it goes a corner card's time after it came,
 // and the same one never comes back to this window, whatever the daemon still says on a later attach. Its time runs only
 // while the window has the keys, as an editor's own notices wait for their window (VS Code: info toasts go after 10 s,

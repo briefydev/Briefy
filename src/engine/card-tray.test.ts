@@ -1,6 +1,6 @@
-// The card tray over an agent's terminal (the owner, 2026-10-14): while its CLI has the keys a card is not drawn over
-// it — the bar says it waits; `^Q` brings it up, grown from the bar over the CLI's last rows, and the CLI is never
-// resized for it (a resize makes it redraw everything); answered, it goes and the keys go back to the CLI.
+// The card tray over an agent's terminal: while its CLI has the keys a card is not drawn over it — the bar says it
+// waits; `^Q` brings it up, grown from the bar over the CLI's last rows, and the CLI is never resized for it (a resize
+// makes it redraw everything); answered, it goes and the keys go back to the CLI.
 import { describe, expect, it, vi } from 'vitest';
 import { askedFor, clickOn, emitted, mount, settle, type Mounted } from './drive-fixture.js';
 import { cliScreen, inRoom as opened, REPO, resizes, ROOM } from './room-drive-fixture.js';

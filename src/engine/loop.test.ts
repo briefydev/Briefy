@@ -182,8 +182,8 @@ describe('the client on the engine', () => {
     app.quit();
   });
 
-  // Piece 10 of the cards step (the owner's answer): a line stopped before its work starts is not put back in the composer.
-  // It stays in the history, where ↑ brings it back — once, as it was typed — and it is sent once.
+  // A line stopped before its work starts is not put back in the composer. It stays in the history, where ↑ brings it
+  // back — once, as it was typed — and it is sent once.
   it('leaves a line stopped while its folder grew in the history, not the composer, and sends it once', async () => {
     const mounted = await sentGrowing();
     grownUnder(mounted.fake, 'tool call cancelled');
@@ -378,11 +378,11 @@ describe('the client on the engine', () => {
     app.quit();
   });
 
-  // The owner's "sometimes it's stopped" left no trace anywhere (2026-09-16). The detector is wired into the
-  // running loop — not only built — so a block a person would feel leaves a line they can paste.
+  // The detector is wired into the running loop — not only built — so a block a person would feel leaves a line they
+  // can paste.
   //
-  // A loaded real clock caused the quiet-path flake (2026-09-18). Supply both on-time and overdue samples
-  // on the held clock; keep the mounted interval, detector, formatter and client.log writer real.
+  // A loaded real clock makes the quiet path flaky. Supply both on-time and overdue samples on the held clock; keep the
+  // mounted interval, detector, formatter and client.log writer real.
   it('says nothing while the loop keeps time — on a held clock, where every tick lands when due', async () => {
     vi.useFakeTimers();
     const logged = vi.spyOn(clientStalls, 'logClient');
@@ -397,10 +397,10 @@ describe('the client on the engine', () => {
     }
   });
 
-  // The owner's client read a mouse at 22:04:30 and the screen did not change (2026-10-18). Every kind of input
-  // schedules its own paint, which answers it inside the budget whether or not it had anything to draw: on a held
-  // clock, each gets one budget's worth of the loop and then the clock jumps far past it, so an input no paint
-  // answered would be said, at the next paint, as an `input→paint` of seconds.
+  // An input that changes nothing on screen is answered too. Every kind of input schedules its own paint, which answers
+  // it inside the budget whether or not it had anything to draw: on a held clock, each gets one budget's worth of the
+  // loop and then the clock jumps far past it, so an input no paint answered would be said, at the next paint, as an
+  // `input→paint` of seconds.
   it('answers every kind of input with a paint inside the budget, on a held clock', async () => {
     const written = clientLogFrom({ timers: true });
     try {
