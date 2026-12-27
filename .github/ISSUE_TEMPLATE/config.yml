@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem in private
+    url: https://github.com/briefydev/Briefy/security/advisories/new
+    about: Never open a public issue for a security problem. This form is private.
+  - name: Read the guide
+    url: https://github.com/briefydev/Briefy/blob/main/docs/guide.md
+    about: Install, first run, every command, safety and limits.

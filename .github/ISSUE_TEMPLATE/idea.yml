@@ -1,0 +1,28 @@
+name: Idea
+description: Something Briefy could do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Do not paste keys, tokens or private code.
+        Discuss a bigger idea here before you build it. Not every idea is taken up.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to get done
+      description: The situation you were in, and what was missing or in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How it could work, with the lines you would type or what you would see.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What you do today
+      description: Your way around it, or another tool that does this well.
