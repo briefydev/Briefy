@@ -968,7 +968,8 @@ CLIs.
 - **MCP servers** (on sandboxed work): `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
   servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and
   the `.mcp.json` ones you approved, each inside the sandbox. The Codex worker also
-  reads a copy of your own Codex `config.toml`, so the servers named there reach it. What the copy leaves out, and what
+  reads a copy of your own Codex `config.toml`, so the servers named there reach it. The first row of its first turn
+  names each server that reads a variable the worker does not have. What the copy leaves out, and what
   the agent can read of it, is in [Safety](guide.md#safety). Key and local model workers
   have a fixed tool list and take no servers. Of the fourteen CLIs, one reads a copy of your own configuration, one
   is not established, and the others start with a configuration that is the room's, not yours.

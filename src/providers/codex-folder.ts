@@ -35,18 +35,26 @@ const serversNow = (read: ConfigLayers, cwd: string): FolderServers => {
   }));
 };
 
-/** The variables an entry has Codex take from its own environment; one of another machine's is not looked for here. */
+/** The variables an entry has Codex take from its own environment, but one it sets itself; one of another machine's is not
+ *  looked for here. */
 const variablesOf = (entry: Table): readonly string[] => {
   const forwarded = Array.isArray(entry['env_vars']) ? entry['env_vars'].flatMap((v: unknown) => (isObject(v) ? (v['source'] === 'remote' ? [] : [v['name']]) : [v])) : [];
-  return [...forwarded, entry['bearer_token_env_var'], ...Object.values(tableAt(entry, ['env_http_headers']))].filter((v) => typeof v === 'string');
+  const set = tableAt(entry, ['env']);
+  return [...forwarded.filter((v) => typeof v !== 'string' || !Object.hasOwn(set, v)), entry['bearer_token_env_var'], ...Object.values(tableAt(entry, ['env_http_headers']))].filter((v) => typeof v === 'string');
 };
 
 const startedSaid = (servers: FolderServers): readonly string[] =>
   [...new Set(Object.values(servers).map((s) => s.folder))].map((folder) =>
     `this folder’s own tool servers run here, since you trust it in Codex: ${Object.entries(servers).filter(([, s]) => s.folder === folder).map(([name]) => `“${name}”`).join(', ')} (${folder})`);
+/** Those `env` does not hold, by server; none for a server that is switched off. */
+export const unsetIn = (servers: Table, env: Readonly<Record<string, string | undefined>>): readonly { readonly name: string; readonly variables: readonly string[] }[] =>
+  Object.entries(servers).flatMap(([name, entry]) => {
+    const variables = isObject(entry) && entry['enabled'] !== false ? [...new Set(variablesOf(entry))].filter((v) => env[v] === undefined) : [];
+    return variables.length === 0 ? [] : [{ name, variables }];
+  });
 export const unsetSaid = (servers: Readonly<Record<string, { readonly entry: Table }>>, env: NodeJS.ProcessEnv = process.env): readonly string[] =>
-  Object.entries(servers).flatMap(([name, { entry }]) =>
-    variablesOf(entry).filter((v) => env[v] === undefined).map((v) => `the tool server “${name}” reads the variable ${v}, which is not set where Briefy runs`));
+  unsetIn(Object.fromEntries(Object.entries(servers).map(([name, { entry }]) => [name, entry])), env).flatMap(({ name, variables }) =>
+    variables.map((v) => `the tool server “${name}” reads the variable ${v}, which is not set where Briefy runs`));
 const laterSaid = (now: FolderServers, kept: FolderServers): readonly string[] =>
   [...new Set([...Object.keys(now), ...Object.keys(kept)])].filter((name) => !isDeepStrictEqual(now[name], kept[name])).map((name) =>
     `the folder’s tool server “${name}” changed after this chat opened: the change counts from your next chat (${(now[name] ?? kept[name])?.folder ?? ''})`);
