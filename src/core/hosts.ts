@@ -1,5 +1,4 @@
-// Where a call goes, read off the words it is written in, for the permit that would let it go (R20 review of
-// floors-host, rounds 1–4; the owner: the whole class in one pass).
+// Where a call goes, read off the words it is written in, for the permit that would let it go.
 //
 // `hostsIn` is a host Briefy quotes back — in a lift ("x is fine") and on a card — so it is read only where the line
 // addresses one: after a scheme, before a path or a port, after `user@`. A file, a method or a version is never quoted.

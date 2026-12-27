@@ -1,9 +1,8 @@
 // **The fast-mode card** (the effort dial at `low`, asked once): what fast mode is, what it costs and where it is billed,
 // in the vendor's own numbers. On a plan it bills usage credits only, and an account without them turned on answers
-// `extra_usage_disabled` (the owner's, 2026-09-25). Its prices were typed by hand from the vendor's page that day; now
-// they are read where every other price is (task row 63): the fetched list's fast-mode price for each model the plan
-// says serves fast mode (`supportsFastMode`, kept in the catalog's facts), newest two first — on 2026-10-04 the very
-// words typed before. The typed words stand where neither has answered yet.
+// `extra_usage_disabled`. Its prices are read where every other price is: the fetched list's fast-mode price for each
+// model the plan says serves fast mode (`supportsFastMode`, kept in the catalog's facts), newest two first. The typed
+// words stand where neither has answered yet.
 import { catalog } from './catalog.js';
 import { lineOf, shortOf } from './models.js';
 import { priceOf } from './prices.js';

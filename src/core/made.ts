@@ -1,11 +1,10 @@
-// **What a task made: one record, and the only words for it** (the owner, 2026-11-29: "we cant keep on fixing always, so
-// try to understand root cause and fix it permanently"). A file a check kept was read and worded by each surface its own
-// way — the reviewer's brief, the pick card, the screen's report — and the chat's two inputs read none of it: asked to
-// open the film the board showed kept, the chat said it had never been kept (2026-11-29). So this is the one reading of
-// what a task made, pure over the task's own events, so the daemon (`store.events`) and a client (the events it holds)
-// say the same thing; and every word a made file is said in. The facts are written where they are made (`harness/kept.ts`,
-// `harness/kept-saved.ts`, `harness/verify.ts`, `harness/receipts.ts`, and what the store's sweep let go,
-// `harness/kept-retention.ts`); no other module reads a check's kept list or a `task.saved` itself (`made-rule.test.ts`).
+// **What a task made: one record, and the only words for it**. A file a check kept, read and worded by each surface its
+// own way — the reviewer's brief, the pick card, the screen's report, the chat's two inputs — can be kept on one and
+// never kept on another. So this is the one reading of what a task made, pure over the task's own events, so the daemon
+// (`store.events`) and a client (the events it holds) say the same thing; and every word a made file is said in. The
+// facts are written where they are made (`harness/kept.ts`, `harness/kept-saved.ts`, `harness/verify.ts`,
+// `harness/receipts.ts`, and what the store's sweep let go, `harness/kept-retention.ts`); no other module reads a
+// check's kept list or a `task.saved` itself (`made-rule.test.ts`).
 import type { KeptFile, Stamped } from './events.js';
 import { fileSize, plural, secondsSaid, soundSaid } from './words.js';
 
@@ -285,9 +284,9 @@ const madeAgain = (made: Made): boolean => made.files.length > 0 && made.files.e
 /** That nothing new was made, and the earlier file: after "No" or "no", as the sentence has it. */
 const againSaid = (f: MadeFile): string => `new ${KIND[f.kind]} was made: its checks kept the one already in your folder, ${f.drafts.at(-1) ?? ''}`;
 
-/** **The take, as the person is asked it** (the owner, 2026-11-29): what is ready, Briefy's own measures, and where its
- *  draft is — `Your film is ready — 18.0 s · 1080×1920 · sound — saved as a draft: Exports/Drafts/…. Keep it as final?`.
- *  It leads with the file the task made new (`leadOf`) and counts the rest. Where it made nothing new (`madeAgain`), it
+/** **The take, as the person is asked it**: what is ready, Briefy's own measures, and where its draft is — `Your film
+ *  is ready — 18.0 s · 1080×1920 · sound — saved as a draft: Exports/Drafts/…. Keep it as final?`. It leads with the
+ *  file the task made new (`leadOf`) and counts the rest. Where it made nothing new (`madeAgain`), it
  *  says so and names the earlier file, never that anything is ready. Null where the task made no file, or is taken already. */
 export const madeAsk = (made: Made): string | null => {
   const first = leadOf(made);
@@ -307,13 +306,12 @@ const againForReview = (made: Made): string => {
   const first = leadOf(made);
   return first === undefined || !madeAgain(made) ? '' : ` No new ${KIND[first.kind]} was made: what its checks kept has the very bytes of what is already in the person's folder (${made.files.map((f) => `${f.path} is ${f.drafts.at(-1) ?? ''}`).join('; ')}).`;
 };
-/** **What a reviewer does first with what a task made** (the walk of 2026-11-29: a new user asked for a 30-second Short,
- *  and its review passed the 15-second Reel it kept, the two side by side in its brief): it holds the file against what
- *  the owner asked, before it reads a line of the diff. */
+/** **What a reviewer does first with what a task made**: it holds the file against what the user asked, before it reads
+ *  a line of the diff. */
 const COMPARE = ' First, before the diff, compare this file — its measures and what it shows — with what the owner asked, in the request and their own words in this brief: each way it is not what they asked is a finding on the file and line that make it.';
 /** **What a reviewer's brief says of what the change made** (`harness/kept-shown.ts`), '' where it made nothing: each file
  *  with Briefy's measures and fingerprint, and its picture by its path on the daemon's machine, which is where the
- *  reviewer reads it — and, where nothing new was made, that plainly; then that it compares them with the owner's words
+ *  reviewer reads it — and, where nothing new was made, that plainly; then that it compares them with the user's words
  *  first. A reviewer that cannot read files is told not to guess: the same line goes to a call with no tools
  *  (`review-call.ts`). */
 export const madeForReview = (made: Made, dir: string): string => {

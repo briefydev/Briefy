@@ -63,8 +63,8 @@ describe('plan shape', () => {
     const card = planCard('add auth to the api', parsePlan(three) ?? singlePlan('add auth', 'implement'));
     expect(card.split('\n')[0]).toBe('plan for "add auth to the api" — 3 tasks, 2 can start now');
     expect(card).toContain('3. review · review both · after 1, 2');
-    // The answers are the card's own rows (`harness/plan-card.ts`), never prose inside the question: written
-    // both ways, the text said "3. Type your feedback" while the row said "drop it" (the owner, 2026-09-16).
+    // The answers are the card's own rows (`harness/plan-card.ts`), never prose inside the question: written both ways,
+    // the text and the row could say two different things.
     expect(card).not.toMatch(/proceed|Yes, |feedback/u);
   });
   // The first-time walk, 2026-11-28: "2 tasks, 1 can start now" under a plan that said neither waits on the other — a

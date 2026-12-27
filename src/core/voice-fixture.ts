@@ -1,9 +1,8 @@
 // F-e78's deterministic reply judge, moved unchanged from voice.ts after its eval retired.
 // Only tests score replies; the product uses the shared voice contract, never this verdict.
 //
-// **And a reading of one answer** (`readingOf`, the owner, 2026-11-26: "nothing should be vague", "avoid being
-// robotic", as Briefy's default): what a program can count in an answer's prose. It is lists, counts and regular
-// expressions, never a model. It cannot tell whether an answer is right, whether it answered what was meant, or
+// **And a reading of one answer** (`readingOf`): what a program can count in an answer's prose. It is lists, counts and
+// regular expressions, never a model. It cannot tell whether an answer is right, whether it answered what was meant, or
 // whether a doubt was earned — a made-up path passes "names a fact" — so it scores a run of answers beside a
 // person's eye, and decides nothing in the product.
 import { alike, saidLines } from './words.js';

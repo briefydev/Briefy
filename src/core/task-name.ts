@@ -1,8 +1,7 @@
-// What a worker is called (task row 66, the owner 2026-10-06: "someone may want to rename the workers for both briefy
-// and agents workers"): one name of yours on the task, kept by the daemon and never asked of the agent's CLI, so it is
-// the same for Briefy's own workers and for every CLI a room runs. The number stays the handle a link, a branch and a log
-// use; the name is the label beside it, and a word every command that takes a task takes too (`front-commands.ts`).
-// Pure: the daemon's `/rename`, the client's `^A ,` and the row menu read these rules from here (R7).
+// What a worker is called: one name of yours on the task, kept by the daemon and never asked of the agent's CLI, so it
+// is the same for Briefy's own workers and for every CLI a room runs. The number stays the handle a link, a branch and
+// a log use; the name is the label beside it, and a word every command that takes a task takes too
+// (`front-commands.ts`). Pure: the daemon's `/rename`, the client's `^A ,` and the row menu read these rules from here.
 import { slugOf } from './branch.js';
 
 /** The longest a name may be: a sidebar row holds about this much beside its number and its state word. */

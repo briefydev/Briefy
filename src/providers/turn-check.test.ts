@@ -273,7 +273,8 @@ describe('a turn-end check whose own files the checkout changed', () => {
     expect([ran?.ok, ran?.note, ran?.output.trim().split('\n').at(-1), plain?.output.trim(), await readFile(join(cwd, 'spec/new.t'), 'utf8')]).toEqual([true, "warning: this task changed specs's own files (spec/new.t), so after it passed as the task left them it ran whole with them as the base has them", 'absent', 'present', 'new\n']);
   }, 60_000);
 
-  // An ignored file is in no tree of the folder's files: one the turn wrote passed the check, and one of the owner's stays.
+  // An ignored file is in no tree of the folder's files: one the turn wrote passed the check, and one of the user's
+  // stays.
   onHost('runs without an ignored own file the turn wrote, and once where it was there before the turn', async () => {
     const cwd = await tempRepo();
     const check = { name: 'typecheck', run: '[ -f local.cfg ] || grep -q ok types.txt', own: ['local.cfg'] };

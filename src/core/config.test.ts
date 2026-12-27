@@ -397,7 +397,7 @@ describe('config', () => {
   });
 });
 
-// The owner, 2026-12-11: how full-auto sends finished work to GitHub is asked once per repo, and `/github` changes it.
+// How full-auto sends finished work to GitHub is asked once per repo, and `/github` changes it.
 describe('/github: how full-auto sends finished work to GitHub, by folder', () => {
   it('says it is not chosen, keeps a word for its folder alone, and refuses a word it does not know', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-github-')), 'config.json');

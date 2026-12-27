@@ -73,10 +73,9 @@ export const stepSaidOf = (line: string): string => {
   const head = `${startingRow(stepOf(line))} · `;
   return isStartingRow(line) && line.startsWith(head) ? line.slice(head.length) : '';
 };
-/** **An agent's switch on its way** (task row 122; the owner: "if it takes some time while switching … show something
- *  like progressbar"): each step's row line opens with the one word and says how far it is — `switching · 2/3 · carrying
- *  the chat over` — so the switch's box draws its bar off the row, and a client that attaches mid-switch reads it too. The
- *  last step lasts until the CLI it went to is up, when its own reading takes the row. */
+/** **An agent's switch on its way**: each step's row line opens with the one word and says how far it is — `switching ·
+ *  2/3 · carrying the chat over` — so the switch's box draws its bar off the row, and a client that attaches mid-switch
+ *  reads it too. The last step lasts until the CLI it went to is up, when its own reading takes the row. */
 export const SWITCHING_ROW = 'switching';
 export const SWITCH_STEP = { closing: 1, carrying: 2, starting: 3 } as const;
 export const SWITCH_STEPS = SWITCH_STEP.starting;
@@ -113,8 +112,8 @@ export const afterRow = (ids: readonly string[]): string => `${AFTER}${ids.map((
 export const afterOf = (line: string): readonly string[] => (line.startsWith(`${AFTER}#`) ? line.slice(AFTER.length).split(', ').map((id) => id.slice(1)) : []);
 /** A room whose CLI ended — closed by you (`/exit`, ^C twice), or that failed to come back — as its row's head word.
  *  While a room is closed every line it says starts with it (`rooms.ts say`): the room's checks, `/done` and a draft
- *  answer used to write over the one line that said so, and the bar and the sidebar went back to `working` over a CLI
- *  that was gone (the owner's screenshot, 2026-10-01). */
+ *  answer must not write over the one line that says so, or the bar and the sidebar go back to `working` over a CLI
+ *  that is gone. */
 export const CLOSED_ROW = 'closed';
 /** A room whose CLI shows its own login screen (sign in on the fly, 2026-10-05): its row's line until it is opened again
  *  or asked anything — the bar reads it to offer the sign-in every room uses (`ui/status.ts`). */
@@ -128,9 +127,8 @@ export const KILLED_BY_YOU = 'killed by you';
 /** Why a call whose card was not a yes did not run: a person's no, or what the card closed with where nobody said no. */
 export const cardRefused = (answer: string, tool: string): string =>
   ['n', 'deny'].includes(answer) ? `denied by user: ${tool}` : `not allowed: ${tool}. Its card closed with “${answer}”`;
-/** **A stop Briefy made itself is never said as yours** (g305, 2026-12-04): an early review no longer wanted read
- *  "killed by you" on a run where the owner stopped nothing. Such a stop's reason opens with this, and so does the
- *  task's ending (`stopWords`). */
+/** **A stop Briefy made itself is never said as yours**: an early review no longer wanted is not "killed by you" where
+ *  the user stopped nothing. Such a stop's reason opens with this, and so does the task's ending (`stopWords`). */
 export const STOPPED_BY_BRIEFY = 'stopped by Briefy';
 /** What a stopped task ends with: its reason where Briefy made the stop, else the words a stop you made ends with. */
 export const stopWords = (reason: string | undefined, yours: string): string => (reason?.startsWith(STOPPED_BY_BRIEFY) === true ? reason : yours);

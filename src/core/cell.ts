@@ -24,10 +24,10 @@ export type Cell = {
   readonly live?: { readonly moving: Moving; readonly g: number; readonly n: number };
 };
 
-/** **What moves on a cell by the clock alone** (the alive design, 2026-10-23; the owner: "everything should look like
- *  alive"): a row is planned once per change, and the painter draws each part like this again at every tick from the
- *  time alone (`engine/paint.ts`, `ui/paint/moving.ts`) — the reference CLIs' own split, where what is finished is drawn
- *  once and only the live parts again. The sweep's inks are ink names on a row and colours once painted. */
+/** **What moves on a cell by the clock alone**: a row is planned once per change, and the painter draws each part like
+ *  this again at every tick from the time alone (`engine/paint.ts`, `ui/paint/moving.ts`) — the reference CLIs' own
+ *  split, where what is finished is drawn once and only the live parts again. The sweep's inks are ink names on a row
+ *  and colours once painted. */
 export type Moving =
   /** The breathing star. */
   | { readonly kind: 'star' }

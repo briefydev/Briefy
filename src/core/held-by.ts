@@ -1,11 +1,10 @@
-// **What held a loop** (the owner, 2026-10-23: "find root cause"). A hold line named the work in flight around it
-// (S157, `core/drift.ts ranSince`), never the code that held it: the daemon's 42 s hold at 12:40 that day said
-// "rpc transcript.tail, rpc board.list, rpc status", and any of them, or none, could have been the one. The engine's
-// own sampler walks the loop's stack about once a millisecond while script runs — a synchronous wait included, since
-// a sleep, a spawn or a lock leaves its call on the stack — and takes nothing while the loop is idle (measured: no
-// cost a timing could see, 0.2 ms a read). Read on every tick of a loop watch, the stacks since the tick before are
-// the hold's when there was one, and its commonest are what the line names: `sleepSync ← memory/store.ts:313 84%`.
-// None at all is a hold no script ran in: the process was not given the CPU.
+// **What held a loop**. The work in flight around a hold (`core/drift.ts ranSince`) is not the code that held it: of
+// three calls named, any, or none, could be the one. The engine's own sampler walks the loop's stack about once a
+// millisecond while script runs — a synchronous wait included, since a sleep, a spawn or a lock leaves its call on the
+// stack — and takes nothing while the loop is idle (measured: no cost a timing could see, 0.2 ms a read). Read on every
+// tick of a loop watch, the stacks since the tick before are the hold's when there was one, and its commonest are what
+// the line names: `sleepSync ← memory/store.ts:313 84%`. None at all is a hold no script ran in: the process was not
+// given the CPU.
 import { samplingProfilerStackTraces, startSamplingProfiler } from 'bun:jsc';
 
 type Frame = ReturnType<typeof samplingProfilerStackTraces>['traces'][number]['frames'][number];

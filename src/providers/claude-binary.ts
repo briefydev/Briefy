@@ -17,10 +17,9 @@ import { lastUserContent, lastUserImages, type ChatRequest } from './types.js';
 const DIAGNOSTIC_CHARS = 4096;
 const CLOSED = 'The installed CLI chat is closed.';
 /** **The oldest CLI the driver speaks to**: 2.1.310's recorded control family. A floor alone, as a room's
- *  (`room-cli.ts`) and Superset's chat (2.1.226 or newer, `acpCatalogue.ts`): the CLI updates itself, and the old
- *  `<2.2.0` ceiling would have stopped every plan chat and worker on its next minor until Briefy moved it (the owner,
- *  2026-10-29: "no user would like to do it by hand"). A newer CLI that answers differently fails at its initialize,
- *  before any turn, and the jail holds its commands either way. */
+ *  (`room-cli.ts`) and Superset's chat (2.1.226 or newer, `acpCatalogue.ts`): the CLI updates itself, and a ceiling
+ *  would stop every plan chat and worker on its next minor until Briefy moved it. A newer CLI that answers differently
+ *  fails at its initialize, before any turn, and the jail holds its commands either way. */
 const OLDEST = '2.1.310';
 /** A stable release as `--version` says it: digits by dot, none led by a zero. */
 const STABLE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;

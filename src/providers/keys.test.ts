@@ -246,11 +246,10 @@ describe('the credit a plan gives with a key', () => {
   });
 });
 
-// Task row 125: each agent as the sidebar names it, with what pays for its work where Briefy knows it.
-// 2026-11-27: the owner's key had been refused for two weeks — `401 invalid x-api-key` in the daemon's log at every
-// refresh — and every surface said `on`.
-// An outside review, 2026-12-11: a daemon keeps the shell it first started from, so a key exported later read "none" until
-// `briefy restart`, while `briefy doctor` in that shell said it was found. Each `briefy` hands its shell's keys now.
+// Each agent as the sidebar names it, with what pays for its work where Briefy knows it. A key its vendor refuses —
+// `401 invalid x-api-key` at a refresh — is said as refused, never as `on`. A daemon keeps the shell it first started
+// from, so a key exported later would read "none" until `briefy restart`, while `briefy doctor` in that shell says it
+// is found. Each `briefy` hands its shell's keys now.
 describe('a shell\'s keys, handed to the daemon already running', () => {
   const NEWER = 'sk-ant-api03-from-a-newer-shell-0123456789';
 
@@ -410,7 +409,7 @@ describe('a plan whose usage is spent', () => {
     expect(planSpent(SPENT_SPEC.plan.adapter)).not.toBeNull();
   });
 
-  // The owner, 22:01: "its reset now", typed on the limit's card just after ChatGPT's own reset.
+  // The user's word that the plan was reset, typed on the limit's card just after ChatGPT's own reset.
   it('is tried once on your word, past a reset still to come: held again on a refusal, cleared on an answer', async () => {
     planOut(Date.now() + 86_400_000);
     planTry(SPENT_SPEC.plan.adapter);

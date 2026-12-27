@@ -1,10 +1,8 @@
-// Two themes, one word each (M17 17.0, plan.md 7.8 D1; §31.9 named the dark one): a dark room and a light page. A
-// theme is a choice the developer makes once (`/theme`) and every client only paints it; the tables live in
-// `ui/paint/palettes.ts`,
-// this names the choice so the config, the command, the event and the painter agree on one word. The dark room
-// was Bone until 2026-09-03 and Verdigris until 2026-09-17 (the owner's call: the terracotta accent, and a name
-// that says so); both are retired, not kept as a third: a stored `bone` or `verdigris` reads as the default
-// through `themeOf`.
+// Two themes, one word each: a dark room and a light page. A theme is a choice the developer makes once (`/theme`) and
+// every client only paints it; the tables live in `ui/paint/palettes.ts`,
+// this names the choice so the config, the command, the event and the painter agree on one word. Bone and Verdigris,
+// the dark room's names in older builds, are retired, not kept as a third: a stored `bone` or `verdigris` reads as the
+// default through `themeOf`.
 export const THEMES = ['clay', 'paper'] as const;
 
 export type Theme = (typeof THEMES)[number];

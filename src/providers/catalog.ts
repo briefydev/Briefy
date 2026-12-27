@@ -1,11 +1,10 @@
-// The models each sign-in on this machine actually offers, kept beside the dated table rather than in it (R23).
-// The table names what was priced and verified on a date; a login names what it serves *today*, and the two
-// disagreed on the owner's machine on 2026-09-16: the picker drew the dated six and the plan's own catalog held
-// a seventh ("all the models should be listed … i see missing astra and other models"). What each sign-in said
-// is cached under the daemon's home with the day it said it, read at boot so the picker opens from what is
-// known (R1), and refreshed behind it (`harness/discovery.ts`), which says so on the bus so an open picker
-// redraws (R29). Answered synchronously, the way `cachedOllamaModels` is: a candidate list and a spawn cannot
-// await. The probes that fill it are `discover.ts`'s; this file is the store, the file and the merge.
+// The models each sign-in on this machine actually offers, kept beside the dated table rather than in it. The table
+// names what was priced and verified on a date; a login names what it serves *today*, and the two can disagree: a
+// picker on the dated table alone misses a model the plan's own catalog holds. What each sign-in said is cached under
+// the daemon's home with the day it said it, read at boot so the picker opens from what is known, and refreshed
+// behind it (`harness/discovery.ts`), which says so on the bus so an open picker redraws. Answered synchronously,
+// the way `cachedOllamaModels` is: a candidate list and a spawn cannot await. The probes that fill it are
+// `discover.ts`'s; this file is the store, the file and the merge.
 
 import { z } from 'zod';
 import { readChecked } from '../core/json-file.js';
@@ -24,9 +23,8 @@ const AGENT = 'acp';
 export type Family = (typeof FAMILIES)[number] | `${typeof COMPAT | typeof AGENT}:${string}`;
 export const compatFamily = (name: string): Family => `${COMPAT}:${name}`;
 
-/** What a provider said a model **can do**, beside its name (the owner, 2026-09-25: "make sure all models are fetched
- *  from the providers and everything is well wired"). The effort dial asks a model only at a level it takes, and fast
- *  mode only of one that has it — the plan's Haiku takes no effort and three Opus rows take fast mode, and neither
+/** What a provider said a model **can do**, beside its name. The effort dial asks a model only at a level it takes, and
+ *  fast mode only of one that has it — the plan's Haiku takes no effort and three Opus rows take fast mode, and neither
  *  fact is ours to keep in a table. */
 export type ModelFacts = {
   /** The effort levels it takes, in the vendor's words; empty where it takes none. */
@@ -150,8 +148,7 @@ export const learned = (family: Family, models: readonly string[]): void => {
 /** Every list a chat's session told: no sign-in answers for one, so a refresh of the sign-ins carries them over. */
 export const agentLists = (): Catalog['families'] => Object.fromEntries(listed(current).filter(([name]) => isAgent(name)));
 
-/** The rows a family lists (task row 58, the owner: "these models should be automatically updated if any providers
- *  update or introduce their new models"): what its sign-in last answered, in the sign-in's own order — a model the
+/** The rows a family lists: what its sign-in last answered, in the sign-in's own order — a model the
  *  vendor adds is a row the next time it is asked, and one it retires is gone — or the dated list where the sign-in
  *  has never answered (a first boot before the probe lands, an empty answer). `datedFirst` keeps the dated rows the
  *  sign-in still offers ahead of the rest: a raw key's list comes in no order a person would read. */
@@ -162,11 +159,10 @@ export const offered = (dated: readonly string[], family: Family, o: { readonly 
   return mergeModels(o.datedFirst === true ? dated.filter((m) => still.has(bareModel(m))) : [], found);
 };
 
-/** **The vendor's newest in each typed slot** (task row 63; the owner, 2026-10-04: "they keep on changing or updating
- *  their models … we can['t] keep on manual updates"). A dated list names lines in the order its design wants them —
+/** **The vendor's newest in each typed slot**. A dated list names lines in the order its design wants them —
  *  the strong line first, a second slot of one line for the reviewer of the first — and each slot is the newest model
- *  of its line the sign-in offers, the next newest where an earlier slot of that line took it: when Sonnet 5.5 shipped,
- *  `claude-sonnet-5` is its slot, with no edit here. A line the sign-in no longer offers leaves its slot out; a sign-in
+ *  of its line the sign-in offers, the next newest where an earlier slot of that line took it, so a new model of a line
+ *  takes the slot with no edit here. A line the sign-in no longer offers leaves its slot out; a sign-in
  *  that has never answered keeps the typed names. Only the slots: what the sign-in offers beyond them is the caller's
  *  to add (`mergeModels`). */
 export const newestOf = (typed: readonly string[], found: readonly string[]): string[] => {

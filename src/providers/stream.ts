@@ -28,7 +28,7 @@ async function* reduceStream<E, S>(
   }
 }
 
-/** An API's refusal of the key, as its SDK says it: the status and the API's own sentence (the owner's 401, 2026-10-14). */
+/** An API's refusal of the key, as its SDK says it: the status and the API's own sentence. */
 const UNAUTHORIZED = 401, FORBIDDEN = 403;
 const REFUSED = z.object({ status: z.union([z.literal(UNAUTHORIZED), z.literal(FORBIDDEN)]), apiMessage: z.string() });
 const caughtName = (cause: unknown): unknown => (typeof cause === 'object' && cause !== null && 'name' in cause ? cause.name : undefined);

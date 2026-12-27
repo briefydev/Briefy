@@ -18,7 +18,7 @@ import { stampOf } from './file-stamp.js';
 
 const auth = (over: Partial<AuthStatus>): AuthStatus => ({ responsesKey: null, messagesKey: null, codexLogin: false, codexModel: null, sessionLogin: false, sessionHow: null, ollama: false, ollamaModels: [], endpoints: [], ...over });
 
-/** The plan's picker rows, verbatim from `supportedModels()` on the owner's machine (descriptions cut). */
+/** The plan's picker rows, verbatim from a real `supportedModels()` (descriptions cut). */
 const SESSION_ROWS: readonly ModelInfo[] = [
   { value: 'default', resolvedModel: 'claude-opus-5[1m]', displayName: 'Default (recommended)', description: '' },
   { value: 'opus[1m]', resolvedModel: 'claude-opus-5[1m]', displayName: 'Opus (1M context)', description: '' },
@@ -307,7 +307,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
 });
 
 describe('what each model can do, as its provider said it (2026-09-25: "all models fetched from the providers")', () => {
-  /** `supportedModels()` on CLI 2.1.282, the owner's plan: Opus 5.5 is the default, Haiku takes no effort. */
+  /** `supportedModels()` on CLI 2.1.282, on a plan: Opus 5.5 is the default, Haiku takes no effort. */
   const ROWS_282: readonly ModelInfo[] = [
     { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'], supportsFastMode: true },
     { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'], supportsFastMode: true },

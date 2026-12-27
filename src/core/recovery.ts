@@ -1,10 +1,10 @@
 // A failure a person can act on: what went wrong, in words, and the way out.
 //
 // The operating system and git write for a log — `Command failed: git init -q /Users/you/Desktop/f\n
-// /Users/you/Desktop/f/.git: Permission denied` — and that whole string reached the pane, cut off at the path
-// (the owner, 2026-09-21). A person wants two things from a failure: the reason in one plain clause, and the
-// one thing that fixes it. Where the reason is known, both are here; where it is not, git's own sentence stands
-// and the way out is the honest one — fix that, then try again.
+// /Users/you/Desktop/f/.git: Permission denied` — and that whole string would reach the pane, cut off at the path. A
+// person wants two things from a failure: the reason in one plain clause, and the one thing that fixes it. Where the
+// reason is known, both are here; where it is not, git's own sentence stands and the way out is the honest one — fix
+// that, then try again.
 import { gitSaid, plainly } from './sentences.js';
 
 export type Recovery = {

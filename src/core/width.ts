@@ -56,7 +56,7 @@ const isControlCode = (code: number): boolean => code <= CONTROL_END || code ===
 /** A control character — a newline, a tab, an escape. It measures zero cells like a combining mark does, but it
  *  must never be *joined* onto the glyph before it the way a mark is: a cell whose text carries a newline is
  *  written to the terminal verbatim, and the frame breaks from that column to the end of the screen. A worker's
- *  multi-line commit message reached a permission card and did exactly that (the owner, 2026-09-04). */
+ *  multi-line commit message on a permission card would do exactly that. */
 export const isControl = (text: string): boolean => isControlCode(text.codePointAt(0) ?? 0);
 
 /** Whether a glyph's width is the terminal's to decide rather than ours: it carries an emoji form, so what

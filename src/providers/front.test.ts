@@ -391,8 +391,8 @@ describe('remembering keep or move', () => {
     });
   });
 
-  // No CLI can chat: why, with own calls on, and each CLI by its own cause, said once (2026-11-17). A plan login changes
-  // nothing here: its installed CLI is a row of its own wherever it is found (the owner, 2026-11-19).
+  // No CLI can chat: why, with own calls on, and each CLI by its own cause, said once. A plan login changes
+  // nothing here: its installed CLI is a row of its own wherever it is found.
   it('says why there is no chat and names each CLI by its cause where none can chat', async () => {
     const f = chatSelection('move');
     f.state.rows = [];
@@ -403,8 +403,8 @@ describe('remembering keep or move', () => {
     expect(f.ask).not.toHaveBeenCalled();
   });
 
-  // The fresh install the owner met on 2026-11-19: one sign-in, the Claude Code CLI, and nothing saved. Its first typed
-  // line chooses that CLI's own row and chats on it; no switch stands between.
+  // A fresh install: one sign-in, the Claude Code CLI, and nothing saved. Its first typed line chooses that CLI's own
+  // row and chats on it; no switch stands between.
   it('chats on the installed Claude Code CLI from the first line on a machine with that CLI alone', async () => {
     const f = chatSelection('move');
     f.state.rows = [c('claude-binary:cli')];
@@ -574,7 +574,7 @@ describe('listCandidates — the picker (task row 58)', () => {
   });
 
   it('lists your installed CLIs together above a plan’s models, Claude Code first', () => {
-    // As the owner's welcome card had it on 2026-11-23: Claude Code twelfth, under Cursor and Copilot.
+    // As a welcome card can have it: Claude Code twelfth, under Cursor and Copilot.
     const built = ['codex-native-thread:cli', 'codex-native-thread:gpt-6.1-sol', 'codex-native-thread:gpt-5.5', 'acp:cursor', 'acp:copilot', 'claude-binary:cli', 'claude-binary:claude-opus-5-5'].map(c);
     expect(listCandidates(built).map((x) => x.id)).toEqual(['claude-binary:cli', 'codex-native-thread:cli', 'acp:cursor', 'acp:copilot', 'claude-binary:claude-opus-5-5', 'codex-native-thread:gpt-6.1-sol', 'codex-native-thread:gpt-5.5']);
   });

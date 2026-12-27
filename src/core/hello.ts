@@ -1,14 +1,14 @@
-// The socket's hello (scale step 6a, design §4.6): a client says which wire it speaks and what it can do, and the
-// daemon answers the same of itself. The wire only grows (the owner, 2026-10-23: "Additive forever"): a field or a
-// method is added, optional, and never taken away or given a new meaning, so every client and daemon ever released
-// keep talking. A client that never says hello is a wire-1 client and is served as before; a daemon too old to know
-// `hello` answers "unknown method", which a client reads as the same. What a client may use is what both name in
-// `capabilities` — never a version compared — so a later part adds a name here, and nothing else changes.
+// The socket's hello: a client says which wire it speaks and what it can do, and the daemon answers the same of itself.
+// The wire only grows: a field or a method is added, optional, and never taken away or given a new meaning, so every
+// client and daemon ever released keep talking. A client that never says hello is a wire-1 client and is served as
+// before; a daemon too old to know `hello` answers "unknown method", which a client reads as the same. What a client
+// may use is what both name in `capabilities` — never a version compared — so a later part adds a name here, and
+// nothing else changes.
 import { z } from 'zod';
 import { CARD_HERE } from './card-words.js';
 
 /** The socket's wire: 1 since the first release. A number past it would mean a change that is not additive — which
- *  needs the owner's OK and a new number (amendments 2026-10-23 12:0x). */
+ *  needs a maintainer's approval and a new number. */
 export const WIRE = 1;
 
 /** The few words a capability or a client's name may be: a hello is read before anything else of a connection, so

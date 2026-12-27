@@ -319,8 +319,7 @@ describe('one turn at a time on one session (B8)', () => {
   });
 });
 
-// The owner, 2026-09-24: "check if all data are real and being fetched as per providers". The bar read the
-// result's usage — the whole turn's, summed — over a fixed 200k window.
+// The bar must not read the result's usage — the whole turn's, summed — over a fixed 200k window.
 describe('what the vendor said of the turn’s last request', () => {
   /** The readings a turn's end carried, on a session of its own. */
   const readingsOf = async (content: string): Promise<readonly unknown[]> => {
@@ -403,7 +402,7 @@ describe('a turn whose tool runs long', () => {
   });
 });
 
-// The owner, 2026-09-24: offline, the chat said `thinking` for three minutes while the CLI tried ten times.
+// Offline, the CLI tries ten times over about three minutes, and the chat must say so rather than `thinking`.
 describe('a request the CLI tries again', () => {
   it('says each try as a retry, and the turn still ends on its reply', async () => {
     const seen = await saidTo('RETRY', (ev) => (ev.type === 'retry' ? `retry ${String(ev.attempt)}/${String(ev.of)} in ${String(ev.inMs)}ms: ${ev.reason}` : ev.type));
@@ -897,8 +896,8 @@ describe('a chat its CLI saves', () => {
 });
 
 describe('the installed-binary front (no plan login is exercised)', () => {
-  // The owner, 2026-10-29: a plan row opened the Agent SDK on the plan login, which Anthropic's terms forbid unless
-  // approved; every plan row now runs the installed CLI and takes none of Briefy's own calls.
+  // Anthropic's terms forbid the Agent SDK on a plan login unless approved: every plan row runs the installed CLI and
+  // takes none of Briefy's own calls.
   it('excludes inherited key overrides from plan chat without opening an SDK fallback', async () => {
     const row = 'claude-binary:cli', model = 'default';
     vi.stubEnv('ANTHROPIC_API_KEY', 'stand-in-key');
@@ -921,8 +920,8 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       expect(spawn.mock.calls[0]?.[2]?.env).toMatchObject({ ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', PATH: process.env['PATH'] });
       expect(opened.length).toBe(before);
       planChat = false;
-      // The installed CLI's own row holds its login and needs no plan-chat switch: it stays offered and keeps answering
-      // (the owner, 2026-11-19).
+      // The installed CLI's own row holds its login and needs no plan-chat switch: it stays offered and keeps
+      // answering.
       const offered = candidates(auth({ sessionLogin: true }), { ...ctx, planChat: () => planChat, planBin: () => '/installed/claude' }).map((c) => c.id);
       expect(offered).toEqual(['claude-binary:cli']);
       const again = await collectText(provider, request, new AbortController().signal);
@@ -1145,7 +1144,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await provider.close();
   });
 
-  // A floor alone (the owner, 2026-10-29): 2.2.0 and 3.0.0 run, in the persistent-driver case below.
+  // A floor alone: 2.2.0 and 3.0.0 run, in the persistent-driver case below.
   it.each(['2.1.309', '2.1.311-beta.1', '2.1.0311', null])('refuses a CLI older than the driver speaks, or with no release version, saying how to update (%s)', async (version) => {
     const fixture = binaryFixture();
     const transport = { ...fixture.transport, version: () => Promise.resolve(version) };

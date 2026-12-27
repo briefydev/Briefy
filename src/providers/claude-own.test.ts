@@ -424,7 +424,7 @@ describe('wholeHarness', () => {
     expect(JSON.stringify(await run(forbid, call))).toContain('ToolOfANewerCli runs only on a line the user typed at their own machine');
   });
 
-  // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything, and so does a command (2026-12-15).
+  // A checkout edit goes to the dial, which here allows everything, and so does a command.
   it('puts checkout edits to the dial in the callback and the always-run hook, and a native git write too', async () => {
     const { dir, door } = checkoutDoor();
     const { options } = wholeHarness(door, '', dir);

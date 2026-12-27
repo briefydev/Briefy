@@ -1,21 +1,19 @@
 // Whole sentences, said once, in words a person reads.
 //
 // A worker's prose reaches the runner as stream deltas — "I", "'ll start by loo", "king at the repo struct" —
-// and every surface that showed them re-joined them its own way, or did not: the worker screen drew one sentence
-// as four rows cut mid-word (the owner, 2026-09-02). The runner gathers deltas here and says whole sentences once.
-// `plainly` is the other half of the same job: an error the operating system wrote is not a sentence either.
+// and a surface that shows them unjoined draws one sentence as several rows cut mid-word. The runner gathers deltas
+// here and says whole sentences once. `plainly` is the other half of the same job: an error the operating system wrote
+// is not a sentence either.
 //
-// **A cut is only where the worker put one** (the drive's row 8). It used to say the buffer whenever the buffer
-// happened to *end* in `.!?:` — a bet on where the vendor's delta stopped, not on where the sentence did. A delta
-// that ended at `**Note:` said `**Note:` and opened the next one at `** I deliberately do **not** pin…`; one that
-// stopped inside a line of code cut `(id) => store.remove(id)` out of the middle of it. What proves a sentence
+// **A cut is only where the worker put one**. A buffer that happens to *end* in `.!?:` says where the vendor's delta
+// stopped, not where the sentence did: a delta can end at `**Note:`, or inside a line of code. What proves a sentence
 // ended is the whitespace after its stop, or a line break. A buffer that merely stops proves nothing, and what is
 // left is said the moment the worker does anything else and at the end of its turn (`legs.ts`).
 //
 // **What is said concatenates back to what was written.** Each chunk carries the boundary that ended it, so the
 // client putting consecutive chunks back into one note (`live-worker.ts`) never guesses at a space or a line
 // break, and never inserts one the worker did not write.
-// The look back is taken only where a blank follows (row 41): taken at every place, a run of closing quotes is read
+// The look back is taken only where a blank follows: taken at every place, a run of closing quotes is read
 // again from each — linear on this runtime by its own shortcut, and on none other.
 const BOUNDARY = /(?=\s)(?<=[.!?:](?:["')\]`]+)?)\s+|\n+/gu;
 

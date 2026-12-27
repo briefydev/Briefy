@@ -1,10 +1,10 @@
-// What a task is called where a person and a tool both read it (§5): Conventional Branch — `<type>/<slug>`, a few
-// words of its line (`feat/build-orders-page`), under a goal as much as alone. The owner, 2026-09-26: the
-// goal-nested `feat/build-admin-dashboard-web-app-from/build-orders-page-status-tabs-table-mock` "looks bot created".
+// What a task is called where a person and a tool both read it: Conventional Branch — `<type>/<slug>`, a few
+// words of its line (`feat/build-orders-page`), under a goal as much as alone. A goal-nested
+// `feat/build-admin-dashboard-web-app-from/build-orders-page-status-tabs-table-mock` reads as made by a bot.
 // Briefy's own `briefy/*` namespace is left to the warm slots, which hold no work.
 //
 // Pure: a line and the names git already has, in — a name, out. The repo is read by the caller, so this can be
-// tested without one, and so every surface that has to say a task's branch says the same string (R7).
+// tested without one, and so every surface that has to say a task's branch says the same string.
 import type { Mode } from './intent.js';
 
 /** The slug alone, not the whole ref, and at most `SLUG_WORDS` words of it: what a person types, not the line. */
@@ -82,9 +82,8 @@ export const branchOf = ({ mode, line, subject, type: given }: BranchInput): str
 };
 
 /** The branch a goal's tasks fork from and land on, named as any work is (`feat/checkout-flow`, `fix/login-redirect`):
- *  never a `goal/` of its own (the owner, 2026-10-29: "a user may not like to see goal everywhere"). It had one while
- *  tasks nested under it (`feat/<goal>/<task>`), since git cannot hold `feat/x` beside `feat/x/y`; tasks are
- *  `<type>/<slug>` alone or in a goal now, and a task named as its goal is cut `-2` (`uniqueBranch`). */
+ *  never a `goal/` of its own. Tasks are `<type>/<slug>` alone or in a goal, never nested under it, since git cannot
+ *  hold `feat/x` beside `feat/x/y`, and a task named as its goal is cut `-2` (`uniqueBranch`). */
 export const goalBranchOf = (line: string): string => branchOf({ mode: 'implement', line });
 
 /** Two names git cannot both hold: the same ref, or one that would have to be a directory the other is a file in

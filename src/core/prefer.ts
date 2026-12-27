@@ -1,10 +1,10 @@
-// What a repo declares about itself in `.briefy.json`, and the defaults of the owner's settings (`core/setting.ts`): how
+// What a repo declares about itself in `.briefy.json`, and the defaults of the user's settings (`core/setting.ts`): how
 // work lands, where a new rule holds, and whether Briefy's co-author line goes in.
 import { z } from 'zod';
 import { limitsSchema } from './limits.js';
 import { attempt } from './result.js';
 
-/** How a branch lands: the repo's word in `.briefy.json` `merge`, or the owner's `way` setting. */
+/** How a branch lands: the repo's word in `.briefy.json` `merge`, or the user's `way` setting. */
 export const MERGE_WAYS = ['squash', 'merge', 'rebase'] as const;
 export type MergeWay = (typeof MERGE_WAYS)[number];
 
@@ -91,8 +91,8 @@ export const declarationOf = (text: string): Declaration | null => {
   return decl.success ? decl.data : null;
 };
 
-/** Whether a declaration still names the removed `loop` key. The lean loop is gone (the owner, 2026-11-12: "the new
- *  architecture doesnt have lean mode"); `briefy doctor` says so once rather than the file failing to read. */
+/** Whether a declaration still names the removed `loop` key. The lean loop is gone; `briefy doctor` says so once rather
+ *  than the file failing to read. */
 export const namesRemovedLoop = (text: string): boolean => { const value = parsedJson(text); return typeof value === 'object' && value !== null && 'loop' in value; };
 
 /** **Whether a commit carries Briefy's co-author line** (`workers/coauthor.ts`) — one reading for the worker's brief, every

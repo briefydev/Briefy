@@ -101,8 +101,8 @@ describe('an answer on the Messages API', () => {
   });
 });
 
-// The owner, 2026-12-16: the chat's row said `Deep in thought` for 7 min 41 s and nothing beside its clock — this path said
-// a thought's start and end, and the stream sends nothing else while the model thinks unless its count is asked for.
+// A thought's start and end alone leave the chat's row on `Deep in thought` with nothing beside its clock: the stream
+// sends nothing else while the model thinks unless its count is asked for.
 describe('a thought on the Messages API', () => {
   it('asks for the vendor’s running count, says it each time it grows, and sends the block back as the API gave it', async () => {
     const delta = (d: Record<string, unknown>): StreamedEvent => ({ type: 'content_block_delta', index: 0, delta: d });
@@ -138,8 +138,8 @@ describe('an answer another vendor wrote', () => {
   });
 });
 
-// The owner's 401 (2026-10-14): the card's whole title was the API's JSON. The SDK's refusal is read where the stream
-// catches it (`stream.ts failedEvent`): its status and the API's own sentence are the fault, and the words stay the SDK's.
+// A 401's card is never titled with the API's JSON. The SDK's refusal is read where the stream catches it (`stream.ts
+// failedEvent`): its status and the API's own sentence are the fault, and the words stay the SDK's.
 /** What the installed SDK itself says of `answer`, asked as the provider asks: the words that must stay its own. */
 const sdkSays = async (answer: ReturnType<typeof eventStream>): Promise<string> => {
   const stand = await standIn(() => answer);

@@ -8,9 +8,9 @@
 export const ROLES = ['front', 'supervisor', 'worker', 'reviewer'] as const;
 export type Role = (typeof ROLES)[number];
 
-/** **The roles a person sees** (task row 60, the owner: the supervisor is not shown — it is Briefy's own brain): the
- *  picker's tabs, the settings dialog's model rows and `/models`, in the order the work happens. The supervisor
- *  follows Briefy's model; `/role supervisor <id>` still sets it, and `/models` names it once it is not Briefy's. */
+/** **The roles a person sees** (the supervisor is not shown — it is Briefy's own brain): the picker's tabs, the
+ *  settings dialog's model rows and `/models`, in the order the work happens. The supervisor follows Briefy's model;
+ *  `/role supervisor <id>` still sets it, and `/models` names it once it is not Briefy's. */
 export const SHOWN_ROLES: readonly Role[] = ROLES.filter((r) => r !== 'supervisor');
 
 /** What the picker calls each role: the front is "briefy" — the one that talks to you, and plans each task. */

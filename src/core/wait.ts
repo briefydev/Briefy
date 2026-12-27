@@ -1,13 +1,13 @@
-// **Every wait attributable and wakeable** (front-door E4, docs/research/front-door-2026-10-27.md C4): why a task is not
-// running, as a type beside the words its row already says, and what lifts it. The words stay the owners' — `queued · …`
-// (`limits.ts queuedLine`), `held: …` (`heldLine`), `after #N` (`words.ts afterRow`), a quota's `waitSaid`, the merge
-// queue's line — and this is what rides beside them on the `task.alert` that says each one and on the board row, so a
-// reader counts the waits by kind and knows the event that ends each, and never reads a kind out of a sentence.
+// **Every wait attributable and wakeable**: why a task is not running, as a type beside the words its row already says,
+// and what lifts it. The words stay the owners' — `queued · …` (`limits.ts queuedLine`), `held: …` (`heldLine`), `after
+// #N` (`words.ts afterRow`), a quota's `waitSaid`, the merge queue's line — and this is what rides beside them on the
+// `task.alert` that says each one and on the board row, so a reader counts the waits by kind and knows the event that
+// ends each, and never reads a kind out of a sentence.
 import { z } from 'zod';
 import { wireEnum } from './schema.js';
 
 /** Six holders, each lifted by something different: a slot or memory freeing, a vendor's window reopening, the tasks it
- *  builds on landing, a person answering a card, a check or review it needs coming in, and the owner's own word. */
+ *  builds on landing, a person answering a card, a check or review it needs coming in, and the user's own word. */
 const WAIT_KINDS = ['capacity', 'quota', 'vendor', 'dependency', 'card', 'evidence', 'held'] as const;
 type WaitKind = (typeof WAIT_KINDS)[number];
 

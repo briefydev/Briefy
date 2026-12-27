@@ -241,11 +241,11 @@ const clearing = (req: ChatRequest): Pick<Params, 'context_management'> => {
   return { context_management: { edits: [{ type: 'clear_tool_uses_20250919', trigger: { type: 'tool_uses', value: keep }, keep: { type: 'tool_uses', value: keep } }] } };
 };
 
-/** **The model's thought, counted as it goes** (the owner, 2026-12-16: the chat's row said `Deep in thought` for 7 min 41
- *  s, "a person cannot tell thinking from stuck"): with this beta each `thinking_delta` of a thought whose words are not
- *  shown carries the increment of a running estimate — "a deliberately lossy display hint" (@anthropic-ai/sdk 1.8.0
- *  `BetaThinkingDelta.estimated_tokens`), the one the CLI sums into its own `thinking_tokens` "for spinners/pills"
- *  (Agent SDK 0.3.325). Without it the stream sends only pings while the model thinks. */
+/** **The model's thought, counted as it goes**, so a person can tell thinking from stuck: with this beta each
+ *  `thinking_delta` of a thought whose words are not shown carries the increment of a running estimate — "a
+ *  deliberately lossy display hint" (@anthropic-ai/sdk 1.8.0 `BetaThinkingDelta.estimated_tokens`), the one the CLI
+ *  sums into its own `thinking_tokens` "for spinners/pills" (Agent SDK 0.3.325). Without it the stream sends only pings
+ *  while the model thinks. */
 const THOUGHT_COUNT = 'thinking-token-count-2026-05-13';
 
 /** The betas a request needs: the clearing's, and the thought's count where it thinks. */

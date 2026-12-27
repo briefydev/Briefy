@@ -76,8 +76,8 @@ describe('undo', () => {
     expect(lastUndo([{ type: 'task.failed', taskId: '5', message: 'the worker died', seq: 9, at: 9 }])).toEqual({ kind: 'none', says: 'nothing to undo' });
   });
 
-  // The owner, 2026-11-30: setup and the start have no card, so `^Z` takes a line you sent back whole — and the stop it
-  // makes is spent, so a second `^Z` never restarts what the first one stopped.
+  // Setup and the start have no card, so `^Z` takes a line you sent back whole — and the stop it makes is spent, so a
+  // second `^Z` never restarts what the first one stopped.
   it('takes back a line you sent whole, once, and never restarts the stop it made', () => {
     const line = { id: 'r1:t3', text: 'make a reel and a poster for the coffee cart' };
     const created = (taskId: string, seq: number): Stamped => ({ type: 'task.created', taskId, brief: `brief ${taskId}`, compiled: null, line, seq, at: seq });
@@ -101,7 +101,7 @@ describe('undo', () => {
     expect(confirm.split('/').length).toBe(1);
   });
 
-  // The owner, 2026-11-30: a project made for a line with no card is taken back with the line, in the one confirm.
+  // A project made for a line with no card is taken back with the line, in the one confirm.
   it('takes back the project a line made with the line, said in its confirm', () => {
     const line = { id: 'r1:t5', text: 'make a reel' };
     const made = { folder: '/m/Spring Sale', place: 'Movies › Briefy › Spring Sale', copies: [{ at: 'Footage/a.mov', source: '/d/a.mov', bytes: 6 }], ignore: '' };

@@ -1370,8 +1370,7 @@ describe('a chat on the native owner', () => {
   });
 });
 
-// The owner, 2026-09-24: Codex says `Reconnecting... 2/5` as an error, and a turn read it as its end even when the
-// next try got through.
+// Codex says `Reconnecting... 2/5` as an error, which is no end of the turn: the next try can get through.
 describe('a codex thread that reconnects', () => {
   it('says the try as a retry and answers: the reconnect is not the turn’s error', async () => {
     fresh();

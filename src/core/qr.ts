@@ -1,5 +1,5 @@
-// A QR code for the pairing link `briefy relay` prints (M14, owner 2026-10-01: "QR code first, paste as backup"): the
-// phone's camera reads it, so nobody types or copies a key (R3: no dependency for it). Byte mode, error correction M,
+// A QR code for the pairing link `briefy relay` prints, first, with the link to paste as the backup: the
+// phone's camera reads it, so nobody types or copies a key (no dependency for it). Byte mode, error correction M,
 // versions 1–10 (up to 213 bytes; a relay link is about 100). The steps follow ISO/IEC 18004: the data bits,
 // Reed–Solomon blocks interleaved, the function patterns, the zigzag placement, the mask with the lowest penalty, then
 // the format and version bits.

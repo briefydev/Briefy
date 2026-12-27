@@ -1,5 +1,5 @@
-// Each CLI's home read as the CLI reads it, and the guard on the one fault that cost the owner real tokens: a test run
-// that signed in with their logins (task row 83).
+// Each CLI's home read as the CLI reads it, and the guard on the one fault that costs a developer real tokens: a test
+// run that signs in with their logins.
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';

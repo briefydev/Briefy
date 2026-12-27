@@ -21,11 +21,10 @@ const plannedSchema = z.object({
    *  tasks shared. g125's eight eval transfers shared only `scripts/evals.sh`, and #1323-#1325 sat 5-6 hours behind a
    *  held #1322: a wait listed here holds while its predecessor runs, and lets go once it stalls (`goals.ts launch`). */
   shares_on: z.array(z.number().int().nonnegative()).optional().catch(undefined),
-  /** **The goal brief's own words for this task** (S200, 2026-10-17): g34's brief gave each finding word for word —
-   *  S41 with its file:line and the cut-off quote — and the plan's one-line task named it with a paraphrase or nothing;
-   *  the worker, who never reads the goal, failed #634 on "S41 and its review findings are unavailable". One finding,
-   *  quote or owner's decision an entry, each its own line of done (`briefOf`), so the spec gives each its own
-   *  acceptance line and the review checks it apart from the rest (S171: two fixes in one line, one of them done). */
+  /** **The goal brief's own words for this task**: a brief can give each finding word for word, with its file:line,
+   *  where the plan's one-line task has a paraphrase or nothing, and the worker never reads the goal. One finding,
+   *  quote or decision of the user's an entry, each its own line of done (`briefOf`), so the spec gives each its own
+   *  acceptance line and the review checks it apart from the rest. */
   carries: z.array(z.string()).optional().catch(undefined),
   /** **How the worker works, never what it builds** (S145/S171): the goal brief's rules for a worker — "if load is over
    *  12, wait before a test run", how many workers run — word for word. They reach the brief as constraints, never as
@@ -123,13 +122,10 @@ export const singlePlan = (line: string, mode: Planned['mode']): Plan => ({ task
 /** What one answer to the plan card means: run it unattended, run it approving each edit, or drop it. */
 export type PlanVerdict = 'full-auto' | 'manual' | 'drop';
 
-/** The three answers a plan card takes, in the order its rows read (§12 phase 3), as **one table** for the
- *  daemon and the cockpit alike (R7). The words are the reference CLI's own plan prompt, the shape the owner
- *  asked for (2026-09-16); `short` is the one-word form a key row has room for. They used to live twice: the
- *  labels in `harness/plan-card.ts`, and a legend of the cockpit's own — `run it · run with cards · say what to
- *  change` — over rows that said something else, so `3` dropped the plan while the footer promised words. And
- *  the daemon read the labels it had itself offered as feedback, because it lowercased the answer and compared
- *  it against the capitalised label: pressing `2` planned again "for: Yes, manually approve edits", for ever. */
+/** The three answers a plan card takes, in the order its rows read, as **one table** for the daemon and the cockpit
+ *  alike. The words are the reference CLI's own plan prompt; `short` is the one-word form a key row has room for. Kept
+ *  twice, the footer could promise one thing and the key do another, and the daemon could read a label it had itself
+ *  offered as feedback and plan again, for ever. */
 export type PlanAnswer = { readonly answer: string; readonly short: string; readonly means: PlanVerdict };
 export const PLAN_ANSWERS: readonly PlanAnswer[] = [
   { answer: 'Yes, and use auto mode', short: 'auto', means: 'full-auto' },

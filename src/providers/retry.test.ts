@@ -1,5 +1,5 @@
-// The vendors' own retries, read into one event (the owner, 2026-09-24: offline, "one line of error" and "1/10,
-// 2/10"). Every line below is one the real CLI printed with the network cut (Claude Code 2.1.281, Codex 0.149.1).
+// The vendors' own retries, read into one event. Every line below is one the real CLI printed with the network cut
+// (Claude Code 2.1.281, Codex 0.149.1).
 import { describe, expect, it } from 'vitest';
 import { claudeRetry, codexRetry, UNREACHABLE, vendorClosed } from './retry.js';
 

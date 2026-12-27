@@ -137,9 +137,9 @@ const paidOf = (id: string): string => {
   if (id === 'codex') return planNow() ? 'ChatGPT' : keyNow('openai') === null ? '' : KEY_WORD;
   return '';
 };
-/** **What pays for a worker's task, in a sentence's words** — what the board the chat reads says beside each task
- *  (step 4): seeing `$0.00` on a key worker mid-turn, the chat told the owner it "runs on your plan login" (2026-10-12,
- *  t15). `your API key`, `your Max plan`, `this machine`; '' where it is not Briefy's to know. */
+/** **What pays for a worker's task, in a sentence's words** — what the board the chat reads says beside each task: from
+ *  `$0.00` on a key worker mid-turn alone, the chat would say it "runs on your plan login". `your API key`, `your Max
+ *  plan`, `this machine`; '' where it is not Briefy's to know. */
 export const paysFor = (adapter: string): string => inWords(OWN[adapter]?.paid ?? paidOf(adapter));
 export const YOUR_KEY = 'your API key';
 /** A key or token kept for one CLI's agents (`/drive login`): not every one is an API key. */
@@ -245,8 +245,8 @@ const codexCandidates = (auth: AuthStatus, ctx: CandidateContext): Candidate[] =
     // Sealed (B7): the CLI's own tools and the person's MCP servers off by config, read-only — the planner's door.
     const sealed = (): Provider => codexThreadProvider({ model, answersOn, prefix: ctx.prefix, cwd: ctx.cwd, sealed: true });
     // A scripted login (evals) is no login: its turns answer as no model does, never through the real codex — kept as
-    // the front since a plan sign-in is kept at first run (2026-10-01), every typed line ran it: the owner's tokens on
-    // a local eval, a codex with no login waiting an hour on CI (E91).
+    // the front, every typed line would run it: a person's own tokens on a local eval, a codex with no login waiting on
+    // CI (E91).
     const scripted = auth.scripted === true;
     return { id: `codex-thread:${label}`, model: label, mark: OPENAI_MARK, short: label, ...tabled(label), quota: 'plan', signIn: { command: 'codex', args: ['login'] }, open: scripted ? offlineCandidate().open : open, sealed: scripted ? null : sealed };
   });
@@ -340,16 +340,14 @@ const keyCandidates = (auth: AuthStatus): Candidate[] => {
   ];
 };
 
-/** **With own calls on: your installed CLIs, and the models of each API key you keep on** (the owner, 2026-11-27: "why
- *  dont i see claude api key option", then "if i want to switch to api mode how can i do that"). The list held the CLIs
- *  alone, so a key that was on had no row anywhere — the picker offers only a key you lack — and what `/key` says of it,
- *  "its models are the api key rows in /model", named rows that were not there. A key is yours to choose as a CLI is:
+/** **With own calls on: your installed CLIs, and the models of each API key you keep on**. A list of the CLIs alone
+ *  would give a key that is on no row anywhere — the picker offers only a key you lack — and `/key` says of it "its
+ *  models are the api key rows in /model". A key is yours to choose as a CLI is:
  *  its rows stand last, under their own heading (`front.ts listCandidates`), and a chat or a task is on one only by your
  *  word — a pick, the first line's card, or the chat you chose before (`front.ts chosenBefore`).
  *
- *  **And what else is yours: a local model, and a model server you added** (2026-11-27). They had no row either, so
- *  `/model add` answered "/use openai-compat:<name>:<model> answers you on one" for a row `/use` did not know, and a
- *  machine with a local model alone was told nothing can chat. */
+ *  **And what else is yours: a local model, and a model server you added**. Without a row, `/model add` would name one
+ *  `/use` does not know, and a machine with a local model alone would be told nothing can chat. */
 export const candidates = (auth: AuthStatus, ctx: CandidateContext): Candidate[] =>
   auth.scripted === true ? [] : [...ownCliCandidates(ctx), ...acpCandidates(ctx), ...claudeBinaryCandidates(ctx), ...(auth.nativeCodex === undefined ? [] : nativeCandidates(auth.nativeCodex, ctx)), ...keyCandidates(auth), ...localCandidates(auth), ...endpointCandidates(endpointsNow())];
 

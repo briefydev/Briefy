@@ -1,7 +1,7 @@
-// A ChatGPT plan login as a front, on the codex CLI's warm process (`codex-app.ts`, task row 81): a thread opened once
-// and a turn on it per line, its words streamed as written (`codex-heard.ts`). It was `codex exec [resume]` through
-// the SDK, a process a turn that sent its answer only whole — first word 8.7–19.8 s on the owner's front, and the turn
-// open 1–2 s past its last word while the CLI exited and its log was read.
+// A ChatGPT plan login as a front, on the codex CLI's warm process (`codex-app.ts`): a thread opened once
+// and a turn on it per line, its words streamed as written (`codex-heard.ts`). `codex exec [resume]` through the SDK is
+// a process a turn that sends its answer only whole — first word at 8.7–19.8 s as measured, and the turn open 1–2 s
+// past its last word while the CLI exits and its log is read.
 import { isDeepStrictEqual } from 'node:util';
 import type { Usage as CodexUsage } from '@openai/codex-sdk';
 import { channel } from '../core/channel.js';

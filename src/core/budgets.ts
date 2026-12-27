@@ -81,8 +81,8 @@ export const SPEC = {
 export const WORKER = {
   // Every jailed worker — and the checks the verifier runs in its checkout — starts this many steps below the
   // daemon and the client on the scheduler. A worker running a repo's own `tsc` and test suite on every core is
-  // what held an idle client's loop 194 ms on this machine (E91, 2026-09-16); the owner reads that as "sometimes
-  // it's stopped". `nice(1)`'s scale, 0–19; ten leaves the worker most of an idle machine and none of a busy one.
+  // what held an idle client's loop 194 ms as measured (E91), which reads as a stopped screen. `nice(1)`'s scale, 0–19;
+  // ten leaves the worker most of an idle machine and none of a busy one.
   niceness: 10,
   poolSize: 1, // warm spares per adapter, for the whole daemon: they sit in the one repo that last had a task (P15)
   idleSpareMs: 600_000, // 10 min: a warm repo with no task this long gives its spares back, so idle costs no process
@@ -90,13 +90,13 @@ export const WORKER = {
   reclaimAfterDays: 7, // a goal merged or dropped this long ago gives back its checkout and its tasks'; branches stay
   dropWaitMs: 30_000, // `/drop` waits this long for a worker it asked to stop; past it, the reply says to drop again once it has
   turnTimeoutMs: 900_000, // a worker turn silent this long, with no tool or card running, is ended; the next worker takes its conversation up
-  // **A headless worker's shell call runs this long before the first CLI moves it to the background** (task row 62,
-  // 2026-10-04). The CLI's own clock is 120 s — read off the bundled 2.1.282 and 2.1.289 binaries: 120000, overridden by
+  // **A headless worker's shell call runs this long before the first CLI moves it to the background**. The CLI's own
+  // clock is 120 s — read off the bundled 2.1.282 and 2.1.289 binaries: 120000, overridden by
   // `BASH_DEFAULT_TIMEOUT_MS`, and the most a call may ask for stays max(600 s, this). Past it a call that may go to
   // the background does ("did not complete within its 120s timeout and was moved to the background"), and the worker
   // spends turns polling for an output it would have had. On the bench's big repos (`~/.bb`) 55 of 1,709 shell calls
-  // went there that way, every one a test, typecheck or lint run; on the owner's 99 worker sessions none did, and the
-  // 23 that went on purpose were servers the task asked to keep running — so the background itself stays on, for
+  // went there that way, every one a test, typecheck or lint run; in 99 ordinary worker sessions none did, and the 23
+  // that went on purpose were servers the task asked to keep running — so the background itself stays on, for
   // those. A call still running holds the turn's silence clock above; rooms are the developer's CLI, on its own clock.
   bashTimeoutMs: 300_000,
   firstEventMs: 300_000, // when a quiet turn is first looked at: a vendor wait or retry is said on the row from here
@@ -109,12 +109,12 @@ export const WORKER = {
   parkAfterMs: 120_000,
   parkExitMs: 10_000, // a parked client that has not exited by then is killed: it took 2 s (measured 2026-09-13)
   paneImageChars: 8_388_608, // the base64 a pane's pictures may hold (`vt-pictures.ts`); past it the oldest is let go, said in its place
-  scrollbackRows: 400, // rows kept above a worker's terminal, so the floor's live pane can be scrolled back
-  // (31.5). A VT grid holds no retired rows, so without this `total === shown` and the pane's `back` was dead:
-  // the bar never appeared and the wheel moved nothing. Found by driving it (R27, 2026-09-04).
-  // A pane read back from the store (`task.timeline`, 2026-09-25): enough of the newest events to fill those rows —
+  scrollbackRows: 400, // rows kept above a worker's terminal, so the floor's live pane can be scrolled back.
+  // A VT grid holds no retired rows, so without this `total === shown` and the pane's `back` is dead: the bar never
+  // appears and the wheel moves nothing.
+  // A pane read back from the store (`task.timeline`): enough of the newest events to fill those rows —
   // a call is two events and three rows, a note often one row per event — never the whole ledger. The longest task
-  // on the owner's store had 467 (230 KB); `kept` retires whatever is over the rows.
+  // measured had 467 (230 KB); `kept` retires whatever is over the rows.
   timelineEvents: 1000,
   siblingsShown: 8, // sibling tasks named in a brief
   estimateWindowTokens: 200_000, // the window an estimate's share is measured against when dollars are unknown
@@ -188,10 +188,10 @@ export const HOST = {
   // calls: this many run at once, that many more wait their turn — what a client queued while this loop was held (84 s
   // once) arrives together — then `busy`.
   lineChars: 8_388_608, answerChars: 67_108_864, unsentBytes: 134_217_728, behindMs: 60_000, inFlight: 64, waitingLines: 1024, // 8 MiB a request · 64 MiB an answer · 128 MiB unread
-  // **A slow daemon leaves a line in its own log** (the owner, 2026-09-16: "sometimes it's stopped"). A handler
-  // past this, or one event's fan-out to the sockets past this, is written to `daemon.log` with its name and its
-  // time — so a stall a person met is a line they can paste, not a memory. Both are ceilings nothing legitimate
-  // approaches: the slowest handlers measured on the E91 stand were git's (`task.hunks` 67 ms, `repo.state` 70 ms).
+  // **A slow daemon leaves a line in its own log**. A handler past this, or one event's fan-out to the sockets past
+  // this, is written to `daemon.log` with its name and its time — so a stall a person met is a line they can paste, not
+  // a memory. Both are ceilings nothing legitimate approaches: the slowest handlers measured on the E91 stand were
+  // git's (`task.hunks` 67 ms, `repo.state` 70 ms).
   handlerMs: 500, // one RPC handler, from the line arriving to its answer
   fanOutMs: 100, // one event written to every connection it belongs to — and the daemon's loop held this long
 } as const;
@@ -215,12 +215,12 @@ export const YOUR_FOLDERS_LOOKS = 2;
 
 /** How hard the plan's pace, the machine's load and its free memory slow new worker starts, never a running one
  *  (`core/pressure.ts`): the load a core carries before measured workers' cores shrink, a bare plan warning's share, the
- *  share of memory the OS calls free below which starts slow (S196: the owner's Mac read 45% calm), how often the
+ *  share of memory the OS calls free below which starts slow (a calm 16 GB Mac reads 45%), how often the
  *  queue is re-asked. `drops`, the streams a vendor closed on one login: `burst` sessions closed inside `sameMs` of each
  *  other are a burst, and each burst inside `holdMs` halves (`share`) the cap a start on that login meets. `holdMs` spans
- *  the ten minutes the 2026-10-28 bursts came apart (18:19:44, 18:29:45, 18:39:47, 18:49:48), so a recurring one holds.
- *  `logins`, the sessions one subscription login runs at once: that day's login dropped 2 to 4 together while it ran up
- *  to nine, beside the chat's own thread; the vendor names no number, so four is below them all. */
+ *  the ten minutes measured bursts came apart, so a recurring one holds. `logins`, the sessions one subscription login
+ *  runs at once: the login measured dropped 2 to 4 together while it ran up to nine, beside the chat's own thread; the
+ *  vendor names no number, so four is below them all. */
 export const PRESSURE = { calmPerCore: 1, warningShare: 0.5, calmFree: 0.3, sampleMs: 15_000, drops: { burst: 2, sameMs: 2_000, share: 0.5, holdMs: 900_000 }, logins: { 'codex-native': 4 } } as const;
 
 /** Memory hygiene (pain 3): what workers infer decays; a worker question is answered from memory only when sure. */
@@ -272,13 +272,12 @@ export const ESTIMATE = {
 
 /** The ceiling a goal may not cross without asking (§12 phase 2): billed dollars, and tokens beside them.
  *
- *  **Set for developers, from data** (task row 75, 2026-10-06). A ceiling is there to stop a runaway, so it sits
- *  above real work rather than inside it. Dollars are money billed — an API key, or a plan's extra usage — never a
- *  plan's list price (the first CLI's stream worker, `paid`). Its vendor's own cost guide puts one developer in one
- *  session at ~$13 an active day, 90% of them under $30 (read 2026-10-06); Briefy runs several at once. The
- *  owner's ledger at list price — what an API key would have paid — over 69 priced tasks: a task $0.68 median, a
- *  goal at most $11.81, a day at most $23.08. So $5 a goal stopped every goal they ran of more than two tasks (three of
- *  ten), and $25 a day sat under one session's 90th percentile. */
+ *  **Set for developers, from data**. A ceiling is there to stop a runaway, so it sits above real work rather than
+ *  inside it. Dollars are money billed — an API key, or a plan's extra usage — never a plan's list price (the first
+ *  CLI's stream worker, `paid`). Its vendor's own cost guide puts one developer in one session at ~$13 an active day,
+ *  90% of them under $30; Briefy runs several at once. One ledger at list price — what an API key would have paid —
+ *  over 69 priced tasks: a task $0.68 median, a goal at most $11.81, a day at most $23.08. So $5 a goal would stop
+ *  goals of more than two tasks, and $25 a day sits under one session's 90th percentile. */
 export const BUDGET = {
   perGoalUsd: 20, // a goal's billed spend: about twice the dearest goal on record, a typical goal of ~7 tasks at the 90th percentile
   perDayUsd: 50, // everything this daemon bills in a day: above one session's 90th percentile, twice the busiest day on record
@@ -397,19 +396,19 @@ export const UI = {
   keyEchoMs: 16, // one frame at 60Hz, from the byte arriving to the bytes going out for it (§6, E77). A
   // keystroke that takes longer than a frame to appear is a keystroke you can feel, and the composer repaints
   // locally — no daemon round trip is on this path at all, which is what makes 16 ms an honest ceiling.
-  // **The stall detector's three ceilings** (`engine/stalls.ts`; the owner, 2026-09-16: "sometimes it's stopped,
-  // not scrolling"). Each is far above what the client does — E91 measures input→paint at a p95 under 15 ms and
-  // the loop's drift under 12 ms with a worker streaming — so a line in `client.log` is a stall a person felt,
-  // never the client's own rhythm. A tenth of a second is where a screen stops reading as live.
+  // **The stall detector's three ceilings** (`engine/stalls.ts`). Each is far above what the client does — E91 measures
+  // input→paint at a p95 under 15 ms and the loop's drift under 12 ms with a worker streaming — so a line in
+  // `client.log` is a stall a person felt, never the client's own rhythm. A tenth of a second is where a screen stops
+  // reading as live.
   lagMs: 100, // the event loop's own drift on `core/drift.ts`'s tick: something ran this long without yielding
   inputPaintMs: 100, // from an input arriving to the frame for it going out to the terminal
   rpcMs: 500, // one call to the daemon awaited this long — nothing on the key path awaits one at all (R1)
 } as const;
 
-/** The client's socket to the daemon (`ui/client.ts`, `engine/reconnect.ts`; T36, tasks 2026-09-20). The owner's
- *  screen held its last frame for an hour after `dev:restart` had swapped the daemon under it: no socket left,
- *  every call pending forever, nothing said. These are the clocks that end that, and that tell a daemon still running
- *  but blocked ("Briefy is busy", its `status` unanswered) from one killed or replaced (gone within a second). */
+/** The client's socket to the daemon (`ui/client.ts`, `engine/reconnect.ts`). A daemon swapped under a client leaves it
+ *  with no socket and every call pending, its last frame held and nothing said. These are the clocks that end that, and
+ *  that tell a daemon still running but blocked ("Briefy is busy", its `status` unanswered) from one killed or replaced
+ *  (gone within a second). */
 export const CLIENT = {
   deadAfterMs: 5_000, // a call unanswered this long, with nothing arriving on the socket, is asked about
   // …and a probe nothing answers within this is the socket's death — unless its daemon still runs: "Briefy is busy".

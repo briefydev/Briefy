@@ -74,8 +74,8 @@ describe('the folders briefy refuses to make a repo', () => {
     expect(said).toContain('and 1 more');
   });
 
-  // The owner, 2026-11-29: a person who drops files where no project lives is offered a new one, never a dead end —
-  // and the folders Briefy keeps projects in hold many, so neither is one of them, while a project inside is.
+  // A person who drops files where no project lives is offered a new one, never a dead end — and the folders Briefy
+  // keeps projects in hold many, so neither is one of them, while a project inside is.
   it('refuses the folder Briefy keeps projects in, and starts a project from every place no project lives but a synced one', () => {
     const root = join(home, 'Briefy');
     mkdirSync(join(root, 'Spring Sale'), { recursive: true });

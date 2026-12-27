@@ -30,7 +30,7 @@ export const fakeOpenai = (answer: (url: string, form: URLSearchParams) => Respo
 
 const AN_HOUR_MS = 3_600_000;
 
-/** S206, word for word: what Codex said the evening the owner's ChatGPT connection hit its sharing limit (2026-10-17). */
+/** Word for word: what Codex says when a ChatGPT connection hits its sharing limit. */
 export const SPENT_PLAN = 'stream disconnected before completion: The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.';
 /** The plan those words are about. */
 export const SPENT_SPEC: KeySpec = specOf('openai');

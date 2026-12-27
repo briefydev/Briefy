@@ -397,15 +397,15 @@ export const memoryParams = z.object({ kind: z.string().default('') });
 export const readParams = z.object({ path: z.string().min(1) });
 export const previewResult = z.object({ path: z.string(), bytes: z.number(), text: z.string(), lines: z.number(), truncated: z.boolean(), image: z.object({ width: z.number(), height: z.number(), base64: z.string() }).nullable() });
 export type PreviewResult = z.infer<typeof previewResult>;
-/** `task.image` (the owner, 2026-11-24: see a task's pictures from the phone): one picture from a task's checkout, or one
- *  a phone sent with a line, made small enough to cross the relay in one sealed message (`harness/task-image.ts`). */
+/** `task.image`: one picture from a task's checkout, or one a phone sent with a line, made small enough to cross the
+ *  relay in one sealed message (`harness/task-image.ts`). */
 export const imageParams = z.object({ taskId: z.string().min(1), path: z.string().min(1) });
 /** The most base64 characters one picture carries: past it the Mac makes the picture smaller, or refuses it. */
 export const TASK_IMAGE_CHARS = 200_000;
 export const taskImageResult = z.object({ path: z.string(), mediaType: wireEnum(['image/jpeg', 'image/png']), width: z.number(), height: z.number(), /** The file's own size on disk, before it was made smaller. */ bytes: z.number(), base64: z.string().max(TASK_IMAGE_CHARS) });
 export type TaskImage = z.infer<typeof taskImageResult>;
-/** `project.roots` and `project.create` (the owner, 2026-11-24: start a project from the phone). A caller never names a
- *  path: it picks a place by the id this Mac listed, and the Mac makes the folder there (`harness/project-create.ts`). */
+/** `project.roots` and `project.create`: a project started from the phone. A caller never names a path: it picks a
+ *  place by the id this Mac listed, and the Mac makes the folder there (`harness/project-create.ts`). */
 export type ProjectRootWire = { readonly id: string; readonly label: string; /** This Mac takes `files` with `project.create`. */ readonly files: true };
 const projectFile = z.object({ path: z.string(), text: z.string() });
 export type ProjectFile = Readonly<z.infer<typeof projectFile>>;

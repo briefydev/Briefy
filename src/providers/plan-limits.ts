@@ -16,9 +16,9 @@ export type PlanLimit = { readonly status: 'allowed' | 'allowed_warning' | 'reje
 export const USAGE_LIMIT = 'usage limit';
 
 /** **When a shut window reopens, in milliseconds** — what every reader of `resetsAt` compares with `Date.now()`
- *  (`harness/quota.ts`). The SDK's type names no unit, and the owner's daemon kept 1791277200 (2026-10-02): seconds,
- *  2026-10-06. Read as milliseconds, a window the vendor shut was over before it began, and no backoff held (row 53).
- *  A time in seconds is below 10^12 until the year 33658, and one in milliseconds above it since 2001. */
+ *  (`harness/quota.ts`). The SDK's type names no unit, and a value seen is 1791277200: seconds. Read as milliseconds, a
+ *  window the vendor shut is over before it begins, and no backoff holds. A time in seconds is below 10^12 until the
+ *  year 33658, and one in milliseconds above it since 2001. */
 const SECONDS_BELOW = 1e12;
 const MS = 1000;
 const inMs = (at: number): number => (at < SECONDS_BELOW ? at * MS : at);
@@ -68,9 +68,9 @@ export const planSpent = (adapter: string): { readonly resetsAt: number | null; 
   return s === undefined ? null : { resetsAt: s.resetsAt, until: s.tried ?? s.resetsAt ?? s.heardAt + QUOTA.unnamedMs };
 };
 
-/** **Your word that the plan is open again** (the owner, 2026-10-17 22:01: "its reset now", typed on its card just after
- *  ChatGPT's own reset): its hold lifted, so the next call tries it once — answered, the plan is back (`keys.ts planBack`);
- *  refused, it is held again (`workers/openai-usage.ts`). Kept as heard until then, so that answer is heard as the plan back. */
+/** **Your word that the plan is open again**, typed on its card just after the vendor's own reset: its hold lifted, so
+ *  the next call tries it once — answered, the plan is back (`keys.ts planBack`); refused, it is held again
+ *  (`workers/openai-usage.ts`). Kept as heard until then, so that answer is heard as the plan back. */
 export const planTry = (adapter: string, now = Date.now()): void => {
   const s = spent.get(adapter);
   if (s !== undefined) spent.set(adapter, { ...s, tried: now });

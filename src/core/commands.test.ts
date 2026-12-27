@@ -23,42 +23,15 @@ describe('the registry is in group order', () => {
     expect(runs).toEqual(GROUPS.filter((g) => runs.includes(g)));
   });
 
-  // Pass 4 cut twenty and hid five. The number is **counted here**, so the day it changes the test says so —
-  // this repo has already carried "46 in one registry" in prose while the registry held 47.
-  // `/models` came back typed on 2026-09-18 (D18, the owner's word: "`/models` says which and why") — off the
-  // menu like its siblings, because the picker is still where a choice is made. `/browser` joined the menu with
-  // the paired Chrome (T3, 2026-09-18): pairing is a thing to do, and the row it explains is on every sidebar.
-  // `/login` joined with the sealed login (T43, 2026-09-21): keeping a site's password is a thing to do, and the
-  // one place the password is typed has to be findable.
-  // `/race` and `/every` joined on 2026-09-26: the best of every model at once, and a line on a clock.
-  // `/linear` and `/slack` joined on 2026-09-27 (plan step 2c): connecting a door is a thing to do, and the one place
-  // its key is typed has to be findable.
-  // `/audit` joined on 2026-09-27 (plan step 3): the repo's own dependency audit, on demand, is a thing to do here.
-  // `/room` and `/done` joined on 2026-09-27 (rooms task row 4): your own CLI in a room of its own, and its work
-  // checked and read by another model, are things to do here.
-  // `/turns`, `/undo` and `/again` joined on 2026-09-27 (rooms task row 6): a room's turns read, taken back, and tried
-  // in another CLI are things to do here.
-  // `/settings` joined on 2026-10-01 (task row 28): every setting in one dialog is a thing to do here; `/marks`, the
-  // setting the client used to hold alone, is typed-only like `/theme` beside it — its surface is that dialog.
-  // `/failures` joined on 2026-10-01 (task row 32): what keeps going wrong, counted by cause, is a thing to ask here.
-  // `/import` joined on 2026-10-03 (task row 52): bringing in what you already taught your own CLIs is a thing to do.
-  // `/drive` took `/room`'s place on 2026-10-04 (task row 64: "room" leaves the screen); `/room` stays typed, off the
-  // menu, its old name. `/chatgpt` joined, typed, on 2026-10-09 (task row 106): Briefy's own ChatGPT plan, from settings.
-  // `/key` joined the menu on 2026-10-09 (task row 109): your own API key, pasted once, is a thing to do here.
-  // `/into` joined the menu on 2026-10-10 (task row 123): the branch a task lands on, changed by you, is a thing to do here.
-  // `/first` joined the menu on 2026-10-17 (S58): putting a queued task ahead of every rank is the owner's override.
-  // `/dismiss` came back typed, off the menu, on 2026-10-17 (S155): the chat, `briefy say` and an MCP host have no review pane.
-  // `/ledger` joined the menu on 2026-10-18 (Part D of the owner's 2026-10-17 goal): the owner sees and corrects it.
-  // `/recheck` joined the menu on 2026-10-18 (S151/S178): a failed goal's own checks run again is a thing to do here.
-  // `/remove` came typed, off the menu, on 2026-10-28: the row menu's `remove from the crew` for the chat, `briefy say` and
-  // an MCP host, which have no row menu (g171 waited on #2348, and only ^A X in the client could take it off the board).
-  // `/show` came typed, off the menu, on 2026-11-29: a file or folder of the project in the person's Finder — the chat's
-  // jailed shell reaches no app, so its act and a typed line share this one way (`harness/show-file.ts`).
-  // `/update` came on the menu on 2026-12-11: what the status line's update pill runs — a check now, and where it stands.
-  // `/plan` left on 2026-12-13: Briefy plans nothing itself; the chat lists several pieces as linked tasks on one goal.
-  // `/ledger` went from the menu on 2026-12-13, with the chat's ledger: the conversation is the chat CLI's own.
-  // `/own-calls` left on 2026-12-13: Briefy's own calls always run in workers, code rules and the chat's turn.
-  // `/tests` left on 2026-12-16: a worker writes its own tests.
+  // The numbers are **counted here**, so the day one changes the test says so.
+  //
+  // On the menu is what a person does here, and what has to be findable: the one place a site's password or a door's
+  // key is typed (`/login`, `/key`, `/linear`, `/slack`), and `/first`, the user's override of every rank.
+  //
+  // Typed only is what another surface already offers, or an old name: `/models`, since the picker is where a choice is
+  // made; `/theme` and `/marks`, whose surface is the settings dialog; `/room`, the old name of `/drive`; `/dismiss` and
+  // `/remove`, for the chat, `briefy say` and an MCP host, which have no review pane and no row menu; and `/show`, since
+  // the chat's jailed shell reaches no app, so its act and a typed line share one way (`harness/show-file.ts`).
   it('is sixty-nine, of which the menu lists fifty-two', () => {
     expect(COMMANDS).toHaveLength(69);
     expect(MENU_COMMANDS).toHaveLength(52);
@@ -69,8 +42,8 @@ describe('the registry is in group order', () => {
     expect(commandNamed('/own-calls')).toBeNull();
   });
 
-  // 2026-12-12, the owner: professional wording in every flow. A command says what it does in one short line, as
-  // the leading coding CLIs' and gh's lists do; the options and the why are `more`, which `/help <command>` shows under it.
+  // Professional wording in every flow. A command says what it does in one short line, as the leading coding CLIs' and
+  // gh's lists do; the options and the why are `more`, which `/help <command>` shows under it.
   it('says every command in one short line, sentence case and no period, and keeps the rest for /help <command>', () => {
     for (const c of COMMANDS) {
       expect(c.help, c.name).toMatch(/^[A-Z][^\n]*[^.;:]$/u);
