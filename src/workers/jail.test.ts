@@ -234,7 +234,7 @@ describe('the jail', () => {
     expect([keptFromWorkers(picture), keptFromWorkers(join(paths.home, 'keys.json'))]).toEqual([false, true]);
   });
 
-  // The two halves of what a worker never reads, told apart for the chat's own commands (the owner, 2026-12-16).
+  // The two halves of what a worker never reads, told apart for the chat's own commands.
   it('tells a secret place from Briefy’s own home, and opens files of that home to reads alone where a jail asks, on both backends', () => {
     const places = ['/Users/dev/.ssh/id_rsa', paths.db, join(paths.worktrees, 'app', 'a.ts'), join(paths.home, 'drops', 'x.png')];
     expect(places.map((p) => [secretPlace(p, '/Users/dev'), ownHome(p), keptFromWorkers(p, '/Users/dev')])).toEqual([[true, false, true], [false, true, true], [false, false, false], [false, false, false]]);
@@ -794,7 +794,7 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
   });
 
   // Every confined command steps down the scheduler first (`nice -n WORKER.niceness`, outside the sandbox), so a
-  // worker's own test suite never holds the client's loop — the 194 ms the owner read as "it stopped" (E91).
+  // worker's own test suite never holds the client's loop — 194 ms of that reads as "it stopped".
   onHost('gives a proxied jail on Linux a network of its own whose one way out is the proxy, for every process in it (the Linux proof)', async () => {
     const wt = await tempDir();
     const way = egressBridgeFor(47124);

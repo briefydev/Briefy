@@ -103,8 +103,8 @@ describe('which codex a Codex exec task runs on, by whether anyone can be asked'
     writeFileSync(join(folder, 'codex'), `#!/bin/sh\necho 'codex-cli ${version}'\n`, { mode: 0o755 });
     return join(folder, 'codex');
   };
-  /** The owner's machine: the exec SDK's own codex in its package beside a made-up copy of Briefy, yours on the PATH,
-   *  each asked its version once (as a refresh asks both), and yours the newer the refresh picked. */
+  /** A machine with two installs: the exec SDK's own codex in its package beside a made-up copy of Briefy, yours on the
+   *  PATH, each asked its version once (as a refresh asks both), and yours the newer the refresh picked. */
   const machine = async (name: string, says: { readonly bundled: string; readonly yours: string }): Promise<{ readonly bundled: string; readonly yours: string }> => {
     const at = join(root, name), pkg = join(at, 'node_modules', '@openai', `codex-${process.platform}-${process.arch}`);
     vi.stubEnv('PATH', join(at, 'bin'));

@@ -1,9 +1,8 @@
-// **Briefy's own co-author line** (the owner, 2026-10-15, for the public launch): the one place it is spelled. It lives
-// beside the workers because the trailer's own word is one the repo's pre-commit hook keeps to integration code (R18);
-// everything else imports it. It names no person and carries no token, and each agent's CLI keeps its own line beside
-// it, as that CLI writes it. Whether it goes in is `core/prefer.ts creditsBriefy`, read through `harness/credit.ts`.
-// Whose name it carries is the repo's `.briefy.json` `identity` (`harness/checks.ts declaredIdentity`), Briefy's own
-// where it names none.
+// **Briefy's own co-author line**: the one place it is spelled. It lives beside the workers because the trailer's own
+// word is one the repo's pre-commit hook keeps to integration code; everything else imports it. It names no
+// person and carries no token, and each agent's CLI keeps its own line beside it, as that CLI writes it. Whether it
+// goes in is `core/prefer.ts creditsBriefy`, read through `harness/credit.ts`. Whose name it carries is the repo's
+// `.briefy.json` `identity` (`harness/checks.ts declaredIdentity`), Briefy's own where it names none.
 import { err, ok, type Result } from '../core/result.js';
 
 const TOKEN = 'Co-authored-by';

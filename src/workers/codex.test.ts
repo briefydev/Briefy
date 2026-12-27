@@ -179,7 +179,7 @@ async function* specReply(source: string, text: string | null, report?: ReportCo
   }
 }
 
-// The owner, 2026-10-23 (a call showed only once it had ended): the SDK's own `item.started` draws the call from its
+// A call shows from its start, not only once it has ended: the SDK's own `item.started` draws the call from its
 // start, `item.updated` its last lines as they grow, and its end only the answer — as the app-server path does.
 describe('a codex call on the SDK path, as it runs', () => {
   const running = (output: string): ThreadEvent => ({ type: 'item.updated', item: { id: 'c1', type: 'command_execution', command: 'npm test', aggregated_output: output, status: 'in_progress' } });

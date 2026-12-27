@@ -1,20 +1,19 @@
-// **Old tool output, masked** (task row 32, lever 3). On the owner's store the workers read about 60 tokens for every
-// one they wrote, and a three-line fix on E162 moved 852k. Most of what a long session re-reads is tool output it
-// has already acted on. "The Complexity Trap" (Lindenbauer et al., NeurIPS 2025 DL4Code) measured the plain answer on
-// SWE-bench Verified: replace every observation but the newest M = 10 with a placeholder, and cost halves while the
-// solve rate matches LLM summarisation. This is that, for Briefy's own loop (`raw.ts`) and the chat it keeps
-// (`harness/turn.ts`), where the history is ours — and only once the model's window is filling: until then a file read
-// early is still in front of it.
+// **Old tool output, masked**. Workers read about 60 tokens for every one they write (measured on a real store), and a
+// three-line fix can move 852k. Most of what a long session re-reads is tool output it has already acted on. "The
+// Complexity Trap" (Lindenbauer et al., NeurIPS 2025 DL4Code) measured the plain answer on SWE-bench Verified: replace
+// every observation but the newest M = 10 with a placeholder, and cost halves while the solve rate matches LLM
+// summarisation. This is that, for Briefy's own loop (`raw.ts`) and the chat it keeps (`harness/turn.ts`), where the
+// history is ours — and only once the model's window is filling: until then a file read early is still in front of it.
 //
 // **In steps, for the cache.** A window that slides every round changes the prompt at the oldest kept output each
 // round, so nothing after it is a cache hit again. The cut moves only when 2·M outputs stand unmasked, back to M: the
 // prompt then holds still for M rounds at a time. The model's own words and calls are never touched.
 //
-// **On the vendor's side where it can** (task row 52). A path whose API clears old tool results itself is sent the
+// **On the vendor's side where it can**. A path whose API clears old tool results itself is sent the
 // history whole and told how many to clear: an output edited on our side voids every thinking block the model
 // sealed after it — the Messages API refuses such a request on accounts made since 2026-08-31 — and the API's own
-// clearing voids nothing (its context-editing and preserved-thinking docs, read 2026-10-03). Every other path is
-// shown the outputs masked here, in the same steps.
+// clearing voids nothing (its context-editing and preserved-thinking docs). Every other path is shown the outputs
+// masked here, in the same steps.
 import type { ChatMessage, ChatRequest, Provider } from '../providers/types.js';
 
 export const MASKED = '[older tool output omitted — run the tool again if you need it]';

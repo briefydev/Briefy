@@ -64,10 +64,9 @@ const toolsOf = (report: ReportContext | undefined) => report === undefined ? TO
 
 type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly error: string | null; /** The status the API answered the failed round with, where it answered. */ readonly status?: number | undefined; readonly fault?: Fault | undefined; readonly cause?: Cause | undefined; readonly invocationId: string | null; readonly usageKnown: boolean; readonly finish: Finish; readonly cap: number };
 
-/** **What a round streams before it ends** (the owner, 2026-10-23: an API worker's words showed only once its round was
- *  over): its words as they come, the call it is writing (`calling.ts`), its thought opening and closing, and what its
- *  path says that Briefy does not model — the chat's own reading of the same stream, said on the worker's pane. Null for
- *  what is the round's end, not its news. */
+/** **What a round streams before it ends**: its words as they come, the call it is writing (`calling.ts`), its thought
+ *  opening and closing, and what its path says that Briefy does not model — the chat's own reading of the same stream,
+ *  said on the worker's pane. Null for what is the round's end, not its news. */
 const liveOf = (ev: StreamEvent): WorkerEvent | null => {
   if (ev.type === 'delta') return ev.text === '' ? null : { type: 'text', text: ev.text };
   if (ev.type === 'calling') return { type: 'calling', id: ev.id, name: ev.name, input: ev.input, lines: ev.lines };

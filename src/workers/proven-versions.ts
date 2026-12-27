@@ -1,10 +1,10 @@
-// **The CLI versions proved on this machine** (the owner, 2026-11-28). A route's controls are tested on the versions
-// Briefy ships a record of (`adapter.ts TESTED_ON`), and a CLI that updates itself is past that record within days: the
-// plan card's first answer put the dial at full-auto and every task was held on a version one patch newer. The plan
-// asks to "establish action interception, cancellation, usage reporting" for each version, not to wait for a release
-// that lists it. So a version outside the shipped range is proved where it runs — by Briefy's own check of its controls
-// (`harness/route-proof.ts`), or by work that ran on it with someone there to answer — and the proof is kept here, in
-// the home, one file. Unattended work on a version with no proof is held as before (`route-versions.ts`).
+// **The CLI versions proved on this machine**. A route's controls are tested on the versions Briefy ships a record of
+// (`adapter.ts TESTED_ON`), and a CLI that updates itself is past that record within days: with the dial at full-auto,
+// every task would be held on a version one patch newer. What each version needs is its action interception,
+// cancellation and usage reporting established, not a release that lists it. So a version outside the shipped range is
+// proved where it runs — by Briefy's own check of its controls (`harness/route-proof.ts`), or by work that ran on it
+// with someone there to answer — and the proof is kept here, in the home, one file. Unattended work on a version with
+// no proof is held as before (`route-versions.ts`).
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';

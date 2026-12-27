@@ -1,7 +1,7 @@
-// Where a room holder of each protocol lives under the home (scale step 3, the owner 2026-10-22: "Move each at idle").
-// A holder runs its own frozen copy of the code (`keeper-snapshot.ts`), so an older one can outlive an update; it keeps
-// the files of its protocol, and the new daemon starts the current one beside it — never two programs on one room's
-// session: each room moves from the old holder at its idle (`keeper-client.ts`). Protocol 1 kept the names it always had.
+// Where a room holder of each protocol lives under the home. A holder runs its own frozen copy of the code
+// (`keeper-snapshot.ts`), so an older one can outlive an update; it keeps the files of its protocol, and the new daemon
+// starts the current one beside it — never two programs on one room's session: each room moves from the old holder at
+// its idle (`keeper-client.ts`). Protocol 1 kept the names it always had.
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { paths } from '../core/paths.js';

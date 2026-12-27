@@ -30,9 +30,9 @@ if ((process.env['BRIEFY_HOME'] ?? '') === '') throw new Error('test fixtures ne
  *  four test files had written this literal out, and each new field on `Compiled` had to be added to all four). */
 export const NO_RULES: Compiled = { rules: '', card: '', feedback: '', profile: '', dropped: {} };
 
-/** Every folder `tempDir` made, removed as the process exits (task row 83). Inside the runners' own roots (`vitest.config.ts`,
- *  `scripts/evals.sh`) the root goes anyway; an eval or a trace started by hand writes into the developer's own temp dir,
- *  and 217 of these sat in the owner's on 2026-10-07, a night's run apiece. */
+/** Every folder `tempDir` made, removed as the process exits. Inside the runners' own roots (`vitest.config.ts`,
+ *  `scripts/evals.sh`) the root goes anyway; an eval or a trace started by hand writes into the developer's own temp
+ *  dir, where they would pile up. */
 const made = new Set<string>();
 
 export const tempDir = async (): Promise<string> => {

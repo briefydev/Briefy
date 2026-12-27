@@ -395,15 +395,15 @@ describe('worker environment', () => {
     expect(leaked(base)).toEqual([]);
   });
 
-  // The owner, 2026-10-18 ("it should auto clean its mess"): what a worker starts is the daemon's, by the daemon's mark,
-  // so the sweep finds it once the daemon is gone (`owned.ts`). The scrub dropped it, and with it every such process.
+  // What a worker starts is the daemon's, by the daemon's mark, so the sweep finds it once the daemon is gone
+  // (`owned.ts`). So the scrub keeps it.
   it('keeps the owner mark through the scrub, so what a worker starts is found by the sweep', () => {
     const marked = { PATH: '/bin', BRIEFY_OWNER: '41.1792339780', BRIEFY_BORN: '1' };
     expect(workerEnv(marked)).toEqual(marked);
   });
 
-  // The owner's #74 (2026-09-16): a worker served its build on 5000, the port macOS AirPlay holds, and read the
-  // 403 that came back as its own. The port a worker is given is one nothing holds, and it reads it as `PORT`.
+  // A worker that served its build on 5000, the port macOS AirPlay holds, would read the 403 that comes back as its
+  // own. The port a worker is given is one nothing holds, and it reads it as `PORT`.
   onHost('hands a worker a loopback port nothing holds, as PORT, beside the scrubbed names and its one other word', async () => {
     const port = await freePort();
     expect(ownPort(port)).toBe(true);
@@ -477,8 +477,8 @@ describe('worker environment', () => {
     }
   });
 
-  // S196: eslint held 650 MB beside four workers. A check's heap is capped and its pools run few threads; a worker's
-  // own environment is left as it was, and a heap cap the owner set is theirs.
+  // A check's heap is capped and its pools run few threads; a worker's own environment is left as it was, and a heap
+  // cap the user set is theirs.
   it('runs a check with a capped heap and few threads, alone with neither, and keeps a heap cap the owner set', () => {
     vi.stubEnv('NODE_OPTIONS', '--enable-source-maps');
     try {
@@ -854,7 +854,7 @@ describe('the folder a daemon’s successor starts in', () => {
 // daemon it started, and the daemon to its update's successor. A real child is started through the one launch.
 describe('a daemon starts without a Claude session\'s vars (S144)', () => {
   const SESSION = { CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SSE_PORT: '4242', CLAUDE_CODE_SESSION_ID: 's-1', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/tmp/session', CLAUDE_PID: '77', CLAUDE_CONFIG_DIR_OLD: '/tmp/old', CLAUDE_AGENT_SDK_VERSION: '0.9.0', AI_AGENT: 'claude-code' };
-  // CLAUDE_CONFIG_DIR is the owner's own home for their CLI, which the daemon reads (`login-homes.ts claudeHome`).
+  // CLAUDE_CONFIG_DIR is the user's own home for their CLI, which the daemon reads (`login-homes.ts claudeHome`).
   const KEPT = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: '/home/owner', ANTHROPIC_API_KEY: 'sk-ant-owner', OPENAI_API_KEY: 'sk-owner', BRIEFY_HOME: '/tmp/briefy-home', BRIEFY_JAILED: '1', CLAUDE_CONFIG_DIR: '/home/owner/.claude-work', MY_CLAUDE_NOTE: 'not a mark', CLAUDECODEX: 'not a mark' };
 
   it('drops every session mark from the child and keeps every other entry as it was', async () => {

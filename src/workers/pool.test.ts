@@ -114,9 +114,8 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
  *  process per worker running in its checkout, the way every adapter's client does. */
 type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held' | 'started' | 'ranSandboxed'>> & { /** What every card is answered; a yes where unsaid. */ readonly answer?: Decision; readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'terminalOf' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
-// **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
-// stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
-// left one behind: 66 of them, parentless since Oct 14, 171 MB, killed by hand. Now each one is killed as its test
+// **No stand outlives its test**. Were a worker's close all that stops its process, a worker the pool never closes — a
+// spare, a test cut short by a failure or its timeout — would leave one behind. So each one is killed as its test
 // ends, however it ends, and each one leaves of itself once the test process that started it is gone.
 /** This file's run, on every stand's mark, so the last test can ask `ps` for any left. */
 const RUN = `pool-stand-${randomBytes(4).toString('hex')}`;
@@ -611,8 +610,8 @@ describe('a finished task’s worker', () => {
   });
 });
 
-// 2026-10-20: after weeks of work 187 finished checkouts filled the owner's disk. One that ends clean, where a spare is
-// wanted, is that spare (`slots.ts slotFrom`): the next task starts in it, with no new checkout cut.
+// Finished checkouts would fill the disk over weeks of work. One that ends clean, where a spare is wanted, is that
+// spare (`slots.ts slotFrom`): the next task starts in it, with no new checkout cut.
 describe('a finished task’s checkout', () => {
   /** A task's checkout, parked, on a pool that wanted no spare when the task took it and wants one now. */
   const finished = async (files: Readonly<Record<string, string>> = {}, on?: string): Promise<PoolStand & { readonly lease: Leased }> => {
@@ -1474,7 +1473,7 @@ describe('spares belong to the daemon, not to each repo', () => {
     b.touch();
     a.leave();
     a.touch();
-    // The owner detached repo A: B keeps the warmth and its spares, and A is warm nowhere.
+    // The user detached repo A: B keeps the warmth and its spares, and A is warm nowhere.
     expect(released).toEqual([]);
     expect(b.warm()).toBe(true);
     expect(a.warm()).toBe(false);

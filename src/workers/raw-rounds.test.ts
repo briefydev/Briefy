@@ -1,7 +1,6 @@
-// A raw worker's leg has no round cap, as a plain agent's turn has none (the owner, 2026-12-13): 0.1.9 stopped it at forty
-// rounds and told it "This is your last round here". Each request is still held to its task's money room before it is
-// sent. A round that calls nothing and hands nothing back is told once to carry on; a second in a row ends the leg, its
-// words in prose taken as the report, so its work is kept and checked.
+// A raw worker's leg has no round cap, as a plain agent's turn has none. Each request is still held to its task's money
+// room before it is sent. A round that calls nothing and hands nothing back is told once to carry on; a second in a row
+// ends the leg, its words in prose taken as the report, so its work is kept and checked.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RAW } from '../core/budgets.js';
 import { HAS_THE_MODEL, LOADS_FIRST, saidUntilFirst, WAITS_FOR_MODEL } from '../providers/model-turns.js';

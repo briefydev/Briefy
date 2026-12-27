@@ -79,19 +79,17 @@ export const reportSchema = z.object({
    *  bends the test, special-cases the input or deletes the check; offered one, GPT-5's cheating there fell from
    *  54 % to 9 %. Absent or empty: no conflict. A report that names one is never verified as done (`conflict.ts`). */
   conflict: z.string().optional(),
-  /** Each side of `conflict`, in the worker's own words, one line each: the choices on the owner's card beside kill
-   *  (S56). Named by the worker rather than cut out of the conflict's prose, which split on a word mid-sentence
-   *  ("…; the test conflicts with it") offered the owner a fragment and a pronoun. Optional for the reason `brief` is. */
+  /** Each side of `conflict`, in the worker's own words, one line each: the choices on the user's card beside kill.
+   *  Named by the worker rather than cut out of the conflict's prose, which split on a word mid-sentence ("…; the test
+   *  conflicts with it") would offer the user a fragment and a pronoun. Optional for the reason `brief` is. */
   conflict_sides: z.array(z.string()).optional(),
-  /** **What the work stood on, and what it found wrong** (row 52): the ids the brief prints beside each recalled
+  /** **What the work stood on, and what it found wrong**: the ids the brief prints beside each recalled
    *  fact. A task that passes renews the facts it used, and a fact found wrong is shortened or said
-   *  (`memory/use.ts`) — on the owner's store not one of 61 worker facts had ever been reconfirmed (2026-10-03),
-   *  because a worker repeating a lesson rewords it and only an exact repeat renewed one. Optional for the reason
-   *  `brief` is. */
+   *  (`memory/use.ts`) — renewed by an exact repeat alone, not one of 61 worker facts on a real store was ever
+   *  reconfirmed, because a worker repeating a lesson rewords it. Optional for the reason `brief` is. */
   facts_used: z.array(z.number().int().nonnegative()).optional(),
   facts_wrong: z.array(z.object({ id: z.number().int().nonnegative(), why: z.string() })).optional(),
-  /** **Risks or follow-ups**, one line each — the report face's last section (the owner, 2026-10-15). Optional for
-   *  the reason `brief` is. */
+  /** **Risks or follow-ups**, one line each — the report face's last section. Optional for the reason `brief` is. */
   risks: z.array(z.string()).optional(),
   /** The worker's reasoning: the story a summary used to be. The trace keeps it; the report face never draws it. */
   notes: z.string().optional(),
@@ -174,9 +172,9 @@ export type Tick = 'met' | 'unmet' | 'moot';
 export const tickOf = (d: Pick<Criterion, 'met' | 'applies'>): Tick => (d.applies === false ? 'moot' : d.met ? 'met' : 'unmet');
 /** A report's confidence as every surface says it (R7): `unknown` where the worker left it out (S80), else `shown`. */
 export const confidenceOf = (c: Report['confidence'], shown: (n: number) => string = String): string => (c === null ? 'unknown' : shown(c));
-/** **A report's summary is its headline** (the owner, 2026-10-15: reports read as raw-text stories). The schema said
- *  "one or two sentences" and nothing held it: #286's ran to 16,013 characters, and the report screen and the done
- *  line printed it whole. One line, under this, saying what changed; the reasoning goes in `notes`. */
+/** **A report's summary is its headline**. A schema that says "one or two sentences" does not hold it: one ran to
+ *  16,013 characters, and the report screen and the done line print it whole. One line, under this, saying what
+ *  changed; the reasoning goes in `notes`. */
 export const HEADLINE_CHARS = 90;
 
 const HASH = /^[0-9a-f]{7,40}$/u;
@@ -260,9 +258,9 @@ export const headlineOf = (summary: string): string => {
   return said === '' && first.trim() !== '' ? NO_HEADLINE : clipWords(said, HEADLINE_CHARS);
 };
 
-/** **The bound's last answer** (the owner, 2026-10-15): a summary that is still not a headline — a worker's second
- *  story, or a room's CLI, which nothing sends back to — becomes its headline, the whole of it kept in `notes` for the
- *  trace. One reading for `harness/dispute.ts` and `harness/room-done.ts` alike (R7). */
+/** **The bound's last answer**: a summary that is still not a headline — a worker's second story, or a room's CLI,
+ *  which nothing sends back to — becomes its headline, the whole of it kept in `notes` for the trace. One reading for
+ *  `harness/dispute.ts` and `harness/room-done.ts` alike. */
 export const cutToHeadline = (report: Report): Report =>
   headlineFault(report.summary) === '' ? report : { ...report, summary: headlineOf(report.summary), notes: [report.notes ?? '', report.summary].filter((n) => n !== '').join('\n\n') };
 
@@ -455,9 +453,9 @@ export const reportIn = (stored: string | null): Report | null => {
  *  board, the done line and a pull request's title; `changes` the report's file rows and the verifier's claimed-files
  *  check (`committed.ts`); `commit` the commit Briefy makes (`harness/salvage.ts`); `brief` the verifier's identity
  *  check; `done_when`, `needs_answer`, `open_questions` and `risks` the report face; `decisions` what a dependent task is handed
- *  (`harness/goal-waits.ts`); `notes` an answer's text and the trace; `conflict` the owner's card
- *  (`harness/conflict.ts`). The push sentence is the publishing gate's, and a checkpoint is how unfinished work is handed
- *  over (`harness/rotation.ts`). */
+ *  (`harness/goal-waits.ts`); `notes` an answer's text and the trace; `conflict` the user's card
+ *  (`harness/conflict.ts`). The push sentence is the publishing gate's, and a checkpoint is how unfinished work is
+ *  handed over (`harness/rotation.ts`). */
 export const REPORT_PROMPT =
   `Work until done, then output kind "report": summary, one line saying what changed; changes, a few words for each file you changed; commit, ${COMMIT_SAID}; and brief, the brief id you were given, copied exactly. Briefy commits your uncommitted work with that message when you report and reads the files from your commits, so you do not need to run git add or git commit. Do not push or open a pull request yourself, even where the task asks for one: Briefy pushes the branch and opens the pull request after its review, so report instead. Where they apply, also give done_when, the acceptance lines you did not meet or that do not apply, each with why in evidence; needs_answer, ${NEEDS_ANSWER_SAID}; open_questions, ${OPEN_QUESTIONS_SAID}; risks, follow-ups worth knowing; decisions, the choices your change made; and notes, your reasoning. If the task cannot be done as asked because two of its requirements, or a requirement and a test, contradict each other, do not edit, weaken or special-case a test to get past it: stop and output kind "report" with conflict naming exactly what contradicts what, and conflict_sides holding each side of it, one line each. If you have to stop before the task is done, output kind "checkpoint" instead (goal, done, remaining, decisions, files_touched, needs_answer, open_questions, failed_attempts — approaches that did not work, so nobody retries them — hypothesis, done_when with a tick against each criterion you have actually proved, and found — {path, line, claim} for each thing you established at a file:line, so the next leg goes straight there); the next leg continues from what you write there, not from your memory.`;
 

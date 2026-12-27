@@ -127,8 +127,8 @@ describe('a tool call held to those lines', () => {
   });
 });
 
-// The proof the owner asked for (task row 106, ORDER 4): a hijacked agent's shell, run through the prefix as Claude Code
-// runs every command, reads no login. A dummy Keychain item stands for the real one, which is never touched.
+// A hijacked agent's shell, run through the prefix as Claude Code runs every command, reads no login. A dummy Keychain
+// item stands for the real one, which is never touched.
 describe.runIf(process.platform === 'darwin')('a command through the prefix, on this Mac', () => {
   /** A line run as the CLI runs each command, through the jail's prefix, from `cwd`. */
   const prefixed = (jail: Jail, who: string, cwd: string): ((line: string) => string) => {

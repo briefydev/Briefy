@@ -1,5 +1,5 @@
-// What a person already taught their own CLIs, read off throwaway folders laid out the way each CLI keeps them on
-// this machine (task row 52) — never the owner's real files.
+// What a person already taught their own CLIs, read off throwaway folders laid out the way each CLI keeps them on this
+// machine — never the user's real files.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

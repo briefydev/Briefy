@@ -1,7 +1,6 @@
-// **Briefy cleans up after itself** (the owner, 2026-10-18: "it should auto clean its mess"): every process it starts
-// carries its owner, and a sweep stops each one whose owner is gone — never one without a mark, never one that only
-// holds a stray's pid now. The table is a seam here, so all of it runs in the jail; reading the machine's own table
-// is the host's (the jail refuses `ps`).
+// **Briefy cleans up after itself**: every process it starts carries its owner, and a sweep stops each one whose owner
+// is gone — never one without a mark, never one that only holds a stray's pid now. The table is a seam here, so all of
+// it runs in the jail; reading the machine's own table is the host's (the jail refuses `ps`).
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';

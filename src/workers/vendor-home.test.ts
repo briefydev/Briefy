@@ -82,8 +82,8 @@ describe('an agent’s home holds no login of yours', () => {
     expect(readFileSync(join(home, 'config.toml'), 'utf8')).toBe('model = "gpt-test"\n');
   });
 
-  // Task row 26 (owner 2026-10-01): Gemini's copy kept your Google refresh token; Google no longer takes the CLI's own
-  // sign-in, so none of it is copied, and a copy an older Briefy left in a home is taken away.
+  // Google no longer takes the Gemini CLI's own sign-in, so none of it, your Google refresh token included, is copied,
+  // and a copy an older Briefy left in a home is taken away.
   it("takes away the Gemini sign-in an older Briefy left in a home", () => {
     const home = vendorHomeFor('gemini-old-test', 'gemini') ?? '';
     mkdirSync(join(home, '.gemini'), { recursive: true });

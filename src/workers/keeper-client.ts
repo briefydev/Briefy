@@ -38,10 +38,10 @@ export const residentWorker = (a: WorkerAdapter, o: SpawnOptions, at: { readonly
     watch?.heard(news);
     return at.room.told(news);
   };
-  /** **An end said before the open is answered is the old program's** (the owner, 2026-12-02: an agent read "failed to
-   *  resume: exit 143" on the phone each time Briefy came back to it): the holder closes a live program whose boundary or
-   *  login changed (`keeper-host.ts previousRoom`), and that end — its SIGTERM, 143 — reached the room as its own
-   *  death. The room's own end comes after its open is answered, or in the answer's news. */
+  /** **An end said before the open is answered is the old program's**: the holder closes a live program whose boundary
+   *  or login changed (`keeper-host.ts previousRoom`), and that end — its SIGTERM, 143 — is not the room's own death.
+   *  Read as it, an agent would say "failed to resume: exit 143" each time Briefy comes back to it. The room's own end
+   *  comes after its open is answered, or in the answer's news. */
   let answered = false;
   /** Ends said before the open is answered, kept until its answer says whose they were: the old program's where the open
    *  was refused for a changed boundary, this room's own otherwise — a program that never started says its end before

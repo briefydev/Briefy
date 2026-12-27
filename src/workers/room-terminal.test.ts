@@ -143,8 +143,8 @@ const idleRoom = async (): Promise<Opened> => {
   return opened;
 };
 
-// F-e159 / task row 6 (2026-09-30; owner audit 2026-10-22): kept CLI bytes use the independent replay oracle.
-// Live capture stays in e159/run.ts: explicit host setup; new recording files need additional scope.
+// F-e159: kept CLI bytes use the independent replay oracle. Live capture stays in e159/run.ts: explicit host setup; new
+// recording files need additional scope.
 describe('a room’s capture replay', () => {
   const kept = captures();
 

@@ -1,6 +1,6 @@
 // A room's terminal over the holder's socket (`keeper-client.ts`): a size asked for before the holder has answered is
-// kept and sent once it has. A switch's carry (`rooms.ts relaunch`) was refused there, and the new CLI ran at the default
-// 78×40 under a smaller pane, its top cut off where no wheel could reach it (the owner, 2026-10-14, task 187).
+// kept and sent once it has. Were a switch's carry (`rooms.ts relaunch`) refused there, the new CLI would run at the
+// default 78×40 under a smaller pane, its top cut off where no wheel can reach it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { PTY } from '../core/budgets.js';
@@ -266,8 +266,8 @@ describe('a room’s terminal over the holder', () => {
     expect(w.screen?.resize(PANE)).toBe(true);
     await sentPane('room-10');
   });
-  // The owner, 2026-12-02: an agent read "failed to resume: exit 143" each time Briefy came back to it. The holder closed
-  // its live program for a changed boundary, that program's end reached the room as its own, and the open was refused.
+  // The holder closes an agent's live program for a changed boundary. Taken for the room's own end, that program's end
+  // would refuse the open, and the agent would read "failed to resume: exit 143" each time Briefy comes back to it.
   it('opens again at once where the holder closed the old program for a changed boundary, whose end is not the room’s', async () => {
     const news = await hearing('room-12');
     // The old program, closed by the holder, says its end before the open is answered.

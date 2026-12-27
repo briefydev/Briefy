@@ -126,7 +126,7 @@ describe('the native thread’s asks', () => {
 
   const elicited = (server: string, args: unknown): Params => ({ serverName: server, mode: 'form', message: 'Allow?', requestedSchema: { type: 'object', properties: {} }, _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: args } });
   // Codex 0.163.0 asks a question of the call's item; a newer one its server's elicitation, naming the server and the
-  // arguments alone. Either reaches the owner's rules, and a call it never saw start is refused unasked.
+  // arguments alone. Either reaches the user's rules, and a call it never saw start is refused unasked.
   it.each([
     { shape: 'a question of its item', method: QUESTION, ask: (id: string) => toolAsk(id), allowed: (id: string) => ({ answers: { [`mcp_tool_call_approval_${id}`]: { answers: ['Allow'] } } }), refused: null },
     { shape: 'the elicitation a newer Codex sends', method: ELICIT, ask: (id: string) => elicited(id === 'call_9' ? 'other' : 'probe', id === 'call_1' ? { target: 'prod' } : { q: 'x' }), allowed: () => ({ action: 'accept', content: null, _meta: null }), refused: { action: 'decline', content: null, _meta: null } },

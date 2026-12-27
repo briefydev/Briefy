@@ -92,9 +92,9 @@ export const ROOM_REFUSAL: Refusal = { where: 'hook', failed: 'rate_limit', word
 
 /** Flag settings, which outrank your own: the CLI's sandbox off, every hook on (a setting of yours that turned them
  *  all off would blind the room), remote control off, no plugin synced from your account (it would load past `vetPlugins`;
- *  a synced skill comes, as every skill of yours does here), and the full-screen renderer pinned (the owner, 2026-09-30, on
- *  the reference's recommendation): it redraws in place, which the room's VT takes ~6× faster than scrolling text, and
- *  the CLI gates it by install age and flags — pinned, every room draws the same whatever those decide. */
+ *  a synced skill comes, as every skill of yours does here), and the full-screen renderer pinned: it redraws in place,
+ *  which the room's VT takes ~6× faster than scrolling text, and the CLI gates it by install age and flags — pinned,
+ *  every room draws the same whatever those decide. */
 const OPEN_SETTINGS = { disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen', syncClaudeAiPlugins: false } as const;
 const ROOM_SETTINGS = { sandbox: { enabled: false }, ...OPEN_SETTINGS } as const;
 
@@ -228,7 +228,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
       // The CLI outside the jail, so it reads your login itself (task row 106); every command it runs inside it.
       jail: outside(jail),
       told: r.told,
-      // Its permission dialog, a card on your phone as well (owner 2026-12-02); answered first at the Mac, it comes down.
+      // Its permission dialog, a card on your phone as well; answered first at the Mac, it comes down.
       ...(r.permit === undefined ? {} : { permit: r.permit }),
       capability,
       file: r.cli.file,

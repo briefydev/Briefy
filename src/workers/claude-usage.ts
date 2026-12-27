@@ -8,11 +8,11 @@ import type { WorkerEvent } from './adapter.js';
 import type { WorkerUsageSettlement } from '../core/worker-usage.js';
 import type { Marks } from './claude-stream.js';
 
-/** **Whether this turn's dollars were billed** (task row 75). The CLI prices every turn at list price, a plan's too
- *  (`costBasis: 'list'`), and Anthropic says that figure "isn't relevant for billing purposes" on Pro and Max. On the
- *  owner's Max login, 2026-10-06: init `apiKeySource: 'none'`, rate limit `isUsingOverage: false`, and the turn still
- *  reported $0.011. Booked as spent, that was a $5 goal and a $25 day of money nobody paid. Billed is an API key, or
- *  a plan drawing its extra usage; a session that has not said yet is billed, because a ceiling should err on money. */
+/** **Whether this turn's dollars were billed**. The CLI prices every turn at list price, a plan's too
+ *  (`costBasis: 'list'`), and Anthropic says that figure "isn't relevant for billing purposes" on Pro and Max. On a Max
+ *  login: init `apiKeySource: 'none'`, rate limit `isUsingOverage: false`, and the turn still reported $0.011. Booked
+ *  as spent, that is money nobody paid. Billed is an API key, or a plan drawing its extra usage; a session that has not
+ *  said yet is billed, because a ceiling should err on money. */
 export const paid = (s: Marks): boolean => s.key !== false || s.credits === true;
 
 /** The login and the plan's state, off the two messages that say them (row 75). `'oauth'` is a legacy name for a

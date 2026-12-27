@@ -1,14 +1,12 @@
-// **A switch is the same chat** (task row 122; the owner, 2026-10-10, on #N gone from Claude Code to Codex: "cant we just
-// switch model instantly in the same chat ? i as a developer am not liking this visual"). A CLI draws the chat its own
-// session file holds and sends it to its model as history, whoever wrote the file. So a room carried to Claude Code or
-// Codex opens on a session Briefy writes in that CLI's own shape — your asks and the answers they got, from the room's
-// turn ledger — taken up with the CLI's own resume: the chat goes on in the new CLI, with nothing pasted into it.
+// **A switch is the same chat**. A CLI draws the chat its own session file holds and sends it to its model as history,
+// whoever wrote the file. So a room carried to Claude Code or Codex opens on a session Briefy writes in that CLI's own
+// shape — your asks and the answers they got, from the room's turn ledger — taken up with the CLI's own resume: the
+// chat goes on in the new CLI, with nothing pasted into it.
 //
-// Proven on this machine, 2026-10-10, each against a stand-in API that kept what it was sent: Codex 0.160.0's
-// `codex resume` and Claude Code 2.1.296's `--resume` drew the turns as their own and sent them as the model's history.
-// Claude Code says it when an answer names a model it does not run — "Session model gpt-6.1-sol could not be restored" —
-// so no answer here names one. Only words cross: the work itself is the checkout, which the room's word says
-// (`room-home.ts roomWord`).
+// Proven, each against a stand-in API that kept what it was sent: Codex 0.160.0's `codex resume` and Claude Code
+// 2.1.296's `--resume` drew the turns as their own and sent them as the model's history. Claude Code says it when an
+// answer names a model it does not run — "Session model gpt-6.1-sol could not be restored" — so no answer here names
+// one. Only words cross: the work itself is the checkout, which the room's word says (`room-home.ts roomWord`).
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { RoomChat } from './adapter.js';

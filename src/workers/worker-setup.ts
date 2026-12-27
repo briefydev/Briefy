@@ -1,7 +1,7 @@
-// **A worker is your own agent** (the owner, 2026-12-16): a headless worker starts with the instructions, skills,
-// commands, agents and output styles you gave your own CLI, and with the settings that say how it works. It read none of
-// them, so the same request met a lesser agent here than in your own terminal. Never the repo's: those sources stay
-// closed (`claude-home.ts INSTRUCTIONS_ONLY`).
+// **A worker is your own agent**: a headless worker starts with the instructions, skills, commands, agents and output
+// styles you gave your own CLI, and with the settings that say how it works. Without them the same request would meet a
+// lesser agent here than in your own terminal. Never the repo's: those sources stay closed (`claude-home.ts
+// INSTRUCTIONS_ONLY`).
 //
 // **Your skills are read where they live, never copied** (`skill-links.ts`): each comes as a folder of links to what it
 // holds, which the jail reads and never writes (`workerShares`), with its `SKILL.md` written from the text checked here.

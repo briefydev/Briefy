@@ -107,7 +107,7 @@ const LISTED: readonly string[] = [
   // exact host where its vendor's domain serves more than the API.
   'api.kilo.ai', 'factory.ai', 'dashscope.aliyuncs.com', 'dashscope-intl.aliyuncs.com', 'dashscope-us.aliyuncs.com', 'api.moonshot.ai', 'api.moonshot.cn', 'api.x.ai',
   // The video pack's film tool (hyperframes) fetches Google's fonts while it renders, whatever the page names, so every
-  // video stopped on a card for them; the owner, 2026-11-29: allow them, no card. By their exact hosts: fonts only.
+  // video would stop on a card for them: they are allowed, with no card. By their exact hosts: fonts only.
   'fonts.googleapis.com', 'fonts.gstatic.com',
   // Where Gradle, Maven, Android, CocoaPods, rustup and native Node and Electron modules download from, by exact host where
   // the domain serves more; CocoaPods' own host sends its downloads on to jsDelivr's. A registry that also takes uploads is

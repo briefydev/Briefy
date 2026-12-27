@@ -95,10 +95,10 @@ const DETACHED = [
   ...HANDS_OFF,
 ];
 
-/** **A room's CLI is asked which branch it is on** (task row 123; the owner, 2026-10-10: Codex answered "I committed on the
- *  detached HEAD … Briefy moves the branch", and the owner asked what that meant). Its branch is named after your first
- *  request and you may land its work elsewhere, both after the CLI read this file — so the names are in a file Briefy
- *  keeps current (`own-files.ts`), and a CLI whose prompt hook can carry words is told them as they change. */
+/** **A room's CLI is asked which branch it is on**, and "I committed on the detached HEAD … Briefy moves the branch"
+ *  tells a person nothing. Its branch is named after your first request and you may land its work elsewhere, both after
+ *  the CLI read this file — so the names are in a file Briefy keeps current (`own-files.ts`), and a CLI whose prompt
+ *  hook can carry words is told them as they change. */
 const ROOM_BRANCH = [
   '',
   '## Your branch',

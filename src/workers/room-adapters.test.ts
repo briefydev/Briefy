@@ -77,7 +77,7 @@ describe('the rooms a machine offers', () => {
   });
 });
 
-// F-e160 / task rows 19 and 26 (owner audit 2026-10-22): independent expected option names for every corpus row.
+// F-e160: independent expected option names for every corpus row.
 const CONTRACTS = [
   ['gemini', ['--session-id', '--prompt-interactive', '--resume']],
   ['copilot', ['--session-id', '--no-auto-update', '--no-remote', '--secret-env-vars', '--interactive', '--resume']],

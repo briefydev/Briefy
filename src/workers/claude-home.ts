@@ -80,11 +80,11 @@ const seedInteractive = (home: string, cwd: string, own?: Pick<OwnStart, 'trusts
  *  A nested CLAUDE.md is handed over on the way into its folder (`nested-notes.ts`). Left behind: the repo's own skills. */
 export const INSTRUCTIONS_ONLY = { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' } as const;
 
-/** **The CLI stays quiet inside Briefy**: it never updates itself (2026-09-30, the owner's word). On its own terminal it tries
- *  to, a few seconds in; the jail cannot write its install, so a room said `✘ Auto-update failed · Run claude doctor`
- *  (seen in E159's capture of 2.1.284). The other CLI's rooms already skip their update check. `claude update` in
- *  your own terminal is untouched. Nor does it send its telemetry or its error reports: behind the jail's egress
- *  proxy each one was a card about a logs host nobody asked for, mid-turn, once per worker (seen live 2026-09-30). */
+/** **The CLI stays quiet inside Briefy**: it never updates itself. On its own terminal it tries to, a few seconds in;
+ *  the jail cannot write its install, so a room would say `✘ Auto-update failed · Run claude doctor` (seen on 2.1.284).
+ *  The other CLI's rooms already skip their update check. `claude update` in your own terminal is untouched. Nor does
+ *  it send its telemetry or its error reports: behind the jail's egress proxy each one would be a card about a logs
+ *  host nobody asked for, mid-turn, once per worker. */
 export const QUIET_CLI = { DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } as const;
 
 /** **Briefy named in every call a session of its starts** (task row 126): "Set `CLAUDE_AGENT_SDK_CLIENT_APP` to identify your
@@ -121,17 +121,17 @@ export const WORKER_TOOLS_OFF: readonly string[] = ['Workflow', 'ScheduleWakeup'
  *  (2.1.282 and 2.1.287 alike: a subscriber's `sdk` turns are on its one-hour list, and `FORCE_PROMPT_CACHING_5M` is
  *  read before that list), and an hour costs 2× input against 1.25× for five minutes.
  *
- *  **An aside always writes for five minutes** (task row 52). Its session takes one call (`harness/aside.ts`), so its
+ *  **An aside always writes for five minutes**. Its session takes one call (`harness/aside.ts`), so its
  *  own turn is never read again, and what a later call can read — the shared prefix — was read within five minutes
- *  of the call before by 704 of the 728 side calls that read it at all (the owner's store, 806 calls 2026-09-08 to
- *  10-02). Priced on those calls, every kind is cheaper at five minutes, from 19% (the planner) to 37% (the review).
+ *  of the call before by 704 of the 728 side calls that read it at all (806 calls of a real store). Priced on those
+ *  calls, every kind is cheaper at five minutes, from 19% (the planner) to 37% (the review).
  *
- *  **And so does a worker** (task row 79). Its turns come seconds apart — on the owner's 89 real worker sessions
- *  (1,885 calls, 2026-08-26 to 10-07) 8 of 1,796 gaps passed five minutes, the longest 614 s, none an hour — and every one
- *  of those calls wrote for an hour. Priced at the API's weights, five minutes is 13.8% less: the eight reads that come
- *  back as writes cost far less than 0.75× on every write. Anthropic's own page says the same of the hour: it "costs
- *  more on short bursts of work that never idle past five minutes" (code.claude.com prompt-caching), and the CLI gives
- *  its own subagents five minutes on a plan. A room and the attach terminal stay on the CLI's own hour: a person's pauses are what it is for. */
+ *  **And so does a worker**. Its turns come seconds apart — on 89 real worker sessions (1,885 calls) 8 of 1,796 gaps
+ *  passed five minutes, the longest 614 s, none an hour. Priced at the API's weights, five minutes is 13.8% less: the
+ *  eight reads that come back as writes cost far less than 0.75× on every write. Anthropic's own page says the same of
+ *  the hour: it "costs more on short bursts of work that never idle past five minutes" (code.claude.com
+ *  prompt-caching), and the CLI gives its own subagents five minutes on a plan. A room and the attach terminal stay on
+ *  the CLI's own hour: a person's pauses are what it is for. */
 export const cacheLife = (): Readonly<Record<string, string>> => ({ FORCE_PROMPT_CACHING_5M: '1' });
 
 /** The private home: the pool seeds one with the login; a spawn without one gets an empty one and no login. */

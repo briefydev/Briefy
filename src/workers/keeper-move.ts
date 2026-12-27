@@ -1,8 +1,8 @@
-// A room on a holder of an older protocol moves to this daemon's holder at its idle (scale step 3; the owner
-// 2026-10-22: "Move each at idle"). The daemon drives it where it runs until its program waits for you and nothing has
-// been typed into it for a while, then asks for the move (`RoomNews` 'move'): the rooms close it there and open it on
-// its session in the new holder (`harness/rooms.ts`). A turn is never cut, and a session never has two programs.
-// The old holder is told to stop once the last room this daemon drove there has left it.
+// A room on a holder of an older protocol moves to this daemon's holder at its idle. The daemon drives it where it runs
+// until its program waits for you and nothing has been typed into it for a while, then asks for the move (`RoomNews`
+// 'move'): the rooms close it there and open it on its session in the new holder (`harness/rooms.ts`). A turn is never
+// cut, and a session never has two programs. The old holder is told to stop once the last room this daemon drove there
+// has left it.
 import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import type { RoomNews, RoomSpawn } from './adapter.js';

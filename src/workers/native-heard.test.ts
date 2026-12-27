@@ -119,9 +119,9 @@ it('says the plan as a call of its plan tool, each step where it stands', async 
   expect((await turn.events.next()).value).toMatchObject({ type: 'result', id: 'plan:t1:1', ok: true });
 });
 
-// The owner, 2026-10-23: "everything should look alive". A command printing a line every 0.2 s, as the app-server streamed
-// it (codex-cli 0.163.0, recorded that day): its output shows under the call while it runs — its last five lines, a few
-// times a second — and the pane never stands still much longer than the CLI itself did.
+// A command printing a line every 0.2 s, as the app-server streamed it (codex-cli 0.163.0, recorded): its
+// output shows under the call while it runs — its last five lines, a few times a second — and the pane never stands
+// still much longer than the CLI itself did.
 it('shows a running command’s last lines as the CLI streams them, from a recorded run', async () => {
   const rec = recordedNotices('codex-0.163.0-command.json');
   let now = 0;

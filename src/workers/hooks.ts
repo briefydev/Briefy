@@ -75,8 +75,8 @@ const contextJson = (words: string): string => JSON.stringify({ hookSpecificOutp
  *  The second CLI shares the first one's shape, and the default is that shape. */
 export type HookDialect = { /** Marks a request as seen once it is read, for a hook that may not ask after this process (`Answerer`). */ readonly seen?: true; readonly read: (event: string, raw: unknown) => unknown; readonly answer: (a: HookAnswer) => string; /** Words for the model, where this CLI's prompt hook is proven to carry them. */ readonly context?: (words: string) => string; /** A permission dialog's answer, where this CLI's hook is proven to settle it (`PermissionAnswer`). */ readonly permission?: (behavior: PermissionAnswer['permission']) => string };
 
-/** **A room's permission dialog, answered from a card** (owner 2026-12-02: an agent's question never reached the phone):
- *  the CLI draws its own dialog while its `PermissionRequest` hook waits, and the hook's decision settles it — measured on
+/** **A room's permission dialog, answered from a card**, so that an agent's question reaches the phone: the CLI draws
+ *  its own dialog while its `PermissionRequest` hook waits, and the hook's decision settles it — measured on
  *  Claude Code 2.1.333: the dialog stood at the Mac all through a 20 s wait, and the hook's `allow` closed it ("Allowed by
  *  PermissionRequest hook"); answered at the Mac first, the CLI ended the hook with a signal it could trap. */
 export type PermissionAnswer = { readonly permission: 'allow' | 'deny' };

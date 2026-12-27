@@ -1,6 +1,5 @@
 // Test-only: vendor streams as they were recorded (`transcripts/streams/`, apart from the room captures `captures.ts`
-// reads), and the liveness bar a pane is held to while one streams (the owner, 2026-10-23: "everything should look
-// alive" — "user may select anything and it should work like out of the box").
+// reads), and the liveness bar a pane is held to while one streams.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';

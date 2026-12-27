@@ -68,8 +68,8 @@ const inputOf = (raw: Raw, call: Call): unknown => {
 /** What a call gave back. `declined` is the CLI's own status for a command or a change refused before it ran. */
 const gaveOf = (raw: Raw, call: Call): Call['gave'] => (call.gave !== null && raw['status'] === 'declined' ? { ...call.gave, refused: true } : call.gave);
 
-/** A call from its start (the owner, 2026-10-21: a call showed only once it had ended): the call as it begins, its
- *  answer under it as it ends — both at once for one whose start was never heard. `calling` puts the call first. */
+/** A call from its start, not only once it has ended: the call as it begins, its answer under it as it ends — both at
+ *  once for one whose start was never heard. `calling` puts the call first. */
 const callStep = (notice: Notice, started: Set<string>): Relayed | null => {
   const raw = notice.params['item'];
   if (!isObject(raw) || typeof raw['type'] !== 'string' || !STARTED.has(raw['type'])) return null;
@@ -98,10 +98,10 @@ const OWN_ITEMS: ReadonlySet<string> = new Set(['reasoning', 'userMessage']);
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** A preamble's words as they are written (the owner, 2026-10-21: they showed only once the message ended): each piece
- *  is the worker's text, which the runner says in sentences and shows live until it does (`legs.ts`). On its end only
- *  what no piece carried is said, and the whole is still what the run's end is read from (`finalTextOf`). The answer —
- *  the report — still arrives whole, on its item. `heard` is the turn before this notice. */
+/** A preamble's words as they are written, not only once the message has ended: each piece is the worker's text, which
+ *  the runner says in sentences and shows live until it does (`legs.ts`). On its end only what no piece carried is
+ *  said, and the whole is still what the run's end is read from (`finalTextOf`). The answer — the report — still
+ *  arrives whole, on its item. `heard` is the turn before this notice. */
 const wordsStep = (notice: Notice, heard: Heard): Relayed | null => {
   if (notice.method === 'item/agentMessage/delta') {
     const piece = textOf(notice.params['delta']);
@@ -121,9 +121,9 @@ const CHARS_PER_TOKEN = 4;
 /** A reasoning count is said again each time it grows by this many tokens: a handful of events for a long thought. */
 const TOKENS_STEP = 100;
 
-/** **A thought's own text as it comes** (the owner, 2026-10-23: "everything should look alive"), where the model sends its
- *  reasoning and not only a summary: counted, as the reference CLI counts streamed output (characters / 4), and said
- *  each time the count passes its next step — the pane counts it up as it does a Claude worker's estimate. */
+/** **A thought's own text as it comes**, where the model sends its reasoning and not only a summary: counted, as the
+ *  reference CLI counts streamed output (characters / 4), and said each time the count passes its next step — the pane
+ *  counts it up as it does a Claude worker's estimate. */
 const reasoned = (params: Raw, thoughts: Map<string, Thought>): Relayed | null => {
   const id = textOf(params['itemId']);
   const was = thoughts.get(id) ?? { part: 0, text: '', subject: '' };
@@ -133,10 +133,10 @@ const reasoned = (params: Raw, thoughts: Map<string, Thought>): Relayed | null =
   return Math.floor(tokens / TOKENS_STEP) === Math.floor(Math.floor((was.reasoned ?? 0) / CHARS_PER_TOKEN) / TOKENS_STEP) ? null : thinking({ subject: was.subject, ended: false, tokens });
 };
 
-/** **A worker thinking, said as it goes** (the owner, 2026-10-21: the pane showed nothing of it): a reasoning item's
- *  start opens a stretch, its summary as it is written names what it is about — said again only where that changes —
- *  and its end closes it on the last part's heading. Each summary part opens on its own heading (`headingOf`). An end
- *  whose stretch was never opened says nothing: it has no length to say. */
+/** **A worker thinking, said as it goes**: a reasoning item's start opens a stretch, its summary as it is written names
+ *  what it is about — said again only where that changes — and its end closes it on the last part's heading. Each
+ *  summary part opens on its own heading (`headingOf`). An end whose stretch was never opened says nothing: it has no
+ *  length to say. */
 const thinkingStep = (notice: Notice, thoughts: Map<string, Thought>): Relayed | null => {
   if (notice.method === 'item/reasoning/summaryTextDelta') return thoughtGrown(notice.params, thoughts);
   if (notice.method === 'item/reasoning/textDelta') return reasoned(notice.params, thoughts);
@@ -207,7 +207,7 @@ const TAIL_LINES = 5;
 /** A running command's tail is said at most this often: a fast build's thousand lines are a few events a second. */
 const OUTPUT_EVERY_MS = 250;
 
-/** **A command's output as it runs** (the owner, 2026-10-23; `item/commandExecution/outputDelta`, read off `codex app-server
+/** **A command's output as it runs** (`item/commandExecution/outputDelta`, read off `codex app-server
  *  generate-json-schema`, 0.163.0): its last lines, under the call until its result says the whole — at most every
  *  `OUTPUT_EVERY_MS`, and the first piece at once. Its end lets the kept text go. */
 const outputStep = (notice: Notice, outputs: Map<string, Output>, now: () => number): Relayed | null => {

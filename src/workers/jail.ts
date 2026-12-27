@@ -543,11 +543,11 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
 };
 
 /** A worker steps down the scheduler (`WORKER.niceness`) so the daemon and the client keep the machine: a
- *  worker's own `tsc` and test suite on every core is what the owner reads as the app stopping (E91, 2026-09-16).
- *  Every confined command goes through here — the seatbelt, the namespace and the explicit off switch alike —
- *  and `unjailed()` does not: the developer's own `!` shell runs at their priority. `nice(1)` is on the PATH on macOS
- *  and every Linux, and outside the jail so no profile has to admit it: the scheduler is asked before the sandbox is
- *  entered, and the confined process inherits the priority. */
+ *  worker's own `tsc` and test suite on every core is what the user reads as the app stopping. Every confined command
+ *  goes through here — the seatbelt, the namespace and the explicit off switch alike — and `unjailed()` does not: the
+ *  developer's own `!` shell runs at their priority. `nice(1)` is on the PATH on macOS and every Linux, and outside the
+ *  jail so no profile has to admit it: the scheduler is asked before the sandbox is entered, and the confined process
+ *  inherits the priority. */
 const gentle = (j: Jailed): Jailed => ({ file: 'nice', args: ['-n', String(WORKER.niceness), j.file, ...j.args] });
 
 /** **A CLI outside the jail, its commands inside** (task row 106, `jail-prefix.ts`): the same jail's lines for the gate

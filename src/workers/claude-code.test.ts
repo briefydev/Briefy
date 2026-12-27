@@ -365,8 +365,8 @@ describe('a Claude worker paid for two ways', () => {
     expect(JSON.stringify(env)).not.toContain('kept-in-briefy');
   });
 
-  // The owner, 2026-10-29: a plan worker opened the Agent SDK on the plan login, which Anthropic's terms forbid unless
-  // approved; it runs the installed CLI now, and no SDK session opens.
+  // A plan worker runs the installed CLI, and no SDK session opens: Anthropic's terms forbid the Agent SDK on a plan
+  // login unless approved.
   it('on your plan reads your sign-in through the CLI’s own switch, and holds no key', async () => {
     installedClaude();
     const queries = opened.length;

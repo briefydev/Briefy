@@ -9,9 +9,9 @@ import { tryCatch } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
 import { BRANCH_FILE, RULES_FILES, writeOwnFile } from './rules-files.js';
 
-/** **The whole checkpoint, where the next worker reads it** (owner 2026-10-27): the brief's handoff segment holds 1.5k
- *  tokens (`BRIEF.handoff`), and research task #2085's checkpoint was ~10k — each fresh worker got the to-do without
- *  the audit already done, read its way back to it, and seven of them in an hour wrote no line of the document. */
+/** **The whole checkpoint, where the next worker reads it**: the brief's handoff segment holds 1.5k
+ *  tokens (`BRIEF.handoff`), and a research task's checkpoint can be ~10k: given the to-do without the audit already
+ *  done, each fresh worker would read its way back to it and write no line of the document. */
 export const HANDOFF_FILE = '.briefy-handoff.md';
 
 /** Every file of Briefy's a checkout may hold. */

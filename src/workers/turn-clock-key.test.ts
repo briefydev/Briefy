@@ -207,8 +207,8 @@ describe('a Claude Code turn past its clock', () => {
     } finally { await s.b.stop(); }
   }, 60_000);
 
-  // The SDK stand-in is the key's route alone: a plan worker runs the installed CLI (the owner, 2026-10-29), whose
-  // interrupt and replacement `claude-code.test.ts` drives on its own process stand-in.
+  // The SDK stand-in is the key's route alone: a plan worker runs the installed CLI, whose interrupt and replacement
+  // `claude-code.test.ts` drives on its own process stand-in.
   it('on claude-code-key replaces a silent session from its checkout, asking it for no checkpoint', async () => {
     await replaced(claudeCodeKeyAdapter, { checkpoint: true, turns: 2 });
   }, 60_000);
@@ -218,8 +218,8 @@ describe('a Claude Code turn past its clock', () => {
     await replaced(claudeCodeKeyAdapter, { checkpoint: false, turns: 2 });
   }, 60_000);
 
-  // Owner, 2026-12-13: restarting a silent session is a recovery, never a reason to pause the task. Three silent sessions
-  // in a row used to pause it; the fourth runs too.
+  // Restarting a silent session is a recovery, never a reason to pause the task: after three silent sessions in a row,
+  // the fourth runs too.
   it('on claude-code-key keeps replacing a silent session, and never pauses the task for it', async () => {
     await replaced(claudeCodeKeyAdapter, { checkpoint: true, turns: 4 });
   }, 60_000);

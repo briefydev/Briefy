@@ -1,4 +1,4 @@
-// Row 79: how long a worker's CLI writes its cache for. On the owner's 89 real worker sessions (1,885 calls) every write
+// How long a worker's CLI writes its cache for. On 89 real worker sessions (1,885 calls) every write
 // was for an hour, 8 of 1,796 gaps passed five minutes and none an hour; priced at the API's weights, five minutes is
 // 13.8% less, and Anthropic's own page says the hour "costs more on short bursts of work that never idle past five minutes".
 import { readFileSync, writeFileSync } from 'node:fs';

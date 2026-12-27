@@ -139,8 +139,8 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     const drive = driveSeed(driveFor(taskId), signal);
     return { ...seed, ...drive, memory: (origin) => seed.memory(origin, taskId), ...answersOn(channels, drive.signal), mode: task.mode, caller: callerOf(taskId), calledAt: Date.now() };
   };
-  /** What judges a press on the task's headless page (task #81): the gate's own answer on the worker's channels, and
-   *  the owner's line — the brief's first. */
+  /** What judges a press on the task's headless page: the gate's own answer on the worker's channels, and the user's
+   *  line — the brief's first. */
   const gateFor = (taskId: string, channels: Channels, signal?: AbortSignal): Gate | null => {
     const task = heldTask(taskId);
     return task === null ? null : { card: async (req) => denialOf(await channels.onPermission(req, signal)), line: task.brief.split('\n')[0] ?? '' };

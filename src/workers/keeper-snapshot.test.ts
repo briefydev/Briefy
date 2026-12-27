@@ -1,5 +1,5 @@
-// Which holder bundles stay (scale step 3, the owner 2026-10-22: "Bundle, keep 3"): the newest three, every one a holder
-// still runs from, and a build still under way; the rest go.
+// Which holder bundles stay: the newest three, every one a holder still runs from, and a build still under way; the
+// rest go.
 import { describe, expect, it } from 'vitest';
 import { pruneBundles } from './keeper-snapshot.js';
 import { tempDir } from './fixture.js';

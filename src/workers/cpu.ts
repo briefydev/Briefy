@@ -1,6 +1,6 @@
-// **What each process has spent of the machine's cores** (the owner, 2026-10-28: "CPU budget + pause"). Read cheaply for
-// every process — its CPU time so far, off `ps` or `/proc` — so a watch can take the difference a minute apart; the
-// costly facts, a process's mark (`owned.ts`), only for the few that spent much (`harness/cpu-budget.ts`).
+// **What each process has spent of the machine's cores**. Read cheaply for every process — its CPU time so far, off
+// `ps` or `/proc` — so a watch can take the difference a minute apart; the costly facts, a process's mark (`owned.ts`),
+// only for the few that spent much (`harness/cpu-budget.ts`).
 import { readFile, readdir } from 'node:fs/promises';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { etimeSeconds, psLines } from './owned.js';

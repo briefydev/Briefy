@@ -1,8 +1,6 @@
-// **The model a room's CLI is on now, and its effort** (the owner, 2026-10-05: "inside the room i can see model gpt 5.6
-// terra medium but outside i see old gpt 5.6 sol since i changed it from room"; "dont take shortcuts"). A room opens on
-// what the `+` form chose, and its row said that for good — while `/model` and `/effort` inside the CLI moved it. Each
-// CLI was driven on a terminal with a private home (2026-10-05) to find where a choice lands, and three places together
-// cover every one, each at its own moment:
+// **The model a room's CLI is on now, and its effort**. A room opens on what the `+` form chose, and `/model` and
+// `/effort` inside the CLI move it, so its row cannot say the form's choice for good. Each CLI was driven on a terminal
+// with a private home to find where a choice lands, and three places together cover every one, each at its own moment:
 //
 // - **Its settings file, the instant you choose** — the choice saved as your default. Codex 0.160.0 writes `model` and
 //   `model_reasoning_effort` to `config.toml`; the first CLI 2.1.289 writes `"model"` (an alias: `"fable"`) and, for
