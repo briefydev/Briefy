@@ -1,17 +1,17 @@
 // The cockpit's panes (the herdr brief, step "panes"): every pane is a bordered rectangle with a column of air
 // inside it, and the border is the only thing that says which one has the keys.
 //
-// herdr spends no border on a lone pane (`ui/panes.rs:126-129`) and ours did the same until 17.9. It is the one
-// place the reference is not followed: a pane that only draws its edges once there are two of them is a surface
-// that changes shape as you split it, and the work pane is where a worker's own screen lives — a screen inside
-// a rectangle reads as a screen, and the same screen bleeding into the sidebar's rule reads as a mistake.
+// herdr spends no border on a lone pane (`ui/panes.rs:126-129`) and ours always does, the one place the reference is
+// not followed: a pane that only draws its edges once there are two of them is a surface that changes shape as you
+// split it, and the work pane is where a worker's own screen lives — a screen inside a rectangle reads as a screen, and
+// the same screen bleeding into the sidebar's rule reads as a mistake.
 //
 // The split tree is herdr's (`src/layout.rs`): a node is either a pane or a division of its rectangle, and the
 // same walk answers both "where does each pane go" and "which pane is left of this one". Directional focus falls
 // out of the rectangles rather than out of a list order, which is the whole reason herdr keeps a tree.
 //
-// The scroll mark is on the pane's own right border (`scroll.ts marksOf`; the owner, 2026-11-11): a heavy
-// stretch of the line, lit while the pane is scrolled and gone at its live end.
+// The scroll mark is on the pane's own right border (`scroll.ts marksOf`): a heavy stretch of the line, lit while the
+// pane is scrolled and gone at its live end.
 import { between, cellsWide, clipWords, shortPaths } from '../paint/lay.js';
 import { wrapRuns } from './wrap.js';
 import { inkOf } from '../theme.js';
@@ -76,10 +76,9 @@ export type Pane = {
   /** Quiet words after the title and its note that give way before either does: a task's branch and where it lands
    *  (task row 123), longest first — the first that fits is drawn, none where none does. Never cut mid-word. */
   readonly aside?: readonly string[];
-  /** **Where you are**, while the pane is read back through (the owner, 2026-11-11): the turn the top row
-   *  belongs to, said quietly in the row of air under the title — which is otherwise blank, so the rows keep
-   *  theirs — and a press on it puts that turn's first row at the top. Never on a worker's own terminal, which
-   *  has no air and no turns of ours. */
+  /** **Where you are**, while the pane is read back through: the turn the top row belongs to, said quietly in the row
+   *  of air under the title — which is otherwise blank, so the rows keep theirs — and a press on it puts that turn's
+   *  first row at the top. Never on a worker's own terminal, which has no air and no turns of ours. */
   readonly here?: { readonly cells: readonly Cell[]; readonly turn: number };
   /** Where the program inside has left its cursor, in this pane's own content rows and columns. Drawn as the
    *  terminal's real cursor, because a worker's screen with our caret drawn on it is not the worker's screen. */
@@ -99,8 +98,8 @@ export type Pane = {
   readonly foot?: number;
   /** The row that stays at the foot of the pane whatever it is scrolled to: a headless worker's living row —
    *  what it is doing now, how long, what that has cost — which is the heartbeat of the pane and must never
-   *  scroll away with the rows above it (the owner, 2026-09-14). Drawn on the last inner row; the content's field
-   *  loses that row, through the same arithmetic the scrollbar and every write to `back` read (R7). */
+   *  scroll away with the rows above it. Drawn on the last inner row; the content's field loses that row, through the
+   *  same arithmetic the scrollbar and every write to `back` read. */
   readonly living?: readonly Cell[];
   /** The line under the living row — `⎿  Next: …`, the plan's next step (the design, 2026-10-22) — kept with it. */
   readonly next?: readonly Cell[];
@@ -404,7 +403,7 @@ const markInk = (p: Pane, lit: Lit): Ink => {
 };
 
 /** The scroll mark, on the right border beside the rows it measures: nothing where the pane fits, nothing at the
- *  place it opened at unless it was just scrolled, and never a column of the content (the owner, 2026-11-11). */
+ *  place it opened at unless it was just scrolled, and never a column of the content. */
 const mark = (canvas: Canvas, p: Pane, rect: Rect, field: Rect): void => {
   const at = viewOf(p, field.h);
   const lit = litOf({ glow: p.glow, away: awayOf(at) });
@@ -417,9 +416,9 @@ const mark = (canvas: Canvas, p: Pane, rect: Rect, field: Rect): void => {
 
 /** One pane onto the canvas: the box, its column of air, and the content inside that.
  *
- *  **Every pane draws its border, alone or not** (the design system P1, and the owner's ask of 2026-09-07).
- *  herdr spends no border on a lone pane; here the composer and the diff pane make every pane one of several in
- *  spirit, so the box is always drawn. This is the one place the cockpit deliberately differs from it.
+ *  **Every pane draws its border, alone or not**. herdr spends no border on a lone pane; here the composer and the diff
+ *  pane make every pane one of several in spirit, so the box is always drawn. This is the one place the cockpit
+ *  deliberately differs from it.
  */
 export const drawPane = (canvas: Canvas, p: Pane, rect: Rect): Drawn => {
   if (rect.w <= 0 || rect.h <= 0) return { caret: null };
@@ -445,11 +444,11 @@ export const drawPane = (canvas: Canvas, p: Pane, rect: Rect): Drawn => {
   return drawn;
 };
 
-/** **Where the living row is drawn** (the owner, 2026-10-22, after the reference CLIs' own): under the last row,
- *  one blank between, while the rows leave room under them and the pane is at its live end — the work and what it is
- *  doing now read as one thing, with no field of nothing between them. Once the rows fill the pane, or it is scrolled
- *  back, the row is at the foot, where it stays whatever the rows do. Its room at the foot is kept either way
- *  (`fieldOf`), so the rows never move when it comes or goes. */
+/** **Where the living row is drawn**, after the reference CLIs' own: under the last row, one blank between, while the
+ *  rows leave room under them and the pane is at its live end — the work and what it is doing now read as one thing,
+ *  with no field of nothing between them. Once the rows fill the pane, or it is scrolled back, the row is at the foot,
+ *  where it stays whatever the rows do. Its room at the foot is kept either way (`fieldOf`), so the rows never move
+ *  when it comes or goes. */
 const livingAt = (p: Pane, rect: Rect, inner: Rect): number => {
   const foot = inner.y + inner.h - 1 - (p.next === undefined ? 0 : 1);
   if ((p.back ?? 0) !== 0) return foot;

@@ -68,9 +68,9 @@ export const thumbsOf = (v: View): readonly boolean[] => {
   return Array.from({ length: v.shown }, (_, i) => i >= at && i < at + thumb);
 };
 
-/** The mark a pane wears on its own right border (the owner, 2026-11-11: a bar in every pane "is making it look
- *  ugly"): the border's line drawn heavy where the window is, in **half rows** — a thin line has no finer glyph —
- *  so the mark glides where the old thumb jumped a row. It spends no column: a worker's terminal keeps its last. */
+/** The mark a pane wears on its own right border, rather than a bar in every pane: the border's line drawn heavy where
+ *  the window is, in **half rows** — a thin line has no finer glyph — so the mark glides rather than jumping a row. It
+ *  spends no column: a worker's terminal keeps its last. */
 export const MARK = { whole: '┃', upper: '╿', lower: '╽' } as const;
 export type Mark = keyof typeof MARK;
 

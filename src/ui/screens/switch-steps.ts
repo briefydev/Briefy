@@ -1,8 +1,7 @@
-// **An agent's switch, as its box draws it while it runs** (task row 122; the owner, 2026-10-10: "if it takes some time
-// while switching, think how we can show somethng like progressbar"). A switch to Codex on a home of its own waited about
-// four seconds on Codex alone before the chat was drawn (measured that day), and the box said `switching #N to Codex…`
-// for all of it. Now it says the step the switch is on — read off the agent's row, where the daemon says each one
-// (`core/words.ts switchingRow`) — with the living star, how long it has taken, and a bar over the steps that moves on
+// **An agent's switch, as its box draws it while it runs**. A switch to Codex on a home of its own waits about four
+// seconds on Codex alone before the chat is drawn (measured), too long for one `switching #N to Codex…`. So the box
+// says the step the switch is on — read off the agent's row, where the daemon says each one (`core/words.ts
+// switchingRow`) — with the living star, how long it has taken, and a bar over the steps that moves on
 // through each one, quickly at first and slower the longer the step lasts, never past it. Before the daemon's first step
 // the CLI is being checked. The box closes once the CLI is up (`engine/switch-form.ts following`).
 import { SWITCH_STEPS, switchStepOf } from '../../core/words.js';

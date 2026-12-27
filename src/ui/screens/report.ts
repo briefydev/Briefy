@@ -1,22 +1,20 @@
-// `/report <task>` as a surface (pass 4 §2): what the worker changed, what it proved, and what is left for you —
-// read once, acted on once. It used to be the whole report as text in the middle of the conversation, which is the
-// one thing this pass exists to stop.
+// `/report <task>` as a surface: what the worker changed, what it proved, and what is left for you —
+// read once, acted on once, and never the whole report as text in the middle of the conversation.
 //
 // The modal reads one saved body through board.report. The board supplies its title, branch and worktree;
 // report/checkpoint/spec bodies stay in the daemon until the user opens the relevant surface.
 //
-// **Every block here wraps, and only one thing wraps them** (the 2026-09-22 drive, row 12). A criterion, a
-// question or a finding's claim built *one* row of whatever length the worker wrote, and the dialog cut them at its
-// own edge, mid-word. `block` below is the one wrap: it takes the words' column, their ink and the cells that open
-// them, and `wrapPlain` — which is what the conversation and every other prose row here already use (R7) — honours
-// the worker's own line breaks.
+// **Every block here wraps, and only one thing wraps them**. A criterion, a question or a finding's claim as *one* row
+// of whatever length the worker wrote would be cut at the dialog's own edge, mid-word. `block` below is the one wrap:
+// it takes the words' column, their ink and the cells that open them, and `wrapPlain` — which is what the conversation
+// and every other prose row here already use — honours the worker's own line breaks.
 //
-// **The face is a developer's view, read at a glance** (the owner, 2026-10-15: reports were raw-text stories).
-// Exactly, in this order: the headline (`workers/report.ts headlineOf`), **Changed** — a row per file with its
-// `+a −d` and a few words — **Proved** — `✓`/`✕` with the command, its output held back behind slice 4's `+N ▸`
-// (`parts.ts moreCells`) — then **Checks** and **Review**, from the verifier's and the reviewer's own records, then
-// **Needs you** and **Risks or follow-ups**, each only when it has something. The
-// worker's reasoning (`notes`), its decisions, lessons and the evidence itself are the trace's, never the face's.
+// **The face is a developer's view, read at a glance**. Exactly, in this order: the headline (`workers/report.ts
+// headlineOf`), **Changed** — a row per file with its `+a −d` and a few words — **Proved** — `✓`/`✕` with the command,
+// its output held back behind slice 4's `+N ▸` (`parts.ts moreCells`) — then **Checks** and **Review**, from the
+// verifier's and the reviewer's own records, then **Needs you** and **Risks or follow-ups**, each only when it has
+// something. The worker's reasoning (`notes`), its decisions, lessons and the evidence itself are the trace's, never
+// the face's.
 // Every row is laid out to the pane it opens in (`widthOr`), not to a fixed margin.
 import { foundWord, openIn, settledWord } from '../../harness/severity.js';
 import { headlineOf, tickOf, type Tick } from '../../workers/report.js';
@@ -211,9 +209,8 @@ const usageRows = (lines: readonly string[], room: number): readonly Row[] => li
  *  when it has none. An empty heading is a heading for something the worker did not say. */
 const section = (label: string, rows: readonly Row[], room: number): readonly Row[] => (rows.length === 0 ? [] : [row('base', [p(' ')]), groupRule(label, 't1', room), ...rows]);
 
-/** **The usage goes last, in one row** (walk 3, 2026-11-28, the owner: "same for reports we dont need to show history
- *  noone wants to read a lot"): the card opened on six rows of token kinds, tool calls and cache hits before Changed.
- *  The face says `usageShort`'s row after the result; `full` — the reading tab — says every line, where they are read. */
+/** **The usage goes last, in one row**, never six rows of token kinds, tool calls and cache hits before Changed. The
+ *  face says `usageShort`'s row after the result; `full` — the reading tab — says every line, where they are read. */
 const usageAtEnd = (v: Report, room: number, o: { readonly full?: boolean }): readonly Row[] => {
   const rows = usageRows(o.full === true || v.cost.short === '' ? v.cost.usage : [v.cost.short], room);
   return rows.length === 0 ? [] : [row('base', [p(' ')]), ...rows];
@@ -236,7 +233,7 @@ const changedSection = (v: Report, room: number): readonly Row[] => {
 const reviewSection = (v: Report, room: number): readonly Row[] =>
   section('Review', [...((v.review ?? '') === '' ? [] : plainRows(v.review ?? '', room)), ...v.findings.filter((k) => settledWord(k) !== null).flatMap((k) => findingRows(k, room))], room);
 
-/** The face, in the owner's order: the headline and where it is, what changed, what proved it, what needs you,
+/** The face, in this order: the headline and where it is, what changed, what proved it, what needs you,
  *  and what is left at risk, then what it used. `width` is the pane's room; a page with none is drawn at the screens'
  *  margin. `full`: every usage line rather than the one row (the reading tab, `engine/command-flow.ts readView`). */
 export const reportScreen = (v: Report, width?: number, o: { readonly full?: boolean } = {}): Screen => {

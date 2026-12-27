@@ -14,9 +14,9 @@ import { KEY } from '../keys.js';
 import { streamPane } from './stream-pane.js';
 import type { Seen } from './live-worker.js';
 
-/** What the status row says stops the worker in front of you (T18 row 1; the owner, 2026-09-20). No key does
- *  it — a worker is interfered with through its own row's menu and nowhere else — so the row says where that
- *  menu is rather than naming a chord that would be a second way in. */
+/** What the status row says stops the worker in front of you. No key does it — a worker is interfered with through its
+ *  own row's menu and nowhere else — so the row says where that menu is rather than naming a chord that would be a
+ *  second way in. */
 const PAUSE_HINT = 'its row\'s menu pauses it';
 
 /** Briefy's rendering of a headless worker's stream, laid out to the pane's width, with its status row apart
@@ -94,9 +94,9 @@ export const lifted = (f: FrameInput, pane: Pane, rect: Rect): Pane => {
 const LOOK = 'look:';
 const callOf = (hit: RowHit | null | undefined): string | null => (hit?.kind === 'call' ? (hit.id.startsWith(LOOK) ? hit.id.slice(LOOK.length) : hit.id) : null);
 
-/** **Where you are** in a pane read back through (the owner, 2026-11-11): the turn its top row belongs to — the
- *  nearest call at or above it, else the first below — as `turn 3 of 7 · ✓ 6 calls · 2 files · 14s`. Nothing at
- *  the live end, on a worker's own terminal, or where the worker has made one turn or none: there is no "where". */
+/** **Where you are** in a pane read back through: the turn its top row belongs to — the nearest call at or above it,
+ *  else the first below — as `turn 3 of 7 · ✓ 6 calls · 2 files · 14s`. Nothing at the live end, on a worker's own
+ *  terminal, or where the worker has made one turn or none: there is no "where". */
 export const hereOf = (f: FrameInput, pane: Pane, rect: Rect, subject: string | null): Pick<Pane, 'here'> => {
   if (subject === null || pane.vendor === true || (pane.back ?? 0) <= 0) return {};
   const seen = f.watched.calls[subject] ?? [];

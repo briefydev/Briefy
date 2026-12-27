@@ -1,13 +1,13 @@
 // Error cards use the same thin rounded border as the composer and card tray.
 // Partial-block edges can leave visible seams between terminal cells. So does a fill inside the line: the line runs
-// through the middle of its cells, and a body of its own (`blush`, until 2026-12-11) stopped half a cell inside it on
-// all four sides (the owner: "same UI problems from all four sides"). The body keeps the pane's ground.
+// through the middle of its cells, and a body of its own would stop half a cell inside it on all four sides. The body
+// keeps the pane's ground.
 //
 // The words are its maker's (`core/fault.ts`), as `harness/fault.ts` says them: what failed as the title, in the strong step beside the one red mark on the
 // card; why, in the content step; and the step to take behind an arrow, its commands and keys in the accent — the
 // thing to type is the thing the eye lands on. In the conversation the card fills the pane but for a 2-column margin,
 // however few its words, so cards stand down the chat in one column; the corner's is as wide as
-// min(room - 2, max(WIDEST, words)) (the owner, 2026-10-15): a short error is a card, not a 43-column scrap.
+// min(room - 2, max(WIDEST, words)): a short error is a card, not a 43-column scrap.
 import type { Fault } from '../../core/fault.js';
 import { faultOf } from '../../harness/fault.js';
 import { wrapPlain } from '../markdown.js';

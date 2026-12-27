@@ -1,9 +1,8 @@
-// The `+` form's rows on a CLI (the owner, 2026-10-01: "choose the model, effort, type what he wants to start with", then
-// "this modal needs to be improved a lot"): its model and the model's effort — and on the switch form the CLI too —
-// one line each, `‹ default · opus-5 · sonnet-5 ›` (task row 64, the owner's design), the choice filled the way a chip
-// is, and the row the keys are on with its label and its `‹ ›` in the accent. A row longer than the box scrolls with the choice (`…`
+// The `+` form's rows on a CLI: its model and the model's effort — and on the switch form the CLI too —
+// one line each, `‹ default · opus-5 · sonnet-5 ›`, the choice filled the way a chip is, and the row the keys are on
+// with its label and its `‹ ›` in the accent. A row longer than the box scrolls with the choice (`…`
 // says there is more) rather than wrapping into a wall of chips. A press on a choice is read off the same layout the
-// frame drew (R7), so what the pointer picks is what was under it.
+// frame drew, so what the pointer picks is what was under it.
 import { bold, c, widthOf, type Cell } from '../paint/model.js';
 import { takeCells } from '../paint/lay.js';
 import { inkOf } from '../theme.js';

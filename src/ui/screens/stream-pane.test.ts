@@ -79,8 +79,8 @@ describe('a worker pane, with the worker running headless', () => {
     expect(paneRows()).toContain('874 tests / 160 files passed');
   });
 
-  // The owner, 2026-10-23 ("everything should look alive"; the reference CLI's running command shows its last five
-  // lines): a running call's latest output is drawn under it until its answer replaces it.
+  // A running call's latest output is drawn under it until its answer replaces it, as the reference CLI's running
+  // command shows its last five lines.
   it('draws a running call’s last lines under it, and its answer in their place once it comes', () => {
     const running = STREAM.slice(0, 3);
     const lines = Array.from({ length: 7 }, (_, n) => `ok ${String(n + 1)} of 874`);
@@ -206,7 +206,7 @@ describe('a worker pane, with the worker running headless', () => {
 
   it('a worker that has stopped keeps what it did, and says it has stopped', () => {
     const ended: readonly Stamped[] = [...STREAM, { type: 'task.done', taskId: TASK, summary: 'done', confidence: 1, workerId: WORKER, kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: false, reviewOf: null, seq: 5, at: at + 3, repo: '' }];
-    // The owner, 2026-10-22: a finished task reads as its answer, its work folded to one line under it.
+    // A finished task reads as its answer, its work folded to one line under it.
     const rows = paneRows(ended);
     expect(rows).toMatch(/✔ Done in \d+m\d\ds/u);
     expect(rows).toContain('▸ 1 call');
@@ -215,7 +215,7 @@ describe('a worker pane, with the worker running headless', () => {
     expect(rows).not.toContain('its terminal is not up');
   });
 
-  // The owner, 2026-10-21: a worker's words showed only once a whole sentence, or a whole Codex message, had ended.
+  // A worker's words show as they are written, not only once a whole sentence, or a whole Codex message, has ended.
   it('draws the words being written, once, until a sentence says them or the task ends', () => {
     const writing: Stamped = { type: 'worker.delta', taskId: TASK, workerId: WORKER, text: 'Checking the limit', seq: 5, at: at + 3, repo: '' };
     expect(paneRows([...STREAM, writing])).toContain('Checking the limit');
@@ -246,7 +246,7 @@ describe('a worker pane, with the worker running headless', () => {
     expect(paneRows([...STREAM, writing, ended])).not.toContain('Checking the limit');
   });
 
-  // The owner, 2026-10-22: `the bare \`.cursor/rules\` file` showed its backticks — the worker's words were wrapped plain.
+  // `the bare \`.cursor/rules\` file` does not show its backticks: the worker's words are not wrapped plain.
   it('draws the worker’s words as the chat draws its reply: a code span styled, never its marks', () => {
     const said: Stamped = { type: 'worker.text', taskId: TASK, workerId: WORKER, text: 'The bare `.cursor/rules` file is **not** reported. ', seq: 6, at: at + 4, repo: '' };
     const rows = paneRows([...STREAM, said]);
@@ -330,8 +330,7 @@ describe('the head of a worker pane, and its foot', () => {
     expect(pane({ folds: { [`${TASK}:report:${WORKER}:decisions`]: true } }, [...STREAM, report, done]).rows.map(text)).toContain('    · kept the old name');
   });
 
-  // The owner, 2026-10-22 (Agent Manager's reader: an exchange is the ask, the work, the answer): a finished task leads
-  // with its answer, and its work is one line under it that a press or ctrl+o opens.
+  // A finished task leads with its answer, and its work is one line under it that a press or ctrl+o opens.
   it('reads a finished task as the ask, its answer and its work folded under it', () => {
     const said: Stamped = { type: 'worker.text', taskId: TASK, workerId: WORKER, text: 'All checks pass.', seq: 6, at: at + 3, repo: '' };
     const failed: Stamped = { type: 'task.failed', taskId: TASK, message: 'held: a test did not settle', seq: 7, at: at + 4_000, repo: '' };

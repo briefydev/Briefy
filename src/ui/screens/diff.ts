@@ -1,11 +1,11 @@
-// The pane you own is the diff (plan.md 31.8). Its job is one question — *should I take this?* — which the live
-// pane cannot answer, because the live pane is the worker's account of itself.
+// The pane you own is the diff. Its job is one question — *should I take this?* — which the live pane cannot answer,
+// because the live pane is the worker's account of itself.
 //
 // Git writes the file list and hunks; the Changes renderer also carries the task's kept report summary and
 // row change fact above them. The report is prose, never a replacement for the change being reviewed.
 //
-// Its shape at 40 columns (36 of field) — **an accordion of files** (the owner, 2026-09-16): every file is a row
-// you press, folded until you do, and its change unfolds under its own name.
+// Its shape at 40 columns (36 of field) — **an accordion of files**: every file is a row you press, folded until you
+// do, and its change unfolds under its own name.
 //
 //    4 files · +165 −41                a summary line
 //                                      blank
@@ -21,8 +21,8 @@
 // columns. `d` opens S9 at full width, because 40 columns is right for *deciding* and wrong for *reading*.
 //
 // **Rows are laid out only when the window asks for them.** A change of two thousand lines is two thousand rows
-// lit token by token; laid out whole it cost seven milliseconds, and the frame, the wheel's room and the hit
-// test each laid it out again — every wheel report, every keystroke, every token the worker streamed. The
+// lit token by token; laid out whole it costs seven milliseconds, and the frame, the wheel's room and the hit test
+// would each lay it out again — every wheel report, every keystroke, every token the worker streamed. The
 // document knows its rows by count (`Windowed`, `scroll.ts`) and lays out the slice it is asked for, and the
 // one document is kept for as long as the same hunks, folds and width ask for it, so a frame with a pane of
 // two thousand rows costs what a frame with a pane of thirty does.
@@ -89,12 +89,12 @@ const inked = (f: Counted): readonly Cell[] => [
   ...(f.removed > 0 ? [...(f.added > 0 ? [p(' ')] : []), c('fail', `−${String(f.removed)}`)] : []),
 ];
 
-/** **A hunk's rows** (the owner, 2026-11-28: a long changed line wraps in the narrow pane, `edit-diff.ts diffLineRows`):
- *  its head as `path:line`, then each line on the rows it takes — one for context and for a changed line that fits,
- *  more for one that wraps — by the one diff-line renderer (R7): the sign in its gutter, the code lit, a removed line
+/** **A hunk's rows** (a long changed line wraps in the narrow pane, `edit-diff.ts diffLineRows`): its head as
+ *  `path:line`, then each line on the rows it takes — one for context and for a changed line that fits,
+ *  more for one that wraps — by the one diff-line renderer: the sign in its gutter, the code lit, a removed line
  *  muted in fail. Both indented under the file row that opened them. Each row knows the line and the part of it it
- *  is, so the window, the room, the slide and the hit rows all count the same rows. Only context slides (`left`,
- *  2026-09-25): the head, the indent and the sign stay where they are, and a changed line is whole. */
+ *  is, so the window, the room, the slide and the hit rows all count the same rows. Only context slides (`left`): the
+ *  head, the indent and the sign stay where they are, and a changed line is whole. */
 const hunkBlock = (h: ReviewHunk, o: { readonly width: number; readonly repoPath: string | undefined }): Block => {
   const to = o.width - INDENT;
   const look = { lang: langOf(h.file), to, look: 'flat' as const };

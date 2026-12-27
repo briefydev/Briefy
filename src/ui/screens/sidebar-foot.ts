@@ -1,13 +1,12 @@
-// The sidebar's foot (task row 70, the owner 2026-10-06): Briefy's own two controls on the sidebar's last row —
-// `≡ settings` at its left, `✕ exit` at its right against the `«` (task row 100). They stood at the tab strip's right
-// beside `▸ agents`, on the tabs' own chip, and took their cells before any tab had one: "the layout is getting a bit
-// messy". The strip is for places and the two ways to a new one; what is Briefy's own sits at the foot of its repos and
+// The sidebar's foot: Briefy's own two controls on the sidebar's last row — `≡ settings` at its left, `✕ exit` at its
+// right against the `«`. At the tab strip's right, beside `▸ agents`, they would take their cells before any tab had
+// one. The strip is for places and the two ways to a new one; what is Briefy's own sits at the foot of its repos and
 // workers, where Superset keeps its settings (`WorkspaceSidebarFooter.tsx`). Where the foot cannot hold their words —
 // the sidebar folded to four columns, or dragged narrow — they go back to the strip's right (`live-tabs.ts`): exit is
-// always in view (2026-10-05).
+// always in view.
 //
-// **Words, not chips.** A ground in the sidebar is a lift, and a lift covers its list's whole row (C6, gated by E76 B5):
-// a chip there is a half-lifted row. The sidebar's own pressable words carry no ground — `+ new`, its glyph in the
+// **Words, not chips.** A ground in the sidebar is a lift, and a lift covers its list's whole row (gated by E76 B5): a
+// chip there is a half-lifted row. The sidebar's own pressable words carry no ground — `+ new`, its glyph in the
 // accent and its word quiet — and the foot says its two the same way.
 import { EXIT_CHIP, gearChip } from './cockpit-tabs.js';
 import { c, p, widthOf, type Cell, type Ink } from '../paint/model.js';
@@ -49,8 +48,8 @@ const NEEDED = INSET + span(SETTINGS) + GAP + span(EXIT) + FOLD_ROOM;
  *  the strip and the hit test all take (R7). Folded, or dragged under it, it does not. */
 export const footFits = (width: number): boolean => width >= NEEDED;
 
-/** Where exit starts in a sidebar `width` columns wide, its edge included: at the row's right, against the `«` (the
- *  owner, task row 100) — settings keeps the left, where every entry's ink starts. Never nearer settings than the air. */
+/** Where exit starts in a sidebar `width` columns wide, its edge included: at the row's right, against the `«` —
+ *  settings keeps the left, where every entry's ink starts. Never nearer settings than the air. */
 const exitFrom = (width: number): number => Math.max(width, NEEDED) - FOLD_ROOM - span(EXIT);
 
 /** The glyph wears the theme's accent, as `+ new`'s `+` does (task row 100); the word lifts while its dialog is open. */

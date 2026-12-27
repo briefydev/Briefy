@@ -1,9 +1,9 @@
-// `+`'s dialog (§5), split from `cockpit-modals.ts` when it came to ask **who does the work** (task row 64, the owner's
-// design). `+` itself is the glass capsule now (`capsule-modal.ts`, 2026-10-13); this file keeps the forms the same box
-// opens from a row: `▸ agents` — the line you type, then the answers numbered as the reference CLI numbers a dialog's,
-// your agents open here and then your own CLIs as the daemon lists them, and under them what the one picked will do (a
-// CLI says its model and effort, where it works, how its work comes back, and the key that leaves it running; one that
-// cannot open here stays on the list, greyed, saying why) — the switch (`s`, task row 50), and a row's one-line boxes.
+// `+`'s dialog, which asks **who does the work**. `+` itself is the glass capsule (`capsule-modal.ts`); this file keeps
+// the forms the same box opens from a row: `▸ agents` — the line you type, then the answers numbered as the reference
+// CLI numbers a dialog's, your agents open here and then your own CLIs as the daemon lists them, and under them what
+// the one picked will do (a CLI says its model and effort, where it works, how its work comes back, and the key that
+// leaves it running; one that cannot open here stays on the list, greyed, saying why) — the switch (`s`), and a row's
+// one-line boxes.
 import { iconPrefix } from '../paint/icons.js';
 import { bold, c, type Cell } from '../paint/model.js';
 import { wrapPlain } from '../markdown.js';
@@ -25,7 +25,7 @@ import type { Modal } from './cockpit.js';
 const CLOSE: Key = { key: 'esc', word: 'close' };
 const ARROW = '→';
 const PAD = ' '.repeat(INDENT);
-/** What a CLI is, in a line — the owner's words. */
+/** What a CLI is, in a line. */
 const DONE_LINE = '/done → your checks run → another model reviews → you merge';
 
 /** A quiet line at the indent, wrapped, its arrows in the accent so the pipeline reads as steps. */
@@ -88,7 +88,7 @@ const keysOf = (pick: NewPick): readonly Key[] => {
 };
 
 /** The project the form opens in: its folder's name — with the folder over it when two projects share the name,
- *  because a CLI you drive is its project's (the owner, 2026-10-01) and `api` names two of them. */
+ *  because a CLI you drive is its project's and `api` names two of them. */
 const PARENT_AND_NAME = 2;
 const projectOf = (f: FrameInput): string => {
   const twins = f.extra.repos.filter((r) => r.repo.split('/').at(-1) === f.cwd).length > 1;

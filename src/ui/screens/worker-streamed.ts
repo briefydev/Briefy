@@ -1,6 +1,6 @@
-// What streams on a worker's pane between its calls (the owner, 2026-10-23: "everything should look alive"): the call its
-// model is writing (`worker.calling`), until the call lands; and a running call's latest output (`worker.progress`), until
-// its result. Live only, as the words being written are (`live-worker.ts writing`): neither is kept or replayed.
+// What streams on a worker's pane between its calls: the call its model is writing (`worker.calling`), until the call
+// lands; and a running call's latest output (`worker.progress`), until its result. Live only, as the words being
+// written are (`live-worker.ts writing`): neither is kept or replayed.
 import { taskOfEvent, type Stamped } from '../../core/events.js';
 import type { Watched } from './live-worker.js';
 

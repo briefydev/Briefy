@@ -1,6 +1,6 @@
-// S205, the owner's screenshot 21:39: a queued or starting task's pane said `nothing yet` for the 24 s a start takes
-// on average, while its line, its wait and its spec were all known. The pane draws the start card instead, until
-// the worker's first call. Each case fails on the pane as it was: one `nothing yet` row.
+// A queued or starting task's pane must not say `nothing yet` for the 24 s a start takes on average, while its line,
+// its wait and its spec are all known. The pane draws the start card instead, until the worker's first call. Each case
+// fails on a pane of one `nothing yet` row.
 import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../../core/events.js';
 import { SPEC_ROW, STARTING_ROW, startingRow } from '../../core/words.js';

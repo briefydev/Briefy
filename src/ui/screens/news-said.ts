@@ -1,19 +1,18 @@
-// **The daemon's news, said once** (task row 62, 2026-10-04). A landing reaches the conversation as a turn nobody typed
+// **The daemon's news, said once**. A landing reaches the conversation as a turn nobody typed
 // (`harness/front-wake.ts`): its input is the news line, `event: task #1 done — …`, and the answer is the front's
-// sentence about it — or, for a routine landing, the news line itself, answered locally at no cost. The room drew both:
-// the input as a quiet note and the answer under it, so the dry run said "task #1 done — slug trims leading and
-// trailing spaces · on branch … · /report 1 has the details" twice, three rows each, then `✳ 0s · 0k · done` under
-// a turn that spent nothing. Measured on the owner's store: 81 such turns, none of them called a tool.
+// sentence about it — or, for a routine landing, the news line itself, answered locally at no cost. Drawing both, the
+// input as a quiet note and the answer under it, would say "task #1 done — slug trims leading and trailing spaces · on
+// branch … · /report 1 has the details" twice, three rows each, then `✳ 0s · 0k · done` under a turn that spent
+// nothing.
 //
 // What stays: the answer (the front's own words where a model judged the news), the note only where no answer came
 // (a turn that failed), and a turn's end only where it spent something. A free answer about one task whose card is
 // the block right above it says nothing the card does not, and goes too — the card takes the chips it offered.
 //
-// **And a goal's stop, and a notice said twice** (the owner, 2026-11-26: the chat "says one stop two or three times").
-// `/kill g239` drew the goal's own row — `dropped ⎿ stopped by you` — and then the free news of that same event,
-// `goal g239 dropped — stopped by you`, as a second line; and a hold the daemon raised twice was two identical notices,
-// five rows each. The older of the two goes, never the newer: the latest answer is the one that offers the next move
-// (`offer.ts`), so the news stays and the row or the earlier notice it repeats is not drawn.
+// **And a goal's stop, and a notice said twice**. `/kill g239` has the goal's own row — `dropped ⎿ stopped by you` —
+// and then the free news of that same event, `goal g239 dropped — stopped by you`; and a hold the daemon raises twice
+// is two identical notices, five rows each. The older of the two goes, never the newer: the latest answer is the one
+// that offers the next move (`offer.ts`), so the news stays and the row or the earlier notice it repeats is not drawn.
 import type { Keyed } from '../state.js';
 import { waitingIn, type CardPlan } from './task-card.js';
 import { GLYPH } from '../../core/glyphs.js';

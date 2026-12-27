@@ -101,9 +101,9 @@ const lit = (r: Row, i: StreamPane): readonly Cell[] => {
  *  timeline is replaced whole on every push (`live-worker.ts`), so its identity is the key; the width it is laid
  *  out to, the folds a press set, and the two facts the rows' inks read — whether the task still runs and
  *  whether a card is open on it (row 2) — are the rest of what the rows depend on. */
-/** The pane's rows are the reference CLI's transcript (the owner, 2026-09-16): every call a block with its answer
- *  under it, and **one blank row between blocks** — `joined`, the same owner of that rhythm the conversation
- *  reads (R7). `live-worker.ts rowsOf` counts the blank into what a retired block took with it. */
+/** The pane's rows are the reference CLI's transcript: every call a block with its answer under it, and **one blank row
+ *  between blocks** — `joined`, the same owner of that rhythm the conversation reads. `live-worker.ts rowsOf`
+ *  counts the blank into what a retired block took with it. */
 type Layout = { readonly task: TaskNode | null; readonly rows: readonly Row[] };
 const timelines = new WeakMap<Watched['calls'][string], Map<string, Layout>>();
 /** A few simultaneous pane widths, bounded even when a finished timeline lives through hours of resizes. */
@@ -136,10 +136,10 @@ const keptLayout = (seen: readonly Seen[], o: { readonly key: string; readonly t
  *  choices, in the pane, where the calls that led to it are. Nothing while no card is open. */
 const asked = (i: StreamPane): readonly Row[] => (i.waiting === null ? [] : questionRows({ text: i.waiting, to: i.to ?? RIGHT }));
 
-/** The words the worker is writing (`writingOf`), as they are written (the owner, 2026-10-21): a note of their own —
- *  or, where its prose runs on from the note above, **that note's last row carried on** (`writingOnto`): the note and
- *  the words laid out as the one text they become, and `over` the rows of the timeline's end they stand in for. Laid
- *  out apart from the memoised timeline, so a piece lays out these few rows and never the pane. */
+/** The words the worker is writing (`writingOf`), as they are written: a note of their own — or, where its prose runs
+ *  on from the note above, **that note's last row carried on** (`writingOnto`): the note and the words laid out as the
+ *  one text they become, and `over` the rows of the timeline's end they stand in for. Laid out apart from the memoised
+ *  timeline, so a piece lays out these few rows and never the pane. */
 const writingRows = (i: StreamPane, seen: readonly Seen[]): { readonly rows: readonly Row[]; readonly over: number } => {
   const last = seen.at(-1);
   const to = i.to ?? RIGHT;
@@ -155,7 +155,7 @@ const writingRows = (i: StreamPane, seen: readonly Seen[]): { readonly rows: rea
 /** The most of a running call's output the pane shows: the reference CLI's own five lines. */
 const PROGRESS_LINES = 5;
 
-/** **A running call's latest lines** (`worker.progress`, the owner, 2026-10-23), under the call they come from while it is
+/** **A running call's latest lines** (`worker.progress`), under the call they come from while it is
  *  the last thing on the timeline and still runs: laid out apart from the memoised timeline, as the words being written
  *  are, so a line of output lays out these rows and never the pane. Its result replaces them. */
 const progressRows = (i: StreamPane, seen: readonly Seen[]): readonly Row[] => {
@@ -257,8 +257,8 @@ const rowsOf = (i: StreamPane, o: { readonly running: boolean }): readonly Row[]
 /** The states a task's pane reads as its answer in: its worker has finished, one way or another (`pane-answer.ts`). */
 const FINISHED: ReadonlySet<string> = new Set(['done', 'merged', 'failed']);
 
-/** **A finished task, the reader's way** (the owner, 2026-10-22): the brief's band, the worker's answer as the done card,
- *  and its work folded to one line under it — opened by a press or `ctrl+o`, to the rows it showed while it ran. */
+/** **A finished task, the reader's way**: the brief's band, the worker's answer as the done card, and its work folded
+ *  to one line under it — opened by a press or `ctrl+o`, to the rows it showed while it ran. */
 const answeredRows = (i: StreamPane, o: { readonly seen: readonly Seen[]; readonly calls: Stream['calls']; readonly task: TaskNode; readonly span: string; readonly asks: string }): readonly Row[] => {
   const to = i.to ?? RIGHT;
   const at = answerAt(o.seen, o.calls);

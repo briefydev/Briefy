@@ -1,5 +1,4 @@
-// The one marker every dialog sets inline code with (the owner, 2026-09-16: "the content inside the modal has to
-// look good, for now it's just black ugly"). The reference CLI draws a plan step's paths and commands in the
+// The one marker every dialog sets inline code with. The reference CLI draws a plan step's paths and commands in the
 // accent — `LICENSE`, `README.md`, `ls -la` — and a card's command the same way. Ours reads the same two signs
 // it can read without a model: a span in backticks, and a token that looks like a path or a file.
 import { describe, expect, it } from 'vitest';

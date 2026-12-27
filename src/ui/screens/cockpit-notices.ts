@@ -15,14 +15,12 @@ import { aboveOf, counted, drawToasts, quietShare, unsaid } from './dock-above.j
 import type { FrameInput } from './frame.js';
 import type { Rect, Rects } from './layout.js';
 
-/** What just happened, over content in its corner (§0's toast, `dock-above.ts`).
- *  `extra.outcomes` has carried this since the floor — it was the dock's chip — and the cockpit drew nothing at
- *  all for it: every `say` went into the transcript and scrolled away, so an action taken from a dialog or the
- *  pointer had no acknowledgement. It was herdr's card in the corner until row 10 (the owner, 2026-09-16).
+/** What just happened, over content in its corner (`dock-above.ts`). Read from `extra.outcomes`: left to the transcript
+ *  alone, every `say` scrolls away, and an action taken from a dialog or the pointer has no acknowledgement.
  *
  *  The dot's colour is the news, and so is the word in the message: a refusal wears `✕` whatever your
- *  terminal can show (`dialog.ts toastRows`). **Each toast keeps its own clock** (§B7): two things a second apart are two rows, the
- *  first goes when its own `UI.toastMs` is up and the second stays, and the stack never grows past three —
+ *  terminal can show (`dialog.ts toastRows`). **Each toast keeps its own clock**: two things a second apart are two
+ *  rows, the first goes when its own `UI.toastMs` is up and the second stays, and the stack never grows past three —
  *  a wall of them is a log, not feedback. */
 const TOAST_MAX = 3;
 const BORDER = 1;

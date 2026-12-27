@@ -137,10 +137,10 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
     expect(rowsOf(started(), [text('', 3), text('  ', 4)])).toEqual([]);
   });
 
-  // S265 (the owner, 2026-10-22 12:37): #1409, #1430, #1433 and #1435 each handed over with a checkpoint, and their
-  // panes and sidebar rows said `Report could not be read.` — a checkpoint is no report, and no failed one either.
-  // Changed on purpose (the design, 2026-10-22): the row is the hand-over line — which step, what it did last, what is
-  // next — dim, never the paragraph that said the brief again on every leg. The sidebar still names the checkpoint.
+  // A task handed over with a checkpoint never says `Report could not be read.` on its pane or its sidebar row: a
+  // checkpoint is no report, and no failed one either. The row is the hand-over line — which step, what it did last,
+  // what is next — dim, never a paragraph that says the brief again on every leg. The sidebar still names the
+  // checkpoint.
   it("draws a worker's checkpoint as one quiet hand-over row, never as a report it could not read", () => {
     const handover = { kind: 'checkpoint', goal: 'Start a paused review once on resume', done: ['found the starter'], remaining: ['share the start rule', 'add the restart test'], hypothesis: 'reuse the review loop starter' };
     const line = 'Checkpoint · Start a paused review once on resume · next: share the start rule';
@@ -158,7 +158,7 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
     expect(rows).toEqual(['bash npm test', ' I read the starter.', ` ${drawn}`]);
     expect(callsOf(events).slice(1).map((c) => c.ink)).toEqual([SAID, 't3']);
     expect(callRows({ ...(callsOf(events)[2] ?? { verb: '', subject: [], fact: { kind: 'none' } }), to: 120 }).map((row) => row.cells.map((cell) => cell.text).join(''))).toEqual([`↻ ${drawn}`]);
-    // The sidebar says the live step (the owner, 2026-10-22), and the board keeps the checkpoint's own words.
+    // The sidebar says the live step, and the board keeps the checkpoint's own words.
     const leg = [...workerStarted({ taskId: TASK, workerId: WORKER, at }), ...call('b1', 3), handed(5)];
     const f = paneOnWorker({ events: leg, taskId: TASK, now: at + 10 });
     expect(cockpitFrom(f).sidebar.workers.map((w) => w.label)).toEqual([stepLine(f.watched, TASK, f.live.now)]);
@@ -208,8 +208,8 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
 describe("the row's check, in the timeline", () => {
   const progress = (seq: number, said: { readonly ok: boolean; readonly excerpt?: string; readonly timedOut?: boolean }): Stamped => ({ type: 'task.progress', taskId: TASK, check: 'test', ms: 10, runs: seq, ...said, seq: seq + 3, at: at + seq, repo: '' });
 
-  // Task 188: red three times, and nobody could tell which test was. The owner, 2026-10-21: #1216's 33 green quick
-  // checks were 33 rows, so a run is a row only where it turns red or back to green.
+  // A red check says which test was red. A run is a row only where it turns red or back to green, or 33 green quick
+  // checks would be 33 rows.
   it('says only where it turns: the red with what it said under it, then the green, and no row per green run', () => {
     const excerpt = 'FAIL  src/a.test.ts > adds\nFAIL  src/b.test.ts > b';
     const runs = [progress(1, { ok: true }), progress(2, { ok: false, excerpt }), progress(3, { ok: false, excerpt }), progress(4, { ok: true }), progress(5, { ok: true })];
@@ -231,8 +231,8 @@ describe("the row's check, in the timeline", () => {
   });
 });
 
-// The owner, 2026-10-21: a worker's thinking showed nothing on its pane. The reference CLIs fold a stretch into one quiet
-// line once it ends, how long and what about, and say nothing of a moment's thought.
+// A worker's thinking shows on its pane. The reference CLIs fold a stretch into one quiet line once it ends, how long
+// and what about, and say nothing of a moment's thought.
 describe("a worker's thought, in the timeline", () => {
   const thinks = (seq: number, ms: number, o: { readonly subject?: string; readonly ended?: true } = {}): Stamped => ({ type: 'worker.thinking', tokens: 0, taskId: TASK, workerId: WORKER, subject: o.subject ?? '', ended: o.ended === true, seq, at: at + ms, repo: '' });
   const read = (seq: number, ms: number): Stamped => ({ type: 'worker.tool', id: `r${String(seq)}`, taskId: TASK, workerId: WORKER, name: 'Read', input: { file_path: 'near.mts' }, parent: null, seq, at: at + ms, repo: '' });
@@ -307,7 +307,7 @@ describe('the work, in the timeline (Phase 2, #1)', () => {
     expect(stream.calls.map((call) => call.edit?.open)).toEqual([true, true]);
   });
 
-  // The owner, 2026-10-21: a Codex read-and-search pass drew as `running pwd`, its shell and not what it did.
+  // A Codex read-and-search pass draws as what it did, never as its shell, `running pwd`.
   it("says a Codex command's reads and searches as plain actions, and a change as an edit with its lines", () => {
     const codex = (name: string, input: unknown): Stamped => ({ type: 'worker.tool', taskId: TASK, workerId: WORKER, name, input, parent: null, id: 'x1', seq: 3, at: at + 3, repo: '' });
     const answered: Stamped = { type: 'worker.result', taskId: TASK, workerId: WORKER, id: 'x1', tail: 'BUDGET_MS = 90', ok: true, lines: ['BUDGET_MS = 90'], seq: 4, at: at + 4, repo: '' };
@@ -505,9 +505,9 @@ describe('a long command, while it runs', () => {
   });
 });
 
-// 2026-09-25 (the owner's #83): a merged task's pane said `nothing yet` over 59 stored calls, because the pane is
-// drawn from the live stream and a client that restarted held nothing it had not seen arrive. The read-back folds
-// the stored events through the same reducer, once each, and leaves everything but the timeline alone.
+// A merged task's pane must not say `nothing yet` over its stored calls: the pane is drawn from the live stream, and a
+// client that restarted holds nothing it has not seen arrive. The read-back folds the stored events through the same
+// reducer, once each, and leaves everything but the timeline alone.
 describe('a pane read back from the store', () => {
   const tool = (seq: number, taskId = TASK): Stamped => ({ type: 'worker.tool', id: `c${String(seq)}`, taskId, workerId: WORKER, name: 'Read', input: { file_path: `f${String(seq)}.ts` }, parent: null, seq, at: at + seq, repo: '' });
   const subjects = (w: ReturnType<typeof watchedOf>): readonly string[] => (w.calls[TASK] ?? []).map((s) => s.subject);

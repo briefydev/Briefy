@@ -42,8 +42,8 @@ describe("the Changes head's summary", () => {
   });
 });
 
-// The first-time walk and walk 2, 2026-11-28: the scopes drawn as `branch  last turn  uncommitted` read as one phrase, and
-// two of the three could not be picked. Only the branch is served, so it is said as a plain label (the owner's decision).
+// The scopes drawn as `branch  last turn  uncommitted` would read as one phrase, and two of the three could not be
+// picked. Only the branch is served, so it is said as a plain label.
 describe("the Changes head's scope", () => {
   const rowsAt = (width: number): readonly string[] => changesHead({ ...view('x'), upTo: 'abcdef0123' }, width).map((row) => row.cells.map((cell) => cell.text).join('').trimEnd());
   it('says the one scope it shows as a label, never choices that cannot be picked, the commit at its right', () => {

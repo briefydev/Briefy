@@ -1,8 +1,7 @@
-// **The picker says how you pay once, above the rows that pay that way** (task row 125; the owner: "even the first time user
-// should be able to use it smoothly"). Each row said `plan sign-in` or `api key` after its model, or one line under the
-// list said it for all; now the rows stand in three groups — your plans, this machine, your API keys — in the order the
-// daemon lists them (`providers/front.ts listCandidates`), so the bar walks them as they are drawn. The keys you can add
-// close the last group. On the first start the dialog is a welcome: one line, no role chips.
+// **The picker says how you pay once, above the rows that pay that way**, rather than after every model. The rows stand
+// in three groups — your plans, this machine, your API keys — in the order the daemon lists them (`providers/front.ts
+// listCandidates`), so the bar walks them as they are drawn. The keys you can add close the last group. On the first
+// start the dialog is a welcome: one line, no role chips.
 import { bold, c, type Cell } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import { BLANK, options, quiet, type Option } from './dialog.js';

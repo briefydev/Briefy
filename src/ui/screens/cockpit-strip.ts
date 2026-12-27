@@ -1,25 +1,21 @@
-// The one composer, and it is **the dock's** (P6): a row of air, the rows you type into, and the status line
+// The one composer, and it is **the dock's**: a row of air, the rows you type into, and the status line
 // under them, drawn into the foot of the docked supervisor and nowhere else.
 //
-// **It was inside the pane, and there were two of them.** A worker pane drew the vendor's own `›` box and its
-// status line *and* Briefy's composer and action bar under them — and Enter in Briefy's went to the front, not
+// **Never inside the pane, where there would be two of them.** A worker pane would draw the vendor's own `›` box and
+// its status line *and* Briefy's composer and action bar under them — and Enter in Briefy's would go to the front, not
 // to the worker. No orchestrator draws two: the terminal-first ones (the reference, and the tmux-pane one) show
 // the agent's own terminal edge to edge and you attach to type into it; the chat-first ones run the
 // agent headless and their composer is the only one. So a worker pane is a picture with no input affordance at
 // all, and the line you type on lives with the replies it produces.
 //
-// The composer has moved twice and was redesigned on the third (2026-09-16): it was the pane's, then the work
-// area's strip, and it is the dock's foot now. What it draws is the reference CLI's own composer, in our inks
-// (the owner: "refer the reference CLI for modal and text, font and cleanliness") — a dim rule, `❯ ` and the
-// rows you type into, a second dim rule, and the status line under it, starting where `❯` does. The row of air that
-// used to sit over the draft is the first rule: a rule is what keeps the draft off Briefy's last reply, and it
-// says where the conversation ends and the line you type on begins.
+// What it draws is the reference CLI's own composer, in our inks — a dim rule, `❯ ` and the rows you type into, a
+// second dim rule, and the status line under it, starting where `❯` does. The first rule is what keeps the draft off
+// Briefy's last reply, and it says where the conversation ends and the line you type on begins.
 //
-// **The draft soft-wraps** (1.37). It used to split on `\n` and cut each line at the box edge, so a sentence
-// longer than the composer is wide could be neither seen nor reached and the caret could sit in a cell nobody
-// could read — for a tool whose whole input is a sentence describing a task, that was most sentences. The rows
-// a draft takes are the rows it wraps to, `draft.ts` owns where the breaks fall, and the window follows the
-// caret rather than always ending on the last row.
+// **The draft soft-wraps**. Split on `\n` and cut at the box edge, a sentence longer than the composer is wide could be
+// neither seen nor reached, and the caret could sit in a cell nobody can read — for a tool whose whole input is a
+// sentence describing a task, that is most sentences. The rows a draft takes are the rows it wraps to, `draft.ts` owns
+// where the breaks fall, and the window follows the caret rather than always ending on the last row.
 import { between, cellsWide, clipWords } from '../paint/lay.js';
 import { inkOf } from '../theme.js';
 import { indexOfCell, NO_WRAP, placeOf, runsOf, topRow, wrapDraft, type DraftRow } from '../draft.js';
@@ -67,15 +63,15 @@ export type Strip = { readonly composer: Composer; readonly bar?: ActionBar; /**
 
 /** The two rules the composer sits between — one over the line you type on, one under it — the reference
  *  CLI's own shape. Folded, the row over the line is **air** rather than a rule: it sits straight under the
- *  dock's top border, and a rule there draws a second line under the first. The owner found the bare fold —
- *  the line and the bar packed between the borders — congested (2026-09-25), so a fold keeps both rows. */
+ *  dock's top border, and a rule there draws a second line under the first. The bare fold, the line and the bar packed
+ *  between the borders, is congested, so a fold keeps both rows. */
 const RULE = 1;
 const RULES = RULE + RULE;
 /** The status line, under the second rule. */
 const ACTION_ROWS = 1;
-/** **One row to type into, growing as the draft wraps** (the owner, 2026-10-01: "the composer input is not in the
- *  center vertically between the 2 lines"): two kept an empty row under every one-line draft, so the line hugged the
- *  rule over it. Six is where a draft stops being a line and starts being a document, which is what your editor is for. */
+/** **One row to type into, growing as the draft wraps**: two would keep an empty row under every one-line draft, and
+ *  the line would hug the rule over it. Six is where a draft stops being a line and starts being a document, which is
+ *  what your editor is for. */
 const COMPOSER_MIN = 1;
 const COMPOSER_MAX = 6;
 /** Collapsed, the dock keeps **one** line to type on, its air and its rule, and the bar under them (P6) — and a
@@ -85,8 +81,8 @@ const COLLAPSED_LINES = 1;
 /** The quiet hint on an empty line: never more than this, or it reads as content (§1). Exported because the
  *  sentence `derive.ts` writes has to fit it — a placeholder cut mid-chord is §12's "a word cut mid-token". */
 export const PLACEHOLDER_MAX = 40;
-/** The reference CLI's prompt glyph (the owner, 2026-09-16), and the same one every line you typed keeps in the
- *  conversation — what you typed reads as what you typed. One owner of the glyph, the screens' own table. */
+/** The reference CLI's prompt glyph, and the same one every line you typed keeps in the conversation — what you typed
+ *  reads as what you typed. One owner of the glyph, the screens' own table. */
 const CARET = GLYPHS.prompt;
 /** `❯ ` — the prompt and its space, before the first cell you type into. */
 const PROMPT = 2;
@@ -98,10 +94,10 @@ const PROMPT = 2;
 export const INSET = 1;
 export const SIDES = 2;
 
-/** How many rows the draft itself takes: one per **visual** row it wraps to, held between one and six. It was one flat, and a
- *  draft of four lines on a worker tab showed its last word alone (the owner, 2026-09-25). A draft taller than
- *  six is windowed rather than grown; the six rows are where a draft stops being a line, and a long paste is
- *  one chip on one row (`editor.ts PASTE_CHARS`). */
+/** How many rows the draft itself takes: one per **visual** row it wraps to, held between one and six. One flat would
+ *  show a draft of four lines on a worker tab as its last word alone. A draft taller than six is windowed rather than
+ *  grown; the six rows are where a draft stops being a line, and a long paste is one chip on one row (`editor.ts
+ *  PASTE_CHARS`). */
 const draftRows = (v: Composer, o: Fit): number => {
   if (o.held === true) return 0;
   const lines = v.rows === undefined ? wrapDraft(v.text, composerCols(o.w)).length : v.rows.length;
@@ -117,9 +113,8 @@ export const composerRise = (v: Composer, w: number): number => draftRows(v, { c
 export const lineRise = (v: Composer, w: number): number => RULES + draftRows(v, { collapsed: true, w });
 
 /** How many rows of the dock the composer takes: the two rules, the draft between them and the status line. The dock's
- *  own box is the caller's — this is what sits inside it. **The status line is the dock's last row** (the owner,
- *  2026-11-26: "a lot of gap at bottom which looks unnecessary"): it kept a row of air over the bottom border, a blank
- *  row under every composer that said nothing. */
+ *  own box is the caller's — this is what sits inside it. **The status line is the dock's last row**: a row of air over
+ *  the bottom border would be a blank row under every composer that says nothing. */
 export const composerRows = (s: Strip | undefined, o: Fit = {}): number =>
   s === undefined ? 0 : (o.held === true || o.bare === true ? 0 : RULES) + draftRows(s.composer, o) + (s.bar === undefined ? 0 : ACTION_ROWS);
 
@@ -131,8 +126,8 @@ export type Fit = {
    *  Only a terminal too short for the fold itself asks for it (`composerFit`). */
   readonly bare?: boolean;
   /** You hold a terminal's keys (a room, a worker's own): nothing here takes a key, so there is no line to type on —
-   *  only the bar, which says the room's state and the way out, under the room with no box of its own. The dead `Message #N` line and the
-   *  permission dial's `shift+tab` over a room's CLI were what the owner asked the point of (2026-10-01). */
+   *  only the bar, which says the room's state and the way out, under the room with no box of its own. A dead `Message
+   *  #N` line and the permission dial's `shift+tab` have no point over a room's CLI. */
   readonly held?: boolean;
   /** The composer's own inner width, the one `drawComposer` draws into. Absent is `NO_WRAP` — a caller that has
    *  not said how wide the box is gets one row per line, which is what every composer did before 1.37. */
@@ -155,10 +150,9 @@ export const composerCols = (w: number | undefined): number => (w === undefined 
  *  holds. */
 export const COMPOSER_COLLAPSED = RULES + COLLAPSED_LINES + ACTION_ROWS;
 
-/** The rows a held composer takes (`Fit.held`): the bar, and nothing else. It kept a row of air over the bar inside the
- *  dock's box, and in a room that box — `p_new collapsed`, an empty row, the bar — read as Briefy's composer still
- *  there under the CLI that had the keys (the owner's screenshot, 2026-10-05). The room's own state and the way back to
- *  Briefy are the one line it needs. */
+/** The rows a held composer takes (`Fit.held`): the bar, and nothing else. With a row of air over the bar inside the
+ *  dock's box, that box — `p_new collapsed`, an empty row, the bar — would read as Briefy's composer still there under
+ *  the CLI that has the keys. The room's own state and the way back to Briefy are the one line it needs. */
 export const COMPOSER_HELD = ACTION_ROWS;
 
 /** The fewest an **unfolded** one can be laid out in: its two rules, the line it always keeps between
@@ -178,8 +172,8 @@ const rule = (canvas: Canvas, at: { readonly x: number; readonly y: number; read
 const edges = (canvas: Canvas, o: { readonly shell: boolean; readonly rect: Rect; readonly shape: ReturnType<typeof composerShape>; readonly glass: boolean }): void => {
   const { over, under, draft } = o.shape;
   const ink = o.shell ? inkOf('shell') : inkOf('overlay1');
-  // The foot in the glass's `track`, a step off the body (the owner, 2026-10-14: drawn in the body's own ink it was there
-  // and invisible, and the glass barely showed).
+  // The foot in the glass's `track`, a step off the body: drawn in the body's own ink it would be there and invisible,
+  // and the glass barely show.
   if ((over || o.glass) && under) {
     drawGlass(canvas, { box: { x: o.rect.x, y: o.rect.y, w: o.rect.w, h: draft.h + RULES }, draft, lit: o.shell ? ink : 'sheen', foot: o.shell ? ink : 'track' });
     return;
@@ -262,10 +256,10 @@ const hintAt = (canvas: Canvas, hint: string, o: { readonly at: Rect; readonly u
 };
 
 /** What one row of the draft shows. On an empty line, the hint — cut at a word, to its own cap or to the row it has:
- *  the dock beside a diff pane at eighty columns leaves it twenty-nine cells, and `… Enter brings it back` came out
- *  `… Enter b` (E90, §12's "a word cut mid-token"). It is dim — `overlay1`, the reference's step for a placeholder —
- *  not the structure step, which read as nothing at all on a dark ground (the owner: "for now it's just black ugly").
- *  Else the typed runs, and on the draft's first row of a shell line its `!` in the mode's ink. */
+ *  the dock beside a diff pane at eighty columns leaves it twenty-nine cells, and `… Enter brings it back` would come
+ *  out `… Enter b`. It is dim — `overlay1`, the reference's step for a placeholder — not the structure step, which
+ *  reads as nothing at all on a dark ground. Else the typed runs, and on the draft's first row of a shell line its `!`
+ *  in the mode's ink. */
 const rowText = (v: Composer, row: DraftRow, o: { readonly first: boolean; readonly w: number }): readonly Cell[] => {
   if (v.text === '' && v.guess !== undefined) return guessCells(clipWords(v.guess, o.w - PROMPT));
   if (v.text === '') return [c(inkOf('overlay1'), clipWords(v.placeholder ?? '', Math.min(PLACEHOLDER_MAX, o.w - PROMPT)))];

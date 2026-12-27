@@ -1,9 +1,8 @@
-// T18 row 2: one renderer per kind of tool in a worker's pane — a read is a line with its duration, a command a
+// One renderer per kind of tool in a worker's pane — a read is a line with its duration, a command a
 // block with its first lines, a sub-agent's calls nest, the call a card waits on wears the warn ink, a failed
-// call opens on a press — in the agent CLI's grammar (the owner, 2026-10-13: `⏺ Bash(npm test)`), its held-back lines
-// `… +N lines · ctrl+o` — every cut names what it holds back and the key that shows it (the design, 2026-10-22).
-// Changed on purpose (the design, 2026-10-22): the running dot blinks in the working hue, and a call said in phrases has
-// its verbs bold and bright in the call's tense, its outcome on its dot.
+// call opens on a press — in the agent CLI's grammar (`⏺ Bash(npm test)`), its held-back lines `… +N lines · ctrl+o` —
+// every cut names what it holds back and the key that shows it. The running dot blinks in the working hue, and a call
+// said in phrases has its verbs bold and bright in the call's tense, its outcome on its dot.
 // Each case fails on a one-line revert of the rule it is about.
 import { describe, expect, it } from 'vitest';
 import { UI } from '../../core/budgets.js';
@@ -169,10 +168,10 @@ describe('a failed call, a nested call, a question', () => {
   });
 });
 
-// Design #286 slice 9, block 5: a test run reads as one row of counts, the tests that failed open under it with
-// each one's first assertion line, and what it printed behind `… +12 lines · ctrl+o`. The owner, on review #377: `+30 ▸`
-// promised thirty tests, but a press opens the kept lines — a fold counts what it opens, as the unknown output's does.
-// Changed on purpose (the design, 2026-10-22): the counts say themselves — `✕ 2 failed · 18 passed`, what failed first.
+// A test run reads as one row of counts, the tests that failed open under it with each one's first assertion line, and
+// what it printed behind `… +12 lines · ctrl+o`. `+30 ▸` would promise thirty tests where a press opens the kept lines
+// — a fold counts what it opens, as the unknown output's does. The counts say themselves — `✕ 2 failed · 18 passed`,
+// what failed first.
 describe('a test run', () => {
   const LONG = 'src/ui/pane.test.ts > a suite with words > keeps every word of its name, however many there are';
   const RUN = { passed: 18, failed: 2, ms: 1400, failures: [{ name: 'a.test.ts > sum > carries a ten', why: 'AssertionError: expected 10 to be 11' }, { name: LONG, why: '' }] };

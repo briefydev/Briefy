@@ -21,7 +21,7 @@ import { isCall, spoken, waitedOn } from './worker-thinking.js';
 /** How the task the timeline is of ran: its span, and whether it failed — what its done card says. */
 export type Ended = { readonly span: string; readonly word: string; /** The task's change as git counts it (`done-card.ts`), where the row holds it. */ readonly change?: RowChange };
 
-/** The tools' ink on the pane: the dim step, the count bold (the owner, 2026-09-16). */
+/** The tools' ink on the pane: the dim step, the count bold. */
 const TOOL: Ink = 't3';
 
 /** Which leg of its task a checkpoint closed (S265): its worker's place among the task's workers, 1-based; 0 unknown. */

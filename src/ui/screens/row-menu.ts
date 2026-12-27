@@ -11,8 +11,7 @@ import type { Rect } from './layout.js';
 import { graphemes } from '../../engine/grid.js';
 import { isControl } from '../../core/width.js';
 
-/** What cannot be undone, so a box asks before it runs (task row 74, the owner: "if the action is not revertable we
- *  double verify it from user through a modal because someone may have clicked it accidentally"). A merge lands on
+/** What cannot be undone, so a box asks before it runs, since a click may be an accident. A merge lands on
  *  your branch, a pull request pushes, a stop cuts a step short, a removal does not come back. */
 export type AskKind = 'merge' | 'pr' | 'stop' | 'remove';
 
@@ -55,8 +54,7 @@ const TELL: RowMenuItem = { label: 'tell', live: true, form: 'tell' };
 const PAUSE: RowMenuItem = { label: 'pause', live: true, call: 'task.pause' };
 const STOP: RowMenuItem = { label: 'stop', live: true, call: 'task.kill', asks: 'stop' };
 // Last, as the repo menu's own last item is: the one that changes something. A finished row stays in the crew until
-// this (row 20, the owner: "it should be there until a user removes it, that's the whole point, since each worker has
-// a diff"); the daemon refuses it for a live row and says why.
+// this, since each worker has a diff; the daemon refuses it for a live row and says why.
 const REMOVE: RowMenuItem = { label: 'remove from the crew', call: 'task.remove', asks: 'remove' };
 const OPEN: RowMenuItem = { label: 'open it', act: 'open' };
 const EDITOR: RowMenuItem = { label: 'open in editor', act: 'editor' };
@@ -93,11 +91,10 @@ export const ROW_MENU: Readonly<Record<'repo' | 'worker', readonly RowMenuItem[]
   ],
 };
 
-/** What a right click offers on a row of the board (task row 74, the owner: "think from a developer's perspective" →
- *  "we shouldnt give option which wont be used"). The first item is the move the row waits on — the reply's own chip
- *  (`offer.ts forTask`) — then what you look at before you decide, then what steers it, and what changes something
- *  last. A left click already opens the row, so only a running row, where opening is how you watch, offers it again;
- *  rename and the model switch stay on the sidebar's menu, where a worker is managed. */
+/** What a right click offers on a row of the board: only what will be used there. The first item is the move the row
+ *  waits on — the reply's own chip (`offer.ts forTask`) — then what you look at before you decide, then what steers it,
+ *  and what changes something last. A left click already opens the row, so only a running row, where opening is how you
+ *  watch, offers it again; rename and the model switch stay on the sidebar's menu, where a worker is managed. */
 export const BOARD_MENU: Readonly<Record<BoardKind, readonly RowMenuItem[]>> = {
   // A worker stopped on your card: the card, what it changed so far to answer it by, and the stop.
   answer: [{ label: 'answer it', act: 'answer' }, DIFF, STOP],
@@ -148,9 +145,9 @@ const ENDED: ReadonlySet<string> = new Set(['done', 'merged', 'failed']);
 export const endedMenu = (state: string | undefined): { readonly ended?: true } => (state !== undefined && ENDED.has(state) ? { ended: true } : {});
 
 /** The items a row's menu offers: an ended worker's leave out what needs it running, which could only be refused —
- *  `stop` on a stopped row was `rejected: task #N is already failed; nothing to stop` (the owner, 2026-10-05), and
- *  `tell` and `switch model and effort` were the same dead end (row 68). A board row's leave out the pull request where
- *  the repo has no origin to open one on. */
+ *  `stop` on a stopped row would be `rejected: task #N is already failed; nothing to stop`, and `tell` and `switch
+ *  model and effort` are the same dead end. A board row's leave out the pull request where the repo has no origin to
+ *  open one on. */
 export const rowMenuItems = (on: RowMenuOn): readonly RowMenuItem[] => {
   if (on.kind === 'crewFilter') return FILTER_OPTIONS.map((filter) => ({ label: `${filter === on.selected ? '✓' : ' '} ${filter === null ? 'All' : FILTER_LABELS[filter]}`, run: '' }));
   if (on.kind === 'board') return on.noOrigin === true ? BOARD_MENU[on.of].filter((item) => item.asks !== 'pr') : BOARD_MENU[on.of];

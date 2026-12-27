@@ -4,9 +4,9 @@
 // work area and a diff. The floor keeps its own numbers until the cockpit replaces it.
 //
 // Every number here was read out of herdr's own `client/shell/config.rs::layout` rather than the brief's prose,
-// and where the two disagreed the source won (the owner, 2026-09-07). The one that differs: the brief says
-// mobile begins at 60 columns; `config.rs` reads `DEFAULT_MOBILE_WIDTH_THRESHOLD`, which is **64** — the same
-// sixty-four `floor.ts` already cites as herdr's threshold.
+// and where the two disagreed the source won. The one that differs: the brief says mobile begins at 60 columns;
+// `config.rs` reads `DEFAULT_MOBILE_WIDTH_THRESHOLD`, which is **64** — the same sixty-four `floor.ts` already cites as
+// herdr's threshold.
 //
 // A region that is not on screen is a rectangle of no size, never null: a caller that has to ask whether the
 // diff exists before it can measure it is a caller that will one day forget to.
@@ -43,13 +43,13 @@ export type Rects = {
 export type Cockpit = {
   /** The sidebar is folded to its compact width rather than hidden: herdr's `SidebarCollapsedMode::Compact`. */
   readonly collapsed?: boolean;
-  /** What the owner dragged the sidebar to, before the clamp. */
+  /** What the user dragged the sidebar to, before the clamp. */
   readonly sidebarWidth?: number;
   readonly tabs?: number;
   readonly hideTabBarWhenSingleTab?: boolean;
   /** Whether there is a diff to show. With none the work area takes the whole surface. */
   readonly diff?: boolean;
-  /** What the owner dragged the diff pane to, in columns (T20). Absent, the pane takes its share of the surface
+  /** What the user dragged the diff pane to, in columns. Absent, the pane takes its share of the surface
    *  (`WORK_SHARE`), which is what every recorded state and every terminal size opens at. Clamped like the
    *  sidebar's width: never under `DIFF_MIN`, and the work area keeps `WORK_MIN` columns however far it is
    *  dragged. */
@@ -62,10 +62,10 @@ export type Cockpit = {
    *  with no dock, which is what every recorded state is. It is a **row count**, not a flag, because one number
    *  has to answer the panes' height, the worker's `stty`, the hit test and the drag (R7). */
   readonly dock?: number;
-  /** The rows a folded dock's draft lifts its box **over** the panes (the owner, 2026-09-25): a worker tab keeps
-   *  the dock folded to one line so the worker has the height, and a draft of four lines showed only its last.
-   *  The panes keep their rectangle — and the worker its `stty`, which never reads this — so typing never
-   *  resizes a program; only the dock is drawn taller, up the rows it covers. Absent or zero: none. */
+  /** The rows a folded dock's draft lifts its box **over** the panes: a worker tab keeps the dock folded to one line so
+   *  the worker has the height, and a draft of four lines would show only its last. The panes keep their rectangle —
+   *  and the worker its `stty`, which never reads this — so typing never resizes a program; only the dock is drawn
+   *  taller, up the rows it covers. Absent or zero: none. */
   readonly rise?: number; /** The rows of the panes a risen dock leaves; absent, `RISE_KEEP`. */ readonly keep?: number;
 };
 
@@ -101,21 +101,21 @@ const cut = (n: number, by: number): number => Math.max(0, n - by);
  *  rectangles (R7) — two clamps are two answers waiting to disagree. */
 export const clamp = (n: number, low: number, high: number): number => Math.min(high, Math.max(low, n));
 
-/** How wide the sidebar actually is: collapsed to its compact width or the owner's within the bounds, then held
+/** How wide the sidebar actually is: collapsed to its compact width or the user's within the bounds, then held
  *  under the terminal so a narrow window keeps at least one column for everything else. */
 const sidebarWidthOf = (cols: number, s: Cockpit): number => {
   const asked = s.collapsed === true ? COLLAPSED_WIDTH : clamp(Math.round(s.sidebarWidth ?? DEFAULT_WIDTH), MIN_WIDTH, MAX_WIDTH);
   return Math.min(asked, cut(cols, 1));
 };
 
-/** How wide an open diff pane is: the owner's columns held between the pane's own floor and what the work area
+/** How wide an open diff pane is: the user's columns held between the pane's own floor and what the work area
  *  must keep — the high bound winning on a surface too narrow for both — or its share of the surface where
- *  nothing was ever dragged. One clamp, read by the drag and by `^A ←→` alike (R7, T20). */
+ *  nothing was ever dragged. One clamp, read by the drag and by `^A ←→` alike. */
 export const diffWidthOf = (mainW: number, s: Pick<Cockpit, 'diffWidth'>): number =>
   s.diffWidth === undefined ? cut(mainW, Math.floor(mainW * WORK_SHARE)) : clamp(Math.round(s.diffWidth), Math.min(DIFF_MIN, mainW), Math.max(0, mainW - WORK_MIN));
 
 /** The tab bar is one row, or none: a terminal with a single row spends it on the surface, and a single tab can
- *  hide the bar when the owner asks — herdr's default leaves it showing. */
+ *  hide the bar when the user asks — herdr's default leaves it showing. */
 const tabRowsOf = (rows: number, s: Cockpit): number =>
   rows > 1 && !(s.hideTabBarWhenSingleTab === true && (s.tabs ?? 1) === 1) ? TAB_ROWS : 0;
 

@@ -1,10 +1,9 @@
-// **One task, one card** (task row 62, the owner 2026-10-04: "the pane chat experience is still not fully creative and
-// exceptional"). A task's lifecycle reached the conversation as pairs (`forms.ts`), and only the finish was keyed to the
-// running row it upgrades — every other fact of the same task opened a block of its own. Driven on the dry run, task #1
-// was eight blocks and eighteen rows: the tester's tests, the tests committed, the review's depth, the review reading,
-// the daemon's news, the same news again as the answer to it, and the chips. Nothing said where #1 stood now.
+// **One task, one card.** A task's lifecycle reaches the conversation as pairs (`forms.ts`), and only the finish is
+// keyed to the running row it upgrades. A block for every other fact of the same task — the tester's tests, the tests
+// committed, the review's depth, the review reading, the daemon's news — would be eight blocks and eighteen rows for
+// one task, and nothing would say where it stands now.
 //
-// Here every pair that names a task (`task`) is drawn as **one card where the task first appeared**: its state row —
+// So every pair that names a task (`task`) is drawn as **one card where the task first appeared**: its state row —
 // running, done, failed, paused — on top, its other facts one dim row each under it, the newest two open and the rest
 // behind a fold, a running task's steps as a progress line, and a finished task's first changed lines. Pure: the lines
 // in, which line stands for which card out — the conversation draws it (`conversation.ts`), and a card of one pair
@@ -136,7 +135,7 @@ export const factText = (f: Pair, task: string, reading: string | null): string 
   return parts.map((part) => part.replace(/^→\s*/u, '')).filter((part) => part !== '').join(' · ');
 };
 
-/** A fact's rows: wrapped under its own column, never cut (the owner, 2026-10-14: "it hides instead of adapting"). */
+/** A fact's rows: wrapped under its own column, never cut. */
 const factRows = (text: string, ink: Ink, width: number): readonly Row[] => wrapPlain(text, Math.max(1, width - UNDER.length)).map((line) => row('base', [p(UNDER), c(ink, line.trimEnd())]));
 
 /** The open facts and how many the fold keeps: all of them while it is open. */
@@ -173,9 +172,9 @@ export const cardFactRows = (facts: readonly CardFact[], o: { readonly task: str
 const STEPS: readonly LiveStep[] = ['build', 'checks', 'review'];
 const SEGMENT = '━━━';
 
-/** **Where a running task is, at a glance** (task row 62): four segments — build, checks, review, ready — the steps
+/** **Where a running task is, at a glance**: four segments — build, checks, review, ready — the steps
  *  behind it in the accent, the one it is on in the working ink, the rest quiet. `━` is box drawing, one cell in every
- *  font (`meters.ts gaugeLine`, the owner 2026-09-24: `▰▱` came from a fallback font and ran into the text). */
+ *  font (`meters.ts gaugeLine`: `▰▱` can come from a fallback font and run into the text). */
 export const railCells = (step: LiveStep): readonly Cell[] => {
   const at = STEPS.indexOf(step);
   return [...STEPS.map((_, i) => c(i < at ? 'accent' : i === at ? 'busy' : 't4', SEGMENT)), c('t4', SEGMENT)];

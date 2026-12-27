@@ -229,7 +229,7 @@ describe('the report surface', () => {
   const said = text(reportScreen(REPORT).rows);
   const flat = (rows: readonly Row[]): string => text(rows).replace(/\s+/gu, ' ');
 
-  // The owner, 2026-10-15: a report is a developer's view read at a glance, in exactly this order.
+  // A report is a developer's view read at a glance, in exactly this order.
   it('says the headline, then Changed, Proved, Needs you and Risks or follow-ups, in that order', () => {
     const at = ['#7  Retry an upload three times, then give up', 'Changed', 'Proved', 'Needs you', 'Risks or follow-ups'].map((s) => said.indexOf(s));
     expect(at.every((n) => n >= 0)).toBe(true);
@@ -306,9 +306,8 @@ describe('the report surface', () => {
     expect(said.split('\n').find((l) => l.includes('no new dependency'))).toContain(GLYPHS.cross);
   });
 
-  // The 2026-10-16 usage accounting: the tokens by kind and model, tool calls and cache hits. Walk 3, 2026-11-28 (the
-  // owner: "same for reports we dont need to show history"): the result first, the usage one row at the end; the
-  // reading tab (`full`) says every line.
+  // The usage accounting: the tokens by kind and model, tool calls and cache hits. The result first, the usage one row
+  // at the end; the reading tab (`full`) says every line.
   it('draws the task’s usage after the result in one row, every line in the reading tab, and none when it has none', () => {
     const usage = ['3k in · 330 out · 2k cache read · 50 cache write over 3 turns', '7 tool calls over 3 turns', 'opus · 3k in · 300 out · 2k cache read · 50 cache write over 2 turns'];
     const v = { ...REPORT, cost: { ...REPORT.cost, usage, short: 'opus · 3 turns · 5k tokens, 2k of them from the cache' } };
@@ -330,7 +329,7 @@ describe('the report surface', () => {
     expect(said).toContain('Should a cancelled upload be retried at all?');
   });
 
-  // The 2026-09-22 drive, row 12, and the owner's 2026-10-15 pane widths: every row is laid out to the pane.
+  // Every row is laid out to the pane.
   it('holds inside the pane at every width it is drawn at, and loses no word of what wraps', () => {
     const prose = 'a question with a great many ordinary words in it '.repeat(9).trim();
     const long: typeof REPORT = {
@@ -383,7 +382,7 @@ describe('the memory surface', () => {
     expect(widest(long.rows)).toBeLessThanOrEqual(RIGHT);
   });
 
-  // The owner, 2026-10-07: "all sentences are cut off" — a rule was its first 58 columns, "…served from dist/, T".
+  // A rule is said whole, never its first 58 columns, "…served from dist/, T".
   it('wraps a long rule and a long grant under themselves and loses no word', () => {
     const rule = 'pass accept: WHEN the app is built and served from dist/, THEN the page loads with no console errors and every route answers';
     const target = 'CHANGES https://www.linkedin.com/in/someone/details/experience and every page under it';
@@ -399,7 +398,7 @@ describe('the memory surface', () => {
     expect(v.walk[at + 1]).toBe(2);
   });
 
-  // The owner, 2026-10-07: `↑↓` moved the bar the keys act on, and the dialog went on drawing it on the first row.
+  // `↑↓` moves the bar the keys act on, and the dialog must not go on drawing it on the first row.
   it('is drawn with its bar where the keys left it', () => {
     const view = { kind: 'memory' as const, memory: { ...MEMORY, at: 0 } };
     const drawnAt = (at: number): string => text(screenOfView(barred(view, { kind: 'memory', arg: '', at })).rows);

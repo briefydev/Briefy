@@ -1,8 +1,7 @@
-// Where a reply stands in its turn (task row 81; the owner: "people struggle for ugly responses"). Before a tool call of
-// the same turn, a reply is the model saying what it was about to do — "I'll merge g10 to main first" — which is the
-// status row's business while it runs, so once the call is out it steps back to the tool rows' quiet ink and the answer
-// is the one bright thing. Its words are drawn as written: a line that says the filing again stays (the owner's pick,
-// 2026-12-12).
+// Where a reply stands in its turn. Before a tool call of the same turn, a reply is the model saying what it was about
+// to do — "I'll merge g10 to main first" — which is the status row's business while it runs, so once the call is out it
+// steps back to the tool rows' quiet ink and the answer is the one bright thing. Its words are drawn as written: a line
+// that says the filing again stays.
 import type { Ink, Row } from '../paint/model.js';
 import type { Keyed } from '../state.js';
 

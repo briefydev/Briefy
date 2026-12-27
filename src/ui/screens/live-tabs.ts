@@ -15,14 +15,12 @@ import type { Tab, TabBar } from './cockpit-tabs.js';
  *  open. A worker is picked from the sidebar, where the crew is; a tab is a layout of panes, which is what a tab
  *  is in every terminal multiplexer there has ever been. The label is the tab's ordinal, which is what `^A 1..9`
  *  selects and what herdr's own captures show. */
-/** **The Briefy tab is the strip's first chip** (the owner, 2026-09-24), never closed, and pinned there while the other
- *  tabs scroll (task row 78): the board's home stays one click away however many agents are open. While another
- *  tab has the screen it counts what waits on you — the board's own reading of it, so the chip and the board can
- *  never disagree (R7). The worker tabs keep their ordinals: `^A 1` is still the first of them. */
-/** **It is one word** (the owner, 2026-11-28: "keep it small and compact as its taking lot of space in tab row"). It
- *  named the folder its chat is in too, `briefy · <folder>`, since 2026-10-13, when two windows held two projects'
- *  chats and the chip said `briefy` on both. The chat pane's own title names the folder now, on the row under the
- *  strip, and the sidebar lifts the repo you are in: said twice already, the third cost the strip a tab's room. */
+/** **The Briefy tab is the strip's first chip**, never closed, and pinned there while the other tabs scroll: the
+ *  board's home stays one click away however many agents are open. While another tab has the screen it counts
+ *  what waits on you — the board's own reading of it, so the chip and the board can never disagree. The worker
+ *  tabs keep their ordinals: `^A 1` is still the first of them. */
+/** **It is one word.** The chat pane's own title names the folder its chat is in, on the row under the strip, and the
+ *  sidebar lifts the repo you are in: said twice already, a third time on the chip would cost the strip a tab's room. */
 const BRIEFY_LABEL = 'briefy';
 const ASKS_MARK = '●';
 const briefyTab = (f: FrameInput, board: Board): Tab => {

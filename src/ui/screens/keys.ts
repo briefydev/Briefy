@@ -27,10 +27,10 @@ const bindingRows = (b: Binding, keyWidth: number, width: number): readonly Row[
   return [head.row(), ...rest.map(under)];
 };
 
-/** **What a first day needs** (task row 54; the owner's shorter help, 2026-11-28), in a few words each, above everything
- *  else: send, a new line, stop and quit, the commands, a mention, the way back from a CLI, the Deck, a new task, back,
- *  and this help. Picked out of the table by their keys and their place, so a key the router no longer has drops out of
- *  this group too rather than being promised here — and `Enter` on the board is never said as "send". */
+/** **What a first day needs**, in a few words each, above everything else: send, a new line, stop and quit, the
+ *  commands, a mention, the way back from a CLI, the Deck, a new task, back, and this help. Picked out of the table by
+ *  their keys and their place, so a key the router no longer has drops out of this group too rather than being promised
+ *  here — and `Enter` on the board is never said as "send". */
 const START_HERE: readonly { readonly keys: string; readonly when: string; readonly says: string }[] = [
   { keys: 'Enter', when: 'input', says: 'send one line — a question, or a task to run' },
   { keys: '\\ Enter · ⇧Enter · ⌥Enter · ^J', when: 'input', says: 'a new line in what you type' },
@@ -85,8 +85,8 @@ export const placesOf = (bindings: readonly Binding[], surface: KeysOf): readonl
   return isBoardHelp(surface) ? WHEN[surface].filter((when) => all.some((b) => b.when === when)) : [...new Set(all.map((b) => b.when))];
 };
 
-/** **Common keys first, the rest folded** (the owner, 2026-11-28: `?` was a wall of every key, cut at the window's foot).
- *  On the chat, start here is open and every place is folded; on any other surface its own places are open and only the
+/** **Common keys first, the rest folded**, or `?` is a wall of every key, cut at the window's foot. On the chat, start
+ *  here is open and every place is folded; on any other surface its own places are open and only the
  *  shared `always` is folded. A digit opens or shuts each place, as the sidebar's `▸ settled` fold does with a click. */
 export const placeOpen = (folds: KeysAt['folds'], surface: KeysOf, when: string): boolean => folds[when] ?? (surface !== 'chat' && when !== 'always');
 

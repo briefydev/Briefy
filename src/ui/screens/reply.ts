@@ -33,7 +33,7 @@ export type Block =
   | { readonly kind: 'list'; readonly ordered: boolean; readonly start: number; readonly items: readonly Item[] }
   | { readonly kind: 'code'; readonly lang: string; readonly file: string; readonly firstLine: number; readonly lines: readonly string[] }
   | { readonly kind: 'quote'; readonly inner: readonly Inner[] }
-  /** A note box (the owner, 2026-11-26: "decorated"): a quote that opens `[!NOTE]`, `[!WARNING]`…, under its name. */
+  /** A note box: a quote that opens `[!NOTE]`, `[!WARNING]`…, under its name. */
   | { readonly kind: 'callout'; readonly tone: Tone; readonly inner: readonly Inner[] }
   | { readonly kind: 'table'; readonly head: readonly Runs[]; readonly rows: readonly (readonly Runs[])[]; readonly align: readonly Align[] };
 
@@ -271,9 +271,8 @@ export const streamingReplyRows = (source: string, w: ReplyWidth, reveal?: numbe
 export const SPEAKS = `${GLYPHS.tool} `;
 
 /** A reply as the reference CLI sets one: `⏺ text`, the glyph in the accent — Briefy's own mark, the one warm thing on
- *  its line (the glass chat, 2026-10-14) — at the first column and every
- *  row of the reply under the text (the owner, 2026-09-16). The rows come indented by `BODY` already, so the
- *  first row's indent becomes the glyph and nothing else moves — which is what lets a streaming reply put the
+ *  its line — at the first column and every row of the reply under the text. The rows come indented by `BODY` already,
+ *  so the first row's indent becomes the glyph and nothing else moves — which is what lets a streaming reply put the
  *  glyph on its first row once and never on the tail's (`conversation.ts`). */
 export const spoken = (rows: readonly Row[]): readonly Row[] => {
   const [first, ...rest] = rows;
@@ -283,8 +282,8 @@ export const spoken = (rows: readonly Row[]): readonly Row[] => {
 };
 
 /** Inline code and a task reference are the two runs a reply can carry that are not prose. Both wear the
- *  accent: it is the reference CLI's role for a path or a code span inside prose (the owner, 2026-09-16), where
- *  `t1` made them read as emphasis rather than as a thing you could type. */
+ *  accent: it is the reference CLI's role for a path or a code span inside prose, where `t1` would make them read as
+ *  emphasis rather than as a thing you could type. */
 export const t = (text: string): Cell => c('prose', text);
 export const code = (text: string): Cell => c('accent', text);
 export const ref = (text: string): Cell => c('accent', text);

@@ -1,5 +1,4 @@
-// The scroll mark's own arithmetic (the owner, 2026-11-11): where it stands on a border, in half rows, and when it
-// is lit at all.
+// The scroll mark's own arithmetic: where it stands on a border, in half rows, and when it is lit at all.
 import { describe, expect, it } from 'vitest';
 import { GLOW, glowKey, glowsIn, litOf, marksOf } from './scroll.js';
 

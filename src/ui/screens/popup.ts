@@ -56,11 +56,9 @@ const headRow = (head: readonly Cell[], hint: string, to: number): Row => {
 
 /** The focused row carries an accent bar and the brightest description; everything else is one step quieter.
  *
- *  The weight is *inverted* from the spec's first drawing (2.1c iv, decided 2026-09-02 — the owner delegated the
- *  call with one rule: build the AO that makes a developer's life easy). A developer opening `/` is reading
- *  *descriptions* to find a command; the name is short and recognisable at any weight. Drawing the one thing
- *  being read in the dimmest ink on the row was backwards. The spec digest (plan.md 12) and the recorded screen
- *  moved first, then this line — the order plan.md section 0 demands, because the screen is binding. */
+ *  The description is brighter than the name. A developer opening `/` is reading *descriptions* to find a command; the
+ *  name is short and recognisable at any weight. Drawing the one thing being read in the dimmest ink on the row would
+ *  be backwards. */
 export const itemRow = (o: { readonly item: Item; readonly focused: boolean; readonly detailAt: number; readonly focusDetail: 't1' | 't2' | 't3'; readonly to?: number }): Row => {
   const { item, focused } = o;
   const b = build(focused ? 'focus' : 'raise');

@@ -27,11 +27,11 @@ const head = (o: { readonly id: string; readonly cells: readonly Cell[]; readonl
   return rightAt(b, o.right, 'raise', o.to);
 };
 
-/** The calls, flush, exactly as they are drawn anywhere else — **no clock gutter** (the ratified spec W4): a
- *  transcript is already ordered, and a wall-clock column on every row was noise; the relative time lives on the
- *  living row. `to` is the right margin the rows are laid out to — the pane's own width, or the screen's — and
- *  the page's margin where none is given: at `RIGHT` in a pane twice that wide, every fact column sat in the
- *  middle of the row and the right half of the pane was blank (the owner, 2026-09-14). */
+/** The calls, flush, exactly as they are drawn anywhere else — **no clock gutter**: a transcript is already ordered,
+ *  and a wall-clock column on every row is noise; the relative time lives on the living row. `to` is the right margin
+ *  the rows are laid out to — the pane's own width, or the screen's — and the page's margin where none is given: at
+ *  `RIGHT` in a pane twice that wide, every fact column would sit in the middle of the row and the right half of the
+ *  pane be blank. */
 const streamRows = (calls: Stream['calls'], to: number = RIGHT): readonly Row[] => streamBlocks(calls, to).flat();
 
 /** The same calls as **blocks** — each call with the rows under it — for the pane that lays a blank row between

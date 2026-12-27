@@ -129,9 +129,9 @@ describe('a plan opens as a dialog on the cockpit, never as a screen over it', (
     expect(estimate(60)).toEqual([expect.stringMatching(/^estimate {2}█+░+$/u), expect.stringMatching(/^21k {2}~1 min · ~\d+% of your window$/u), 'from 2 finished tasks in this repo']);
   });
 
-  // D6 (the owner, 2026-09-16): the legend said `1 run it  2 run with cards  3 say what to change` over a dialog
-  // that drew no answers at all, and `3` dropped the plan. The rows are the card's own answers, the bar is on the
-  // one you are on, and the key row reads the same words as the rows — through the one card model (R7).
+  // The legend never says `1 run it  2 run with cards  3 say what to change` over a dialog that draws no answers. The
+  // rows are the card's own answers, the bar is on the one you are on, and the key row reads the same words as the rows
+  // — through the one card model.
   it('draws the three answers as rows under the plan, with the bar on the one you are on and a pick per row', () => {
     const picks = cockpitFrom(planned()).modals?.at(-1)?.picks ?? [];
     const rows = pinnedOf(planned());

@@ -1,13 +1,12 @@
-// **A front call's second row, live** (task row 100; the owner: "make user feel briefy is alive in every step"). A call
-// was one dim row and nothing more until its answer landed under it — the owner's browser goal sat 29 s as `● browser
-// do · url` with nothing moving. Now a call out has its `⎿` row from the moment it starts, the way a running task's card
-// has its ticking one (C4): the still star, what it is on — a browser goal's planning, steps and checks as they go — and
+// **A front call's second row, live**. One dim row until its answer lands would leave a call of half a minute with
+// nothing moving. So a call out has its `⎿` row from the moment it starts, the way a running task's card
+// has its ticking one: the still star, what it is on — a browser goal's planning, steps and checks as they go — and
 // its own clock in the column its duration will settle into. The answer takes that row's place, under its own call:
-// calls sent together answer in any order, and each answer used to land under whichever call was drawn last.
+// calls sent together answer in any order, and an answer never lands under whichever call was drawn last.
 //
-// A call is known by its place, not only by its id (the row 100 review): ids repeat — every `!` line's call is `shell`,
-// every spoken brief's `spoken`, and Briefy's own calls count `m1, m2…` again after each daemon start while the replay
-// still holds the old ones. An answer belongs to the newest call before it with its id that has none yet.
+// A call is known by its place, not only by its id: ids repeat — every `!` line's call is `shell`, every spoken brief's
+// `spoken`, and Briefy's own calls count `m1, m2…` again after each daemon start while the replay still holds the old
+// ones. An answer belongs to the newest call before it with its id that has none yet.
 import { bold, c, owned, p, widthOf, type Cell, type Ink, type Row, type RowHit } from '../paint/model.js';
 import { movingBlink, movingClock, movingStar } from '../paint/moving.js';
 import { took } from '../paint/units.js';
@@ -65,10 +64,9 @@ export const outKeyOf = (screen: Plain, now: number): string => (screen.busy && 
 
 /** The two columns before a call's words: its dot and a space. */
 const DOT = 2;
-/** **A call's row is its own words** (the owner, 2026-12-16: "A wall of raw commands. Long greps fill the screen. Show one
- *  short plain line for each, with the command one key away"): the words its tool says it in (`doing-words.ts
- *  callDoing`) — `running tests`, `merging g10` — or, with none, its name and what it was given. What it was given no
- *  longer runs on after them: a grep's every flag wrapped down the screen. */
+/** **A call's row is its own words**, one short plain line with the command one key away: the words its tool says it in
+ *  (`doing-words.ts callDoing`) — `running tests`, `merging g10` — or, with none, its name and what it was given. What
+ *  it was given does not run on after them, or a grep's every flag would wrap down the screen. */
 const sentenceOf = (l: Call): string => {
   const doing = (l.doing ?? '').trim();
   return doing === '' ? `${l.name} ${l.arg}`.trim() : doing;

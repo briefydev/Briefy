@@ -1,6 +1,6 @@
-// The crew, read (the sidebar's and the board's one reading, R7): which workers still have a row, and the one
-// word each row wears. Moved out of `cockpit-live.ts` when the board beside the Briefy tab came to read the same
-// rows (the owner, 2026-09-24) — two readings of "is this row blocked" is two answers waiting to disagree.
+// The crew, read (the sidebar's and the board's one reading): which workers still have a row, and the one
+// word each row wears. Apart from `cockpit-live.ts`, because the board beside the Briefy tab reads the same rows — two
+// readings of "is this row blocked" is two answers waiting to disagree.
 import { CLOSED_ROW, isStartingRow, roomHead, SIGNED_OUT_ROW, taskWord } from '../../core/words.js';
 import type { TaskNode, Tree, WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
@@ -30,14 +30,11 @@ const STOPPED: ReadonlySet<string> = new Set(['done', 'failed']);
  *  and never the task. `stopped` (T66 row 2): a kill you made is `failed` in the store and a stop on the screen. */
 const TASK_WORDS: Readonly<Record<string, State>> = { merged: 'merged', paused: 'paused', stopped: 'stopped', closed: 'closed' };
 
-/** **The crew is one row per task, and a finished row stays until the owner removes it** (P5, then row 20). Two
- *  rows read `working` for task #7 — one per adapter — after the first answered a `no-start` and the second took
- *  the task 434 ms later: the tree had retired the first (`rotated`) and the sidebar drew every worker it had
- *  ever held. A worker leaves the crew for one of two reasons and no others: it was **replaced**, or **the owner
- *  removed its row** (`task.dismissed`, the row menu's `remove from the crew` or `^A X`). P5 also let a row go
- *  once the worker it was told to stop had stopped; the owner read that as the row vanishing after `#73 failed`
- *  (2026-09-16: "it should be there until a user removes it, that's the whole point, since each worker has a
- *  diff"), so a stopped row stays too, wearing `failed`. */
+/** **The crew is one row per task, and a finished row stays until the user removes it**. A task whose first adapter
+ *  answers a `no-start` and whose second takes it has two workers in the tree, the first retired (`rotated`), and must
+ *  not have two rows that read `working`. A worker leaves the crew for one of two reasons and no others: it was
+ *  **replaced**, or **the user removed its row** (`task.dismissed`, the row menu's `remove from the crew` or `^A X`).
+ *  A row whose worker was told to stop and has stopped stays too, since each worker has a diff, wearing `failed`. */
 export const liveWorkers = (f: FrameInput): readonly WorkerNode[] =>
   Object.values(f.live.tree.workers).filter((w) => w.state !== 'rotated' && f.live.tree.tasks[w.taskId]?.dismissed !== true);
 
@@ -58,8 +55,8 @@ export const workingWorkers = (tree: Tree): readonly WorkerNode[] => {
 export const startingTask = (t: TaskNode | undefined): boolean => t?.state === 'queued' && !t.dismissed && isStartingRow(t.lastAction);
 
 /** The tasks starting with no worker of their own in the crew yet: the sidebar stands a row for each from the first
- *  second — the goal's first task had none for the 16 s its spec and boot took (the owner, 2026-10-04: "the workers
- *  are visible after 10 seconds why a delay ?"). A task starting again — a resume — keeps the row it has. */
+ *  second — a goal's first task would have none for the 16 s its spec and boot can take. A task starting again — a
+ *  resume — keeps the row it has. */
 export const startingTasks = (f: FrameInput): readonly TaskNode[] => {
   const crewed = new Set(liveWorkers(f).map((w) => w.taskId));
   return f.live.tree.order.flatMap((id) => {
@@ -68,14 +65,14 @@ export const startingTasks = (f: FrameInput): readonly TaskNode[] => {
   });
 };
 
-/** A worker's word in the sidebar. **A card pending for its task makes it `blocked`** (§4): a card raised by the
+/** A worker's word in the sidebar. **A card pending for its task makes it `blocked`**: a card raised by the
  *  hook does not move the worker's own state — the tree still says `working` while the CLI sits on a question —
- *  so the owner watched a row say `working` with a card up for it. `live.waiting` is the one reading of "which
- *  rows are blocked on you", derived from the open questions, and the sidebar reads exactly that (R7).
+ *  so a row would say `working` with a card up for it. `live.waiting` is the one reading of "which rows are blocked on
+ *  you", derived from the open questions, and the sidebar reads exactly that.
  *
  *  **A worker told to stop reads `stopping` until it has stopped**, and that outranks the card: once you have
  *  asked for the thing to go, what it was blocked on is no longer the news. `stopNow` only asks — the worker
- *  stops at its next checkpoint — and the row said `working` across that whole interval before this. */
+ *  stops at its next checkpoint — and `working` across that whole interval would hide it. */
 export const wordFor = (f: FrameInput, w: { readonly taskId: string; readonly state: string }): State => {
   if (f.live.stopping.has(w.taskId) && !STOPPED.has(w.state)) return 'stopping';
   if (startingTask(f.live.tree.tasks[w.taskId])) return 'starting';
@@ -92,8 +89,8 @@ export const changedAt = (tree: Tree, taskId: string): number => {
 };
 
 /** A room's own head word, in the sidebar's words (`core/words.ts roomHead`): its row stays `running` and its worker
- *  `working` whatever its CLI does, so the row read `working` over a CLI at its prompt and over one that had closed
- *  (the owner's screenshot, 2026-10-01). Working, or any other reading, keeps the worker's word. */
+ *  `working` whatever its CLI does, so the row would read `working` over a CLI at its prompt and over one that has
+ *  closed. Working, or any other reading, keeps the worker's word. */
 const ROOM_STATE: Readonly<Record<string, State>> = { idle: 'idle', 'needs you': 'blocked', [CLOSED_ROW]: 'closed', [SIGNED_OUT_ROW]: 'blocked' };
 export const roomState = (t: { readonly room: boolean; readonly state: string; readonly lastAction: string } | undefined): State | undefined =>
   t?.room === true && t.state === 'running' ? ROOM_STATE[roomHead(t.lastAction)] : undefined;

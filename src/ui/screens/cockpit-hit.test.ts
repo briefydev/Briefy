@@ -19,7 +19,7 @@ const at = (x: number, y: number) => targetAt(COCKPIT_DEMO, x, y, SIZE);
 describe('what the pointer is over in the cockpit', () => {
   it('a repo row, by its place in its own half', () => {
     const [repos] = headerRowsAt(SIZE.rows);
-    // Two rows a repo and none between (the owner, 2026-12-13): the branch is its own entry's, the next row the next's.
+    // Two rows a repo and none between: the branch is its own entry's, the next row the next's.
     expect(at(3, (repos ?? 0) + 2)).toEqual({ kind: 'repo', index: 0 });
     expect(at(3, (repos ?? 0) + 3)).toEqual({ kind: 'repo', index: 0 });
     expect(at(3, (repos ?? 0) + 4)).toEqual({ kind: 'repo', index: 1 });

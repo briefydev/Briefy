@@ -1,11 +1,9 @@
-// **The composer on glass** (the owner, 2026-10-13: "the composer style looks good but the structure should be same").
-// The same rows as ever — the rule over the line, the line, the rule under it, the bar — in the thin rounded line the usage
-// card is made of (`glass.ts RIM`): the rule over the line is the glass's lit top line, the line sits between two thin
-// sides in the dock's air columns, and the rule under it is the glass's foot. Thin since the owner's word on 2026-10-14
-// ("not liking the wide top and bottom thick border"): the half-cell edges read as two thick bands. No fill of its own
-// since 2026-12-11: a line runs through the middle of its row, so a ground under the whole box stood half a row above
-// the top line and below the foot on a room painted darker (the owner: "growing extra from top"). No row and no column
-// moves, so a press lands where it always did (`composerShape`, E35).
+// **The composer on glass**. The rows — the rule over the line, the line, the rule under it, the bar — in the thin
+// rounded line the usage card is made of (`glass.ts RIM`): the rule over the line is the glass's lit top line, the line
+// sits between two thin sides in the dock's air columns, and the rule under it is the glass's foot. Thin, because
+// half-cell edges read as two thick bands. No fill of its own: a line runs through the middle of its row, so a ground
+// under the whole box would stand half a row above the top line and below the foot on a room painted darker. The glass
+// moves no row and no column, so a press lands where the frame drew it (`composerShape`).
 //
 //     ╭────────────────────────────────────────╮   the lit top line (the shell's pink on a `!` line)
 //     │❯ Ask briefy or describe a task         │   the line, on the room's ground

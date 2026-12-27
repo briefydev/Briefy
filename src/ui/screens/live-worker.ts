@@ -82,9 +82,8 @@ export type Watched = {
   readonly writing?: Readonly<Record<string, { readonly at: number; readonly text: string }>>;
   /** Each task's stretch of thought open now (`worker.thinking`): the status row's word while it is, one row once it ends. */
   readonly thinking?: Thoughts;
-  /** **The call each task's worker is writing** (`worker.calling`, the owner, 2026-10-23): the live line's words and its
-   *  lines from the call's first byte, until the call itself lands (`worker.tool`). `since`: its first byte; `at`: the
-   *  latest word of it. */
+  /** **The call each task's worker is writing** (`worker.calling`): the live line's words and its lines from the call's
+   *  first byte, until the call itself lands (`worker.tool`). `since`: its first byte; `at`: the latest word of it. */
   readonly calling?: Readonly<Record<string, WorkerCalling>>;
   /** Each task's running call's latest output (`worker.progress`): drawn under the call until its result says the whole. */
   readonly progress?: Readonly<Record<string, WorkerOutput>>;
@@ -136,10 +135,9 @@ const linesOf = (text: string): number => text.trimEnd().split('\n').length;
 const rowsOf = (s: Seen): number => (s.verb === '' ? linesOf(s.subject) : 1 + (s.gave === undefined || s.gave.tail === '' ? 0 : 1)) + BLANK;
 
 /** The timeline held to **rows**, the same budget a worker's own terminal keeps above its screen
- *  (`WORKER.scrollbackRows`): it kept the last sixty *calls*, which is a pane whose scrollback ends a minute
- *  back however tall the terminal is, while the PTY path kept four hundred rows (the owner, 2026-09-14). Oldest
- *  first off the top, as a terminal retires them — and a note the cap cuts through loses only its top lines
- *  (`headCut`). */
+ *  (`WORKER.scrollbackRows`): held to the last sixty *calls*, a pane's scrollback would end a minute back however tall
+ *  the terminal is. Oldest first off the top, as a terminal retires them — and a note the cap cuts through loses only
+ *  its top lines (`headCut`). */
 const kept = (calls: readonly Seen[], o: { readonly whole?: boolean } = {}): { readonly calls: readonly Seen[]; /** The rows that left the top. */ readonly dropped: number } => {
   if (o.whole === true) return { calls, dropped: 0 };
   let rows = calls.reduce((n, s) => n + rowsOf(s), 0);
@@ -236,15 +234,14 @@ const gave = (w: Watched, e: Extract<Stamped, { type: 'worker.result' }>): Watch
 
 /** A tool call, a sentence, a check's verdict: the three kinds of thing the timeline shows. */
 
-/** The pane's two inks (the owner, 2026-09-16): the worker's words in the text step, its tools in the dim step
- *  with the count bold — the reference CLI's transcript, where the tools are the quiet thing. A failed check keeps
- *  red: colour is for what stopped. */
+/** The pane's two inks: the worker's words in the text step, its tools in the dim step with the count bold — the
+ *  reference CLI's transcript, where the tools are the quiet thing. A failed check keeps red: colour is for what
+ *  stopped. */
 export const SAID: Ink = 't2';
 
-/** A sentence, a reconciled report summary or a leg's checkpoint (S265) as a row of words: `⏺ text` in the text ink,
- *  the way the reference CLI sets what the model said (the owner, 2026-09-16), with no verb column — it is not a call.
- *  It wore `note` and the plan ink, which put the worker's own words in the column of its tools. Nothing, when
- *  there is nothing to say. */
+/** A sentence, a reconciled report summary or a leg's checkpoint as a row of words: `⏺ text` in the text ink,
+ *  the way the reference CLI sets what the model said, with no verb column — it is not a call, and its words do not
+ *  stand in the column of its tools. Nothing, when there is nothing to say. */
 const noted = (e: { readonly taskId: string; readonly workerId: string; readonly at: number }, input: unknown): (Seen & { readonly taskId: string }) | null => {
   return deliveryNote(e, input) ?? narrated(e, input);
 };
@@ -265,9 +262,9 @@ const checkSaid = (e: Extract<Stamped, { type: 'task.progress' }>): Pick<Seen, '
   return lines.length === 0 ? {} : { gave: { tail: lines[0] ?? '', ok: false, at: e.at + e.ms, lines } };
 };
 
-/** **A run of the row's check, said only where it turns** (the owner, 2026-10-21): the first red, and the green after
- *  it. A green after a green says nothing, nor does a run with no test in it, which is neither (row 41,
- *  `progress.ts OK`): #1216's quick checks, 33 of them and all green, were 33 rows of the pane. */
+/** **A run of the row's check, said only where it turns**: the first red, and the green after it. A green after a green
+ *  says nothing, nor does a run with no test in it, which is neither (`progress.ts OK`): 33 quick checks, all green,
+ *  would be 33 rows of the pane. */
 const checked = (w: Watched, e: Extract<Stamped, { type: 'task.progress' }>): Watched => {
   if (e.ungated === true || e.ok === (w.checked?.[e.taskId] ?? true)) return w;
   return push({ ...w, checked: { ...w.checked, [e.taskId]: e.ok }, checkedSeq: { ...w.checkedSeq, [e.taskId]: e.seq } }, e.taskId, { at: e.at, verb: 'check', subject: e.check, fact: checkFact(e), ...checkSaid(e) });

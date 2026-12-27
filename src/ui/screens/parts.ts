@@ -13,8 +13,7 @@ export const RIGHT = 76;
 /** Where wrapped prose ends — short of the margin, because a paragraph reads badly at full width. */
 export const PROSE = 70;
 /** Body copy starts here: under the glyph that opened the block, which is the reference CLI's own column — a
- *  reply is `⏺ text` and its wrapped rows sit under the text, not the glyph (the owner, 2026-09-16). It was four,
- *  a column clear of the spine, when the room's turn still opened with `╭`. */
+ *  reply is `⏺ text` and its wrapped rows sit under the text, not the glyph. */
 export const BODY = 2;
 /** A hairline bleeds one column past the number column: it is the edge of the room, not a value. */
 export const RULE_TO = RIGHT + 1;
@@ -34,7 +33,7 @@ export const GLYPHS = {
   bar: '▌',
   quote: '▏',
   tick: '▍',
-  /** The reference CLI's own prompt glyph, on the composer and on every line you typed (the owner, 2026-09-16). */
+  /** The reference CLI's own prompt glyph, on the composer and on every line you typed. */
   prompt: '❯',
   cursor: '▌',
   branch: '└',
@@ -73,8 +72,7 @@ export const spine = (mark: string, cells: readonly Cell[], surface: Surface = '
  *  (a timestamp, a spine) turns the same line into a timeline without a second grammar for it.
  *
  *  The glyph is at the first column and the words one space after it, which is where the reference CLI puts
- *  every `⏺` and where our `❯` already was (the owner, 2026-09-16); the row used to open a column in and spend
- *  two after the glyph, so the three glyphs that open a block sat in three columns. The verb keeps its column:
+ *  every `⏺` and where our `❯` is, so the three glyphs that open a block sit in one column. The verb keeps its column:
  *  a pane is a column of calls, and `read ` over `write` is what lets the subjects be read down it. A verb of
  *  `''` is a block of words — the worker's own sentence — and spends no column at all. */
 type Call = { readonly ink: Ink; readonly verb: string; readonly subject: readonly Cell[]; readonly fact: readonly Cell[]; readonly gutter?: readonly Cell[]; readonly to?: number; /** The verb's own ink where it is not the dim step: a pane's row wears one ink whole (T18 row 2). */ readonly verbInk?: Ink; /** The glyph that opens the row where it is not the call's dot: the needs-you mark on a question. */ readonly glyph?: string };
@@ -165,10 +163,10 @@ const resultLead = (): Builder => build('base').put('plain', '  ').put('t3', GLY
 const RESULT_LEAD = 5;
 
 /** `  ⎿  18 passing, 0 failing  1.4s` — what the call returned, under it, and how long it took **beside it**.
- *  The duration used to be pushed to the terminal's right edge. Nothing in a transcript is right-aligned but a
- *  timestamp on a turn's first row (the design system T1): a column of times down the right of a transcript is
- *  a table's grammar, and it reads as a second thing to scan rather than as part of the line it belongs to.
- *  The `⎿` sits two columns in with two after it — the reference CLI's own result row (the owner, 2026-09-16). */
+ *  Never at the terminal's right edge. Nothing in a transcript is right-aligned but a timestamp on a turn's first row:
+ *  a column of times down the right of a transcript is a table's grammar, and it reads as a second thing to scan rather
+ *  than as part of the line it belongs to. The `⎿` sits two columns in with two after it — the reference CLI's own
+ *  result row. */
 export const result = (cells: readonly Cell[], right: readonly Cell[] = [], to: number = RIGHT): Row => {
   const b = resultLead();
   const tail = right.length === 0 ? 0 : cellsWide(right) + GAP;
@@ -190,9 +188,9 @@ export const resultRows = (cells: readonly Cell[], right: readonly Cell[] = [], 
   });
 };
 
-/** **A running call's latest output** (the owner, 2026-10-23; the reference CLI's running command shows its last five
- *  lines): dim, under the call in the result's own lead and column, each line cut to the pane — never wrapped, so the
- *  block keeps its height while the lines go by. */
+/** **A running call's latest output** (the reference CLI's running command shows its last five lines): dim, under the
+ *  call in the result's own lead and column, each line cut to the pane — never wrapped, so the block keeps its height
+ *  while the lines go by. */
 export const tailRows = (lines: readonly string[], to: number = RIGHT): readonly Row[] =>
   lines.map((line, i) => (i === 0 ? resultLead() : build('base').pad(RESULT_LEAD)).putAll(resultFit([c('t4', line)], Math.max(1, to - RESULT_LEAD))).row());
 
@@ -202,8 +200,8 @@ const DIGITS = /(?<![#\w.:/])(\d+(?:[.,]\d+)?)/u;
 const NUMBER = /^\d+(?:[.,]\d+)?$/u;
 
 /** Words in one ink with **the count bold** — `Listed 1 directory`, `12 lines`, `4 hits · 3 files` — which is how
- *  the reference CLI sets a tool's summary: the row is dim, the number is what you read (the owner, 2026-09-16).
- *  A task's `#12`, a version and a path keep their ink: those are names, and this is about quantities. */
+ *  the reference CLI sets a tool's summary: the row is dim, the number is what you read. A task's `#12`, a version and
+ *  a path keep their ink: those are names, and this is about quantities. */
 export const counted = (text: string, ink: Ink): readonly Cell[] =>
   text.split(DIGITS).filter((part) => part !== '').map((part) => (NUMBER.test(part) ? bold(c(ink, part)) : c(ink, part)));
 

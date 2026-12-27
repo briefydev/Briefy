@@ -1,6 +1,5 @@
-// The worker pane, restyled (the owner, 2026-09-14: the rows read as cramped, and the pane must be "addictive").
-// The pane is Briefy's own rendering of the headless stream (`stream-pane.test.ts` keeps that identity); these
-// cases pin what the restyle changes about it, each through the frame that is actually drawn.
+// The worker pane's look. The pane is Briefy's own rendering of the headless stream (`stream-pane.test.ts` keeps that
+// identity); these cases pin its look, each through the frame that is actually drawn.
 import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../../core/events.js';
 import { UI, WORKER } from '../../core/budgets.js';
@@ -84,8 +83,8 @@ describe('the worker pane', () => {
     expect(check.indexOf('exit 0')).toBeGreaterThan(RIGHT);
   });
 
-  // Row 41 (2026-10-01): a check run with no test in it (pytest's exit 5) was drawn `exit 1`, red — it is neither
-  // that nor `exit 0`. A run is a row only where it turns red or green (the owner, 2026-10-21), so it draws none.
+  // A check run with no test in it (pytest's exit 5) is neither `exit 1`, red, nor `exit 0`. A run is a row only where
+  // it turns red or green, so it draws none.
   it('draws a check run with no test in it as no row, never as an exit', () => {
     const rows = drawnPane([...started, ...calls(2), checkRun(1, { ok: false }), checkRun(2, { ok: true, ungated: true })]);
     expect(rows.filter((r) => r.includes('Checked test')).map((r) => r.includes('exit 1'))).toEqual([true]);
@@ -95,7 +94,7 @@ describe('the worker pane', () => {
     const events = [...started, ...calls(40)];
     const scrolled = drawnPane(events, { back: 60 });
     const last = scrolled.filter((r) => r.trim() !== '').at(-1) ?? '';
-    // Changed on purpose (the owner, 2026-10-22): the live line reads the step lit and its cost in brackets.
+    // The live line reads the step lit and its cost in brackets.
     expect(last).toMatch(/… \(0m05s/u);
     // …and scrolled back, the rows above it are earlier calls: the foot did not scroll away with them.
     expect(scrolled.join('\n')).not.toMatch(/⎿  39\s/u);
@@ -146,8 +145,8 @@ describe('the worker pane, per the ratified spec', () => {
     expect(glyph(idle)).not.toBe(star(-1));
   });
 
-  // Changed on purpose (the owner, 2026-10-22 15:4x: "Live step"): the sidebar's second line is the pane's own live
-  // line — one reading of what a worker is doing now (R7) — and the board and the dock's row keep its latest speech.
+  // The sidebar's second line is the pane's own live line — one reading of what a worker is doing now — and the
+  // board and the dock's row keep its latest speech.
   it('says the live step on the sidebar, and the latest speech on the board and live facts, including replay', () => {
     const events = [...started, ...calls(1)];
     const live = paneOnWorker({ events, taskId: TASK, now: at + 5_000 });

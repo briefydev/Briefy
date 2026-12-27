@@ -553,8 +553,7 @@ it('E15 render-100 keeps every fixture id, bounded rows and task hit ownership',
   expect(rows.every((row) => textOf(row).length <= 120)).toBe(true);
 });
 
-// The owner, 2026-10-23: a goal sat ~50 s planning while the board said "nothing running", and its plan card waited while
-// it said "nothing needs you" — the window's title said "1 awaiting you" all the while.
+// The board never says "nothing running" while a goal is planned, nor "nothing needs you" while its plan card waits.
 it('stands a goal being planned under running, and a card no task carries under needs you — both open in the chat', () => {
   const f = frameOf();
   const plan: Question = { questionId: 'qp', text: 'plan for "build a url shortener"\n1. lay down the skeleton', options: ['Yes', 'No'], kind: 'plan' };
@@ -758,9 +757,9 @@ describe('the board’s rows', () => {
     expect([back.board.rows.find((r) => r.key === '83')?.section, needsYou(back.board)]).toEqual(['needs you', 1]);
   });
 
-  // 2026-11-26: the owner's board said "Needs you 187"; 60 of those rows were fixes of work that had merged days before.
-  // 2026-12-16: 13 under needs you, most of them repairs of problems long gone — a merged goal PR's among them, whose work
-  // (`reviewOf: 'g3'`) is no task the board holds, so the old walk to a merged task never let it go.
+  // A fix of work that has merged is no longer under needs you, and neither is a repair of a merged goal's pull
+  // request, whose work (`reviewOf: 'g3'`) is no task the board holds: a walk to a merged task alone would never let it
+  // go.
   it('keeps an ended fix, review or repair off needs you: the work it serves is the row that waits', () => {
     const row = (i: number, o: Partial<ReturnType<typeof boardRow>>): ReturnType<typeof boardRow> => ({ ...boardRow(i, 'done'), ...o });
     const MERGED = 100;
@@ -833,7 +832,7 @@ describe('the board’s rows', () => {
     const moving = built.value.rows.find((r) => r.key === '84');
     expect(moving?.time?.text).toBe('0m');
     // The span's next second is the row's to ask while it is in view (`cockpit-board.ts windowed`), never the
-    // board's: building it asked for a plan every second for a row the list cut off (the owner, 2026-10-18).
+    // board's: building it would ask for a plan every second for a row the list cut off.
     expect(moving?.wordDue).toBeGreaterThan(AT + SECOND);
     expect(built.asked).toBe(Infinity);
   });
@@ -1294,7 +1293,7 @@ describe('the inspector metadata', () => {
   });
 });
 
-// F-e33 case ledger — owner 2026-10-22; E33 (R11, pain 15, §4a S4), src/evals/e33/run.ts.
+// F-e33 case ledger: E33, src/evals/e33/run.ts.
 // Original identity: e33/tasks/screen; borrowed sets/e3.jsonl, defaultLimit 1. No corpus row drives these checks.
 // Destination: src/ui/screens/board-model.test.ts, under the describe below. Each kept case name is the exact
 // original predicate label; its expectations record that predicate. The five controls live in keymap-board.test.ts.
@@ -1302,7 +1301,7 @@ describe('the inspector metadata', () => {
 // Shared original fixture: 12 tasks, eight failed/killed, waiting 10, selected 9, fold 3, widths 0/80;
 // alternating codex/raw-openai, subagent tools, headroom 80%, context 20k steps, cost $0.1 steps, window 200k.
 // The completed-crew twin appends all 12 original done events and clears waiting. Nothing else is retired.
-// 2026-12-05: a stop of yours (`killed by you`) is no failure and leaves the red group (`live.ts factsOf`, its case in
+// A stop of yours (`killed by you`) is no failure and leaves the red group (`live.ts factsOf`, its case in
 // `ui/tree.test.ts`), so the eight end on a red check, and the last predicate is named for what it still holds: a failure.
 describe('E33 screen (R11, pain 15, §4a S4)', () => {
   const events = Array.from({ length: 12 }, (_, i): Stamped[] => {
@@ -1357,8 +1356,8 @@ describe('E33 screen (R11, pain 15, §4a S4)', () => {
   });
 });
 
-// The owner, 2026-10-29: the board said "Needs you 629" — 123 investigations, 182 goal tasks and 50 jobs Briefy had
-// asked again itself after a restart stood there, none of them anything of the owner's to do.
+// Investigations, a goal's tasks and jobs Briefy asked again itself after a restart are not under needs you: none of
+// them is anything of the user's to do.
 it('keeps out of needs you what waits on nobody: an investigation, a goal’s task, a job Briefy asked again itself', () => {
   const finished = (taskId: string): Stamped => ev({ type: 'task.done', taskId, summary: 'ok', confidence: 1, workerId: `w${taskId}` });
   const crew: readonly Stamped[] = [

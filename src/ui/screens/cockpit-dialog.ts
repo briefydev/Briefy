@@ -1,25 +1,21 @@
-// Where a dialog lands and what its rows are (§0's modal, §1, §6): the grammar (`dialog.ts`) in its box
-// (`dialog-box.ts`), laid out over the screen, windowed when it is longer than the room, and read back by the
-// pointer row for row. Split out of `cockpit.ts` at the 300-line cap (R6) — that file decides where the regions
-// are, and this one where one dialog is.
+// Where a dialog lands and what its rows are: the grammar (`dialog.ts`) in its box (`dialog-box.ts`), laid out over the
+// screen, windowed when it is longer than the room, and read back by the pointer row for row. Split out of `cockpit.ts`
+// at the 300-line cap — that file decides where the regions are, and this one where one dialog is.
 //
-// **Every card lands in one place: the tray** (the owner, 2026-10-14, replacing 2026-09-25's "the modal should be always
-// centered of the briefy PTY screen"). A card — a plan, a permission, a question, the git card, a key — takes
+// **Every card lands in one place: the tray**. A card — a plan, a permission, a question, the git card, a key — takes
 // the composer's place, as wide as it and with its foot on the same row (`glass-box.ts drawTray`): there is one box, and
-// your own words are typed in the card's row. A card used to have three homes — the dock's rows above the composer where they had room
-// (T19 row 5), floating over the panes where they did not, and the plan's own dialog — and which one you got depended on
-// how many rows the conversation had free that moment. The tray is one home whatever the rows: what is asked scrolls,
-// the answers stay pinned at its foot. Only the place and the glass changed; the rows are the reference CLI's own.
+// your own words are typed in the card's row. The tray is one home whatever rows the conversation has free that moment:
+// what is asked scrolls, the answers stay pinned at its foot. The rows are the reference CLI's own.
 //
 // **Every other dialog is centred** on the **whole screen** — the sidebar included — at the one width every dialog is
 // laid out to, and narrower where its rows need less; the usage card is glass over the bar's gauge it opened from, and
-// `+` is its capsule. **Beside an open side pane it is centred on the chat's own columns** (the owner, 2026-11-12:
-// "looks a bit off when right pane is opened make it adaptive"): the middle of the whole screen is not the middle of
-// what is left of it, so the box stood against the board's border. **There it is laid out to the chat's columns too**
-// (`dialogCols`): laid out to the screen's, a hundred-column `/report` or welcome card stood over half the board at 156
-// columns, the board's cut rows showing to its right (the first-time walk, 2026-11-28). Only a chat too narrow for a
-// dialog's rows (`BESIDE_LEAST`) leaves it the whole screen. None reaches the composer: a dialog is held above the dock's foot, centred where
-// it fits, lifted where it would reach down into it, and windowed where even the whole screen above it is too short.
+// `+` is its capsule. **Beside an open side pane it is centred on the chat's own columns**: the middle of the whole
+// screen is not the middle of what is left of it, so the box would stand against the board's border. **There it is laid
+// out to the chat's columns too** (`dialogCols`): laid out to the screen's, a hundred-column `/report` or welcome card
+// would stand over half the board at 156 columns, the board's cut rows showing to its right. Only a chat too narrow for
+// a dialog's rows (`BESIDE_LEAST`) leaves it the whole screen. None reaches the composer: a dialog is held above the
+// dock's foot, centred where it fits, lifted where it would reach down into it, and windowed where even the whole
+// screen above it is too short.
 //
 // **The window is `scroll.ts`'s, not a second one.** A dialog is a *document* — it opens at its top and is read
 // downwards — so its `scroll` is the same `back` a pane keeps under the `top` anchor, and the same `topOf`,

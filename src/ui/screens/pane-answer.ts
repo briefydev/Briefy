@@ -1,5 +1,5 @@
-// **A finished task reads as its answer** (the owner, 2026-10-22, after Agent Manager's reader — an exchange is the ask,
-// the work and the answer): the brief's band, the worker's own answer — its closing report, or where it gave none its last
+// **A finished task reads as its answer** (after Agent Manager's reader — an exchange is the ask, the work and the
+// answer): the brief's band, the worker's own answer — its closing report, or where it gave none its last
 // words — and everything it did folded to one line under that, `▸ 42 calls`, which a press or `ctrl+o`
 // opens to the rows a running task shows. A task still running keeps its live rows (`stream-pane.ts`).
 import { plural } from '../../core/words.js';

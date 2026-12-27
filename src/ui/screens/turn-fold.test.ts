@@ -62,7 +62,7 @@ describe('a run of looking', () => {
     expect(answered.hits[waits]).toMatchObject({ kind: 'call', inline: true });
     expect(answered.hits[waits]).not.toHaveProperty('since');
     expect(answered.hits[waits]).not.toHaveProperty('blink');
-    // Once the task has stopped, the same run is done — under its answer's fold, opened (the owner, 2026-10-22).
+    // Once the task has stopped, the same run is done — under its answer's fold, opened.
     const stopped = [...events, asStamped({ type: 'task.failed', taskId: TASK, message: 'x' }, { seq: 99, at: at + 99_000, repo: '' })];
     expect(rowsOf({ folds: { [`${TASK}:work`]: true } }, stopped).some((r) => /^ {2}Read c\.ts, searched for "owing" +.*▸$/u.test(r))).toBe(true);
   });
@@ -101,9 +101,8 @@ describe('a worker’s prose (the drive’s row 8)', () => {
     expect(rows().filter((r) => r.includes('0 calls'))).toEqual([]);
   });
 
-  // Changed on purpose (the owner, 2026-10-22: "the bare `.cursor/rules` file" showed its backticks): the worker's words
-  // are laid out as the chat's reply is — a code span and bold drawn as what they mark, never with their marks — and
-  // still keep every line the worker wrote, cutting nothing it did not cut.
+  // The worker's words are laid out as the chat's reply is — a code span and bold drawn as what they mark, never with
+  // their marks — and keep every line the worker wrote, cutting nothing it did not cut.
   it('keeps every line whole, and cuts nothing the worker did not cut', () => {
     const drawn = rows();
     const shown = REPORT.map((line) => line.trimEnd().replace(/\*\*|`/gu, ''));

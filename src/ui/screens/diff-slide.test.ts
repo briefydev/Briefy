@@ -50,7 +50,7 @@ describe('a line of a change, slid', () => {
   });
 });
 
-// A context line: a changed line is never cut, it wraps (the owner, 2026-11-28), so only context runs past and slides.
+// A context line: a changed line is never cut, it wraps, so only context runs past and slides.
 const LONG = ` const banner = '${'x'.repeat(60)}'`;
 /** A context line's gutter: the indent and the sign's empty column. */
 const QUIET = '    ';

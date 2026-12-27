@@ -60,8 +60,8 @@ describe('the diff, at forty columns, every file folded', () => {
     expect(rows[4]?.trimEnd().endsWith('+6 −41')).toBe(true);
   });
 
-  // The owner, 2026-09-16: the pane opened on the whole change and could not be scrolled. Folded, it is the list
-  // of files and nothing under any of them — no hunk head, no line, no head to count.
+  // The pane does not open on the whole change. Folded, it is the list of files and nothing under any of them — no hunk
+  // head, no line, no head to count.
   it('lays out no hunk at all, and counts no head', () => {
     expect(rows).toHaveLength(7);
     expect(rows.join('\n')).not.toContain(':118');
@@ -80,7 +80,7 @@ describe('a file pressed open', () => {
   it('unfolds its hunks under its own row, each headed by its line, indented, and a blank row after them', () => {
     expect(rows[4]).toContain('▾ upload.ts');
     expect(rows[5]).toBe('  upload.ts:118');
-    // A changed line too long for the field goes on under its own code (the owner, 2026-11-28); context is cut.
+    // A changed line too long for the field goes on under its own code; context is cut.
     expect(rows.slice(6, 10).map((r) => r.trimEnd())).toEqual(['    − const bucket = new Map()', '    + import { take } from', "      './limiter.js'", '      export const upload = () => t…']);
     expect(rows[10]).toBe('');
     expect(rows[11]).toBe('docs/');
@@ -106,7 +106,7 @@ describe('a file pressed open', () => {
   });
 });
 
-// 0% degradation (the owner, 2026-09-16): a change of thousands of lines is laid out only where the window is.
+// A change of thousands of lines is laid out only where the window is.
 describe('the document lays a row out only when asked', () => {
   const big: readonly ReviewHunk[] = [{ index: 0, file: 'src/a.ts', added: 5000, removed: 0, at: 1, lines: Array.from({ length: 5000 }, (_, i) => `+const v${String(i)} = ${String(i)}`) }];
   const folds: DiffFolds = { [foldKey(TASK, 'src/a.ts')]: true };
@@ -153,7 +153,7 @@ describe('the lines of a hunk', () => {
     expect(inked(r).every((cell) => cell.ink === 't3')).toBe(true);
   });
 
-  // The owner, 2026-11-28: a long changed line wraps in the narrow pane, whole; context stays one row, cut.
+  // A long changed line wraps in the narrow pane, whole; context stays one row, cut.
   it('wraps a long changed line whole under its own gutter, cuts only context, and never runs past the field', () => {
     const added = `x = ${'word '.repeat(14)}end`;
     const long = doc({ [foldKey(TASK, 'a.ts')]: true }, [{ index: 0, file: 'a.ts', added: 1, removed: 0, at: 1, lines: [`+${added}`, ` ${'c'.repeat(80)}`] }]);
@@ -222,10 +222,9 @@ describe('the diff pane over the whole list', () => {
     expect(rows[rows.findIndex((r) => r.includes('logo.png')) + 1]).toContain('no lines to show');
   });
 
-  // The owner: "it should be butter smooth". A workspace change — 1,500 files, 60,000 lines, every file open, the
-  // worst the pane can be asked — laid out once, then scrolled a window at a time the way the wheel does. Weighed in
-  // reads, not timed (rule 3): the layout grows no faster than the change, and a window costs what a window does
-  // however long the change under it.
+  // A workspace change — 1,500 files, 60,000 lines, every file open, the worst the pane can be asked — laid out once,
+  // then scrolled a window at a time the way the wheel does. Weighed in reads, not timed: the layout grows no
+  // faster than the change, and a window costs what a window does however long the change under it.
   it('lays out a 1,500-file, 60,000-line change in step with its size, and scrolls it a window’s worth at a time', () => {
     const N = 1500;
     const LINES = 40;

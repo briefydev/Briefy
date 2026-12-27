@@ -115,8 +115,7 @@ describe('a table is drawn once, whole', () => {
 describe('where an answer folds is decided as it streams', () => {
   const at = (source: string): number | null => foldAt(blocksOf(source));
   const lines = (n: number): string => Array.from({ length: n }, (_, i) => `line ${String(i + 1)}`).join('\n');
-  // The owner, 2026-11-26: an answer's table, list and code are the answer. 59 of the 72 saved answers that held a
-  // table had it behind `why ▸`.
+  // An answer's table, list and code are the answer, and do not stand behind `why ▸`.
   it('shows an answer whole — its list, its table, its code — and folds only what follows twenty-four lines of it', () => {
     expect(at('The answer.\n\n- a reason')).toBeNull();
     expect(at('The answer.\n\nOne more sentence.\n\n- a list\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nls\n```')).toBeNull();

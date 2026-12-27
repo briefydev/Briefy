@@ -1,16 +1,15 @@
-// The docked supervisor (P6): Briefy's own conversation, at the foot of the work area, on every tab, with the
+// The docked supervisor: Briefy's own conversation, at the foot of the work area, on every tab, with the
 // one composer inside it and the replies directly above the line you type on.
 //
-// **Why it is docked and not a pane.** The owner drove the supervisor as a leaf of the tab's tree and then a
-// worker beside it — "both look like a chat with a line to type into, I get confused and I understand that I can
-// talk to workers directly" — and asked for the composer to live in the supervisor alone. That matches the
-// product's own model: you talk to Briefy and Briefy runs the workers. Making the supervisor a **region**
+// **Why it is docked and not a pane.** As a leaf of the tab's tree with a worker beside it, both would look like a chat
+// with a line to type into, as if you talked to workers directly. The product's own model is that you talk to Briefy
+// and Briefy runs the workers, so the composer lives in the supervisor alone. Making the supervisor a **region**
 // rather than a leaf removes the ambiguity by construction instead of by a placeholder: a tab holds workers,
 // every one of them a picture, and the only line on the screen you can type into is Briefy's.
 //
 // It is named rather than found, exactly like the diff pane, and `layout()` subtracts its rows from the work
 // area — one owner of that number, because the panes, the worker's own `stty`, the hit test and the drag all
-// have to agree about where the panes stop (R7).
+// have to agree about where the panes stop.
 import { COMPOSER_COLLAPSED, COMPOSER_HELD, COMPOSER_LEAST, composerInner, composerRows, composerShape, drawComposer, INSET, SIDES, type Fit, type Strip } from './cockpit-strip.js';
 import { asideAt, contentIndexAt, drawPane, windowInto, type Pane } from './cockpit-panes.js';
 import { newBelow } from './pane-new.js';
@@ -53,9 +52,9 @@ export type Dock = {
   readonly collapsed?: boolean;
   /** A terminal holds the keys: no line to type on, only the bar (`cockpit-strip.ts Fit.held`). */
   readonly held?: boolean;
-  /** **The line risen for a card** (the owner, 2026-10-14): the dock keeps the bar's rows — a terminal under it keeps its
-   *  size, never resized — and its line, in the composer's glass, is drawn over the pane's last rows (`layout.ts rise`),
-   *  for the card tray to grow out of. Read with `held`: a card summoned over a terminal (`card-home.ts summon`), or one
+  /** **The line risen for a card**: the dock keeps the bar's rows — a terminal under it keeps its size, never resized —
+   *  and its line, in the composer's glass, is drawn over the pane's last rows (`layout.ts rise`), for the card tray to
+   *  grow out of. Read with `held`: a card summoned over a terminal (`card-home.ts summon`), or one
    *  on a worker tab whose dock is its bar alone. */
   readonly line?: true;
   /** How many rows of the card show this frame, in the composer's place (`glass-box.ts`): the conversation gives up those
@@ -99,7 +98,7 @@ const BORDERS = BORDER + BORDER;
  *  and no conversation at all. */
 export const DOCK_COLLAPSED = BORDERS + COMPOSER_COLLAPSED;
 /** Held (a terminal has the keys): the bar alone, under the room, with no box — the room gets every row a line nobody
- *  could type on took, and nothing under it reads as a composer that is not there (the owner, 2026-10-05). */
+ *  could type on took, and nothing under it reads as a composer that is not there. */
 export const DOCK_HELD = COMPOSER_HELD;
 /** The rows at the dock's foot a dialog that takes the dock never covers: the unfolded composer whole — its two
  *  rules, the two lines you type into, the bar — and the dock's own bottom border. It was `DOCK_COLLAPSED`, which
@@ -129,17 +128,16 @@ export const TALK_AT_REST = DOCK_DEFAULT - BORDERS - AIR - COMPOSER_LEAST;
  *  Briefy tab is the whole work area (`cockpit-tree.ts dockFills`). */
 export const talkRowsAt = (dock: number): number => Math.max(0, dock - BORDERS - AIR - COMPOSER_LEAST);
 
-/** How many rows the dock takes, given what the owner dragged it to and how tall the work area is. Collapsed it
+/** How many rows the dock takes, given what the user dragged it to and how tall the work area is. Collapsed it
  *  is its own floor whatever the number says; zoomed it is the work area itself. The panes keep `PANE_KEEP`
  *  rows of whatever is left, because a dock dragged to the ceiling that hides every worker is a dock nobody
  *  meant to drag that far.
  *
- *  **The panes give way before the composer does.** `PANE_KEEP` was the high bound and `clamp` lets the high
- *  one win where they cross, so on a short terminal the dock was squeezed under its own collapsed floor: at six
- *  rows it came out at three, `composerRect` had nothing left once the two borders had theirs, and the client
- *  drew **no composer and no status line at all** — a window with nothing to type into (the R20 review of pass
- *  3). It never falls under what a collapsed dock needs now, which is what `docked()` already promised in
- *  words: a composer you cannot see is a client you cannot type into. */
+ *  **The panes give way before the composer does.** With `PANE_KEEP` as the high bound, and `clamp` letting the high
+ *  one win where they cross, a short terminal would squeeze the dock under its own collapsed floor: at six rows it
+ *  would come out at three, `composerRect` would have nothing left once the two borders had theirs, and the client
+ *  would draw **no composer and no status line at all**. So it never falls under what a collapsed dock needs, which is
+ *  what `docked()` promises in words: a composer you cannot see is a client you cannot type into. */
 export const dockRows = (o: { readonly want: number; readonly work: number; readonly collapsed?: boolean; readonly zoomed?: boolean; readonly held?: boolean }): number => {
   if (o.work <= 0) return 0;
   if (o.zoomed === true) return o.work;
@@ -341,8 +339,8 @@ const TALK_SHARE = 0.5;
 /** The rows the dock asks for while you talk: half the work area, never less than the size you gave it. */
 export const talkingRows = (given: number, work: number): number => Math.max(given, Math.round(work * TALK_SHARE));
 
-/** **The conversation is what you are doing** (the owner, 2026-10-22, "A"; the terminals of the panes are told the
- *  resting size, `resize-effect.ts`, so a turn never resizes a vendor CLI in a pane): while a turn of yours runs, or a draft is in
+/** **The conversation is what you are doing** (the terminals of the panes are told the resting size,
+ *  `resize-effect.ts`, so a turn never resizes a vendor CLI in a pane): while a turn of yours runs, or a draft is in
  *  the composer, the dock opens to half the work area — in the reference CLIs the conversation is the screen — and stays
  *  so while its answer is read (`TALK_LINGER_MS`), then goes back to the size you gave it. The daemon's own news turns
  *  never move it: their opening line is the news, not yours. A dock you collapsed stays collapsed. */

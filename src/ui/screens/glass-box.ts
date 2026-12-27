@@ -13,8 +13,8 @@
 //     │ ❯ 1. start                    │
 //     ╰───────────────── draft kept ──╯   on the row the composer's foot was on, then the bar
 //
-// Its edges are the frosted glass's thin rounded line (`glass.ts RIM`), as the composer's are (the owner,
-// 2026-10-14: the half-cell edges read as two thick bands).
+// Its edges are the frosted glass's thin rounded line (`glass.ts RIM`), as the composer's are: half-cell edges would
+// read as two thick bands.
 //
 // As wide as the composer, from its foot up as far as the card needs and the screen has: what is asked scrolls
 // and the answers stay pinned at its foot. In the chat the conversation gives up the rows it stands over; over a

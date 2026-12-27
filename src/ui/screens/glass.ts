@@ -12,9 +12,8 @@ export type Edge = readonly [first: string, run: string, last: string];
 export const RIM: Edge = ['╭', '─', '╮'];
 export const FOOT: Edge = ['╰', '─', '╯'];
 
-/** **The frosted glass: a thin rounded line** round the body instead of half-cell edges — the usage card's, and since
- *  the owner's word on 2026-10-14 ("not liking the wide top and bottom thick border of briefy composer") the composer's
- *  and the card tray's too: the lit top line, the quiet sides and foot, on the room's own ground (`clearGlass`).
+/** **The frosted glass: a thin rounded line** round the body instead of half-cell edges — the usage card's, the
+ *  composer's and the card tray's: the lit top line, the quiet sides and foot, on the room's own ground (`clearGlass`).
  *
  *      ╭──────────────╮   the top line, lit
  *      │❯ the words   │   the body; the sides quiet

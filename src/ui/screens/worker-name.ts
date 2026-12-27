@@ -31,8 +31,7 @@ export const paneTitle = (tree: Tree, subject: string): string => {
   return name === undefined ? workLabel(subject) : `${workLabel(subject)} · ${name}`;
 };
 
-/** **Where a task's work goes**, quiet after its pane's title (task row 123; the owner, 2026-10-10: "which branch will it
- *  get merged to ? and from which branch and whats its own branch ?"): its branch and the branch it lands on, as the
+/** **Where a task's work goes**, quiet after its pane's title: its branch and the branch it lands on, as the
  *  daemon said them — then the landing alone where a narrow pane has no room for both. Null for a task that has not said
  *  both: a goal's lands with its goal. As a field to spread on the pane: absent where there is nothing to say. */
 export const landingAside = (tree: Tree, subject: string | null): { readonly aside?: readonly string[] } => {

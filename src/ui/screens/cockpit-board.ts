@@ -134,8 +134,7 @@ const LIST_FLOOR = 2;
 /** The most the details band holds by default: a tall card (a question's options, a plan's steps) fits whole. */
 const DETAIL_ROWS = 15;
 
-/** The list cut to the pane: one window over every lane's addresses, never a share per lane (the owner, 2026-10-28:
- *  "let the sections grow vertically with scrolling allowed, since we are already giving accordion"). An open lane
+/** The list cut to the pane: one window over every lane's addresses, never a share per lane. An open lane
  *  is drawn whole and the list scrolls as one, as Linear's and GitHub Projects' grouped lists do; a fold is how a
  *  lane gives its rows back. `top` is where the wheel left the list (`Board.top`), else `follow`: where it follows
  *  its lit row. */
@@ -153,8 +152,7 @@ const followOf = (list: Listed, shown: number): number => {
 const FURNISHED = 4;
 
 /** The details band's shape and the list rows left above it. The band takes what the selected row's details need,
- *  never a fixed height: blank rows under short details were rows the lanes went without (the owner, 2026-10-28:
- *  "very less column assigned to working, landing, done today"). */
+ *  never a fixed height: blank rows under short details are rows the lanes go without. */
 const bandOf = (b: Board, w: number, room: number, list: Listed): { readonly shape: InspectorShape | undefined; readonly shown: number; readonly rows: (s: InspectorShape) => number } => {
   const selected = inspectedIn(b);
   const rows = (s: InspectorShape): number => inspectorRows(selected, w, s, b) + GAP + FOOT;

@@ -1,5 +1,5 @@
-// The Briefy tab in the frame (the owner, 2026-09-24): its chip first on the strip, counting what waits on you while
-// another tab has the screen; the conversation whole beside the board where both fit; the diff where it always was.
+// The Briefy tab in the frame: its chip first on the strip, counting what waits on you while another tab has the
+// screen; the conversation whole beside the board where both fit; the diff where it always was.
 import { describe, expect, it } from 'vitest';
 import { frameInput, stamper } from '../../evals/frame-fixture.js';
 import { BOARD_PANE, focusPane, newTab, openingCockpit } from '../cockpit-tree.js';

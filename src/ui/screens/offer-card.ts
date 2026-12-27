@@ -1,15 +1,15 @@
-// The next move under an answer (T19 row 2), as the design of 2026-10-22 draws it (the owner's pick, 21:2x: "restyle the
-// reply's offer"). An offer that asks a question — `Merge into main? [m] · Diff [d]` — is a **decision**, drawn as the
-// reference CLIs draw one: a lavender rule over it, the question bold, what it is about dim, then the options numbered
-// with their keys in a column, `→` on the one Enter takes, and `Not now  esc` last. An offer that asks nothing is a row of
-// chips, three columns apart, each its words and its key. The keys and what they run are `offer.ts`'s, unchanged: a
-// chip is still a shortcut to a line (R7), and the decision is the same chips drawn as the question they are.
+// The next move under an answer. An offer that asks a question — `Merge into main? [m] · Diff [d]` — is a **decision**,
+// drawn as the reference CLIs draw one: a lavender rule over it, the question bold, what it is about dim, then the
+// options numbered with their keys in a column, `→` on the one Enter takes, and `Not now  esc` last. An offer that asks
+// nothing is a row of chips, three columns apart, each its words and its key. The keys and what they run are
+// `offer.ts`'s, unchanged: a chip is still a shortcut to a line, and the decision is the same chips drawn as the
+// question they are.
 //
-// **An offer's letters wait until you step onto it** (the owner, 2026-11-12; `keymap-offer.ts`): the line you type on is
-// yours, so until `↓` the card draws no `→`; a decision's numbers work at once, and one quiet line says what they and
-// Enter do from where you are. **A letter is drawn only where it
-// works** (walk 6: `m` under `Merge into main?` was typed into the box): stepped on, or in the dry run, whose letters
-// run at once (`offer.ts offerLettersOf`) — the one reading the keys take. `esc` works either way and stays.
+// **An offer's letters wait until you step onto it** (`keymap-offer.ts`): the line you type on is yours, so until `↓`
+// the card draws no `→`; a decision's numbers work at once, and one quiet line says what they and Enter do from where
+// you are. **A letter is drawn only where it works** (`m` under `Merge into main?` would be typed into the box): stepped
+// on, or in the dry run, whose letters run at once (`offer.ts offerLettersOf`) — the one reading the keys take. `esc`
+// works either way and stays.
 import { weighty, type Chip } from '../offer.js';
 import { NO_BLOCKERS } from '../forms.js';
 import { wrapPlain } from '../markdown.js';

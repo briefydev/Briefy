@@ -18,14 +18,13 @@ import { lifted, liftRows, lipRow } from './sidebar-lift.js';
 import { BAR_COLUMN, crewEntries, crewHeader, emptyRows, fitLabel, fitParts, foldCells, foldRows, INDENT, INSET, line, type CrewCounts, type CrewFilter, type Fold } from './sidebar-crew.js';
 
 /** herdr's `AgentStatus`, and three words of our own. `unknown` is a pane with nothing recognised in it, not an
- *  error. **`stopping` is the sixth**: a worker you told to stop and that has not stopped yet (P5). The reference
+ *  error. **`stopping` is the sixth**: a worker you told to stop and that has not stopped yet. The reference
  *  has no such state because it never asks a worker to stop — it kills the pane — and `/kill` here only *asks*
  *  (`harness/tasks.ts` `stopNow`), so there is an interval with a name and this is it. **`failed` and `merged`
- *  are the seventh and eighth** (row 20, 2026-09-16): a finished row stays in the crew until the owner removes it,
- *  so a row that is over wears the word it ended on — `failed` is not `blocked`, nothing there is waiting on you,
- *  and `merged` is the one state a task reaches after `done`. herdr's rows never outlive their pane, so it has no
- *  such words. This module is the one owner of how each state is spelled, coloured and marked (R7); nothing else
- *  writes these words. */
+ *  are the seventh and eighth**: a finished row stays in the crew until the user removes it, so a row that is over
+ *  wears the word it ended on — `failed` is not `blocked`, nothing there is waiting on you, and `merged` is the one
+ *  state a task reaches after `done`. herdr's rows never outlive their pane, so it has no such words. This module is
+ *  the one owner of how each state is spelled, coloured and marked; nothing else writes these words. */
 /** **`paused` is the ninth** (2026-09-22 drive, row 3): a task whose worker is gone and that carries on when you
  *  type `/resume <id>` — a restart's rows, and a pause you took. herdr has no such state either; its rows
  *  die with their pane. Until this the sidebar drew those rows off the worker the replay had last said started,
@@ -101,8 +100,8 @@ export type Worker = {
   readonly taskId?: string;
   readonly host: string;
   readonly repo: string;
-  /** **Your name for it** (task row 66), drawn where its repo is: every row of the crew is this repo's, so the repo told
-   *  one row from the next nothing (the owner's five rows all read `p_new`). Absent while it has none. */
+  /** **Your name for it**, drawn where its repo is: every row of the crew is this repo's, so the repo tells no row from
+   *  the next. Absent while it has none. */
   readonly name?: string;
   readonly tab: string;
   readonly label: string;
@@ -121,7 +120,7 @@ export type Sidebar = {
   /** Where the divider sits between the two sections; herdr's default is the middle. */
   readonly split?: number;
   /** The first **row** each half shows. A half is a list that starts at the top; it scrolls by rows, as a pane
-   *  does, because whole entries (three rows a step) jumped under the wheel (the owner, 2026-09-23). */
+   *  does, because whole entries (three rows a step) would jump under the wheel. */
   readonly reposFrom?: number;
   readonly workersFrom?: number;
   readonly style?: 'dots' | 'symbols';
@@ -144,17 +143,15 @@ const HEADER_ROWS = 1;
 const DIVIDER_ROWS = 1;
 /** An entry is two rows: the name and its detail (`repoRows`, `workerRows`, and the design system L1). */
 const ENTRY_ROWS = 2;
-/** herdr's `row_gap`, which its config defaults to 0 and the cockpit sets to **1** in the workers half (§1): one
+/** herdr's `row_gap`, which its config defaults to 0 and the cockpit sets to **1** in the workers half: one
  *  blank row after every entry, so the two rows of one entry read as one thing. The gap is the sidebar's own
- *  ground, always: a lift covers the entry's two rows and never the blank beside them (`sidebar.rs:299-305`
- *  paints the ground over `rect`, which is the entry's rows and no more). The
- *  four-row box of 2026-09-17 (`airRow`) is gone on the owner's word the same day: "looks dead… it should be
- *  exactly as herdr's left pane row". */
+ *  ground, always: a lift covers the entry's two rows and never the blank beside them (`sidebar.rs:299-305` paints the
+ *  ground over `rect`, which is the entry's rows and no more). */
 const ROW_GAP = 1;
 /** How a half lays its entries out: the blank under each, and whether it shows only whole entries. The workers half
- *  keeps herdr's gap. **The repos half has none** (the owner, 2026-12-13): its entries were cut off at the half's
- *  bottom, so it stacks them two rows apart and draws, scrolls and hit-tests in whole entries — a short half never
- *  shows a name without its branch. */
+ *  keeps herdr's gap. **The repos half has none**: it stacks its entries two rows apart, so that none is cut off at the
+ *  half's bottom, and draws, scrolls and hit-tests in whole entries — a short half never shows a name without its
+ *  branch. */
 export type Half = { readonly gap: number; readonly whole: boolean };
 export const REPOS_HALF: Half = { gap: 0, whole: true };
 export const WORKERS_HALF: Half = { gap: ROW_GAP, whole: false };
@@ -167,11 +164,10 @@ const HEADER_GAP = 1;
 /** The sidebar's own last column: a rule, and the drag handle that resizes it. */
 const EDGE = 1;
 /** The fold control's two glyphs, each pointing the way its pane goes: the sidebar folds to the left, so `«` folds
- *  it and `»` brings it back. Both wear the theme's accent, as `+ new`'s `+` does (the owner, task row 100). */
+ *  it and `»` brings it back. Both wear the theme's accent, as `+ new`'s `+` does. */
 const FOLD_GLYPHS = { fold: '«', unfold: '»' } as const;
-/** The diff pane's: the same icon (T15, the owner: "use the same icon we are using for left pane closing"), turned
- *  round, because that pane folds to the right — `»` folds it and `«` brings it back (the owner, 2026-10-09: "the
- *  icon closing the right pane is showing wrong direction for toggle"). */
+/** The diff pane's: the same icon, turned round, because that pane folds to the right — `»` folds it and `«` brings it
+ *  back. */
 export const RIGHT_FOLD_GLYPHS = { fold: FOLD_GLYPHS.unfold, unfold: FOLD_GLYPHS.fold } as const;
 /** A row that stands for a repo rather than a worker: the pointer moves the session there. */
 export const REPO_HIT = 'repo:';
@@ -199,9 +195,9 @@ const groundFor = (e: { readonly selected?: boolean; readonly focused?: boolean 
   return groundOf('sidebarBg');
 };
 
-/** `+ new`, right-aligned on the repos header where `grouped` sits on the workers one (the owner, 2026-09-23:
- *  the footer and its `menu`, which did nothing, are gone). `+` in the accent — the one thing on the sidebar
- *  that *makes* something wears it — and `new` in the quiet step. One owner: the hit test reads these columns. */
+/** `+ new`, right-aligned on the repos header where `grouped` sits on the workers one. `+` in the accent — the one
+ *  thing on the sidebar that *makes* something wears it — and `new` in the quiet step. One owner: the hit test reads
+ *  these columns. */
 export const NEW_WORD = '+ new';
 
 /** The repos header: the section word, and `+ new` at the right end of the same row. */
@@ -215,10 +211,9 @@ const reposHeader = (width: number): Row => {
 
 /** The rule between the two halves, in **`surface1`** — the one hairline on the sidebar that is meant to be seen.
  *
- *  It was `surfaceDim` for one round, because herdr's own `sidebar.rs:104` draws `surface_dim` there and the
- *  capture is normally the territory. `surfaceDim` **is** the terminal background, so the divider was there and
- *  invisible — and with it went the only thing separating two lists of names that read alike. The owner's call
- *  (§A5) reverses that reading for this one glyph: the *edge* stays invisible, the *rule* is a rule. */
+ *  Not herdr's own `surface_dim` (`sidebar.rs:104`): `surfaceDim` **is** the terminal background, so the divider would
+ *  be there and invisible — and with it would go the only thing separating two lists of names that read alike. The
+ *  *edge* stays invisible, the *rule* is a rule. */
 const rule = (width: number): Row => build(groundOf('sidebarBg')).put(inkOf('surface1'), RULE.repeat(Math.max(0, width))).row();
 
 /** `↑2 ↓1` — ahead is green and behind is red, because they are not the same news (`ui/sidebar.rs:248-267`). */
@@ -241,8 +236,7 @@ const branchCells = (r: Repo): readonly Cell[] => {
   if (r.host === 'failed') return [c('plain', ' '.repeat(INDENT)), c(inkOf('overlay0'), HOST_FAILED), ...parentCells(r)];
   const said = r.git ?? (r.branch === '' ? 'none' : null);
   // The focused repo's branch is one step up the ramp, the way its name is — not herdr's mauve
-  // (`sidebar.rs:660-672`): `plan` is the purple the cards and the help wear, and a branch is neither
-  // (the owner, 2026-09-17: "not matching with the design system").
+  // (`sidebar.rs:660-672`): `plan` is the purple the cards and the help wear, and a branch is neither.
   const branch = said === null ? c(r.focused === true || r.selected === true ? inkOf('subtext0') : inkOf('overlay0'), r.branch) : c(inkOf('overlay0'), NO_BRANCH[said]);
   const tracked = trackedOf(r);
   // First, so a narrow sidebar cuts the branch and never the news.
@@ -250,9 +244,9 @@ const branchCells = (r: Repo): readonly Cell[] => {
   return [c('plain', ' '.repeat(INDENT)), ...asks, branch, ...parentCells(r), ...(tracked.length === 0 ? [] : [c('plain', ' '), ...tracked])];
 };
 
-/** A repo sits on the sidebar's own ground whatever it is (the owner, 2026-12-13): the one you are on is told by its
- *  bold bright name and brighter branch, never by a fill. A dragged one still rides on `raise` (`surface1` is an ink
- *  and cannot fill a cell). */
+/** A repo sits on the sidebar's own ground whatever it is: the one you are on is told by its bold bright name and
+ *  brighter branch, never by a fill. A dragged one still rides on `raise` (`surface1` is an ink and cannot fill a
+ *  cell). */
 const repoRows = (r: Repo, width: number, style: 'dots' | 'symbols'): readonly Row[] => {
   const ground = r.dragged === true ? 'raise' : groundOf('sidebarBg');
   const toggle = r.group === undefined ? 0 : 1;
@@ -286,12 +280,11 @@ const whereCells = (w: Worker, name: Cell): readonly Cell[] => {
  *  entry, right-aligned on the first row — the one place on the sidebar where a column of words lines up, so the
  *  crew reads down rather than across. `unknown` has no word: a pane with nothing recognised in it is not a
  *  state to announce, and the mark already says as much. */
-/** A row waiting on the person's answer says `asks you`, the board's own words for it: `blocked` read as a fault
- *  when nothing was broken (the owner, 2026-11-11). No longer than `starting`, so the narrowest sidebar keeps the name. */
+/** A row waiting on the person's answer says `asks you`, the board's own words for it: `blocked` would read as a fault
+ *  when nothing is broken. No longer than `starting`, so the narrowest sidebar keeps the name. */
 const STATE_WORD: Readonly<Record<State, string>> = { working: 'working', starting: 'starting', stopping: 'stopping', blocked: 'asks you', paused: 'paused', closed: 'closed', done: 'done', failed: 'failed', stopped: 'stopped', merged: 'merged', idle: 'idle', unknown: '' };
-/** §B9's own inks: the word wears the mark's hue — herdr's `status_color`, since the owner's word of 2026-09-17
- *  — yellow for what is running, red for what is stuck, teal for what is finished, and the quiet step for what
- *  is not doing anything. It used to wear the accent for `working`, and turned orange with the bar. */
+/** The word wears the mark's hue — herdr's `status_color` — yellow for what is running, red for what is stuck, teal for
+ *  what is finished, and the quiet step for what is not doing anything. */
 const STATE_WORD_INK: Readonly<Record<State, ChromeInk>> = { working: 'yellow', starting: 'subtext0', stopping: 'subtext0', blocked: 'red', paused: 'peach', closed: 'subtext0', done: 'teal', failed: 'red', stopped: 'subtext0', merged: 'teal', idle: 'subtext0', unknown: 'overlay0' };
 /** The gap between the name and the word: §B9's "at least 2 columns from the name". */
 const WORD_GAP = 2;
@@ -337,8 +330,8 @@ const shownRepos = (v: Pick<Sidebar, 'repos'>): readonly Repo[] => v.repos.filte
  *  sidebar says the same measurement the sidebar's way. */
 // The bar sits outside the entry's own block — herdr narrows the row to make room for it — so a focused
 // entry's ground stops at the track rather than running under it.
-// **Lit only while the half is scrolled** (the owner, 2026-11-11): bright as it moves, a step down as it fades,
-// quiet where the half is left scrolled away, and not drawn at its top. Its column is kept either way.
+// **Lit only while the half is scrolled**: bright as it moves, a step down as it fades, quiet where the half is left
+// scrolled away, and not drawn at its top. Its column is kept either way.
 const BAR_INK: Readonly<Record<Lit, 'subtext0' | 'overlay1' | 'overlay0'>> = { lit: 'subtext0', dim: 'overlay1', rest: 'overlay0' };
 const barCell = (o: { readonly thumb: boolean; readonly lit: Lit | null }): Cell => {
   const ink = o.thumb && o.lit !== null ? BAR_INK[o.lit] : null;
@@ -376,10 +369,10 @@ const section = <T>(entries: Windowed<T>, read: (entry: T) => readonly Row[], o:
     return offset < ENTRY_ROWS ? at(i)?.[offset] ?? blank : gapAfter(i);
   };
   const from = firstRowOf({ count: entries.length, shown: o.shown, from: o.from, half: o.half });
-  // The header's blank row **never scrolls** (the owner, 2026-09-24): a wheeled half slid its first row under
-  // the header with no air, and that row, standing in the bar-less slot, ran one column past the rows below it.
-  // A focused entry whose name is the first row shown gets the same lip as anywhere else, so every lifted block is one
-  // size. Scrolled so its name is away, the header's row stays blank: a lip there would draw a top the entry has lost.
+  // The header's blank row **never scrolls**: a wheeled half would slide its first row under the header with no air,
+  // and that row, standing in the bar-less slot, would run one column past the rows below it. A focused entry whose
+  // name is the first row shown gets the same lip as anywhere else, so every lifted block is one size. Scrolled so its
+  // name is away, the header's row stays blank: a lip there would draw a top the entry has lost.
   const head = from % pitch === 0 && lifted(at(from / pitch)) ? lipRow('above', lip) : blank;
   const window = [head, ...Array.from({ length: Math.max(0, Math.min(windowRowsOf(o.half, o.shown), entries.length * pitch - from)) }, (_, i) => lineAt(from + i))];
   // The bar runs beside the half's own rows, never beside the header's blank one — herdr's starts under it —

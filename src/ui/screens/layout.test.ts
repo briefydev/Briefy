@@ -167,8 +167,8 @@ describe('E76 — breathing over the actual cockpit and transcript', () => {
       talk: talkAt(cols - 2),
       extra: { ...frameInput().extra, repos: [{ repo: '/a/p-map', name: 'p-map', attached: true, tasks: 1, counts: {}, branch: 'main', parent: '', git: 'repo' }] },
     }));
-    // The dock alone closes on its status line, not on air (the owner, 2026-11-26: the blank row under the composer
-    // "looks unnecessary"): B3 is waived on that one row — the dock's last inner row — and nowhere else.
+    // The dock alone closes on its status line, not on air: B3 is waived on that one row — the dock's last inner row —
+    // and nowhere else.
     const dockFoot = (f: { readonly row: number; readonly rule: string }): boolean => f.row === rows - 2 && f.rule === 'B3 no blank row above the bottom border or footer (overlay)';
     expect(failuresOn(view, cols, rows).filter((f) => !dockFoot(f))).toEqual([]);
   });

@@ -1,7 +1,7 @@
-// A worker pane's close mark: `✕` at the right end of its top border, the way an editor's tab wears one (the owner,
-// 2026-11-27: "the pane open should stay put with a close icon like vs code"). A pane no longer gives way to a
-// worker that starts (`effects.ts movedOnto`), so it goes when you say so: `^A x` with the keys in it, or a press
-// here on any pane. Closing a pane closes a view; its worker runs on, and its row in the crew opens it again.
+// A worker pane's close mark: `✕` at the right end of its top border, the way an editor's tab wears one. A pane does
+// not give way to a worker that starts (`effects.ts movedOnto`), so it goes when you say so: `^A x` with the keys in
+// it, or a press here on any pane. Closing a pane closes a view; its worker runs on, and its row in the crew opens it
+// again.
 import type { Canvas } from './canvas.js';
 import type { Rect } from './layout.js';
 import { c } from '../paint/model.js';

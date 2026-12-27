@@ -1,12 +1,9 @@
-// The one dialog component (row 10, the owner, 2026-09-16: "ONE reusable component is supposed to be used for
-// everything like plan mode, asking anything, any / command — all should appear in the same reusable modal, only
-// the content inside changes"), in its one box (2026-09-25: "the border should be from all 4 sides", "the modal
-// should be always centered of the briefy PTY screen", "when a text is too long horizontally it should
-// automatically come to the next line"). Cards stand in the tray since 2026-10-14 (the owner: every card grows out of
-// the composer), the same rows in glass. Every row inside the border or the tray is compared glyph for glyph at 120x40
-// and at 80x24, with the inks no row is without: the title bold in the edge, the risk row bold in the warn ink, numbers
-// and legends quiet, the bar row's label in the accent, the current item green with its `✔`. The `/` menu stays
-// above the composer; toasts float over content, clear of borders, the composer and opened dialogs.
+// The one dialog component, for a plan, a question or any `/` command, where only the content inside changes, in its
+// one box: a border on all four sides, centred, and text too long for a row wrapped to the next. Cards stand in the
+// tray, growing out of the composer, the same rows in glass. Every row inside the border or the tray is compared glyph
+// for glyph at 120x40 and at 80x24, with the inks no row is without: the title bold in the edge, the risk row bold in
+// the warn ink, numbers and legends quiet, the bar row's label in the accent, the current item green with its `✔`. The
+// `/` menu stays above the composer; toasts float over content, clear of borders, the composer and opened dialogs.
 import { describe, expect, it } from 'vitest';
 import { frontList, PLAN_CARD, PLANNED_GOAL, rowTexts, wideFrame, withWorker, WORDS_CARD } from '../../evals/frame-fixture.js';
 import { MENU_ROWS, menuRows } from './dialog.js';
@@ -93,8 +90,8 @@ const boxOf = (f: FrameInput): Drawn => {
 /** The tray's two glass sides, which the rows its card is laid out to leave (`glass-box.ts`). */
 const SIDES = 2;
 
-/** **A card, in the tray** (the owner, 2026-10-14): found by its rim; its title the first row, its rows down to its foot,
- *  each read from its indent, as the box's were; it stands in the composer's place, so `line`, the bar, is right under it. */
+/** **A card, in the tray**: found by its rim; its title the first row, its rows down to its foot, each read from its
+ *  indent, as the box's were; it stands in the composer's place, so `line`, the bar, is right under it. */
 type Tray = { readonly x: number; readonly y: number; readonly w: number; readonly line: number; readonly title: string; readonly rows: readonly string[] };
 const trayOf = (f: FrameInput): Tray => {
   const rows = rowTexts(screenOf(f));
@@ -204,8 +201,8 @@ describe('a permission card — in the tray, the risk row, the command three in'
     expect(cellOf(on, '↵ take').ink).toBe('t3');
   });
 
-  // Its own body (`raise`) stood half a cell inside every edge line and stopped a row above the line you answer on: a
-  // seam on all four sides (the owner, 2026-12-11). It keeps the dock's ground now, as the composer's glass does.
+  // A body of its own (`raise`) would stand half a cell inside every edge line and stop a row above the line you answer
+  // on: a seam on all four sides. It keeps the dock's ground, as the composer's glass does.
   it('paints no ground of its own, from its rim down to the line you answer on', () => {
     const d = trayOf(at(f(), WIDE));
     const rows = screenOf(at(f(), WIDE)).rows.slice(d.y, d.line + 1);
@@ -376,8 +373,7 @@ describe('`+`’s new-task dialog — the line you type into', () => {
     }
   });
 
-  // The capsule's bar (2026-10-13) goes on under itself as the box before it did (2026-09-25): its start, its end, the
-  // caret and ↵ all in sight (the owner, 2026-10-13: "a long typed task is hidden").
+  // The capsule's bar goes on under itself: the start of a long typed task, its end, the caret and ↵ are all in sight.
   it('goes on under itself when it is longer than the bar', () => {
     const long = 'move the rate limiter behind one shared middleware so both routes reach it, then add a test for the retry path and one for the abort signal';
     const screen = rowTexts(screenOf(at(on({}, { newTask: long }), NARROW))).join('\n');
@@ -537,7 +533,7 @@ describe('toasts — over content in their corner, with the news’s ink and no 
 });
 
 describe('a toast longer than its content corner', () => {
-  // The owner, 2026-10-05: "truncated". It wraps to a second row, under its words, and is cut only past that.
+  // It wraps to a second row, under its words, and is cut only past that.
   it('wraps to a second row at a word, never mid-token (§12)', () => {
     const base = wideFrame();
     const f: FrameInput = at({ ...base, extra: { ...base.extra, outcomes: [{ text: 'diff pane pinned open — ^A d again lets it follow the selection', undo: '', at: 0 }] } }, NARROW);
@@ -642,8 +638,7 @@ describe('a press on a pinned row of a windowed dialog', () => {
 });
 
 describe('a dialog beside an open side pane — centred on the chat, not on the whole screen', () => {
-  // The owner, 2026-11-12, the model picker at 162x50 with the board open: "looks a bit off when right pane is opened
-  // make it adaptive". The screen's middle is not the chat's once a pane stands beside it.
+  // The model picker at 162x50 with the board open: the screen's middle is not the chat's once a pane stands beside it.
   const size = { cols: 162, rows: 50 };
   const modalOf = (f: FrameInput, id: string): NonNullable<ReturnType<typeof cockpitFrom>['modals']>[number] => {
     const m = cockpitFrom(f).modals?.find((item) => item.id === id);

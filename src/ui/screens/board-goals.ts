@@ -1,6 +1,6 @@
-// The board's rows for what is no task yet (the owner, 2026-10-23: a goal sat ~50 s planning while the board said
-// "nothing running", and its plan card waited while it said "nothing needs you"): a goal's plan card under needs you; a
-// goal its planner is on under running, its clock ticking.
+// The board's rows for what is no task yet, so the board never says "nothing running" while a goal is planned, nor
+// "nothing needs you" while its plan card waits: a goal's plan card under needs you; a goal its planner is on under
+// running, its clock ticking.
 // Both open in the chat (`keymap-board.ts`), where the card and the planning line are.
 import { heldDue } from '../paint/living.js';
 import { bold, c, type Cell } from '../paint/model.js';

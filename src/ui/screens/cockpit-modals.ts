@@ -1,16 +1,13 @@
-// Everything the cockpit opens as a dialog (§0 "Modal (settings, pickers larger than 2 items, cards)"), as
-// models: which kind of the reference CLI's dialogs each is, what it says about itself, what rows it holds,
-// which one it is on, and what keys it answers. `cockpit-dialog.ts` places them; `dialog.ts` is the grammar.
+// Everything the cockpit opens as a dialog, as models: which kind of the reference CLI's dialogs each is, what it says
+// about itself, what rows it holds, which one it is on, and what keys it answers. `cockpit-dialog.ts` places them;
+// `dialog.ts` is the grammar.
 //
-// **Why this file exists at all.** The cockpit drew exactly one kind of dialog — a popup with more items than
-// the composer's line could hold — and nothing else. So `/model` ran, opened the front picker, and the cockpit
-// drew no picker: the command "did nothing" (§4.10). The same was true of the mode dial and of a permission
-// card. Four things could be waiting for an answer with nothing on screen asking for one.
+// **Why this file exists at all.** Whatever waits for an answer — the front picker `/model` opens, the mode dial, a
+// permission card — has a dialog on screen that asks for it, or the command seems to do nothing.
 //
-// **One component, only the content changes** (row 10, the owner, 2026-09-16). Every builder here fills the same
-// `Modal`; none draws a shape of its own. The models come from `card-model.ts`, `roles.ts` and `modes.ts` exactly
-// as the floor's did (R7), and the keys, the answers, the events and the routing are untouched — this file
-// decides what a dialog says, never what a key does.
+// **One component, only the content changes**. Every builder here fills the same `Modal`; none draws a shape of its
+// own. The models come from `card-model.ts`, `roles.ts` and `modes.ts` exactly as the floor's did, and the keys,
+// the answers, the events and the routing are untouched — this file decides what a dialog says, never what a key does.
 import { workLabel } from '../../core/goal.js';
 import { seenText } from '../../core/seen-text.js';
 import { usageModal } from './usage-card.js';
@@ -65,10 +62,10 @@ const deckRow = (item: MenuItem): MenuRow => {
   return { typed: role ?? item.label, help: role === undefined ? item.help : `model · ${item.help}` };
 };
 
-/** The `/` command menu: the dock's rows above the composer (`dock-above.ts`), never a box over the panes —
- *  §4.10 said "the menu is a modal"; that was herdr's shape, and the owner's word today replaces it. Each row is
- *  what you would type and what it does; a row that is only the name repeats what you have already typed, so
- *  the arguments and the help are what make the menu worth opening. Type-to-filter is the composer's own. */
+/** The `/` command menu: the dock's rows above the composer (`dock-above.ts`), never a box over the panes, which is
+ *  herdr's shape. Each row is what you would type and what it does; a row that is only the name repeats what you have
+ *  already typed, so the arguments and the help are what make the menu worth opening. Type-to-filter is the composer's
+ *  own. */
 const menuModal = (f: FrameInput, o: Widths): Modal | null => {
   const popup = menuShown(f);
   if (popup === null) return null;
@@ -142,10 +139,10 @@ const pickerChrome = (fronts: FrontListResult, role: Role, o: { readonly nested:
  *  dialog is showing you what the others do, which is the whole reason it is drawn rather than silently cycled. */
 const dialModal = (f: FrameInput, o: Widths): Modal | null => {
   if (!f.ui.dial) return null;
-  // **Shadow's own row** (part E item 3, split 3). Full-auto asked for on a repo that has not confirmed it is not
-  // full-auto in force, and this dialog is the one place the owner is told so — with the agreement rate the
-  // daemon computed, because the item's whole promise is that the switch is taken *with the rate on screen*.
-  // It is the thing this dialog is about, so it stands where the grammar puts that: over the options, quiet.
+  // **Shadow's own row**. Full-auto asked for on a repo that has not confirmed it is not full-auto in force, and this
+  // dialog is the one place the user is told so — with the agreement rate the daemon computed, because the item's
+  // whole promise is that the switch is taken *with the rate on screen*. It is the thing this dialog is about, so it
+  // stands where the grammar puts that: over the options, quiet.
   const shade = f.ui.shadow;
   const shadowed = shade.state === 'shadow' ? [...quiet(shade.line, { room: o.wide, kind: 'opened' }), BLANK] : [];
   const bar = PROFILES.indexOf(f.ui.dialPick ?? f.ui.profile);
@@ -161,13 +158,11 @@ const dialModal = (f: FrameInput, o: Widths): Modal | null => {
   };
 };
 
-/** A card, as a dialog — **always in the tray** (the owner, 2026-10-14, replacing 2026-09-25's "one centred dialog"):
- *  whatever it asks — a permission, a worker's question, a plan, the git card, a key — it grows up out of the composer,
- *  as wide as the composer, and the composer's glass is its foot (`glass-box.ts drawTray`). One home, always: it used to
- *  stand in the dock's rows where they held it and float where they did not, so the same card came up in two places.
- *  Never as rows inside the diff pane either (§6): a card drawn *above the change it is asking about* is a pane that
- *  has stopped showing the change. Only the place and the glass changed: the rows — numbered options, `❯`, the legend,
- *  the keys and the mouse — are the reference CLI's, as they were.
+/** A card, as a dialog — **always in the tray**: whatever it asks — a permission, a worker's question, a plan, the git
+ *  card, a key — it grows up out of the composer, as wide as the composer, and the composer's glass is its foot
+ *  (`glass-box.ts drawTray`). One home, always, so the same card never comes up in two places. Never as rows inside the
+ *  diff pane either: a card drawn *above the change it is asking about* is a pane that has stopped showing the change.
+ *  The rows — numbered options, `❯`, the legend, the keys and the mouse — are the reference CLI's.
  *
  *  Esc **hides** it (`ui.cardHidden`): it stays pending, its row stays blocked, its pane's title says how to get
  *  it back, and ⏎ or Space on an empty composer brings it back. `n` is what declines.
@@ -225,10 +220,10 @@ const keptAbout = (f: FrameInput, q: Question, room: number): ReturnType<typeof 
 /** The one sentence a permission and a plan ask with, directly over their options — the reference CLI's own. */
 const PROCEED = 'Do you want to proceed?';
 
-/** The plan dialog with its card's answers under it (D6, the owner, 2026-09-16). The dialog drew the plan and a
- *  legend of its own and **no answer rows at all**: no bar, nothing to click, and words the card never sent. The
- *  rows, the bar, the picks and the legend are the card's, from the one card model, so what the legend says is
- *  what the row says is what the daemon receives. A plan view with no card up draws as the plan alone. */
+/** The plan dialog with its card's answers under it, never a legend of its own over **no answer rows at all**: no bar,
+ *  nothing to click, and words the card never sent. The rows, the bar, the picks and the legend are the card's, from
+ *  the one card model, so what the legend says is what the row says is what the daemon receives. A plan view with no
+ *  card up draws as the plan alone. */
 const planAnswered = (f: FrameInput, m: Modal, o: Widths): Modal => {
   const q = f.question;
   if (q?.kind !== 'plan' || f.ui.screen?.kind !== 'plan') return m;
@@ -256,9 +251,9 @@ const moreOf = (f: FrameInput): string => {
  *  **what stands under it, pinned**. A permission's thing is the tool and its argument (`detail.run`): the
  *  worker is the title and the reach and the reversibility are the risk row under it. Any other card's is its
  *  own text, when that runs past one sentence: the pre-start card's numbered questions, the leave card's
- *  `goes:` and `kept:`. Under either, what the supervisor would have answered on a repo in shadow (part E
- *  item 3): a second opinion, quiet, and the answer that happens is still the one the owner is about to give.
- *  The shadow is pinned rather than scrolled (E77 `card-risk`): under the command at every scroll. */
+ *  `goes:` and `kept:`. Under either, what the supervisor would have answered on a repo in shadow: a second opinion,
+ *  quiet, and the answer that happens is still the one the user is about to give. The shadow is pinned rather than
+ *  scrolled: under the command at every scroll. */
 const aboutOf = (q: Question, room: number, o: { readonly whole: boolean }): { readonly about: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[] } => {
   const shadow = q.shadow === undefined ? [] : about(q.shadow, { room, ink: 'overlay1' }), change = changeOf(q.input, room, o);
   if (q.detail !== undefined) return { about: [...about(q.detail.run, { room }), ...change], under: [...(q.detail.why === undefined ? [] : about(q.detail.why, { room, ink: 'overlay1' })), ...shadow] };

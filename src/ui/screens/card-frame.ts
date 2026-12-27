@@ -1,8 +1,7 @@
-// **One task, one card, framed** (the owner's glass chat, 2026-10-14: one task said six times, in four shapes, across a
-// whole screen). A task's card (`task-card.ts`) stands in the conversation inside a rounded frame: its state word in the
-// top edge, in the state's own ink, and how far the work has come along the bottom edge — the fill the rail's segments
-// drew on the live row before, so the progress is said once. The frame's lines are the quiet structure step; the state is
-// the only colour on it.
+// **One task, one card, framed**, so that one task is said once and in one shape. A task's card (`task-card.ts`) stands
+// in the conversation inside a rounded frame: its state word in the top edge, in the state's own ink, and how far the
+// work has come along the bottom edge — the fill the rail's segments drew on the live row before, so the progress is
+// said once. The frame's lines are the quiet structure step; the state is the only colour on it.
 //
 //     ╭──────────────────────────────────────────────── running ─╮
 //     │ ⏺ #7  Build a simple playable snake game as a single-p…  │
@@ -11,7 +10,7 @@
 //     ╰━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────╯
 //
 // Pure: the card's rows in, framed rows out, at the same width. A row that owns a span of columns has it moved with its
-// cells, so a press lands on the word the frame drew it on (E35).
+// cells, so a press lands on the word the frame drew it on.
 import { cellsWide } from '../paint/lay.js';
 import { c, p, row, type Ink, type Row } from '../paint/model.js';
 

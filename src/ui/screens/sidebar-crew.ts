@@ -1,5 +1,5 @@
-// The crew half sorted by need, counted and filtered (the owner, 2026-10-16): the one arithmetic the workers half
-// is drawn from, the hit test resolves against and the wheel is clamped by, so the three agree by construction (R7).
+// The crew half sorted by need, counted and filtered: the one arithmetic the workers half is drawn from, the hit test
+// resolves against and the wheel is clamped by, so the three agree by construction.
 //
 // Need first: what waits on you, what went wrong, what is finished and wants a look, what is running, what is
 // paused, what is doing nothing — and last what is over (closed, stopped, merged), folded into one row until you
@@ -11,8 +11,8 @@ import type { Sidebar, State, Worker } from './cockpit-sidebar.js';
 import type { Command, Ui } from '../keymap.js';
 import type { Windowed } from './scroll.js';
 
-/** What a count in the workers header stands for, and what a click on it keeps in the list. Settled has no count
- *  there (the owner, 2026-10-16): its fold row at the foot of the list is its count and its control. */
+/** What a count in the workers header stands for, and what a click on it keeps in the list. Settled has no count there:
+ *  its fold row at the foot of the list is its count and its control. */
 export type CrewFilter = 'asking' | 'working' | 'idle' | 'done' | 'failed';
 /** The header's counts, left to right — the order they give way in from the right on a narrow sidebar. */
 export const CREW_FILTERS: readonly CrewFilter[] = ['working', 'asking', 'idle', 'done', 'failed'];

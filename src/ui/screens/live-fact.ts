@@ -33,8 +33,7 @@ export type LiveFact = {
    *  next second; absent where it stands still. */
   readonly from?: number;
   /** The chat's own work in progress once its turn has ended — a goal its planner is on — whose line is the live edge
-   *  the chat has then: its words under the sweeping light, as the turn's row wears it (the alive design, 2026-10-23;
-   *  the owner: no "dynamic beautiful ui experience while briefy was planning"). */
+   *  the chat has then: its words under the sweeping light, as the turn's row wears it. */
   readonly lead?: true;
   /** What it has cost, styled (`spendCells`). */
   readonly spend: readonly Cell[];
@@ -51,7 +50,7 @@ export type LiveStep = 'build' | 'checks' | 'review';
  *  waiting in the merge queue; a goal its planner is on. */
 export type Phase = 'turn' | 'queued' | 'working' | 'checks' | 'review' | 'room' | 'merging' | 'planning';
 
-/** **Something in progress now** (the alive design, 2026-10-23; the owner: "Dont fix each senario fix root cause"). */
+/** **Something in progress now.** */
 export type Activity = { readonly key: string; readonly phase: Phase };
 
 /** A task's phase while it is in progress; null once it is not. */
@@ -111,10 +110,10 @@ export const lastVerbOf = (watched: Pick<Watched, 'calls'>, taskId: string, spok
 /** The words of a step, on a row that also carries the clock and the spend. */
 const DOING = 60;
 
-/** **The step a worker is on now** (the owner, 2026-10-21: the row said `running` and nothing more): `thinking` while a
- *  stretch of thought is open, else the call it waits on in its row's words — `reading near.mts`, `running tests` — never
- *  the row's own check, which runs beside it — or `writing`, whichever began last; between calls, the chat's own words for that wait
- *  (`betweenCalls`). One reading for the pane's live line and the sidebar's row (the owner, 2026-10-22, R7). */
+/** **The step a worker is on now**, never `running` alone: `thinking` while a stretch of thought is open, else the call
+ *  it waits on in its row's words — `reading near.mts`, `running tests` — never the row's own check, which runs beside
+ *  it — or `writing`, whichever began last; between calls, the chat's own words for that wait (`betweenCalls`). One
+ *  reading for the pane's live line and the sidebar's row. */
 const stepNow = (w: Watched, taskId: string, now: number): string => {
   const { step } = onNow(w, taskId, now);
   return typeof step === 'string' ? step : clipWords(workerDoing(step).replace(/\s+/gu, ' '), DOING);
@@ -169,8 +168,8 @@ const named = (c: WorkerCalling, now: number): boolean => {
 };
 const NAMED_WITHIN_MS = 1000;
 
-/** **A call being written, in the words of the call it becomes** (the owner, 2026-10-23): read by the same reader the
- *  call's row is (`worker-calls.ts called`), so `changing notes.md` from its first whole field is the row's own words
+/** **A call being written, in the words of the call it becomes**: read by the same reader the call's row is
+ *  (`worker-calls.ts called`), so `changing notes.md` from its first whole field is the row's own words
  *  when it lands, and nothing jumps; before that field is whole, its action alone (`doing-words.ts workerWriting`). */
 const callWords = (c: WorkerCalling, taskId: string): string =>
   isReport(c.name) ? REPORTING : workerWriting(called({ type: 'worker.tool', taskId, workerId: '', name: c.name, input: c.input, parent: null, id: c.callId, seq: 0, at: c.since }));
@@ -214,7 +213,7 @@ export const stageOf = (tree: { readonly tasks: Readonly<Record<string, Pick<Tas
 };
 
 /** When the task's worker last said anything — a call, a sentence, a usage line, and what streams between them: a call
- *  being written, a running call's output, a thought's estimate (the owner, 2026-10-23); 0 before it said anything. */
+ *  being written, a running call's output, a thought's estimate; 0 before it said anything. */
 const heardAt = (i: Input): number => Math.max(lastWorkerOf(i.tree, i.taskId)?.lastAt ?? 0, i.watched.calls[i.taskId]?.at(-1)?.at ?? 0, streamedAt(i.watched, i.taskId));
 
 /** When something last streamed on a task between its calls: a call being written, a running call's output, a thought's
@@ -306,8 +305,8 @@ const verbOf = (i: Input): string => {
   return call === null ? WORKER : `${WORKER} · ${call}`;
 };
 
-/** **A goal its planner is on** (the owner, 2026-10-23): no task yet, so its line's fact is the planner's step and how
- *  long it has planned, ticking each second; null once the planning is over. */
+/** **A goal its planner is on**: no task yet, so its line's fact is the planner's step and how long it has planned,
+ *  ticking each second; null once the planning is over. */
 const planningFact = (goal: PlanningGoal | undefined, now: number): LiveFact | null => {
   if (goal === undefined) return null;
   return { verb: goal.step === '' ? 'planning' : goal.step, elapsed: clock(Math.max(0, now - goal.since)), from: goal.since, spend: [], since: null, lead: true };

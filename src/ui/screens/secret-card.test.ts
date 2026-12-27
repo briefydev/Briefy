@@ -28,8 +28,7 @@ describe('a key card', () => {
     expect(rows.some((r) => r.includes('sk-test'))).toBe(false);
   });
 
-  // 2026-11-27 (the owner: "extremely smooth with links for someone who is creating api key from here"): the page that
-  // makes the key is an address, drawn as a link — never the words of a path of menus to click through.
+  // The page that makes the key is an address, drawn as a link — never the words of a path of menus to click through.
   it('draws the page that makes the key as a link, whole on one row, and links nothing in a card that names no address', () => {
     const page = 'https://keys.example.com/settings/keys';
     const card: Question = { ...KEY_CARD, text: `Paste your API key\nMake one at ${page} · stays on this machine` };

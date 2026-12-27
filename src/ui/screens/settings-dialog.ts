@@ -1,7 +1,7 @@
-// The settings dialog, laid out (2026-10-01; the owner: "extremely nice and extremely helpful … no confusion at all").
-// The rows are `settings-rows.ts`'s; this is where each one is drawn, in the one dialog component every other dialog
-// wears (`dialog.ts`, `dialog-box.ts`): the tabs as the chips under the title, the groups under their scope, and under
-// the list the two lines that explain the row the bar is on. What makes it calm is what never moves:
+// The settings dialog, laid out. The rows are `settings-rows.ts`'s; this is where each one is drawn, in the one dialog
+// component every other dialog wears (`dialog.ts`, `dialog-box.ts`): the tabs as the chips under the title, the groups
+// under their scope, and under the list the two lines that explain the row the bar is on. What makes it calm is what
+// never moves:
 //
 //  · **One grid on every tab.** The names stand in one column measured off the longest name on any tab, the values
 //    start at one column, and a row's act sits at its right edge — switching tabs moves the words, never the grid.
@@ -104,8 +104,8 @@ const choiceCells = (row: ChoiceRow, s: SettingsInput, o: { readonly on: boolean
  *  value on every tab stands in one column. */
 const PAD = ' ';
 
-/** A value too long for its room, in lines (task row 97; the owner, 2026-10-08: "some texts are getting cut"): whole
- *  items where it is a list — `Codex ready`, `github.com` — each line ending on its `·` or `,`, and words where it is not. */
+/** A value too long for its room, in lines, never cut: whole items where it is a list — `Codex ready`, `github.com` —
+ *  each line ending on its `·` or `,`, and words where it is not. */
 const AFTER_SEPARATOR = /(?<= · |, )/u;
 const valueLines = (text: string, width: number): readonly string[] => {
   const lines: string[] = [];

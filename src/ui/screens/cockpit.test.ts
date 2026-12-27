@@ -120,8 +120,8 @@ describe('the sidebar', () => {
     const three: Worker = { taskId: '3', host: '', repo: 'gamma', tab: '', label: 'codex-3', state: 'idle' };
     const rows = sidebarRows({ repos: [], workers: [one, { ...two, focused: true }, three] }, { ...RECT, h: 30 });
     const crew = rows.findIndex((r) => r.cells.map((c) => c.text).join('').includes('workers'));
-    // Entries at +2, +5, +8: two rows each and one row between. Beside the focused one that row is its lip (the owner,
-    // 2026-11-28: "some padding from top and bottom"), in the ink that is its ground; everywhere else, the edge alone.
+    // Entries at +2, +5, +8: two rows each and one row between. Beside the focused one that row is its lip, in the ink
+    // that is its ground; everywhere else, the edge alone.
     for (const [row, name] of [[2, 'alpha'], [5, 'beta'], [8, 'gamma']] as const) expect(text(rows, crew + row)).toContain(name);
     expect([text(rows, crew + 1).trim(), text(rows, crew + 4), text(rows, crew + 7)]).toEqual(['│', lipText('above', DEFAULT_WIDTH), lipText('below', DEFAULT_WIDTH)]);
     expect([rows[crew + 4]?.cells[0]?.ink, rows[crew + 7]?.cells[0]?.ink]).toEqual(['lift', 'lift']);
@@ -196,9 +196,9 @@ describe('the sidebar', () => {
     expect(text(rows, 2)[bar]).not.toBe(' ');
   });
 
-  // The ground ran from column 0 (herdr `sidebar.rs:653-672`) until the lips came: a terminal that carries an edge
-  // cell's ground into the window's padding drew the entry's two rows wider than its lips, which are ink (the owner,
-  // 2026-11-28: "the first row looks cut off left"). Column 0 is ink now too, on the sidebar's own ground.
+  // The ground does not run from column 0, as herdr's does (`sidebar.rs:653-672`): a terminal that carries an edge
+  // cell's ground into the window's padding would draw the entry's two rows wider than its lips, which are ink. Column
+  // 0 is ink too, on the sidebar's own ground.
   it('starts a lifted worker’s ground half a cell in, as its lips do; a focused repo has no lift, its mark at column 1 and its branch at column 3', () => {
     const lone = sidebarRows({ repos: [], workers: [{ host: '', repo: 'alpha', tab: '', label: 'codex', state: 'idle', focused: true }] }, { ...RECT, h: 24 });
     const at = lone.findIndex((r) => text([r], 0).includes('alpha'));
@@ -338,7 +338,7 @@ describe('the tab bar', () => {
   const TABS: TabBar = { tabs: [{ label: 'front', id: 'f' }, { label: '#16', id: '16', active: true }], right: ['14:02'] };
 
   // The strip is the screen's top row, and a terminal that paints its window's padding with the edge cells' ground
-  // carried every chip's fill up into it (the owner, 2026-11-28: "the tabs are growing vertically"). No cell wears one.
+  // would carry every chip's fill up into it. No cell wears one.
   it('is one row that wears no ground, and the tab with the keys is the accent in bold', () => {
     const rows = tabRows(TABS, { x: 0, y: 0, w: 60, h: 1 });
     expect(rows).toHaveLength(1);
@@ -554,9 +554,8 @@ describe('the cockpit', () => {
   });
 
   // The screen's top row is the one a terminal can carry into its window's padding (Ghostty's `window-padding-color =
-  // extend`): the strip's band and every chip's fill grew upward with it (the owner, 2026-11-28). No shape of the
-  // cockpit stands a ground there: the folded sidebar's first entry (K3) and the narrow shape's header (K4) were the
-  // last two.
+  // extend`): a band on the strip and every chip's fill would grow upward with it. No shape of the cockpit stands a
+  // ground there, the folded sidebar's first entry and the narrow shape's header included.
   it('draws the cockpit’s top row on no ground in every shape: the sidebar open or folded, the tab strip, the narrow header', () => {
     const ids = screenIds().filter((id) => isCockpit(id));
     expect(ids).toEqual(expect.arrayContaining(['K3', 'K4']));
@@ -621,8 +620,8 @@ describe('the cockpit', () => {
     expect(railed.cols - open.cols).toBe(layout(cols, rows, { sidebarWidth: DEFAULT_WIDTH, diff: true }).diff.w - 1);
   });
 
-  // A split tab (`^A v`, `^A -`) draws the terminal in a part of the work area: told the whole of it, a full-screen
-  // CLI holding the wheel was cut off at its top where nothing could scroll to it (the owner, 2026-10-14).
+  // A split tab (`^A v`, `^A -`) draws the terminal in a part of the work area: told the whole of it, a full-screen CLI
+  // holding the wheel would be cut off at its top, where nothing can scroll to it.
   it('sizes the worker’s terminal to its own pane in a split tab, not the whole work area', () => {
     const cols = 160;
     const rows = 44;

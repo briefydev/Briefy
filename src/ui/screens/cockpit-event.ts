@@ -93,9 +93,9 @@ const BORDERS = BORDER + BORDER;
  *  on screen behind it. `plan mode · g1` names the goal; the file it is a document in sits quiet at the right of
  *  the same row, because `e` opens exactly that file.
  *
- *  **Its answers are its card's**, not its own (D6, the owner, 2026-09-16): `cockpit-modals.ts planAnswered`
- *  pins the card's rows, bar, picks and legend under these cells, read from the one card model. Until the card
- *  arrives, a breath after the event, the plan is drawn alone with the one key that is always true of it.
+ *  **Its answers are its card's**, not its own: `cockpit-modals.ts planAnswered` pins the card's rows, bar, picks and
+ *  legend under these cells, read from the one card model. Until the card arrives, a breath after the event, the plan
+ *  is drawn alone with the one key that is always true of it.
  *
  *  It is a dialog you opened, so it is the reference's **opened** kind (`dialog.ts`): the plan is the thing
  *  asked about, moved in to the grammar's indent between the `╌╌╌` rules with its own columns intact. */
