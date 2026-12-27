@@ -29,11 +29,11 @@ const inPlace = (was: Ui, next: Ui): Ui => (atGoal(next.cockpit) && workerOfTab(
 /** The project row can move while its Changes tab is hidden; returning must not revive the old cursor. */
 const projectRow = (was: Ui, next: Ui): Ui =>
   was.boardAt === next.boardAt ? next : { ...next, cockpit: { ...next.cockpit, briefy: { ...next.cockpit.briefy, boardLocal: {} } } };
-/** A worker's tab is the worker, full height: you arrive at one with the dock folded (the owner, 2026-09-24; again
- *  2026-10-13: "briefy composer is still visible in worker"). The fold is one flag for every tab, so a dock opened by
- *  an answer on one tab stayed open on each tab after it, and the line under the worker with it (`breakpoint.ts
- *  barAlone` hides only a folded one). A tab with no worker keeps the dock: there the conversation is all it shows.
- *  **A goal's tab is no worker's** (walk 6: `/diff g1` folded the chat beside it): a goal runs none (`stream-pane.ts
+/** A worker's tab is the worker, full height: you arrive at one with the dock folded, and no composer of Briefy's in
+ *  it. The fold is one flag for every tab, so a dock opened by an answer on one tab would stay open on each tab after
+ *  it, and the line under the worker with it (`breakpoint.ts barAlone` hides only a folded one). A tab with no worker
+ *  keeps the dock: there the conversation is all it shows.
+ *  **A goal's tab is no worker's**, and `/diff g1` must not fold the chat beside it: a goal runs none (`stream-pane.ts
  *  emptyRows`), so you arrive at its change with the chat open beside it — the one flag may still be folded from a
  *  worker's tab or the first open — and the next line is typed where you can see it. */
 const arrived = (c: Cockpit): Cockpit => {

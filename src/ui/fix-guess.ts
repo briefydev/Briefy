@@ -1,9 +1,8 @@
-// **An error's fix is the composer's suggestion** (task row 118, the owner 2026-10-10: "Instead of telling user to do
-// after showing an error if we can resolve it we should show it in our suggestion and if its a command we should exact
-// command in suggestion with “!”"). The suggestion already has a place: the guess at your next line (task row 96), drawn
-// dim in the empty composer, Tab to take, Enter to send (`offer.ts guessOf`). A failure that knows its exact fix
-// (`harness/fault.ts faultOf`) puts it there — a Briefy command with all it takes, a shell line as `!cmd`, or the line you
-// sent, again — and a failure that does not leaves the composer as it was: a wrong fix offered is worse than none.
+// **An error's fix is the composer's suggestion**, rather than something the user is told to type. The suggestion
+// already has a place: the guess at your next line, drawn dim in the empty composer, Tab to take, Enter to send
+// (`offer.ts guessOf`). A failure that knows its exact fix (`harness/fault.ts faultOf`) puts it there — a Briefy
+// command with all it takes, a shell line as `!cmd`, or the line you sent, again — and a failure that does not leaves
+// the composer as it is: a wrong fix offered is worse than none.
 import { faultOf, taskFailed } from '../harness/fault.js';
 import type { Stamped } from '../core/events.js';
 import type { Fault } from '../core/fault.js';

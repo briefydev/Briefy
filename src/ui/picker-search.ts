@@ -9,10 +9,10 @@ import { cliRowOf, currentOf, rowName } from './screens/model-words.js';
 export const searchAfterSlash = (c: { readonly input: string; readonly key: { readonly ctrl: boolean; readonly meta: boolean } }): string | null =>
   c.input.startsWith('/') && !c.key.ctrl && !c.key.meta && !/\p{Cc}/u.test(c.input) ? c.input.slice(1) : null;
 
-/** **One installed CLI's models at a time** (the owner, 2026-11-23, on choosing one CLI and still being offered
- *  another's models: "why?"): the models listed under the CLIs are those of the CLI the role is on now, so choosing
- *  another CLI's row is what lists its models. A CLI whose own row cannot stand for this role (`chat only`) keeps its
- *  models listed: they are the only way to it. Null for a row that is not such a model. */
+/** **One installed CLI's models at a time**, so choosing one CLI never offers another's models: the models listed under
+ *  the CLIs are those of the CLI the role is on now, so choosing another CLI's row is what lists its models. A CLI
+ *  whose own row cannot stand for this role (`chat only`) keeps its models listed: they are the only way to it. Null
+ *  for a row that is not such a model. */
 const closedModel = (list: FrontListResult, role: Role): ((f: FrontListResult['fronts'][number]) => boolean) => {
   const row = list.roles.find((r) => r.role === role);
   const open = cliRowOf(list.fronts.find((x) => currentOf(x, role, row).current)?.id ?? '');

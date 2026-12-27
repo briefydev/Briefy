@@ -18,9 +18,8 @@ export type SentLine = { readonly text: string; readonly at: number };
  *  round it (`card-frame.ts`), whose bottom edge says the steps instead of a rail on the line. */
 export type LineDraw = { readonly width: number; readonly now: number | null; readonly alive: boolean; readonly inFrame: boolean };
 
-/** The row's live line (C4; the alive design, 2026-10-23): the star breathing — it stood still for a month, the dock's
- *  live edge the one thing that turned, and the owner read the chat as dead while its tasks ran — the verb, both
- *  counters and the spend, the clock running between frames (`paint/moving.ts`). */
+/** The row's live line: the star breathing — standing still, it would make the chat look dead while its tasks run — the
+ *  verb, both counters and the spend, the clock running between frames (`paint/moving.ts`). */
 /** The `⎿` row's own lead before the words: two spaces, the glyph, two spaces (`parts.ts result`). */
 export const RESULT_LEAD = 5;
 /** The live line's glyph: breathing where the transcript has a clock and motion is on, the still star elsewhere. */

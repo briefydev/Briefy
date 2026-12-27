@@ -20,7 +20,7 @@ export type CardChoice = {
   /** The same answer in a word or two, for the one surface that puts every choice on one line: the dialog's
    *  key row (`cockpit-modals.ts cardKeys`). Two forms because the two have different room, not because they
    *  disagree — the key row reads this for **every** choice, the words row included, so the legend can never
-   *  promise words a row does not say (D6, the owner, 2026-09-16). */
+   *  promise words a row does not say. */
   readonly short: string;
   /** Drawn one step quieter: the entries that only show you something. */
   readonly quiet?: boolean;
@@ -28,9 +28,8 @@ export type CardChoice = {
    *  dock falls back to its own table for the three permission answers. */
   readonly cost?: string;
   /** Taking this one answers nothing by itself: it puts the caret in the composer and your *next line* is the
-   *  answer. Every card that takes words has offered this since M9 — as `space`, named only in the key row —
-   *  and the owner asked for it as a row you can land on (2026-09-04): "there should always be an option for
-   *  'Type something with input field'". A choice you can see is a choice; a chord in a footer is trivia. */
+   *  answer. Every card that takes words offers this as a row you can land on, not only as `space` in the key row. A
+   *  choice you can see is a choice; a chord in a footer is trivia. */
   readonly words?: true;
   /** Taking this one sends every option ticked on the card. */
   readonly send?: true;
@@ -46,9 +45,9 @@ const VERB_KEYS: Readonly<Record<string, string>> = { retry: 'r', accept: 'a', k
 /** A card that will accept a typed answer: one with a kind of its own, or one that offers no options at all. */
 export const takesWords = (q: Question | null): q is Question => q !== null && (q.kind !== undefined || q.options.length === 0);
 
-/** **A draft of only blanks is no draft**, to a card (2026-10-08). A stray space is invisible in the composer, and
- *  while it counted as a line the card above it took no key: Enter sent the blank line, the arrows moved the caret,
- *  and the owner's remove card stood four minutes looking frozen. Every "is the composer empty" a card asks is this. */
+/** **A draft of only blanks is no draft**, to a card. A stray space is invisible in the composer, and if it counted as
+ *  a line the card above it would take no key and look frozen: Enter would send the blank line, the arrows move the
+ *  caret. Every "is the composer empty" a card asks is this. */
 export const blankDraft = (text: string): boolean => text.trim() === '';
 
 /** `v` and `e`: the pair that shows you what a card is about and edits it before it happens. Quiet, so the
@@ -66,13 +65,13 @@ const shows = (q: Question): readonly CardChoice[] => {
 /** The row that stands for "let me type it": its key, and what it says it will do. */
 const SAY: CardChoice = { key: 's', answer: '', label: 'Tell it what to do instead', short: 'answer in words', words: true };
 
-/** The same row on a permission, in the reference CLI's own words (the owner, 2026-09-16): a line typed at a
- *  permission **refuses** it and hands the worker your words (`typedHint`), so the row says the no it is. */
+/** The same row on a permission, in the reference CLI's own words: a line typed at a permission **refuses** it and
+ *  hands the worker your words (`typedHint`), so the row says the no it is. */
 const REFUSE: CardChoice = { ...SAY, label: 'No, and tell it what to do differently' };
 
-/** The same row on a card whose words are its **only** answer — the one a task raises before it starts. With no
- *  row at all the bar was on nothing, so the dialog's own `↵ take it` took nothing and the task waited behind a
- *  card nobody could answer (#62, the owner, 2026-09-14). */
+/** The same row on a card whose words are its **only** answer — the one a task raises before it starts. With no row at
+ *  all the bar would be on nothing, so the dialog's own `↵ take it` would take nothing and the task wait behind a card
+ *  nobody can answer. */
 const ANSWER: CardChoice = { ...SAY, label: 'Type your answer' };
 
 /** On a card that takes several: the row that sends the ticked options, and the words row, whose line goes with them. */
@@ -134,9 +133,9 @@ export const choicesFor = (q: Question): readonly CardChoice[] => {
     const named = [...order, ...q.options.filter((o) => !order.includes(o))].map((o) => ({ key: PERMISSION_KEYS[o] ?? '', answer: o, label: PERMISSION_LABELS[o] ?? forWord(LETTER_LABELS, o, o), short: PERMISSION_SHORT[o] ?? forWord(LETTER_SHORT, o, o), ...(costs[o] === undefined ? {} : { cost: costs[o] }) }));
     return [...named, ...(takesWords(q) ? [REFUSE] : []), ...(q.input === undefined ? [] : shows(q))];
   }
-  // A one-letter option is its own key (`y`/`n` confirmations) and reads as the word it stands for — `y yes
-  // n no`, never `y y  n n` (the owner's screenshot); longer ones take their place's digit. A letter with no word of
-  // its own here reads as what its card says it does: the stopped card's footer read `S S` (walk 2, 2026-11-28).
+  // A one-letter option is its own key (`y`/`n` confirmations) and reads as the word it stands for — `y yes  n no`,
+  // never `y y  n n`; longer ones take their place's digit. A letter with no word of its own here reads as what its card
+  // says it does, or the stopped card's footer would read `S S`.
   const named = q.options.map((o, i) => ({ key: o.length === 1 ? o : forWord(VERB_KEYS, o, String(i + 1)), answer: o, short: shortOf(q, o), ...rowOf(q, o) }));
   // The `v` and `e` rows are a permission's. A question that carries its call's change (the chat's own edit,
   // `tools/types.ts shown`) draws it, and names `v` on the cut line only where there is more of it to show.
@@ -210,15 +209,14 @@ export const cardTakes = (ui: Pick<Ui, 'cardKeys' | 'cardHidden'>, card: OnScree
 type Addressed = Pick<Ui, 'answering' | 'choice' | 'cardHidden' | 'cardKeys' | 'draftHeld' | 'rowLeft'>;
 
 /** The card is **addressed**: the line typed next is its answer, and every letter is a letter of it. Two ways to
- *  be there, one reading, because the keys, the router and the composer's own line all have to agree on what
- *  Enter will do (R7): you took the field — Space, `s`, ⏎ on it, the arrows landing on it (`ui.answering`) — or
- *  the bar is already standing on it. The second is where every words-only card puts it before you press a key,
- *  and where "▸ Type your answer" said it was while the owner's answer was filed as task #2 and a second worker
- *  was spawned for a sentence (D2, 2026-09-16). The 2026-09-03 rule holds untouched where the bar stands on a
- *  choice: there a typed line is new work and `y` still allows, because a card that quietly eats a brief is how
- *  three task lines became one worker. Never while the card is hidden: a card nobody can see takes nothing, and
- *  the composer says how to bring it back rather than that it is listening. Over a line you had begun only the first way
- *  counts: the next letter is more of that line until you go to the field yourself. After an Esc out of the row (`rowLeft`), too. */
+ *  be there, one reading, because the keys, the router and the composer's own line all have to agree on what Enter will
+ *  do: you took the field — Space, `s`, ⏎ on it, the arrows landing on it (`ui.answering`) — or the bar is already
+ *  standing on it. The second is where every words-only card puts it before you press a key, and where "▸ Type your
+ *  answer" says it is, so an answer is never filed as a task with a worker of its own. Where the bar stands on a
+ *  choice, a typed line is new work and `y` still allows, because a card that quietly eats a brief is how three task
+ *  lines became one worker. Never while the card is hidden: a card nobody can see takes nothing, and the composer says
+ *  how to bring it back rather than that it is listening. Over a line you had begun only the first way counts: the next
+ *  letter is more of that line until you go to the field yourself. After an Esc out of the row (`rowLeft`), too. */
 export const addressedCard = (ui: Addressed, q: Question | null): q is Question => {
   if (!takesWords(q) || ui.cardHidden === q.questionId || !cardTakes(ui, { question: q, login: null })) return false;
   return ui.answering === q.questionId || (ui.draftHeld !== true && ui.rowLeft !== q.questionId && walkable(q)[barAt(q, ui.choice)]?.words === true);
@@ -229,10 +227,9 @@ export const addressedCard = (ui: Addressed, q: Question | null): q is Question 
  *  screen and in the record — because the router reads those two first (`derive.ts plainRoute`). */
 export const secretTakes = (ui: Addressed, q: Question | null): q is Question => q?.secret === true && addressedCard(ui, q);
 
-/** **Shell mode** (task row 85; the owner, 2026-10-07: "so that people understand that they are running shell
- *  commands"): the line typed is a `!` line, which runs as you on this machine and reaches no model
- *  (`front.ts shellTurn`). The composer wears the `shell` ink for it and the bar's hint says it in words; never
- *  while a card has the line, whose words are its answer whatever they start with. */
+/** **Shell mode**, said so that it is clear a shell command will run: the line typed is a `!` line, which runs as you
+ *  on this machine and reaches no model (`front.ts shellTurn`). The composer wears the `shell` ink for it and the bar's
+ *  hint says it in words; never while a card has the line, whose words are its answer whatever they start with. */
 export const typingShell = (text: string, ui: Addressed, q: Question | null): boolean =>
   text.startsWith('!') && !addressedCard(ui, q);
 

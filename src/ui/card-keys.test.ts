@@ -1,6 +1,5 @@
-// A hidden card and the composer (T36 row 3): the keys that bring a card back are the keys of an empty composer.
-// A line being typed is the composer's, and Enter sends it — a card put away with Esc must not swallow the next
-// task (the owner, 2026-09-20: "open linkedin.com" typed under a hidden card, echoed, never sent).
+// A hidden card and the composer: the keys that bring a card back are the keys of an empty composer.
+// A line being typed is the composer's, and Enter sends it — a card put away with Esc must not swallow the next task.
 import { describe, expect, it } from 'vitest';
 import { PLAN_CARD, WORDS_CARD } from '../evals/frame-fixture.js';
 import { keyContext } from '../evals/kit.js';
@@ -40,8 +39,8 @@ describe('a hidden card takes its keys only on an empty composer (T36 row 3)', (
   });
 });
 
-// A stray space is invisible in the composer, and it took every key from the card above it: the owner's remove card
-// stood four minutes looking frozen (2026-10-08). Blanks are no draft (`blankDraft`).
+// A stray space is invisible in the composer, and must not take every key from the card above it, which would look
+// frozen. Blanks are no draft (`blankDraft`).
 describe('a draft of only blanks leaves the card its keys', () => {
   const REMOVE: Question = { questionId: 'q2', text: 'remove p_new from briefy?', options: ['remove', 'keep it'], kind: 'question' };
   const over = (text: string): KeyContext => {

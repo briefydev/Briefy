@@ -1,5 +1,4 @@
-// ← and → walk the tabs from Briefy's own empty line (the owner, 2026-10-05: "the tabs should also scrollable with left
-// and right keyboard"), and never take an arrow from a CLI or from a line being written.
+// ← and → walk the tabs from Briefy's own empty line, and never take an arrow from a CLI or from a line being written.
 import { describe, expect, it } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import { emptyCockpit, newTab, selectedIn, workerOfTab, type Cockpit } from './cockpit-tree.js';

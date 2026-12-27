@@ -1,7 +1,7 @@
-// The keys go to the dialog that is **drawn** — the top of the same stack the frame draws the top of (R7, R29).
-// The owner's "hanging UI" (16Sept_Problems.md row 13, 2026-09-16): a re-attach re-opened the first-run picker
-// under a card that had just arrived; the frame drew the card and the router asked the picker, so every letter
-// and Space typed at the card died in `pickerKey`, and Enter chose a model on a dialog nobody could see.
+// The keys go to the dialog that is **drawn** — the top of the same stack the frame draws the top of. A re-attach can
+// re-open the first-run picker under a card that has just arrived; with the frame drawing the card and the router
+// asking the picker, every letter and Space typed at the card would die in `pickerKey`, and Enter choose a model on a
+// dialog nobody can see.
 import { keysCall } from '../core/rpc.js';
 import { describe, expect, it } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
@@ -17,7 +17,7 @@ import { PLAN_DEMO } from './screens/plan.js';
 import type { Question } from './state.js';
 import { MEMORY_DEMO } from './screens/opened-demo.js';
 
-/** `#1 is asking … Type your answer`: a worker's question that takes words, as the owner saw it. */
+/** `#1 is asking … Type your answer`: a worker's question that takes words. */
 const ASK: Question = { questionId: 'q-1', taskId: '1', text: 'Which file holds the config?', options: [], kind: 'question' };
 /** What the daemon says before any front has been chosen: the list the first-run picker draws. */
 const FIRST_RUN = frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: false });

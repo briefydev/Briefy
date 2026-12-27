@@ -92,7 +92,7 @@ const mouse: ChoiceRow = {
   means: (word) => (word === 'on' ? 'on: Ctrl+F switches it off and on again, to copy text' : 'off: select and copy with your terminal'),
 };
 
-/** How far a notch of the wheel goes (the owner, 2026-11-11): the number `engine/wheel.ts` reads, for this window. */
+/** How far a notch of the wheel goes: the number `engine/wheel.ts` reads, for this window. */
 const WHEEL_MEANS: Readonly<Record<string, string>> = { '1': '1 row: one notch, one row', '3': '3 rows: the usual desktop step', '5': '5 rows: one notch, five rows' };
 const wheel: ChoiceRow = {
   kind: 'choice',

@@ -59,14 +59,14 @@ export type CockpitTab = BoardTabState & {
 type CockpitMode = 'keys' | 'copy' | 'resize';
 
 export type Cockpit = {
-  /** The worker tabs, in strip order. **None until something is put in one** (the owner, 2026-10-04), and with none
-   *  `front` is true: every way off the Briefy tab has a tab to land on, and closing the last lands back on it. */
+  /** The worker tabs, in strip order. **None until something is put in one**, and with none `front` is true: every way
+   *  off the Briefy tab has a tab to land on, and closing the last lands back on it. */
   readonly tabs: readonly CockpitTab[];
   readonly at: number;
-  /** **The Briefy tab** (the owner, 2026-09-24): the first chip on the strip, and never closed. It is kept beside
-   *  `tabs` rather than in it, so a worker tab's number, `^A 1..9` and the layout a restart opens on (`treeToKeep`)
-   *  mean what they meant. It holds no worker: its work area is the conversation, whole, and the board stands
-   *  beside it. Its regions — the dock and the board — keep their own keys and scroll, as a tab's panes do. */
+  /** **The Briefy tab**: the first chip on the strip, and never closed. It is kept beside `tabs` rather than in it, so
+   *  a worker tab's number, `^A 1..9` and the layout a restart opens on (`treeToKeep`) do not count it. It holds
+   *  no worker: its work area is the conversation, whole, and the board stands beside it. Its regions — the dock and
+   *  the board — keep their own keys and scroll, as a tab's panes do. */
   readonly briefy: CockpitTab;
   /** The Briefy tab has the screen. `tabOf` answers with it, so every reader of "the tab you are on" reads it. */
   readonly front: boolean;
@@ -113,12 +113,9 @@ export const emptyCockpit: Cockpit = {
 };
 
 /** What a client opens on: the Briefy tab — the conversation is where every session begins — and the worker tabs'
- *  chat folded to its strip (the owner, 2026-09-24: a worker tab is the worker, full height; the conversation is
- *  the Briefy tab's). **No worker tab** (the owner, 2026-10-04: "I havent initiated any worker yet i see tab 1"):
- *  the empty `1` it opened with was the tab the conversation lived in before the Briefy tab, kept so the numbers
- *  would not move. A tab opens when something is put in it — a filed task, a worker picked, a room, `^A c`. The
- *  model's own empty value keeps the first worker tab in front and the dock open, so a state built from it means
- *  what it always meant. */
+ *  chat folded to its strip (a worker tab is the worker, full height; the conversation is the Briefy tab's). **No
+ *  worker tab**: a tab opens when something is put in it — a filed task, a worker picked, a room, `^A c`. The
+ *  model's own empty value keeps the first worker tab in front and the dock open. */
 export const openingCockpit: Cockpit = { ...emptyCockpit, tabs: [], front: true, dockCollapsed: true };
 
 const isPane = (n: Node): n is { readonly pane: string } => 'pane' in n;
@@ -203,8 +200,8 @@ const ANY_ROWS = 1;
 
 type Sizing = { readonly cockpitAt: { readonly width: number; readonly diff: number | null }; readonly cockpit: Pick<Cockpit, 'collapsed' | 'front'>; readonly diffPin: DiffPin; readonly selected: string | null };
 
-/** Whether the board and the conversation both have room at this width, laid out by `layout()` itself (R7) —
- *  the owner's dragged columns included, so a board dragged narrow is a board that fits. */
+/** Whether the board and the conversation both have room at this width, laid out by `layout()` itself —
+ *  the user's dragged columns included, so a board dragged narrow is a board that fits. */
 export const boardFits = (ui: Sizing, cols: number): boolean => {
   const r = layout(cols, ANY_ROWS, { sidebarWidth: ui.cockpitAt.width, collapsed: ui.cockpit.collapsed, diff: true, ...(ui.cockpitAt.diff === null ? {} : { diffWidth: ui.cockpitAt.diff }) });
   return r.work.w >= FRONT_WORK_MIN && r.diff.w >= BOARD_MIN;
@@ -496,8 +493,8 @@ export const showIn = (c: Cockpit, subject: string | null): Cockpit => {
   // board's ⏎ — opens on the worker tab you were last on, or on a new one where there is none yet (2026-10-04).
   // **Letting the selection go leaves every tab alone**: written into a worker's pane, it was a tab of nothing (walk 3).
   if (subject === null || c.front) return subject === null ? c : showIn(c.tabs.length === 0 ? newTab(c) : { ...c, front: false }, subject);
-  // **A worker with a tab of its own is shown there** (the owner, 2026-10-01: "both 1 and #N show the same room"):
-  // picking it from the sidebar, the board or a `#N` goes to its tab rather than copying it into the one in front.
+  // **A worker with a tab of its own is shown there**: picking it from the sidebar, the board or a `#N` goes to its tab
+  // rather than copying it into the one in front.
   const home = c.tabs.findIndex((t) => panesIn(t.tree).some((id) => t.panes[id]?.subject === subject));
   if (home >= 0 && home !== c.at) return { ...c, at: home };
   // **A named region never shows a worker** (P6): the dock is the conversation and the diff is a change, so a

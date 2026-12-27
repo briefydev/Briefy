@@ -45,8 +45,8 @@ describe('a dropped file', () => {
     // The two spellings of /tmp are one place: git says /private/tmp, the terminal types /tmp (R27 session).
     expect(mentionsFor(['/tmp/demo/readme.md'], '/private/tmp/demo')).toBe('@readme.md ');
   });
-  // Track 1 step 6 (the owner, 2026-11-29): the line reaches the model and the phone, and a home's own path names its
-  // owner — so a file under home is spelled from it, and where no project is open every file is.
+  // The line reaches the model and the phone, and a home's own path names its owner — so a file under home is spelled
+  // from it, and where no project is open every file is.
   it('spells a file under home from home, and every file so where the folder is no project', () => {
     expect(mentionsFor(['/Users/me/Downloads/my clip.mov', '/Users/me/repo/a.ts', '/Volumes/STICK/b.mov'], '/Users/me/repo', '/Users/me')).toBe('@~/Downloads/my clip.mov @a.ts @/Volumes/STICK/b.mov ');
     expect(mentionsFor(['/Users/me/Downloads/a.mov', '/Users/me/notes.txt'], '', '/Users/me')).toBe('@~/Downloads/a.mov @~/notes.txt ');
@@ -76,7 +76,7 @@ describe('a very large paste (2026-12-13)', () => {
 
 describe('keepDropped (2026-09-24)', () => {
   it('copies a picture dropped from a folder that empties itself — a screenshot\'s thumbnail — under the home at the drop', () => {
-    // macOS takes the thumbnail's file away seconds after the drag, before the line is sent (the owner's, 2026-09-23).
+    // macOS takes the thumbnail's file away seconds after the drag, before the line is sent.
     const passing = mkdtempSync('/tmp/briefy-drop-');
     const home = mkdtempSync('/tmp/briefy-home-');
     try {

@@ -1,5 +1,5 @@
-// The owner, 2026-10-29: "users should see what is happening or what the agent is working on instead of goals or g121
-// etc". The week's board read Briefy's own prompts as titles and the chat said `goal g187`, `#2921`.
+// Work is called by what it is about: the board does not read Briefy's own prompts as titles, nor the chat say `goal
+// g187` or a bare id.
 import { describe, expect, it } from 'vitest';
 import { c } from './paint/model.js';
 import { boardTitle, rowTitle, shownId, titledCells, titledHead, titledText, titleOf, type Titles } from './work-title.js';
@@ -58,7 +58,7 @@ describe('what a piece of work is called', () => {
   it('says what it asks — no `One task.`, no tag of Briefy’s — and a goal by its ask; a name you gave it wins', () => {
     expect([titleOf('2651', AT), titleOf('g187', AT), titleOf('2658', AT)]).toEqual(['Film workers end through the event the tree retires workers on', 'Fix the root cause of ghost workers that read "working" for ever', 'dark-mode']);
     const references = { ...AT, tasks: { ...AT.tasks, '2667': task('Review g187 against its Done when'), '2668': task('Inspect findings', { name: 'Follow up on task #2658' }) } };
-    // An id in what was asked stays as it was asked (the owner's pick, 2026-12-12): never "planned work".
+    // An id in what was asked stays as it was asked: never "planned work".
     expect(['2667', '2668'].map((id) => titleOf(id, references))).toEqual(['Review g187 against its Done when', 'Follow up on task #2658']);
     expect(rowTitle('2668', references)).toBe('Follow up on task #2658 · Inspect findings');
   });
@@ -91,9 +91,8 @@ describe('what a piece of work is called', () => {
     expect(['2680', '2681', '2682', '2683', '2684'].map((id) => titleOf(id, typed))).toEqual([`${LAND_WORDS}: \`git merge main\` into its branch…`, `${FIX_WORDS}: a.ts conflicts`, 'Fix PR #125 so it can merge', 'Fix what the review of task #2651 found', 'Read the code and plan goal g187']);
   });
 
-  // Briefy's own review rows carry a name it wrote (`harness/review-name.ts`, g214): an id in it, so it is titled here.
-  // 2026-11-26: a fix carries the same link a review does, and read link-first the owner's board called 107 finished
-  // fixes `Review · …`.
+  // Briefy's own review rows carry a name it wrote (`harness/review-name.ts`): an id in it, so it is titled here.
+  // A fix carries the same link a review does, and read link-first the board would call finished fixes `Review · …`.
   it('calls a fix a fix though it is linked as a review is, and a fix of a pull request by the work its link names', () => {
     const linked: Titles = { ...AT, tasks: { ...AT.tasks,
       '2670': task('Fix what the review of task #2651 found. Blockers:\n- one', { reviewOf: '2652', door: 'review', ref: '2651' }),
@@ -135,14 +134,14 @@ describe('what a piece of work is called', () => {
     expect(titleOf('15', rows)).toBe(cut);
   });
 
-  // The owner, 2026-10-29: "we are no more using term goal … briefy is still using it" — an older goal's planning is never
-  // replayed, so its ask was never heard and the chat read `goal g165 failed`.
+  // An older goal's planning is never replayed, so its ask is never heard, and the chat must still not read `goal g165
+  // failed`.
   it('titles an older goal whose ask was never heard by its first own task, never by Briefy’s work on it', () => {
     const old: Titles = { goals: undefined, tasks: { '3001': task('Read the code and plan goal g165', { goal: 'g165', door: 'answer', ref: 'g165' }), '3003': task('Say the queue’s red in words. More.', { goal: 'g165' }), '3002': task('One task. Keep the board row live (root-cause:ab12cd34).', { goal: 'g165' }) } };
     expect([titleOf('g165', old), titledText('✕ goal g165 failed', (id) => titleOf(id, old)).text]).toEqual(['Keep the board row live', '✕ Keep the board row live failed']);
   });
 
-  // The owner's pick, 2026-12-12: work Briefy holds no title for is said by its id, as written — never "planned work".
+  // Work Briefy holds no title for is said by its id, as written — never "planned work".
   it('keeps the id of unknown work as it was said, and its press on that id', () => {
     const titled = (id: string): string => titleOf(id, AT);
     expect([titleOf('9999', AT), titleOf('g9', AT), shownId('#9999', titled), shownId('g187', titled), shownId('merged', titled)]).toEqual(['', '', '#9999', 'Fix the root cause of ghost workers that read "working" for ever', 'merged']);
@@ -158,10 +157,9 @@ describe('what a piece of work is called', () => {
     expect(titledText('Preview #17', review).text).toBe('Preview Review · Convert to TypeScript');
   });
 
-  // Walk 7, 2026-11-29: one answer drew a goal's long title five times, and `#24's diff` as "Fix the lost-update race in
-  // src/store.js…'s diff". A title is said once; a later mention keeps the id the answer wrote, and an owner's `'s` too.
-  // The first mention is never drawn again for a later one: it took `(#24)` after it, and moved rows a streamed answer
-  // had already drawn (`screens/streamed.test.ts`).
+  // A title is said once; a later mention keeps the id the answer wrote, and an owner's `'s` too. The first mention is
+  // never drawn again for a later one: taking `(#24)` after it would move rows a streamed answer has already drawn
+  // (`screens/streamed.test.ts`).
   it('says a title once per text and keeps the id a possessive or a later mention says', () => {
     const titled = (id: string): string => ({ '24': 'Fix the lost-update race…', g1: 'add three commands' })[id] ?? '';
     expect(titledText("#24 merged. g1 conflicts. #24 changed store.js, which g1 also saves through; read #24's diff.", titled).text).toBe(
@@ -233,8 +231,8 @@ describe('what a piece of work is called', () => {
     }
   });
 
-  // 2026-11-24: one title copied every row of the board, and a listed row reads each field it does not keep back from the
-  // store, the whole row every time: a title held the daemon's loop on the owner's 4,808 tasks.
+  // One title must not copy every row of the board: a listed row reads each field it does not keep back from the store,
+  // the whole row every time, and with 4,808 tasks a title held the daemon's loop.
   it('titles stored work as the whole board titles it, from the rows that title is made of and no other', () => {
     const store = seedStore([]);
     try {
@@ -292,7 +290,7 @@ describe('what a piece of work is called', () => {
     }
   });
 
-  // The owner's pick, 2026-12-12: a reply is drawn as written; each of its rows is pressed on the first id it says.
+  // A reply is drawn as written; each of its rows is pressed on the first id it says.
   it('finds a drawn row’s press on the first id it says, as written, and changes none of its words', () => {
     const pressed = (text: string): string | undefined => titledCells([c('t1', text)], () => 'Research and design', { rendered: true }).first?.id;
     expect(['See #1; then g9.', 'then g9; again #1.', 'unrelated research'].map(pressed)).toEqual(['1', 'g9', undefined]);

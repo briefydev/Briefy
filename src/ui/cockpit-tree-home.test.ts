@@ -1,5 +1,5 @@
-// A worker with a tab of its own is shown on that tab (the owner, 2026-10-01: "both 1 and #N show the same room"):
-// picking it while another tab is in front goes there, rather than copying it into the tab in front.
+// A worker with a tab of its own is shown on that tab: picking it while another tab is in front goes there, rather than
+// copying it into the tab in front.
 import { describe, expect, it } from 'vitest';
 import { closeTaskTabs } from './tab-strip.js';
 import { emptyCockpit, newTab, openingCockpit, selectedIn, tabOf, workerOfTab } from './cockpit-tree.js';
@@ -43,7 +43,7 @@ describe('a worker that has its own tab', () => {
   });
 });
 
-// The owner, 2026-10-05: an agent removed from the crew left its tab on the strip, a terminal of nothing.
+// An agent removed from the crew must not leave its tab on the strip, a terminal of nothing.
 describe('a task that left the crew', () => {
   it('takes every tab that shows only it, and leaves you on what stands', () => {
     const two = selectedIn(newTab(selectedIn(newTab({ ...emptyCockpit, tabs: [], front: true }), '141')), '145');

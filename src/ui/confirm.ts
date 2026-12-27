@@ -1,16 +1,14 @@
-// The box an act that cannot be undone asks first (task row 74, the owner, 2026-10-06: "if the action is not revertable
-// we double verify it from user through a modal because someone may have clicked it accidentally"). Pure: the act a
+// The box an act that cannot be undone asks first, since a click may be an accident. Pure: the act a
 // menu resolved, the task it names and the dial in → what the box says out.
 //
 // Only what cannot be taken back asks (`row-menu.ts AskKind`): a merge lands on your branch, a pull request pushes, a
 // stop cuts a step short, a removal does not come back. Everything a click only shows, or that
 // a second click undoes — a diff, a pause, a try again — runs at once, or the box would be a nag nobody reads.
 //
-// **The modes** (the owner: "remember we follow modes, because full auto auto merges"): on full-auto a finished task
-// merges by itself (`disposition.ts disposeOf`), so a merge row there is one full-auto held back on purpose — a review's
-// must-fix, no checks to vouch, a model that reviewed its own work — and the box says which before you overrule it. On
-// every other dial finished work waits for you, and the box says where it lands. A box asks about your click, never
-// about what a worker may do alone, so it asks on every dial.
+// **The modes**: on full-auto a finished task merges by itself (`disposition.ts disposeOf`), so a merge row there is
+// one full-auto held back on purpose — a review's must-fix, no checks to vouch, a model that reviewed its own work —
+// and the box says which before you overrule it. On every other dial finished work waits for you, and the box says
+// where it lands. A box asks about your click, never about what a worker may do alone, so it asks on every dial.
 import { CONFIRM_NO, type AskKind, type Confirm, type RowMenuAct } from './screens/row-menu.js';
 import type { TaskNode } from './tree.js';
 import { rowTitle } from './work-title.js';

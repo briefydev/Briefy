@@ -1,11 +1,10 @@
-// Cards follow their work (the owner, 2026-10-05). A card is drawn with the task it belongs to, not on whatever tab is
-// open: a browser permission #N's CLI asked for was drawn on the Briefy tab, because the bar's `ctrl+q to answer`
-// from #N's CLI went there (row 64's toggle). Now a card's **home** is the tab whose pane shows its task, else the
-// Briefy tab; a card no task raised answers your own line, and stays where you are. On its home a card opens at once,
-// over a CLI whose keys you hold it waits for a breakpoint (`breakpoint.ts`), and anywhere else it marks its home's
-// chip and says one line on the bar. The Briefy tab stays the inbox: every card,
-// oldest first. `ctrl+q` answers the card the bar names, here, from anywhere — `summon` — and only with none waiting
-// is it row 64's toggle. Pure: the cards and the state in, the card and the commands out (R7).
+// Cards follow their work. A card is drawn with the task it belongs to, not on whatever tab is open. A card's **home**
+// is the tab whose pane shows its task, else the Briefy tab; a card no task raised answers your own line, and stays
+// where you are. On its home a card opens at once, over a CLI whose keys you hold it waits for a breakpoint
+// (`breakpoint.ts`), and anywhere else it marks its home's chip and says one line on the bar. The Briefy tab stays the
+// inbox: every card, oldest first. `ctrl+q` answers the card the bar names, here, from anywhere — `summon` — and only
+// with none waiting is it the toggle to the Briefy tab. Pure: the cards and the state in, the card and the commands
+// out.
 import { panesIn, type Cockpit } from './cockpit-tree.js';
 import { holdingKeys } from './breakpoint.js';
 import type { Ui } from './keymap.js';

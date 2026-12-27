@@ -102,9 +102,8 @@ const tree = (): Tree =>
     asStamped({ type: 'task.started', taskId: '57', workerId: 'room-57', adapter: 'gemini', cwd: '/w', rulesHash: '', cardHash: '', reason: '', light: false, room: true }, { seq: 2, at: 1, repo: '' }),
   ].reduce(reduceTree, emptyTree());
 
-// Slice 6a (design #286): the bar said `ctrl+q briefy`, `ctrl+q ↩ ✳ #57` and `? for shortcuts` on every frame; the keys
-// are `?`'s overlay now, and the bar says facts. The owner, 2026-11-28, put one key back: in a CLI that holds the keys, the
-// one that gives them back, as keys.json binds it. The chord itself still goes where it went (the cases above).
+// The bar says facts, and the keys are `?`'s overlay. One key is the exception: in a CLI that holds the keys, the one
+// that gives them back, as keys.json binds it. The chord itself goes where the cases above say.
 describe('the bar names ctrl+q only where a CLI holds the keys', () => {
   const hint = (ui: Partial<Ui>): string => {
     const f = frameInput();

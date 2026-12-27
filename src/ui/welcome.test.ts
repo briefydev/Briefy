@@ -124,9 +124,9 @@ describe('the welcome card (task row 54)', () => {
     expect(text(stepRows({ n: 0, of: 7, text: 'a dry run', fail: false }, 80))).toEqual(['▸  a dry run']);
   });
 
-  // The owner's shorter help, 2026-11-28: send, a new line, stop and quit, the commands, a mention, the way back from a CLI,
+  // The short help: send, a new line, stop and quit, the commands, a mention, the way back from a CLI,
   // the Deck, a new task, back, and this help — each a key the table has, at the place the table has it. The way into a
-  // CLI joined them (developer drive, 2026-12-10: the help named ^Q, and nothing said how to start one).
+  // CLI is among them, because naming ^Q alone does not say how to start one.
   it('opens the keys sheet on the handful a first day needs, each one a key the table has', () => {
     const rows = text(keysScreen(BINDINGS, 120).rows);
     const start = rows.findIndex((r, i) => i > 0 && r.includes('start here'));
@@ -148,7 +148,7 @@ describe('the keys overlay for a surface', () => {
     return renderGrid(compose(planFrame({ ...frame, ui: { ...frame.ui, focus: 'help', keysOn: surface, ...(at === undefined ? {} : { keysAt: at }) } }), { cols: size.columns, rows: size.rows, ground: '' }));
   };
 
-  // The owner, 2026-11-28: `?` was a wall of every key, cut at the window's foot. The common keys first, the rest folded.
+  // `?` is no wall of every key, cut at the window's foot. The common keys first, the rest folded.
   it('opens the chat’s sheet on start here with every other place folded and numbered; a digit opens one, and it scrolls to its end', () => {
     const small = { columns: 80, rows: 24 };
     const first = sheetOn('chat', small).map((r) => r.trim());

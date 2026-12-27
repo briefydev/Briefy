@@ -11,8 +11,8 @@ import { restoreTree } from './tree.js';
 const ESC = String.fromCharCode(27);
 const press = (code: number, col: number, row: number): string => `${ESC}[<${String(code)};${String(col + 1)};${String(row + 1)}M`;
 
-// F-e35 ledger: src/evals/e35/run.ts CASES, M8/§11l step 8 (ed486cc7f, 2026-08-27);
-// rendered-owner regression §12 phase 2 (e7935ae96, 2026-08-27), owner transfer 2026-10-22.
+// F-e35 ledger: src/evals/e35/run.ts CASES (ed486cc7f);
+// rendered-owner regression (e7935ae96).
 // Move all eight hit predicates to src/ui/mouse-hits.test.ts / E35 recorded geometry / "$name" below.
 // Original fixture: #7 running/waiting, #8 running, #9 done; column 40, raw/stripped escape,
 // header row 1 and blank row FRAME_ROWS. Restore those task roles through the shared board fixture.

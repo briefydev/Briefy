@@ -22,7 +22,7 @@ it.each([2_000, 20_000])('stops looking for activity at the first active task am
 });
 
 const question: Question = { questionId: 'p-9', text: 't', options: ['allow', 'deny', 'always'], kind: 'permission' };
-/** The card a task raises before it starts: no choices, only words — the one the owner answered on 2026-09-16. */
+/** The card a task raises before it starts: no choices, only words. */
 const WORDS: Question = { questionId: 'q62', text: 'Before task #1 starts, 1 thing the repo and memory do not settle:\n1. which test runner to use', options: [], kind: 'question', taskId: '1' };
 /** The bar on the first row, nothing addressed, nothing hidden: how every card arrives. */
 const empty = { fronts: null, selected: null, rows: [], answering: null, choice: 0, cardHidden: null, cockpit: emptyCockpit, diffPin: 'auto' as const };
@@ -31,8 +31,8 @@ const ON_FIELD = 3;
 
 describe('where one submitted line goes', () => {
   it('answers a words-only card with the line typed at it, because its bar is already on the field (D2, the owner, 2026-09-16)', () => {
-    // The owner read "▸ Type your answer" with the bar on it, typed the answer and pressed Enter — and the line
-    // was filed as task #2 and a second worker spawned for a sentence. The card's only row is the field.
+    // With the bar on "▸ Type your answer", a typed line is the answer, and is not filed as a task with a worker of its
+    // own. The card's only row is the field.
     expect(routeLine('vitest, the repo already has it', { ...empty, question: WORDS, attached: null, busy: false })).toEqual({ go: 'answer', id: 'q62' });
     // A mixed card walked onto its field is addressed the same way, with or without the key that put it there.
     expect(routeLine('use pnpm', { ...empty, question, attached: null, busy: false, choice: ON_FIELD })).toEqual({ go: 'answer', id: 'p-9' });
@@ -45,11 +45,11 @@ describe('where one submitted line goes', () => {
   it('answers the open card with your words once you addressed it, and starts work until then', () => {
     // Space addresses the card (`ui.answering`); the key table has always said "or space, then your words".
     expect(routeLine('use pnpm, not npm', { ...empty, question, attached: null, busy: true, answering: 'p-9' })).toEqual({ go: 'answer', id: 'p-9' });
-    // Unaddressed, a typed line is new work: a card that quietly ate a brief cost the owner two tasks (2026-09-03).
+    // Unaddressed, a typed line is new work: a card must not quietly eat a brief.
     expect(routeLine('build a hello world app', { ...empty, question, attached: null, busy: false }).go).toBe('turn');
     // An address to another card is not this one's.
     expect(routeLine('use pnpm', { ...empty, question, attached: null, busy: false, answering: 'other' }).go).toBe('turn');
-    // The card you just addressed wins over a worker you addressed earlier (the owner's drive, 2026-09-03).
+    // The card you just addressed wins over a worker you addressed earlier.
     expect(routeLine('use pnpm', { ...empty, question, attached: '7', busy: false, answering: 'p-9' })).toEqual({ go: 'answer', id: 'p-9' });
     // Commands and your own shell still reach past the card.
     // `/diff <id>` is the client's own act now (§7): it opens the pane rather than asking for the change as text.
@@ -128,7 +128,7 @@ describe('the quiet line on an empty composer', () => {
 
   it('warns about nothing, and fits the line it is drawn on', () => {
     for (const line of Object.values(states)) {
-      // A warning is not a placeholder (the owner, 2026-09-08): no em dash and no negation, in any state. A hyphen inside a
+      // A warning is not a placeholder: no em dash and no negation, in any state. A hyphen inside a
       // word — `follow-up` — is no dash.
       expect(line).not.toMatch(/—|(?<!\w)-|-(?!\w)|\bnot\b/u);
       // The composer cuts at forty cells, so a line longer than that is a word cut mid-token (§12).

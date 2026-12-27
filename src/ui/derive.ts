@@ -233,7 +233,7 @@ const ANSWER_IT = 'Answer the card, or type';
  *  opening whether or not a key put it there. */
 const cardPlaceholder = (ui: Ui, card: Question | null | undefined): string => {
   // Put away with Esc, still pending: the one way back is the thing to say, or a `1` typed here is a chat line
-  // the daemon cannot act on (the owner, 2026-09-16).
+  // the daemon cannot act on.
   if (ui.cardHidden !== null && ui.cardHidden === card?.questionId) return 'A card is waiting — Enter brings it back';
   return ANSWER_IT;
 };
@@ -272,10 +272,10 @@ export { takesWords };
 const addressed = (c: Pick<LineContext, 'attached' | 'rows'>): string | null =>
   c.attached !== null && c.rows.find((r) => r.taskId === c.attached)?.state === 'running' ? c.attached : null;
 
-/** This line is that card's answer: the card takes words *and* it is addressed — Space, as the key table has
- *  always said ("or space, then your words"), or the bar standing on its field, which is where a words-only card
- *  begins (D2, 2026-09-16). With the bar on a choice a typed line is new work, because a card that quietly eats
- *  a brief is how three task lines became one worker (the owner, 2026-09-03). A hidden card takes nothing. */
+/** This line is that card's answer: the card takes words *and* it is addressed — Space, as the key table says ("or
+ *  space, then your words"), or the bar standing on its field, which is where a words-only card begins. With the bar on
+ *  a choice a typed line is new work, because a card that quietly eats a brief is how three task lines became one
+ *  worker. A hidden card takes nothing. */
 const answersCard = (c: LineContext): c is LineContext & { readonly question: Question } =>
   addressedCard(c, c.question);
 
@@ -322,9 +322,9 @@ const told = (text: string, c: LineContext): LineRoute | null => {
   const row = c.rows.find((r) => r.taskId === id);
   if (row === undefined) return null;
   // **A task that has stopped is answered, never re-filed.** The router reads `tell #<id>` as an instruction
-  // rather than a question (`core/router.ts`), so a tell to a worker that has finished fell through to a turn
-  // and came back as a *new task* with a worktree and a worker of its own — the owner typed one and watched #3
-  // open (found by driving it, R27). A line that names a task this repo knows is about that task.
+  // rather than a question (`core/router.ts`), so a tell to a worker that has finished would fall through to a turn and
+  // come back as a *new task* with a worktree and a worker of its own. A line that names a task this repo knows is
+  // about that task.
   return row.state === 'running' ? { go: 'tell', id } : { go: 'told', id };
 };
 
@@ -332,7 +332,7 @@ const told = (text: string, c: LineContext): LineRoute | null => {
 const plainRoute = (text: string, c: LineContext): LineRoute | null => {
   if (text.startsWith('/') || text.startsWith('!')) return null;
   // The card you just addressed wins: Space said these words are its answer, and an address to a worker made
-  // earlier is the older intent (the owner's drive, 2026-09-03 — a stale tell ate an answer).
+  // earlier is the older intent: a stale tell must not eat an answer.
   if (answersCard(c)) return { go: 'answer', id: c.question.questionId };
   // The address outlives the worker: a line to one that has finished is refused by the daemon and lost from the
   // composer (R20 review, blocker), so it is new work here — the same state the dock's hint reads.
@@ -362,9 +362,9 @@ export const routeLine = (text: string, c: LineContext): LineRoute => {
   return plainRoute(text, c) ?? sent(c);
 };
 
-/** A command whose answer is a screen opens the screen (R27: the owner ran /model, read a line of text, and
- *  rightly asked where the picker was): /model is the picker, /board is the board. The daemon still answers
- *  both with words, for the clients that have no screens (the relay, a phone). */
+/** A command whose answer is a screen opens the screen, rather than a line of text about it: /model is the picker,
+ *  /board is the board. The daemon still answers both with words, for the clients that have no screens (the relay, a
+ *  phone). */
 type ScreenContext = { readonly fronts: FrontListResult | null; readonly selected: string | null; readonly rows: readonly { readonly taskId: string; readonly state?: string; /** Your name for it (task row 66): `/diff <name>` opens it. */ readonly name?: string }[]; readonly cockpit: Cockpit; readonly diffPin: DiffPin; /** The two switches the client keeps for itself (T18): motion, and every fold on a worker pane open (ctrl+o). Read as on and off where a caller has no client state to hand. */ readonly motion?: boolean; readonly details?: boolean };
 
 /** `/diff <id>` is a **client act**,

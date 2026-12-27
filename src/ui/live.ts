@@ -171,9 +171,8 @@ export const createLive =
  *  it too; the branch and the counts arrive with the fetch a moment later and replace this row where it stands.
  *
  *  `git: 'unknown'` is the client saying **it has not been told yet**, and the row's second line stays empty
- *  until it is. An empty branch used to draw `no git` — of every repo briefy was started in, for the moment
- *  before `repos.list` answered, which is where the owner's own `no git` on a real repo came from (§4b step 7,
- *  R20 review). It is the one value of this field the wire never carries: only a client can be uninformed. */
+ *  until it is. An empty branch would draw `no git` of every repo briefy is started in, for the moment before
+ *  `repos.list` answers. It is the one value of this field the wire never carries: only a client can be uninformed. */
 const hereRow = (folder: string): Extra['repos'][number] => ({ repo: folder, name: basename(folder), attached: true, tasks: 0, counts: {}, branch: '', parent: '', git: 'unknown' });
 
 /** …**before the daemon has answered with the list** (§4.4). `repo.attach` has already registered it, but the

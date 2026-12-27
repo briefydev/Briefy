@@ -1,15 +1,13 @@
-// One state update per frame instead of one per event (2.1d i). A busy worker emits dozens of events a second,
-// and each one used to be its own React state update: the whole tree reconciled that many times a second, the
-// composer with it, and keystrokes queued behind renders nobody asked for. The owner's words were that the
-// workers "become sticky where I am typing".
+// One state update per frame instead of one per event. A busy worker emits dozens of events a second,
+// and each one as its own React state update would reconcile the whole tree that many times a second, the composer with
+// it, with keystrokes queued behind renders nobody asked for: typing becomes sticky.
 //
 // Buffering is the whole fix. Order is preserved exactly, nothing is dropped, and the most any event waits is
 // one frame — React batches a drained buffer into a single render, which is the point.
 //
-// **The first event after a quiet frame waits for nothing** (rooms P1a, task row 1): the buffer drains on the next
-// turn of the loop, with every event that arrived in the same read. Only a buffer drained less than a frame ago
-// waits out the rest of that frame — the cap under load is the same, and the trailing 33 ms that sat on every
-// lone event (a worker's echoed key among them) is gone.
+// **The first event after a quiet frame waits for nothing**: the buffer drains on the next turn of the loop, with every
+// event that arrived in the same read. Only a buffer drained less than a frame ago waits out the rest of that frame —
+// the cap under load is the same, and a lone event (a worker's echoed key among them) has no trailing 33 ms on it.
 
 const MS_PER_SECOND = 1000;
 

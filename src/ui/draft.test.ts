@@ -30,7 +30,7 @@ describe('the draft as rows', () => {
     for (const row of rows) expect(widthOf(row)).toBeLessThanOrEqual(7);
   });
 
-  // The owner, 2026-12-16: a long pasted line broke in the middle of its words. A word that fits moves down whole, its
+  // A long pasted line does not break in the middle of its words. A word that fits moves down whole, its
   // space left at the end of the row it ends; only a word wider than the row is cut, on the cell.
   it('breaks after the last space that fits, and cuts only a word wider than the row', () => {
     expect(texts('follow it where it goes', 10)).toEqual(['follow it ', 'where it ', 'goes']);

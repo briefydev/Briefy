@@ -43,8 +43,7 @@ describe('^O', () => {
   });
 });
 
-// F-e61 ledger — E61/M13.6, plan §0f/§4a, 31.4; W3 prefix and T19 row 3
-// (owner, 2026-09-20). src/evals/e61/run.ts's CONTROL/EDITING/HISTORY/PANES/
+// F-e61 ledger: E61. src/evals/e61/run.ts's CONTROL/EDITING/HISTORY/PANES/
 // MODES/FULL and router MULTILINE/SIGILS rows move into this same binding table:
 // each exact original chord is kept under its corpus id in "$keys delivers its
 // promised command", with its original keyContext overrides and predicate.
@@ -229,7 +228,7 @@ describe('E31 documented bindings', () => {
 describe('what a terminal sends that is not typing', () => {
   it('swallows a late kitty keyboard reply instead of putting it in the draft', () => {
     // Ghostty answered `CSI ? u` after Ink stopped waiting; `[?0u` landed in the composer and the `/` typed
-    // after it opened no menu (R27, the owner). Ink strips the escape, so both forms must be caught.
+    // after it opened no menu. Ink strips the escape, so both forms must be caught.
     expect(routeKey(keyContext({ input: '[?0u' }))).toEqual([]);
     expect(routeKey(keyContext({ input: '\u001b[?1;3u' }))).toEqual([]);
     // A bracket you typed is still a bracket.
@@ -319,7 +318,7 @@ describe('the mode dial walks with the keyboard, not one chord alone (R27)', () 
     expect(cancelled).toEqual([{ type: 'patch', patch: { dial: false, dialPick: null } }]);
   });
 
-  // The owner, 2026-11-30: ↵ on full-auto switches it on from any position, in one act — the dial, then the switch.
+  // ↵ on full-auto switches it on from any position, in one act — the dial, then the switch.
   it('Enter on full-auto moves the dial and takes the switch, in that order', () => {
     const taken = routeKey(keyContext({ key: { ...NO_KEYS, return: true }, ui: { ...keyContext().ui, dial: true, profile: 'auto-edits', dialPick: 'full-auto' } }));
     expect(taken.flatMap((c) => (c.type === 'call' ? [c.method] : []))).toEqual(['profile.set', 'profile.confirm']);
@@ -357,8 +356,8 @@ describe('a permission card is a prompt, not a legend (R27)', () => {
     expect(routeKey(keyContext({ input: 'n', question: PERMISSION, focus: 'card' }))).toEqual([{ type: 'patch', patch: { choice: 2 } }]);
     expect(routeKey(keyContext({ input: '3', question: PERMISSION, focus: 'card' }))).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'p-7', answer: 'deny' }, said: 'briefy · denied' });
     // Space is not an answer: it lands on the card's field — the same place the arrows reach — and addresses
-    // the card, so your words are its answer on Enter (17.3). Until that address a typed line is new work: a
-    // card that quietly ate a brief cost the owner two tasks.
+    // the card, so your words are its answer on Enter (17.3). Until that address a typed line is new work: a card must
+    // not quietly eat a brief.
     expect(routeKey(keyContext({ input: ' ', question: PERMISSION, focus: 'card' }))).toContainEqual({ type: 'patch', patch: { answering: PERMISSION.questionId, choice: 3 } });
     // Addressed, a letter is a letter: `y` types rather than answering.
     const addressed = keyContext({ input: 'y', question: PERMISSION, focus: 'card' });
@@ -383,9 +382,9 @@ const WORDS = { questionId: 'q62', taskId: '1', text: 'Before task #1 starts, 1 
 
 describe('a words-only card takes what you type at it (D2, the owner, 2026-09-16)', () => {
   it('sends the first letter to the editor as the first letter of the answer, not as a key', () => {
-    // The owner saw the bar on "▸ Type your answer", typed the answer, pressed Enter — and the line was filed
-    // as task #2, the card stayed up, and a second worker was spawned for a sentence. The card's only row is the
-    // field and the bar is on it from the start, so a letter typed there can mean nothing but the answer.
+    // With the bar on "▸ Type your answer", a typed line is the answer: it is not filed as a task with a worker of its
+    // own while the card stays up. The card's only row is the field and the bar is on it from the start, so a letter
+    // typed there can mean nothing but the answer.
     const typed = routeKey(keyContext({ input: 'u', question: WORDS, focus: 'card' }));
     expect(typed).toContainEqual({ type: 'edit', action: { type: 'insert', text: 'u' } });
     expect(typed.some((c) => c.type === 'call')).toBe(false);
@@ -445,7 +444,7 @@ describe('↑ takes a queued line back (C3)', () => {
 describe('the decision under the latest reply (the design, 2026-10-22)', () => {
   const chips = [{ key: 'm', label: 'Merge into main?', line: '/merge 12', at: 40 }, { key: 'd', label: 'Diff', line: '/diff 12', at: 40 }];
   const on = (index: number): ReturnType<typeof keyContext>['ui'] => ({ ...keyContext().ui, offerOn: { at: 40, index } });
-  // The owner, 2026-11-12: the line you type on is yours. An offer has no keys until `↓` steps onto it.
+  // The line you type on is yours. An offer has no keys until `↓` steps onto it.
   it('takes the question on Enter only once you have stepped onto it, and puts the offer away on Esc — never mid-turn', () => {
     expect(routeKey(keyContext({ key: { ...NO_KEYS, return: true }, chips }))).toEqual([{ type: 'submit' }]);
     expect(routeKey(keyContext({ key: { ...NO_KEYS, return: true }, chips, ui: on(0) }))).toEqual([{ type: 'line', text: '/merge 12' }]);
@@ -519,8 +518,7 @@ describe('the decision under the latest reply (the design, 2026-10-22)', () => {
     expect(routeKey(keyContext({ key: { ...NO_KEYS, upArrow: true }, chips, editor: { ...keyContext().editor, text: 'x' } })).some((c) => c.type === 'patch' && 'offerOn' in c.patch)).toBe(false);
   });
   // The card draws its numbers, and a number is its option at once, as the reference dialogs take one; past `Not now` a
-  // digit is typed, and mid-turn every digit is. The owner, 2026-11-30: "let numbers choose straight away" — before, a
-  // number did nothing until `↓`.
+  // digit is typed, and mid-turn every digit is.
   it('takes an option by its number, `Not now` by its own, and types any other digit — stepped on or not', () => {
     const digit = (input: string, o: { readonly busy?: boolean; readonly off?: boolean } = {}): ReturnType<typeof routeKey> => routeKey(keyContext({ input, chips, busy: o.busy === true, ...(o.off === true ? {} : { ui: on(0) }) }));
     expect(digit('2', { off: true })).toEqual([{ type: 'line', text: '/diff 12' }]);
@@ -583,7 +581,7 @@ describe('the chips under the latest reply (T19 row 2)', () => {
     expect(routeKey(keyContext({ input: 'y', chips, ui: stood }))).toEqual([{ type: 'line', text: 'fix the 2 findings of #23' }]);
     expect(routeKey(keyContext({ input: 'd', chips, ui: stood }))).toEqual([{ type: 'line', text: '/diff 23' }]);
   });
-  // The owner, 2026-11-12: `m` of `make it faster` merged a task. The first key of a line is typed, whatever is offered.
+  // `m` of `make it faster` must not merge a task. The first key of a line is typed, whatever is offered.
   it('types every letter of a line you begin, whatever the offer under the reply holds', () => {
     for (const input of ['y', 'd']) expect(routeKey(keyContext({ input, chips }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: input } });
     const merge = [{ key: 'm', label: 'Merge into main?', line: '/merge 12', at: 9 }, { key: 'p', label: 'Pause', line: '/pause 12', at: 9 }];
@@ -621,9 +619,9 @@ describe('the chips under the latest reply (T19 row 2)', () => {
   });
 });
 
-// **The guard** (the owner, 2026-11-12: "I don't want any problems to ever come again"). Not one case but the rule: with
-// any offer under the reply and any guess in the box, every key you can type on an empty line does exactly what it does
-// with nothing offered. A new chip, a new card or a new key cannot take a letter of yours without failing here.
+// **The guard.** Not one case but the rule: with any offer under the reply and any guess in the box, every key you can
+// type on an empty line does exactly what it does with nothing offered. A new chip, a new card or a new key cannot take
+// a letter of yours without failing here.
 describe('an offer or a guess never takes a key of the line you type on', () => {
   const row = (state: string): Parameters<typeof forTask>[1] => ({ taskId: '12', state, paused: false, landsOn: 'main', goal: '' });
   const offers: readonly (readonly [string, KeyContext['chips']])[] = [
@@ -632,8 +630,8 @@ describe('an offer or a guess never takes a key of the line you type on', () => 
   ];
   const PRINTABLE = Array.from({ length: 0x7f - 0x20 }, (_, i) => String.fromCharCode(0x20 + i));
 
-  // Changed on purpose (the owner, 2026-11-30: "let numbers choose straight away"): a decision's own numbers — its
-  // options and `Not now` — take one at once; every other key, every letter among them, is still typed.
+  // A decision's own numbers — its options and `Not now` — take one at once; every other key, every letter among them,
+  // is still typed.
   it.each(offers)('every printable key but a decision’s own numbers is what it is with nothing offered: a %s task’s offer', (_state, chips) => {
     expect(chips.length).toBeGreaterThan(0);
     const numbers = (decisionOf(chips)?.options.length ?? -1) + 1;
@@ -659,7 +657,7 @@ describe('an offer or a guess never takes a key of the line you type on', () => 
 
 describe('the guess at your next line (task row 96)', () => {
   const guess = 'merge it to main';
-  // The owner, 2026-11-12: Enter on an empty line never acts by itself. A guess is taken with Tab, then sent.
+  // Enter on an empty line never acts by itself. A guess is taken with Tab, then sent.
   it('Tab takes it into the box, and Enter alone never sends it', () => {
     expect(routeKey(keyContext({ key: { ...NO_KEYS, tab: true }, guess }))).toEqual([{ type: 'edit', action: { type: 'set', text: guess } }]);
     expect(routeKey(keyContext({ key: { ...NO_KEYS, return: true }, guess }))).toEqual([{ type: 'submit' }]);
@@ -687,11 +685,9 @@ describe('^E and the line’s ends (T19 row 3)', () => {
 });
 
 describe('no key reaches a worker (the owner, 2026-09-20)', () => {
-  // T18 row 1 gave `^C` the running worker on the focused pane, paused at its next checkpoint. The owner took
-  // it away: a worker is interfered with through its own row's menu — "pause it", "stop it" — and nowhere
-  // else, so a chord doing the same thing is a second handle on a door that is meant to have one. Nothing
-  // gated the chord when it existed, which is why it could be removed without a test noticing; this is here so
-  // the rule cannot drift back the same way.
+  // `^C` does not pause the running worker on the focused pane: a worker is interfered with through its own row's menu
+  // — "pause it", "stop it" — and nowhere else, so a chord doing the same thing is a second handle on a door that is
+  // meant to have one. This is here so the rule cannot drift back without a test noticing.
   const RUNNING = { taskId: '7', adapter: 'raw-openai', state: 'running' };
   // The worker has to be the one *in front of you* for the old chord to have fired at all — an empty cockpit
   // would make this pass whatever the code does. `showIn` puts it on the focused pane, as clicking its row does.

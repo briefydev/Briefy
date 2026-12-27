@@ -1,10 +1,10 @@
-// The board's keys (the Briefy tab, 2026-09-24). The board has them only once Tab or a click gave them to it — its
+// The board's keys (the Briefy tab). The board has them only once Tab or a click gave them to it — its
 // border turns the accent and its hints say so — and never while a dialog or a card is on top, which answer first.
 //
 // Every act is a line the composer could have taken: the lit row's chips are the reply's own (`offer.ts`), and a
-// chip's letter runs the chip's line through the router like anything typed (R7). So the board adds no door —
-// in particular no key here reaches a worker (the owner, 2026-09-20: a worker is interfered with through its
-// row's menu and nowhere else); `/pause 84` is a line you could type, and the judge answers it like one.
+// chip's letter runs the chip's line through the router like anything typed. So the board adds no door —
+// in particular no key here reaches a worker (a worker is interfered with through its row's menu and nowhere else);
+// `/pause 84` is a line you could type, and the judge answers it like one.
 import { BOARD_PANE, DIFF_PANE, boardTabOf, selectBoardTab, selectTab, focusPane, tabOf, withTab, type Cockpit } from './cockpit-tree.js';
 import { wayBackOf } from './board-tab-state.js';
 import { boardTabKey } from './keymap-board-tabs.js';
@@ -210,9 +210,9 @@ const walked = (c: KeyContext, rows: readonly BoardKey[], at: number, by: number
   return next === undefined ? [] : [{ type: 'patch', patch: { boardAt: next.key, ...boardFollows(c.ui.cockpit) } }];
 };
 
-/** ⇧↑ and ⇧↓ cross a lane in one key, now that a lane is drawn whole and the board scrolls as one list (the owner,
- *  2026-10-28): ⇧↓ goes to the first row of the next lane down; ⇧↑ to the first row of this lane, and from there to
- *  the first row of the lane above. At either end it stays, as the arrows do. */
+/** ⇧↑ and ⇧↓ cross a lane in one key, because a lane is drawn whole and the board scrolls as one list: ⇧↓ goes to the
+ *  first row of the next lane down; ⇧↑ to the first row of this lane, and from there to the first row of the lane
+ *  above. At either end it stays, as the arrows do. */
 const jumped = (c: KeyContext, rows: readonly BoardKey[], at: number, by: number): Command[] => {
   const firstOf = (i: number): number => {
     let first = i;

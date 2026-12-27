@@ -1,5 +1,4 @@
-// **What a restart kept, in one line** (Part B of the owner's 2026-10-17 goal): nothing told the owner a thread was
-// restarted or what it kept. Split from `state.ts` for size (R6).
+// **What a restart kept, in one line**: that a thread was restarted, and what it kept. Split from `state.ts` for size.
 import type { Stamped } from '../core/events.js';
 import { plural } from '../core/words.js';
 import { kOf } from './paint/units.js';

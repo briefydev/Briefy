@@ -105,8 +105,8 @@ describe('tree reducer', () => {
     expect(states(t)).toEqual(['working', 'working']);
   });
 
-  // The owner, 2026-10-28: `●19 working` in the bar while 2 tasks ran. A worker a card made — a film's, a side
-  // worker's — carried no task and never had a task start, a deny moved it back to working, and nothing ended it.
+  // The bar must not say `●19 working` while 2 tasks run. A worker a card made — a film's, a side worker's — carries no
+  // task and never has a task start, so once a deny moves it back to working, nothing else would end it.
   it('ends a worker a card made, with no task start of its own, when its task ends', () => {
     const at = 1_757_000_000_000;
     const working = (t: Tree): readonly string[] => workingWorkers(t).map((w) => w.workerId);
@@ -163,7 +163,7 @@ describe('tree reducer', () => {
     expect(t.tasks['9']).toMatchObject({ state: 'failed', summary: 'killed by you while queued', lastAction: '' });
   });
 
-  // The owner, 2026-10-15: a failed row's reason is the message's first line, never the story under it.
+  // A failed row's reason is the message's first line, never the story under it.
   it('says a failed row\'s reason in its first line and leaves the rest to the trace', () => {
     let t = emptyTree();
     t = reduceTree(t, { type: 'task.created', taskId: '3', brief: 'add a retry', compiled: null, seq: 1, at: 0, repo: '' });
@@ -182,7 +182,7 @@ describe('tree reducer', () => {
   it('gives the daemon-wide alert (taskId "") and a goal\'s queue alert (taskId "g174") no phantom row', () => {
     let t = emptyTree();
     t = reduceTree(t, { type: 'task.alert', taskId: '', kind: 'no-start', detail: 'BRIEFY_JAIL=off: workers run unconfined on this daemon', seq: 1, at: 0, repo: '' });
-    // The owner, 2026-10-28: two blank `queued 0m` rows in Working, made of the merge queue's word on goals.
+    // The merge queue's word on goals must not make blank `queued 0m` rows in Working.
     t = reduceTree(t, { type: 'task.alert', taskId: 'g174', kind: 'queued', detail: 'waits in the merge queue as queue/g174', seq: 2, at: 0, repo: '' });
     t = reduceTree(t, { type: 'task.alert', taskId: 'g161', kind: 'queue-out', detail: 'the merge queue sent goal g161 back', seq: 3, at: 0, repo: '' });
     expect(Object.keys(t.tasks)).toEqual([]);
@@ -384,8 +384,8 @@ describe('the row wears what the conversation no longer says (UITodo C, R29 live
     let t = emptyTree();
     t = reduceTree(t, { type: 'task.created', taskId: '30', brief: 'review #29', compiled: null, seq: 1, at: 0, repo: '' });
     t = reduceTree(t, { type: 'task.started', taskId: '30', workerId: 'codex-5', adapter: 'codex', cwd: '/x', rulesHash: 'r', cardHash: 'c', reason: 'not codex', light: false, seq: 2, at: 10, repo: '' });
-    // codex could not start; the task started again on another worker. The codex node stayed `working` at 0%
-    // in the owner's live block for an hour after the task was done.
+    // codex could not start; the task started again on another worker. The codex node must not stay `working` at 0% in
+    // the live block after the task is done.
     t = reduceTree(t, { type: 'task.started', taskId: '30', workerId: 'ollama-6', adapter: 'raw-ollama', cwd: '/x', rulesHash: 'r', cardHash: 'c', reason: '', light: false, seq: 3, at: 20, repo: '' });
     expect(t.workers['codex-5']?.state).toBe('rotated');
     expect(t.workers['ollama-6']?.state).toBe('working');
@@ -461,9 +461,9 @@ describe('a clock that pauses while a human is asked (A6)', () => {
   });
 });
 
-// Row 20 (the owner, 2026-09-16): a finished row stays in the crew until the user removes it. The removal is a fact
-// on the task — read off the event for the open client, and off the board row for the next one (R29: the live path
-// and the seed path both) — and a task that starts again is back in the crew, since a worker is on it.
+// A finished row stays in the crew until the user removes it. The removal is a fact on the task — read off the event
+// for the open client, and off the board row for the next one (the live path and the seed path both) — and a task
+// that starts again is back in the crew, since a worker is on it.
 /** Task 7's worker starting: what the crew's removal and your name for it are both read against. */
 const STARTED_AT = 1_757_000_000_000;
 const STARTED_7: Stamped = { type: 'task.started', taskId: '7', workerId: 'w-7', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false, seq: 1, at: STARTED_AT, repo: '' };
@@ -633,8 +633,8 @@ describe('the model a worker’s usage says served it', () => {
   });
 });
 
-// S208: the owner's client drew task 693 working in verify while the daemon had it merged, and seven tasks the daemon
-// had started and ended were not on its crew at all. Nothing compared the two; this is the comparison.
+// A client can draw a task working in verify while the daemon has it merged, and miss tasks the daemon has started and
+// ended. This is the comparison of the two.
 describe('the tree set against the daemon’s board (S208)', () => {
   const row = (id: string, state: string, dismissedAt = 0): BoardRow => ({ ...boardRow(0, 'done'), id, state, dismissedAt });
 

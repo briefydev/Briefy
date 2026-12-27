@@ -1,8 +1,8 @@
-// **A room's tab is its CLI** (the owner, 2026-10-05: "i am in a codex room but when i am typing its getting typed in
-// briefy composer"). Being on a room's tab and holding its CLI's keys were two facts nothing kept together: the ways in
-// handed the keys over, and some twenty-five others — a daemon restart, coming back to a project, a click on a room's
-// row, `^A h j k l`, a CLI that closed and came back — left you looking at the CLI with the keys on Briefy's composer.
-// Warp shipped the same bug (warp#14128); every multiplexer avoids it with one keyboard owner, the pane in front.
+// **A room's tab is its CLI**, so what you type there never lands in Briefy's composer. Being on a room's tab and
+// holding its CLI's keys are two facts that one rule keeps together: kept by each way in alone, some twenty-five others
+// — a daemon restart, coming back to a project, a click on a room's row, `^A h j k l`, a CLI that closed and came back
+// — would leave you looking at the CLI with the keys on Briefy's composer. Every multiplexer avoids it with one
+// keyboard owner, the pane in front.
 //
 // So one rule, read after every change rather than written into every path: **on a room's tab, its CLI open, the CLI
 // holds the keys** — unless something you opened is up over it (a dialog, a card, Briefy's line, `?`), the keys are on
@@ -85,8 +85,8 @@ export const shutLine = (): readonly Command[] => [patch({ prompting: false })];
 const GUARD_MS = 3000;
 const RAW_CTRL_C = '\u0003';
 
-/** **A ^C into a room at rest is held once** (2026-10-05). A CLI at its own prompt takes ^C as its way out — Codex on a
- *  single press — and the owner closed a room reaching for ^C ^C to leave Briefy. So the first is held and says what the
+/** **A ^C into a room at rest is held once**. A CLI at its own prompt takes ^C as its way out — Codex on a single press
+ *  — and reaching for ^C ^C to leave Briefy would close the room. So the first is held and says what the
  *  second does and the key that leaves it running; the second, inside `GUARD_MS`, goes through. A CLI at work, or asking
  *  you something, takes every ^C at once: stopping a turn is never a key away. Null is any other key, or no room. */
 export const closeGuard = (c: KeyContext): readonly Command[] | null => {

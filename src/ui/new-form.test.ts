@@ -1,6 +1,5 @@
-// `+`'s form (the owner, 2026-10-01: "when i click on plus icon from tabs it should show me a full modal ... to choose
-// the model, effort, type what he wants to start with"), asking who does the work since task row 64: Briefy, or a CLI
-// you drive. Its answers, its keys, and what it draws in each of its three states.
+// `+`'s form, asking who does the work: Briefy, or a CLI you drive. Its answers, its keys, and what it draws in each of
+// its three states.
 import { describe, expect, it } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import { routeKey, type KeyContext } from './keymap.js';
@@ -129,7 +128,7 @@ describe('the form’s keys', () => {
     expect(routeKey(form(PICK, 'add a test', { key: enter }))).toContainEqual({ type: 'file-task', text: 'add a test' });
   });
 
-  // The owner, 2026-10-05: "when i click on down arrow or up arrow its not working" — the arrows always do something.
+  // The arrows always do something.
   it('↓ walks from the bar onto the status line — model, then effort — ↑ back, and either end holds', () => {
     const codex = pickWho(PICK, 'codex');
     expect(moved(codex, { downArrow: true })).toEqual([{ type: 'patch', patch: { newPick: { ...codex, row: 'model', inRows: true } } }]);
@@ -197,7 +196,7 @@ describe('what the capsule draws', () => {
     expect(rows(built(PICK))[0]).toContain('one line — what should be done');
   });
 
-  // The owner, 2026-10-13: "a long typed task is hidden" — the bar showed only the line's tail.
+  // A long typed task is shown whole, never only the line's tail.
   it('wraps a long draft in cells like the composer, with its end and action in sight', () => {
     const long = 'move the rate limiter behind one shared middleware so both routes reach it, then add a test for the retry path and one for the abort signal';
     const r = rows(built(PICK, long));
@@ -274,7 +273,7 @@ describe('what the capsule draws', () => {
     expect(under(m)).toEqual([]);
   });
 
-  // The owner, 2026-10-13: "we can show some more on list before hiding others because there are still rooms".
+  // The list shows as many as there is room for before it hides the others.
   it('lists eight workers before the ones that cannot run yet fold into one line, which opens on ↵', () => {
     const keyed = ['aider', 'crush', 'droid', 'kilo', 'kimi', 'qwen', 'cursor'].map((id) => ({ id, models: [], name: id, mark: '◇', login: 'key' as const }));
     const r = rows(built({ ...PICK, offers: [...OFFERS, ...keyed], panel: { filter: '', at: 0 } }));
@@ -382,7 +381,7 @@ describe('the form as a switch (task row 50)', () => {
     expect(drawn({ ...switching, on: 'gemini', opening: true })).toContain('switching #7 to Gemini…');
   });
 
-  // Task row 113: a switch onto a CLI with no login to run on was the owner's 403 — its sign-in or key comes first.
+  // A switch onto a CLI with no login to run on would end in a 403, so its sign-in or key comes first.
   it('asks a CLI’s OK, sign-in or key before an agent goes on in it, as `+` does', () => {
     const plan: NewPick['offers'] = [{ id: 'codex', models: [], name: 'Codex', mark: '⬢', login: 'signs-in', signIn: { command: 'briefy', args: ['login', 'chatgpt'], plan: 'your ChatGPT plan' } }, { id: 'gemini', models: [], name: 'Gemini', mark: '◇', login: 'key', asks: 'a Gemini API key for its rooms' }];
     const agent: NewPick = { on: 'codex', offers: plan, model: 0, effort: 0, row: 'cli', switching: { taskId: '7', from: 'other-cli', room: true } };
@@ -398,8 +397,8 @@ describe('the form as a switch (task row 50)', () => {
   });
 });
 
-// Task row 113 (the owner: "rename should also happen through a modal"): one line about a task in `+`'s box — your name
-// for it, or words to tell it — where `^A ,` and the row menu left a half-written command in the composer.
+// One line about a task in `+`'s box — your name for it, or words to tell it — and `^A ,` and the row menu leave no
+// half-written command in the composer.
 describe('the rename box and the tell box', () => {
   const RENAME: NewPick = { on: 'task', offers: [], model: 0, effort: 0, line: { kind: 'rename', taskId: '7' } };
   const enter = { ...NO_KEYS, return: true };
@@ -438,9 +437,9 @@ describe('the rename box and the tell box', () => {
   });
 });
 
-// Sign in on the fly (the owner, 2026-10-05): a CLI that is not signed in never strands you in a room. Each row says
-// where its CLI stands, ready ones first; one that is not signed in signs in as it opens, and one that runs on a key
-// takes the key in the form's own hidden field.
+// Sign in on the fly: a CLI that is not signed in never strands you in a room. Each row says where its CLI stands,
+// ready ones first; one that is not signed in signs in as it opens, and one that runs on a key takes the key in the
+// form's own hidden field.
 describe('a CLI’s sign-in, on its row', () => {
   const SIGNING: NewPick['offers'] = [
     { id: 'codex', models: [], name: 'Codex', mark: '⬢', login: 'signs-in', signIn: { command: 'codex', args: ['login'] } },

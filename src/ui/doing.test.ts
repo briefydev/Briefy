@@ -1,6 +1,6 @@
-// The status row says what is happening, in words (task row 81; the owner: "it only says thinking always"): thinking
-// before anything, the model's own words for what it is doing, the tool that is out in its own sentence, answering
-// while the words stream — one row that lives through the turn and settles into its `✳ … done` in the same place.
+// The status row says what is happening, in words, not `thinking` always: thinking before anything, the model's own
+// words for what it is doing, the tool that is out in its own sentence, answering while the words stream — one row that
+// lives through the turn and settles into its `✳ … done` in the same place.
 import { describe, expect, it } from 'vitest';
 import { asStamped } from '../core/events.js';
 import type { CommandAction } from '../providers/command-actions.js';
@@ -132,7 +132,7 @@ describe('the status row through a turn', () => {
   });
 
   it('says briefy waits on you while its own card is open, and the way back once it is hidden', () => {
-    // The owner, 2026-10-08: a click outside hid the card and the row said `thinking … esc to interrupt` for a minute.
+    // With the card hidden by a click outside, the row must not say `thinking … esc to interrupt`.
     const asked = reduce(started(), { ...ev({ type: 'question.asked', questionId: 'q1', text: 'open this page?', options: ['yes', 'no'] }), at: 2000 });
     const hidden = (id: string | null): string => (tailLines({ screen: asked, width: 80, now: 3000, turnStartedAt: 0, queue: [], welcome: [], look: LOOK, cardHidden: id })[1] ?? []).map((span) => span.text).join('').trimEnd();
     // Its clock is the card's, raised a second ago, never the turn's three.
@@ -156,10 +156,9 @@ describe('the status row through a turn', () => {
   });
 });
 
-// Task row 98 (the owner: "instead of showing just thinking … build something better of our own"): the vendor's estimate
-// counts while a thought runs, the answer carries what it took, and a thought whose estimates stopped says how long it
-// has been quiet. Changed on purpose (the owner, 2026-12-16: the row said `Deep in thought` for 7 min 41 s, "a person
-// cannot tell thinking from stuck … not a made-up sentence"): no words go deeper with the clock alone.
+// The vendor's estimate counts while a thought runs, the answer carries what it took, and a thought whose estimates
+// stopped says how long it has been quiet. No words go deeper with the clock alone: `Deep in thought` for minutes does
+// not tell thinking from stuck.
 describe('the thought, as it goes', () => {
   /** An event at an exact time on the daemon's clock. */
   const at = (ms: number, o: Record<string, unknown>): ReturnType<typeof asStamped> => asStamped(o, { seq: ms, at: ms, repo: '' });
@@ -173,7 +172,7 @@ describe('the thought, as it goes', () => {
     expect(row(s, 10_000)).toBe('✳ Thinking… (10s)');
     expect(row(s, 25_000)).toBe('✳ Thinking… (25s)');
     expect(row(s, 41_000)).toBe('✳ Thinking… (41s)');
-    // The owner's wait, 2026-12-16: the row said `Deep in thought` at 7 min 41 s, words its stream never gave.
+    // The row never says words its stream did not give, such as `Deep in thought` at 7 min 41 s.
     expect(row(s, 461_000)).toBe('✳ Thinking… (7m41s)');
   });
 
@@ -232,7 +231,7 @@ describe('a tool in the words a person uses', () => {
     ['bash', 'npx eslint src/a.ts', 'failed', 'Ran lint checks'],
     // A call a card holds is the call it is; its row says `held` (the design, 2026-10-22).
     ['bash', "sh -c 'npm run check'", 'waiting', 'Running checks'],
-    // Changed on purpose (the owner's screen, 2026-10-22: five rows of `Ran git` alike): git says what it did.
+    // Git says what it did, or five rows of `Ran git` are alike.
     ['bash', 'git add test/', 'done', 'Ran git add'],
     ['bash', 'git log --oneline -3', 'done', 'Ran git log'],
     ['bash', 'git -C /w log', 'done', 'Ran git'],
@@ -323,9 +322,9 @@ describe('a tool in the words a person uses', () => {
     ['cat cart.js cart.test.js README.md package.json; ls', { reads: ['cart.js', 'cart.test.js', 'README.md', 'package.json'], searched: [], listed: ['.'] }],
     ['ls src/engine', { reads: [], searched: [], listed: ['src/engine'] }],
     ['git log --oneline -5', { reads: ['git log'], searched: [], listed: [] }],
-    // The owner, 2026-10-22: read-only git and its pipes fold with the looking too.
+    // Read-only git and its pipes fold with the looking too.
     ['git ls-files | grep -iE "rules"', { reads: [], searched: ['rules'], listed: ['.'] }],
-    // #1438's own call, drawn as `Ran grep` with its output on the owner's frame.
+    // A real worker's call, which must not be drawn as `Ran grep` with its output.
     ['grep -n "rules" scripts/gate.sh package.json; wc -l < AGENTS.md; git check-ignore -v notes.md', { reads: ['AGENTS.md', 'git check-ignore'], searched: ['rules'], listed: [] }],
     ['sed -i s/a/b/ src/a.ts', null],
     ['cat src/a.ts > src/b.ts', null],

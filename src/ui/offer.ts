@@ -56,13 +56,13 @@ const ABOUT_WORK: ReadonlySet<string> = new Set(['chat', 'event']);
 
 /** Whether this exchange may fall back to the selection at all. The fallback is right for `how is it going` →
  *  `still going` — the reply is about the selected task and simply does not spell its number. It is wrong for
- *  everything the router already knows is not work: `/models` and `/budget` drew `↳ Merge? [m] · Diff [d]` under
- *  a **command's** own output, which had nothing to do with the task. A `memory` line records a preference and a
+ *  everything the router already knows is not work: `/models` and `/budget` would draw `↳ Merge? [m] · Diff [d]` under
+ *  a **command's** own output, which has nothing to do with the task. A `memory` line records a preference and a
  *  `task` line files new work, so neither is about the row you had selected either.
  *
- *  The router is asked rather than second-guessed: what a line *is* has one owner (`core/router.ts`, R7), the
+ *  The router is asked rather than second-guessed: what a line *is* has one owner (`core/router.ts`), the
  *  same one the verifier asks of a task's brief. An empty `said` — a reply with nothing before it — routes to
- *  `chat`, which leaves a daemon's own news able to offer as it always has (the drive's row 11). */
+ *  `chat`, which leaves a daemon's own news able to offer. */
 const inherits = (said: string, known?: Known): boolean => ABOUT_WORK.has(route(said, known).kind);
 
 /** The tasks a reply is about: those Briefy's own news named, else the board row selected where the answer could be
@@ -75,14 +75,14 @@ const tasksOf = (i: OfferInput): readonly string[] => {
   return one === null ? [] : [one];
 };
 
-/** **The one take still waiting on you** (the walk, 2026-11-30): `Your film is ready — …. Keep it as final?` stood only
- *  under the reply that spelt `#6`; the chat's next answers said `/merge 6` and `/drop 6`, named no `#`, and the take was
- *  drawn nowhere — in a live window and in a fresh one alike, until it was answered. Where an answer about the work names
- *  no task and nothing is selected, the newest work whose made file waits for its keep (`ask`, done and yours to merge) is
- *  what it is about: the board's order is the order work was filed in, and the latest take is the one just offered.
- *  **Once, under the reply the room reopened on** (the owner, 2026-11-30: "show the offer only once"): the take then hung
- *  under every later answer. Heard live, the take stands under the reply that made it; only a restart, which lost that
- *  offer, puts it back — under the last reply read back, never under one that came after. */
+/** **The one take still waiting on you**: `Your film is ready — …. Keep it as final?` under the reply that spells `#6`
+ *  alone would be drawn nowhere once the chat's next answers say `/merge 6` and `/drop 6` and name no `#`, in a live
+ *  window and in a fresh one alike. Where an answer about the work names no task and nothing is selected, the newest
+ *  work whose made file waits for its keep (`ask`, done and yours to merge) is what it is about: the board's order is
+ *  the order work was filed in, and the latest take is the one just offered.
+ *  **Once, under the reply the room reopened on**, never under every later answer. Heard live, the take stands under
+ *  the reply that made it; only a restart, which lost that offer, puts it back — under the last reply read back, never
+ *  under one that came after. */
 const waitingTake = (i: OfferInput): string | null => i.tasks.findLast((t) => t.ask !== undefined && waitsOnMerge(t))?.taskId ?? null;
 
 /** The chips a task's state earns: what can be done with it next, and nothing the daemon would refuse. The board
@@ -101,17 +101,16 @@ export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly 
   // `row.paused` is that card holding the clock, never the task's own `paused` state.
   if (row.paused) return [];
   const diff = diffOf(id, row);
-  // A goal's task lands with its goal, never by itself (the owner's screenshot, 2026-10-27 21:24: `Merge [m]` under g176's
-  // own audit task). Where it lands, on the chip that lands it (task row 123): `Merge into main? [m]`.
-  // Nor is work merged that lands elsewhere — a plan, a review (`board-waits.ts landsElsewhere`, the board's own rule) —
-  // or work whose review is still out (the first-time walk, 2026-11-28: `Merge into main` stood under a review running).
+  // A goal's task lands with its goal, never by itself. Where it lands, on the chip that lands it: `Merge into main?
+  // [m]`. Nor is work merged that lands elsewhere — a plan, a review (`board-waits.ts landsElsewhere`, the board's own
+  // rule) — or work whose review is still out.
   if (row.state === 'done') return merges(row) ? [{ key: 'm', label: row.landsOn === undefined || row.landsOn === '' ? 'Merge?' : `Merge into ${row.landsOn}?`, line: `/merge ${id}` }, ...diff] : diff;
   // `state === 'paused'` is the task itself stopped — a restart's rows, and a pause you took — and carries on
   // with the same line as a failed one (the drive's row 3).
   if (row.state === 'failed' || row.state === 'paused') return resumeOf(id, row, diff);
-  // **Work that is going asks you nothing** (the owner, 2026-11-11: a task just started stood under `Pause #1?` with
-  // Pause the option Enter took). A chip that ends on `?` is a decision (`offer-card.ts`), and nobody has to decide
-  // whether running work should stop: its moves are two quiet shortcuts.
+  // **Work that is going asks you nothing**, or a task just started would stand under `Pause #1?` with Pause the option
+  // Enter takes. A chip that ends on `?` is a decision (`offer-card.ts`), and nobody has to decide whether running work
+  // should stop: its moves are two quiet shortcuts.
   if (row.state === 'running') return [...diff, { key: 'p', label: 'Pause', line: `/pause ${id}` }];
   if (row.state === 'merged') return [{ key: 'd', label: 'Report', line: `/report ${id}` }];
   return [];
@@ -126,9 +125,9 @@ const merges = (row: Omit<Merging, 'state'>): boolean => !inGoal(row) && !noMerg
 export const waitsOnMerge = (row: Merging): boolean => row.state === 'done' && merges(row);
 
 /** **The findings chip, off the task's own review** (`2 findings. Fix them? [y]`): the count its review wrote on the row,
- *  never a number in the reply's words — "14 findings" in an audit's own report drew `Fix them? [y]` under g176's audit
- *  task (the owner's screenshot, 2026-10-27 21:24), and `y` would have filed a fix beside the goal that owns that work.
- *  None for a goal's task (its goal fixes its own), and none once its review filed a fix (`fixedBy`). */
+ *  never a number in the reply's words — "14 findings" in the report of a goal's audit task would draw `Fix them? [y]`
+ *  under it, and `y` would file a fix beside the goal that owns that work. None for a goal's task (its goal fixes its
+ *  own), and none once its review filed a fix (`fixedBy`). */
 /** Only while the work waits on you (the first-time walk, 2026-11-28: the offer stood on after the merge), and on no card
  *  that asks about it already (`forTask`). */
 const foundIn = (row: OfferInput['tasks'][number] | undefined): number => (row?.state !== 'done' || row.paused || inGoal(row) ? 0 : (row.review?.blocking ?? 0) + (row.review?.other ?? 0));
@@ -151,7 +150,7 @@ const offersFor = (i: OfferInput, id: string): readonly Chip[] => {
   const findings = forFindings(id, row);
   const failed = i.news?.some((n) => n.failed === true && (n.taskId === undefined || n.taskId === id)) === true;
   const notYet = blocks(row) || failed;
-  // A take of what the work made says the file, and keeps it as final: the same key, the same line (the owner, 2026-11-29).
+  // A take of what the work made says the file, and keeps it as final: the same key, the same line.
   const task = row !== undefined ? forTask(id, row).filter((chip) => !notYet || chip.key !== 'm').map((chip) => (chip.key === 'm' && row.ask !== undefined ? { ...chip, label: row.ask } : chip)) : [];
   return blocks(row) ? [...findings, ...task] : [...task, ...findings];
 };
@@ -211,10 +210,10 @@ export const guessOf = (o: {
 };
 
 /** **Where the offer's `→` stands** (the reference dialogs' ↑/↓, `keymap-offer.ts decisionKey`): the option walked to on
- *  this offer — the index past the options is `Not now` — or **null until you step onto it** (the owner, 2026-11-12:
- *  an offer's letters ran on the first key of a line you meant to type, so `make it faster` merged a task). `↓` on an
+ *  this offer — the index past the options is `Not now` — or **null until you step onto it**, or an offer's letters
+ *  would run on the first key of a line you mean to type, and `make it faster` merge a task. `↓` on an
  *  empty line steps on; `↑` off its first option steps off again (an index under zero). One reading for the card and
- *  its keys (R7). */
+ *  its keys. */
 export const offerOnOf = (ui: { readonly offerOn?: { readonly at: number; readonly index: number } }, chips: readonly Chip[]): number | null => (ui.offerOn !== undefined && ui.offerOn.at === chips[0]?.at && ui.offerOn.index >= 0 ? ui.offerOn.index : null);
 
 /** **Whether the offer's letters run**, for the card that draws them and the keys that take them alike (R7; walk 6: the

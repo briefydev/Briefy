@@ -48,10 +48,10 @@ describe('the next move as a chip (T19 row 2)', () => {
       keysOf({ reply: 'task #7 done', said: '', tasks: [offerRow({ tasks: { 7: { state: 'done', summary: '', paused: { open: 0, since: null, ms: 0 }, landsOn: 'main', goal, mode, stage: '', change: { added: files, removed: 0, files } } } }, '7')], selected: '7' });
     expect([of('investigate', 2), of('investigate', 0), of('investigate', 2, 'g1'), of('review', 2)]).toEqual([['m', 'd'], [], ['d'], []]);
   });
-  // The walk, 2026-11-30: the film's take stood only under the reply that spelt `#6`; the chat's next answer said `/drop 6`,
-  // and the take was drawn nowhere — live and after a restart alike. The newest waiting take is what such an answer is about.
-  // The owner, 2026-11-30: "show the offer only once" — the take then hung under every answer. Only the reply the room
-  // reopened on carries it (`reopened`); heard live, it stands under its own reply alone.
+  // A film's take that stands only under the reply that spells its `#` would be drawn nowhere once the chat's next
+  // answer says `/drop 6`, live and after a restart alike. The newest waiting take is what such an answer is about.
+  // The offer is shown once, not under every answer. Only the reply the room reopened on carries it (`reopened`); heard
+  // live, it stands under its own reply alone.
   it('keeps the newest waiting take under an answer about the work that names no task, read back on a restart', () => {
     const ask = 'Your film is ready — 30.0 s · 1080×1920 · sound — saved as a draft: Exports/Drafts/a.mp4. Keep it as final?';
     const film = { ...row('6', 'done'), ask }, other = row('1', 'merged');
@@ -99,9 +99,9 @@ describe('the next move as a chip (T19 row 2)', () => {
     expect(keysOf({ reply: 'Sent the 2 findings to #23.', said: 'fix the 2 findings of #23', tasks: [reviewed('23', 0, 2)], selected: '23' })).toEqual(['m', 'd']);
     expect(keysOf({ reply: 'not merge #3 into main: red on the merged tree; nothing landed', said: '/merge 3', tasks: [row('3', 'done')], selected: '3' })).toEqual([]);
   });
-  // The owner's screenshot, 2026-10-27 21:24: g176's own audit task #2188 reported "14 findings" in its summary, and the
-  // chat drew `14 findings. Fix them? [y]` and `Merge [m]` under it — a fix filed beside the goal, or one piece of the goal
-  // landed by itself. Chips come off the row's typed fields: its goal, and what its review counted.
+  // A goal's own audit task that reports "14 findings" in its summary must not draw `14 findings. Fix them? [y]` and
+  // `Merge [m]` under it — a fix filed beside the goal, or one piece of the goal landed by itself. Chips come off the
+  // row's typed fields: its goal, and what its review counted.
   it('offers no fix for a number in the words and no merge for a goal’s task', () => {
     const news = 'task #2188 done — Board pane P1 audit: comparison table, 14 findings and 5 Board-only build tasks · on branch chore/audit-board-rows: it lands with goal g176 · /report 2188 has the details';
     expect(offersOf({ reply: news, said: `event: ${news}`, news: [{ taskId: '2188' }], tasks: [{ ...row('2188', 'done'), goal: 'g176' }], selected: null })).toEqual([{ key: 'd', label: 'Diff', line: '/review 2188' }]);
@@ -140,7 +140,7 @@ describe('the next move as a chip (T19 row 2)', () => {
     expect(offersOf({ reply: 'PR #67 is green', said: 'how is the PR', tasks: [row('67', 'done')], selected: null })).toEqual([]);
     expect(offersOf({ reply: 'it failed', said: 'what happened to #4', tasks: [row('4', 'failed')], selected: null })).toEqual([]);
     expect(offersOf({ reply: 'still going', said: 'how is it', tasks: [row('5', 'running')], selected: '5' }).map((c) => c.line)).toEqual(['/diff 5', '/pause 5']);
-    // Running work asks nothing (the owner, 2026-11-11): its moves are shortcuts, never a `Pause #5?` card whose Enter pauses it.
+    // Running work asks nothing: its moves are shortcuts, never a `Pause #5?` card whose Enter pauses it.
     expect(decisionOf(offersOf({ reply: 'still going', said: 'how is it', tasks: [row('5', 'running')], selected: '5' }))).toBeNull();
     expect(decisionOf(offersOf({ reply: 'it failed on the second test', said: 'what happened to #4', tasks: [row('4', 'failed')], selected: '4' }))?.question.line).toBe('/resume 4');
     // A card open on it holds its clock: the card is the next move, so nothing is offered beside it (task row 107).

@@ -209,7 +209,7 @@ describe('screen reducer', () => {
   });
 
   it("keeps a phone's read of a room's turns out of the conversation, but not its other lines", () => {
-    // Owner, 2026-11-25: four `your phone › /turns 4818` rows, each with the list under it, in one short room.
+    // A phone's reads are not drawn as `your phone › /turns 4818` rows, each with the list under it.
     const phone = (input: string): readonly Parameters<typeof reduce>[1][] => turn('command', input, 'an answer').map((e) => (e.type === 'turn.started' ? { ...e, from: 'your phone' } : e));
     expect(after(phone('/turns 4818')).lines).toEqual([]);
     expect(after(phone('/turns 4818 2')).lines).toEqual([]);
@@ -312,7 +312,7 @@ describe('screen reducer', () => {
     expect(back.lines).toEqual(s.lines);
     expect(back.lines.some((l) => l.kind === 'note' && l.text.includes('earlier lines'))).toBe(false);
     expect(back.lines[0]).toMatchObject({ kind: 'you', text: 'first' });
-    // Whole, not folded: the room scrolls (the owner read a folded reply as scrolling that did not work). The
+    // Whole, not folded: the room scrolls, and a folded reply reads as scrolling that does not work. The
     // turn's own end follows the reply.
     const reply = back.lines.at(-2);
     expect(reply?.kind === 'reply' && reply.text.split('\n').length).toBe(30);

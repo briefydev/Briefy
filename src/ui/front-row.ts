@@ -1,20 +1,17 @@
-// The front's status row (T19 rows 1, 4, 6; task rows 81, 94, 98, 100): the one row that lives through the chat's turn,
-// directly over the composer, and settles into its `✳ … done` line in the same place. It says what is true now — the
-// answer being written, the tool out in its own sentence, the model's own words for what it does, a card that holds
-// the turn — and before any of those, how the thinking goes (task row 98; the owner, of a row that read `thinking 3s`
-// for the whole wait: "take inspiration from [the other CLI] and build something better of our own"). The other CLI
-// picks one of 187 made-up verbs a turn ("Noodling…"); this row keeps to what the model's stream said: the vendor's own
-// estimate counts up while a thought runs, what the thought is about where the vendor names it, the answer carries what
-// the thought took, and a stretch whose estimates stop says how long it has been quiet. Words that went deeper with the
-// clock alone are gone (the owner, 2026-12-16: the row said `Deep in thought` for 7 min 41 s, and "a person cannot tell
-// thinking from stuck"): a path whose vendor says nothing while it thinks says `thinking` and its clock.
+// The front's status row: the one row that lives through the chat's turn, directly over the composer, and settles into
+// its `✳ … done` line in the same place. It says what is true now — the answer being written, the tool out in its own
+// sentence, the model's own words for what it does, a card that holds the turn — and before any of those, how the
+// thinking goes. The other CLI picks one of 187 made-up verbs a turn ("Noodling…"); this row keeps to what the model's
+// stream said: the vendor's own estimate counts up while a thought runs, what the thought is about where the vendor
+// names it, the answer carries what the thought took, and a stretch whose estimates stop says how long it has been
+// quiet. No words go deeper with the clock alone, because `Deep in thought` for minutes does not tell thinking from
+// stuck: a path whose vendor says nothing while it thinks says `thinking` and its clock.
 //
-// **Every step its own words** (task row 100; the owner: "i see it always says only thinking … make user feel briefy is
-// alive in every step"). The owner's 49 s turn read `thinking` for 19 s across five gaps between its calls. Now the
-// call the model is writing is said from its first byte — `changing notes.md   5 lines` while the change streams in —
-// and an answer that is back is read in its own words — `reading the matches`, `checking the change` — until the model
-// says or does more. New words come in the way SwiftUI brings in a changed view: from the
-// dim step to the lit one over two ticks, and a count rolls up to a new estimate instead of jumping to it.
+// **Every step its own words**, never `thinking` across every gap between calls. The call the model is writing is said
+// from its first byte — `changing notes.md   5 lines` while the change streams in — and an answer that is back is read
+// in its own words — `reading the matches`, `checking the change` — until the model says or does more. New words come
+// in the way SwiftUI brings in a changed view: from the dim step to the lit one over two ticks, and a count rolls up to
+// a new estimate instead of jumping to it.
 import { cellsWide, clipWords } from './paint/lay.js';
 import { clockDue } from './paint/living.js';
 import { movingClock, movingStar, sweptWord } from './paint/moving.js';
@@ -94,8 +91,8 @@ const sayingOf = (i: ConversationInput, plan: CallPlan): Saying | null => {
 };
 
 /** **What the thought is about**, where its vendor says (Codex's reasoning headings, `codex-heard.ts thinkingStep`): beside
- *  the thinking words while the stretch is open, as the reference CLIs show their thinking notes (the owner, 2026-10-22: the chat sat
- *  58 s on `deep in thought` before it filed a task, t38). Nothing where the vendor named nothing. */
+ *  the thinking words while the stretch is open, as the reference CLIs show their thinking notes. Nothing where the
+ *  vendor named nothing. */
 const aboutOf = (i: ConversationInput): string => (open(i.screen.thinking) && i.screen.doing !== null ? ` · ${said(i.screen.doing.text)}` : '');
 
 /** Thinking, and — where the vendor named it — what about. */
@@ -138,10 +135,10 @@ const doingOf = (i: ConversationInput): { readonly d: Doing; readonly since: num
   return { d: { kind: 'running', verb: saying.words, command: '', elapsed: elapsedOf(i), spend: spendCells(i) }, since: saying.since };
 };
 
-/** Briefy's own card holds the turn: the row says so, and the way back once it is hidden — never `thinking … esc
- *  to interrupt` (the owner, 2026-10-08: a click outside hid the card, the row kept thinking, "for some time i was
- *  lost"). Its clock is the card's own: how long it has waited on you, never how long the turn has run, and none where an
- *  older daemon does not say. A worker's card holds that worker, and its pane says the same words (`cockpit-own.ts waitingOn`). */
+/** Briefy's own card holds the turn: the row says so, and the way back once it is hidden — never `thinking … esc to
+ *  interrupt`, which would leave the user lost once a click outside hides the card. Its clock is the card's own: how
+ *  long it has waited on you, never how long the turn has run, and none where an older daemon does not say. A worker's
+ *  card holds that worker, and its pane says the same words (`cockpit-own.ts waitingOn`). */
 const waitingOf = (i: ConversationInput, d: Doing): Doing => {
   const card = i.screen.questions.find((q) => q.taskId === undefined);
   return card === undefined ? d : { kind: 'waiting', note: i.cardHidden === card.questionId ? '↵ reopens the card' : 'a card is open', elapsed: card.at === undefined ? '' : shortClock(Math.max(0, i.now - card.at)) };

@@ -201,7 +201,7 @@ describe('public installed-CLI status', () => {
     expect(opts(dialog)[0]).toContain('✔');
     expect(fronts.fronts.map((x) => rideOf(x))).toEqual([said, said]);
     const words = dialog.lines.join('\n');
-    // One fact a row, and no line under it (the owner, 2026-11-23: "instead of showing a lot of text").
+    // One fact a row, and no line under it.
     expect(words).not.toMatch(/Sign in with this CLI|Could not confirm sign-in|payment unknown|pay per use/u);
     expect(words).not.toContain('unconfirmed');
     expect(opts(picker(tab('worker'), fronts)).map((line) => line.includes('✔'))).toEqual([false, true]);
@@ -385,7 +385,7 @@ it('numbers the nine rows a key takes, and draws the rest without a number', () 
   expect(rows.slice(8)).toEqual(['9. m9', 'm10', 'm11']);
 });
 
-// The owner, 2026-11-23: "most classic minimal instead of showing a lot of text", and that one CLI's models were not rows.
+// The rows are short, and each CLI's models are rows of their own.
 it('heads each installed CLI’s models with its name, and no row repeats what its heading says', () => {
   const login = { signedIn: true, billing: 'plan' as const, plan: 'max' };
   const fronts = list({ fronts: [
@@ -395,7 +395,7 @@ it('heads each installed CLI’s models with its name, and no row repeats what i
     { id: 'codex-native-thread:gpt-6.1-sol', model: 'gpt-6.1-sol', short: 'gpt-6.1-sol · own login', mark: '', quota: 'plan', priced: false, selected: false },
   ] });
   const drawn = (list: typeof fronts, to = 0): readonly string[] => picker(to, list).lines.map((l) => l.trimEnd().replace(/\s+/gu, ' '));
-  // One CLI's models at a time: the one you are on (the owner: "i select [one] then i am able to select both … why?").
+  // One CLI's models at a time: the one you are on.
   expect(drawn(fronts)).toEqual([' installed CLIs', ' ❯ 1. Acme ✔ max plan', ' 2. Codex ChatGPT plan', '', ' Acme models', ' 3. big-5', '', ' on this machine · free', ' 4. Ollama · get a model on this machine']);
   const other = { ...fronts, fronts: fronts.fronts.map((x) => ({ ...x, selected: x.id === 'codex-native-thread:cli' })) };
   expect(drawn(other)).toEqual([' installed CLIs', ' 1. Acme max plan', ' ❯ 2. Codex ✔ ChatGPT plan', '', ' Codex models', ' 3. gpt-6.1-sol', '', ' on this machine · free', ' 4. Ollama · get a model on this machine']);

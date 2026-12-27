@@ -23,7 +23,7 @@ describe('clip', () => {
   });
 
   it('breaks a word wider than the line into pieces that fit, so nothing runs past the pane', () => {
-    // The owner's 401 (2026-10-14): a JSON body with no space in it ran 74 cells into a 40-cell pane and was cut.
+    // A 401's JSON body with no space in it must not run 74 cells into a 40-cell pane and be cut.
     const body = '{"type":"error","error":{"type":"authentication_error"}}';
     const lines = wrapPlain(`401 ${body}`, 20);
     expect(lines.every((l) => l.trimEnd().length <= 20)).toBe(true);

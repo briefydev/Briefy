@@ -1,9 +1,8 @@
-// §7 — what a sidebar row's menu actually does, and what a reply must not do to the pane you are looking at.
+// What a sidebar row's menu actually does, and what a reply must not do to the pane you are looking at.
 //
-// `its diff` was `/diff ` plus the task id, run as a **line**: the daemon answered with the whole change as
-// text into the conversation, and that turn's `turn.started` then patched `selected: null` — so the selection
-// was dropped, the contextual diff pane closed, and the focused pane flipped to a transcript full of raw git
-// output. The owner's own screenshot: title `f2`, no diff pane, `blocked` still in the sidebar.
+// `its diff` is not `/diff ` plus the task id run as a **line**: the daemon would answer with the whole change as text
+// into the conversation, and that turn's `turn.started` would patch `selected: null` — so the selection would be
+// dropped, the contextual diff pane close, and the focused pane flip to a transcript full of raw git output.
 import { describe, expect, it, vi } from 'vitest';
 import * as childProcess from 'node:child_process';
 import * as store from '../memory/store.js';
@@ -52,8 +51,7 @@ describe('a row menu item is an act, not always a line', () => {
     expect(rowMenuAct(ON_WORKER, 6, FROM)).toEqual({ kind: 'call', method: 'task.kill', taskId: '58', asks: { kind: 'stop', taskId: '58' } });
   });
 
-  // Task row 113 (the owner: "mostly to happen through modal"): the one that needs your words opens a box of its own,
-  // where a half-written `/tell 58 ` was left in the composer.
+  // The one that needs your words opens a box of its own, and leaves no half-written `/tell 58 ` in the composer.
   it('leaves the question as a line, and opens the box for words to tell it', () => {
     expect(rowMenuAct(ON_WORKER, 0, FROM)).toEqual({ kind: 'line', text: '/trace 58', finish: false, shown: '/trace 58' });
     expect(rowMenuAct(ON_WORKER, 2, FROM)).toEqual({ kind: 'form', form: 'tell', taskId: '58' });
@@ -61,8 +59,8 @@ describe('a row menu item is an act, not always a line', () => {
     expect(routeLine('/trace 58', ctx()).go).toBe('turn');
   });
 
-  // Row 20 (the owner, 2026-09-16): a finished row stays in the crew until the user removes it — this is the
-  // removal, a call about that row, and it is the last item because it is the one that changes something.
+  // A finished row stays in the crew until the user removes it — this is the removal, a call about that row, and it is
+  // the last item because it is the one that changes something.
   it('`remove from the crew` is the call that lets a finished row go, about that row', () => {
     expect(rowMenuAct(ON_WORKER, 7, FROM)).toEqual({ kind: 'call', method: 'task.remove', taskId: '58', asks: { kind: 'remove', taskId: '58' } });
   });
@@ -75,9 +73,9 @@ describe('a row menu item is an act, not always a line', () => {
     expect(rowMenuLabels(ON_WORKER, { room: false })).toContain('rename it');
   });
 
-  // The owner, 2026-10-05: `stop` on a stopped row was `rejected: task #145 is already failed; nothing to stop`;
-  // row 68: `tell` and `switch model and effort` were refused the same way. An ended worker's menu
-  // offers only what works on it, says what it did, and its items still run what they say.
+  // `stop` on a stopped row would be `rejected: task #145 is already failed; nothing to stop`, and `tell` and `switch
+  // model and effort` would be refused the same way. An ended worker's menu offers only what works on it, says what it
+  // did, and its items still run what they say.
   it('offers an ended worker only what works on it: what it did, diff, rename, remove', () => {
     for (const room of [true, false]) expect(rowMenuLabels({ ...ON_WORKER, ended: true }, { room })).toEqual(['what it did', 'diff', 'rename it', 'remove from the crew']);
     expect(rowMenuAct({ ...ON_WORKER, ended: true }, 0, FROM)).toEqual({ kind: 'line', text: '/trace 58', finish: false, shown: '/trace 58' });

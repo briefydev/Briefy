@@ -75,11 +75,9 @@ describe('what a task costs the conversation', () => {
     expect(JSON.stringify(said)).not.toContain('forever-pending');
   });
 
-  // §27 P8, and §26: a finish used to say nothing at all unless the curator had kept something, on the argument
-  // that the room's `⇡ ready` row is the fact. The row is the *state*; it is not the answer to the line the
-  // developer typed, and it does not say which key takes them to the work.
-  // The owner, 2026-10-15: the line is the headline; that it verified and what was kept is the trace's. Slice 6a
-  // (design #286): the next key is no longer said on the row — `d diff · m merge` is the `?` overlay's.
+  // A finish says its line even though the room has its `⇡ ready` row. The row is the *state*; it is not the answer to
+  // the line the developer typed. The line is the headline; that it verified and what was kept is the trace's. The next
+  // key is not said on the row — `d diff · m merge` is the `?` overlay's.
   it('says a finish as what changed, with no key strip, what it verified and kept in the trace', () => {
     const done = pairOf(ev({ type: 'task.done', taskId: '5', summary: 'Did it.', confidence: 1, workerId: 'w5', kept: { facts: 1, decisions: 2 }, branch: 'briefy/task-5', firstDone: false, reviewOf: null }), { 5: null });
     expect(done).toMatchObject({ ink: 'accent', verb: '#5', subject: 'Did it.', fact: '', result: '', right: '', why: 'verified · kept 1 fact, 2 decisions' });
@@ -90,8 +88,8 @@ describe('what a task costs the conversation', () => {
     expect(first.fact).toBe('briefy/task-7');
   });
 
-  // The owner, 2026-10-15: the done line is the report's headline and what needs you — never the worker's story. The
-  // review of task #331: the questions were joined with ` · ` and cut at 72, so every one after the first was lost.
+  // The done line is the report's headline and what needs you — never the worker's story. The questions are not joined
+  // with ` · ` and cut at 72, or every one after the first would be lost.
   it('says a finish as its headline and, where it asks, its open questions as a note: one whole line each', () => {
     const finish = (summary: string, needs?: readonly string[], leftOpen?: readonly string[]): ReturnType<typeof pairOf> =>
       pairOf(ev({ type: 'task.done', taskId: '8', summary, confidence: 1, workerId: 'w8', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-8', firstDone: false, reviewOf: null, ...(needs === undefined ? {} : { needs }), ...(leftOpen === undefined ? {} : { leftOpen }) }));
@@ -105,8 +103,8 @@ describe('what a task costs the conversation', () => {
     expect(finish('Retry an upload', ['Keep it?'], ['Assumed port 3000.']).result).toBe('open questions\n• Keep it?\n• Assumed port 3000.');
   });
 
-  // Row 41 (2026-10-01): a task no check ran read `verified` on its row, the word a gate earns. The line says neither
-  // now (the owner, 2026-10-15); the trace still says which, and never `verified` where no check ran.
+  // A task no check ran must not read `verified` on its row, the word a gate earns. The line says neither; the trace
+  // says which, and never `verified` where no check ran.
   it('says ungated in the trace, never verified, for a finish no check ran, and neither on the line', () => {
     const finish = (taskId: string, ungated: Record<string, unknown>): Pair =>
       doneRow(taskId, [ev({ type: 'task.verified', taskId, passed: true, ...ungated, checks: [{ name: 'checks', ok: true, evidence: 'ungated — no checks ran · .briefy.json declares no checks' }] })]);
@@ -280,8 +278,8 @@ describe('what a task costs the conversation', () => {
 
   it('says what the supervisor did to a task, in accent, because the task is still running', () => {
     // It rotates the worker and leaves the task going, so no `task.failed` ever carries the reason and the row's
-    // `lastAction` is overwritten by the worker's next tool call. Silent until now (2026-09-04). The worker's words
-    // never rotate it any more (owner, 2026-12-13): a stored alert from before draws nothing.
+    // `lastAction` is overwritten by the worker's next tool call. The worker's words never rotate it: a stored alert
+    // that says so draws nothing.
     expect(formOf(ev({ type: 'task.alert', taskId: '9', kind: 'trajectory', detail: '2 sycophancy tells: the session is agreeing, not thinking' }))).toBeNull();
     const moved = pairOf(ev({ type: 'task.alert', taskId: '9', kind: 'model-mismatch', detail: 'served m-two, task started on m-one' }));
     expect(moved).toMatchObject({ ink: 'accent', verb: '#9' });
@@ -305,7 +303,7 @@ describe('what a task costs the conversation', () => {
       asPair(decidedForm({ questionId: 'q2', text: 'w1', options: [], taskId: '3', detail: { who: 'w1', run: "run: cat <<'EOF'\nhello\nEOF", reach: 'worktree', reversible: false } }, 'deny')),
     ];
     for (const p of said) for (const field of [p.subject, p.fact, p.result, p.right]) expect(field).not.toMatch(/\n|\s{2}/u);
-    // A finish's line is its headline (the owner, 2026-10-15): the rest of its summary is the report's, never the line's.
+    // A finish's line is its headline: the rest of its summary is the report's, never the line's.
     expect(said[0]?.subject).toBe('Added the test.');
     expect(said[1]?.result).toContain('and its end');
     expect(said[2]).toMatchObject({ subject: 'answered from memory · which port?', fact: 'the one in .env', why: 'the one in\n.env' });
@@ -406,8 +404,8 @@ describe('repositories a line made below the project', () => {
   });
 });
 
-// The read of 2026-11-30: a look that still asks does so for what it reads, and a read is never undone — "can be
-// undone" told the owner a yes was safe to take back.
+// A look that still asks does so for what it reads, and a read is never undone — "can be undone" would tell the user a
+// yes is safe to take back.
 describe('what a card says its run can change', () => {
   it('says a read changes nothing but is seen, an edit in the worktree can change files there, and a reach past it is irreversible', () => {
     expect([

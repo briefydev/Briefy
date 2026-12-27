@@ -1,14 +1,13 @@
-// The draft, as the rows it is actually drawn on (1.37). The composer used to split the draft on `\n` and then
-// **cut** each line at the box edge, so text typed past the width could be neither seen nor reached and the
-// caret could sit in a cell nobody could read. A draft soft-wraps now: one logical line becomes as many visual
-// rows as it needs, and this module is the one place that says where the breaks fall — the draw, the caret and
-// the click all read it, so the three can never disagree about which character is where (R7).
+// The draft, as the rows it is actually drawn on. With each line **cut** at the box edge, text typed past the width
+// could be neither seen nor reached and the caret could sit in a cell nobody can read. So a draft soft-wraps: one
+// logical line becomes as many visual rows as it needs, and this module is the one place that says where the breaks
+// fall — the draw, the caret and the click all read it, so the three can never disagree about which character is where.
 //
-// **It breaks after the row's last space, and on the cell only for a word wider than the row** (the owner,
-// 2026-12-16: a long pasted line broke in the middle of its words). Ink's text (wrap-ansi, `hard`, no trim) and
-// Codex's text area do the same. The space stays at the end of the row it ends, inside the width, so a caret after
-// it is the next row's head and index ↔ (row, cell) is still one map read both ways. A space with no cell left
-// on its row begins the next one rather than be drawn past the edge.
+// **It breaks after the row's last space, and on the cell only for a word wider than the row**, so a long pasted line
+// does not break in the middle of its words. Ink's text (wrap-ansi, `hard`, no trim) and Codex's text area do the same.
+// The space stays at the end of the row it ends, inside the width, so a caret after it is the next row's head and index
+// ↔ (row, cell) is still one map read both ways. A space with no cell left on its row begins the next one rather than
+// be drawn past the edge.
 //
 // This is not the transcript's wrap (`markdown.ts`): that one word-wraps *spans* of prose, measures in code
 // units rather than cells, and cannot say where in the text a row begins — which is the only thing the composer

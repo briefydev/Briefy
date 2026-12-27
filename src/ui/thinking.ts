@@ -23,10 +23,10 @@ export const thought = (was: Thinking | null, e: { readonly key: string; readonl
   return { ...t, since: null, tokens: 0, was: 0, heard: e.at, ms: t.ms + (t.since === null ? 0 : Math.max(0, e.at - t.since)) };
 };
 
-/** **What streams, beside a working row's clock** (task row 100; the owner, 2026-10-23: "everything should look alive"):
- *  the open stretch's estimate counting up (`1.4k tokens`) while it comes — rolled from the one before toward the newest,
- *  between frames where motion is on (`paint/moving.ts movingCount`) — none once it stopped coming (`quiet`), else the
- *  lines of a change being written (`5 lines`). The chat's front row and a worker's live line read it alike (R7). */
+/** **What streams, beside a working row's clock**: the open stretch's estimate counting up (`1.4k tokens`) while it
+ *  comes — rolled from the one before toward the newest, between frames where motion is on (`paint/moving.ts
+ *  movingCount`) — none once it stopped coming (`quiet`), else the lines of a change being written (`5 lines`). The
+ *  chat's front row and a worker's live line read it alike. */
 export const streamingCells = (o: { readonly thinking: Thinking | null; readonly lines: number; readonly quiet: boolean; readonly now: number; readonly alive: boolean }, ink: Ink): readonly Cell[] => {
   const t = o.thinking;
   if (t !== null && t.since !== null) return t.tokens > 0 && !o.quiet ? [movingCount(ink, { was: t.was, to: t.tokens, heard: t.heard, unit: ' tokens' }, o)] : [];
@@ -34,8 +34,7 @@ export const streamingCells = (o: { readonly thinking: Thinking | null; readonly
 };
 
 /** The words a worker's live line gives a wait past `UI.thoughtDeeperMs`, and past each doubling of it. The chat's
- *  status row no longer says them (the owner, 2026-12-16: "the screen only said Deep in thought … not a made-up
- *  sentence"): they come from the clock alone, and the row says only what the model's stream said. */
+ *  status row does not say them: they come from the clock alone, and the row says only what the model's stream said. */
 const DEEPER = ['thinking it over', 'thinking it through', 'deep in thought'] as const;
 const DOUBLING = 2;
 

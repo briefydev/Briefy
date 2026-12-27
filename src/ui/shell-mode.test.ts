@@ -1,6 +1,6 @@
-// Shell mode you can see (task row 85; the owner, 2026-10-07: "so that people understand that they are running shell
-// commands"): a `!` line turns the composer's two rules, its prompt and the `!` to the shell ink — read off the whole
-// frame, the way it reaches the glass — and never while a secret card has the line.
+// Shell mode you can see, so that it is clear a shell command will run: a `!` line turns the composer's two rules, its
+// prompt and the `!` to the shell ink — read off the whole frame, the way it reaches the glass — and never while a
+// secret card has the line.
 import { describe, expect, it } from 'vitest';
 import { wideFrame } from '../evals/frame-fixture.js';
 import { secretTakes, typingShell } from './card-model.js';

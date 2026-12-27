@@ -1,6 +1,6 @@
-// Which regions a write to the client's own state **scrolled** (the owner, 2026-11-11): the scroll mark is lit
-// only while its region moves under your hand (`screens/scroll.ts GLOW`), so the one place that writes the state
-// (`engine/session.ts patch`) asks here what moved. Pure, and it reads nothing but the two states.
+// Which regions a write to the client's own state **scrolled**: the scroll mark is lit only while its region moves
+// under your hand (`screens/scroll.ts GLOW`), so the one place that writes the state (`engine/session.ts patch`) asks
+// here what moved. Pure, and it reads nothing but the two states.
 //
 // A pane held in place while rows arrive under it also changes its `back` (`cockpit-tree.ts anchored`) — the
 // picture did not move, and what arrived is counted `unseen`. A scroll never adds to `unseen`, so that is the

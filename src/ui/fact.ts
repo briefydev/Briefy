@@ -117,8 +117,8 @@ const factBefore = (value: unknown): string => {
 /** What a failed call said, or null for one that did not fail. The dispatcher's `{ error }` is the one shape a
  *  refusal or a throw takes on the wire; its words are said the way a person reads them — the machine's own
  *  prefix and the command echoed back are dropped (`sentences.ts`) — and not clipped to a count's width: the
- *  reason is the whole fact here, and `git init failed: Command failed: git init -q /Users/…` cut off at the path
- *  told the owner nothing (2026-09-21). */
+ *  reason is the whole fact here, and `git init failed: Command failed: git init -q /Users/…` cut off at the path would
+ *  tell the user nothing. */
 export const failureOf = (value: unknown, tool: string): string | null => {
   if (!isRecord(value) || typeof value['error'] !== 'string') return null;
   return gitSaid(plainly(value['error']), tool);

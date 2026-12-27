@@ -1,4 +1,4 @@
-// What a task's checks said, in the one line under its summary (the owner, 2026-11-27: "check what would be best here").
+// What a task's checks said, in the one line under its summary.
 import { describe, expect, it } from 'vitest';
 import { RAN_NOTHING } from '../core/words.js';
 import { checksLine, evidenceCells, evidenceSplit, executionFor, type Verified, type VerifiedCheck } from './verification.js';

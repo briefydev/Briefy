@@ -51,10 +51,9 @@ export type Line =
   | { readonly kind: 'pair'; readonly key: string; readonly ink: 'accent' | 'fail'; readonly verb: string; readonly subject: string; readonly fact: string; readonly result: string; readonly right: string; readonly why?: string; /** The refused command as it was written, its lines kept: the chat shows the first and folds the rest. */ readonly run?: string; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault; /** The task this fact is about: every pair of one task is drawn as one card (task row 62). */ readonly task?: string; /** The task whose liveness fills this row until it settles (C4, C5): `doing` draws the ticking `⎿` line under it, `reading` puts the review's clock in its fact column, `planning` is `doing` for a goal its planner is on (`taskId` the goal's). Dropped by the form that upgrades the row. */ readonly live?: { readonly taskId: string; readonly says: 'doing' | 'reading' | 'planning' }; /** How many of its kind came, where it is output Briefy does not model. */ readonly times?: number }
   /** One quiet line about memory: `# kept: …`. */
   | { readonly kind: 'memo'; readonly text: string }
-  /** The turn's own end, under its answer (the reference CLI's `✻ … · done 11:35`, the owner 2026-09-16): how
-   *  long it took, what it spent and the clock — the working row's own three facts, settled. Only a turn that
-   *  answered in words has one: a task line closes on its block's `╰ #N started`, and a command with a surface
-   *  of its own is said there. */
+  /** The turn's own end, under its answer (the reference CLI's `✻ … · done 11:35`): how long it took, what it spent and
+   *  the clock — the working row's own three facts, settled. Only a turn that answered in words has one: a task line
+   *  closes on its block's `╰ #N started`, and a command with a surface of its own is said there. */
   | { readonly kind: 'ended'; readonly turnId: string; readonly ms: number; readonly tokens: number; readonly at: number; /** How much of the turn's time a card of the chat's waited on you (`card-queue.ts workedOf`), already taken out of `ms`; absent when none. */ readonly waited?: number; /** What Briefy checked of what the turn made (`turn.done` `receipt`). */ readonly receipt?: string; /** The model its vendor said served the turn (`turn.done` `model`); absent where none did. */ readonly model?: string }
   /** A caption of the dry run (task row 54): which stage of the loop just happened, from the daemon's own event. */
   | { readonly kind: 'step'; readonly n: number; readonly of: number; readonly text: string; readonly fail: boolean; /** The task a one-time tip is about: its line goes when that task merges (`news-said.ts`). */ readonly task?: string };
@@ -84,9 +83,9 @@ export type Question = {
   readonly outcomes?: Readonly<Record<string, string>>;
   /** A permission's own facts, so the card draws run/reach/who instead of one flattened sentence (§4a S5). */
   readonly detail?: { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; readonly why?: string | undefined };
-  /** **What the supervisor would have answered** — present only while this repo is in shadow (part E item 3).
-   *  The card is still the owner's and their answer is still what happens; this is the line they read before
-   *  giving it, and the two are compared afterwards. */
+  /** **What the supervisor would have answered** — present only while this repo is in shadow. The card is still the
+   *  user's and their answer is still what happens; this is the line they read before giving it, and the two are
+   *  compared afterwards. */
   readonly shadow?: string;
   /** The repo that asked: its windows open the card, and every other names the repo. Absent on the machine's own. */
   readonly repo?: string;
@@ -123,7 +122,7 @@ export type Screen = Named & {
   readonly elsewhere: readonly Question[];
   /** **When each of the chat's own cards was up** (no `taskId`: a worker's card does not hold the chat's turn): from
    *  when it came to when it left, `to` null while it is still up. A turn's worked time leaves these out, so a turn that
-   *  sat an hour on an unanswered card does not say it worked an hour (owner, 2026-12-04, "Worked for 58m35s"). */
+   *  sat an hour on an unanswered card does not say it worked an hour. */
   readonly waits?: readonly Wait[];
   /** **The cards this client has answered and the daemon has not yet confirmed** (drive row 10). A card used to
    *  stay in `questions` for the whole round trip — drawn, holding the keys, and still the card a typed line
@@ -145,7 +144,7 @@ export type Screen = Named & {
   /** What the front's thread holds (`turn.done` `held`, T67): the bar's gauge. Null until a turn has said it. */
   readonly held: number | null;
   /** The front model's window and the model that served its last turn, as the vendor said them (`turn.done`),
-   *  or the one asked for, said as that; null until one has — the bar then shows no window rather than a default one (the owner, 2026-09-24). */
+   *  or the one asked for, said as that; null until one has — the bar then shows no window rather than a default one. */
   readonly window: number | null;
   readonly served: string | null;
   readonly lastTtftMs: number | null;
@@ -293,8 +292,8 @@ const isTurnEvent = (e: Stamped): e is TurnEvent => TURN_TYPES.has(e.type);
  *  into the conversation, and so did the plan card and the offer to make a folder a repo. */
 const surfaced = (e: Extract<TurnEvent, { type: 'turn.started' }>): Surface | null => {
   if (e.kind !== 'command') return null;
-  // **A phone's read of a room's turns is the phone's own screen** (owner, 2026-11-25): each was a `your phone › /turns
-  // 4818` row and the list under it, four in one short room. A refusal still joins, both halves (`refused`).
+  // **A phone's read of a room's turns is the phone's own screen**, never a `your phone › /turns 4818` row here with
+  // the list under it. A refusal still joins, both halves (`refused`).
   const surface = e.from === PHONE_FROM && e.input.trim().split(/\s+/u)[0] === '/turns' ? 'pane' : surfaceOf(e.input);
   return surface === 'text' ? null : surface;
 };
@@ -468,8 +467,8 @@ const reduceTool = (s: Screen, e: Extract<Rest, { type: 'tool.called' | 'tool.re
   // The call's own sentence takes the status row, its words begun when the model began writing it; what the model said
   // it was doing before it is done.
   if (e.type === 'tool.called') return push({ ...next, doing: null }, { kind: 'call', name: e.name, arg: argOf(e.input), doing: callDoing(e.name, e.input), after: afterDoing(e.name, e.input), undone: failedDoing(e.name, e.input), callId: e.callId, turnId: e.turnId, at: e.at, ...(s.calling?.callId === e.callId ? { said: s.calling.since } : {}), ...(frontLook(e.name, e.input) ? { look: true as const } : {}) });
-  // A refused or failed call is `{ error }` on the wire (`harness/dispatch.ts`), and read as any payload it
-  // painted its one key: `⎿ error`. The words are what a person reads, in the fail ink (the owner, 2026-09-21).
+  // A refused or failed call is `{ error }` on the wire (`harness/dispatch.ts`), and read as any payload it would paint
+  // its one key: `⎿ error`. The words are what a person reads, in the fail ink.
   const failed = failureOf(e.output, e.name);
   const answer = { ms: e.ms, callId: e.callId, at: e.at };
   return push(next, failed === null ? { kind: 'result', fact: factOf(e.output), ...answer, ...didOf(e) } : { kind: 'result', fact: [failed, ...failedMade(e.output)].join(' · '), failed: true, ...refusedIn(e.output), ...answer });

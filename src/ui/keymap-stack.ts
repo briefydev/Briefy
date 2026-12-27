@@ -1,13 +1,11 @@
 // The keys of **the dialog on top** — the one the frame draws (`modal-stack.ts`), and only that one. Split out of
 // `keymap.ts`, which is the router and is held to three hundred lines.
 //
-// The router used to ask every dialog in turn, whether or not it was drawn: the browser, the view, `+`'s box,
-// the row menu, the settings, the picker, the dial — and the card, drawn over all of them, last. A picker open
-// under a card was invisible and asked first, and `pickerKey` answers a letter with `[]`, which the router reads
-// as "taken": the key died. Every letter the owner typed at `#1 is asking … Type your answer` did (the "hanging
-// UI", 16Sept_Problems.md row 13, 2026-09-16). Now the stack says what is on top, and that dialog alone is asked;
-// what it declines goes to the composer, never to a dialog it is covering. The dialogs underneath wait, and get
-// the keys back when it goes.
+// Were the router to ask every dialog in turn, whether or not it is drawn, a picker open under a card would be
+// invisible and asked first, and `pickerKey` answers a letter with `[]`, which the router reads as "taken": every
+// letter typed at `#1 is asking … Type your answer` would die there. So the stack says what is on top, and that dialog
+// alone is asked; what it declines goes to the composer, never to a dialog it is covering. The dialogs underneath wait,
+// and get the keys back when it goes.
 import { browseCommands, confirmKey, dialKey, modalKeys, newTaskKey, rowMenuKey, timelineKey } from './keymap-dialogs.js';
 import { settingsKey } from './settings-keys.js';
 import { commandKey } from './command-keys.js';
@@ -101,12 +99,11 @@ const onTop = (c: KeyContext): Command[] => {
   return topModal(c) === 'command' ? commandKey(asked) : c.key.escape ? escapeKey(asked) : (dialogKey(asked) ?? []);
 };
 
-/** A terminal whose keys you hold — a CLI you drive, a worker's own — has every key, Esc too (the owner's rule of
- *  2026-09-26, `keymap-cockpit.ts ptyKeys`), **unless a dialog you opened is up over it** (`modal-stack.ts
- *  overTerminal`). Then what is drawn is what is asked, as everywhere else (R7): the dialog has the keys, Esc closes
- *  it, and the next key is the terminal's again. The owner clicked `+` in a room, and Esc and every letter went into
- *  the CLI under a box that stayed up (2026-10-01). The leave chord still leaves, and takes you to Briefy (task row
- *  64, `leave-toggle.ts`). */
+/** A terminal whose keys you hold — a CLI you drive, a worker's own — has every key, Esc too (`keymap-cockpit.ts
+ *  ptyKeys`), **unless a dialog you opened is up over it** (`modal-stack.ts overTerminal`). Then what is drawn is what
+ *  is asked, as everywhere else: the dialog has the keys, Esc closes it, and the next key is the terminal's again;
+ *  without that, Esc and every letter would go into the CLI under a box that stays up. The leave chord still leaves,
+ *  and takes you to Briefy (`leave-toggle.ts`). */
 const heldKeys = (c: KeyContext): readonly Command[] => {
   if (leaves(c)) return leaveToggle(c) ?? ptyKeys(c);
   return overTerminal(c) ? [...onTop(c), ...typed(c)] : (closeGuard(c) ?? ptyKeys(c));

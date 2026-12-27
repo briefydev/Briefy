@@ -77,13 +77,13 @@ const checkSaid = (check: VerifiedCheck): string => {
   return [CHECK_MARK[status], clipWords(check.name.replace(/[\s\p{Cc}]+/gu, ' ').trim(), NAME_CHARS), how].filter((part) => part !== '').join(' ');
 };
 
-/** **What a task's checks said, in one line** (the owner, 2026-11-27: "check what would be best here"). Under a
- *  finished task's summary stood three lists — tests run, setup failed, left out — that only a review's own proof test
- *  fills (`review-check.ts`), so an ordinary task read `none recorded` three times and nothing said whether its checks
- *  passed. The line answers that: what failed first, then what has a note, what did not run, then what passed — a run that counted its
- *  tests by name, the other passes past three as a count. '' before any verdict; a verdict with no check says so,
- *  since nothing then stood behind the change. The checks the task's own `.briefy.json` added are on a line of their
- *  own under it (`OWN_LEAD`), each by its mark, its name and what it kept, never among the project's. */
+/** **What a task's checks said, in one line** under a finished task's summary. Three lists there — tests run, setup
+ *  failed, left out — are filled only by a review's own proof test (`review-check.ts`), so an ordinary task would read
+ *  `none recorded` three times with nothing to say whether its checks passed. The line answers that: what failed first,
+ *  then what has a note, what did not run, then what passed — a run that counted its tests by name, the other passes
+ *  past three as a count. '' before any verdict; a verdict with no check says so, since nothing then stood behind the
+ *  change. The checks the task's own `.briefy.json` added are on a line of their own under it (`OWN_LEAD`), each by its
+ *  mark, its name and what it kept, never among the project's. */
 export const checksLine = (verdict: Verified | null | undefined, lead = CHECKS_LEAD): string => {
   if (verdict === null || verdict === undefined) return '';
   const own = verdict.own ?? [];

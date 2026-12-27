@@ -1,14 +1,13 @@
-// What a piece of work is called wherever it is shown (the owner, 2026-10-29: "users should see what is happening or what
-// the agent is working on instead of goals or g121 etc"). Work had an id and no title: none of 1,071 tasks filed in three
-// days had a name, so the board read Briefy's own prompts ("You are reviewing a change, not fixing it…", "Bring your branch
-// into this work (goal g165)…") and the chat read `goal g187`, `#2921`. The leading agent tools give each piece of work a
-// short label of its own words and keep the id for links and commands (a subagent's 3–5 word label, a cloud task's title,
-// a descriptive branch and PR title); so does this, read off the rows already held, with nothing new stored.
-// The daemon's stored rows use the same resolver, every older row titled too.
+// What a piece of work is called wherever it is shown. Work has an id and, mostly, no name: without a title the board
+// would read Briefy's own prompts ("You are reviewing a change, not fixing it…", "Bring your branch into this work
+// (goal g165)…") and the chat `goal g187`. The leading agent tools give each piece of work a short label of its own
+// words and keep the id for links and commands (a subagent's 3–5 word label, a cloud task's title, a descriptive branch
+// and PR title); so does this, read off the rows already held, with nothing new stored. The daemon's stored rows use
+// the same resolver, every older row titled too.
 //
 // A name you gave it wins. Briefy's own work on another's is called by what it does to that work — `Review · …`,
 // `Update from main · …` — never by the prompt it was given; anything else by the first sentence of what it was asked, and
-// a goal by its ask. A brief none of these reads is titled by its first sentence, as the board drew it before.
+// a goal by its ask. A brief none of these reads is titled by its first sentence.
 import { isGoalId } from '../core/goal.js';
 import { parseBriefLine, withoutOneTask } from '../core/intent.js';
 import { shortened, withoutAsides } from '../core/phrase.js';
@@ -43,9 +42,9 @@ const heldIn = (at: Titles): Rows => ({
 /** The few fields a title reads of a row, and no other: a listed row reads each field it does not keep back from the
  *  store, the whole row every time (`task-state.ts`), and a brief of two lines is one of those. */
 const heldRow = (t: TaskRow): Held => ({ brief: t.brief, name: t.name, reviewOf: t.reviewOf, goal: t.goalId ?? '', mode: t.mode, origin: t.origin });
-/** **The daemon's own rows, each read by its key** (2026-11-24): one title copied every task row whole, so each of the
- *  owner's 4,808 was read back from the store once for every field a listing does not keep — 54 MB of saved requests among
- *  them — and the daemon's loop waited. The board is listed only for a goal with no ask of its own (`goalTitle`), and then
+/** **The daemon's own rows, each read by its key**: a title that copied every task row whole would read each back from
+ *  the store once for every field a listing does not keep — for 4,808 tasks, 54 MB of saved requests among them — while
+ *  the daemon's loop waits. The board is listed only for a goal with no ask of its own (`goalTitle`), and then
  *  no row but that goal's is read further. */
 const storedIn = (at: StoredTitles): Rows => {
   const got = <T>(read: Result<T, Error>): T => {
@@ -83,10 +82,10 @@ const doesOf = (t: Held): string | null => {
   return does ?? (t.reviewOf !== null && t.mode === 'review' ? 'Review' : null);
 };
 
-/** **A title is a label, never the whole ask** (the owner, 2026-11-26: "nobody likes to read a lot"): a first sentence
- *  ran to 170 characters, and the chat said it whole — three rows in the link's ink — on every line about that work.
- *  Seventy-two cells is a commit subject's own outer limit, and one row of the chat; the ask itself stays on the work's
- *  card and its report. Cut, it says so: `core/phrase.ts shortened`. */
+/** **A title is a label, never the whole ask**: a first sentence can run to 170 characters, which the chat would say
+ *  whole — three rows in the link's ink — on every line about that work. Seventy-two cells is a commit subject's own
+ *  outer limit, and one row of the chat; the ask itself stays on the work's card and its report. Cut, it says so:
+ *  `core/phrase.ts shortened`. */
 const TITLE_MAX = 72;
 const label = (title: string): string => shortened(title, TITLE_MAX, widthOf);
 
@@ -128,8 +127,8 @@ const taskTitle = (t: Held, at: Reading, depth: number): string => {
 };
 
 /** A goal by its ask; an older one, whose planning was never replayed to this client (`rememberName` hears only what is
- *  replayed on connect, so the owner's chat still read `goal g165 failed`, 2026-10-29), by the first of its own tasks the
- *  client holds — the board's rows carry each task's goal (`tree-board.ts`) — never by Briefy's own work on it. */
+ *  replayed on connect), by the first of its own tasks the client holds — the board's rows carry each task's goal
+ *  (`tree-board.ts`) — never by Briefy's own work on it. */
 const goalTitle = (id: string, at: Reading): string => {
   const ask = at.ask(id);
   if (ask !== '') return at.cut(asked(ask));
@@ -215,12 +214,11 @@ export const titledText = (text: string, titled: Lookup, literals: readonly Span
   const said = new Set<string>();
   for (const m of refs) {
     const id = idOf(m);
-    // **A title is said once** (walk 7, 2026-11-29: one answer drew a goal's 60-character title five times, and
-    // `#24's` as "Fix the lost-update race in src/store.js…'s"): the first mention says the title; a later mention, and
-    // an id a possessive follows, stay the short id the answer wrote. **A later mention never changes an earlier one**:
-    // the first took its id after it — `… (#24)` — once the answer named it again, so a row already drawn was written
-    // over, and the rows under it moved, when the second mention streamed in (`screens/streamed.test.ts`, task row 81).
-    // An id with no title stays as it was said: `#3` is never "planned work" (the owner's pick, 2026-12-12).
+    // **A title is said once**: the first mention says the title; a later mention, and an id a possessive follows, stay
+    // the short id the answer wrote. **A later mention never changes an earlier one**: were the first to take its id
+    // after it — `… (#24)` — once the answer names it again, a row already drawn would be written over, and the rows
+    // under it move, when the second mention streams in (`screens/streamed.test.ts`). An id with no title stays as it
+    // was said: `#3` is never "planned work".
     const title = titled(id);
     const short = title === '' || said.has(id) || POSSESSIVE.test(text.slice(m.index + m[0].length));
     said.add(id);
@@ -258,8 +256,7 @@ const saidOnce = (before: string, shown: string): string => {
 const withoutKind = (prev: Cell, cell: Cell, titled: Lookup, o: { readonly literal: boolean }): Cell =>
   !o.literal && cell.link === undefined && KIND_BEFORE.test(prev.text) && shownId(cell.text, titled) !== cell.text ? { ...prev, text: prev.text.replace(KIND_BEFORE, '') } : prev;
 
-/** **The cells as they are drawn**: every id they say as its work's title (the owner, 2026-10-29: "users should see what is
- *  happening or what the agent is working on instead of goals or g121 etc"), and where the first one stands — its title,
+/** **The cells as they are drawn**: every id they say as its work's title, and where the first one stands — its title,
  *  or the id as said where it has none — so the row's press opens that work. A cell that already links keeps its words.
  *  Already rendered rows only find their press, on the first id they say. */
 export const titledCells = (cells: readonly Cell[], titled: Lookup, o: { readonly rendered?: boolean } = {}): { readonly cells: readonly Cell[]; readonly first: Said | null } => {

@@ -1,10 +1,10 @@
-// `ctrl+q` as a toggle between Briefy and the CLI you drive (task row 64, the owner's design) — in a CLI, the chord
-// `keys.json` binds to leave is the same key. In a CLI it gives the keys back as it always did and goes to the Briefy tab,
-// the CLI running on; on the Briefy tab it goes back to the CLI tab you left that way, while its CLI is still open, and
-// hands it the keys as `^A a` does; on any other tab it goes to the Briefy tab. With nowhere to go it is the chord it
-// was before. **A card waiting for you comes first** (cards follow their work, 2026-10-05): the key opens it here, on no
-// tab jump (`card-home.ts summon`). **In a room it opens Briefy's line over the CLI** (2026-10-05, `room-keys.ts`), and
-// from that line it goes on to the Briefy tab. Pure: a key and the state in, commands out.
+// `ctrl+q` as a toggle between Briefy and the CLI you drive — in a CLI, the chord `keys.json` binds to leave is the
+// same key. In a CLI it gives the keys back and goes to the Briefy tab, the CLI running on; on the Briefy tab it goes
+// back to the CLI tab you left that way, while its CLI is still open, and hands it the keys as `^A a` does; on any
+// other tab it goes to the Briefy tab. With nowhere to go it only gives the keys back. **A card waiting for you comes
+// first** (cards follow their work): the key opens it here, on no tab jump (`card-home.ts summon`). **In a room it
+// opens Briefy's line over the CLI** (`room-keys.ts`), and from that line it goes on to the Briefy tab. Pure: a key and
+// the state in, commands out.
 import type { Command, KeyContext, Ui } from './keymap.js';
 import { attachTo, detach } from './keymap-cockpit.js';
 import { workerOfTab } from './cockpit-tree.js';

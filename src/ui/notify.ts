@@ -43,6 +43,6 @@ export const FOCUS_OUT = '\u001b[O';
 export const focusReport = (input: string, report: string): boolean => input === report || input === report.slice(1);
 
 /** A terminal's answer to the kitty keyboard query (`CSI ? flags u`) when it lands after Ink stopped waiting for
- *  it: Ghostty answered after Ink's 200 ms and `[?0u` was typed into the draft, so the `/` after it opened no
- *  menu (R27, the owner). Ink strips the escape, so the bare form is the one that arrives. */
+ *  it: Ghostty answered after Ink's 200 ms and `[?0u` was typed into the draft, so the `/` after it opened no menu. Ink
+ *  strips the escape, so the bare form is the one that arrives. */
 export const KITTY_REPLY = /^\u001b?\[\?\d+(?:;\d+)*u$/u;

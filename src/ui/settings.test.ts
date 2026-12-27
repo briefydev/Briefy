@@ -140,8 +140,8 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(acts(press({ at: WORK_EFFORT, key: { meta: true }, input: '2' }))).toEqual([quietly('/effort low')]);
   });
 
-  // 2026-12-12 (the owner: settings "extremely vague"): a choice says its default, one set to another wears • after its
-  // name, and `r` puts it back; how full-auto sends work to GitHub, once only `/github`, is a row of its own.
+  // A choice says its default, one set to another wears • after its name, and `r` puts it back; how full-auto sends
+  // work to GitHub is a row of its own.
   it('says each choice’s default, marks a changed one, and `r` puts it back; Send to GitHub is a row', () => {
     const drawn = (s: SettingsInput, id: string): string => dialogText(s, rowAt('work', id));
     // No effort is the default: Briefy passes none, and each CLI keeps the level its own settings give.
@@ -175,8 +175,8 @@ describe('changing: ←→ along a row, ↵ the row\'s one act', () => {
     expect(press({ at, key: { return: true }, s })).toEqual([{ type: 'call', method: 'phone.remove', params: { keyId: 'k2' } }]);
   });
 
-  // 2026-12-12 (the owner: "we can remove some which users wont need"): rows a user never needs are gone — each still a
-  // command — and rows that act only in one setup are on screen only there.
+  // Rows a user never needs are not here — each is a command — and rows that act only in one setup are on screen only
+  // there.
   it('has no row a user never needs, and shows a row only where it can act', () => {
     const ids = TABS.flatMap(rowsOf).map((r) => r.id);
     for (const gone of ['learn', 'plans', 'boost', 'masked', 'signins', 'terminal']) expect(ids, gone).not.toContain(gone);
@@ -384,7 +384,7 @@ describe('a ceiling: typed, kept as the rule that sets it', () => {
   });
 });
 
-// The owner, 2026-10-10 (task row 127): "it should show composer inside the modal and not take a user to briefy composer".
+// A value is typed inside the dialog, never in Briefy's composer.
 describe('a branch and a server: typed in the row, never left in the composer', () => {
   it('target branch: ↵ types in the row; a space does not fit a branch; ↵ keeps it for this project; blank takes it back', () => {
     const into = rowAt('rules', 'rules-into');
@@ -466,7 +466,7 @@ describe('no row is a second way to change a setting', () => {
   });
 });
 
-// The owner, 2026-10-08 (task row 97): "some texts are getting cut" — about › your CLIs ended in `gemini…`.
+// No value is cut: about › your CLIs must not end in `gemini…`.
 /** About's `your CLIs` row drawn on `drives`, `wide` columns: the dialog, its lines, where the row starts, its first three lines. */
 const drivesRow = (drives: SettingsView['drives'], wide: number) => {
   const s: SettingsInput = { ...SETTINGS_DEMO, view: SETTINGS_DEMO.view === null ? null : { ...SETTINGS_DEMO.view, drives } };

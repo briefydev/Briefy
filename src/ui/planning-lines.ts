@@ -1,5 +1,5 @@
-// A goal's planning line in the chat (the owner, 2026-10-23: the chat sat blank ~50 s after "planning … the plan card
-// follows"): where it stands in the transcript, kept apart from `state.ts`, which owns the lines and hands its own `push`.
+// A goal's planning line in the chat, which would sit blank ~50 s after "planning … the plan card follows" without it:
+// where it stands in the transcript, kept apart from `state.ts`, which owns the lines and hands its own `push`.
 import type { Stamped } from '../core/events.js';
 import type { Line, Screen } from './state.js';
 

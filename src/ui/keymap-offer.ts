@@ -12,10 +12,10 @@ export const offerKeys = (c: Pick<KeyContext, 'ui' | 'focus' | 'busy' | 'popup' 
 
 type OfferContext = Pick<KeyContext, 'ui' | 'focus' | 'busy' | 'popup' | 'chips'>;
 
-/** **Where you stand on the offer, or null: typing always types** (the owner, 2026-11-12). An offer's letters, numbers
- *  and Enter used to be its own on any empty line, so the first key of a line you meant to type ran a command — `m` of
- *  `make it faster` merged a task, `p` paused one. Now the line is yours until you step onto the offer with `↓`; then
- *  its keys are its own, and `↑` off its first option or Esc gives the line back. */
+/** **Where you stand on the offer, or null: typing always types**. Were an offer's letters its own on any empty line,
+ *  the first key of a line you mean to type would run a command — `m` of `make it faster` would merge a task, `p` pause
+ *  one. So the line is yours until you step onto the offer with `↓`; then its keys are its own, and `↑` off its first
+ *  option or Esc gives the line back. */
 const stoodOn = (c: OfferContext): number | null => (offerKeys(c) ? offerOnOf(c.ui, c.chips) : null);
 
 /** **Whether the offer's letters run now**: the offer could have the keys, and you stand on it or the dry run is on
@@ -62,10 +62,9 @@ const walked = (c: OfferContext & Pick<KeyContext, 'key'>, o: { readonly at: num
   return [patch({ offerOn: { at: o.at, index: Math.min(last, o.on + (c.key.upArrow ? -1 : 1)) } })];
 };
 
-/** **The offer's own keys on an empty line**: a number takes its option at once, as the reference dialogs take one
- *  (the owner, 2026-11-30: "let numbers choose straight away" — pressed before `↓`, a number did nothing). `↓` steps
- *  onto it, and from there ↑/↓ walk the `→`. Until you step on, ↑ is the line's own (history, a waiting line). A letter
- *  is still typed (`lettersRun`), and a digit after anything typed is typed: this runs only on an empty line
+/** **The offer's own keys on an empty line**: a number takes its option at once, as the reference dialogs take one. `↓`
+ *  steps onto it, and from there ↑/↓ walk the `→`. Until you step on, ↑ is the line's own (history, a waiting line). A
+ *  letter is still typed (`lettersRun`), and a digit after anything typed is typed: this runs only on an empty line
  *  (`keymap-cockpit.ts emptyDraftKey`). */
 export const decisionKey = (c: OfferContext & Pick<KeyContext, 'key' | 'input'>): Command[] | null => {
   const at = c.chips[0]?.at;

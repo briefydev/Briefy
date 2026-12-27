@@ -23,7 +23,7 @@ describe('the breakpoint inbox (rooms task row 6)', () => {
     expect(holdingKeys({ focus: 'pty', attached: null })).toBe(false);
   });
 
-  // The owner, 2026-10-13: "why do i still see briefy composer by default when an agent is working".
+  // Briefy's composer is not shown by default while an agent works.
   it('a worker’s tab with no terminal is its bar alone while its line is quiet — a room, a word to say, an open dock or the Briefy tab keep the line', () => {
     const { ui, cockpit, tasks } = workerTab();
     expect(barAlone(ui, { quiet: true, tasks })).toBe(true);
@@ -40,8 +40,8 @@ describe('the breakpoint inbox (rooms task row 6)', () => {
     expect([inviting('Ask Briefy, or / for commands'), inviting('Add a follow-up, or / for commands'), inviting(ASKING_WHY), inviting('Message #7')]).toEqual([true, true, false, false]);
   });
 
-  // The owner, 2026-10-14: after ^Q the card grows from the bar over the agent's last rows — never resizing it — and on
-  // a worker's tab the same; on the Briefy tab it grows in the chat.
+  // After ^Q the card grows from the bar over the agent's last rows — never resizing it — and on a worker's tab the
+  // same; on the Briefy tab it grows in the chat.
   it('raises the line over the pane for a card summoned over a terminal, or on a worker’s tab folded to its bar — never on the Briefy tab', () => {
     const { ui, cockpit, tasks } = workerTab();
     expect(lineRises(ui, tasks)).toBe(true);

@@ -1,5 +1,4 @@
-// What the settings dialog holds (2026-10-01; the owner: "show all briefy settings … extremely nice and extremely
-// helpful … no confusion at all"): the kinds of row, what each reads, and the two doors a change goes through. The
+// What the settings dialog holds: the kinds of row, what each reads, and the two doors a change goes through. The
 // rows themselves are `settings-rows.ts`; `screens/settings-dialog.ts` lays them out and `settings-keys.ts` answers
 // the keys. Three rules keep the dialog clear, and every row here is written to them:
 //
@@ -13,7 +12,7 @@
 // line runs, answered by the same table with no turn (`settings.set`, `harness/settings-handlers.ts`) — or the dial's
 // own call, or the client's own switch. A row whose answer is a card, a link or a list runs its line in the
 // conversation, where the answer can be read. A ceiling, the branch work lands on and a server of yours are typed in
-// the row itself — never a line left in the composer (task row 127) — and kept as the line that sets them, quietly.
+// the row itself — never a line left in the composer — and kept as the line that sets them, quietly.
 import type { BrowserState } from '../browser/protocol.js';
 import type { FrontListResult, SettingsKeep, SettingsView } from '../core/rpc.js';
 import type { SettingPatch } from '../core/setting.js';
@@ -21,9 +20,9 @@ import type { Theme } from '../core/theme.js';
 import type { Command, Ui } from './keymap.js';
 
 /** Everything a row reads: the daemon's answer (`settings.get`, null until it comes) and what this client holds. */
-/** The wheel as this window is set (the look tab; the owner, 2026-11-11), part of the client's own state: the rows
- *  one notch moves — absent is the desktop's own step, `UI.wheelLines` — and whether a long, fast spin gathers
- *  pace (`engine/wheel.ts BOOST`) — absent is on. */
+/** The wheel as this window is set (the look tab), part of the client's own state: the rows one notch moves — absent is
+ *  the desktop's own step, `UI.wheelLines` — and whether a long, fast spin gathers pace (`engine/wheel.ts BOOST`) —
+ *  absent is on. */
 export type WheelSet = { readonly wheelRows?: number; readonly wheelBoost?: boolean };
 
 export type SettingsInput = {
@@ -54,8 +53,8 @@ type Named = {
   readonly name: string;
   /** What the setting is for, in one line: the first thing said under the list while the bar is on the row. */
   readonly help: string;
-  /** The third line under the list (2026-12-12, the owner: "extremely precise"): when a change applies, after the
-   *  default where the row has one — `Default: on · applies to the next task`, as the coding CLIs' `Manual (default)`. */
+  /** The third line under the list: when a change applies, after the default where the row has one — `Default: on ·
+   *  applies to the next task`, as the coding CLIs' `Manual (default)`. */
   readonly applies?: string | ((s: SettingsInput) => string);
   /** What `?` adds to the help and the value: the edge a row does not say in its three lines. */
   readonly details?: string | ((s: SettingsInput) => string);
@@ -80,8 +79,8 @@ export type ChoiceRow = Named & {
   readonly here?: (s: SettingsInput) => boolean;
   /** ↵ where it means more than "the next one": the dial's `switch full-auto on`, when the daemon offers it. */
   readonly enter?: (s: SettingsInput) => { readonly verb: string; readonly commands: readonly Command[] } | null;
-  /** Briefy's own choice where you made none (2026-12-12, the owner: "extremely vague"): the help line says it, and a
-   *  row set to another is marked, as Gemini CLI's and VS Code's settings mark what you changed. */
+  /** Briefy's own choice where you made none: the help line says it, and a row set to another is marked, as Gemini
+   *  CLI's and VS Code's settings mark what you changed. */
   readonly standard?: string;
   /** Why the environment holds the row at its value — `BRIEFY_MOTION=off` — or ''. Held, a key changes nothing and the
    *  row is not marked as changed by you. */
@@ -104,8 +103,8 @@ export type GoRow = Named & {
   readonly more: (s: SettingsInput) => string;
 };
 
-/** A value you type in the row itself — a ceiling, a branch, a server of yours (task row 127; the owner, 2026-10-10: "it
- *  should show composer inside the modal and not take a user to briefy composer") — kept as the line that sets it. */
+/** A value you type in the row itself — a ceiling, a branch, a server of yours, typed inside the dialog and never in
+ *  Briefy's composer — kept as the line that sets it. */
 export type TypedRow = Named & {
   readonly kind: 'typed';
   readonly shown: (s: SettingsInput) => Shown;

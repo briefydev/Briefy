@@ -16,13 +16,12 @@ import { ageDue } from './paint/living.js';
  *  overTerminal`, `keymap-stack.ts firstKeys`). */
 export const holdingKeys = (ui: Pick<Ui, 'focus' | 'attached'>): boolean => ui.focus === 'pty' && ui.attached !== null;
 
-/** The dock is its bar alone: a terminal holds the keys, or **a worker's tab has no terminal and its line has nothing to
- *  say** (the owner, 2026-10-13: "why do i still see briefy composer by default when an agent is working"). An API key
- *  worker, or a CLI worker you have not opened, is only its pane, and Briefy's empty line folded under it read as the
- *  agent's own. `quiet`: nothing typed and the line would say only its invitation (`derive.ts inviting`) — a question the
- *  review asks, a card, a worker addressed keep it. The keys stay on the line, unseen: the first one typed opens it with
- *  that key on it. A room keeps its line (its CLI holds the keys, or Briefy's line is open over it), and so does an open
- *  dock, a history search or the deck. */
+/** The dock is its bar alone: a terminal holds the keys, or **a worker's tab has no terminal and its line has nothing
+ *  to say**. An API key worker, or a CLI worker you have not opened, is only its pane, and Briefy's empty line folded
+ *  under it would read as the agent's own. `quiet`: nothing typed and the line would say only its invitation
+ *  (`derive.ts inviting`) — a question the review asks, a card, a worker addressed keep it. The keys stay on the line,
+ *  unseen: the first one typed opens it with that key on it. A room keeps its line (its CLI holds the keys, or Briefy's
+ *  line is open over it), and so does an open dock, a history search or the deck. */
 export const barAlone = (ui: Pick<Ui, 'focus' | 'attached' | 'cockpit' | 'search' | 'deck'>, o: { readonly quiet: boolean; readonly tasks: Tasks }): boolean => holdingKeys(ui) || (o.quiet && workerBar(ui, o.tasks));
 
 type Tasks = Readonly<Record<string, { readonly room?: boolean } | undefined>>;
@@ -34,8 +33,8 @@ const workerBar = (ui: Pick<Ui, 'cockpit' | 'search' | 'deck'>, tasks: Tasks): b
   return task !== undefined && task.room !== true && ui.search === null && !ui.deck;
 };
 
-/** **Where a card's line rises over the pane** rather than opening the dock under it (the owner, 2026-10-14: "never resize
- *  the agent's terminal"): a terminal you summoned a card over (`card-home.ts summon` keeps `keysBack`), or a worker's tab
+/** **Where a card's line rises over the pane** rather than opening the dock under it, which would resize the agent's
+ *  terminal: a terminal you summoned a card over (`card-home.ts summon` keeps `keysBack`), or a worker's tab
  *  whose dock is its bar. With a card in the tray there (`cockpit-talk.ts risen`), the dock keeps the bar's rows — the
  *  program under it keeps its size, so it never redraws — and the line, in the composer's glass, and the tray over it are
  *  drawn over the pane's last rows (`layout.ts rise`). Answered or put away, the tray shrinks away and the keys go back.

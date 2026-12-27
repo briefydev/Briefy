@@ -14,13 +14,12 @@ const permission = (input?: unknown): Question => ({
 });
 
 describe('the one card model (S5, S6)', () => {
-  // `allow` reads `yes`, not `once`: the cost column beside it already says "this once", and a label that
-  // repeated it was one of the words the owner cut from the card (2026-09-04).
-  // Two forms, because the two surfaces have different room: the floor's card gives each answer a line and
-  // reads it as a sentence; the room's inline card puts them all on one line and takes the one-word form.
+  // `allow` reads `yes`, not `once`: the cost column beside it already says "this once", and a label that repeats it
+  // says nothing. Two forms, because the two surfaces have different room: the floor's card gives each answer a line
+  // and reads it as a sentence; the room's inline card puts them all on one line and takes the one-word form.
   it('draws a permission as a sentence a line, with a one-word form for the inline card', () => {
     const bare = choicesFor(permission());
-    // The words row is the refusal it is, in the reference CLI's own words (the owner, 2026-09-16).
+    // The words row is the refusal it is, in the reference CLI's own words.
     expect(bare.map((c) => `${c.key} ${c.label}`)).toEqual(['y Yes, once', 'a Yes, and remember this', 'n No, nothing runs', 's No, and tell it what to do differently']);
     // The words row's short form is what the key row reads beside `space` — one reading for every choice (D6).
     expect(bare.map((c) => c.short)).toEqual(['once', 'always', 'no', 'answer in words']);
@@ -47,7 +46,7 @@ describe('the one card model (S5, S6)', () => {
     const plan: Question = { questionId: 'q1', text: 'goal…', options: ['start', 'not yet'], kind: 'plan' };
     // A plan-kind card takes words too, so it offers the same `s say` row the permission does.
     expect(choicesFor(plan).map((c) => c.key)).toEqual(['1', '2', 's']);
-    // `y` answers as `y` on the wire and reads as the word — `y yes  n no`, never `y y  n n` (the owner's screenshot).
+    // `y` answers as `y` on the wire and reads as the word — `y yes  n no`, never `y y  n n`.
     const yn: Question = { questionId: 'q3', text: 'undo this?', options: ['y', 'n'] };
     expect(choicesFor(yn).map((c) => `${c.key} ${c.label} → ${c.answer}`)).toEqual(['y Yes → y', 'n No → n']);
     expect(choicesFor(yn).map((c) => c.short)).toEqual(['yes', 'no']);
@@ -70,9 +69,9 @@ describe('the one card model (S5, S6)', () => {
     expect(typedHint(plan)).toContain('feedback');
   });
 
-  // D6 (the owner, 2026-09-16): the plan dialog's legend said `run it · run with cards · say what to change` over
-  // rows that said `Yes, and use auto mode · Yes, manually approve edits · No, drop this plan`, and `3` dropped
-  // the plan. The goal's plan card reads the daemon's own table for its rows, its short forms and its words row.
+  // The plan dialog's legend must say what its rows say, never `run it · run with cards · say what to change` over
+  // `Yes, and use auto mode · Yes, manually approve edits · No, drop this plan`. The goal's plan card reads the
+  // daemon's own table for its rows, its short forms and its words row.
   it("draws the goal's plan card from the one table the daemon offers its answers from", () => {
     const plan: Question = { questionId: 'q4', text: 'plan for …', options: PLAN_ANSWERS.map((a) => a.answer), kind: 'plan', input: { tasks: [] } };
     const rows = choicesFor(plan);
@@ -90,8 +89,8 @@ describe('when a card is addressed — one reading for the keys, the router and 
   const fresh = { answering: null, choice: 0, cardHidden: null };
 
   it('is addressed the moment its bar stands on the field, which is where a words-only card begins', () => {
-    // The owner's card had one row, "▸ Type your answer", with the bar on it — and the line typed under it was
-    // filed as task #2. A bar on the field is an address whether or not a key put it there.
+    // A card with one row, "▸ Type your answer", has the bar on it, and the line typed under it is its answer, not a
+    // new task. A bar on the field is an address whether or not a key put it there.
     expect(addressedCard(fresh, free)).toBe(true);
     expect(addressedCard(fresh, permission())).toBe(false);
     // The permission card's field is its last walkable row: walked there, the same card is addressed.
