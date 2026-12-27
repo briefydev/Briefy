@@ -161,7 +161,7 @@ describe('a running task on another model (task row 50)', () => {
 
 afterEach(() => { vi.useRealTimers(); setCatalog(EMPTY_CATALOG); });
 
-/** The owner's reply to the one card, and what it leaves: the word kept, whether the task moved, the cards asked and still up. */
+/** The user's reply to the one card, and what it leaves: the word kept, whether the task moved, the cards asked and still up. */
 type Reply = {
   readonly answer: string; readonly reply: (asker: Asker) => unknown; readonly line: readonly string[]; readonly allows: boolean; readonly fails: boolean;
   readonly saves: readonly unknown[]; readonly kept: string; readonly moved: boolean; readonly cards: number; readonly up: number;
@@ -180,8 +180,8 @@ const REPLIES: readonly Reply[] = [
 ];
 
 describe('capacity keeps the task on its login and session', () => {
-  // One card for every task and repo now, kept in the config, where each native task had its own card remembered in
-  // memory: the owner said once whether a task may leave a model that is down (#2585, #2624, #2572).
+  // One card for every task and repo, kept in the config: the user says once whether a task may leave a model that is
+  // down.
   it.each(REPLIES)('asks once, for every task, whether a task may leave a model that is down: $answer', async (c) => {
     vi.useFakeTimers();
     setCatalog({ at: 'today', families: { 'codex-native-thread': [...c.line], 'codex-thread': SOL } });
@@ -226,11 +226,11 @@ describe('capacity keeps the task on its login and session', () => {
     await vi.runAllTimersAsync();
     const result = await running;
     expect([save.mock.calls, kept]).toEqual([c.saves, c.kept]);
-    // Four turns on the first model, and four more on the next one only where the owner said move.
+    // Four turns on the first model, and four more on the next one only where the user said move.
     expect([t.seen.models, turn.mock.calls.length]).toEqual(c.moved ? [['gpt-6-sol'], 8] : [[], 4]);
     expect(notices.filter((n) => n === '#7 gpt-6.1-sol at capacity: on gpt-6-sol')).toHaveLength(Number(c.moved));
     expect(notices.filter((n) => n.startsWith('#7 model fallback “Move to the next model” was not saved (disk full)'))).toHaveLength(Number(c.fails));
-    // A task spawned while the model is down goes where the owner said, and its row says so.
+    // A task spawned while the model is down goes where the user said, and its row says so.
     expect(capacity.model('codex-native', 'gpt-6.1-sol', '8')).toBe(c.moved ? 'gpt-6-sol' : 'gpt-6.1-sol');
     expect(notices.filter((n) => n === '#8 gpt-6.1-sol at capacity: on gpt-6-sol')).toHaveLength(Number(c.moved));
     expect(result.leg.error).toContain('paused');
@@ -280,7 +280,7 @@ describe('capacity keeps the task on its login and session', () => {
     let calls = 0;
     let recovered = false;
     await t.switcher.switch('7', { adapter: 'raw-openai', effort: 'xhigh' });
-    // The owner's kept `move`: no card, and every move said on its row.
+    // The user's kept `move`: no card, and every move said on its row.
     const capacity = taskCapacity({ store, bus, asker, config: () => ({ modelFallback: 'move' }) }, t.switcher, () => false);
     const progress = (taskId: string, lease: Lease): Progress => {
       store.ensureTask(taskId, 'do the task', 'implement');
@@ -401,7 +401,7 @@ describe('capacity keeps the task on its login and session', () => {
     { why: 'live refusal', line: LINE, turns: 4, problems: 1, models: ['gpt-5.4'], ask: ASKED, error: 'live fallback gpt-5.4 refused: model unavailable' },
     { why: 'stopped', line: LINE, turns: 1, problems: 0, models: [], ask: ASKED, error: '529 overloaded' },
     { why: 'ordinary error', line: LINE, turns: 1, problems: 0, models: [], ask: undefined, error: 'invalid request' },
-    // The owner's wait pauses the task where it stands: no problem card, no failure.
+    // The user's wait pauses the task where it stands: no problem card, no failure.
     { why: 'kept waiting', line: LINE, turns: 4, problems: 0, models: [], ask: ASKED, error: 'paused gpt-5.5 at capacity: 529 overloaded; resume when capacity returns; /resume to continue' },
   ])('refuses unsafe fallback or stops waiting: $why', async (c) => {
     vi.useFakeTimers();

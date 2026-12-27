@@ -1,12 +1,12 @@
-// Test-only: how a test weighs a reader of text someone else wrote (row 41). One ladder for the readers of a raw line
+// Test-only: how a test weighs a reader of text someone else wrote. One ladder for the readers of a raw line
 // (`front-speed.test.ts`), the readers of long output (`output-speed.test.ts`) and a key pressed on a long draft
-// (`ui/draft-speed.test.ts`), so all three are held to one rule (R7).
-// **Weighed in reads, never in milliseconds** (the owner's rule 3, 2026-10-18): a clock read under a full suite's load
-// timed the machine, not the reader — 116 to 119 ms at 128k on a draft that takes 9 alone. A reader is weighed
-// by what the builtins it calls are handed: the characters a regex or a string method scans or makes, the elements an
-// array method visits, each step of a loop over a string, an array, a map or a set. One line weighs the same on every
-// machine at any load. What one regex does inside a single scan is no count's: `regexp/no-super-linear-*`
-// (eslint.config.js) reads every product regex for that shape.
+// (`ui/draft-speed.test.ts`), so all three are held to one rule.
+// **Weighed in reads, never in milliseconds**: a clock read under a full suite's load times the machine, not the reader
+// — 116 to 119 ms at 128k on a draft that takes 9 alone. A reader is weighed by what the builtins it calls are handed:
+// the characters a regex or a string method scans or makes, the elements an array method visits, each step of a loop
+// over a string, an array, a map or a set. One line weighs the same on every machine at any load. What one regex does
+// inside a single scan is no count's: `regexp/no-super-linear-*` (eslint.config.js) reads every product regex for that
+// shape.
 import { writeFileSync } from 'node:fs';
 
 export type Read = (text: string) => unknown;

@@ -1,8 +1,8 @@
-// What a task watcher notices while a worker runs (pain 9/13): the served model changing under a task, and the tokens it
-// spends, counted for its row and never a reason to stop it (2026-12-15: a count of tokens is not money, and on a plan
+// What a task watcher notices while a worker runs: the served model changing under a task, and the tokens it
+// spends, counted for its row and never a reason to stop it (a count of tokens is not money, and on a plan
 // nothing is billed; the dollars are the day's and the goal's, `gate.ts`, `ceiling.ts`). A full
 // context is the worker CLI's own: it compacts its session itself, and nothing here hands a task over for it. What the
-// worker says, how often one failure repeats and how many legs it runs are never grounds to stop it (owner, 2026-12-13).
+// worker says, how often one failure repeats and how many legs it runs are never grounds to stop it.
 
 /** `why`: the longer form the transcript keeps and no row draws (`task.alert` carries it the same way). */
 export type Alert = { readonly kind: 'model-mismatch'; readonly detail: string; readonly why?: string };

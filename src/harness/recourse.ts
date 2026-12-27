@@ -1,7 +1,7 @@
 import { hashOf } from '../core/prefix.js';
 import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type DurableRefusals } from './retry-limits.js';
 // What becomes of a report the verifier refused: the judge's call (`arbiter.ts`), never the loop's. It answers `retry(note)`
-// · `accept` · `ask` · `kill`: the note is what the next leg reads, an accept is said in the digest, an ask is the owner's
+// · `accept` · `ask` · `kill`: the note is what the next leg reads, an accept is said in the digest, an ask is the user's
 // card, and a kill ends the task as a spent loop does, which the light worker's hand-back (`relight.ts`) reads. The same
 // check failing twice with the same output never runs a third time (`arbiter.ts mayRetry`), whatever a worker argues.
 //
@@ -22,7 +22,7 @@ import { inSeries } from '../core/series.js';
 
 /** What this reads of the runner and the task: named, so a test can hand it exactly that. `onBase`: a test seam — absent,
  *  the refused checks are run on the commit the task started from. */
-type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked'> & { readonly onBase?: ReadBase; /** The owner's own word sent it back: its attempts start over. */ readonly renew?: () => void };
+type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked'> & { readonly onBase?: ReadBase; /** The user's own word sent it back: its attempts start over. */ readonly renew?: () => void };
 export type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'> & { readonly lease?: Pick<Progress['lease'], 'open'> | undefined };
 /** What a prompt adds where the dial would have settled it, and this worker's is not the dial's to settle. */
 const whyAsked = (o: Pick<Deps, 'nobodyAsked'>, p: Pick<Task, 'lease'>): string => (o.nobodyAsked?.() === true && !o.nobodyAsked(p.lease) ? `\n${NOT_DIALLED_HERE}` : '');
@@ -69,7 +69,7 @@ const lateSaid = (v: Verification): { readonly late: string; readonly text: stri
 /** Refused by timeouts alone: the verdict says so, or every red check only ran past its time. */
 const lateOnly = (v: Verification): boolean => v.timedOut === true || (names(v).length > 0 && v.checks.every((c) => c.ok || lateAlone(c)));
 
-/** One card raised for a task, and what came back: a choice, the owner's own words, or why nobody answered. The wait
+/** One card raised for a task, and what came back: a choice, the user's own words, or why nobody answered. The wait
  *  is the one every card has (`WORKER.askTimeoutMs`); past it the card is withdrawn. Shared by the verifier's
  *  refusal (below) and a worker's reported conflict (`conflict.ts`). */
 export const cardSaid = async (o: Pick<Deps, 'asker' | 'nobodyAsked'>, p: Pick<Task, 'taskId' | 'lease'>, c: { readonly here?: true | undefined; readonly toWorker?: true; readonly id: string; readonly text: string; readonly choices: readonly string[]; readonly does: Readonly<Record<string, string>> }): Promise<string> => {
@@ -86,7 +86,7 @@ export const cardSaid = async (o: Pick<Deps, 'asker' | 'nobodyAsked'>, p: Pick<T
 /** No answer that decides anything: nobody there, the card withdrawn, or no client to draw it. */
 export const unanswered = (said: string): boolean => said === NO_CLIENT || said === WITHDRAWN;
 
-/** The card, when the judge says the owner has to decide: the check and its tail, and the three keys. Past the wait,
+/** The card, when the judge says the user has to decide: the check and its tail, and the three keys. Past the wait,
  *  and with nobody there, the refusal stands as a kill. **Null when the dial took the card** (`dialTakes`): full-auto
  *  raises no such card, so the judge answers again as it would have under full-auto — with nobody to ask. */
 const asked = async (o: Deps, p: Task, v: Verification, round: number): Promise<Recourse | null> => wordOf(await cardOf(o, p, { v, round }));
@@ -113,7 +113,7 @@ const wordOf = (said: string): Recourse | null => {
   return { kind: 'retry', note: said };
 };
 
-/** The judge's word, performed. An accept is a decision briefy made for the owner, said where every such
+/** The judge's word, performed. An accept is a decision briefy made for the user, said where every such
  *  decision is said (`supervisor.decided`, the digest); a kill is the loop's own ending with the judge's reason
  *  after it, under the prefix the light worker's hand-back reads (`verify.ts wasRefused`). */
 /** The judge's word once the card, if any, has been answered: an `ask` is no longer one of them. */
@@ -141,7 +141,7 @@ const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { reado
 };
 
 /** The card a verdict nothing judged raises: send it back, or take it. No kill and no judge, and no clock withdraws it —
- *  the task waits on the owner, the card raised again if the last client went before answering. */
+ *  the task waits on the user, the card raised again if the last client went before answering. */
 const ownerSaid = async (o: Deps, p: Task, c: { readonly kind: string; readonly text: string; readonly retry: string; readonly held: string; readonly again: string }, taken: (why: string) => Next): Promise<Next> => {
   for (;;) {
     const said = await o.asker.ask(c.text, ['retry', 'accept'], { id: cardId(c.kind, p.taskId), taskId: p.taskId, kind: 'question', stopsWithTask: true, consequences: { retry: c.retry, accept: 'takes the work as done' } });
@@ -158,7 +158,7 @@ const ownerSaid = async (o: Deps, p: Task, c: { readonly kind: string; readonly 
 const unasked = (v: Verification, taken: (why: string) => Next): Next =>
   taken(v.timedOut === true && v.checks.some((c) => c.scoped === true && c.ok && c.ungated !== true) ? SCOPED_PASSED : 'it ran past its time and failed nothing, and no scoped run of it passed');
 /** **Refused by checks killed at their cap, and by nothing else**: never a failed task. In full-auto, work whose scoped
- *  checks passed is taken, said so; otherwise the owner's card. */
+ *  checks passed is taken, said so; otherwise the user's card. */
 const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next> => {
   const { late, text, again } = lateSaid(v);
   const taken = (why: string): Next => {
@@ -172,7 +172,7 @@ const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next>
 /** **An honest empty branch**: the report claims no change, and all that refuses it is `committed`, saying the branch holds
  *  nothing (`verify.ts Check.empty`). The summary's first line is what its note quotes, whatever its words. */
 const noChangeReason = ({ v, report }: Refused): string | undefined => (claimedBy(report) === 0 && v.checks.some((c) => !c.ok) && v.checks.every((c) => c.ok || c.empty === true) ? (report.summary.trim().split('\n')[0]?.trim() ?? '') : undefined);
-/** An honest empty branch ends with its report and a note: its first line, the checks green on the unchanged tree, and `red`, the ones the owner took it over. */
+/** An honest empty branch ends with its report and a note: its first line, the checks green on the unchanged tree, and `red`, the ones the user took it over. */
 const unchanged = (o: Deps, p: Task, { v, report }: Refused, said: { readonly why: string; readonly red?: string }): Next => {
   const green = v.checks.filter((c) => c.declared === true && c.ok && c.ungated !== true).map((c) => c.name);
   const more = [green.length === 0 ? '' : `${green.join(', ')} passed on the unchanged tree`, said.red ?? ''].filter((line) => line !== '');
@@ -180,7 +180,7 @@ const unchanged = (o: Deps, p: Task, { v, report }: Refused, said: { readonly wh
   return { outcome: ok(report) };
 };
 /** **A red declared check holds a no-change report too, whatever the dial**: `red` on the unchanged tree as before the task,
- *  it is neither the worker's to answer nor nothing to do. The owner takes it or sends it back; undefined for any other verdict. */
+ *  it is neither the worker's to answer nor nothing to do. The user takes it or sends it back; undefined for any other verdict. */
 const heldUnchanged = (o: Deps, p: Task, { all, left, red }: { readonly all: Refused; readonly left: Refused; readonly red: string }): Promise<Next> | undefined => {
   const why = noChangeReason(left);
   const held = `finished with no change — ${red}`;
@@ -220,7 +220,7 @@ const judged = async (o: Deps, p: Task, refused: Refused, round: Round): Promise
 };
 
 type Before = BaseRed['red'][number];
-/** What the judge reads of a task: its line, and the owner's words on it since, which the worker is handed too. */
+/** What the judge reads of a task: its line, and the user's words on it since, which the worker is handed too. */
 type Read = { readonly task: string; readonly owner: string };
 const readOf = (o: Deps, p: Task): Result<Read, string> => {
   const owner = attempt(() => ownersOnTask(o.store, p.taskId));
@@ -228,7 +228,7 @@ const readOf = (o: Deps, p: Task): Result<Read, string> => {
 };
 /** Of the checks red the same way before, those the task did not ask to pass. Each is put to the judge once while what it
  *  reads of the task stands: a yes or no is kept with the refusals under that reading, so a later round reads it and the
- *  outcome never changes partway, and owner's words since ask again. One its model gave no answer on stays the worker's, said why; with no model, it is set apart, `unasked` saying so. */
+ *  outcome never changes partway, and user's words since ask again. One its model gave no answer on stays the worker's, said why; with no model, it is set apart, `unasked` saying so. */
 const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]): Promise<{ readonly red: readonly Before[]; readonly unasked: string }> => {
   const judge = o.judge ?? arbiterOn(), read = readOf(o, p);
   const of = read.ok ? hashOf(JSON.stringify(read.value)) : '', kept = l.wanted?.of === of ? l.wanted.asked : {};

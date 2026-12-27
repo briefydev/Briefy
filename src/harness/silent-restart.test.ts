@@ -1,11 +1,9 @@
-// **A session that never speaks is replaced, never paused for it** (the review of task #2690; owner, 2026-12-13).
+// **A session that never speaks is replaced, never paused for it**.
 //
 // The turn clock measures silence, so a stalled vendor's session is replaced from its checkout instead of being asked
-// for a checkpoint it cannot write: #2585, #2624 and #2572 all failed "no checkpoint came" on 2026-10-28, with their
-// work still in the worktree, while gpt-6-astra could not connect ("can't connect to the API", 14 times in the hour to
-// 18:40). Three silent sessions in a row then paused the task. Restarting a silent session is a recovery, and only money
-// may hold work: the task keeps its WIP slot and takes a fresh session every turn limit until a session answers, its
-// token budget is spent, or you stop it. A task is never paused or failed for this.
+// for a checkpoint it cannot write, which would fail the task with its work still in the worktree. Restarting a silent
+// session is a recovery, and only money may hold work: the task keeps its WIP slot and takes a fresh session every turn
+// limit until a session answers, its token budget is spent, or you stop it. A task is never paused or failed for this.
 //
 // The cases run each arm — a session that says nothing at all, one that is the vendor's own retry and wait, and one
 // that works first (a tool call, or one billed request) — and the replacing has to be the same for all of them.

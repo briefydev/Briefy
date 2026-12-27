@@ -138,9 +138,9 @@ describe('a day’s balance over a sibling’s partly spent claim', () => {
   });
 });
 
-// A route whose own process books its usage (a CLI's): its claim is settled by the rows its leg booked under its dispatch
-// (v66), or closed as unknown when none came back. Unknown is kept in the day, never refunded, and it frees
-// the task's next leg (the manager's ruling on the owner's #162 decision, 2026-11-16).
+// A route whose own process books its usage (a CLI's): its claim is settled by the rows its leg booked under its
+// dispatch, or closed as unknown when none came back. Unknown is kept in the day, never refunded, and it frees the
+// task's next leg.
 describe('a claim the ledger settles', () => {
   /** One leg's slice on a key (2026-12-13: a leg claimed all 3M, and its siblings never started), and a day with room for
    *  one and part of another. */

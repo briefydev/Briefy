@@ -202,7 +202,7 @@ describe('a plan whose vendor asks for its own page first', () => {
     expect(a.asked.length + b.asked.length).toBe(1);
   });
 
-  // The owner, 2026-10-17 22:01: "its reset now" typed into the card closed it, and the next identical card took its place.
+  // Words typed into the card must not close it with the next identical card taking its place.
   it('stays answered, whatever the answer, while the limit is heard again in every repo', async () => {
     holdingPlan();
     const repos = [daemon({ spec: SECOND, key: 'none', answers: [-1] }), daemon({ spec: SECOND, key: 'none', answers: [-1] })];
@@ -211,7 +211,7 @@ describe('a plan whose vendor asks for its own page first', () => {
     expect(repos.map((d) => d.asked.length)).toEqual([1, 0]);
   });
 
-  // The owner, 22:01: "its reset now" typed on the card, just after ChatGPT's one-time reset, reached nothing.
+  // Words typed on the card just after ChatGPT's one-time reset must reach Briefy.
   it('puts words typed on the card to the chat, the plan tried once: held again on a refusal, back once on an answer', async () => {
     holdingPlan();
     const onPlan = `${SECOND.plan.family}:m1`;

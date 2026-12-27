@@ -91,10 +91,10 @@ const uncapped = (): void => {
   vi.resetModules();
 };
 
-// 2026-11-16: a Constraint that forbids a file was read only against the worker's plan, written before it had read any
-// code; a worker that planned one file and edited a forbidden one passed. The commits are read against the same rules,
-// and since 2026-12-11 what they find is a note, never a refusal: live, a rule allowing the README refused its edit twice.
-// Owner, 2026-12-15: a check of Briefy's own, red twice, ended a task whose project checks were all green.
+// Were a Constraint that forbids a file read only against the worker's plan, written before it has read any code, a
+// worker that planned one file and edited a forbidden one would pass. The commits are read against the same rules, and
+// what they find is a note, never a refusal: a check of Briefy's own must not end a task whose project checks are all
+// green.
 describe('Briefy’s own checks send work back once', () => {
   it('refuses a file left beside the commits the first time, and says it on a pass after that', async () => {
     const dir = await tempRepo();
@@ -137,8 +137,8 @@ describe('verifier gate', () => {
     expect((await checked()).checks.find(({ name }) => name === 'committed')?.ok).toBe(true);
   });
 
-  // The owner's #74 (2026-09-16): round 1 of a green build failed on "report omits: package-lock.json". The gate is
-  // the repo's checks; what the report says about itself is said on the verdict, and the report holds.
+  // A green build must not fail on "report omits: package-lock.json". The gate is the repo's checks; what the report
+  // says about itself is said on the verdict, and the report holds.
   it('says when a report omits a changed path — a warning, never a refusal', async () => {
     const { dir, base } = await twoFiles();
     const partial = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['a.txt']) });
@@ -275,8 +275,8 @@ describe('verifier gate', () => {
     expect([committed?.ok, committed?.evidence.startsWith('no change was committed')]).toEqual([false, true]);
   });
 
-  // A brief that is a slash command is refused where it is filed (the `+` dialog, the forced kind): the verifier's own
-  // guess at the brief's words refused nothing the repo said (owner, 2026-12-05) and is gone.
+  // A brief that is a slash command is refused where it is filed (the `+` dialog, the forced kind): the verifier makes
+  // no guess of its own at the brief's words.
   it('judges a report on what the repo says, whatever words the brief begins with', async () => {
     const dir = await tempRepo();
     const base = headSha(dir);
@@ -297,7 +297,7 @@ describe('verifier gate', () => {
     await writeFile(join(dir, 'edit.txt'), 'uncommitted');
     const dirty = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'implement', report: report([]) });
     expect(dirty.passed).toBe(false);
-    // A red test script nobody declared runs nowhere: Briefy guesses no check from the repo's files (the owner, 2026-12-12).
+    // A red test script nobody declared runs nowhere: Briefy guesses no check from the repo's files.
     expect(dirty.checks.map((c) => `${c.name}:${String(c.ok)}`)).toEqual(['committed:false', 'summary:true', 'checks:true']);
     expect(verifierPrompt(dirty)).toContain('- committed: uncommitted');
     await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'v', scripts: { test: 'node -e "process.exit(0)"' } }));
@@ -333,8 +333,8 @@ describe('verifier gate', () => {
   });
 });
 
-/** The owner's `ni` (tasks 2026-09-17 row 11): an empty repo, briefy's own `{"checks": []}` at the base, and the
- *  task creates the project. The check it declares runs and is shown as its own; the gate is what the base declares. */
+/** An empty repo, briefy's own `{"checks": []}` at the base, and the task creates the project. The check it declares
+ *  runs and is shown as its own; the gate is what the base declares. */
 describe('a project the task created runs its own check, which is no gate until it lands (row 11)', () => {
   /** The branch writes the project and declares its test in its own `.briefy.json`, over a base that declares none. */
   const bringing = (test: string): Promise<{ readonly dir: string; readonly base: string }> => committedRepo({ 'package.json': JSON.stringify({ name: 'made', scripts: { test } }), 'index.js': 'export const made = true;\n', [DECLARATION]: JSON.stringify({ checks: [{ name: 'test', run: 'npm run -s test' }] }) });
@@ -348,16 +348,16 @@ describe('a project the task created runs its own check, which is no gate until 
     expect([red.checks.some((c) => c.name === 'test'), red.own?.map((c) => [c.name, c.ok]), red.checks.filter((c) => !c.ok).map((c) => c.name)]).toEqual([false, [['test', false]], ['the task’s own checks']]);
   });
 
-  // Briefy guesses no check from a repo's files (the owner, 2026-12-12): a test script the branch brought and never
-  // declared runs nowhere, so nothing it says blocks, and the verdict says nothing gated the work.
+  // Briefy guesses no check from a repo's files: a test script the branch brought and never declared runs nowhere, so
+  // nothing it says blocks, and the verdict says nothing gated the work.
   it('runs no script the branch only brought: nothing declared, nothing blocks, and the verdict is ungated', async () => {
     const { dir, base } = await committedRepo({ 'package.json': JSON.stringify({ name: 'made', scripts: { test: 'node -e "process.exit(1)"' } }) });
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['package.json']) });
     expect([v.passed, v.ungated, v.checks.some((c) => c.name === 'test')]).toEqual([true, true, false]);
   });
 
-  // The owner, 2026-11-29: "always think as a new user". A Reel's first task sets the project up and declares the render
-  // that keeps the film: it runs and keeps the film, as the task's own.
+  // A Reel's first task sets the project up and declares the render that keeps the film: it runs and keeps the film, as
+  // the task's own.
   it('runs the checks the branch declares, where the base declares none, and keeps what they make', async () => {
     const render = { name: 'render', run: "mkdir -p out && printf 'a film' > out/final.mp4", keeps: ['out/final.mp4'] };
     const { dir, base } = await committedRepo({ [DECLARATION]: JSON.stringify({ checks: [render] }), '.gitignore': 'out/\n' });
@@ -474,8 +474,8 @@ describe('a task’s own new checks run beside the project’s', () => {
     expect(verifierPrompt(red)).toContain('- the task’s own checks: smoke: ');
   });
 
-  // The read of the third build: a check of the task's own that only ran past its time was judged a failure, which the
-  // judge could end the task on, where a project check in that spot gets the owner's card. Timeouts alone are no failure.
+  // A check of the task's own that only ran past its time must not be judged a failure, which the judge could end the
+  // task on: a project check in that spot gets the user's card. Timeouts alone are no failure.
   it('marks a check of the task’s own that only ran past its time as timed out, for the owner’s card, and a red one not', async () => {
     const capped = await cappedAt(300);
     try {
@@ -1101,8 +1101,8 @@ describe('a task runs the checks that cover what it changed, and each test file 
   };
   const named = (v: Verification, name: string): Check | undefined => v.checks.find((c) => c.name === name);
 
-  // Briefy reads no check's name to call it a test check (the owner, 2026-12-12): where the task changed only the checks
-  // contract, the harness's own and not the work's, each declared check runs once in full on the tree.
+  // Briefy reads no check's name to call it a test check: where the task changed only the checks contract, the
+  // harness's own and not the work's, each declared check runs once in full on the tree.
   it('runs each declared check once in full where the task changed only the contract', async () => {
     const { log, lines } = await logged();
     const checks = wholeRepo(log);
@@ -1361,7 +1361,7 @@ describe('a task runs the checks that cover what it changed, and each test file 
       const run = vi.fn(() => Promise.resolve({ name: 'test', ok: true, evidence: 'own test passed' }));
       const result = await scopedOn(changed, select, run, options);
       expect(select).toHaveBeenCalledTimes(1);
-      // Briefy's own selection failing is no red of the project's (owner, 2026-12-05): its declared check runs whole.
+      // Briefy's own selection failing is no red of the project's: its declared check runs whole.
       expect(run.mock.calls.length).toBe(1);
       expect(result.ok).toBe(true);
       expect(result.evidence).toContain('own test passed\n· test selection failed, so the full declared check ran; select `');
@@ -1383,7 +1383,7 @@ describe('a task runs the checks that cover what it changed, and each test file 
     }
   });
 
-  // Owner, 2026-12-05: a green declared check stands as it said; Briefy runs no subset of its own again over it.
+  // A green declared check stands as it said; Briefy runs no subset of its own again over it.
   it('runs a green test check once, where the work wrote a test too', async () => {
     const { log, lines } = await logged();
     await after([near(log)], tests, (dir) => commitFiles(dir, { 'src/a.test.ts': 't2' }, 'a test'));

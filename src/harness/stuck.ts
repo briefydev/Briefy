@@ -1,9 +1,8 @@
-// **Nothing finished sits still unsaid** (the owner, 2026-09-25: "made briefy a dependable above all"). Full-auto's
-// promise is that finished work ends where a person can see it: merged, a PR open, or a closing word saying why not.
-// Every hole the proof run found — a fixed page nobody re-read, a repo left in shadow, a PR lost to an outage — was a
-// road that simply ended, and each was found by a person noticing, minutes later. This is the supervisor for the roads
-// nobody has found yet: a task that finished under full-auto and has, ten minutes on, been neither taken nor spoken
-// of — with nothing still at work on it — gets the closing word itself, once, and the chat hears it.
+// **Nothing finished sits still unsaid**. Full-auto's promise is that finished work ends where a person can see it:
+// merged, a PR open, or a closing word saying why not. A fixed page nobody re-reads, a repo left in shadow, a PR lost
+// to an outage: each is a road that simply ends, and only a person would notice. This is the supervisor for the roads
+// nobody has found yet: a task that finished under full-auto and has, ten minutes on, been neither taken nor spoken of
+// — with nothing still at work on it — gets the closing word itself, once, and the chat hears it.
 import type { EventBus, Stamped } from '../core/events.js';
 import { asMode } from '../core/intent.js';
 import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';

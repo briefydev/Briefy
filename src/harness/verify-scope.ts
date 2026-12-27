@@ -45,11 +45,11 @@ const onlyTimedOut = (checks: readonly Check[]): { readonly timedOut?: true } =>
   const failing = checks.filter((c) => !c.ok);
   return scopedPassed && failing.length > 0 && failing.every((c) => c.timedOut === true && c.notChecked !== true && c.scoped !== true) ? { timedOut: true } : {};
 };
-/** **Late alone**: red only by running past its time, before it named a failing file — the owner's to run again or take
+/** **Late alone**: red only by running past its time, before it named a failing file — the user's to run again or take
  *  (`recourse.ts`: "Timeouts alone are no failure to judge"), never a failure the judge may end a task on. */
 export const lateAlone = (c: Check): boolean => c.timedOut === true && (c.failing ?? []).length === 0;
 /** **The verdict's timed-out mark beside the task's own checks** (`Verification.own`): one of theirs red never lets
- *  full-auto take the work over timeouts, so the work holds for the owner instead (the read of the third build). */
+ *  full-auto take the work over timeouts, so the work holds for the user instead. */
 export const timedOutBeside = (checks: readonly Check[], own: readonly Check[]): { readonly timedOut?: true } => (own.every((c) => c.ok) ? onlyTimedOut(checks) : {});
 
 /** **What a scoped form checks**: the paths the task changed since its base that are still on the disk — a deleted file

@@ -250,8 +250,8 @@ describe('an update that cuts no agent (task row 128)', () => {
     } finally { next.close(); }
   });
 
-  // Scale step 4 (the owner, 2026-10-22: "2 minutes"; 2026-10-23: "Checkpoint, then cut"): what still works at the
-  // deadline is left for the next daemon, and the daemon goes; a room released at a stop holds nothing.
+  // What still works at the deadline is left for the next daemon, and the daemon goes; a room released at a stop holds
+  // nothing.
   it.each(['finished', 'read', 'report', 'checkpoint'] as const)('settles a refused %s leave before continuing the update shutdown', async (failure) => {
     const root = await tempDir(), db = join(root, 'update.sqlite'), home = join(root, 'report-home');
     await writeFile(home, 'reports cannot be written under a file');
@@ -336,10 +336,10 @@ describe('an update that cuts no agent (task row 128)', () => {
     if (c.left > 0) expect(left).toEqual([working]);
   });
 
-  // Speed build 6 (2026-10-27): the merge queue asks for an update after each landing, and a restart closes every card
-  // still up. While one waits on you nothing is asked; with none up the update goes as any other. Only a card a restart
-  // loses holds it: on 2026-10-28 main was not live from 03:26 to past 10:00 behind cards every boot asks again — the
-  // checkouts left with uncommitted files, a working task's permission (the owner: hold only for lost cards).
+  // The merge queue asks for an update after each landing, and a restart closes every card still up. While one waits on
+  // you nothing is asked; with none up the update goes as any other. Only a card a restart loses holds it, or an update
+  // waits for hours behind cards every boot asks again — the checkouts left with uncommitted files, a working task's
+  // permission.
   it('asks nothing of a script’s update while a card a restart loses waits on you, and goes once none does', async () => {
     const store = freshStore();
     const running = filedTask({ store }, 'fix the merge card', { state: 'running' });

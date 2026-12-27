@@ -1,4 +1,4 @@
-// The clock measures inactivity, not a turn's age. Running tools and owner cards hold it;
+// The clock measures inactivity, not a turn's age. Running tools and the user's cards hold it;
 // vendor retries report availability without extending it. Git carries work to the next session.
 import type { Worker, WorkerEvent } from '../workers/adapter.js';
 import { reportRefused } from '../workers/report.js';
@@ -26,9 +26,10 @@ export const STARTUP_HOLD = 'startup recovery stopped after two silent attempts'
 export const startupFailure = (error: string | null, { touched }: { readonly touched: boolean }): { readonly outcome: Result<never, string> } | null =>
   !touched && error !== null && startupFailed(error) ? { outcome: err(error) } : null;
 
-/** Any protocol event ends startup. Owner cards hold the deadline; diagnostics cannot disable it. `carded`: a card went
- *  up or came down. Once no card is up the clock starts afresh, so an allow late in it is not cut with the worker it is
- *  for; a card closes once (a permission on its own ten-minute clock at the latest), so each gives one clock and no more. */
+/** Any protocol event ends startup. The user's cards hold the deadline; diagnostics cannot disable it. `carded`: a card
+ *  went up or came down. Once no card is up the clock starts afresh, so an allow late in it is not cut with the worker
+ *  it is for; a card closes once (a permission on its own ten-minute clock at the latest), so each gives one clock and
+ *  no more. */
 export const startupWatch = (worker: Pick<Worker, 'startup'>, limitMs: number, held: () => boolean): Silence & { readonly detail: () => string; readonly carded: () => void } => {
   const control = new AbortController();
   let timer: ReturnType<typeof setTimeout>;

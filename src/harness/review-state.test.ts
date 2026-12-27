@@ -105,7 +105,7 @@ describe('immutable review verdicts', () => {
       expect(started).toHaveLength(3);
       expect(taskIn(h.store, target)?.review).toMatchObject({ state: 'reviewed', blocking: 0, upTo: head });
 
-      // An owner can request another pass; a new daemon adopts its queued row.
+      // The user can request another pass; a new daemon adopts its queued row.
       expect(await loop.review(target, true)).toEqual(ok(expect.stringContaining(`reviews #${target}`)));
       expect(started).toHaveLength(4);
       loop.stop();

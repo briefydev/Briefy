@@ -314,7 +314,7 @@ describe('the daemon loop watch', () => {
     expect(holdsIn(lines.join(''))).toEqual([{ ms: 210, cpuMs: 210, spanMs: 260, running: ['event task.told'], process: 'the daemon', pid: process.pid, by: [], at: STAMPED }]);
   });
 
-  // The owner, 2026-10-23: a 42 s hold named only the calls around it. The line now says the code that held the loop,
+  // A long hold must name more than the calls around it. The line says the code that held the loop,
   // off the engine's stacks read on the watch's own tick, and reads back as those stacks.
   it('says the code that held the loop, and the line reads back with it', async () => {
     const by = ['sleepSync ← run memory/store.ts:313 84%', 'parse harness/serve.ts:210 16%'];
@@ -357,10 +357,10 @@ describe('the daemon loop watch', () => {
 });
 
 describe('a bare attachment re-reads its folder around every call', () => {
-  // The owner's own run (T32, 2026-09-20): `!git init` typed in the composer, "Initialized empty Git repository"
-  // on the screen, and the next line answered "this folder is not a git repo". The shell turn made the repo on
-  // an attachment that could not know, and nothing told the client. The router reads the folder again around
-  // every call it serves for a bare attachment: the call lands on the real one, and the wire hears why.
+  // After `!git init` typed in the composer, with "Initialized empty Git repository" on the screen, the next line must
+  // not answer "this folder is not a git repo". The shell turn makes the repo on an attachment that cannot know. The
+  // router reads the folder again around every call it serves for a bare attachment: the call lands on the real one,
+  // and the wire hears why.
   it('serves the call after `! git init` on the real attachment, and says so on the wire', async () => {
     const bare = repoKey(mkdtempSync(join(tmpdir(), 'briefy-serve-bare-')));
     const stood = await standUp(repoKey(mkdtempSync(join(tmpdir(), 'briefy-serve-'))));
@@ -537,8 +537,8 @@ describe('a shell\'s keys', () => {
   });
 });
 
-// The owner, 2026-10-13: two windows started in a removed folder held its chat while the sidebar listed another
-// project, and a whole design conversation searched the wrong one. `briefy` started there opens a listed folder.
+// A window started in a removed folder must not hold its chat while the sidebar lists another project, or a whole
+// conversation searches the wrong one. `briefy` started there opens a listed folder.
 describe('briefy started in a folder you removed', () => {
   it('opens on the folder the sidebar lists, says how the removed one comes back, and moves nothing already somewhere', async () => {
     const listed = repoKey(mkdtempSync(join(tmpdir(), 'briefy-serve-listed-')));
@@ -587,10 +587,9 @@ const onStub = (route: Route, wire: Wire): { readonly send: (method: string, par
   };
 };
 
-// The owner, 2026-10-20: "the one which isn't working shouldn't consume memory or space". A folder a client moves off
-// may go idle, so the daemon is told which it left (`daemon.ts` touch); and an attachment released for want of use is
-// no longer asked about its chat turn — the router kept every one it had served, its handlers and scope with it, for
-// the daemon's life (review of #932).
+// A folder a client moves off may go idle, so the daemon is told which it left (`daemon.ts` touch); and an attachment
+// released for want of use is no longer asked about its chat turn, or the router keeps every one it has served, its
+// handlers and scope with it, for the daemon's life.
 describe('a client moving off a folder that then goes idle', () => {
   it('says which folder it left, and the released attachment is asked about its chat turn no more', async () => {
     const own = repoKey(mkdtempSync(join(tmpdir(), 'briefy-serve-own-')));

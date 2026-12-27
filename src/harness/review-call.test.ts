@@ -110,10 +110,9 @@ describe('which model reviews', () => {
     { models: ['gpt-6-luna', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol'], reviewer: 'gpt-6.1-sol', picked: 'gpt-6-sol', ownerNamed: '' },
     { models: [], reviewer: 'gpt-6-sol', picked: 'gpt-6-sol', ownerNamed: '' },
     { models: ['gpt-6.1-sol', 'gpt-6-astra'], reviewer: 'gpt-6.1-sol', picked: 'gpt-6-astra', ownerNamed: 'gpt-6-astra' },
-    // No unused owner-named or Sol model: the existing rule takes the cheapest unused one, and the row says why.
+    // No unused user-named or Sol model: the existing rule takes the cheapest unused one, and the row says why.
     { models: ['gpt-6.1-sol', 'gpt-6-astra'], reviewer: 'gpt-6.1-sol', picked: 'gpt-6-astra', ownerNamed: '', fellBack: true },
-    // Every offered model is a writer's. These pinned "no call at all" (A11, 2026-11-03); the owner's decision 6
-    // (2026-11-16) superseded it: the writer's own model reviews in a fresh session, and the row says so.
+    // Every offered model is a writer's: the writer's own model reviews in a fresh session, and the row says so.
     { models: ['gpt-6.1-sol'], reviewer: 'gpt-6.1-sol', picked: 'gpt-6.1-sol', ownerNamed: '', only: true },
     { models: [], reviewer: 'gpt-6.1-sol', picked: 'gpt-6.1-sol', ownerNamed: '', only: true },
   ].flatMap((at) => [{ ...at, fallback: false }, { ...at, fallback: true }]))('pins the goal judge’s permitted reviewer, else the existing fallback with its reason, and a writer’s own model only where none is unused ($reviewer, $models, fallback $fallback, owner $ownerNamed)', async ({ models, reviewer, picked, fallback, ownerNamed, fellBack, only }) => {
@@ -172,7 +171,7 @@ describe('which model reviews', () => {
   it('takes the existing fallback, never a writer’s model, when no reviewer model is configured', () => {
     expect(pickReviewer(OFFERED, 'vendor-cli:model-a', { preferred: 'codex-native', writers: [], permitted: [] }))
       .toEqual(ok({ identity: 'plan-session:model-b', reason: 'no reviewer model is configured, so the existing fallback took the cheapest unused model' }));
-    // Every offered model a writer's: this pinned a refusal (A11), which the owner's decision 6 (2026-11-16) superseded.
+    // Every offered model a writer's: no refusal.
     expect(pickReviewer(OFFERED, 'vendor-cli:model-a', { preferred: 'codex-native', writers: ['a:model-b', 'b:model-c'], permitted: [] }))
       .toEqual(ok({ identity: 'plan-session:model-b', reason: 'no reviewer model is configured, and every offered model was used by a writer: reviewed in a fresh session of a writer’s own model' }));
   });
@@ -313,10 +312,9 @@ describe('review jobs on the existing worker path', () => {
     expect(r.starts[0]?.line).toContain('findings in report.findings');
   });
 
-  // Everything after a review brief's `Spec:` took the spec's 800-token cap unless a worker wrote the spec, so a long
-  // spec Briefy wrote pushed the diff and the answer instructions out of the quick review's brief (`spec.ts REVIEW_HEAD`).
-  // The spec is whole as well: its own cap dropped lines from its end, the owner's Done-when among them, without a word,
-  // so it carries no cap now (the owner, 2026-12-05, `brief.ts WHOLE`).
+  // A long spec must not push the diff and the answer instructions out of the quick review's brief (`spec.ts
+  // REVIEW_HEAD`). The spec is whole as well: a cap of its own would drop lines from its end, the user's Done-when
+  // among them, without a word, so it carries none (`brief.ts WHOLE`).
   it('keeps the diff and the answer instructions whole beside a long writer-less spec, and the spec whole too', async () => {
     const r = reviewerHarness({ answer: ANSWER });
     const line = 'divide safely\nDone when: dividing by zero is refused';
@@ -377,9 +375,9 @@ describe('review jobs on the existing worker path', () => {
     expect(quiet.ok ? '' : quiet.error).toContain(noVerdict);
     const failed = run({ answer: ANSWER, failure: 'review worker unavailable' });
     expect(await failed.result).toEqual(err('review worker unavailable'));
-    // No other model (the owner's roles give the writer's own): a fresh session on it, without the writer exclusion,
-    // rather than no review (2026-11-16 decision). The quick review takes the same road since 2026-12-03 (the final race:
-    // one model, a full session for each of 8 changes, 7 of them small); a writer it cannot name it still refuses.
+    // No other model (the user's roles give the writer's own): a fresh session on it, without the writer exclusion,
+    // rather than no review. The quick review takes the same road, or a machine with one model spends a full session on
+    // each small change; a writer it cannot name it still refuses.
     const alone = run({ answer: ANSWER, reviewer: 'other-cli:model-a', model: 'model-a' });
     expect(await alone.result).toEqual(ok({ findings: [FOUND], by: 'review-cli:model-a' }));
     expect(alone.r.starts.map((s) => [s.mode, s.against])).toEqual([['review', '']]);
@@ -497,7 +495,7 @@ describe('the reviewer’s existing assignment order', () => {
     const { id, guard } = filedReviewer();
     type Going = { readonly taskId: string; readonly lease: Placement };
     const moves: string[] = [];
-    // The owner's kept `move`: without it no task leaves its model, so only the exclusion can hold the reviewer.
+    // The user's kept `move`: without it no task leaves its model, so only the exclusion can hold the reviewer.
     const capacity = createCapacity<Going>({
       consent: { word: () => 'move', ask: () => undefined }, allowsModel: guard.allowsModel, stopped: () => false, say: () => undefined, problem: () => undefined,
       move: (p, model) => { moves.push(model); return Promise.resolve(ok({ ...p, lease: { ...p.lease, model } })); },

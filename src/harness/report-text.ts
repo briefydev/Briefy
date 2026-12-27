@@ -65,7 +65,7 @@ export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readon
     ...section('still open', [...r.open_questions]),
     // A line that does not apply (`tickOf` → `moot`) is neither ticked nor crossed.
     ...section('done when', r.done_when.map((d) => `${({ met: '✓', unmet: '✗', moot: '–' } satisfies Record<Tick, string>)[tickOf(d)]} ${d.criterion}${d.evidence === '' ? '' : ` — ${d.evidence}`}`)),
-    // The result first, what it used last (walk 3, 2026-11-28, the owner: "same for reports we dont need to show history").
+    // The result first, what it used last.
     ...section('filed', o.filed ?? []), ...section('time', o.time), ...section('usage', o.usage),
   ].join('\n');
 };

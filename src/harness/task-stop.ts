@@ -55,7 +55,7 @@ const resumableStop = (store: Read, id: string, permittedRevision?: number): Res
   return ok(read.value);
 };
 
-/** Ordinary recovery cannot clear stop. The owner-facing resume supplies the exact generation it saw. */
+/** Ordinary recovery cannot clear stop. The user-facing resume supplies the exact generation it saw. */
 export const resumeTaskRow = (o: Writes, id: string, permittedRevision?: number, expectedRevision?: number): Result<void, Error> => {
   const read = resumableStop(o.store, id, permittedRevision);
   if (!read.ok) return read;
@@ -66,7 +66,7 @@ export const resumeTaskRow = (o: Writes, id: string, permittedRevision?: number,
   return ok(undefined);
 };
 
-/** Only the existing owner-facing command/RPC door may supply a stop generation to clear. */
+/** Only the existing user-facing command/RPC door may supply a stop generation to clear. */
 export const clearStoppedTask = (o: Writes, row: TaskRow, ownerResume?: true): Result<void, string> => {
   if (taskStopReason(o.store, row.id) === '') return ok(undefined);
   if (ownerResume !== true) return err(`task #${row.id} is stopped; an explicit resume is required`);
@@ -84,14 +84,14 @@ export const finishTaskStop = (saved: Result<void, Error>, stop: () => Result<st
 };
 
 
-/** Keep stop clearance inside the same synchronous owner-facing admission as resumability. */
+/** Keep stop clearance inside the same synchronous user-facing admission as resumability. */
 const resumeAuthority = (o: Writes, allowed: Result<TaskRow, string>, ownerResume?: true): Result<TaskRow, string> => {
   if (!allowed.ok) return allowed;
   const cleared = clearStoppedTask(o, allowed.value, ownerResume);
   return cleared.ok ? allowed : cleared;
 };
 
-/** **Words the owner gave at a resume**, as `resumeWithWords` keeps them: Briefy's own carry says `by` (`tell-card.ts whose`). */
+/** **Words the user gave at a resume**, as `resumeWithWords` keeps them: Briefy's own carry says `by` (`tell-card.ts whose`). */
 export const ownerResumeWords = (e: Stamped): e is Extract<Stamped, { readonly type: 'task.told' }> =>
   e.type === 'task.told' && e.atResume === true && e.by === undefined && e.text.trim() !== '';
 

@@ -51,7 +51,7 @@ const ownShell = (signal: AbortSignal) => (child: ChildProcess): Owned => {
  *  (`turn-scratch.ts`); `clock` is what its time limit runs on. */
 export const runShell = async (cwd: string, command: string, jail = unjailed(), o: { readonly signal?: AbortSignal; readonly env?: Readonly<Record<string, string>>; readonly clock?: CommandClock } = {}): Promise<ShellRun> => {
   const { signal, env = {}, ...clock } = o;
-  // Only the owner's explicit `!` command uses the unconfined default; model calls supply their jail.
+  // Only the user's explicit `!` command uses the unconfined default; model calls supply their jail.
   if (signal?.aborted === true) return { command, output: 'command stopped before it started', ok: false };
   const r = await runCommand(cwd, command, jail, { ...clock, env: { ...workerEnv(), ...env }, ...(signal === undefined ? {} : { own: ownShell(signal) }) });
   return r.ok ? { command, output: r.value, ok: true } : { command, output: r.error, ok: false };

@@ -42,9 +42,9 @@ describe('reposSummary', () => {
     expect([rows.value[0]?.attached, rows.value[0]?.tasks]).toEqual([false, 0]);
   });
 
-  // The defect: `reposSummary` made a row out of every repo a task in the store named, so three folders the
-  // owner had deleted were three sidebar rows saying `missing` — and a click on one is the only thing a row
-  // promises you can do. Dropping it from the config was never enough; the task row alone brought it back.
+  // `reposSummary` must not make a row out of every repo a task in the store names: a folder the user has deleted would
+  // be a sidebar row saying `missing` — and a click on one is the only thing a row promises you can do. Dropping it
+  // from the config is not enough; the task row alone would bring it back.
   it('is not a row for a folder that is gone, however many tasks ran there', () => {
     const s = store();
     const gone = join(tmpdir(), 'briefy-gone-f2');
@@ -207,7 +207,7 @@ describe('createElsewhere', () => {
     rmSync(here, { recursive: true });
   });
 
-  // Task row 99: the owner's growth notes sat in a folder with no git, which no config remembered.
+  // Notes can sit in a folder with no git, which no config remembers.
   it('names the folders chatted in, newest first, with no git or none, but not one archived or gone', () => {
     const s = store();
     const folder = (n: string): string => mkdtempSync(join(tmpdir(), `briefy-chatted-${n}-`));

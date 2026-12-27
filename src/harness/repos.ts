@@ -139,8 +139,8 @@ export const createRepos = (o: ReposOptions): Repos => {
   };
 
   /** A cached attachment answers for the folder it booted in only while the folder is that folder: still a repo
-   *  (or still not one), and the same repo — the owner deleted one and made a new folder at its path while a pane
-   *  stayed attached, and the pane kept the old repo's pool, board and card (2026-09-15). An id that cannot be
+   *  (or still not one), and the same repo — one can be deleted and a new folder made at its path while a pane stays
+   *  attached, and the pane must not keep the old repo's pool, board and card. An id that cannot be
    *  read right after `repoRoot` succeeded is "cannot tell" and keeps the attachment: a transient failure must
    *  never kill live workers — and `root` is only ever git's own answer here, `attach` having stopped on
    *  anything else. `''` is an attachment that could not mint a mark, and is taken at its word. */
@@ -235,8 +235,8 @@ export const createRepos = (o: ReposOptions): Repos => {
     const b = key === undefined ? undefined : attached.get(key);
     return key === undefined || b === undefined ? null : { key, b };
   };
-  /** **A repo nobody uses lets go of what it keeps** (the owner, 2026-10-20): its front and its looks, through the drop
-   *  above, once nothing has held it for the wait; the next attach boots it again. A stop that fails is said. */
+  /** **A repo nobody uses lets go of what it keeps**: its front and its looks, through the drop above, once nothing has
+   *  held it for the wait; the next attach boots it again. A stop that fails is said. */
   const letGo = async (folder: string): Promise<void> => {
     const held = heldAt(folder);
     if (held !== null) await drop(held.key, held.b);
@@ -304,13 +304,12 @@ export const createRepos = (o: ReposOptions): Repos => {
     if (workMoved(e)) touch(e.repo ?? '');
   });
 
-  /** **A folder git had never seen is one now, and not on the card** (T32; the owner, 2026-09-20: `!git init`
-   *  ran, and every turn after it still said "not a git repo"). The bare attachment at the folder's own key was
-   *  decided about a folder that is no longer that folder — exactly the card's case — so the same event goes
-   *  out, marked as found rather than made, and the same subscriber above drops it: the client hears it,
-   *  re-attaches, and its rail row turns from `no git` into the branch. Looked up by the folder, not by the
-   *  attach's key: `git init` in a parent puts this folder inside a repo above it, and the bare one is stale
-   *  all the same. Said only for a folder git now calls a repo. */
+  /** **A folder git had never seen is one now, and not on the card**: after a `!git init`, no turn may still say "not a
+   *  git repo". The bare attachment at the folder's own key was decided about a folder that is no longer that folder —
+   *  exactly the card's case — so the same event goes out, marked as found rather than made, and the same subscriber
+   *  above drops it: the client hears it, re-attaches, and its rail row turns from `no git` into the branch. Looked up
+   *  by the folder, not by the attach's key: `git init` in a parent puts this folder inside a repo above it, and the
+   *  bare one is stale all the same. Said only for a folder git now calls a repo. */
   /** The attachments a birth by hand was said of. */
   const toldBorn = new WeakSet<Booted>();
   const bornByHand = (folder: string, root: string): void => {

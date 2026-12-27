@@ -1,6 +1,5 @@
-// A task left at an update's deadline (scale step 4, the owner 2026-10-23: "Checkpoint, then cut", "Re-check at boot"):
-// its row paused for the update once, nothing more of it kept from the runner, and the report its checks were on read
-// back by the next daemon once.
+// A task left at an update's deadline: its row paused for the update once, nothing more of it kept from the runner, and
+// the report its checks were on read back by the next daemon once.
 import { describe, expect, it, vi } from 'vitest';
 import { createBus, type Stamped } from '../core/events.js';
 import { FOR_AN_UPDATE } from '../core/words.js';

@@ -1,4 +1,4 @@
-// A release on disk, signed as the owner signs one (`scripts/publish-latest.sh`): a key of the test's own made with
+// A release on disk, signed as a maintainer signs one (`scripts/publish-latest.sh`): a key of the test's own made with
 // `ssh-keygen`, a `latest.json` in that script's shape — one platform to a line — and this machine's binary beside
 // it under a relative url. What `self-update.test.ts` and E106 (`scripts/install.sh`) read through `BRIEFY_RELEASE`.
 // And an install the one-line install laid out, which such a release updates. And a copy of this tree's release
@@ -45,7 +45,7 @@ const KEY_FILE = join('src', 'core', 'release-sig.ts');
 const INSTALL = join('scripts', 'install.sh');
 
 /** A copy of what the release scripts read and write — the manifest, the scripts, the two files that carry the
- *  keys — with no key in either file, as the tree was before the owner made one. */
+ *  keys — with no key in either file, as the tree is before a maintainer makes one. */
 export const unkeyedTree = async (): Promise<string> => {
   const tree = await tempDir();
   for (const sub of ['scripts', join('src', 'core')]) mkdirSync(join(tree, sub), { recursive: true });
@@ -70,7 +70,7 @@ export const keyScript = async (tree: string, args: readonly string[], signing?:
   return { home, code: ran.status, said: ran.stdout + ran.stderr };
 };
 
-/** That copy with `key` written into it by `scripts/release-key.sh`, as the owner makes the release key — and, given
+/** That copy with `key` written into it by `scripts/release-key.sh`, as a maintainer makes the release key — and, given
  *  one, `backup` beside it by `--backup`: its `.pub` file alone, as it comes from another machine. */
 export const keyedTree = async (key: ReleaseKey, backup?: ReleaseKey): Promise<string> => {
   const tree = await unkeyedTree();

@@ -61,7 +61,7 @@ export const sayLeftOut = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'repo' |
   o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: `${NOT_TOLD}${left}` });
 };
 
-/** Ends Briefy or the owner asked for: a parked lease, the owner's end, its own caller. Kept on the row only, never a
+/** Ends Briefy or the user asked for: a parked lease, the user's end, its own caller. Kept on the row only, never a
  *  chat line: every parked worker ends this way, minutes after its task is done (never noisier). */
 const MEANT: ReadonlySet<ExecutorExit['closedBy']> = new Set(['caller', 'lease-retired', 'owner-ended']);
 

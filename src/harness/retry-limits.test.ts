@@ -133,8 +133,8 @@ const endedRow = (h: ReturnType<typeof bootHarness>, ending: string, summary = e
 const onUnsettled = (ending: string, work: (h: ReturnType<typeof bootHarness>, row: TaskRow) => Promise<void>, charged = 0): Promise<void> =>
   withRetryTask('read the task', 'investigate', async (h) => { await endedUnsettled(h, charged); await work(h, endedRow(h, ending)); });
 
-// Owner, 2026-12-15: a resume was refused wherever Briefy had ended the task by its own count — "nothing can carry it
-// on, ask for the work again" — so the person who owned the work could not carry it on.
+// A resume must not be refused where Briefy ended the task by its own count — "nothing can carry it on, ask for the
+// work again" — or the person whose work it is cannot carry it on.
 describe('a resume of a task Briefy ended', () => {
   it.each([
     ['held: test unresolved — the planted run did not load', 0], ['verifier: test failed — the same check refused it twice with the same output', KILL.verifyRetries],
@@ -291,7 +291,7 @@ describe('correction authority across supervised runs', () => {
     });
   });
 
-  // Owner, 2026-12-05: one retry with the reason, never a hold on Briefy's own first error. A save of the counters that
+  // One retry with the reason, never a hold on Briefy's own first error. A save of the counters that
   // fails once (a locked store) is made again; only a second failure pauses the task, with the store's error.
   it('makes a failed save of its counters once more, and pauses only when that fails too', async () => {
     await withRetryTask('read the task', 'investigate', async (h) => {
@@ -363,7 +363,7 @@ describe('correction authority across supervised runs', () => {
           expect('retry' in next && next.retry).toContain('nothing failed');
           if ('retry' in next) corrections += 1;
         }
-        // Spent, and the owner says retry again: their word runs, its count started over.
+        // Spent, and the user says retry again: their word runs, its count started over.
         expect('retry' in (await afterRefusal(h, p, refused, l))).toBe(true);
         expect([corrections, l.retries, retryDispatchHold(h.store, '1')]).toEqual([2, 1, '']);
       });

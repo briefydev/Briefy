@@ -153,8 +153,8 @@ const carryOf = (l: Ledgered, to: SwitchOn, first: string | undefined, handed: H
 /** The model and effort a switch chose, as the answer says them: `gpt-6.1-sol · high`, or nothing. */
 const chosenOf = (to: SwitchOn): string => [to.model === undefined ? '' : shortOf(to.model), to.effort ?? ''].filter((w) => w !== '').join(' · ');
 
-/** What a switch did, in one row of the corner (the owner's "3 vertical ugly errors" were three rows, one cut short):
- *  where the agent is now, and how its context reached the CLI. */
+/** What a switch did, in one row of the corner, never three with one cut short: where the agent is now, and how its
+ *  context reached the CLI. */
 const carriedWords = (l: Ledgered, to: SwitchOn, how: Carried): string => {
   const chose = chosenOf(to);
   const now = `#${l.id} now on ${cliFace(to.adapter).name}${chose === '' ? '' : ` · ${chose}`}`;

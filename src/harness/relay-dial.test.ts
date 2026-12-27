@@ -1,6 +1,6 @@
-// The daemon's half of what a phone may do (security pass 2026-09-25). RELAY_NEVER was read on method names alone,
-// and `turn.run` is a method a phone may call: its line reached the `!` shell, which runs unjailed as the owner, and
-// every slash command — /forget and /drop, the two RELAY_NEVER names, and /mode and `/model add` besides.
+// The daemon's half of what a phone may do. `turn.run` is a method a phone may call, so RELAY_NEVER is held on the line
+// it carries as well as on method names: the `!` shell and the slash commands kept from a phone — /forget and /drop,
+// /mode and `/model add` — are refused there too.
 import { existsSync } from 'node:fs';
 import { get } from 'node:http';
 import { join } from 'node:path';
@@ -42,7 +42,7 @@ describe('a turn from the phone', () => {
     // A room's outcomes are the phone's to approve (rooms task row 6): its gate and what it did, never its files.
     for (const input of ['/done 1', '/turns 1']) expect(textOf(await phone({ input })), input).not.toContain(REFUSED);
     for (const input of ['/undo 1', '/again codex 1']) expect(textOf(await phone({ input })), input).toContain(REFUSED);
-    // The effort dial is the repo's own speed and depth (owner, 2026-10-01): a phone turns it, and status says it.
+    // The effort dial is the repo's own speed and depth: a phone turns it, and status says it.
     expect(textOf(await phone({ input: '/effort high' }))).not.toContain(REFUSED);
     expect(textOf(await phone({ input: '/effort fast yes' }))).toContain(REFUSED);
     expect(b.tasks.effort()).toBe('high');
@@ -54,8 +54,8 @@ describe('a turn from the phone', () => {
   });
 });
 
-// The owner, 2026-11-25: a task held on an untested CLI said "run it attended: the dial below full-auto", and a phone
-// had no dial. A phone lowers it toward more asking — lifting shadow with it — and never raises it.
+// A task held on an untested CLI says "run it attended: the dial below full-auto", so a phone needs a dial. A phone
+// lowers it toward more asking — lifting shadow with it — and never raises it.
 describe('the dial from a phone', () => {
   it('moves toward more asking, out of shadow, and never back up or to full-auto', async () => {
     // A dial that was moved: full-auto asked for on it is in shadow, as a folder nobody dialled never is (`shadow.ts switchedOn`).
@@ -196,7 +196,7 @@ describe('a sealed call at the daemon', () => {
     expect(ran.begin('unreadable')).toEqual({ state: 'unknown' });
   });
 
-  // The owner, 2026-10-01: a line typed while the Mac slept waits on the phone and is sent again under its first id.
+  // A line typed while the Mac slept waits on the phone and is sent again under its first id.
   it('runs a line sent again under its first id once, however long the Mac slept, and says it ran already', async () => {
     const d = counting();
     const now = Date.now();
@@ -480,8 +480,8 @@ describe('a key typed into the form on the phone', () => {
   });
 });
 
-// 2026-11-24 (the owner: start a project and see pictures from the phone): three calls joined the list, each narrow on
-// its own (`project-create.ts`, `task-image.ts`). Reading any file of a repo did not.
+// Starting a project and seeing a task's pictures are a phone's, each call narrow on its own (`project-create.ts`,
+// `task-image.ts`). Reading any file of a repo is not.
 describe('what a phone may call', () => {
   it('reaches the project and picture calls, and still never repo.read', async () => {
     const asked: string[] = [];

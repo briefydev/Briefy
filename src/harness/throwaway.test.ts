@@ -1,5 +1,5 @@
 // A throwaway checkout: what a film's side is served from and what the re-gate runs a merge's checks in — code
-// nobody has read, so nothing of it runs while the checkout is cut, and nothing it writes reaches the owner's own.
+// nobody has read, so nothing of it runs while the checkout is cut, and nothing it writes reaches the user's own.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -65,7 +65,7 @@ const goalBeside = async (repo: string, elsewhere?: string): Promise<string> => 
 };
 
 describe('a throwaway checkout', () => {
-  // In the jail a write through one link into the owner's `node_modules` is refused, and Vite writes its `.vite` there.
+  // In the jail a write through one link into the user's `node_modules` is refused, and Vite writes its `.vite` there.
   it('links the repo’s packages one by one: what runs there writes into its own node_modules, never the owner’s', async () => {
     const repo = await tempRepo();
     mkdirSync(join(repo, 'node_modules', 'pkg'), { recursive: true });
@@ -326,8 +326,8 @@ describe('a throwaway checkout', () => {
     expect(existsSync(dirname(out.value.dir))).toBe(false);
   }, 60_000);
 
-  // Husky's `core.hooksPath` is a folder the branch itself holds, and `git worktree add` runs its post-checkout —
-  // outside any jail, as the owner, before a single check or film has started.
+  // Husky's `core.hooksPath` is a folder the branch itself holds, and `git worktree add` must not run its post-checkout
+  // — outside any jail, as the user, before a single check or film has started.
   it('is cut with none of the tree’s hooks run', async () => {
     const repo = await tempRepo();
     const ran = join(dirname(tmpdir()), `hook-ran-${String(process.pid)}`);

@@ -2,7 +2,7 @@ import { expectNoTaskFailures, standInLeg } from './retry-fixture.js';
 // A served model that changes under the task hands over (g22, `rotation.ts`), as a switch does: the checkpoint saved
 // before the next worker exists, that worker told the whole of it and none of the old transcript, one rotation however
 // many alerts, a failed save that starts nothing, and a worker taken over that never acts again. A full context hands
-// nothing over: the CLI compacts its own session, and the worker's own words never do (owner, 2026-12-13).
+// nothing over: the CLI compacts its own session, and the worker's own words never do.
 import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { err } from '../core/result.js';
@@ -57,8 +57,7 @@ const over = async (r: Awaited<ReturnType<typeof run>>, rotated: number, workers
 };
 
 describe('a hand-over to the next worker, at a person’s switch', () => {
-  // Owner's store, 2026-10-30: #3396 (g228) and #3500 (g238) met a raw capacity failure in the hand-over's checkpoint
-  // ask, both on the selected native model.
+  // The hand-over's checkpoint ask can meet a raw capacity failure on the selected native model.
   it('retries capacity during the hand-over and pauses on the selected model and login', async () => {
     const h = bootHarness();
     const capacity = 'Selected model is at capacity. Please try a different model.';
@@ -160,8 +159,8 @@ describe('a hand-over to the next worker, at a person’s switch', () => {
     expect(next).not.toContain(PROSE);
   });
 
-  // Owner, 2026-12-13: what the worker says never stops or restarts it. "You're absolutely right" three times in a leg,
-  // and again in the next, used to restart the session as agreeing rather than thinking.
+  // What the worker says never stops or restarts it: "You're absolutely right" three times in a leg, and again in the
+  // next, does not restart the session as agreeing rather than thinking.
   it('restarts no session for what its worker says, and the task reports', async () => {
     const r = await run([
       [FLATTERING, FLATTERING, FLATTERING, checkpoint({ done: ['read the routes'], remaining: ['wire the middleware'] })],

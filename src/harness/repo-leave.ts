@@ -76,8 +76,8 @@ const cardText = (r: KnownRepo, h: Goes, home: string): string =>
     ...(h.worktrees === 0 ? [] : [``, `git still lists those checkouts in your repo until a git worktree prune; nothing else changes.`]),
   ].join('\n');
 
-/** A folder git has never seen (§4b) — the owner's `cv`: no `.git` to promise untouched and no branch for any work
- *  to be on, so its card says neither (2026-10-08). */
+/** A folder git has never seen: no `.git` to promise untouched and no branch for any work to be on, so its card says
+ *  neither. */
 const bare = (r: KnownRepo): boolean => !r.gone && !existsSync(join(r.repo, '.git'));
 
 /** The folder's own line. A folder that is still there is the whole promise of the item; a folder that is

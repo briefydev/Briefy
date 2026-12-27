@@ -21,10 +21,10 @@ import { toError } from '../core/result.js';
 const RUNNING: ReadonlySet<string> = new Set(['running', 'verifying']);
 /** How often the daemon looks again whether every agent is between turns. */
 const LOOK_EVERY_MS = 1000;
-/** How long an update waits for its safe point before it goes anyway (scale step 4; the owner 2026-10-22, "2 minutes"):
- *  each worker was asked for its checkpoint at once, so what still works here is a checkpoint still being written or a
- *  task's checks, and those are left for the next daemon (`update-leave.ts`). Waits measured before it: 43 s, 55 s, 7 min
- *  and 8 min 16 s — the longest a task's checks queued and ran, every early-paused task idle meanwhile. */
+/** How long an update waits for its safe point before it goes anyway: each worker was asked for its checkpoint at once,
+ *  so what still works here is a checkpoint still being written or a task's checks, and those are left for the next
+ *  daemon (`update-leave.ts`). Waits measured before it: 43 s, 55 s, 7 min and 8 min 16 s — the longest a task's checks
+ *  queued and ran, every early-paused task idle meanwhile. */
 const DEADLINE_MS = 120_000;
 
 export const UPDATE_SAID = 'Briefy restarts once every agent is between turns, and paused tasks continue by themselves after';
@@ -32,9 +32,9 @@ export const UPDATE_SAID = 'Briefy restarts once every agent is between turns, a
 export const waitEnds = (o: Pick<UpdateRules, 'rolling'>): string => o.rolling?.() === false
   ? 'a card that comes up meanwhile holds it until you answer'
   : 'a worker holds it for 2 minutes at most and goes on after it; a chat turn, a plan or a review is let finish';
-/** **An update nobody at the screen asked for waits for no card** (speed build 6; the owner 2026-10-27, "file both"):
- *  the merge queue asks one after it lands work on main (`scripts/gate.sh take_main`), and a restart closes every card
- *  still up (`cards-left.ts`), so while one waits on you it is not asked at all — the next landing asks again. */
+/** **An update nobody at the screen asked for waits for no card**: the merge queue asks one after it lands work on main
+ *  (`scripts/gate.sh take_main`), and a restart closes every card still up (`cards-left.ts`), so while one waits on you
+ *  it is not asked at all — the next landing asks again. */
 export const HELD_FOR_CARD = 'not now — a card waits on you, and a restart would close it';
 
 export type SafeUpdate = {
@@ -97,8 +97,8 @@ const blockersIn = (b: Attached, o: { readonly roomsHold: boolean }): readonly s
 ];
 
 /** **A card a restart loses**: one nothing asks again after it — not `kept` by what raised it, nor a working task's, whose
- *  turn is cut for the update and asks afresh when it goes on (`cards-left.ts`). On 2026-10-28 main was not live from
- *  03:26 to past 10:00 behind cards every boot asks again; the owner: hold only for a card a restart loses. */
+ *  turn is cut for the update and asks afresh when it goes on (`cards-left.ts`). Only such a card holds an update, or
+ *  it waits for hours behind cards every boot asks again. */
 const lostIn = (b: Attached) => (q: ReturnType<Attached['asker']['pending']>[number]): boolean => q.kept !== true && !workersOn(b).some((r) => r.id === q.taskId);
 
 /** A start the hold kept off a worker never ran here: paused for the update, so the next daemon starts it by itself

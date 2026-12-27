@@ -48,7 +48,7 @@ import { probeIn } from './kept-probe.js';
  *  absent on older evidence, which cannot establish execution. `refused`: the hosts its run tried to reach and was refused (`workers/check-door.ts`). `empty`: `committed`, red only because the branch holds nothing beyond its base, on a clean tree. */
 export type Check = RefusedHosts & { readonly name: string; readonly ok: boolean; readonly evidence: string; /** What its packages were, where they may not be the ones its lockfile names. */ readonly packages?: string; /** What its worker alone is told past the evidence (`workers/check-log.ts`). */ readonly log?: string; readonly empty?: true; /** Red, and only sent back for it once: what it finds next is a note (`onceOnly`). */ readonly once?: true; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; /** Every case it failed by full name, read from all it printed: `evidence` is its tail (`red-alone.ts failedCasesOf`). */ readonly failedCases?: readonly string[] | null; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
 /** `ungated`: no check ran for real, so the work is done and nothing proved it — said so on the task's row, never
- *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the owner's card to
+ *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the user's card to
  *  accept or run again, never a failed task (`recourse.ts`).
  *
  *  **`own`: what the checks the task's own `.briefy.json` added beside the project's said** (`gateOf`), each run as a
@@ -361,7 +361,7 @@ const gatedBy = (contract: Check, by: ProvedBy): Check => (by === 'project' ? co
 /** **The verifier's row for a refusal by the task's own checks** (`Verification.own`), and none where they all passed:
  *  red, so it vouches for nothing, and what a refusal names and sends back — each red one by its name on one line, then
  *  its words. Never one of theirs among the project's rows. Red only by running past their time, it is marked timed out:
- *  the owner's to run again or take, as a project check's is, never the judge's (`verify-scope.ts lateAlone`). */
+ *  the user's to run again or take, as a project check's is, never the judge's (`verify-scope.ts lateAlone`). */
 const OWN_REFUSED = 'the task’s own checks';
 const ownRefused = (own: readonly Check[], red = own.filter((c) => !c.ok)): readonly Check[] => (red.length === 0 ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, evidence: red.map((c) => `${nameSaid(c.name)}: ${withRefused(c)}`).join('\n'), ...(red.every(lateAlone) ? { timedOut: true as const } : {}) }]);
 const ungatedIf = (contract: Check): Pick<Verification, 'ungated'> => (contract.ungated === true ? { ungated: true } : {});

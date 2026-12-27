@@ -1,8 +1,6 @@
-// A running task moved to another model, with the effort it runs at (task row 50; the owner, 2026-10-03: "change the
-// model to a different provider, or different model of same provider … extremely fast and smoothly without breaking
-// anything", and "set effort as well at the same time"). Two paths, the fast one first:
+// A running task moved to another model, with the effort it runs at. Two paths, the fast one first:
 //   - **the same session**: the adapter takes another model live (`Worker.retarget`) — its next call is the new
-//     model's, every turn before it kept, nothing interrupted. Measured 2026-10-03: the stream session's `setModel` 0.9 s with the
+//     model's, every turn before it kept, nothing interrupted. Measured: the stream session's `setModel` 0.9 s with the
 //     conversation kept; Codex's thread resumed on another model and effort answered from every turn before it.
 //   - **a rotation**: another adapter, or a model the vendor's client refused — the leg is interrupted, the session
 //     writes its checkpoint, and the next worker starts on the handoff (`tasks.ts rotate`), on the model named.

@@ -27,8 +27,8 @@ export const workNamed = (id: string, line: string, at?: Parameters<typeof title
 };
 /** A job reviewing no task of Briefy's, named for what it reads (a PR, a thread) so its row never draws the prompt. */
 export const namedJob = (job: ReviewerJob | undefined, what: string, about: string): ReviewerJob | undefined => (job === undefined ? undefined : { ...job, name: reviewNamed(what, about) });
-/** What a review row is called (the owner's screenshot, 2026-10-28 22:14: 15 queued rows all read "You are reviewing a
- *  change, not…"): the task it reviews, by that task's own name or the first words of its line. */
+/** What a review row is called, or every queued one reads "You are reviewing a change, not…": the task it reviews, by
+ *  that task's own name or the first words of its line. */
 export const reviewNameOf = (of: Pick<TaskRow, 'id' | 'name' | 'brief'>, fix?: string): string => {
   const what = fix === undefined ? `Review #${of.id}` : `Re-check #${fix} for #${of.id}`;
   return of.name !== '' ? `${what} · ${of.name}` : reviewNamed(what, parseBriefLine(splitSpec(of.brief).line).task);

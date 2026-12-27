@@ -56,7 +56,7 @@ const resumeArgs = (start: ResumeStart, carry: string | undefined, rank: Rank | 
   ...(rank === undefined ? {} : { rank }),
 });
 
-/** Owner resume queues a paused close with its pause summary intact and its action cleared. A usage wait also
+/** The user's resume queues a paused close with its pause summary intact and its action cleared. A usage wait also
  *  queues a held worker, but writes its waiting action; that run must still refuse another resume as busy. */
 const pausedEnding = (o: Pick<ResumeState, 'going' | 'active' | 'rowOf'>, taskId: string): ReturnType<TaskRunner['run']> | undefined => {
   const row = o.rowOf(taskId);

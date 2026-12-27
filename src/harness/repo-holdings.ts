@@ -1,9 +1,9 @@
-// What briefy is holding for one project under its own home, and how to hand it back (E7).
+// What briefy is holding for one project under its own home, and how to hand it back.
 //
-// The owner's ask was one sentence: "an option to remove projects from Briefy, not from the system." So the one
-// thing this file may ever touch is `~/.briefy`. **Nothing under the repo folder is opened, moved or removed** —
-// not a file, not `.git`, not a branch. The work every task ever did is on `briefy/*` branches in the developer's
-// own object store and stays there; what goes is the checkouts briefy made for itself, which git can make again.
+// Leaving a project removes it from Briefy, not from the system. So the one thing this file may ever touch is
+// `~/.briefy`. **Nothing under the repo folder is opened, moved or removed** — not a file, not `.git`, not a branch.
+// The work every task ever did is on `briefy/*` branches in the developer's own object store and stays there; what goes
+// is the checkouts briefy made for itself, which git can make again.
 //
 // It lives apart from `repo-rows.ts` because that file is about rows read off the store and the config, and this
 // one is the only place in the harness that measures and removes a directory.
@@ -27,10 +27,10 @@ export type Holdings = { readonly dir: string; readonly worktrees: number; reado
 export type Held = { readonly label: string; readonly path: string; readonly branch: string };
 
 /** **A checkout a row still points at is kept by every sweep nobody confirmed.** A row lets go of its checkout only
- *  when `reclaim` gave it back with nothing uncommitted in it (R20 pass 7, B3); until then a stopped task's worktree
+ *  when `reclaim` gave it back with nothing uncommitted in it; until then a stopped task's worktree
  *  stays, and a failed one keeps what it wrote. So one a row still names may hold the only copy of work nobody
  *  committed — and a checkout whose repo cannot be read (renamed, moved, in the Trash, refused a look) cannot say
- *  it does not. Getting that space back is the owner's to decide, on the card `/repo remove` raises. */
+ *  it does not. Getting that space back is the user's to decide, on the card `/repo remove` raises. */
 export const heldCheckouts = (store: Pick<Store, 'tasks' | 'goals'>): readonly Held[] => {
   const goals = goalRows(store);
   const tasks = taskRows(store);

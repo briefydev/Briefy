@@ -17,7 +17,7 @@ export const withRooms = (o: RoomsOptions, runner: TaskRunner): { readonly rooms
   return { rooms, runner: roomsFirst(rooms, runner) };
 };
 
-/** Why a CLI cannot be driven in a folder that is not a repo yet, in the owner's words (task row 64). */
+/** Why a CLI cannot be driven in a folder that is not a repo yet, in the user's words. */
 export const NEEDS_GIT = "needs git — Briefy's first task sets it up";
 
 /** What the `+` form offers where no room can open because the folder is not a repo: each installed CLI that could

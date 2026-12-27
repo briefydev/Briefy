@@ -1,27 +1,27 @@
-// Shadow mode: full-auto asked for is not full-auto in force until the owner takes the switch.
+// Shadow mode: full-auto asked for is not full-auto in force until the user takes the switch.
 //
 // Shadow asks nobody: the dial at full-auto, confirmed or not, raises no card for a worker's question, a permission, a
 // pre-start question or a ceiling (`never.ts nobodyAskedFor`). What stays below the dial is what a worker may do
 // (`inForce`) and what merges on its own.
 //
 // The switch is one card, offered the moment full-auto is asked for on a real repo: nothing writes a `shadow.compared`
-// row now, so an offer that waited on a count of them could never be made. The rate is still printed where a repo has
+// row, so an offer that waited on a count of them could never be made. The rate is still printed where a repo has
 // rows, and it decides nothing.
 //
-// The state is derived, never stored: the one bit kept is whether this repo's owner confirmed, so the state can never
-// disagree with the dial. The count lives in the event log, read by one function, so every surface that prints the
-// rate prints the same number.
+// The state is derived, never stored: the one bit kept is whether the user confirmed for this repo, so the state can
+// never disagree with the dial. The count lives in the event log, read by one function, so every surface that prints
+// the rate prints the same number.
 import type { EventBus } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import type { Profile } from './modes.js';
 import { err, ok, type Result } from '../core/result.js';
 
 /** Where a repo stands with full-auto. `off` is every other dial position; `shadow` is full-auto asked for and
- *  not yet in force; `live` is full-auto in force because the owner confirmed it with the rate on screen. */
+ *  not yet in force; `live` is full-auto in force because the user confirmed it with the rate on screen. */
 export type ShadowState = 'off' | 'shadow' | 'live';
 
 /** How far back the rate looks. Deliberately long: a repo that has been through the old shadow keeps its
- *  history, and an owner who dials away and back reads the same number they left. */
+ *  history, and a user who dials away and back reads the same number they left. */
 const WINDOW = 200;
 
 /** What the supervisor was measured against, per card. `agreed` and `differed` are the rate; `unclear` is
@@ -43,7 +43,7 @@ export const DEFAULT_PROFILE: Profile = 'full-auto';
 export const switchedOn = (c: { readonly dials: Readonly<Record<string, string>>; readonly fullAuto: readonly string[] }, folder: string, onDefault = true): boolean =>
   folder !== '' && (c.fullAuto.includes(folder) || (onDefault && c.dials[folder] === undefined));
 
-/** **What actually runs while the owner is still deciding**, read by everything that decides what a worker may do:
+/** **What actually runs while the user is still deciding**, read by everything that decides what a worker may do:
  *  the permission gate, the pool, the disposition. A repo in shadow acts as the position below full-auto, never as
  *  whatever it was on before, which nothing records. The dial still says `full-auto`, as asked for; the dial dialog
  *  and the daemon's words for the dial (`dialSaid`) say it is not in force. */
@@ -59,10 +59,10 @@ const notSwitchedOn = (id = ''): string => `not switched on: finished work waits
  *  done line has already offered `/merge N` and news would say the same next step twice (`front-wake.ts`). */
 export const heldInShadow = (id: string): string => `full-auto ${notSwitchedOn(id)}`;
 
-/** What the rate is read from, and everything the owner needs to read it honestly. Counts only: the one percentage
+/** What the rate is read from, and everything the user needs to read it honestly. Counts only: the one percentage
  *  printed is `measured`'s, from these. */
 export type Agreement = {
-  /** Cards the owner answered in shadow. */
+  /** Cards the user answered in shadow. */
   readonly answered: number;
   /** …of which these two could be compared at all, and together they are what the rate is taken from. */
   readonly agreed: number;
@@ -103,7 +103,7 @@ const NOT_PERMISSIONS = 'permissions not counted';
  *  dialog's edge. The switch is always there to take. */
 const NEXT = 'can switch on';
 
-/** What shadow is, before any rate: what still waits on the owner is the merge — until they take the switch, which is
+/** What shadow is, before any rate: what still waits on the user is the merge — until they take the switch, which is
  *  the rest of the line (`notSwitchedOn`). */
 const NOTHING_YET = notSwitchedOn();
 
@@ -118,7 +118,7 @@ const measured = (a: Agreement): string => {
   return [rate, NOT_PERMISSIONS, a.unclear === 0 ? '' : `${String(a.unclear)} unclear`].filter((part) => part !== '').join(', ');
 };
 
-/** **The sentence the owner reads, wherever they read it.** Built from `Agreement` and nowhere else, so the
+/** **The sentence the user reads, wherever they read it.** Built from `Agreement` and nowhere else, so the
  *  digest and the dial dialog cannot come to say different things about the same run. A rule change is last: it is
  *  the one note that does not fit the dialog beside the rest, and it is whole in `/mode` and `/decisions`. */
 export const agreementLine = (a: Agreement): string => {
@@ -141,7 +141,7 @@ export type ShadowStatus = { readonly state: ShadowState; readonly line: string;
  *  state is answered in one line. `off` and `live` have no line. */
 export const dialSaid = (said: string, status: ShadowStatus): string => (status.line === '' ? said : `${said} — ${status.line}`);
 
-/** **The owner takes the switch** — the only way shadow ends, and an act of the person's own: ↵ on full-auto in the dial,
+/** **The user takes the switch** — the only way shadow ends, and an act of the person's own: ↵ on full-auto in the dial,
  *  or `/mode full-auto` typed at their own composer. The chat's act, an agent's line and a script's only move the dial
  *  (`front.ts commandOn`). Refused here where there is no repo, since a client may be an older build than the daemon.
  *  `keep` writes the one bit; what the person took on is said once, in the words the disposition acts in. */
@@ -187,7 +187,7 @@ export const dialledIn = (o: {
   };
   const set = (p: Profile): void => {
     o.pool(inForce(p, o.state()));
-    // Two events because they are two facts: what the owner asked for, and where this repo's run stands.
+    // Two events because they are two facts: what the user asked for, and where this repo's run stands.
     o.bus.emit({ type: 'profile.changed', profile: p });
     said();
   };

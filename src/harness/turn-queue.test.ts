@@ -196,7 +196,7 @@ describe('turn.run while another turn answers', () => {
     await b.stop();
   });
 
-  // Front-door E2: another agent's `briefy say` lines were drawn as the owner's own. The daemon says who sent each.
+  // Another agent's `briefy say` lines must not be drawn as the user's own. The daemon says who sent each.
   it('says on each line\'s start who sent it, and nothing for the person\'s own composer', async () => {
     const b = await offlineFront();
     const t = tableOf(b);

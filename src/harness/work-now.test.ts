@@ -1,7 +1,7 @@
 import { fakeDone } from './completion-fixture.js';
-// Task row 112, 2026-10-09: the owner's #157, an agent room, built five new files and committed none, and its diff
-// pane said `no changes yet · watching` — the pane read the branch, which a room moves only at its `/done`. While a task
-// is still being made, every reader you look through reads its checkout as it stands, as `/done` would commit it.
+// The diff pane of an agent's room must not say `no changes yet · watching` over files built and not committed: a room
+// moves its branch only at its `/done`. While a task is still being made, every reader you look through reads its
+// checkout as it stands, as `/done` would commit it.
 import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

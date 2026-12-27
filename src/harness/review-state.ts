@@ -54,10 +54,10 @@ export const reviewOwnerCurrent = (store: Store, row: TaskRow): boolean => {
 };
 
 export const reviewWriter = (row: TaskRow): string => row.adapter === null ? '' : identityOf(row.adapter, row.model);
-/** **A small change's one call needs a model to make it, not a second model** (the owner's go, 2026-12-03): on another
- *  model where the owner's roles give one, else in a fresh session of the writer's own (`review-session.ts sessionAsk`),
- *  and `own` has the row say which. A writer whose model is unknown keeps the full session. `disclose`: the caller about
- *  to spend the call says that the writer's own model reads it (`review-warnings.ts before`). */
+/** **A small change's one call needs a model to make it, not a second model**: on another model where the user's roles
+ *  give one, else in a fresh session of the writer's own (`review-session.ts sessionAsk`), and `own` has the row say
+ *  which. A writer whose model is unknown keeps the full session. `disclose`: the caller about to spend the call says
+ *  that the writer's own model reads it (`review-warnings.ts before`). */
 export const quickReviewer = (wrote: string, at: { readonly configured: () => string; readonly disclose?: () => void }): { readonly callable: boolean; readonly own: boolean } => {
   const independent = reviewerUnavailable(wrote, at.configured()) === null;
   const own = !independent && splitIdentity(wrote).model !== '';

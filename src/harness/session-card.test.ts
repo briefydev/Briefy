@@ -37,9 +37,9 @@ describe('the dial grants a session whose reach is the worktree', () => {
     expect(said).toEqual(['allow', 'allow', 'allow', 'allow', 'allow']);
   });
 
-  // A review may not change the code it judges, whatever the dial (A3) — so an *editing* session is refused it
-  // rather than carded. A task filed to read is granted the session a build task is (the owner, 2026-11-25): it is the
-  // same session in the same checkout and the same jail, and the card held every planner at its first turn.
+  // A review may not change the code it judges, whatever the dial — so an *editing* session is refused it
+  // rather than carded. A task filed to read is granted the session a build task is: it is the same session in the same
+  // checkout and the same jail, and a card would hold every planner at its first turn.
   it('is refused to a review and granted to a task filed for less, as a build task’s is', () => {
     const said = EVERY_MODE.map((mode) => `${mode}: ${rulingUnder('auto-edits', mode, EDITS).verdict}`);
     expect(said).toEqual(['implement: allow', 'investigate: allow', 'review: deny', 'browse: allow', 'run: allow']);

@@ -33,9 +33,8 @@ const ran: Run = (file, args) => new Promise((done) => {
 /** A path typed in quotes, as a shell line would hold one with spaces, is the path inside them. */
 const unquoted = (asked: string): string => /^(["'])(.*)\1$/su.exec(asked)?.[2] ?? asked;
 
-/** **A folder is opened, a file revealed** (the owner, 2026-11-30: "open the Exports folder" put Finder on the folder
- *  it lies in, with it selected). A plain folder is opened in Finder; a file, or a folder named as a bundle — an app,
- *  an installer, a script bundle, which `open` would start — is only revealed. */
+/** **A folder is opened, a file revealed**. A plain folder is opened in Finder; a file, or a folder named as a bundle —
+ *  an app, an installer, a script bundle, which `open` would start — is only revealed. */
 const BUNDLE = /\.[a-z0-9]+$/iu;
 
 /** What the file manager is called on this machine, and the program that shows `full` in it: on macOS a plain folder

@@ -227,7 +227,7 @@ const cutOr = (t: TurnOptions, reason: unknown, error: string, so: SoFar): strin
  *  history into one prompt keeps the line as typed. */
 const asKept = (t: TurnOptions, all: readonly ChatMessage[], asked: number): ChatMessage[] => t.provider.toolMode === 'dispatch' ? [...all] :
   all.map((m, i): ChatMessage => (i === asked && m.role === 'user' ? { role: 'user', content: t.input } : m.role === 'assistant' ? { role: 'assistant', content: m.content, toolCalls: m.toolCalls } : m));
-/** Asked once of a chat answer that came back with no words (the owner, 2026-12-13: sixteen reads, then nothing). */
+/** Asked once of a chat answer that came back with no words, as after many reads. */
 const NO_WORDS: ChatMessage = { role: 'user', content: 'Your last reply had no words, so the user sees no answer. Give the answer now, from what you found, or go on with the work.' };
 /** Asked once a turn of an answer that stopped at its output cap (`models.ts roundRoom`), the stop said where the answer is. */
 const GO_ON: ChatMessage = { role: 'user', content: CAPPED.told };
@@ -251,7 +251,7 @@ const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
 
 /** A turn that ended on an error, said on the bus. One the person stopped says so, never the vendor's words for it. */
 const failed = (t: TurnOptions, { error, fault, cause }: { readonly error: string; readonly fault?: Fault | undefined; readonly cause?: Cause | undefined }, so: SoFar, at: Cut): Result<TurnResult, string> => {
-  // A stop with a reason of its own says it; Esc's has none, and is the owner's. A line gone on elsewhere (a folder
+  // A stop with a reason of its own says it; Esc's has none, and is the user's. A line gone on elsewhere (a folder
   // born mid-turn, `repos.ts`) is `moved`: not a failure, and not drawn as one.
   const reason: unknown = t.signal?.aborted === true ? t.signal.reason : undefined;
   const moved = MOVED.safeParse(reason);

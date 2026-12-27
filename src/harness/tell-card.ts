@@ -62,7 +62,7 @@ const nothingOwed = (owed: Owed, taskId: string, input: string, added: readonly 
 export const queuedTells = <P extends { readonly taskId: string }>(owed: Owed, bus: Pick<EventBus, 'emit'>, turn: (p: P, input: string, delivered?: () => void) => Promise<Leg>): ((p: P, input: string) => Promise<Leg>) => async (p, input) => {
   const { told: queue } = owed, pending = queue.get(p.taskId) ?? [], added = owing(owed, p.taskId);
   if (nothingOwed(owed, p.taskId, input, added)) return turn(p, input);
-  // Newly queued owner messages, even where their words occur incidentally in a prepared brief, and unheard ones again.
+  // Newly queued user messages, even where their words occur incidentally in a prepared brief, and unheard ones again.
   const result = await turn(p, `${input}${fromTheUser(added)}`, heardBy(owed, bus, p.taskId, added));
   const current = queue.get(p.taskId) ?? [];
   if (result.requestDelivered === true && pending.every((text, i) => current[i] === text)) owe(queue, p.taskId, drained(queue, p.taskId).slice(pending.length));
@@ -158,8 +158,8 @@ export const markedTells = <T extends Tells>(tasks: T, line: () => string): T =>
   };
 };
 
-/** **A goal the model files carries the words the owner typed in this turn** (task row 102): the chat line its
- *  `delegate` answers, or none on a turn of the daemon's own news. */
+/** **A goal the model files carries the words the user typed in this turn**: the chat line its `delegate` answers, or
+ *  none on a turn of the daemon's own news. */
 type Plans = { readonly plan: (line: string, plan: Plan, owner: string | undefined, from: PlanFrom) => Result<{ readonly goalId: string; readonly ack: string }, string> };
 export const ownedPlans = <T extends Plans>(tasks: T, owner: () => string): T => ({
   ...tasks,

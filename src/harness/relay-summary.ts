@@ -1,7 +1,7 @@
-// The day's summary, pushed by the Mac (the owner, 2026-11-23: "A phone cannot wake itself at a set time to read your
-// Mac. A true summary has to be sent by the Mac"). The phone names a time of day (`push.summary`); at that time the
-// daemon counts what the last day's events say — nothing a model wrote — seals it as it seals a card
-// (`relay-push.ts`) and sends it to each phone that registered. A day on which nothing happened sends nothing.
+// The day's summary, pushed by the Mac, since a phone cannot wake itself at a set time to read it. The phone names a
+// time of day (`push.summary`); at that time the daemon counts what the last day's events say — nothing a model wrote —
+// seals it as it seals a card (`relay-push.ts`) and sends it to each phone that registered. A day on which nothing
+// happened sends nothing.
 import { basename } from 'node:path';
 import { readConfig } from '../core/config.js';
 import type { Stamped } from '../core/events.js';

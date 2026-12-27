@@ -115,8 +115,8 @@ const commitLeft = async (l: Leased, row: Pick<TaskRow, 'id' | 'brief'>, store: 
 };
 
 /** The report a room is held to: what its CLI said it did, and every path its branch changed. Its summary is a
- *  headline as a worker's is (the owner, 2026-10-15): a story is cut to its first sentence, the whole kept in `notes` —
- *  never sent back, as a worker's is once, for the room is yours and `/done` is your word that it is done. */
+ *  headline as a worker's is: a story is cut to its first sentence, the whole kept in `notes` — never sent back, as a
+ *  worker's is once, for the room is yours and `/done` is your word that it is done. */
 const reportOf = (claimed: string, changed: readonly Changed[]): Report => cutToHeadline({
   kind: 'report',
   summary: claimed === '' ? 'the agent said nothing of what it did' : claimed,
@@ -242,8 +242,8 @@ export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked
   const take = async (how: 'itself' | 'card'): Promise<void> => {
     const merged = await mergeTask({ store: d.store, bus: d.bus, asker: d.asker }, d.repo, row.id, { auto: how === 'itself', off: how === 'itself' ? v.off : by.off });
     d.say(row.id, merged.ok ? merged.value : merged.error);
-    // **A take that did not land is news** (task row 102): it went to this row alone, under a card that had said "taken
-    // into your branch" — the chat, the board and the owner all heard the work had landed. Said as every hold is.
+    // **A take that did not land is news**: on this row alone, under a card that had said "taken into your branch", the
+    // chat, the board and the user would all hear that the work landed. Said as every hold is.
     if (!merged.ok) d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'no-take', detail: `not taken — ${merged.error}` });
     closed({ clean: merged.ok && blocking === 0, auto: how === 'itself' });
     if (merged.ok) await close();

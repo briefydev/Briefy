@@ -28,8 +28,8 @@ const project = async (): Promise<{ readonly root: string; readonly film: string
   return { root, film, outside };
 };
 
-// The owner, 2026-11-29: the chat ran `open -R` in its jailed shell, read exit 0 and said "Finder is open with the Reel
-// selected". Nothing had opened, and no tool of its could open anything.
+// `open -R` in the chat's jailed shell exits 0 with nothing opened, so the chat would say Finder is open when it is
+// not. It needs a tool that opens.
 describe('a file of the project shown in the file manager', () => {
   it('opens it as the person would: nothing started from there, a terminal in an editor, is taken for Briefy’s own', async () => {
     const { root } = await project();
@@ -63,7 +63,7 @@ describe('a file of the project shown in the file manager', () => {
     expect([mac.ran, linux.ran]).toEqual([[['open', root]], [['xdg-open', join(root, 'Exports', 'Drafts')], ['xdg-open', join(root, 'Exports')]]]);
   });
 
-  // The owner, 2026-11-30: "open the Exports folder" selected the folder in its parent's window instead of opening it.
+  // "open the Exports folder" opens the folder, rather than selecting it in its parent's window.
   it('opens a plain folder in Finder, and only reveals a file or a bundle `open` would start', async () => {
     const { root, film } = await project();
     await mkdir(join(root, 'Tools', 'Cutter.app'), { recursive: true });

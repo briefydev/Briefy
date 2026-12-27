@@ -54,7 +54,7 @@ describe('what a severity means', () => {
     expect(openSaid([leftUnfixed(one, 'its fix round could not start')])).toBe('1 must-fix not shown fixed: src/a.ts:3 the total is wrong');
     expect(openSaid([{ path: '', line: 0, severity: 'must-fix', claim: 'it does not do what was asked' }])).toBe('1 must-fix stand unfixed: the whole change: it does not do what was asked');
     expect(openSaid([at(3, 'x'.repeat(REVIEW.namedChars + 1))])).toBe(`1 must-fix stand unfixed: src/a.ts:3 ${'x'.repeat(REVIEW.namedChars)}…`);
-    // One its check showed fixed, one the owner overruled and a nit are not left open.
+    // One its check showed fixed, one the user overruled and a nit are not left open.
     expect(openSaid([shownFixed(one, 'its check passes'), { ...leftUnfixed(two, 'spent'), superseded: 'not now' }, { ...one, severity: 'nit' }])).toBe('');
   });
 

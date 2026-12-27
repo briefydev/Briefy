@@ -157,7 +157,7 @@ describe('runTurn', () => {
     expect(events.map((e) => (e.type === 'turn.thinking' ? `thinking ${String(e.tokens)}${e.ended ? ' ended' : ''}` : e.type))).toEqual(['turn.started', 'thinking 0', 'thinking 150', 'thinking 150 ended', 'turn.delta', 'turn.done']);
   });
 
-  // A reply's words are never run as a tool (the owner's pick, 2026-12-12): a call is made only by a real tool call.
+  // A reply's words are never run as a tool: a call is made only by a real tool call.
   it('runs no tool from a reply’s words: `delegate: <brief>` and `remember: <fact>` are answers, as written', async () => {
     const { bus, events, filed, dispatcher } = stand();
     for (const reply of ['delegate: add a hello function to hello.mjs', 'remember: never push to main']) {
@@ -210,7 +210,7 @@ describe('the model’s sealed reasoning (task row 52)', () => {
   });
 });
 
-// The owner, 2026-09-24: "check if all data are real and being fetched as per providers".
+// Every number shown is one the provider sent.
 describe('what the thread holds, as the vendor said it', () => {
   const run = async (provider: Provider, held: (u: Usage) => number): Promise<Stamped | undefined> => (await asked(provider, held)).events.find((e) => e.type === 'turn.done');
 
@@ -307,7 +307,7 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
   });
 });
 
-// The owner, 2026-09-24: offline, "one line of error" and the tries counted as the reference CLI counts them.
+// Offline, one line of error, and the tries counted as the reference CLI counts them.
 describe('a vendor that tries again', () => {
   it('puts each try on the bus and answers when one gets through — a retry never ends the turn', async () => {
     const { bus, events, dispatcher } = stand();
@@ -341,8 +341,8 @@ const rounds = (said: readonly (readonly StreamEvent[])[], sent: ChatRequest[]):
 /** Turn t15's own last words (2026-10-12): a promise, and no call after it. */
 const T15 = '**Next step:** let me file the vitest fix now, so test runs fall back to a writable folder when home is locked. Without it, every goal’s checks fail the same way.';
 
-// The owner's pick, 2026-12-12: an answer's words stand as written. "Let me file the fix now" with no call is the
-// answer: no round after it and no note in it; the person reads it and says "go on".
+// An answer's words stand as written. "Let me file the fix now" with no call is the answer: no round after it and no
+// note in it; the person reads it and says "go on".
 describe('an answer that ends on what it will do is the answer, as written', () => {
   it('ends there, on a path whose tools Briefy runs and on one whose vendor runs its own', async () => {
     for (const managed of [false, true]) {
@@ -432,8 +432,8 @@ describe('a cut turn says it was cut and what it had done (S55)', () => {
   };
   const line = (ran: string): RegExp => new RegExp(`^${STOPPED}, \\d+ s in\\. Ran: ${ran}\\. Not finished: delegate — nothing came of it\\. It had said nothing yet\\.$`, 'u');
 
-  // The third walk (2026-11-28): stopped while its `delegate` waited on a card, the turn said "Ran: search, list_files,
-  // delegate", and the chat then told the owner the task was already filed. No result had come: nothing ran.
+  // Stopped while its `delegate` waits on a card, a turn must not say "Ran: search, list_files, delegate", or the chat
+  // tells the user the task is already filed. No result has come: nothing ran.
   it('a call still waiting when the person stops is said as not finished, never as run', async () => {
     expect(await stoppedAfter((bus) => { bus.emit({ type: 'tool.called', turnId: 't1', callId: 'm1', name: 'delegate', input: {} }); }, (_turnId, callId) => callId === 'm1')).toMatch(line('no tool'));
   });
@@ -511,9 +511,9 @@ const recalling = (n: number): readonly StreamEvent[] => [{ type: 'tool_call', c
 /** The words the turn ended with on the bus, after everything it streamed. */
 const saidOn = (events: readonly Stamped[]): string => events.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])).join('');
 
-// No count of rounds ends a turn, as none ends a plain agent's: 0.1.9's five ended an API-key research turn with
-// "Out of tool rounds (5)" (the owner, 2026-12-13). S66: an answer of no words still ends with words, saying what ran.
-// Every front path, by its own id and toolMode: `providers/turn-paths.test.ts`.
+// No count of rounds ends a turn, as none ends a plain agent's: a research turn must not end with "Out of tool rounds
+// (5)". An answer of no words still ends with words, saying what ran. Every front path, by its own id and toolMode:
+// `providers/turn-paths.test.ts`.
 const PAST_FIVE = [0, 1, 2, 3, 4, 5, 6, 7];
 const SAID_NOTHING = 'The answer came back with no words. Ran: recall ×8. Left: the answer itself, from what ran. Say “go on” to carry it on.';
 describe('a line said while the answer works, and an answer with no words (2026-12-13)', () => {

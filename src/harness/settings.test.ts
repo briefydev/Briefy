@@ -285,8 +285,8 @@ describe('the dialog\'s door — the command table, no turn, and the event every
     expect(await marks()).toBe(was);
   });
 
-  // Task row 97 (the owner, 2026-10-08: "when i click on \"this project\" it takes me in chat"): the rules tab's choices
-  // and a ceiling are kept by the same door, no turn — and a choice taken back is the one in force.
+  // The rules tab's choices and a ceiling are kept by the same door, no turn — and a choice taken back is the one in
+  // force.
   const rulesOn = async (): Promise<{
     readonly set: Awaited<ReturnType<typeof dialogDoor>>['set'];
     readonly view: () => Promise<ReturnType<typeof settingsView.parse>>;

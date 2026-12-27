@@ -1,5 +1,5 @@
-// **A spec carried in, and the floor that is the whole spec** (T58). A task line is written into its spec by Briefy's
-// code alone: the floor (`spec.ts floorSpec`) holds the owner's own words and its checks, and the worker reads the
+// **A spec carried in, and the floor that is the whole spec**. A task line is written into its spec by Briefy's
+// code alone: the floor (`spec.ts floorSpec`) holds the user's own words and its checks, and the worker reads the
 // task — no model is asked for clauses of its own. A spec another task wrote is re-floored for this one.
 import { floorSpec, parseSpec, workerLine, type Acceptance, type Spec, type SpecInput } from './spec.js';
 import { parseBriefLine } from '../core/intent.js';

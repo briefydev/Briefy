@@ -4,15 +4,15 @@ import { atReviewedHead, decidedBlock, quickReviewer, reviewHead, reviewOwnerCur
 import { answerLeft, sessionOut } from './review-left.js';
 import { REVIEW_REFUSAL } from './reviewer-answer.js';
 import { ownerSaid } from './goal-requirements.js';
-// Review is not a favour a worker does itself (A3, pains 9 and 12): when a task finishes, one review by a *different*
-// model reads its change and reports findings. Each must-fix comes with a check Briefy can run, and gets one fix round;
-// then Briefy runs the check, and what stands is a note (`round-check.ts`). Nothing reads the fix again.
+// Review is not a favour a worker does itself: when a task finishes, one review by a *different* model reads its change
+// and reports findings. Each must-fix comes with a check Briefy can run, and gets one fix round; then Briefy runs the
+// check, and what stands is a note (`round-check.ts`). Nothing reads the fix again.
 //
-// **Scaled, not skipped** (fix 4, the owner 2026-09-16): how much review a change is worth is its measured size
-// past a trivial change, and the judge's call for a trivial one (`review-size.ts`, task row 60). `none` is the row saying so; `one-call` is the diff put to one stateless call on the
-// other model, findings back, no worker row (`review-call.ts`); `session` — a large change's, or one that made a file,
-// whatever its size — is a reviewer's own session on the branch. A one-call that cannot be made falls back to the session: a review that
-// could not happen is not a review that found nothing.
+// **Scaled, not skipped**: how much review a change is worth is its measured size past a trivial change, and the
+// judge's call for a trivial one (`review-size.ts`). `none` is the row saying so; `one-call` is the diff
+// put to one stateless call on the other model, findings back, no worker row (`review-call.ts`); `session` — a large
+// change's, or one that made a file, whatever its size — is a reviewer's own session on the branch. A one-call that
+// cannot be made falls back to the session: a review that could not happen is not a review that found nothing.
 import type { StartTask, TaskControls } from '../tools/types.js';
 import { REVIEW } from '../core/budgets.js';
 import { asMode, type Mode } from '../core/intent.js';
@@ -84,7 +84,7 @@ export type ReviewOptions = ReviewFeedback & {
   readonly start: StartTask;
   readonly ownContext?: (id: string) => boolean;
   /** What would answer as the reviewer against this identity — asked *before* the review is filed, so a review
-   *  that cannot be independent says so before it spends (the owner, 2026-09-03: $0.33 to learn it afterwards). */
+   *  that cannot be independent says so before it spends. */
   readonly reviewerFor: (against: string) => string;
   readonly saved: ReviewMode;
   readonly save: (mode: ReviewMode) => Promise<void>;
@@ -133,7 +133,7 @@ export const createReview = (o: ReviewOptions): Review => {
     const pending = runningReview(rows(), row.id);
     if (pending !== undefined) return ok(pending.id);
     const wrote = reviewWriter(row);
-    // Only the full session may fall back to the owner's reviewer without a writer exclusion. Persist that
+    // Only the full session may fall back to the user's reviewer without a writer exclusion. Persist that
     // choice in its existing start event too, so recovery and /resume do not reintroduce the refusal.
     const independent = reviewerUnavailable(wrote, o.reviewerFor(wrote)) === null;
     const price = reviewPriced(taskRows(o.store));
@@ -173,7 +173,7 @@ export const createReview = (o: ReviewOptions): Review => {
    *  `confidence` and `upTo` (the head it read) go on the board row's review where the review knows them. */
   const effectiveFindings = (row: TaskRow, found: readonly Finding[], partial = false): readonly Finding[] => { const had = storedFindings(o.store, row.id); return supersededKept(had, partial ? besideStanding(had, found) : found); };
   const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly confidence?: number | null | undefined; readonly upTo: string | null; /** What it could not read: the row and every line say the work is not reviewed. */ readonly unread?: string | undefined }): void => {
-    // What the owner overruled stays so, restated or not (S146), before anything else reads the list.
+    // What the user overruled stays so, restated or not, before anything else reads the list.
     const found = effectiveFindings(reviewed, v.found, v.unread !== undefined);
     const spent = roundSpent(reviewed), send = spent ? [] : blockingIn(found);
     const session = sessionFor(reviewed, send);
@@ -271,7 +271,7 @@ export const createReview = (o: ReviewOptions): Review => {
     onFiled: (id) => { priced(row.id, id); },
   });
 
-  /** One call with the diff on the other model, or in a fresh session of the writer's own where the owner's roles give
+  /** One call with the diff on the other model, or in a fresh session of the writer's own where the user's roles give
    *  no other (`review-state.ts quickReviewer`), concluded as a session would be. A call that cannot be made, or that
    *  asks for a session, is the session review instead, which is handed what the call `said`. */
   const missedCall = (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`, said: Handed = { findings: [] }): void => {
@@ -338,9 +338,9 @@ export const createReview = (o: ReviewOptions): Review => {
   };
 
   /** The size policy. A review on record that does not answer for the commit now on the branch (`judged`
-   *  returned on one that does) is owed until that commit is read: a trivial task the owner had reviewed had its repair
-   *  waived, and its row said "not reviewed" over the verdict. A trivial task that made a file is read too: a session
-   *  opens what it made (`review-size.ts waivedTrivial`, `depthOf`). */
+   *  returned on one that does) is owed until that commit is read, or a trivial task the user had reviewed has its
+   *  repair waived, and its row says "not reviewed" over the verdict. A trivial task that made a file is read too: a
+   *  session opens what it made (`review-size.ts waivedTrivial`, `depthOf`). */
   const bySize = async (row: TaskRow): Promise<void> => {
     if (waivedTrivial(o.store, row)) unreviewed(row, 'waived');
     else await byJudge(row);

@@ -1,6 +1,6 @@
-// `^Z` (§12 phase 4): the inverse of the last destructive thing, computed from the log and performed only after it has
+// `^Z`: the inverse of the last destructive thing, computed from the log and performed only after it has
 // said what it will do. Refuses rather than guesses. Out of `handlers.ts`, which is at its line cap, with the one
-// inverse that is a door of its own: a line you sent, taken back whole (the owner, 2026-11-30).
+// inverse that is a door of its own: a line you sent, taken back whole.
 import { z } from 'zod';
 import { lastUndo, lineBack, saysTo, type Undo } from '../core/undo.js';
 import { err, ok, valuesOf } from '../core/result.js';
@@ -18,8 +18,8 @@ const NEWER = 'left as it is: something newer happened — press ^Z again';
 
 const lastOf = (b: Pick<Booted, 'store'>): Undo => lastUndo(valuesOf(b.store.recent(UNDOABLE, UNDO_TAIL)));
 
-/** **The confirm goes with the moment it was about** (the owner, 2026-11-30): your next line in this folder takes it
- *  down (`WITHDRAWN`), so a `y` long after never undoes something you no longer see. */
+/** **The confirm goes with the moment it was about**: your next line in this folder takes it down (`WITHDRAWN`), so a
+ *  `y` long after never undoes something you no longer see. */
 const confirmed = async (b: Pick<Booted, 'asker' | 'bus'>, confirm: string): Promise<boolean> => {
   const next = new AbortController();
   const off = b.bus.subscribe((e) => {
@@ -39,7 +39,7 @@ const confirmed = async (b: Pick<Booted, 'asker' | 'bus'>, confirm: string): Pro
  *  does a snapshot's: what the person changed since is kept, and named (`snapshot.ts putProjectBack`). */
 const alsoSaid = (method: string, value: unknown): string => ((method === 'line.undo' || method === 'chat.unrun') && typeof value === 'string' && value !== '' ? ` · ${value}` : '');
 
-/** **The chat's own confirm** (`act undo`, the owner, 2026-11-30): asked on its turn of every undo, in place of the key's —
+/** **The chat's own confirm** (`act undo`): asked on its turn of every undo, in place of the key's —
  *  a function, so it never comes over the wire, where `^Z` asks as it always has. What it reads back: `core/undo.ts saysTo`. */
 const isAsk = (f: unknown): f is UndoAsk => typeof f === 'function';
 const askedOf = (params: unknown): UndoAsk | undefined => (typeof params === 'object' && params !== null && 'asked' in params && isAsk(params.asked) ? params.asked : undefined);

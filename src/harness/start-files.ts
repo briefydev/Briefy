@@ -1,8 +1,8 @@
-// The files a phone starts a project with (the owner, 2026-11-24). Every path is the phone's word, so all of them are
-// read before anything is made, and each lands only inside the folder this call made: a folder is made one step at a
-// time and never taken over, a file is opened only where nothing is and never through a link, and the folders above it
-// are asked again, by device and inode, before a byte is written. What was written is remembered, so a start that fails
-// takes back that and nothing else.
+// The files a phone starts a project with. Every path is the phone's word, so all of them are read before anything is
+// made, and each lands only inside the folder this call made: a folder is made one step at a time and never taken over,
+// a file is opened only where nothing is and never through a link, and the folders above it are asked again, by device
+// and inode, before a byte is written. What was written is remembered, so a start that fails takes back that and
+// nothing else.
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, rm, rmdir, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';

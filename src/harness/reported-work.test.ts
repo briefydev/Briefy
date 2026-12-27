@@ -344,8 +344,8 @@ it('does not save for an aborted turn or a replaced owner', async () => {
   expect(headSha(t.w.path)).toBe(t.w.base);
 });
 
-// The owner, 2026-11-25: on the default dial a task filed to read starts on a whole-session route with no card, as a
-// build task does, "and Briefy says so if it changed files". Those files are committed as any finished work is.
+// On the default dial a task filed to read starts on a whole-session route with no card, as a build task does, and
+// Briefy says so if it changed files. Those files are committed as any finished work is.
 describe('a task filed to read that wrote files', () => {
   /** A route whose one approval covers the whole session: no call after it is ruled, so no call can say the filing. */
   const WHOLE_SESSION: Capability = { ...SCRIPTED, controls: { ...SCRIPTED.controls, permissions: 'at-spawn' } };

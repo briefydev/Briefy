@@ -1,6 +1,6 @@
-// A path is not a repo. The owner deleted `~/Desktop/f_0`, made an empty folder there, and the folder inherited
-// the old project's card, its done tasks and its conversation (2026-09-15). Every row here is one row of the
-// table in `renew.ts`, driven on real repos in a temp dir.
+// A path is not a repo. An empty folder made where a deleted one stood must not inherit the old project's card, its
+// done tasks and its conversation. Every row here is one row of the table in `renew.ts`, driven on real repos in a temp
+// dir.
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -78,7 +78,7 @@ const remarked = async (d: Stand, repo: string, old: string): Promise<string> =>
   return next.mark;
 };
 
-/** `rm -rf` the folder and make an empty one at its path — the owner's afternoon, before any `git init`. */
+/** `rm -rf` the folder and make an empty one at its path, before any `git init`. */
 const emptied = (repo: string): void => {
   rmSync(repo, { recursive: true, force: true });
   mkdirSync(repo);
@@ -98,7 +98,7 @@ const bareOpenSetsAside = async (d: Stand, repo: string, old: string, cwd: strin
   expect(renewed(d).map((x) => x.how)).toEqual(['bare']);
 };
 
-/** A known repo, emptied, and opened bare: the owner's afternoon up to the sentence. */
+/** A known repo, emptied, and opened bare: everything up to the sentence. */
 const bareOpened = async (): Promise<Awaited<ReturnType<typeof known>>> => {
   const stood = await known();
   emptied(stood.repo);
@@ -310,11 +310,10 @@ describe('which repo a folder holds now', () => {
     expect(briefs(d.shared, repo)).toEqual(['build a todo app']);
   });
 
-  // The owner's next step after `^Z` on an emptied folder is a task, and a task births the folder: `git init` and
-  // a first commit, no id in the config, a root the old repo never had. The re-attach read the mark `^Z` had
-  // copied back as a repo the disk did not carry and set the rows aside a second time — undoing the person's undo
-  // a minute later, and saying the opposite of what they had chosen. A re-open while still bare did the same
-  // (R20 review, M1).
+  // The user's next step after `^Z` on an emptied folder is a task, and a task births the folder: `git init` and
+  // a first commit, no id in the config, a root the old repo never had. The re-attach must not read the mark `^Z`
+  // copied back as a repo the disk does not carry and set the rows aside a second time: that would undo the person's
+  // undo and say the opposite of what they chose. Nor may a re-open while still bare.
   it('keeps what ^Z brought back through a re-open while bare and through the git init that follows', async () => {
     const { repo, d, old } = await bareOpened();
     expect(renewUndo(d, { path: repo, previous: previousKey(repo, old) })).toContain('kept the old');
