@@ -414,12 +414,12 @@ out() {
   echo "gate: queue: sent back queue/$1 (${2:0:8}): $3"
   told "$1"
 }
-# **The owner's checkout takes what landed, and its daemon restarts onto it** (speed build 6; the owner 2026-10-27,
-# "file both"): g172 landed at 18:41 and was not live at 20:30, waiting on a person's restart. Here, inside the queue's
-# round, the full run's lock is held, so no full run is on while the daemon restarts (one at 14:56 killed a run); the
-# restart is the daemon's own safe point (`briefy restart --if-no-card`: tasks pause for the update and go on, and it is
-# refused while a card waits on you — the next landing asks again). Only a clean `main` that fast-forwards; a moved
-# lock file waits for `npm ci` by a person. Run in the daemon's own environment, never the pusher's session's.
+# **The maintainer's checkout takes what landed, and its daemon restarts onto it**, or what landed is not live until a
+# person restarts it. Here, inside the queue's round, the full run's lock is held, so no full run is on while the daemon
+# restarts, which would kill it; the restart is the daemon's own safe point (`briefy restart --if-no-card`: tasks pause
+# for the update and go on, and it is refused while a card waits on you — the next landing asks again). Only a clean
+# `main` that fast-forwards; a moved lock file waits for `npm ci` by a person. Run in the daemon's own environment, never
+# the pusher's session's.
 # `git config briefy.takeMain off` turns it off.
 take_main() {
   local top lock said
@@ -481,8 +481,8 @@ candidate() {
     shift 2
     if git -C "$wt" merge-base --is-ancestor "$sha" "$base"; then echo "$name $sha" >> "$state/lock/already"; continue; fi
     if git -C "$wt" merge-base --is-ancestor HEAD "$sha"; then git -C "$wt" merge -q --ff-only "$sha" >&2 || return 1
-    # The merge says what the entry changed: its own subject, never its queue name (the owner, 2026-10-29: 69 of a week's
-    # merges on main read "Land queue/g205"); which entry it was is the body's line.
+    # The merge says what the entry changed: its own subject, never its queue name, or main's merges read
+    # "Land queue/g205"; which entry it was is the body's line.
     elif ! git -C "$wt" merge -q --no-ff --no-verify -m "$(git log -1 --format=%s "$sha")" -m "Land queue/$name" -m 'R7 M11' "$sha" >&2; then
       git -C "$wt" merge --abort 2>/dev/null
       out "$name" "$sha" "does not merge with main and the entries ahead of it" >&2
@@ -492,9 +492,9 @@ candidate() {
   done
   git -C "$wt" rev-parse HEAD
 }
-# **An entry main already holds is landed now, with no full run** (2026-10-27): entries landed on main by hand at the
-# owner's word, or carried in by another entry, were merged into the next candidate as no change and the round ran the
-# whole suite for them (06809a1a8, ~30 min). Off the queue, said landed, and told, as `landed` does for a green round.
+# **An entry main already holds is landed now, with no full run**: an entry landed on main by hand, or carried in by
+# another entry, would be merged into the next candidate as no change and the round run the whole suite for it
+# (~30 min). Off the queue, said landed, and told, as `landed` does for a green round.
 held_landed() {
   local name sha
   while read -r name sha; do land_entry "$name" "$sha" " already on main"; done < "$state/lock/already"

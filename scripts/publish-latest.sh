@@ -1,5 +1,5 @@
 #!/bin/sh
-# A release made the newest. Since 2026-12-11 the release workflow's `latest` job runs this once the owner approves
+# A release made the newest. The release workflow's `latest` job runs this once a maintainer approves
 # it in the `release` environment, and pushes the site (`scripts/release-key.sh --ci` sets that up); by hand, as
 # below, it stays the way when that job cannot run or the backup key signs. After a tag's workflow put the four
 # binaries and their `.sha256` on the GitHub release (`.github/workflows/release.yml`), this writes `latest.json`

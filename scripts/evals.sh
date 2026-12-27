@@ -116,10 +116,10 @@ esac
 export BRIEFY_EVAL_SET="$set"
 [ -n "$single$evals" ] || { echo "all $set evals green (none in the set)"; exit 0; }
 
-# No login of the developer's (task row 83): every set but the vendor one runs as a CI runner does, signed in nowhere —
-# each CLI's home an empty folder of the run's (`scripts/no-login.mts`). Before, the CI set's daemons read the
-# developer's sign-ins and their fronts answered on them: 13,659 turns on the owner's plan between 17 Sep and 4 Oct
-# 2026, 128M tokens, every session left in the owner's own CLI home.
+# No login of the developer's: every set but the vendor one runs as a CI runner does, signed in nowhere — each CLI's
+# home an empty folder of the run's (`scripts/no-login.mts`). Otherwise the CI set's daemons read the developer's
+# sign-ins and their fronts answer on them, which spends the developer's plan (128M tokens in under three weeks) and
+# leaves every session in the developer's own CLI home.
 if [ "$set" != vendor ]; then
   walls="$(bun scripts/no-login.mts "$EVALS_ROOT/no-login")" || { echo "evals: the logins could not be walled off" >&2; exit 1; }
   eval "$walls"
