@@ -1,4 +1,4 @@
-// The owner, 2026-11-30: a safety net is set up with no card only on a disk inside this machine, read from `mount`.
+// A safety net is set up with no card only on a disk inside this machine, read from `mount`.
 import { describe, expect, it } from 'vitest';
 import { kindOf, mountsOf } from './local-disk.js';
 

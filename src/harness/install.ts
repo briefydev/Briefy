@@ -1,6 +1,6 @@
-// Which copy of Briefy is running, and whether that is the one you are standing in (R27). `npm link` puts the
+// Which copy of Briefy is running, and whether that is the one you are standing in. `npm link` puts the
 // command in the bin of whichever Node is active and keeps the name for whichever checkout claimed it first, so
-// a second clone silently runs the first one's code — the owner hit exactly that, and nothing on screen said so.
+// a second clone silently runs the first one's code, with nothing on screen to say so.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,8 +89,8 @@ let stamp: string | null = null;
 
 /** When the code this process runs from last changed: the newest file under `src/` (a checkout) or `dist/` (an
  *  install), measured once — the daemon measures it as it starts. The daemon puts it in `status`; a client born of
- *  newer code restarts the daemon instead of talking to yesterday's — the owner pulled a fix and watched the old
- *  daemon keep failing with the old bug (R27). */
+ *  newer code restarts the daemon instead of talking to yesterday's, or a pulled fix leaves the old daemon failing with
+ *  the old bug. */
 export const buildStamp = (): string => {
   if (stamp !== null) return stamp;
   if (built.at !== null) return built.at;

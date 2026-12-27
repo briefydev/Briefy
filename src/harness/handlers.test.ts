@@ -715,9 +715,9 @@ describe('a pick in the picker', () => {
     }
   });
 
-  // A folder that is not a repo boots no pool, and its role table was answered from no adapters at all: every pick
-  // for a spawning role came back `fell back — not installed any more`, the row named no model and the picker lit
-  // nothing (the owner's V_test, 2026-09-21). The machine has the adapter; the folder has no pool — not the same fact.
+  // A folder that is not a repo boots no pool, but its role table must not be answered from no adapters at all: every
+  // pick for a spawning role would come back `fell back — not installed any more`, the row name no model and the picker
+  // light nothing. The machine has the adapter; the folder has no pool — not the same fact.
   it('in a bare folder, a pick for a spawning role is honoured, and every spawning row names a model', async () => {
     const b = await idleOn(await tempDir(), ['m-one', 'm-two']);
     expect(b.repo).toBe('');
@@ -980,8 +980,8 @@ describe('the plan file', () => {
   });
 });
 
-// The owner, 2026-11-30: work starts with no card, so `^Z` takes back the line that started it — once, with a confirm
-// that comes down when your next line arrives and that takes nothing back where something newer happened under it.
+// Work starts with no card, so `^Z` takes back the line that started it — once, with a confirm that comes down when
+// your next line arrives and that takes nothing back where something newer happened under it.
 describe('^Z on a line you sent', () => {
   const line = { id: 'r1:t1', text: 'add a README' };
   /** Every card answered yes. */
@@ -1005,7 +1005,7 @@ describe('^Z on a line you sent', () => {
     await b.stop();
   });
 
-  // The owner, 2026-11-30: "undo that" in the chat runs this same ^Z — its one confirm, its answer — never a second undo.
+  // "undo that" in the chat runs this same ^Z — its one confirm, its answer — never a second undo.
   it('is the chat’s undo too: the same handler, its one confirm asked on the chat’s turn, the same answer', async () => {
     const { b, kills, handlers } = await lineFiled(yes);
     const cards: string[] = [], asked: string[] = [];
@@ -1060,7 +1060,7 @@ describe('^Z on a line you sent', () => {
     await b.stop();
   });
 
-  // The owner, 2026-11-30: drops a line copied into a project go back with it (`files.copied`).
+  // Drops a line copied into a project go back with it (`files.copied`).
   it('takes back the copies the line dropped in, its originals kept', async () => {
     const { b, undo } = await lineFiled(yes);
     const folder = await tempRepo();
@@ -1110,8 +1110,8 @@ describe('a stop at the daemon', () => {
   });
 });
 
-// 2026-09-25 (the owner's #83): the connect's tail leaves a worker's stream out on purpose, so a pane the client was
-// not there for is read back by task — its calls, answers, words and checks, never its usage or another task's.
+// The connect's tail leaves a worker's stream out on purpose, so a pane the client was not there for is read back by
+// task — its calls, answers, words and checks, never its usage or another task's.
 describe("a worker's pane read back", () => {
   it('answers with the task’s timeline events only, oldest first', async () => {
     const booted = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, preferred: null });
@@ -1152,11 +1152,11 @@ describe("a worker's pane read back", () => {
   });
 });
 
-// Row 20 (the owner, 2026-09-16): "it should be there until a user removes it, that's the whole point, since each
-// worker has a diff". `task.remove` is the removal: a `dismissed_at` on the row and `task.dismissed` on the bus in
-// the same call (R29 — a write alone reaches only the next client), and nothing else about the task changes: its
-// report and its diff still open, `/merge` still takes it. The line names commands that exist (the board is the
-// sidebar; `/report` is the row's list). A running row is refused; `/kill` is the stop.
+// A finished row stays until the user removes it, since each worker has a diff. `task.remove` is the removal: a
+// `dismissed_at` on the row and `task.dismissed` on the bus in the same call (a write alone reaches only the next
+// client), and nothing else about the task changes: its report and its diff still open, `/merge` still takes it. The
+// line names commands that exist (the board is the sidebar; `/report` is the row's list). A running row is refused;
+// `/kill` is the stop.
 describe('task.remove', () => {
   it('marks a finished row dismissed, says so on the bus, and leaves the task itself alone', async () => {
     const repo = await tempRepo();
@@ -1194,8 +1194,8 @@ describe('task.remove', () => {
     await booted.value.stop();
   });
 
-  // The owner, 2026-10-05: "if i exit and click on remove from crew its not working". An agent's room stays on the
-  // board whatever its CLI does — running, at rest or exited — so removing it is the end of it: closed, then gone.
+  // An agent's room stays on the board whatever its CLI does — running, at rest or exited — so removing it is the end
+  // of it: closed, then gone.
   it('closes an agent’s room and lets it go, where a worker of Briefy’s own is refused', async () => {
     const front = await frontOn(await tempRepo());
     const { store, bus } = front;

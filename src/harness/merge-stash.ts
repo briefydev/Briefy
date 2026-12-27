@@ -46,8 +46,8 @@ const keptAt = (aside: Aside): string => `\`git stash list\` still holds them ($
 
 type Asides = { readonly found: readonly Aside[]; readonly invalid: readonly string[] };
 
-/** Only Briefy's work refs authorize recovery; a matching message in an owner's stash list does not. A ref that names no
- *  work is kept and reported, never a reason to leave the valid ones beside it unrecovered. */
+/** Only Briefy's work refs authorize recovery; a matching message in the user's stash list does not. A ref that names
+ *  no work is kept and reported, never a reason to leave the valid ones beside it unrecovered. */
 const asides = async (git: Git, repo: string): Promise<Result<Asides, string>> => {
   const owned = await git(repo, ['for-each-ref', '--format=%(refname)%09%(objectname)', ASIDES]);
   if (!owned.ok) return err(`could not read merge aside refs (${owned.error}) — your changes remain under ${ASIDES}`);

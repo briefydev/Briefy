@@ -56,7 +56,7 @@ describe('the plan document', () => {
     expect(back.ok && back.value.tasks.map((t) => [t.line, t.title])).toEqual([['port the lexer', 'Lexer'], ['write the docs', undefined]]);
   });
 
-  // The owner, 2026-12-05: a card shown again from the file kept the tasks and lost the planner's notes.
+  // A card shown again from the file keeps the planner's notes as well as the tasks.
   it('keeps the plan’s notes when the file is read back', () => {
     const shown = { ...plan, notes: ['note: each task waits on the one before'] };
     const back = rejoined(shown, planText('rate-limit the login route', shown));
@@ -68,7 +68,7 @@ describe('the plan document', () => {
   // #651 review: a typo fixed through ^G gave the task back bare, filed without the findings it was planned to carry.
   it('gives a task line the owner edited back what its shown task carried, and the right one when another was deleted or moved', () => {
     const shown = { tasks: [carrying('fix the pane quote cut off at forty chars', 'S41'), carrying('fix the sidebar count that drops the settled slot', 'S42'), carrying('tidy the pane test names', 'S43')] };
-    // Each task line less its number: the owner moved the third up, deleted the first and fixed a word in the second.
+    // Each task line less its number: the user moved the third up, deleted the first and fixed a word in the second.
     const [first, second, third] = planText('x', shown)
       .split('\n')
       .filter((l) => /^\d\./u.test(l))

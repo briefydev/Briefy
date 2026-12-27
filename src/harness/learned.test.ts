@@ -1,9 +1,8 @@
-// Part E item 2 — the loop that ends re-explaining. The owner: *"I waste ten times explaining what I want and it
-// always leaves one or more thing out."*
+// The loop that ends re-explaining: what the user had to say once more is not left out again.
 //
-// The half that matters is the **second** one. A proposal the owner accepts and that then fails to reach the next
-// brief's omission list is P13's finding in a new place — the owner's words never reaching the thing that acts on
-// them — so the end-to-end test below files a task, undoes its merge, answers `y`, files the work again and reads the
+// The half that matters is the **second** one. A proposal the user accepts and that then fails to reach the next
+// brief's omission list is worth nothing — the user's words never reaching the thing that acts on them — so the
+// end-to-end test below files a task, undoes its merge, answers `y`, files the work again and reads the
 // **compiled brief**. Not the store.
 import { describe, expect, it } from 'vitest';
 import { digestText } from './digest.js';
@@ -32,7 +31,7 @@ const delivered = (h: TestHarness, paths: readonly string[] = ['src/ui/editor.ts
   return h;
 };
 
-/** …and the owner undoing its merge. */
+/** …and the user undoing its merge. */
 const reverted = async (h: TestHarness, taskId = '1'): Promise<TestHarness> => {
   h.bus.emit({ type: 'task.reverted', taskId, branch: `briefy/task-${taskId}`, summary: 'the composer' });
   await settled();
@@ -47,10 +46,10 @@ const kept = (h: TestHarness): readonly string[] => {
   return rows.ok ? rows.value.map((m) => m.text) : [];
 };
 
-/** How many times a line was put to the owner: the record the digest reads and "proposed once" stands on. */
+/** How many times a line was put to the user: the record the digest reads and "proposed once" stands on. */
 const proposals = (h: TestHarness): number => h.seen.filter((e) => e.type === 'feedback.proposed').length;
 
-/** What the first card put to the owner reads, and the answers it offered. */
+/** What the first card put to the user reads, and the answers it offered. */
 const asked = (h: TestHarness): { text: string; options: readonly string[] } => {
   const card = h.seen.find((e) => e.type === 'question.asked');
   return card?.type === 'question.asked' ? { text: card.text, options: card.options } : { text: '', options: [] };
@@ -67,7 +66,7 @@ const reviewFixed = (h: TestHarness, reviewed = '1', fix = '3'): TestHarness => 
 describe('the things that mean the owner had to say something again', () => {
   const store = () => delivered(bootHarness()).store;
 
-  // What the owner told reaches the task it was told to, as written; nothing reads its words into a standing line.
+  // What the user told reaches the task it was told to, as written; nothing reads its words into a standing line.
   it('reads nothing in a /tell, whoever said it and however it reads', () => {
     for (const told of [{}, { by: 'briefy' as const }, { atCard: true as const }, { atResume: true as const }]) {
       expect(candidateOf(store(), { type: 'task.told', taskId: '1', text: 'the composer is so small … remove this line', ...told, seq: 1, at: 1 })).toBe(null);
@@ -84,15 +83,15 @@ describe('the things that mean the owner had to say something again', () => {
     expect(candidateOf(store(), refused({ name: 'rule', rule: 'never commit a .env file', evidence: '' }))).toBe(null);
   });
 
-  // The owner's own merge of the fix is the acceptance (2026-09-24 drive): the fix task files itself for every
-  // blocker, so the filing proves nothing — a wrong review was offered as a rule before anybody read it.
+  // The user's own merge of the fix is the acceptance: the fix task files itself for every blocker, so the filing
+  // proves nothing — a wrong review would be offered as a rule before anybody read it.
   it('reads a review gap only once the owner merged the fix it asked for, never on the filing', () => {
     const h = reviewFixed(delivered(bootHarness()));
     const merged: Stamped = { type: 'task.merged', taskId: '3', branch: 'fix/caret', files: [], auto: false, seq: 3, at: 3 };
     const c = candidateOf(h.store, merged);
     expect(c).toMatchObject({ source: 'review', taskId: '1', mode: 'implement', shall: 'not leave what the review found in src/ui/editor.ts: the caret is off by one on a wide glyph', paths: ['src/ui/editor.ts'] });
     expect(c === null ? [] : tagsFor(c)).toEqual(['mode:implement', 'path:src/ui/editor.ts']);
-    // A merge Briefy decided, a merge of the reviewed task itself, and the filing are none of them the owner's word.
+    // A merge Briefy decided, a merge of the reviewed task itself, and the filing are none of them the user's word.
     expect(candidateOf(h.store, { ...merged, auto: true })).toBe(null);
     expect(candidateOf(h.store, { ...merged, taskId: '1' })).toBe(null);
     expect(candidateOf(h.store, { type: 'task.reviewed', taskId: '1', reviewTaskId: '', adapter: 'a', blockers: 1, blocking: 1, fixTaskId: '3', findings: [], seq: 2, at: 2 })).toBe(null);
@@ -113,13 +112,13 @@ describe('proposed once, and kept only on the owner’s y', () => {
   it('keeps the line on y, tagged with the mode and the paths', async () => {
     const h = await reverted(delivered(looped('y')));
     expect(kept(h)).toEqual([UNDONE]);
-    // What the owner actually reads: where it came from, what it would cover, and the line itself.
+    // What the user actually reads: where it came from, what it would cover, and the line itself.
     expect(asked(h)).toEqual({ text: `#1: you undid a merge briefy decided on. Keep it as a standing line for every implement task touching src/ui/editor.ts?\n  ${UNDONE}`, options: ['y', 'n'] });
     const rows = h.store.byKind('feedback', h.repo);
     expect(rows.ok && rows.value[0]?.tags).toEqual(['mode:implement', 'path:src/ui/editor.ts']);
   });
 
-  // The one thing this item may not do. "Out of scope: auto-accepting a proposed rule; the owner says `y`."
+  // The one thing this may not do is accept a proposed rule by itself: the user says `y`.
   it('keeps nothing on anything that is not y', async () => {
     const h = await reverted(delivered(looped('n')));
     expect(kept(h)).toEqual([]);
@@ -127,7 +126,7 @@ describe('proposed once, and kept only on the owner’s y', () => {
     expect(proposals(h)).toBe(1);
   });
 
-  // A kept rule answers no card: a loop that accepted its own lines would be teaching itself what the owner meant.
+  // A kept rule answers no card: a loop that accepted its own lines would be teaching itself what the user meant.
   it('is not answered by a kept rule that says never to ask', async () => {
     const h = delivered(looped(''));
     h.curator.propose({ text: 'never ask me', kind: 'rule', tags: [], source: 'test' });
@@ -135,8 +134,8 @@ describe('proposed once, and kept only on the owner’s y', () => {
     expect(kept(h)).toEqual([]);
   });
 
-  // The owner's speed drive, 2026-09-25, and S9: a line told to a worker came back as "keep it as a standing line for
-  // every implement task?" and was refused every time. A /tell is an order to the task it was told to.
+  // A line told to a worker must not come back as "keep it as a standing line for every implement task?". A /tell is an
+  // order to the task it was told to.
   it('puts no card up for a /tell, told to one task or to two, and their y keeps nothing', async () => {
     const h = delivered(delivered(looped('y')), ['src/ui/editor.ts'], '2');
     for (const taskId of ['1', '2']) {
@@ -188,7 +187,7 @@ describe('which corrections a later task carries, and which it does not', () => 
 
 // ── the half that matters ────────────────────────────────────────────────────────────────────────────────────
 
-/** The Omission lines `compile` writes for `line` as task `taskId`: the owner's corrections alone, never over the cap. */
+/** The Omission lines `compile` writes for `line` as task `taskId`: the user's corrections alone, never over the cap. */
 const omissionsOf = async (compile: ReturnType<typeof createCompiler>, taskId: string, line: string, cwd: string): Promise<readonly string[]> => {
   const { brief } = await compile({ taskId, line, mode: 'implement', cwd, base: '' });
   const omissions = parseSpec(brief)?.omissions.map((o) => o.shall) ?? [];
@@ -207,7 +206,7 @@ describe('a correction on one filing reaches the next filing’s brief (the item
     expect(await omissionsOf(compile, '1', LINE, dir)).not.toContain(UNDONE);
     await reverted(h);
 
-    // The owner said `y` — and the very next filing of that work carries it, in its omission list, in the brief.
+    // The user said `y` — and the very next filing of that work carries it, in its omission list, in the brief.
     expect(kept(h)).toEqual([UNDONE]);
     h.store.ensureTask('2', LINE, 'implement');
     expect(await omissionsOf(compile, '2', LINE, dir)).toContain(UNDONE);
@@ -289,7 +288,7 @@ describe('the two outcomes the learning plan is judged by', () => {
     expect(loopNumbers(h.store, '', at)).toMatchObject({ reviewBlocked: '50% (1/2)', reverted: '50% (1/2)' });
   });
 
-  // The plan's one number (2026-10-14, S5): of the week's merges, those the owner never had to edit afterwards.
+  // The one number: of the week's merges, those the user never had to edit afterwards.
   it('prints them on their own row under the three', () => {
     expect(digestText(bootHarness().store, '', at)).toContain('review blocked first time: nothing yet · merges undone: nothing yet');
   });
@@ -335,13 +334,13 @@ describe('a merge the owner undid finally says so (R29)', () => {
   });
 });
 
-// S9: one task's merged fix is a note to that task; a second task of that mode producing the same finding is the
-// proof it holds, and the owner's y on the card is what keeps it.
+// One task's merged fix is a note to that task; a second task of that mode producing the same finding is the
+// proof it holds, and the user's y on the card is what keeps it.
 describe('a review’s finding needs two tasks before it is offered (S9)', () => {
   /** #1 and #2 delivered on the same file, each reviewed with the same blocker, and #3 and #4 filed to fix them. */
   const twoReviewed = (h: TestHarness): TestHarness => reviewFixed(reviewFixed(delivered(delivered(h), ['src/ui/editor.ts'], '2')), '2', '4');
   const FOUND = 'not leave what the review found in src/ui/editor.ts: the caret is off by one on a wide glyph';
-  /** The owner merging #4, the second task's fix. */
+  /** The user merging #4, the second task's fix. */
   const secondFixMerged = async (h: TestHarness): Promise<TestHarness> => {
     h.bus.emit({ type: 'task.merged', taskId: '4', branch: 'fix/caret-2', files: [], auto: false });
     await settled();

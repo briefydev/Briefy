@@ -100,8 +100,8 @@ const landed = (r: Ready, bus: ReturnType<typeof recording>['bus']): void => {
   expect(saved.ok).toBe(true);
 };
 
-// 2026-11-26, the owner's store: 97 finished fixes in one repo read `done` for good, the task of 51 of them merged days
-// before, and the board listed each as waiting on a merge.
+// A finished fix must not read `done` for good once the task it fixes has merged, or the board lists it as waiting on a
+// merge.
 describe('a task whose PR merged', () => {
   it('takes the finished fix whose verified commit is in the head that merged — and no other, whatever a branch is named', async () => {
     const r = await readyTask();

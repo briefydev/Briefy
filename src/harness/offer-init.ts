@@ -37,9 +37,9 @@ const STAYS_OFF = 'chat works; tasks stay off';
 const YES = 'y';
 const NO = 'n';
 
-/** Declining is a full answer, not a failure — chat goes on, and this names the way back. It leads with the answer:
- *  the chat read the old line, which began with what stays off, as an init that "did not seem to take", and went to
- *  check whether the folder was a repo after the owner had said not now (2026-12-04). */
+/** Declining is a full answer, not a failure — chat goes on, and this names the way back. It leads with the answer: a
+ *  line that began with what stays off would read to the chat as an init that did not take, and it would go to check
+ *  whether the folder is a repo after the user has said not now. */
 export const OFF = 'declined on the card: git is not set up and nothing changed — chat works; tasks stay off in this folder until it is a repo, and /init offers again, any time';
 
 const NAMED_SKIPS = 3;
@@ -71,12 +71,11 @@ const consequencesFor = (what: Inspection, state: FolderState): Readonly<Record<
  *  — and read as empty, that folder was once committed whole with no card (bugs.md row 4, R20 review 2026-09-06). */
 const isEmpty = (what: Inspection): boolean => what.takes === 0 && what.skips.length === 0;
 
-/** The card, in one shape for both folders. **An empty folder is asked too** (row 12, the owner 2026-09-16: "it
- *  never asked for the git prompt though it's a new folder" — "ask"). Since 09-06 it was born free because "0
- *  files" read as a card with no question in it; the owner reads the same silence as a repo made behind their
- *  back. Its words are its own — there is no safety net to speak of, only the fact and the one thing a yes does —
- *  and its answers are the plain `y`/`n` every confirmation card uses. No writes nothing, and says the line is kept:
- *  the client parks the line while this card is up and puts it back in the composer on a no (`engine/file-task.ts`). */
+/** The card, in one shape for both folders. **An empty folder is asked too**: silence there reads as a repo made behind
+ *  the user's back. Its words are its own — there is no safety net to speak of, only the fact and the one thing a yes
+ *  does — and its answers are the plain `y`/`n` every confirmation card uses. No writes nothing, and says the line is
+ *  kept: the client parks the line while this card is up and puts it back in the composer on a no
+ *  (`engine/file-task.ts`). */
 type Card = { readonly text: string; readonly options: readonly string[]; readonly consequences: Readonly<Record<string, string>> };
 const cardFor = (where: string, what: Inspection, state: FolderState, why: Why | undefined): Card =>
   isEmpty(what)
@@ -116,9 +115,8 @@ const question = (where: string, what: Inspection, state: FolderState, why: Why 
 /** What raising the offer did, known as soon as it is decidable — **before** anybody answers the card.
  *
  *  A caller that has to say something to a person right now (the attach handler) cannot wait for the answer,
- *  and must not guess: `serve.ts` used to announce "a card is up" the moment it fired the offer, so a folder
- *  that was refused — unreadable, on the refusal list, holding repos — was reported as having a card nobody
- *  could find. The owner hit exactly that on two rows of their own rail (2026-09-06). */
+ *  and must not guess: were `serve.ts` to announce "a card is up" the moment it fires the offer, a folder that is
+ *  refused — unreadable, on the refusal list, holding repos — would be reported as having a card nobody can find. */
 export type Raised = {
   /** True when a card really went up and is waiting for an answer. */
   readonly asked: boolean;
@@ -129,22 +127,22 @@ export type Raised = {
 /** The offer is the machine's and has no dial of its own: the attachment that raises it hands its reading in as
  *  `Asked.nobody` (`boot.ts`). */
 export type Offer = (folder: string, o?: Asked) => Promise<Result<Raised, string>>;
-/** The front's call the card holds up, when a call filed the line (task row 100): its row says it waits on you, never
- *  that it runs, while the card is up (`ui/screens/call-rows.ts`). `words`: what the work was asked in, the owner's line
+/** The front's call the card holds up, when a call filed the line: its row says it waits on you, never
+ *  that it runs, while the card is up (`ui/screens/call-rows.ts`). `words`: what the work was asked in, the user's line
  *  first (`delegated.ts`) — where no project lives, they ask for a new one. `progress` hears how far a long copy is. `from`: who
  *  sent the line when no terminal did (`front-actions.ts lineFrom`) — nothing moves into a project made for it. `more`:
  *  what the person typed at a card since, which goes on with the line (`project-files.ts withMore`). */
 /** Why the offer is raised, which is what its card asks: `work` (the default), a line about to go to workers; `git`, git
  *  asked for itself — `/init` typed, or run by the chat for "commit this" — with no worker coming. */
 type Why = 'work' | 'git';
-export type Asked = { /** Nobody is asked here, as `never.ts nobodyAskedFor` reads the folder's dial; absent where somebody is, as a caller with no dial (`/init` on a machine-wide asker, the evals) leaves it. */ readonly nobody?: boolean; /** Why it is raised (`Why`); absent is `work`. */ readonly why?: Why; /** A project of its own for the line, even where one lives (the delegate's `project: "new"`). */ readonly anew?: true; /** The new project's name, as the chat gave it (`project: "new: <name>"`); absent or empty, it is named by the day. */ readonly name?: string; readonly callId?: string; /** The turn of a line typed here, for a card no call raised. */ readonly turnId?: string; readonly here?: true; /** The line is the user's own work, from this machine (`OriginFacts.ranAsPerson`). */ readonly own?: true; /** The folder whose chat asks (`ask.ts Placed`). */ readonly raisedIn?: string; readonly words?: readonly string[]; readonly progress?: (text: string) => void; readonly from?: string; /** The user typed the line at this machine (`front.ts`). */ readonly atMachine?: true; readonly more?: string; /** The key of the line you sent (`delegated.ts Said.line`): one project per line, found by it (`OfferDeps.lineMade`). */ readonly line?: string; /** **Where the line goes, told to the filing that asked** (the owner, 2026-11-30): a project made for it, or one made before that it was taken to. The filing files the line there itself, in the same call (`delegated.ts`); `takeBack` is for a call stopped before it filed. */ readonly made?: (at: MadeAt) => void };
+export type Asked = { /** Nobody is asked here, as `never.ts nobodyAskedFor` reads the folder's dial; absent where somebody is, as a caller with no dial (`/init` on a machine-wide asker, the evals) leaves it. */ readonly nobody?: boolean; /** Why it is raised (`Why`); absent is `work`. */ readonly why?: Why; /** A project of its own for the line, even where one lives (the delegate's `project: "new"`). */ readonly anew?: true; /** The new project's name, as the chat gave it (`project: "new: <name>"`); absent or empty, it is named by the day. */ readonly name?: string; readonly callId?: string; /** The turn of a line typed here, for a card no call raised. */ readonly turnId?: string; readonly here?: true; /** The line is the user's own work, from this machine (`OriginFacts.ranAsPerson`). */ readonly own?: true; /** The folder whose chat asks (`ask.ts Placed`). */ readonly raisedIn?: string; readonly words?: readonly string[]; readonly progress?: (text: string) => void; readonly from?: string; /** The user typed the line at this machine (`front.ts`). */ readonly atMachine?: true; readonly more?: string; /** The key of the line you sent (`delegated.ts Said.line`): one project per line, found by it (`OfferDeps.lineMade`). */ readonly line?: string; /** **Where the line goes, told to the filing that asked**: a project made for it, or one made before that it was taken to. The filing files the line there itself, in the same call (`delegated.ts`); `takeBack` is for a call stopped before it filed. */ readonly made?: (at: MadeAt) => void };
 /** A project the line goes to: the folder, where it is in Finder's words, and how what was made for it is taken back. */
 export type MadeAt = { readonly folder: string; readonly place: string; readonly takeBack: () => Promise<string> };
 /** How a folder is born: its state, who was not asked and why (`unaskedBy`), and — for a folder Briefy made for a line —
  *  where it is and that line as it goes there (`repo.initialised.made`), the files dropped in for it, each in its first
  *  commit whatever the ignore file says (`init-repo.ts`), and the folder the line was typed in (`from`), whose settings it
  *  may keep (`OfferDeps.carry`). */
-export type Birth = { readonly state: FolderState; /** `line`: Briefy's own setup for your line, on every dial (the owner, 2026-11-30). */ readonly unasked: 'dial' | 'moved' | 'line' | null; readonly made?: { readonly place: string; readonly line: string; readonly asked: string; readonly key?: string; readonly copies?: { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore?: string }; readonly drops?: readonly string[]; readonly from?: string; /** `Asked.own` and `Asked.atMachine`, for what is kept of `from`. */ readonly own?: true | undefined; readonly atMachine?: true | undefined; /** The line Briefy set the folder up for with no card: on the birth, for `^Z`. */ readonly key?: string };
+export type Birth = { readonly state: FolderState; /** `line`: Briefy's own setup for your line, on every dial. */ readonly unasked: 'dial' | 'moved' | 'line' | null; readonly made?: { readonly place: string; readonly line: string; readonly asked: string; readonly key?: string; readonly copies?: { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore?: string }; readonly drops?: readonly string[]; readonly from?: string; /** `Asked.own` and `Asked.atMachine`, for what is kept of `from`. */ readonly own?: true | undefined; readonly atMachine?: true | undefined; /** The line Briefy set the folder up for with no card: on the birth, for `^Z`. */ readonly key?: string };
 
 /** The daemon's one offer, and which folders it is making a repo of right now. `git init` and the first commit
  *  are two git calls with a gap between them, and a daemon that reads `.git` in that gap (`serve.ts`, T32) must
@@ -163,8 +161,8 @@ export type SharedOffer = Offer & { readonly making: (folder: string) => boolean
 export type Prepare = (folder: string) => Promise<Result<string, string>>;
 
 /** How long to wait before asking git a second time. A probe that failed once on a folder that has just been
- *  made — the dialog's own New Folder button, a `mkdir` a moment ago — is the case a retry exists for: the
- *  first refusal the owner hit went through on the second try (§4b). */
+ *  made — the dialog's own New Folder button, a `mkdir` a moment ago — is the case a retry exists for: it goes through
+ *  on the second try. */
 const RETRY_MS = 300;
 
 /** The probe, with one retry. A failure the second time is a failure worth a sentence. */
@@ -226,9 +224,9 @@ export const createPrepare = (d: OfferDeps): Prepare => async (folder) => {
   // A folder briefy cannot even list is not one it can attach: say so here rather than in the room, and in
   // words rather than in the operating system's (R17).
   if (!entries.ok) return err(`${shorten(at, d.home)} could not be read — ${plainly(entries.error.message)}`);
-  // **An empty folder joins as it is** (row 12). It was born a repo here — `git init` and an empty first commit,
-  // no card — so a folder made with the dialog's own New Folder button was a repo in one step; the owner read
-  // that as never having been asked. The git question belongs to the first task line, whatever the folder holds.
+  // **An empty folder joins as it is**. Born a repo here — `git init` and an empty first commit, no card — a folder
+  // made with the dialog's own New Folder button would be a repo in one step, with the user never asked. The git
+  // question belongs to the first task line, whatever the folder holds.
   // **A `git init` with nothing committed has git**: only the first commit is missing.
   if (state === 'unborn') return ok(`${shorten(at, d.home)} · git repo, no commits yet — chat works here; ${FIRST_COMMIT_NEXT}`);
   return ok(`${shorten(at, d.home)} · no git yet — chat works here; the first task sets up its safety net (git)`);
@@ -249,7 +247,7 @@ const heldBy = ({ risky }: { readonly risky: boolean }): { readonly dialTakes?: 
 const keyOn = (by: Asked, state: FolderState): { readonly key?: string } => (by.line === undefined || state !== 'fresh' ? {} : { key: by.line });
 /** What a birth made of the folder: a repo, or the first commit of one the person had. */
 const bornOf = (state: FolderState, where: string): string => (state === 'unborn' ? `Briefy made the first commit in ${where}` : `${where} is a repo now`);
-/** Past this, a folder's first commit asks once (the owner, 2026-11-30). */
+/** Past this, a folder's first commit asks once. */
 const OWN_SETUP_BYTES = 2_147_483_648;
 
 export const createOffer = (d: OfferDeps): SharedOffer => {
@@ -271,10 +269,10 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
       // An empty folder gets `.git` and nothing else — no ignore file over nothing — as `born.ts` has always made one.
       const made = await initRepo(folder, isEmpty(what) ? { ...what, ignore: '' } : what, b.state, { drops: b.drops });
       // Nobody was asked (full-auto): nobody is asked now either — the one line, with the way out.
-      // A failed first commit is one line with the fix (the owner, 2026-11-30): no card to try again on.
+      // A failed first commit is one line with the fix: no card to try again on.
       if (!made.ok) return err(failedLine(folder, made.error, b));
       if (b.from !== undefined) await d.carry?.(b.from, folder, { own: b.own === true, atMachine: b.atMachine === true });
-      // On the folder's own stream (the owner, 2026-11-30): what `^Z` there reads. It still reaches every client (`serve.ts`).
+      // On the folder's own stream: what `^Z` there reads. It still reaches every client (`serve.ts`).
       d.bus.forRepo(folder).emit({ type: 'repo.initialised', folder, files: made.value.files, ignored: made.value.ignored, how: 'card', ...(b.made === undefined ? { kept: true as const } : { made: b.made }), ...(b.key === undefined ? {} : { setup: { line: b.key, ignore: isEmpty(what) ? '' : what.ignore } }) });
       const why = b.unasked === null ? '' : ` · set up without asking: ${unaskedBy(b.unasked)}`;
       return ok(`${bornOf(b.state, shorten(folder, d.home))} — ${plural(made.value.files, 'file')} in the first commit${made.value.ignored ? ', and a .gitignore' : ''}. tasks can run here${why}`);
@@ -290,9 +288,8 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
     return { ...recoveryOf(message, where, b.made === undefined ? {} : { after: '', command: pastedPath(folder, d.home) }), where };
   };
 
-  /** The birth failed, in the words a person acts on: the reason and the way out, never the operating system's
-   *  own — `git init failed: Command failed: git init -q /Users/…` was the whole pane's answer, cut off at the
-   *  path (the owner, 2026-09-21). */
+  /** The birth failed, in the words a person acts on: the reason and the way out, never the operating system's own —
+   *  `git init failed: Command failed: git init -q /Users/…`, cut off at the path. */
   const failedLine = (folder: string, message: string, b: Birth): string => {
     const r = recovered(folder, message, b);
     return recoveryLine(r, `${r.where} could not be set up as a repo`);
@@ -305,9 +302,9 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
     return answer === UNASKED ? born(folder, what, { state, unasked: 'moved' }) : Promise.resolve(err(OFF));
   };
 
-  /** **Briefy's own setup, with no card** (the owner, 2026-11-30): a folder git has never seen, for a filing that carries a
-   *  line (cards2-9), on a disk inside this machine (`local-disk.ts`), up to 2 GB. A repo the person made themselves keeps
-   *  its card (cards2-11), and so does a folder whose safety net a line undo took back (cards2-10). */
+  /** **Briefy's own setup, with no card**: a folder git has never seen, for a filing that carries a line, on a disk
+   *  inside this machine (`local-disk.ts`), up to 2 GB. A repo the person made themselves keeps its card, and so does a
+   *  folder whose safety net a line undo took back. */
   const ownSetup = async (folder: string, state: FolderState, what: Inspection, by: Asked): Promise<DiskKind> => {
     if (by.words === undefined || state !== 'fresh' || (what.bytes ?? 0) > OWN_SETUP_BYTES || d.undoneIn?.(folder) === true) return 'ask';
     return (d.disk ?? diskKind)(folder, d.home);
@@ -364,8 +361,8 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
     const card = cardFor(shorten(folder, d.home), what, state, by.why);
     // The card goes up here, and this resolves *now* — the caller learns a card exists without waiting for
     // somebody to answer it. What the answer turns out to be rides on `settled`. `dialTakes`: the dial reaching
-    // full-auto under it takes it down and the folder is made (row 11's `unask`), except the ⚠ card, which is yours.
-    // The ⚠ card is in the call's turn: its stop takes it down as a no, and nothing is written (the owner, 2026-11-30).
+    // full-auto under it takes it down and the folder is made (`unask`), except the ⚠ card, which is yours.
+    // The ⚠ card is in the call's turn: its stop takes it down as a no, and nothing is written.
     const answer = d.asker.ask(card.text, card.options, { kind: 'question', id: initCardId(folder), repo: folder, consequences: card.consequences, ...heldBy({ risky }), ...callOf(by) });
     // **The birth is the card's, not the turn's**: a yes given after the turn that raised the card was stopped ran inside
     // that turn's stopped scope. The first commit's git calls were refused ("planned work stopped for shutdown"), which
@@ -420,11 +417,11 @@ export const createOffer = (d: OfferDeps): SharedOffer => {
  *  tool's own row, so it is one sentence that holds for both: the fact, and where the way back is. */
 export const ANSWERED_THIS_TURN = 'already answered on the card this turn — not asked again. nothing runs in this folder until it is a repo; say so, and /init offers again when they want it';
 
-/** The offer as the model's doors see it (`front.ts`): **a "no" holds for the turn it was said in.** The front's
- *  own `git init` raised the same card two seconds after the person declined its delegate — asked twice for one
- *  line, the second time by the thing they had just answered (the owner, 2026-09-21). Any card answered without a
- *  birth holds — a decline, and a failed birth's `not now` alike. The person's own `/init` never comes through
- *  here and asks whenever they want; a new turn is a new question. */
+/** The offer as the model's doors see it (`front.ts`): **a "no" holds for the turn it was said in.** The front's own
+ *  `git init` would otherwise raise the same card just after the person declined its delegate: asked twice for one
+ *  line, the second time by the thing they had just answered. Any card answered without a birth holds — a decline, and
+ *  a failed birth's `not now` alike. The person's own `/init` never comes through here and asks whenever they want; a
+ *  new turn is a new question. */
 export const heldOffer = (offer: Offer, turn: () => string): Offer => {
   let held = { turn: '', folders: new Set<string>() };
   // The call it holds up goes on with it: dropped here, the delegate's row read `running 1m49s` under the git card it

@@ -504,7 +504,7 @@ describe('a worker call still open', () => {
     const returns = Promise.withResolvers<undefined>();
     const reports = Promise.withResolvers<undefined>();
     const { b, seen } = await observe(openCall(returns.promise, reports.promise), cwd);
-    // The worker never commits its file, so its report is refused until the run ends: the owner stops it at the card.
+    // The worker never commits its file, so its report is refused until the run ends: the user stops it at the card.
     stopsRefused(b);
     if (!b.runner) throw new Error('no runner');
     const running = b.runner.run('1', 'run the tests', 'implement');

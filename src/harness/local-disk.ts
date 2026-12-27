@@ -1,7 +1,7 @@
-// **Where Briefy may set up a safety net with no card** (the owner, 2026-11-30): a disk inside this machine. A network
-// share hands `.git` to other machines, and two writers corrupt it; a FAT or exFAT stick has no file modes or links git
-// relies on. The kind is read from `mount` — `statfs` gives only a number on macOS — and a mount it cannot read or
-// understand counts as not local, so the card stays (it fails toward asking).
+// **Where Briefy may set up a safety net with no card**: a disk inside this machine. A network share hands `.git` to
+// other machines, and two writers corrupt it; a FAT or exFAT stick has no file modes or links git relies on. The kind
+// is read from `mount` — `statfs` gives only a number on macOS — and a mount it cannot read or understand counts as not
+// local, so the card stays (it fails toward asking).
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';

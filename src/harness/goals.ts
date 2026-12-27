@@ -70,8 +70,8 @@ type Planning = { readonly goalId: string; readonly ack: string }; const ADVANCE
 const OLD_GOAL = 'filed before goals took the chat’s list: its line runs as one task';
 
 export type Goals = { /** An admitted planning/advancement chain, rather than the repository attachment. */ readonly owns: (goalId: string) => boolean;
-  /** Files the goal with the pieces the chat listed, acks instantly, then puts the plan card up (R1). `owner`: the
-   *  owner's own words that made it, as the door knew them — '' where nobody typed any (task row 102). */
+  /** Files the goal with the pieces the chat listed, acks instantly, then puts the plan card up. `owner`: the user's
+   *  own words that made it, as the door knew them — '' where nobody typed any. */
   readonly plan: (line: string, plan: Plan, owner: string | undefined, from: PlanFrom) => Result<Planning, string>;
   /** Pick every goal that was running back up: after a restart nothing else would ever land or report it. */
   readonly resume: () => void;
@@ -106,7 +106,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const outcome = new Map<string, 'done' | 'failed'>(); const started = new Set<string>(); let stopped = false;
   /** A goal asks about its ceiling once: a card per step would be worse than no ceiling at all. */
   const asked = new Set<string>();
-  /** …and says once that a rule of the owner's is paying for this goal (P12): one line per goal, not per step. */
+  /** …and says once that a rule of the user's is paying for this goal: one line per goal, not per step. */
   const listed = new Set<string>();
   // One goal, one queue: two tasks finishing at the same moment must not merge into the same branch at once.
   const chains = new Map<string, Promise<void>>();
@@ -301,7 +301,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const whole = { tasks: singlePlan(asked, 'implement').tasks.map((t) => ({ ...t, line: asked.split('\n')[0] ?? '', carries: [asked] })) };
     const plan = planWithInputs(kept ?? whole, inputs.value);
     const note = kept === null ? OLD_GOAL : '';
-    // The card retains a late answer under the owner's pause without approving or starting it.
+    // The card retains a late answer under the user's pause without approving or starting it.
     const approved = await card(g.id, g.line, plan, note); if (approved !== null) await approve(g.id, approved);
   };
   const preparing = pendingPlans();

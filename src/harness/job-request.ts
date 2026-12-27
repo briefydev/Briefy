@@ -23,7 +23,7 @@ export const quickReview = (r: TaskRow | undefined): boolean => r?.operation ===
  *  with none, so a row its restart kept is still awaited. */
 const returned = new WeakMap<Store, Set<string>>();
 export const runReturned = (store: Store, id: string): void => { returned.set(store, (returned.get(store) ?? new Set()).add(id)); };
-/** A task's own quick review still out — at work, or paused, by the owner too — or answered with nobody left to read it:
+/** A task's own quick review still out — at work, or paused, by the user too — or answered with nobody left to read it:
  *  its answer is taken, never bought twice. */
 const out = (r: TaskRow): boolean => quickReview(r) && r.dismissedAt === 0 && ['done', ...LIFECYCLE.task.unfinished].includes(r.state);
 /** A job a caller asking the same thing awaits: one its restart kept (`untaken`) or a quick review still out, and not one whose run returned here. */

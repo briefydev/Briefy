@@ -3,11 +3,11 @@
 //
 //   1. the defaults in `core/budgets.ts`;
 //   2. `limits` in `~/.briefy/config.json`, read live: a change is in force from the next spawn without a restart;
-//   3. the owner's settings (`core/setting.ts`), live for the same reason;
+//   3. the user's settings (`core/setting.ts`), live for the same reason;
 //   4. `limits` in a repo's committed `.briefy.json`, which wins where it speaks.
 //
 // **Money is the settings' (`/budget`).** The **goal's** dollars are enforced by the floors (`floors.ts goalCeiling`), so
-// this only *reports* that number. The **day** may be set in the config file, and the owner's setting sets it over that.
+// this only *reports* that number. The **day** may be set in the config file, and the user's setting sets it over that.
 //
 // `workers` and `queued` are the **daemon's** and a repo may not raise them: a repo that writes `workers` speaks about
 // itself — it becomes its own `here`. The day's money it may lower and never raise (`core/limits.ts resolveLimits`).
@@ -20,7 +20,7 @@ import { countsSet, settingIn } from '../core/setting.js';
 
 /** Every limit as it stands, with the one thing a number alone cannot say: what was asked for, and what this
  *  machine will actually hold (the addendum). */
-type LimitView = { readonly limits: Limits; readonly asked: number; readonly holds: number; readonly note: string; /** What the owner's settings set — read back on `/status`. */ readonly settings: LimitPatch };
+type LimitView = { readonly limits: Limits; readonly asked: number; readonly holds: number; readonly note: string; /** What the user's settings set — read back on `/status`. */ readonly settings: LimitPatch };
 
 /** What `/status` is asked for, and what the bar's right side needs (P14): the live queue, the limits behind it, the
  *  one line a shut vendor window is worth, and why fewer run than the limit (`slowed`: `plan 96% used`, or ''). */
@@ -59,7 +59,7 @@ export type Fleet = {
 
 /** The fields a repo may not raise for the whole daemon. `workers` is **read as its own cap** rather than dropped:
  *  "at most 3 workers" written in a repo plainly means three here, and silently ignoring it would be a limit
- *  the owner wrote and nothing kept. `queued` bounds the one queue every repo's starts wait in, and a repo has no
+ *  the user wrote and nothing kept. `queued` bounds the one queue every repo's starts wait in, and a repo has no
  *  queue of its own to read it as, so only the daemon's config sets it: `of(repo)` reads the bound that holds. */
 const DAEMONS: readonly LimitName[] = ['workers', 'queued'];
 
@@ -70,14 +70,14 @@ const repoScoped = (p: LimitPatch): LimitPatch => {
 
 const thisMachine = (): Machine => ({ totalBytes: totalmem(), cores: cpus().length });
 
-/** No pressure at all: the cap is the owner's number under the machine's ceiling, and nothing else. */
+/** No pressure at all: the cap is the user's number under the machine's ceiling, and nothing else. */
 const UNPRESSED = (cap: number): Admission => ({ cap, why: '' });
 
 /** How many of the latest checks weighed a check lane's booking reads the heaviest of. */
 const RECENT_CHECKS = 10;
 
 /** `pressure` slows starts by the plan's pace (`harness/pressure.ts`); it only ever lowers the
- *  daemon's cap, so `of`, `view` and `/status` still read the owner's own numbers. `budget`: the bytes free memory leaves of the machine's share
+ *  daemon's cap, so `of`, `view` and `/status` still read the user's own numbers. `budget`: the bytes free memory leaves of the machine's share
  *  (`harness/pressure.ts`); without it, memory holds nothing back. `login`: the sessions one login holds at once
  *  (`core/pressure.ts loginCap`); without it, a login holds as many as the daemon's cap. */
 export const createFleet = (o: { readonly global: () => LimitPatch; readonly machine?: Machine; readonly pressure?: (cap: number, start?: Start) => Admission; readonly login?: (start?: Start) => Admission | null; readonly budget?: (ceiling: number) => number | null; readonly cpuBudget?: (ceiling: number) => number; /** How the count is made (`core/limits.ts Count`), read live: `scale.countFollowsMemory`. */ readonly count?: () => Count }): Fleet => {
@@ -101,7 +101,7 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
 
   const of = (repo: string): Limits => {
     const folded = resolveLimits({ global: o.global(), repo: repoScoped(repos.get(repo) ?? {}), settings: countsSet(repo), machine: machineNow(), ...count() });
-    // The day is the files' until the owner sets one with `/budget day`; the goal's dollars are the floors' own.
+    // The day is the files' until the user sets one with `/budget day`; the goal's dollars are the floors' own.
     return { ...folded, dayUsd: settingIn('dayUsd', repo)?.value ?? folded.dayUsd, goalUsd: goalCeiling(repo) };
   };
   return {

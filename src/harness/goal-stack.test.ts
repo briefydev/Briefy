@@ -252,8 +252,8 @@ describe('a goal awaiting a task whose checks refused it', () => {
     s.goals.stop();
   });
 
-  // The owner, 2026-10-30: `/resume 3520` queued a task of g233 again 31 s after it was dropped, and g231's own landing
-  // filed merge fixes #3548 and #3550 after its drop. A dropped goal takes no new work, by any door, and says why.
+  // Neither a `/resume` of its task nor its own landing's merge fixes may start work after a goal's drop. A dropped
+  // goal takes no new work, by any door, and says why.
   it('takes no new work once dropped: no task of it is resumed, handed back, joined or planned', async () => {
     const { h, s, refused, runner } = await waitingGoal();
     h.store.updateGoal('g1', { state: 'dropped', summary: 'stopped by you: 1 of 1 live tasks asked to stop' });

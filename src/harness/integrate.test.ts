@@ -212,7 +212,7 @@ describe('integration by git', () => {
   });
 
   // The goal's checkout is Briefy's own, and what it holds is the workers' code: where the hooks are tracked (Husky's
-  // `core.hooksPath=.husky`), landing a task ran that task's pre-merge-commit as the owner, unjailed (measured).
+  // `core.hooksPath=.husky`), landing a task must not run that task's pre-merge-commit as the user, unjailed.
   it('lands a task with none of the tree’s hooks run', async () => {
     const repo = await tempRepo();
     const ran = join(tmpdir(), tag('goal-hook-ran'));

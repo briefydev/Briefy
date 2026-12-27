@@ -154,13 +154,13 @@ export type IdleRepos = {
  *  `null` has nothing to wake it for — and how it is booted. */
 export type Wake = { readonly due: (folder: string) => Promise<boolean | null>; readonly boot: (folder: string) => Promise<void> };
 
-/** **A repo nobody uses lets go of what it keeps** (the owner, 2026-10-20: "the one which isn't working shouldn't consume
- *  memory or space"), as an editor stops an idle language server and starts it on demand. Each attached repo runs the
- *  daemon's own clock over the holds a repo has; run out, its attachment is released — its front finishes its turn and
- *  stops, its looks with it (`repos.ts drop`) — and the next `repo.attach` boots it again. A stop that fails is said.
- *  **What its looks would have done still happens** (review of #932): a released folder is asked each wait whether it is
- *  due again (`wake`, a schedule of its), and booted once it is, so its own look runs what is due; a wake that fails is
- *  said, and asked again after the wait: a git that could not answer once is no reason for a line never to run. */
+/** **A repo nobody uses lets go of what it keeps**, as an editor stops an idle language server and starts it on demand.
+ *  Each attached repo runs the daemon's own clock over the holds a repo has; run out, its attachment is released — its
+ *  front finishes its turn and stops, its looks with it (`repos.ts drop`) — and the next `repo.attach` boots it again.
+ *  A stop that fails is said.
+ *  **What its looks would have done still happens**: a released folder is asked each wait whether it is due again
+ *  (`wake`, a schedule of its), and booted once it is, so its own look runs what is due; a wake that fails is said, and
+ *  asked again after the wait: a git that could not answer once is no reason for a line never to run. */
 export const idleRepos = (o: Omit<IdleOptions, 'stays' | 'exit' | 'what'> & { readonly holds: (folder: string) => RepoHolds | Promise<RepoHolds>; readonly release: (folder: string) => Promise<void>; readonly wake?: Wake }): Result<IdleRepos, string> => {
   const refused = refusedWait(o.afterMs);
   if (refused !== null) return err(refused);

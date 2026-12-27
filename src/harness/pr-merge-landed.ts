@@ -70,7 +70,7 @@ export const recordMergedPr = async (d: PrWatchDeps, pr: PrRow, by: Landing): Pr
   // Not where only the PR's own fact was recorded: no work of Briefy's is certified landed there.
   else if (work) await taskFixesMerged(d.store, git, d.cwd, { id: pr.workId, head: pr.pushed });
   if (by.target !== undefined) await dropHead(d, pr, by.target.split('/'));
-  // The owner's `main` follows (2026-09-25): the next PR's "before" and the owner's own checkout both read it.
+  // The user's `main` follows: the next PR's "before" and the user's own checkout both read it.
   const why = await syncBase(d.cwd, pr.base, { mayMerge: d.auto(), guard: () => mayBriefy({ unattended: true }, 'merge') });
   if (why !== '') sayPr(d, pr.workId, why);
   return true;

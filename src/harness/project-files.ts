@@ -179,8 +179,8 @@ export const roomFor = onKeptRoom(async (kept, { n, bytes, apart, checkouts }, d
   return bytes <= elsewhere ? null : checkoutSaid(kept, bytes, elsewhere);
 });
 
-/** The owner, 2026-11-30: drops (or a folder's first commit) over 2 GB ask once — and (cards2-12) so does one that would
- *  leave the disk under 10 GB free. */
+/** Drops (or a folder's first commit) over 2 GB ask once — and so does one that would leave the disk under
+ *  10 GB free. */
 const ASK_OVER_BYTES = 2_147_483_648;
 const FREE_FLOOR_BYTES = 10_737_418_240;
 
@@ -248,7 +248,7 @@ export const freeFolder = async (root: string, name: string): Promise<Result<str
   return err(`${name} and ${String(NAMES - 1)} more like it are taken — answer the card with another name`);
 };
 
-/** The size card's rows (the owner, 2026-11-30: a copy-in over 2 GB asks once): its yes, and its no. */
+/** The size card's rows (a copy-in over 2 GB asks once): its yes, and its no. */
 const NOT_NOW = 'not now';
 const ROWS: readonly string[] = [COPY_THEM, NOT_NOW];
 /** What the model and the `+` door hear when the size card was answered no: nothing was copied, the line is in history. */
@@ -268,8 +268,8 @@ const callOf = (o: Taking): { readonly callId?: string; readonly progress?: (tex
 /** Said where the stop came after the copies were kept: they stay, and the work is not filed. */
 const KEPT_STOPPED = 'tool call cancelled — the copies are kept in the project’s safety net (git), and nothing was started';
 
-/** **Copied in and kept, with no card** (the owner, 2026-11-30), on every dial: then the words name the copies. **The copy
- *  hears the call's stop**: before its commit every copy is taken back; after it the copies stay and nothing starts. */
+/** **Copied in and kept, with no card**, on every dial: then the words name the copies. **The copy hears the call's
+ *  stop**: before its commit every copy is taken back; after it the copies stay and nothing starts. */
 const copiedNow = async (o: Taking, p: Planned, stop: AbortSignal | undefined): Promise<Result<readonly string[], string>> => {
   const copied = await copiedInto(o.repo, p.placed, { ...callOf(o), ...(stop === undefined ? {} : { signal: stop }) });
   if (!copied.ok) return err(copied.error);
@@ -310,8 +310,8 @@ const plannedFor = async (o: Taking, words: readonly string[]): Promise<Result<P
 };
 
 /** The files a line dropped, placed and copied in: the words back, each named by its place in the project. **In a repo
- *  Briefy did not make — your own — nothing is copied or committed** (the owner, 2026-11-30): the worker reads each file
- *  where it is, as a plain read past its checkout passes (`modes.ts`), a picture kept in Briefy's own drops with them
+ *  Briefy did not make — your own — nothing is copied or committed**: the worker reads each file where it is, as a
+ *  plain read past its checkout passes (`modes.ts`), a picture kept in Briefy's own drops with them
  *  (`jail.ts dropsIn`). */
 const copiedIn = async (o: Taking, words: readonly string[]): Promise<Result<readonly string[], string>> => {
   const planned = await plannedFor(o, words);
@@ -331,7 +331,7 @@ const copiedIn = async (o: Taking, words: readonly string[]): Promise<Result<rea
 };
 
 /** **A line asking for work in a project, with the files the person dropped into it**: none — it goes on as it is; in your
- *  own repo, as written; else copied in with no card (one over 2 GB asks once). The words — the owner's line first, then
+ *  own repo, as written; else copied in with no card (one over 2 GB asks once). The words — the user's line first, then
  *  the brief — come back with each named by its place in the project. */
 export const takenInto = async (o: Taking, words: readonly string[]): Promise<Result<readonly string[], string>> => {
   // Nothing is dropped without an `@` in the line that was typed: a line of plain words copies nothing.

@@ -8,7 +8,7 @@ const sha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u);
 const repository = z.object({ full_name: z.string() });
 const PR_PATH_PARTS = 5;
 const remotePr = z.object({ number: z.number().int().positive(), html_url: z.string(), body: z.string().nullable(), state: z.enum(['open', 'closed']), merged_at: z.iso.datetime().nullable(), head: z.object({ ref: z.string(), sha, repo: repository }), base: z.object({ ref: z.string(), sha: sha.optional(), repo: repository }), merge_commit_sha: sha.nullable().optional() });
-type Target = { readonly target: string; readonly head: string; readonly base: string; /** Absent where the owner's own commits on it may stand: the PR is read, never its head vouched for. */ readonly sha?: string };
+type Target = { readonly target: string; readonly head: string; readonly base: string; /** Absent where the user's own commits on it may stand: the PR is read, never its head vouched for. */ readonly sha?: string };
 const publicTarget = (at: URL): boolean => at.protocol === 'https:' && at.username === '' && at.password === '' && at.search === '' && at.hash === '';
 export const publicationTarget = (url: string, number: number): Result<string, string> => {
   const parsed = attempt(() => new URL(url));

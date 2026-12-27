@@ -1,6 +1,6 @@
-// Row 1, steps 4–8, end to end on a real repo with a bare `origin` and a `gh` that answers like GitHub: red CI is
-// fixed, the fix pushed and learnt from, green merges on full-auto, and the stops hold — the repo's protection,
-// the owner's own rule, and the same failure twice.
+// End to end on a real repo with a bare `origin` and a `gh` that answers like GitHub: red CI is fixed, the fix pushed
+// and learnt from, green merges on full-auto, and the stops hold — the repo's protection, the user's own rule, and the
+// same failure twice.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { publicationGh } from './pr-publication-fixture.js';
 import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -1727,7 +1727,7 @@ describe('the PR watch, on full-auto', () => {
     } finally { await news.close(); }
   });
 
-  // The owner, 2026-12-11: full-auto merges on GitHub only where `/github merge` said so, and only on GitHub's own green.
+  // Full-auto merges on GitHub only where `/github merge` said so, and only on GitHub's own green.
   it.each([
     { said: 'pr', checks: true, merged: false },
     { said: 'merge', checks: false, merged: false },

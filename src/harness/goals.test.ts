@@ -184,8 +184,8 @@ it.each(['saved', 'receipt failure', 'event failure'] as const)('keeps goal comp
   try {
     reportDone(s.h, '1');
     await thirdStarted(s);
-    // What its review left (developer drive, 2026-12-10): one note open, one the owner overruled, one whose fix finished,
-    // and one handed to a fix that never did — that one still stands (`merge-wait.ts standingAt`).
+    // What its review left: one note open, one the user overruled, one whose fix finished, and one handed to a fix that
+    // never did — that one still stands (`merge-wait.ts standingAt`).
     const note = (claim: string, more: object = {}): object => ({ path: 'a.ts', line: 3, severity: 'nit', claim, ...more });
     const fix = s.h.store.addTask('fix it', 'implement');
     if (!fix.ok) throw fix.error;
@@ -321,7 +321,7 @@ describe('owner settlements on resume', () => {
     const s = resumeGoal();
     const conflict = 'The caller requires subtraction; the reviewer requires addition.';
     const line = 'Implement the arithmetic helper, then review it.';
-    // A controlled worker follows an explicit owner settlement; otherwise it reports the contradiction.
+    // A controlled worker follows an explicit user settlement; otherwise it reports the contradiction.
     const worker = vi.fn((brief: string) => brief.includes(SETTLED)
       ? emptyReport({ summary: String(7 - 4) })
       : emptyReport({ conflict, conflict_sides: ['Use subtraction', 'Use addition'] }));
@@ -409,7 +409,7 @@ describe('a goal task stopped by a conflict', () => {
       // The task's run waits on the card, so stopping the task takes it down.
       const [card] = s.h.asker.waitedOn('1');
       expect(card).toMatchObject({ options: choices, toWorker: true });
-      // Another owner decision arrived while the conflict card was up.
+      // Another user decision arrived while the conflict card was up.
       s.h.store.updateGoal('g1', { owner: 'Keep the arithmetic helper small.' });
       const other = s.h.store.addGoal('A separate arithmetic goal', 'Use multiplication.');
       const sibling = s.h.store.addTask('Review the arithmetic helper', 'review');
@@ -559,7 +559,7 @@ describe('external inputs before the plan card', () => {
     roots.push(root);
     const repo = join(root, 'repo'), source = join(root, 'reference picture.png'), home = join(root, 'person');
     await Promise.all([mkdir(repo), mkdir(home), writeFile(source, 'the original picture')]);
-    // The owner's runtime home is protected input, including a jailed runner's scratch beneath ~/.briefy.
+    // The user's runtime home is protected input, including a jailed runner's scratch beneath ~/.briefy.
     vi.spyOn(os, 'homedir').mockReturnValue(home);
     return { repo, source };
   };
@@ -598,8 +598,7 @@ describe('external inputs before the plan card', () => {
     expect(s.h.seen.some((e) => e.type === 'goal.planned')).toBe(false);
   });
 
-  // 'input gone' (the owner, 2026-10-29): read from the copy filed with the goal, as g217's swept temp folder needed —
-  // it failed the restored plan unfiled before.
+  // 'input gone': read from the copy filed with the goal, or a swept temp folder fails the restored plan unfiled.
   it.each(['as shown', 'as edited', 'input gone'] as const)('files a plan restored %s with briefs naming the copies', async (restored) => {
     const { repo, source } = await inputs();
     const raw = { tasks: [{ line: `Compare "${source}"`, mode: 'implement', depends_on: [] }] };
@@ -966,8 +965,8 @@ describe('goals', () => {
     goals.stop();
   });
 
-  // A goal filed before wave 7 kept no list: after the restart its line runs as one implement task, carrying the goal's
-  // words whole, said on its card — never a mode read off its words (S226, the owner's plan, wave 4).
+  // A goal filed by an earlier version kept no list: after the restart its line runs as one implement task, carrying
+  // the goal's words whole, said on its card — never a mode read off its words.
   it('runs a goal filed before the chat listed its pieces as one task, said on its card', async () => {
     const h = bootHarness();
     const words = 'Review PR #12 and fix the fallback.\nKeep the goal’s original requirements.';
@@ -996,9 +995,9 @@ describe('goals', () => {
     goals.stop();
   });
 
-  // Plan step 3 (2026-10-13): #166 stopped, and #167, #168, #171 and the goal were each said failed at once. Then they
-  // were held paused behind it until someone typed /resume (owner, 2026-12-05: only money, publishing, deleting, secrets
-  // and the project's own red check hold work): they start without it, told what is missing.
+  // When a task stops, those behind it and the goal are neither said failed at once nor held paused until someone types
+  // /resume, since only money, publishing, deleting, secrets and the project's own red check hold work: they start
+  // without it, told what is missing.
   it('starts what waited on a task that failed, told what is missing — and the goal waits on that task, unjudged', async () => {
     const { h, started, goals } = await firstFailed(session('y'));
     await vi.waitFor(() => { expect(started.map((t) => t.taskId)).toEqual(['1', '2', '3']); }, WAIT);
@@ -1078,8 +1077,8 @@ describe('goals', () => {
     goals.stop();
   });
 
-  // The owner, 2026-09-14: full-auto asks nobody. The plan is approved the way its first answer approves it — the crew
-  // unattended — and the digest says so; the plan itself is still written down before anything runs.
+  // Full-auto asks nobody. The plan is approved the way its first answer approves it — the crew unattended — and the
+  // digest says so; the plan itself is still written down before anything runs.
   it('on the full-auto dial raises no plan card: it approves the plan unattended, says so, and runs it', async () => {
     const { h, goals } = await firstTwoStarted(runnerOn(bootHarness(), null, 'full-auto'));
     expect(h.seen.filter((e) => e.type === 'question.asked')).toEqual([]);
@@ -1243,8 +1242,8 @@ describe('the ceiling at full-auto', () => {
     return s;
   };
 
-  // The owner, 2026-09-14: full-auto asks nobody, in shadow as much as live. The goal runner is handed the dial as
-  // asked for, which is what shadow is.
+  // Full-auto asks nobody, in shadow as much as live. The goal runner is handed the dial as asked for, which is what
+  // shadow is.
   it('parks, raises no ceiling card, and says the budget that would let it spend on', async () => {
     const s = await overspendingAt('full-auto', 40);
     await vi.waitFor(() => {
@@ -1297,8 +1296,8 @@ const goalOf = (h: TestHarness): { readonly id: string; readonly state: string; 
   return goals.ok ? goals.value[0] : undefined;
 };
 
-// The owner, 2026-09-16, row 11: a card up when the dial moved to full-auto stayed up — "it should adapt". The ceiling's
-// card is the dial's where full-auto would have carried on, and the owner's where full-auto would have parked.
+// A card that is up when the dial moves to full-auto must not stay up. The ceiling's card is the dial's where full-auto
+// would have carried on, and the user's where full-auto would have parked.
 describe('the ceiling card when the dial reaches full-auto', () => {
   /** A harness whose plan card is answered yes, and whose ceiling card, if one comes up, nobody answers. */
   const plansAnswered = (): TestHarness => {

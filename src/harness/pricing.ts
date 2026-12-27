@@ -29,7 +29,7 @@ export type Pricing = {
   readonly fetch?: () => Promise<Result<Prices, string>>;
   readonly clock?: () => number;
   readonly env?: NodeJS.ProcessEnv;
-  /** The owner's switch (`config.ts update.prices`), read each time a fetch is due; absent, it is on. */
+  /** The user's switch (`config.ts update.prices`), read each time a fetch is due; absent, it is on. */
   readonly on?: () => boolean;
 };
 

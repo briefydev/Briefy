@@ -81,8 +81,8 @@ export const windowUntil = (store: Pick<Store, 'events'>, taskId: string): numbe
 
 const MS_PER_SECOND = 1000;
 
-/** Read from the window's start, never the whole ledger: placing each queued task asks this of every adapter, and
- *  the owner's 3,407 worker rows were read whole for the 179 in the window on each ask (scale step 1). */
+/** Read from the window's start, never the whole ledger: placing each queued task asks this of every adapter, and a
+ *  ledger of 3,407 worker rows would be read whole for the 179 in the window on each ask. */
 const spentSince = (store: Store, adapter: AdapterId, since: number): number => {
   const rows = store.usage({ path: 'worker', since });
   if (!rows.ok) return 0;

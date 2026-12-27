@@ -1,7 +1,7 @@
 // **Talk back to the review, and it learns**: a reply in a thread Briefy's review started, from someone with a say in the
 // repo, is answered in that thread, the code, the comment and the reply read together. Where it teaches something about
 // this repo, that is kept (`curator.ts`, this repo's alone) and every later review here reads it (`reviewNotes`): on
-// full-auto at once, on every other dial after the owner's `y` (`keep-or-ask.ts`), so a teammate's one sentence never
+// full-auto at once, on every other dial after the user's `y` (`keep-or-ask.ts`), so a teammate's one sentence never
 // steers every later review unread.
 import { z } from 'zod';
 import { attempt, err, ok, orThrow, toError, valuesOf, type Result } from '../core/result.js';
@@ -64,11 +64,11 @@ export const reviewNotes = (store: Pick<Store, 'byKind'>, repo: string): readonl
 
 type TalkDeps = KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly curator: Pick<Curator, 'propose'>; readonly job?: ReviewerJob; readonly store: Pick<Store, 'aboutPr'>; readonly bus: Pick<EventBus, 'emit'> };
 
-/** What the reply tells the teammate about their lesson: kept now on full-auto, or once the owner says yes. */
+/** What the reply tells the teammate about their lesson: kept now on full-auto, or once the user says yes. */
 const NOTED = { kept: ' Noted for every review of this repo from now on.', asked: ' Noted — it applies to every review of this repo once approved.' } as const;
 
 /** One reply, read with its code and its comment, answered in its thread — and, where it teaches, kept or put to the
- *  owner. The card is never waited on here: a look goes on to the next reply while it is up. */
+ *  user. The card is never waited on here: a look goes on to the next reply while it is up. */
 const answerOne = async (d: TalkDeps, o: { readonly n: number; readonly root: LineComment; readonly reply: LineComment }): Promise<string> => {
   const { root, reply } = o;
   const got = await reviewerAsk(namedJob(d.job, `Reply on PR #${String(o.n)}`, root.path), [ASK, `File ${root.path}, line ${String(root.line ?? 0)}:`, root.hunk.slice(-HUNK_CHARS), 'Your comment:', root.body.replace(OWN_MARK, '').trim(), 'Their reply:', reply.body.trim()].join('\n\n'), TOKENS);

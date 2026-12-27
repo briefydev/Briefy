@@ -1,9 +1,9 @@
-// **A repo you took out of Briefy and off this disk takes its work with it** (tasks 2026-09-17 rows 3 and 13). Goal `g3`
-// stood `running` on a folder the owner had deleted, with two tasks queued since the day before, and `config.json repos`
-// kept four deleted folders and three scratch paths, because nothing pruned them. So the boot sweeps once, before the
-// first attachment and before the power assertion: every open goal and task of a folder you left (`/repo archive`,
-// `/repo remove`) that is not on disk is failed with the reason on the row and said on the bus, and every known repo
-// whose folder was deleted leaves the list. The store keeps the rows — they are history — and only their state changes.
+// **A repo you took out of Briefy and off this disk takes its work with it**. With nothing to prune them, a goal would
+// stand `running` on a folder the user has deleted, its tasks queued, and `config.json repos` keep deleted folders and
+// scratch paths. So the boot sweeps once, before the first attachment and before the power assertion: every open goal
+// and task of a folder you left (`/repo archive`, `/repo remove`) that is not on disk is failed with the reason on the
+// row and said on the bus, and every known repo whose folder was deleted leaves the list. The store keeps the rows —
+// they are history — and only their state changes.
 // **A folder that is only missing keeps its work** (`gone-away.ts`), and holds nothing for it: `keepAwake` is told which.
 // Tasks left waiting on a task you removed go out of the crew here too (`crew.ts sweepWaiters`): work that never ran,
 // from before they went with it. What such a folder left under Briefy's home is listed too, and asked about (`gone-left.ts`).

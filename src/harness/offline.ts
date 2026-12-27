@@ -1,8 +1,8 @@
-// **A task that lost the network waits for it, then carries on by itself** (the owner, 2026-09-25: "it should work
-// automatically when internet is back"). A leg that met no answer from its vendor (`core/fault.ts Cause`) is not the
-// worker's failure: the row says the task is offline and since when, the vendor's API is asked every few seconds,
-// and when it answers the same session is told to carry on — the goal never closes on it and nobody types `/resume`.
-// Nothing is asked while the network works: this runs only after a leg that already failed on one.
+// **A task that lost the network waits for it, then carries on by itself**. A leg that met no answer from its vendor
+// (`core/fault.ts Cause`) is not the worker's failure: the row says the task is offline and since when, the vendor's
+// API is asked every few seconds, and when it answers the same session is told to carry on — the goal never closes on
+// it and nobody types `/resume`. Nothing is asked while the network works: this runs only after a leg that already
+// failed on one.
 import { stopWords } from '../core/words.js';
 import { err, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';

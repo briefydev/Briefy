@@ -318,7 +318,7 @@ const byPhoneYes = (h: ReturnType<typeof recordedHarness>): ReturnType<typeof re
   return h;
 };
 
-/** A teammate's `@briefy fix` on their own branch, filed on its head and landed on the owner's one yes, the
+/** A teammate's `@briefy fix` on their own branch, filed on its head and landed on the user's one yes, the
  *  jail off as the fix lands where `jail` says so, and Briefy restarted while it runs where `restarted`: what it said on the PR, the branch's tip on origin, and the fix's row. */
 const fixLanded = async (o: { readonly jail?: 'off'; readonly restarted?: true; /** A phone gave the yes, cut off as the fix ran, where `cut`. */ readonly phone?: 'cut' | 'kept' | 'cut as its commits are read' } = {}) => {
   const repo = await fixtureRepo({ 'a.ts': 'const a = 1;\n' }, 'base');

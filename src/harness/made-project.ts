@@ -30,9 +30,9 @@ const ON_DEFAULTS = 'It starts on the default dial and models, as the line was n
 /** How many of the latest births are read for the projects Briefy made (`madeFolders`). */
 const BIRTHS_READ = 200;
 
-/** Why nobody was asked, for the one line the transcript gets: the dial, a rule of the owner's, or the dial arriving
+/** Why nobody was asked, for the one line the transcript gets: the dial, a rule of the user's, or the dial arriving
  *  under an open card (`ask.ts UNASKED`). The reference CLI's rule is that the mode decides who is asked, and a
- *  line that does not say the mode decided reads as a repo made behind the owner's back. */
+ *  line that does not say the mode decided reads as a repo made behind the user's back. */
 export const unaskedBy = (by: 'dial' | 'moved' | 'line'): string => {
   if (by === 'line') return 'it is Briefy’s own setup for your line';
   return by === 'moved' ? 'you moved to full-auto' : 'the dial is at full-auto';
@@ -64,8 +64,8 @@ export const lineMade = async (store: Pick<Store, 'recent'>, line: string): Prom
   return newestThere(birthsOf(store).filter((e) => e.made?.key === line));
 };
 
-/** **Whether Briefy made this repo** (the owner, 2026-11-30): a project of its own, or a folder whose safety net it set up
- *  — a birth Briefy ran itself in its history. Any other repo is the person's: what they drop is read where it is. */
+/** **Whether Briefy made this repo**: a project of its own, or a folder whose safety net it set up — a birth Briefy ran
+ *  itself in its history. Any other repo is the person's: what they drop is read where it is. */
 export const briefyMade = (store: Pick<Store, 'recent'>, repo: string): boolean =>
   birthsOf(store).some((e) => e.how === 'card' && e.folder === repo);
 
@@ -176,8 +176,8 @@ export const createMade = (d: MadeDeps): Made => {
     return ok(`Made the folder ${basename(folder)} in ${finderWords(want.root, d.home)}${copies}. ${want.by.atMachine === true ? '' : ON_DEFAULTS}^Z there takes it all back.`);
   };
 
-  /** **Over 2 GB, or leaving the disk too little room, asks once** (the owner, 2026-11-30; cards2-12): in the turn, so Esc
-   *  is a no. Its no makes nothing. */
+  /** **Over 2 GB, or leaving the disk too little room, asks once**: in the turn, so Esc is a no. Its no makes
+   *  nothing. */
   const bigEnough = async (want: Wanted): Promise<boolean> => {
     const asks = await sizeAsk(join(want.root, want.name), want.placed);
     if (asks === null) return true;
@@ -205,8 +205,8 @@ export const createMade = (d: MadeDeps): Made => {
     return ok(`${place} is this line's project already`);
   };
 
-  /** **Work asked for where no project lives starts one** (the owner, 2026-11-29): home, one of its folders, a disk. Asked
-   *  for no work there (`/init`, an attach), the refusal stands. Null: the folder is a place a project may be. */
+  /** **Work asked for where no project lives starts one**: home, one of its folders, a disk. Asked for no work there
+   *  (`/init`, an attach), the refusal stands. Null: the folder is a place a project may be. */
   const elsewhere = (folder: string, by: Asked): Promise<Result<Raised, string>> | null => {
     const place = refusedPlace(folder, d.home);
     if (place === null) return null;

@@ -77,7 +77,7 @@ const headline = (summary: string): string => {
 
 export type ReviewFixes = { readonly look: (pr: Askable) => Promise<void>; readonly stop: () => void };
 
-/** Asks read on each look, each put to the owner; each fix they start, when it lands, pushed to its PR and answered. */
+/** Asks read on each look, each put to the user; each fix they start, when it lands, pushed to its PR and answered. */
 export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly repo: string; readonly store: Store; readonly bus: EventBus; readonly start: StartTask; readonly asker: Pick<Asker, 'ask'>; /** The PR as it stands now, null where it is not open: a card may wait long past the look that raised it. */ readonly open: (number: number) => Promise<Askable | null>; /** The model a fix starts on; '' where none is known yet. */ readonly worker?: () => string }): ReviewFixes => {
   // A fix is filed only on a yes, so one still open from before a restart keeps it; its PR's branch is read as it lands.
   const filed = taskRows(d.store).filter((r) => isFrom(r, 'pr-review') && r.origin?.ref.includes('#') === true);
@@ -89,7 +89,7 @@ export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly
     await d.gh(d.cwd, ['pr', 'comment', String(number), '--body', `${text} ${OWN_MARK}`]);
   };
   const say = (detail: string): void => { d.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
-  /** The owner's word on an ask, kept under its card's own name: a restart asks only what nobody answered, and what a phone's yes had not filed. */
+  /** The user's word on an ask, kept under its card's own name: a restart asks only what nobody answered, and what a phone's yes had not filed. */
   const wordOn = (ref: string): string | undefined => lastAnswer(d.store, cardOf(ref), (e) => ownAnswer(e.answer) && !(e.phone === true && e.answer === START))?.answer;
   const phoned = (ref: string): boolean => lastAnswer(d.store, cardOf(ref), (e) => ownAnswer(e.answer))?.phone === true;
   const whenOpen = (ref: string): string => (phoned(ref) ? 'is asked again' : 'starts');

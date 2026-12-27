@@ -1,9 +1,9 @@
-// **A new user's film, through every surface that says it** (the owner, 2026-11-29: "we cant keep on fixing always, so try
-// to understand root cause and fix it permanently"). Offline, with no model: a film task's real events — its verdict, its
-// draft, its review, its take — and at each step what the chat's report, the chat's per-turn board, the screen's report,
-// the board row, the take's offer and the conversation say of the film, each read the way it is read in the product: the
-// daemon's off its store, a client's off the events it holds. A surface that leaves the film out, or says it is not kept
-// or not saved where it is, fails here (`core/made.ts` is the one record and the one set of words they read).
+// **A new user's film, through every surface that says it**. Offline, with no model: a film task's real events — its
+// verdict, its draft, its review, its take — and at each step what the chat's report, the chat's per-turn board, the
+// screen's report, the board row, the take's offer and the conversation say of the film, each read the way it is read
+// in the product: the daemon's off its store, a client's off the events it holds. A surface that leaves the film out,
+// or says it is not kept or not saved where it is, fails here (`core/made.ts` is the one record and the one set of
+// words they read).
 import { describe, expect, it } from 'vitest';
 import { appendFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';

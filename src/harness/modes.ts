@@ -95,8 +95,8 @@ const PLAIN_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'LS'])
 export const plainlyLooks = (req: PermissionRequest): boolean => PLAIN_TOOLS.has(req.tool) || isReadShell(req);
 
 /** What an "always" on a shell card covers: the programs it runs, because the next `grep` of another file is the same
- *  question (R27, the owner, live). A redirect counts as a program of its own, so an "always" on a filter never quietly
- *  covers a write. A command outside the sandbox is kept exact (`permissions.ts targetOf`). */
+ *  question. A redirect counts as a program of its own, so an "always" on a filter never quietly covers a write. A
+ *  command outside the sandbox is kept exact (`permissions.ts targetOf`). */
 export const shellGrantTarget = (command: string): string => {
   const exact = oneSpaced(command);
   const programs = [...new Set([...programsOf(exact), ...(REDIRECT.test(masked(exact)) ? ['redirect'] : [])])].sort();

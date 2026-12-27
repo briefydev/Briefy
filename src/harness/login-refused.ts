@@ -1,6 +1,7 @@
-// **A login or a key the vendor refused is not the work failing** (#180, #181 and #183, 2026-10-13: one refused API key,
-// three tasks failed the same way, each a fresh start the key could never pass). When its selected route is refused, the task pauses with the fix in its words — paste a working key, or sign in again — and
-// `/resume` takes it up. Nothing moves it to another way of paying by itself: plan or key is the owner's choice.
+// **A login or a key the vendor refused is not the work failing**: every task on it would fail the same way, each a
+// fresh start the key can never pass. When its selected route is refused, the task pauses with the fix in its words —
+// paste a working key, or sign in again — and `/resume` takes it up. Nothing moves it to another way of paying by
+// itself: plan or key is the user's choice.
 import { createHash } from 'node:crypto';
 import { attempt, err, orThrow, tryCatch, type Result } from '../core/result.js';
 import type { Report } from '../workers/report.js';
@@ -43,7 +44,7 @@ export const refusedLogin = (last: Result<Report, string>, quota = false): Resul
 
 /** The card's id keeps its old spelling: a card put up before an update is still the one answered after it. */
 const ID_HEX = 8;
-/** A refusal is the owner's decision. Answering acknowledges the hold; it never chooses a new billing route. */
+/** A refusal is the user's decision. Answering acknowledges the hold; it never chooses a new billing route. */
 const askRefused = (asker: Pick<Asker, 'ask' | 'pending'>, signature: string, why: string): string => {
   const id = `route-refused:root-cause:${createHash('sha256').update(signature).digest('hex').slice(0, ID_HEX)}`;
   if (!asker.pending().some((q) => q.questionId === id)) {

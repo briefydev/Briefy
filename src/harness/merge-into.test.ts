@@ -146,7 +146,7 @@ it('lets a goal with an owner-killed task finish, reported as stopped by you, an
     const row = { ...goal, kind: 'goal' as const };
     expect(mergeWait(h.store, row, {})).toBeNull();
     expect(mergeWait(h.store, row, { auto: true })).toBeNull();
-    // The owner's own /merge goes ahead while a review runs, said on its line; only an automatic merge waits for it.
+    // The user's own /merge goes ahead while a review runs, said on its line; only an automatic merge waits for it.
     expect(mergeWait(h.store, row, { reviewing: (id) => id === '2' })).toBeNull();
     expect(mergeWait(h.store, row, { reviewing: (id) => id === '2', auto: true })).toContain('task #2, which is still being reviewed');
   } finally {

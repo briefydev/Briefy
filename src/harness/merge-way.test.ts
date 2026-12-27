@@ -54,8 +54,8 @@ describe('a rebase landing replays in the task’s checkout', () => {
   });
 
   // A repo that asks for `rebase` replays the branch in the task's own checkout — a tree the worker wrote. Under
-  // Husky 9's `core.hooksPath=.husky/_` that folder is ignored, so a worker can fill it unseen, and the replay ran its
-  // pre-rebase, post-checkout and post-rewrite as the owner, unjailed (measured).
+  // Husky 9's `core.hooksPath=.husky/_` that folder is ignored, so a worker can fill it unseen, and the replay must not
+  // run its pre-rebase, post-checkout and post-rewrite as the user, unjailed.
   it('replays in the task’s checkout with none of that tree’s hooks run', async () => {
     const ran = join(tmpdir(), `rebase-hook-ran-${String(process.pid)}`);
     const r = await readyTask({ before: landsByRebase((repo) => git(repo, ['config', 'core.hooksPath', '.husky/_'])) });

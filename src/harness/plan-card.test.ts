@@ -1,8 +1,7 @@
-// The plan card's three answers, end to end (D6, the owner, 2026-09-16). Pressing `2` on the plan dialog sent
-// the row's own label — `Yes, manually approve edits` — and the daemon answered with a **new plan**: "planned
-// again for: Yes, manually approve edits". The answer sets held the capitalised labels while the comparison
-// lowercased what came in, so every label missed and fell through to feedback. 977227b introduced the labels as
-// options and never asked the card with one. The labels come from `core/goal.ts`'s one table, as the card's do.
+// The plan card's three answers, end to end. Pressing `2` on the plan dialog sends the row's own label — `Yes, manually
+// approve edits` — and the daemon must not answer with a **new plan**: "planned again for: Yes, manually approve
+// edits". Were the answer sets to hold the capitalised labels while the comparison lowercases what comes in, every
+// label would miss and fall through to feedback. The labels come from `core/goal.ts`'s one table, as the card's do.
 import { describe, expect, it, vi } from 'vitest';
 import { createCard, keepOwner } from './plan-card.js';
 import { NO_CLIENT, type Asker } from './ask.js';
@@ -67,7 +66,7 @@ it('keeps live and restored plan cards visible on the worker tab and attributed 
   } finally { card.stop(); await answer; h.store.close(); }
 });
 
-// The owner, 2026-12-05: eight rounds, a gone client's counted too, dropped a goal nobody chose to drop.
+// Rounds with no answer, a gone client's counted too, must not drop a goal nobody chose to drop.
 it('raises a plan card no client answered again, past any count, and takes the answer that comes', async () => {
   const { h, card, answer } = manualRaised();
   const asked = new Set<string>();
@@ -263,7 +262,7 @@ describe('feedback on a plan', () => {
 
 
 
-/** A harness with one goal whose owner asks that every accepted part be kept. */
+/** A harness with one goal whose user asks that every accepted part be kept. */
 const keptGoal = () => {
   const h = bootHarness(), made = h.store.addGoal(LINE, 'keep every accepted part');
   if (!made.ok) throw made.error;

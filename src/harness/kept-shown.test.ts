@@ -19,7 +19,7 @@ const reviewed = (kept: readonly KeptFile[], o: { readonly passed?: boolean } = 
   return store;
 };
 
-/** What a reviewer is asked of a made file first (the walk of 2026-11-29): hold it against what the owner asked. */
+/** What a reviewer is asked of a made file first: hold it against what the user asked. */
 const COMPARE = 'First, before the diff, compare this file — its measures and what it shows — with what the owner asked, in the request and their own words in this brief: each way it is not what they asked is a finding on the file and line that make it.';
 const FILM: KeptFile = { path: 'out/final.mp4', sha256: 'ef'.repeat(32), bytes: 2048, facts: { seconds: 3, width: 1920, height: 1080, sound: false }, sheet: 'ef/efef/sheet.png' };
 
@@ -40,8 +40,8 @@ describe('a reviewer is shown what Briefy kept', () => {
     expect([keptForReview(reviewed([]), '1'), keptForReview(reviewed([DECK], { passed: false }), '1'), keptForReview(freshStore(), '1')]).toEqual(['', '', '']);
   });
 
-  // The walk of 2026-11-29: the owner's 30 seconds and the 15-second film were both in the brief, far apart, and the
-  // review passed it. What the task made now leads the brief, right after the owner's own words.
+  // Were the user's 30 seconds and the 15-second film far apart in the brief, a review could pass it. What the task
+  // made leads the brief, right after the user's own words.
   it('leads the brief with what the task made, right after the owner’s own words and before the clauses and the diff', () => {
     const store = reviewed([FILM]);
     store.appendEvent({ type: 'task.told', taskId: '1', text: 'make it 30 seconds, not 15', seq: 2, at: 2 });

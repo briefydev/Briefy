@@ -1,7 +1,7 @@
-// A phone reaches every project its Mac lists (phone live run, 2026-10-01). After a restart the daemon attaches a
-// project only when a desk walks into it (A8), so a phone's call to any other met "no repo attached" and the owner
-// could give it no work from the phone. A phone's call naming a project `repos.list` shows attaches it first, as a
-// desk walking in would; a path the Mac does not list is never attached from a phone.
+// A phone reaches every project its Mac lists. After a restart the daemon attaches a project only when a desk walks
+// into it, so a phone's call to any other would meet "no repo attached" and the user could give it no work from the
+// phone. A phone's call naming a project `repos.list` shows attaches it first, as a desk walking in would; a path the
+// Mac does not list is never attached from a phone.
 import { err, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { RepoSummary } from './repo-rows.js';

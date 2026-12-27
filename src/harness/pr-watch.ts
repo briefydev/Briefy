@@ -1,12 +1,12 @@
-// **The watch** (row 1, step 4): every open PR Briefy made is read about every 30 s, a few at a time, through the
-// developer's own `gh` login, and what the read asks for is done — a fix filed for red CI, a comment or a
-// conflict; the fix pushed and answered when it lands; the PR marked merged when GitHub merged it; and on
-// full-auto, merged by Briefy itself when CI is green on the exact commit it pushed: read once more right before the merge
-// is sent, and never while a CI has yet to say anything of that commit. The repo's own branch protection always wins: a PR
-// it holds is "ready, waiting on approval", said once, never gone around.
+// **The watch**: every open PR Briefy made is read about every 30 s, a few at a time, through the developer's own `gh`
+// login, and what the read asks for is done — a fix filed for red CI, a comment or a conflict; the fix pushed and
+// answered when it lands; the PR marked merged when GitHub merged it; and on full-auto, merged by Briefy itself when CI
+// is green on the exact commit it pushed: read once more right before the merge is sent, and never while a CI has yet
+// to say anything of that commit. The repo's own branch protection always wins: a PR it holds is "ready, waiting on
+// approval", said once, never gone around.
 //
-// Full-auto does every step on its own and logs it; every other dial asks one card per step. The owner's own
-// words win over both, through the same judge every act of Briefy's goes through (P11).
+// Full-auto does every step on its own and logs it; every other dial asks one card per step. The user's own
+// words win over both, through the same judge every act of Briefy's goes through.
 import { wayFor } from './merge-way.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import type { PublishingDoor } from '../core/config.js';
@@ -185,7 +185,7 @@ const refusedMerge = (d: PrWatchDeps, pr: PrRow, at: { readonly view: PrView; re
 };
 
 /** **Green on the head Briefy pushed.** Full-auto merges it on GitHub where you chose that (`/github merge`), and only
- *  on GitHub's own green; every other dial asks. The owner's rule is asked either way — "never merge PRs to main" stops it at the open PR — and on full-auto a rule that says "ask"
+ *  on GitHub's own green; every other dial asks. The user's rule is asked either way — "never merge PRs to main" stops it at the open PR — and on full-auto a rule that says "ask"
  *  refuses, because full-auto raises no cards. True once there is an outcome; until then a restart must retry
  *  through this same path. A red gate keeps its own fix/stop marks, and a network outage stays retryable. */
 const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => {

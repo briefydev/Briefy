@@ -19,7 +19,7 @@ const NEEDS = /^—\s*needs\s([\d,\s]+)$/u;
 /** A break the line's own words may not cross: a lone return or a separator a paste brought. */
 const BROKEN = /[\r\u2028\u2029]/u;
 /** `<!-- task 3 -->` at a task line's end: the shown task the line was written from, numbered from 1. An edit to the
- *  line's words keeps it; a line the owner types has none. Found from its last `<!--`, so no blank is scanned twice. */
+ *  line's words keeps it; a line the user types has none. Found from its last `<!--`, so no blank is scanned twice. */
 const MARK_OPEN = '<!--';
 const MARK = /^<!--\s*task\s+(\d+)\s*-->\s*$/u;
 
@@ -81,12 +81,12 @@ const readOf = (text: string): readonly Read[] =>
     .map(taskOf)
     .filter((t): t is Read => t !== null);
 
-/** **What the file cannot hold, kept** (S200): each task the saved file still has takes back the shown task's carries,
+/** **What the file cannot hold, kept**: each task the saved file still has takes back the shown task's carries,
  *  rules, files and worker — its mode and its needs are the file's. Read back alone, an approval through the card would
  *  file every task without the goal's words it was planned to carry. The shown task is the one the line's mark names
  *  (an edit through `^G`, even a typo, keeps it), else the one with the very same line, each taken once. Shared words
- *  never make two tasks one (#666 re-check: `fix logout validation`, typed where `fix login validation` was deleted,
- *  took the login task's findings and files): a line with neither is the owner's own new task and carries nothing. */
+ *  never make two tasks one (`fix logout validation`, typed where `fix login validation` was deleted, must not take the
+ *  login task's findings and files): a line with neither is the user's own new task and carries nothing. */
 export const rejoined = (shown: Plan, text: string): Result<Plan, string> => {
   const read = readOf(text);
   if (read.length === 0) return err(NO_TASKS);

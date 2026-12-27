@@ -134,14 +134,14 @@ export type Had = { readonly branch: string | null; readonly base: string | null
 export type Identity = { readonly branch: string; readonly brief: string; readonly rulesHash: string; readonly cardHash: string };
 
 /** What a task is called and what it is, answered once at the moment a worker is about to start on it: the branch
- *  a person reads in `git branch`, and the signed identity a worker names back (§5).
+ *  a person reads in `git branch`, and the signed identity a worker names back.
  *
  *  A task that already has a branch keeps it, and that branch is taken up rather than cut again: a resume, a
  *  re-placement and a second leg are the same work on the same branch, and renaming one would strand its
  *  commits. A task with none gets the name it *wants*; git says whether it can have it, and hands back a `-2`
  *  where it cannot (`workers/worktree.ts`) — asking first would be a round trip on the one path a developer
  *  watches, and a hundred tasks asking at once would all get the same answer. A goal's task is named like any other:
- *  a person reads `feat/orders-page`, not the goal's line nested above it (the owner, 2026-09-26). */
+ *  a person reads `feat/orders-page`, not the goal's line nested above it. */
 export const identify = (of: { readonly store: Store; readonly repo: string }, s: Starting, had: Had): Identity => {
   const compiled = compileMemory(of.store, of.repo);
   const hashes = { rulesHash: hashOf(compiled.rules), cardHash: hashOf(compiled.card) };

@@ -166,7 +166,7 @@ it.each(['cleanup failure', 'late instructions'] as const)('holds completion bef
 });
 
 // Words handed to a leg whose worker never answered ride the next turn as `## from the user` (`queuedTells`): a turn
-// sent again on a changed request leaves them out of the owner history it carries, as it leaves out the queue's.
+// sent again on a changed request leaves them out of the user history it carries, as it leaves out the queue's.
 it('resends a changed request without the words owed to its next turn', async () => {
   const h = await completionWork();
   const p = completionProgress(h, 'implement');

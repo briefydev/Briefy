@@ -1,4 +1,4 @@
-// A phone lowers a project's dial, never raises it (the owner, 2026-11-25): the ladder and the words, on their own.
+// A phone lowers a project's dial, never raises it: the ladder and the words, on their own.
 import { describe, expect, it } from 'vitest';
 import { phoneRefusal } from './front-commands.js';
 import type { Profile } from './modes.js';

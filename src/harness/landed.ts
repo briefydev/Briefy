@@ -128,8 +128,8 @@ const holdsOwn = async (store: Store, repo: string, row: Landable & { readonly b
 export const finishedForMerge = (row: Pick<Work, 'state'>): boolean => row.state === 'awaiting' || AT_REST.some((state) => state === row.state);
 
 /** `vouched`: your `/merge` of a goal awaiting its judgment (`merge-wait.ts ownerMergeWord`), or the judgment of a goal
- *  whose tasks all settled (`judgedInHome`). g169's branch reached main inside g173 on 2026-10-27, and `/merge g169` said
- *  "nothing to merge … /drop g169" while the goal waited for good. */
+ *  whose tasks all settled (`judgedInHome`). A goal's branch can reach main inside another goal's: without this,
+ *  `/merge` would say "nothing to merge … /drop" while the goal waits for good. */
 type Outside = Landable & Pick<Work, 'base' | 'state' | 'landsOn' | 'summary' | 'landed'> & { readonly vouched?: boolean };
 const mayCount = (row: Outside, onto: string, home: string): boolean =>
   (finishedForMerge(row) || row.vouched === true) && (row.base ?? '') !== '' && onto !== '' && onto === home;

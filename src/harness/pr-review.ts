@@ -1,5 +1,5 @@
 // **Briefy reviews anyone's pull request** — a person's too — and answers on GitHub: what the PR does, file by file, and
-// each defect on its own line with the code that fixes it, on the models the owner already signs in with:
+// each defect on its own line with the code that fixes it, on the models the user already signs in with:
 //   · each of the newest open PRs Briefy did not open, once per head (`/review prs on`), or any one (`/review pr 12`);
 //   · a diff too big for one call is read whole, in parallel calls a batch of files each — never cut and called clean;
 //   · each finding on a line the diff shows is a line comment, with a ```suggestion block GitHub applies in one click;
@@ -36,7 +36,7 @@ import { ownTemp } from '../workers/own-temp.js';
 /** An open PR, as the review reads it. */
 export type Foreign = { readonly number: number; readonly title: string; readonly body: string; readonly author: string; readonly head: string; readonly branch?: string; readonly base?: string; readonly fork?: boolean; readonly bot?: boolean };
 
-/** The newest open PRs a look watches: each is two calls on the owner's hourly allowance at GitHub, and a paid review. */
+/** The newest open PRs a look watches: each is two calls on the user's hourly allowance at GitHub, and a paid review. */
 const WATCHED = 30;
 const FIELDS = 'number,title,body,author,headRefOid,headRefName,baseRefName,isCrossRepository,isDraft,state';
 const pull = z.object({ number: z.number(), title: z.string().default(''), body: z.string().default(''), author: z.object({ login: z.string().default(''), is_bot: z.boolean().default(false) }).default({ login: '', is_bot: false }), headRefOid: z.string(), headRefName: z.string().default(''), baseRefName: z.string().default('main'), isCrossRepository: z.boolean().default(false), isDraft: z.boolean().default(false), state: z.string().default('OPEN') });
@@ -249,7 +249,7 @@ const AT_A_LOOK = 2;
 
 export type PrReviews = { readonly tick: () => Promise<void>; readonly stop: () => void };
 
-/** **Every PR, once per head** — where the owner turned it on. PRs Briefy opened are its own watch's (`pr-watch.ts`). */
+/** **Every PR, once per head** — where the user turned it on. PRs Briefy opened are its own watch's (`pr-watch.ts`). */
 export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config; readonly worker?: () => string }): PrReviews => {
   const fixes = reviewFixes({ ...d, open: async (n) => { const pr = await openPr(d.gh, d.cwd, n); return pr.ok ? askable(pr.value) : null; } });
   const job: ReviewerJob = { session: d };
@@ -318,7 +318,7 @@ const reviewOne = async (d: Asked, n: number): Promise<Result<string, string>> =
   return reviewed;
 };
 
-/** `/review pr 12` and `/review prs on|off`: the typed line is the owner's word for what is posted on GitHub. */
+/** `/review pr 12` and `/review prs on|off`: the typed line is the user's word for what is posted on GitHub. */
 export const githubReview = async (d: Asked, rest: readonly string[]): Promise<string> => {
   const [what = '', arg = ''] = rest;
   if (what === 'prs') return arg === 'on' || arg === 'off' ? orError(await setReviews(repoKey(d.cwd), { on: arg === 'on' })) : USAGE;

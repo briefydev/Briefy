@@ -1,8 +1,8 @@
 import { fakeDone } from './completion-fixture.js';
-// S117, the owner, 2026-10-15: `/merge 271` landed at 14:50 though its re-check had filed must-fix #272 at 14:46:38.
-// A re-check's verdict and the next round's fix go on the task the fix answers to (`review.ts verdict`), never on the
-// fix, and the merge read only the row it was asked for. Now it reads every task the branch carries, names the fix
-// that holds it back, and reads the board again once the gate is green, before the branch moves.
+// A merge must not land when a re-check has filed a must-fix. A re-check's verdict and the next round's fix go on the
+// task the fix answers to (`review.ts verdict`), never on the fix, so the row the merge is asked for does not show it.
+// The merge reads every task the branch carries, names the fix that holds it back, and reads the board again once the
+// gate is green, before the branch moves.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

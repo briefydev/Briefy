@@ -1,5 +1,5 @@
-// Green alone is not green together (`pr-gate.ts`): the owner's run of 2026-09-26 merged five PRs, each green on its
-// own branch, into a main that no longer type-checked.
+// Green alone is not green together (`pr-gate.ts`): PRs that are each green on their own branch can merge into a main
+// that no longer type-checks.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
 import { bareOrigin } from './task-fixture.js';

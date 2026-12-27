@@ -1,9 +1,9 @@
-// **What the chat's own line made, measured on its answer** (the owner, 2026-11-30: Briefy has to rank better than
-// the plain agent CLI). A plain agent CLI answers a command with what it printed; it never says what the command left
-// in the folder. So, on a turn the person typed, the chat's shell line and its own edit come back with one line per
-// media or document file they made or changed: its path in the project and its measures, read by the tools
-// `kept-facts.ts` reads a kept file with. Facts only — the chat compares them with what the person asked; nothing here
-// reads the request or judges the file. None of it runs while the person has made files off (`core/config.ts featureOff`).
+// **What the chat's own line made, measured on its answer**. A plain agent CLI answers a command with what it printed;
+// it never says what the command left in the folder. So, on a turn the person typed, the chat's shell line and its own
+// edit come back with one line per media or document file they made or changed: its path in the project and its
+// measures, read by the tools `kept-facts.ts` reads a kept file with. Facts only — the chat compares them with what the
+// person asked; nothing here reads the request or judges the file. None of it runs while the person has made files off
+// (`core/config.ts featureOff`).
 //
 // The listing is the project's measurable files, by size and time, before and after the line, walked as the folder
 // guard walks (`inspect.ts countFiles`: generated folders and dot folders skipped, `INIT`'s bounds); the measuring is

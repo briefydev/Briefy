@@ -1,6 +1,6 @@
 // The plan's pace and free memory on a running daemon: heard off the bus, read on a stated clock, and fed to the one
 // semaphore through the fleet's caps — so a start slows under either, starts again as each eases, never on the
-// machine's load, and an owner's answer, which takes no slot, never waits on any of it. Every reading is stated.
+// machine's load, and a user's answer, which takes no slot, never waits on any of it. Every reading is stated.
 import { platform } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { PRESSURE, QUOTA } from '../core/budgets.js';
@@ -24,7 +24,7 @@ const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
 const MB = 1_048_576;
 const CAP = 6;
-/** Stated, so the machine's own ceiling never decides a number here: the cap is the owner's six, and its calm 8 GB
+/** Stated, so the machine's own ceiling never decides a number here: the cap is the user's six, and its calm 8 GB
  *  budget easily holds six workers, so only low memory holds one back. */
 const ROOMY: Machine = { totalBytes: 16_384 * MB, cores: 32 };
 /** Three times what eight cores carry calmly. */
@@ -79,7 +79,7 @@ const heldThenStarted = async (d: ReturnType<typeof daemon>, why: string, ease: 
   d.stop();
 };
 
-/** Where a start runs on the plan whose window `quota` states, and where one billed to the owner's key runs (S213). */
+/** Where a start runs on the plan whose window `quota` states, and where one billed to the user's key runs. */
 const ON_A_PLAN: readonly Placement[] = [{ adapter: 'codex', model: null }];
 const ON_A_KEY: readonly Placement[] = [{ adapter: 'raw-openai', model: null, billed: true }];
 
@@ -140,7 +140,7 @@ describe('pressure on a running daemon', () => {
     const d = daemon();
     d.bus.emit(quota('allowed', 0.875));
     await heldThenStarted(d, 'plan 88% used', () => {
-      // `/status` and every row still read the owner's six: pressure only ever lowers what a start meets.
+      // `/status` and every row still read the user's six: pressure only ever lowers what a start meets.
       expect(d.fleet.of('').workers).toBe(CAP);
       d.bus.emit(quota('allowed', 0.125));
     });
@@ -160,7 +160,7 @@ describe('pressure on a running daemon', () => {
     const d = daemon(CALM_LOAD, 0.05);
     d.fleet.weigh('codex', 800 * MB);
     await heldThenStarted(d, 'memory 5% free', () => {
-      // Held in bytes, not in workers: the count still reads the owner's six, and the running start keeps its bytes.
+      // Held in bytes, not in workers: the count still reads the user's six, and the running start keeps its bytes.
       expect(d.slots.state()).toEqual({ taken: 1, waiting: 1, limit: CAP });
       expect(d.slots.bytes?.()).toEqual({ reserved: 800 * MB, budget: Math.floor((8192 * MB * 0.05) / 0.3) });
       d.setMemory(0.45);
@@ -310,7 +310,7 @@ describe('streams the vendor closed together on one login', () => {
   });
 });
 
-/** The goal's day: the owner's plan is at 90% of its seven-day window, and the work has moved to the API key (S213). */
+/** The goal's day: the user's plan is at 90% of its seven-day window, and the work has moved to the API key. */
 describe('a plan at 90% and work billed to a key', () => {
   const planAt90 = (d: Daemon): void => {
     d.bus.emit({ type: 'worker.quota', adapter: 'codex', status: 'allowed_warning', utilization: 0.9, resetsAt: NOW + 120 * HOUR, window: 'seven_day' });
@@ -332,7 +332,7 @@ describe('a plan at 90% and work billed to a key', () => {
     const key = ask('key1');
     await expect(key).resolves.toBeUndefined();
     expect(said('plan1')).toBe('queued · build · next for a slot · slowed: plan 90% used');
-    // Five more key starts: the cap is the owner's six, not the plan's one.
+    // Five more key starts: the cap is the user's six, not the plan's one.
     for (const id of ['key2', 'key3', 'key4', 'key5']) await ask(id);
     expect(d.slots.state()).toMatchObject({ taken: 6, waiting: 1 });
     d.stop();
@@ -422,7 +422,7 @@ describe('the load a boot reads', () => {
 
 describe('the free memory this host reads (S196)', () => {
   it('reads macOS’s kern.memorystatus_level as the share free', () => {
-    // What `sysctl -n kern.memorystatus_level` printed on the owner's Mac at 18:3x.
+    // What `sysctl -n kern.memorystatus_level` printed on a real Mac.
     expect(freeOfSysctl('45\n')).toBe(0.45);
     expect(freeOfSysctl('0')).toBe(0);
     expect(freeOfSysctl('100')).toBe(1);

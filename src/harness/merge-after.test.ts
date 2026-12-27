@@ -1,6 +1,6 @@
-// T73: nothing leaves the machine unless a standing rule of the owner's own says so. The dial buys a worker the
+// Nothing leaves the machine unless a standing rule of the user's own says so. The dial buys a worker the
 // right to act on your code; it never bought the right to publish it (`modes.ts`), and full-auto merging on its
-// own makes that distinction matter more, not less — so the push is opt-in, in the owner's own grammar, and its
+// own makes that distinction matter more, not less — so the push is opt-in, in the user's own grammar, and its
 // absence is silence rather than a refusal anybody has to read.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -215,9 +215,9 @@ describe('the gate on the merged tree', () => {
     expect([gated.ok && gated.value.line, existsSync(escaped), existsSync(join(dirname(repo), 'ran'))]).toEqual(['guard ✓', false, false]);
   });
 
-  // S121, the owner, 2026-10-15: `/merge 279` merged into main, the gate's test check went red, and the revert left
-  // merge 1cf3348e and revert bff27488 in main's history. Red on the trial, main never moves: no merge, no revert.
-  // Its red is a check that ran: in a jail the trial's own jail cannot start and runs nothing (S168), so on the host only.
+  // Were the gate's check run after the merge into main, a red one would leave a merge and its revert in main's
+  // history. Red on the trial, main never moves: no merge, no revert. Its red is a check that ran: in a jail the
+  // trial's own jail cannot start and runs nothing, so on the host only.
   onHost('leaves main where it was when the checks go red on the trial — no merge commit, and no revert after it', async () => {
     for (const kind of ['task', 'goal'] as const) {
       const repo = await branched({ 'a.txt': 'a\n', 'work.sh': 'exit 1\n' });

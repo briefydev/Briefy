@@ -86,7 +86,7 @@ const fixBrief = (pr: PrRow, fix: Fix, tails: ReadonlyMap<string, string>, previ
 };
 
 /** Why the fix was filed, in one line for the room: `test failed · 2 comments`. A red CI run is offered its rerun, for
- *  a cause outside the code that only the owner can tell. */
+ *  a cause outside the code that only the user can tell. */
 const whyLine = (fix: Fix): string =>
   [...fix.checks.map((c) => `${c.name} failed${(c.failure?.run ?? '') === '' ? '' : ` (to rerun it: gh run rerun ${c.failure?.run ?? ''} --failed)`}`), ...(fix.said.length === 0 ? [] : [`${String(fix.said.length)} comment${fix.said.length === 1 ? '' : 's'}`]), ...(fix.conflict ? ['a conflict'] : [])].join(' · ');
 
@@ -96,7 +96,7 @@ const tried = (pr: PrRow, keys: readonly string[]): Readonly<Record<string, numb
 
 /** Whose word a fix rests on. `phone`: a phone's, or nobody's where the work itself is a phone's. */
 type Word = Asked & { readonly phone: boolean };
-/** On any dial but full-auto, the owner says whether to fix; a "leave it" marks the notice seen, so it is never
+/** On any dial but full-auto, the user says whether to fix; a "leave it" marks the notice seen, so it is never
  *  asked again for this commit. On full-auto that is so for work of a cut-off phone, without a question. Null where no
  *  fix should be filed. */
 const wanted = async (d: PrFixDeps, pr: PrRow, fix: Fix, why: string): Promise<Word | null> => {
@@ -181,7 +181,7 @@ const stillAsked = (d: PrFixDeps, pr: PrRow, { off }: Asked): boolean => {
   return false;
 };
 
-/** **File the fix** — on full-auto at once, on every other dial when the owner says so. */
+/** **File the fix** — on full-auto at once, on every other dial when the user says so. */
 export const fileFix = async (d: PrFixDeps, pr: PrRow, fix: Fix): Promise<void> => {
   const why = whyLine(fix);
   const word = await wanted(d, pr, fix, why);
@@ -241,7 +241,7 @@ const learn = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<readonly s
   const lessons = lessonsOf(fix);
   const n = `PR #${String(pr.number)}`;
   const learnt: string[] = [];
-  // A claim, command or permanent rule is the owner's word, never taken from a worker unasked.
+  // A claim, command or permanent rule is the user's word, never taken from a worker unasked.
   if (d.auto()) return learnt;
   for (const c of checksTaught(lessons)) {
     const said = await keepOrAsk(d, { question: `${n}: CI's ${c.name} was missing from the local gate. Run \`${c.run}\` before every PR?`, taskId: pr.workId }, () => addDeclaredCheck(d.cwd, c));
@@ -313,7 +313,7 @@ export const landFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<v
   if (learnt.length > 0) sayPr(d, pr.workId, [line, ...learnt].join(' · '));
 };
 
-/** The fix could not finish: the PR is the owner's now, said once. */
+/** The fix could not finish: the PR is the user's now, said once. */
 export const failedFix = (d: PrFixDeps, pr: PrRow, fix: PrRepair): void => {
   const mark = `fix-failed:${fix.id}`;
   if (pr.seen.includes(mark)) return;

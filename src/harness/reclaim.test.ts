@@ -1,6 +1,6 @@
-// A14 (plan.md 25.13): a task's checkout was reached only by a typed `/drop`, so a merged task kept its
-// worktree forever — 1,481 directories for 22 tasks on the owner's machine. The gate is the filesystem, not an
-// event: the directory is gone, and the branch that carries the work is not.
+// Were a task's checkout reached only by a typed `/drop`, a merged task would keep its worktree forever: 1,481
+// directories for 22 tasks were counted on one machine. The gate is the filesystem, not an event: the directory is
+// gone, and the branch that carries the work is not.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync, readlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -237,7 +237,7 @@ describe('a merged task gives its checkout back', () => {
     const { bus, seen } = recording(store);
     const transaction = store.transaction.bind(store);
     const save = vi.spyOn(store, 'transaction').mockImplementation((work) => {
-      // The owner's input commits before reconciliation takes its synchronous transaction.
+      // The user's input commits before reconciliation takes its synchronous transaction.
       expect(store.updateTask(id, { state: 'running', room: 'resumed-room' }).ok).toBe(true);
       return transaction(work);
     });
@@ -422,9 +422,9 @@ describe('a merged task gives its checkout back', () => {
     await sweptNow(ready);
   });
 
-  // A task of its own kept its checkout for good, and whatever its worker built in it (task row 83), then for a week:
-  // on 2026-10-20 187 checkouts filled the owner's disk. `/diff` reads its branch, a merge lands its branch (a rebase
-  // replays in a throwaway of it), and `/resume` cuts a checkout from it — so the sweep gives back what is on disk now.
+  // A task of its own must not keep its checkout, and whatever its worker built in it, for good or even for a week: 187
+  // checkouts have filled a disk. `/diff` reads its branch, a merge lands its branch (a rebase replays in a throwaway
+  // of it), and `/resume` cuts a checkout from it — so the sweep gives back what is on disk now.
   it('gives back a finished task of its own at once, and keeps its branch', async () => {
     const { store, repo, path, id } = await readyTask();
     expect(await reclaimSpent(store, repo)).toEqual(ONE);
@@ -446,7 +446,7 @@ describe('a merged task gives its checkout back', () => {
   it('gives back a paused task’s checkout once it waited the week untouched: its branch stays', async () => {
     const paused = await readyTask();
     pausedAgain(paused);
-    // Paused today: it is where its owner left it.
+    // Paused today: it is where the user left it.
     expect(await reclaimSpent(paused.store, paused.repo)).toEqual(NONE);
     expect(existsSync(paused.path)).toBe(true);
     expect(await reclaimSpent(paused.store, paused.repo, afterTheWait())).toEqual(ONE);
@@ -473,8 +473,8 @@ describe('a merged task gives its checkout back', () => {
   });
 });
 
-// 2026-10-20: after weeks of work 187 checkouts filled the owner's disk — 67 of reviews and investigations, which commit
-// nothing, and 58 finished tasks, each waiting a week. A task's checkout is given back as the task ends (`givenBack`).
+// After weeks of work 187 checkouts filled one disk — 67 of reviews and investigations, which commit nothing, and 58
+// finished tasks, each waiting a week. A task's checkout is given back as the task ends (`givenBack`).
 describe('a task’s checkout is given back the moment it ends', () => {
   it('leaves no checkout when a review or a done task ends and no spare is wanted, and keeps the branch', async () => {
     const review = await readyTask();
@@ -786,7 +786,7 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
   });
 
   /** A worker that writes a file, commits nothing, and waits to be stopped — what a task `/kill g1` stops mid-leg
-   *  leaves in its checkout, and what the kill tells the owner stays. */
+   *  leaves in its checkout, and what the kill tells the user stays. */
   const leavesWork = (): WorkerAdapter =>
     stoppableWorker(async function* send(stopped, o) {
       writeFileSync(join(o.cwd, UNCOMMITTED), 'two hours of a worker, never committed\n');

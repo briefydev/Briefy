@@ -143,7 +143,7 @@ describe('idleServer', () => {
   });
 });
 
-// The owner, 2026-10-20: "the one which isn't working shouldn't consume memory or space".
+// A repo with nothing running must not go on using memory or disk.
 describe('idleRepos', () => {
   const REPO = '/repos/a';
   const LET_GO: RepoHolds = { clients: 0, working: false, waiting: 0, schedules: 0 };

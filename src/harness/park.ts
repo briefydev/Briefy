@@ -1,12 +1,11 @@
-// A park (part E item 4): what happens when nobody answers — "not done, at 09:00, unless you say otherwise".
+// A park: what happens when nobody answers — "not done, at 09:00, unless you say otherwise".
 //
 // The gates that park each write the same three things in their own words: the **default** (what happens if nobody
 // speaks), the **deadline** (when the default becomes the answer — where there is one), and the standing **rule** that would have let it through. `floors.ts` parks a
 // payment and a secret over one tool call, `ceiling.ts` parks a goal past its money floor, and `gate.ts` parks a
-// spawn past the day. The leash, which paused a task for its judge blocks and pushed-back decisions, and the goal
-// pause its parks took, are gone (2026-12-13): money and the owner's own word hold work, a wall is the worker's to meet.
+// spawn past the day. Only money and the user's own word hold work; a wall is the worker's to meet.
 //
-// **This is that mechanism generalised, not a second one** (R7). What this file adds is that the three parts are a
+// **This is that mechanism generalised, not a second one**. What this file adds is that the three parts are a
 // shape callers fill in rather than three sentences that happen to rhyme, and that the park the digest hoists is
 // recognised by the sentence its own gate wrote rather than by a reading of prose: one owner writes the words, one
 // owner reads them back. How long a floor's park waits is still `floors.ts`'s `PARK_MS`.
@@ -65,17 +64,16 @@ export const pausedByParks = (summary: string): boolean => summary.startsWith(PA
 
 const BY_OWNER = 'paused by you';
 
-/** **A goal the owner paused** (`/pause gN`, S197): what its row says, with the one command that carries it on. Its
+/** **A goal the user paused** (`/pause gN`): what its row says, with the one command that carries it on. Its
  *  own opener, so nothing but that word reads as lifting it. */
 export const ownerPaused = (goalId: string): string => `${BY_OWNER} — /resume ${goalId} to carry on`;
 
-/** What a goal's row said when the goal token pause (2026-10-29) stopped it. That pause is retired,
- *  but a goal it paused before then still waits on the
- *  owner's own word, and `/resume gN` still lifts it. */
+/** What a goal's row said when an earlier version's token pause stopped it. That pause is retired, but a goal it paused
+ *  still waits on the user's own word, and `/resume gN` still lifts it. */
 const AT_TOKENS = 'paused at its token pause: ';
 
-/** A goal waiting on the owner's own word to carry on: the pause they took, or one the retired token pause took. */
+/** A goal waiting on the user's own word to carry on: the pause they took, or one the retired token pause took. */
 export const pausedByOwner = (goal: { readonly state: string; readonly summary: string }): boolean => goal.state === 'awaiting' && (goal.summary.startsWith(BY_OWNER) || goal.summary.startsWith(AT_TOKENS));
 
-/** What holds a queued task of a goal the owner paused, after `held: ` on its row (`core/limits.ts heldLine`). */
+/** What holds a queued task of a goal the user paused, after `held: ` on its row (`core/limits.ts heldLine`). */
 export const goalHeld = (goalId: string): string => `goal ${goalId} paused`;

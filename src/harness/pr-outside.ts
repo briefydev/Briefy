@@ -1,5 +1,5 @@
 // What a PR's owner does of it on GitHub, recorded as their doing: a merge, a close, and — of a stopped PR, which stays
-// theirs — nothing else. Eight stopped PRs their owner had merged still read "stopped" sixteen days on (2026-11-24).
+// theirs — nothing else. Without it a stopped PR its owner has merged would go on reading "stopped".
 import { observeExternalMerge, ownersPr } from './pr-merge.js';
 import { recordMergedPr } from './pr-merge-landed.js';
 import { rowNow } from './pr-known.js';

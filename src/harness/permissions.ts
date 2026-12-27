@@ -212,8 +212,8 @@ const cardOf = async (deps: Deps, at: At, why?: string): Promise<Decision> => {
 
 /** What a parked act begins with, so the worker and the digest read the row before the request. */
 const PARKED_BECAUSE = 'parked because: ';
-/** **Not done, and nobody asked** (P12; the owner, 2026-09-14): the worker is told why and what lifts it, the digest lists
- *  it with the same lift, and the task carries on. */
+/** **Not done, and nobody asked**: the worker is told why and what lifts it, the digest lists it with the same lift,
+ *  and the task carries on. */
 const park = (deps: Deps, at: At, held: Held): Decision => {
   deps.bus.emit({ type: 'supervisor.decided', taskId: at.id, what: `${at.req.what} (${held.because}: ${held.why})`, outcome: 'parked', lift: held.lift, until: at.now + PARK_MS });
   return { refused: `${PARKED_BECAUSE}${held.because} — ${held.why}. not done, and nobody was asked: full-auto asks nobody, so briefy declines this instead. ${held.why === UNREAD_LINE ? READABLE : NOT_ANOTHER_WAY} — “${held.lift}” lets it through` };

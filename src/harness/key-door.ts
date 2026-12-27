@@ -1,9 +1,8 @@
-// **Your API key, kept and switched** (task row 109, 2026-10-09; the owner: "make api key part even smoother", "is restarting not
-// included in B ?", "if i want to switch again from api to normal how are we cleanly differentiating"). What `/key` does to the
-// daemon: a pasted key asked for its models first — the vendor's own word on whether it is a key — and kept sealed only then;
-// switched off or on in the config; forgotten. Each change is told to every reader of the key ring at once (`providers/keys.ts`)
-// — the chat settles on a model it can run (`front-refit.ts`), the next task takes the worker list as it stands — and the
-// lists are said on the daemon's bus, so every open picker draws them (R29). No restart.
+// **Your API key, kept and switched**. What `/key` does to the daemon: a pasted key asked for its models first — the
+// vendor's own word on whether it is a key — and kept sealed only then; switched off or on in the config; forgotten.
+// Each change is told to every reader of the key ring at once (`providers/keys.ts`) — the chat settles on a model it
+// can run (`front-refit.ts`), the next task takes the worker list as it stands — and the lists are said on the daemon's
+// bus, so every open picker draws them. No restart.
 import type { Config } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { SecretStore } from '../memory/store-secrets.js';

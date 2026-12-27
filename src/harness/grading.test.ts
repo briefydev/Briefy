@@ -1,14 +1,13 @@
-// The supervisor never grades its own workers' work (P10): "done" is the verifier's word, and this is the check
+// The supervisor never grades its own workers' work: "done" is the verifier's word, and this is the check
 // that notices the day that stops being true.
 //
-// The owner asked for a supervisor that is an all-rounder — "a good staff-level developer, a good planner to
-// complete the goal, review, test" — and the one correction P10 makes to that is the grader: a supervisor that
-// plans a task, briefs it, answers its questions and then marks it done has graded its own work through four
-// layers of indirection. So a task is done where a report came back through `verifyWorktree`, and nowhere else.
+// A supervisor may plan, build, review and test, but never grade: one that plans a task, briefs it, answers its
+// questions and then marks it done has graded its own work through four layers of indirection. So a task is done where
+// a report came back through `verifyWorktree`, and nowhere else.
 //
 // The rule is already how the code is built: `task.done` is emitted in one place, on the branch where the verifier
 // passed. Nothing noticed if that stopped being true — one `bus.emit({ type: 'task.done' })` added to the answerer
-// or the goal runner would restore the thing P10 forbids, and every other test would still pass. So the shape is
+// or the goal runner would let it grade its own work again, and every other test would still pass. So the shape is
 // asserted as a fact about the source, the way the product-export gate is, and the supervisor's surfaces are named
 // where the next person to add one will find the list.
 import { describe, expect, it } from 'vitest';

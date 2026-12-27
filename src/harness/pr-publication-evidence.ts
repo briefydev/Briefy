@@ -76,7 +76,7 @@ const acceptedRound = (store: Store, receipt: string): { readonly taskId: string
   const verdict = before.findLastIndex((e) => e.type === 'task.verified');
   return { taskId, events: verdict === -1 ? [] : before.slice(verdict + 1) };
 };
-/** Whether the owner's own door answered `accept` on one of the round's refusal cards (`recourse.ts cardOf`, `timedOut`). */
+/** Whether the user's own door answered `accept` on one of the round's refusal cards (`recourse.ts cardOf`, `timedOut`). */
 const ownerAnswered = (store: Store, round: ReturnType<typeof acceptedRound>, before: number): boolean => {
   const cards = new Set(round.events.flatMap((e) => e.type === 'question.asked' && [`verify-${round.taskId}-`, `timed-${round.taskId}-`].some((id) => e.questionId.startsWith(id)) ? [e.questionId] : []));
   const first = round.events[0];
@@ -108,7 +108,7 @@ const acceptorOf = (store: Store, receipt: string): string => {
   if (decided.what.endsWith(` — ${OWNER_ACCEPTED}`)) return NOT_RECORDED;
   return `accepted by Briefy: ${ruleOf(decided, events.slice(at + 1)) ?? 'by which rule is not recorded'}`;
 };
-/** Who accepted a red check, from the recorded events alone: the owner only by their own answer on its card. */
+/** Who accepted a red check, from the recorded events alone: the user only by their own answer on its card. */
 const acceptedBy = (store: Store, receipt: string | undefined): string =>
   valueOr(attempt(() => receipt === undefined ? NOT_RECORDED : acceptorOf(store, receipt)), NOT_RECORDED);
 /** Accepted red or ungated work may be published, never represented as passing verification. */

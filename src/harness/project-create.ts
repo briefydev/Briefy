@@ -1,7 +1,7 @@
-// Starting a project from a phone (the owner, 2026-11-24): a folder, made a git project with its first commit, and
-// listed in the sidebar like any folder added at the desk. The phone has no disk here and must not be able to name
-// one: it asks where a project may go (`project.roots`), picks a place by the id this Mac gave it, and sends a name.
-// A place is found only by looking its id up in the list as it stands now, so no call can point at a path of its own.
+// Starting a project from a phone: a folder, made a git project with its first commit, and listed in the sidebar like
+// any folder added at the desk. The phone has no disk here and must not be able to name one: it asks where a project
+// may go (`project.roots`), picks a place by the id this Mac gave it, and sends a name. A place is found only by
+// looking its id up in the list as it stands now, so no call can point at a path of its own.
 //
 // The places are the folders your projects already sit in, because that is where the next one nearly always goes
 // (`folders.ts` offers the same ones at the desk). Each is kept only if a project made there would be allowed

@@ -1,5 +1,5 @@
-// Files a line names from outside a project, copied into it (Track 1, the owner 2026-11-29): each to its Files folder,
-// whatever it holds, a copy and never a move or a write over a file, the same bytes never twice, the free space said before a copy
+// Files a line names from outside a project, copied into it: each to its Files folder, whatever it holds, a copy and
+// never a move or a write over a file, the same bytes never twice, the free space said before a copy
 // from another disk, and every word after naming the copies by their place in the project.
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -114,8 +114,8 @@ describe('a line naming files outside its project', () => {
     expect(readFileSync(join(w.repo, 'Files', 'a.mov')).equals(Buffer.alloc(2 * MB, 1))).toBe(true);
   });
 
-  // The owner, 2026-11-30: the copy hears the stop. Stopped after the first of three files, every copy goes, and the
-  // originals stay as they were.
+  // The copy hears the stop. Stopped after the first of three files, every copy goes, and the originals stay as they
+  // were.
   it('takes back every copy when stopped between files', async () => {
     const w = await world();
     const placed = await placedIn(w.repo, await namedIn(w, 'cut @~/Downloads/a.mov @~/Downloads/Screen Recording 1.mov @~/Downloads/song.mp3'));
@@ -195,8 +195,8 @@ describe('a line naming files outside its project', () => {
   });
 });
 
-// The owner, 2026-11-30: in a repo Briefy made, dropped files are copied in with no card on every dial; in a repo the
-// person made, nothing is copied or committed — the worker reads them where they are. Over 2 GB asks once.
+// In a repo Briefy made, dropped files are copied in with no card on every dial; in a repo the person made, nothing is
+// copied or committed — the worker reads them where they are. Over 2 GB asks once.
 describe('dropped files', () => {
   /** A copy-in in a repo Briefy made (`made`), or the person's own, its cards answered `answer`: the cards and what came back. */
   const filed = async (words: readonly string[] = [LINE], o: { readonly made?: boolean; readonly answer?: string | null } = {}) => {
@@ -215,8 +215,8 @@ describe('dropped files', () => {
     expect(git(w.repo, 'status', '--porcelain')).toBe('?? draft.txt');
   });
 
-  // The owner, 2026-11-30: the copies kept are said once (`files.copied`); a stop after their commit keeps them, said,
-  // and the work does not start.
+  // The copies kept are said once (`files.copied`); a stop after their commit keeps them, said, and the work does not
+  // start.
   it('says the copies kept once, and a stop after their commit keeps them and starts nothing', async () => {
     const w = await world();
     const seen: { commit: string; files: readonly { readonly at: string }[] }[] = [];
@@ -229,7 +229,7 @@ describe('dropped files', () => {
     expect([seen.length, existsSync(join(w.repo, 'Files', 'song.mp3')), git(w.repo, 'rev-list', '--count', 'HEAD')]).toEqual([2, true, '3']);
   });
 
-  // The owner's answer 2: a crash log dropped into your own code repo is never copied, committed, or forced past `*.log`.
+  // A crash log dropped into your own code repo is never copied, committed, or forced past `*.log`.
   it('copies and commits nothing in a repo the person made: the words go on as written', async () => {
     const { w, cards, said } = await filed(['why does it crash? see @~/Downloads/a.mov'], { made: false });
     expect([cards, said, readdirSync(w.repo).sort(), git(w.repo, 'rev-list', '--count', 'HEAD')]).toEqual([[], ok(['why does it crash? see @~/Downloads/a.mov']), ['.briefy.json', '.git', 'draft.txt'], '1']);

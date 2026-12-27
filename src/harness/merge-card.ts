@@ -84,8 +84,8 @@ const dirtyRefusal = (label: string, paths: readonly string[]): string =>
   `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and merging ${label} would land on top of ${paths.length === 1 ? 'it' : 'them'} — ${ONCE_CLEAN}, or run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it`;
 const CLEAN_EVERY_MS = 15_000;
 export type CleanWatch = { readonly held: (id: string, why: string, retry: () => void) => Promise<void>; readonly tick: () => Promise<void>; readonly stop: () => void };
-/** **A merge your unsaved changes held is made again by itself** (owner, 2026-12-05: Briefy's own care never stalls work).
- *  Only a refusal naming your changes waits here: your checkout is read every 15 s while one does, and the merge is made
+/** **A merge your unsaved changes held is made again by itself**: Briefy's own care never stalls work. Only a refusal
+ *  naming your changes waits here: your checkout is read every 15 s while one does, and the merge is made
  *  again once what it shows has changed — it then decides afresh, and never touches your files. */
 export const watchClean = (status: () => Promise<Result<string, string>>, everyMs = CLEAN_EVERY_MS): CleanWatch => {
   const waiting = new Map<string, { readonly was: string; readonly retry: () => void }>();
@@ -151,11 +151,11 @@ export const clearFindings = async (s: Standing): Promise<Result<string, string>
   return err(`${line}; ${why}, so nothing was merged — ${s.reads}`);
 };
 
-/** **A branch that changes the hooks your checkout runs** (the owner, 2026-09-25; `hook-paths.ts`). The merge
- *  commits in your checkout and git runs the hooks from the tree it commits, so the branch's hooks would run as you,
- *  outside any jail. It is the one card the unattended merge still raises — full-auto's exception beside money — so
- *  the caller hands the asker it has either way. A card nobody answers comes down on the clock every card has
- *  (`WORKER.askTimeoutMs`), so the checkout's lock is never held for ever, and the work stays ready. */
+/** **A branch that changes the hooks your checkout runs** (`hook-paths.ts`). The merge commits in your checkout and git
+ *  runs the hooks from the tree it commits, so the branch's hooks would run as you, outside any jail. It is the one
+ *  card the unattended merge still raises — full-auto's exception beside money — so the caller hands the asker it has
+ *  either way. A card nobody answers comes down on the clock every card has (`WORKER.askTimeoutMs`), so the checkout's
+ *  lock is never held for ever, and the work stays ready. */
 export type Hooked = { readonly asker: Asker | undefined; readonly id: string; readonly label: string; readonly paths: readonly string[] };
 
 export const clearHooks = async (h: Hooked): Promise<Result<string, string>> => {
