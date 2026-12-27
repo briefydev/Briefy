@@ -1,0 +1,137 @@
+name: install
+# The README's install line on machines with an empty home: install, `briefy doctor`, then the first screen.
+# It tests what briefy.sh publishes, not the pull request's code, so it is no required check.
+on:
+  pull_request:
+    branches: [main]
+    paths: [scripts/install.sh, .github/workflows/install.yml]
+  schedule: [{ cron: "40 6 * * 1" }]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "install-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  published:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-latest, macos-26-intel, ubuntu-24.04] }
+    runs-on: "${{ matrix.os }}"
+    timeout-minutes: 5
+    defaults: { run: { shell: bash } }
+    steps:
+      # What the README asks for on Linux before the install.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+      - name: an empty home
+        run: |
+          mkdir "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/home/.local/bin" >> "$GITHUB_PATH"
+      - name: install
+        run: |
+          curl -fsSL https://briefy.sh/install.sh | sh
+      - name: the version is the published one
+        run: |
+          published=$(curl -fsSL https://briefy.sh/latest.json | jq -r .version)
+          installed=$(briefy --version)
+          echo "published $published, installed $installed"
+          test "$installed" = "$published"
+      # With no model, doctor marks that row and exits 1. A doctor that broke off early shows no jail row.
+      - name: doctor misses only a model
+        run: |
+          code=0
+          briefy doctor > "$RUNNER_TEMP/doctor" || code=$?
+          cat "$RUNNER_TEMP/doctor"
+          echo "exit $code"
+          test "$code" -le 1
+          grep -q '^✓ jail ' "$RUNNER_TEMP/doctor"
+          if grep '^✗ ' "$RUNNER_TEMP/doctor" | grep -v '^✗ models '; then exit 1; fi
+      - name: the first screen, and out again
+        shell: python3 -u {0}
+        run: |
+          import codecs, fcntl, os, pty, re, select, struct, sys, termios, time
+
+          ROWS, COLS = 40, 120
+          project = os.path.expanduser('~/project')
+          os.mkdir(project)
+          os.chdir(project)
+          pid, terminal = pty.fork()
+          if pid == 0:
+              fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', ROWS, COLS, 0, 0))
+              os.environ['TERM'] = 'xterm-256color'
+              os.execvp('briefy', ['briefy'])
+
+          # The screen, kept from what Briefy writes: a frame holds only the cells that changed, so the bytes alone
+          # need not hold a sentence that is on the screen.
+          PART = re.compile(r'\x1b\[([0-?]*)[ -/]*([@-~])|\x1b[\]P_].*?(?:\x07|\x1b\\)|\x1b[ -/]*[0-OQ-Z\\^`-~]|[^\x1b]', re.S)
+          decode = codecs.getincrementaldecoder('utf-8')('replace').decode
+          blank = lambda: [[' '] * COLS for _ in range(ROWS)]
+          cells, row, col, rest = blank(), 0, 0, ''
+
+          def draw(text):
+              global cells, row, col, rest
+              rest += text
+              at = 0
+              while part := PART.match(rest, at):
+                  at = part.end()
+                  said, args, kind = part[0], part[1], part[2]
+                  if kind == 'H':
+                      row, col = [int(n or 1) - 1 for n in (args.split(';') + [''])[:2]]
+                  elif kind == 'J':
+                      cells = blank()
+                  elif said == '\r':
+                      col = 0
+                  elif said == '\n':
+                      row += 1
+                  elif said >= ' ':
+                      if row < ROWS and col < COLS:
+                          cells[row][col] = said
+                      col += 1
+              rest = rest[at:]
+
+          def screen():
+              return '\n'.join(''.join(line).rstrip() for line in cells)
+
+          # False once the program has closed the terminal: Linux says so with an error, macOS with no bytes.
+          def read():
+              if not select.select([terminal], [], [], 0.2)[0]:
+                  return True
+              try:
+                  more = os.read(terminal, 65536)
+              except OSError:
+                  return False
+              draw(decode(more))
+              return more != b''
+
+          def until(done, why):
+              end = time.monotonic() + 45
+              while not done():
+                  if time.monotonic() > end:
+                      print(screen())
+                      sys.exit(f'::error::{why}')
+
+          def says(words):
+              def there():
+                  opened = read()
+                  if words in screen():
+                      return True
+                  if not opened:
+                      print(screen())
+                      sys.exit(f'::error::Briefy ended before it said: {words}')
+                  return False
+              until(there, f'the screen never said: {words}')
+
+          says('Hi — I am Briefy.')
+          # The rest of the frame.
+          settled = time.monotonic() + 1
+          while time.monotonic() < settled:
+              read()
+          print(screen())
+          os.write(terminal, b'\x03')
+          says('Press ^C again to quit')
+          os.write(terminal, b'\x03')
+          until(lambda: not read(), 'Briefy did not quit')
+          code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+          print(f'quit with exit {code}')
+          sys.exit(code)
+      - if: failure()
+        run: tail -n 100 ~/.briefy/*.log
