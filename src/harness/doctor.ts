@@ -21,7 +21,7 @@ import { holdsPlan, planStatus } from '../providers/chatgpt-plan.js';
 import { detectAuth, type AuthStatus } from '../providers/auth.js';
 import { availableLogins, nativeSignIn, roleLogins, type LoginRow } from '../providers/native-chat.js';
 import { KEYS, keysHere } from '../providers/keys.js';
-import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_LOGIN, SIGN_IN_THEN, WAYS_LISTED } from '../providers/logins.js';
+import { CHAT_ON_KEY, CHAT_UNCHOSEN, CHAT_WAYS, NO_INSTALLED_CHAT, PLAN_LOGIN, SIGN_IN_THEN, WORK_WAYS } from '../providers/logins.js';
 import { listed, loadCatalog } from '../providers/catalog.js';
 import { loadPrices } from '../providers/prices.js';
 import { catalogPath, loadDiscovered } from './discovery.js';
@@ -165,7 +165,7 @@ const NO_FRONT: readonly string[] = ['', 'none:no-model'];
 /** No chat model, and the step to one, said under the rows: the chat runs in a CLI ready on its own login. Where one is
  *  offered, the first line chooses it; where none is, why, and the two ways on. */
 const chatStep = (rows: readonly RoleRow[], chats: readonly string[]): readonly string[] =>
-  NO_FRONT.includes(rows.find((r) => r.role === 'front')?.model ?? '') ? [chats.length > 0 ? unchosenSaid(chats) : NO_INSTALLED_CHAT, ...(chats.length > 0 ? [] : WAYS_LISTED)] : [];
+  NO_FRONT.includes(rows.find((r) => r.role === 'front')?.model ?? '') ? [chats.length > 0 ? unchosenSaid(chats) : NO_INSTALLED_CHAT, ...(chats.length > 0 ? [] : CHAT_WAYS)] : [];
 /** The two rows that carry the chat's model: the chat itself, and the supervisor, which follows it (`roles.ts decided`). */
 const unchosenRow = (row: RoleRow | undefined, said: string): LoginRow | null => {
   if (row?.role === 'front') return { ready: true, line: said };
@@ -202,7 +202,7 @@ export const loginsCheck = async (cwd: string = process.cwd()): Promise<Check> =
     return selectedLogins(chat.statuses, [...chat.step, ...found]);
   }
   // Which sign-in, which command, which variable — "a coding CLI" left a newcomer to guess (launch audit, M15).
-  return { name: 'models', ok: false, detail: 'nothing to run work on — any one of these is enough:', more: [...WAYS_LISTED, SIGN_IN_THEN] };
+  return { name: 'models', ok: false, detail: 'nothing to run work on — any one of these is enough:', more: [...WORK_WAYS, SIGN_IN_THEN] };
 };
 
 export const storeCheck = (where: Pick<typeof paths, 'home' | 'db'> = paths): Check => {

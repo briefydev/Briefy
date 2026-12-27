@@ -4,7 +4,7 @@
 // nobody reads.
 import { hostname } from 'node:os';
 import type { Candidate } from './index.js';
-import { SIGN_IN_THEN, WAYS_LISTED } from './logins.js';
+import { CHAT_WAYS, SIGN_IN_THEN } from './logins.js';
 import { EMPTY_USAGE, type Provider } from './types.js';
 
 /** The machine the daemon runs on, by its own name: through `briefy --host` the screen is on another machine, and
@@ -14,7 +14,7 @@ const daemonMachine = (): string => (hostname() === '' ? 'the machine Briefy’s
 const SAID = [
   `No model is signed in on ${daemonMachine()}, so I cannot answer you yet. Any one of these, done there, is enough:`,
   '',
-  ...WAYS_LISTED.map((way) => `  ${way}`),
+  ...CHAT_WAYS.map((way) => `  ${way}`),
   '',
   `${SIGN_IN_THEN}. \`briefy pick\` chooses between what it finds; \`briefy doctor\` says what it can see right now.`,
   'Everything else already works: the board, memory, `/checks`, every command — and a task, typed into `+`.',

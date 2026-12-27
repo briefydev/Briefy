@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { chooseFront, cliChoice, cliInstallation, listCandidates, rankCandidates, rowNamed, selectFront, startingFront } from './front.js';
 import type { Candidate } from './index.js';
-import { ANY_ONE, NO_CHAT, NO_INSTALLED_CHAT, WAYS_LISTED } from './logins.js';
+import { ANY_ONE, CHAT_WAYS, NO_CHAT, NO_INSTALLED_CHAT } from './logins.js';
 import { KEYS, keysChanged, useKeyRing } from './keys.js';
 import * as loginHomes from './login-homes.js';
 import { faultIn } from '../core/fault.js';
@@ -400,7 +400,7 @@ describe('remembering keep or move', () => {
     const said = answered.ok ? '' : answered.error;
     expect(said.split(NO_INSTALLED_CHAT).length - 1).toBe(1);
     const lines = said.split('\n');
-    expect(lines.slice(1, 1 + WAYS_LISTED.length)).toEqual(WAYS_LISTED);
+    expect(lines.slice(1, 1 + CHAT_WAYS.length)).toEqual(CHAT_WAYS);
     // Beside a CLI that is not here stands no failure; one that is not ready keeps its cause.
     expect(said).not.toContain('unavailable');
     expect(lines).toContain('Codex · own login: stand-in native profile');

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setEndpoints, type AuthStatus } from './auth.js';
-import { answersOnOf, asYouIn, candidates, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext, OWN_CLI_CHAT } from './index.js';
+import { answersOnOf, asYouIn, candidates, cliFace, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext, OWN_CLI_CHAT } from './index.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { offlineCandidate } from './offline.js';
 import { readConfig } from '../core/config.js';
@@ -30,6 +30,7 @@ import { homedir } from 'node:os';
 import { claudeBinaryCandidates } from './claude-chat.js';
 import { SHOWN_ROLES } from '../core/roles.js';
 import { rowOfWorker, workerOfFront } from '../workers/adapter.js';
+import { roomAdapters } from '../workers/index.js';
 import { frameInput, frontList } from '../evals/frame-fixture.js';
 import { planFrame } from '../ui/screens/frame.js';
 import { compose, renderGrid } from '../engine/grid.js';
@@ -132,7 +133,10 @@ describe('own-login chat candidates', () => {
     expect(await unavailableCliChats(rows.map((r) => r.id))).toContain('Claude Code — available: installed CLI · your plan');
     expect(unavailable).toContain('Cursor — unavailable: CLI not installed');
     expect(unavailable).toContain('Copilot — unavailable: CLI not installed');
-    expect(unavailable).not.toMatch(/gemini|antigravity|qwen/iu);
+    // Every CLI that only opens in a tab has its line, by its name.
+    const inTabs = roomAdapters([]).filter((a) => a.capability.roomOnly === true).map((a) => cliFace(a.capability.id).name);
+    expect(inTabs).toContain('Goose');
+    for (const name of inTabs) expect(unavailable).toContain(`${name} — unavailable: `);
   });
 
   it('keeps a kept chat’s rows apart from the installed destinations, listing them without a process', () => {

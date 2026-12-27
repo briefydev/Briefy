@@ -611,8 +611,8 @@ the multiplexer’s `TERM` and `COLORTERM` rather than an inherited Ghostty name
 **Logins stay theirs.** Each CLI keeps its own login: Briefy never reads, copies or forwards one. It asks the CLI whether it
 is signed in when you pick it and when a task starts, so a new sign-in needs no restart. An API key you give
 Briefy (`/key`) is sealed on this machine and normally reaches an agent as a placeholder, swapped in at Briefy's own door.
-A key exported in your shell is handed to Briefy by the next `briefy` you open there, and wins over a pasted one, as
-each vendor's own CLI lets it. Keys come from your shell or from `/key`; Briefy does not read a project's `.env`. The
+A key exported in your shell (`OPENAI_API_KEY`, or the variable the other vendor's CLI reads) is handed to Briefy by the
+next `briefy` you open there, and wins over a pasted one, as each vendor's own CLI lets it. Keys come from your shell or from `/key`; Briefy does not read a project's `.env`. The
 picker, `/models` and `briefy doctor` say which key is in use. A shell that sends a vendor's calls to another server (its
 `*_BASE_URL` variable) hands that key to no one.
 Cursor rooms receive your key through the CLI's documented `CURSOR_API_KEY`; the CLI handles authentication, and Briefy
@@ -623,7 +623,9 @@ Codex can run on your ChatGPT plan through OpenAI's Sign in with ChatGPT (`brief
 your plan only once OpenAI has issued the token. Where OpenAI turns the sign-in down, Briefy asks once more in the same
 tab, as OpenAI's page for apps says to, and OpenAI's page then says why: a plan that apps may not use (a Free plan, when
 this was tried) ends there, and nothing is kept. Local models on
-Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too. A server you add answers the chat only. A
+Ollama and any OpenAI-compatible server (`/model add <name> <url>`) work too. Briefy looks for Ollama on `127.0.0.1:11434`,
+or where `OLLAMA_HOST` says, and lists the server `OPENAI_BASE_URL` names, where it is set. A server you add answers the
+chat only. A
 model on Ollama also runs tasks: where you chose it for workers, where you chat on it, or where it has finished the most
 here and your chat names no worker. It goes first where the repository's policy is `light`, but not for reviews or work
 that reaches outward. It takes a task whose own worker could not be started at all, and it may take one where nothing

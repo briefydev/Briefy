@@ -8,7 +8,7 @@ import { variablesCheck } from '../workers/variables-check.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
-import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT, WAYS_LISTED } from '../providers/logins.js';
+import { CHAT_UNCHOSEN, CHAT_WAYS, NO_INSTALLED_CHAT } from '../providers/logins.js';
 import { homedir } from 'node:os';
 import { err, ok, type Result } from '../core/result.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
@@ -159,7 +159,7 @@ it('says why there is no chat, and the ways on, where own calls are on and neith
   vi.spyOn(bins.planInstallation, 'binary').mockReturnValue(null);
   vi.spyOn(routeTable, 'tableRows').mockReturnValue([{ role: 'front', model: 'none:no-model', by: 'chosen for this role', why: 'saved' }, { role: 'worker', model: 'codex', by: 'chosen for this role', why: 'saved' }]);
   expect(await stepSaid(NO_INSTALLED_CHAT)).toHaveLength(1);
-  for (const way of WAYS_LISTED) expect(await stepSaid(way)).toHaveLength(1);
+  for (const way of CHAT_WAYS) expect(await stepSaid(way)).toHaveLength(1);
 });
 
 describe('the repo line', () => {
