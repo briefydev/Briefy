@@ -121,6 +121,10 @@ jobs:
               until(there, f'the screen never said: {words}')
 
           says('Hi — I am Briefy.')
+          # The rest of the frame.
+          settled = time.monotonic() + 1
+          while time.monotonic() < settled:
+              read()
           print(screen())
           os.write(terminal, b'\x03')
           says('Press ^C again to quit')
