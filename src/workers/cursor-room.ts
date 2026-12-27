@@ -14,12 +14,13 @@
 //   before the next start (`set-aside.ts`): Cursor quits on a config it cannot read.
 // - **A session it names itself**: its conversation id arrives in the session's first hook, and the room takes it up
 //   again with `--resume`.
-// - **A key you made, never your sign-in** (task row 106): Cursor's own words for anything driven — "For automation,
-//   scripts, or CI environments, use API key authentication" (cursor.com/docs/cli/reference/authentication). Your own
-//   `agent login` stays your CLI's: the jail denies Keychain, and Briefy no longer reads it there for a room. The key you
-//   gave its agents (`/drive login cursor`, or the `+` form) stays sealed at rest and reaches the CLI through its
-//   documented `CURSOR_API_KEY` environment variable. The CLI owns its exchange and renewal; Briefy never implements
-//   those endpoints. The shared terminal masks the key before logs, frames and room news leave the room.
+// - **A key you made, never your sign-in** (task row 106): Cursor names a personal key for scripts and for this CLI
+//   (cursor.com/docs/security/api-keys, "Key owners"). Your own `agent login` stays your CLI's: the jail denies
+//   Keychain, and Briefy no longer reads it there for a room. The key you gave its agents (`/drive login cursor`, or the
+//   `+` form) stays sealed at rest and reaches the CLI through its documented `CURSOR_API_KEY` environment variable. The
+//   CLI owns its exchange and renewal; Briefy never implements those endpoints. A command in the room can read the key,
+//   so `KEY_NOTE` says what key to make. The shared terminal masks the key before logs, frames and room news leave the
+//   room.
 import { join } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import { cursorCli, CURSOR_NAMES } from '../providers/cursor-cli.js';
@@ -40,9 +41,10 @@ const find = async (): Promise<Result<string | null, string>> => {
  *  yet proven with a turn — that waits on your key. Its versions are dates: the first three numbers are compared. */
 const ROOM_VERSIONS: RoomVersions = { oldest: '2026.09.28', proven: '2026.09.28' };
 
-/** Cursor's own page for the key its agents run on: "Generate a user API key from Cursor Dashboard → API Keys", linked
- *  here (cursor.com/docs/cli/reference/authentication, read 2026-10-09; the API and Cloud Agents docs link the same). */
+/** The dashboard page where a user makes the key. */
 const MAKE_KEY = 'https://cursor.com/dashboard/api';
+/** The one permission is the one the CLI signs in with (cursor.com/docs/security/api-keys, "Permissions"). */
+const KEY_NOTE = 'Commands in a Cursor tab can read this key. So make one for Briefy alone, with only the CLI sign-in permission and an expiry date. Delete it when you are done.';
 
 /** Cursor's events, each as the room hears it: its answer's text is the claim, its stop the turn's end. */
 const EVENTS: EventMap = { sessionStart: 'SessionStart', beforeSubmitPrompt: 'UserPromptSubmit', preToolUse: 'PreToolUse', postToolUse: 'PostToolUse', postToolUseFailure: 'PostToolUseFailure', afterAgentResponse: 'Stop', stop: 'Stop', sessionEnd: 'SessionEnd' };
@@ -117,7 +119,7 @@ export const cursorRoom = roomDoor({
   titles: null,
   floor: 'deny',
   dialect: CURSOR_DIALECT,
-  login: { env: 'CURSOR_API_KEY', asks: 'a Cursor API key', shape: /^[\w-]{20,}$/u, make: MAKE_KEY },
+  login: { env: 'CURSOR_API_KEY', asks: 'a Cursor API key', shape: /^[\w-]{20,}$/u, make: MAKE_KEY, note: KEY_NOTE },
   // Its hooks have not spoken in a room yet (task row 19), so the room never learns its conversation's id and cannot
   // take it up again: told words start a new one (seen live 2026-10-01).
   toldOnResume: 'new session',

@@ -18,7 +18,7 @@ import { fieldText } from './field-text.js';
 import { wrapRuns } from './wrap.js';
 import { barRows, briefyFront, briefyReady, entriesOf, MERGES, opened, pinsOf, type Entry } from '../capsule.js';
 import { modelName } from './model-words.js';
-import { branchOf, makeCells, MASK, NONE_HERE, openingLine, placeholderOf, READING, wayLines } from './new-form-words.js';
+import { branchOf, makeCells, MASK, NONE_HERE, noteLines, openingLine, placeholderOf, READING, wayLines } from './new-form-words.js';
 import type { Capsule, Zone } from './capsule-box.js';
 import { extent } from './glass.js';
 import type { FrameInput } from './frame.js';
@@ -169,7 +169,7 @@ const quietRows = (text: string, width: number, ink: ChromeInk | 'warn' = 'overl
   wrapPlain(text, Math.max(1, width)).map((line) => plain([ink === 'warn' ? bold(c('warn', line)) : c(inkOf(ink), line)]));
 
 /** Under the glass: the status line, then what is worth a line — why it did not open, that it is opening, why it signs in
- *  or wants a key, and the page that makes one. */
+ *  or wants a key, the page that makes one, and what to know before it is made. */
 const underRows = (f: FrameInput, pick: NewPick, width: number): readonly Laid[] => {
   const name = nameOf(pick, pick.on);
   const status = statusRows(pick.on === TASK ? briefyStatus(f, pick) : agentStatus(f, pick), width);
@@ -179,6 +179,7 @@ const underRows = (f: FrameInput, pick: NewPick, width: number): readonly Laid[]
     ...(pick.refused === undefined ? [] : quietRows(pick.refused, width, 'warn')),
     ...(pick.opening === true ? quietRows(openingLine(pick, name), width) : wayLines(pick, name).flatMap((line) => quietRows(line, width))),
     ...(make === null ? [] : [plain(make)]),
+    ...noteLines(pick).flatMap((line) => quietRows(line, width)),
   ];
 };
 

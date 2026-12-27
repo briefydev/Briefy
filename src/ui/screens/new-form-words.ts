@@ -34,6 +34,12 @@ export const wayLines = (pick: NewPick, name: string): readonly string[] => {
   return way === 'key' ? [`${name} runs on a key here — paste it above once, every agent uses it after`] : [];
 };
 
+/** What to know before the key is made. Drawn last, so that a small window cuts it before the key's field or its page. */
+export const noteLines = (pick: NewPick): readonly string[] => {
+  const note = askingKey(pick) ? pick.offers.find((o) => o.id === pick.on)?.note : undefined;
+  return note === undefined ? [] : [note];
+};
+
 /** **The page that makes the key this CLI asks for**, as a link (task row 107): its host and path shown, the whole
  *  address behind them — in the field's prompt it was cut at the line's end. Null where no key is asked for. */
 export const makeCells = (pick: NewPick): readonly Cell[] | null => {

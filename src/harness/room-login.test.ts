@@ -54,13 +54,14 @@ describe('a room that runs on a key alone', () => {
   });
 
   // Task row 108: the `+` form links the page that makes the key under its field; `/drive login`'s card said only the key.
-  it('is asked for on a card that names the page that makes one, where its vendor has one', async () => {
+  it('is asked for on a card that names the page that makes one and what to know first, where its CLI has them', async () => {
     const ask = vi.fn<(text: string) => Promise<string>>(() => Promise.resolve('k-typed'));
-    const doors: Readonly<Record<string, RoomDoor>> = { cursor: { ...KEYED, login: { ...KEY_LOGIN, make: 'https://example.com/keys' } }, gemini: KEYED };
+    const doors: Readonly<Record<string, RoomDoor>> = { cursor: { ...KEYED, login: { ...KEY_LOGIN, make: 'https://example.com/keys', note: 'Make one for Briefy alone.' } }, gemini: KEYED };
     const rooms = roomLogins({ asker: { ask, answer: vi.fn() }, store: { doorOf: () => null, keepDoor: () => ({ ok: true, value: undefined }) } }, (cli) => doors[cli], () => []);
     expect((await rooms.login('cursor')).ok).toBe(true);
     expect((await rooms.login('gemini')).ok).toBe(true);
-    expect(ask.mock.calls.map(([text]) => text)).toEqual(['Paste your key\nFrom https://example.com/keys · stays on this machine', 'Paste your key\nstays on this machine']);
+    expect(ask.mock.calls.map(([text]) => text)).toEqual(['Paste your key\nFrom https://example.com/keys · stays on this machine. Make one for Briefy alone.', 'Paste your key\nstays on this machine']);
+    expect(await rooms.gate('cursor', undefined)).toEqual(ok({ login: 'key', asks: 'a key', make: 'https://example.com/keys', note: 'Make one for Briefy alone.' }));
   });
 });
 

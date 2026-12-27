@@ -617,6 +617,8 @@ picker, `/models` and `briefy doctor` say which key is in use. A shell that send
 `*_BASE_URL` variable) hands that key to no one.
 Cursor rooms receive your key through the CLI's documented `CURSOR_API_KEY`; the CLI handles authentication, and Briefy
 masks the key in terminal recordings, frames and room news.
+Commands that run in a Cursor tab can read this key. So make a key for Briefy alone, with only the permission to sign in
+to the CLI and an expiry date, and delete it in your dashboard when you are done with it.
 Codex can run on your ChatGPT plan through OpenAI's Sign in with ChatGPT (`briefy login chatgpt`). The browser page says Briefy has
 your plan only once OpenAI has issued the token. Where OpenAI turns the sign-in down, Briefy asks once more in the same
 tab, as OpenAI's page for apps says to, and OpenAI's page then says why: a plan that apps may not use (a Free plan, when

@@ -634,8 +634,8 @@ export type TakenChat = { readonly note: string; readonly copy: (home: string, s
 
 /** A key or token you make for a CLI's agents (task row 106: an API key, a fine-grained token — never a copy of your own
  *  sign-in): the variable the CLI reads it from, what the card that asks for it says, and its shape. Kept sealed, and a
- *  room holds a placeholder for it (`login-mask.ts`). */
-type RoomLogin = { readonly env: string; readonly asks: string; readonly shape: RegExp; /** The page that makes one, linked under the form (task row 107): a link in `asks` was cut at the line's end. */ readonly make?: string; /** What a paste that fails `shape` is told, after "not kept — ", where its CLI's own login keeps a look-alike that will not work. */ readonly refused?: string };
+ *  room holds a placeholder for it (`login-mask.ts`), but for Cursor's, which holds the key itself (`cursor-room.ts`). */
+type RoomLogin = { readonly env: string; readonly asks: string; readonly shape: RegExp; /** The page that makes one, linked under the form (task row 107): a link in `asks` was cut at the line's end. */ readonly make?: string; /** What to know before a key is made, on the card and under the form. */ readonly note?: string; /** What a paste that fails `shape` is told, after "not kept — ", where its CLI's own login keeps a look-alike that will not work. */ readonly refused?: string };
 
 /** **Sign in on the fly** (2026-10-05): the sign-in its vendor allows, run as you and outside the jail — Claude Code's own
  *  `claude auth login`, whose login every room reads after; for Codex, Briefy's own Sign in with ChatGPT (task row 106) —

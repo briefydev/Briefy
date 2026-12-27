@@ -16,7 +16,7 @@ import { NAME_CHARS, nameOf as nameTyped, nameRefusal, sameName } from '../../co
 import { BLANK, INDENT, options, quiet, type Key } from './dialog.js';
 import { pickRows } from './room-form.js';
 import { switchSteps } from './switch-steps.js';
-import { branchOf, keyAsks, makeCells, MASK, NONE_HERE, openingLine, placeholderOf, READING, wayLines } from './new-form-words.js';
+import { branchOf, keyAsks, makeCells, MASK, NONE_HERE, noteLines, openingLine, placeholderOf, READING, wayLines } from './new-form-words.js';
 import { capsuleModal } from './capsule-modal.js';
 import { capsuleOn } from '../capsule.js';
 import type { FrameInput } from './frame.js';
@@ -136,7 +136,7 @@ const tunedUnder = (g: Group, pick: NewPick, rows: readonly (readonly Cell[])[])
  *  CLIs to start one on — with Briefy left off (§5). */
 const whoModal = (f: FrameInput, pick: NewPick, wide: number): Modal => {
   const rows = pick.opening === true ? [] : pickRows(pick, wide);
-  const under = nobody([...linesOf(f, pick).flatMap((line) => said(line, wide)), ...makeRow(pick)]);
+  const under = nobody([...linesOf(f, pick).flatMap((line) => said(line, wide)), ...makeRow(pick), ...noteLines(pick).flatMap((line) => said(line, wide))]);
   const all = joined([tunedUnder(agentGroups(pick, wide), pick, rows), under]);
   const answer = pick.inRows === true ? whoOf(pick).length + rowsOf(pick).indexOf(rowOn(pick) ?? 'model') : whoOf(pick).findIndex((w) => w.id === pick.on);
   return {
@@ -185,7 +185,7 @@ const stepsOf = (f: FrameInput, pick: NewPick, s: NonNullable<NewPick['switching
 const switchModal = (f: FrameInput, pick: NewPick, s: NonNullable<NewPick['switching']>, wide: number): Modal => {
   const rows = pick.opening === true ? [] : pickRows(pick, wide);
   const steps = stepsOf(f, pick, s, wide);
-  const where = [BLANK, ...(steps ?? switchWhere(pick, s).flatMap((line) => quiet(line, { room: wide, kind: 'opened' }))), ...makeRow(pick)];
+  const where = [BLANK, ...(steps ?? switchWhere(pick, s).flatMap((line) => quiet(line, { room: wide, kind: 'opened' }))), ...makeRow(pick), ...noteLines(pick).flatMap((line) => quiet(line, { room: wide, kind: 'opened' }))];
   const title = `switch #${s.taskId} · on ${nameOf(pick, s.from)}`;
   // While it runs nothing is typed and only Esc is a key: it hides the box, and the switch goes on.
   if (steps !== null) return { id: 'newTask', kind: 'opened', title, keys: [{ key: 'esc', word: 'hide · it goes on' }], cells: where };
