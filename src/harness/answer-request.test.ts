@@ -78,7 +78,7 @@ describe('rejoining an original goal answer', () => {
     } finally { vi.restoreAllMocks(); h.store.close(); }
   });
 
-  // The owner, 2026-10-28 22:24: planners #2723 (g213) and #2728 had never started when the take-main restart ended them.
+  // A restart must not lose a planner that has not started yet.
   it('keeps a planner no worker took and its model route after restart', () => onGoal('Plan once', async (store, bus, goalId) => {
     const at = { mode: 'investigate' as const, goalId, from: 'goal-tip' };
     const { found, run } = carried(store, bus, 'original plan evidence', at);

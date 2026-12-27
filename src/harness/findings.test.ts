@@ -96,7 +96,7 @@ describe('the review on record', () => {
   });
 });
 
-// S146 (task #429): a re-check raised again a blocker the owner had decided against.
+// A re-check must not raise again a blocker the user has decided against.
 describe('a blocker the owner overruled', () => {
   it('is kept on the record as set aside, says so, and blocks nothing', () => {
     const { h, id } = reviewed(FOUND);

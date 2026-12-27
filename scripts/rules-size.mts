@@ -1,11 +1,9 @@
-// **The rules folder only shrinks** (the owner, 2026-12-05: "the rules code (src/harness) must not grow"). That was a
-// written rule with nothing behind it, and the folder grew by 598 lines in the three days after it. This is the guard:
-// the static gate fails when the folder holds more lines than CEILING. A change that shrinks the folder lowers CEILING
-// to the number printed here, in the same change. Only the owner raises it.
+// **The rules folder only shrinks**: the static gate fails when `src/harness` holds more lines than CEILING. A change that
+// shrinks the folder lowers CEILING to the number printed here, in the same change. Only a maintainer raises it.
 // Usage: bun scripts/rules-size.mts
 import { rulesLines } from './rules-lines.mjs';
 
-const CEILING = 58_891;
+const CEILING = 58_884;
 
 const lines = rulesLines();
 const said = (n: number): string => n.toLocaleString('en-US');

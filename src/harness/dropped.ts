@@ -1,5 +1,4 @@
-// What a person dropped into a line (the owner, 2026-11-29: "if someone directly drop it some files and give instructions
-// it should edit it and save it locally"): the files its `@` mentions name — a drop's (`ui/drop.ts`), a phone picture's
+// What a person dropped into a line: the files its `@` mentions name — a drop's (`ui/drop.ts`), a phone picture's
 // (`sent-pictures.ts`), or one typed so — read where they are, before anything is copied into a project
 // (`project-files.ts`, `offer-init.ts`). A path written in prose, or one only the chat wrote, is a reference and stays as
 // written, for goal inputs to read as they always have (`goal-external-files.ts`); a login or a key is named, never copied.
@@ -82,7 +81,7 @@ const readIn = async (words: string, o: Where): Promise<{ readonly named: Named;
 const secretAt = (source: string, home: string): boolean =>
   [source, basename(source)].some((p) => riskOf(p) === 'secret') || (!inside(join(paths.home, 'drops'), source).ok && keptSecret(source, home));
 
-/** **The files a person dropped**: those the `@` mentions of the line they typed name — `words[0]`, the owner's line —
+/** **The files a person dropped**: those the `@` mentions of the line they typed name — `words[0]`, the user's line —
  *  with every spelling of those same files in any of the words (the brief's `~/Downloads/a.mov` beside the line's
  *  `@~/Downloads/a.mov`). Anything else the words name — a path typed in prose, one the model wrote — is left as written. */
 export const droppedIn = async (words: readonly string[], o: Where): Promise<Dropped> => {

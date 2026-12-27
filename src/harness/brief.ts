@@ -1,13 +1,13 @@
 import { protectedBriefScope } from './goal-requirements.js';
-// One line in → full brief out (R14, §7): the project card, what recall finds for this line, the siblings, the
-// handoff and the task itself, knapsacked into the R14 caps. Deterministic: the same line and the same memory
+// One line in → full brief out: the project card, what recall finds for this line, the siblings, the
+// handoff and the task itself, knapsacked into the caps. Deterministic: the same line and the same memory
 // give the same bytes.
 // The compiled rules and the feedback are deliberately NOT here: `rules-files.ts` writes them into the worktree
 // at spawn (and again when a warm slot is claimed), every worker reads its own copy, and carrying them here too
 // paid for the same bytes twice on every task. The brief names the file instead — E2 proves they never come
 // back, E2c proves the file is now the propagation path, E3 proves a rotation keeps it.
-// The project card stays on the owner's word: its ablation (E19) found every gap inside the full brief's own spread,
-// and `core/budgets.ts BRIEF` changes only as a decision of the owner's.
+// The project card stays on the user's word: its ablation (E19) found every gap inside the full brief's own spread,
+// and `core/budgets.ts BRIEF` changes only as a decision of the user's.
 import { assembleBrief, OWNERS_SEGMENT, REVIEW_SEGMENT, WRITER_SEGMENT, type Assembled, type SegmentSpec } from '../core/brief.js';
 import { BRIEF, WORKER } from '../core/budgets.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
@@ -145,13 +145,14 @@ const taskRules = (store: Store, line: string, context: MemoryContext): { items:
   return { items: relevant.map((m, i) => ({ text: `- ${cited(m)}`, priority: TASK_PRIORITY - i })), ids: relevant.map((m) => m.id) };
 };
 
-/** `repo`: whose facts this brief may recall — never another repo's (A7, A8). `taskId`: whose owner's word rides above the task (S97), none without;
- *  `queued`: its tells the next leg hands over instead (`answers.ts ownersWord`). `host`: the machine and jail the
- *  worker runs on, told it in the house rules; without one it is told to read them itself. `rulesLoaded`: the worker's
- *  route loads the rules file as its CLI's own instructions (`Capability.rulesLoaded`), so the brief does not point at it. */
+/** `repo`: whose facts this brief may recall — never another repo's. `taskId`: the task whose user's word rides above
+ *  it, none without; `queued`: its tells the next leg hands over instead (`answers.ts ownersWord`). `host`: the machine
+ *  and jail the worker runs on, told it in the house rules; without one it is told to read them itself. `rulesLoaded`:
+ *  the worker's route loads the rules file as its CLI's own instructions (`Capability.rulesLoaded`), so the brief does
+ *  not point at it. */
 export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; /** The repo's declared checks, one line each: how and where its tests run. */ readonly checks?: readonly string[]; /** It lands as separate commits, as the person asked. */ readonly separate?: boolean; readonly mode?: Mode; readonly repo?: string; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
 
-/** **The owner's word above the brief**: their card answers and `/resume` words come before the task, saying they win and
+/** **The user's word above the brief**: their card answers and `/resume` words come before the task, saying they win and
  *  what they never lift, or a worker handed over keeps to the brief's line and undoes what they decided. */
 export const OWNERS_PRECEDENCE = "The owner said these to this task or its goal. Goal decisions stay settled for every task of that goal. Where they differ from the task, its constraints or its spec below, these win. They never lift repository rules, the rules above, the sandbox, a card or a secret's protection.";
 /** `carried`: the line already holds the goal's words whole (a review's settled scope, `answers.ts settledScope`), so
@@ -165,7 +166,7 @@ const ownersWordOf = (store: Store, taskId: string | undefined, queued: readonly
 /** The task's own spec, split off the line it was filed with: a segment of its own, below the card and the rules a vendor
  *  caches between tasks, so it can be capped, named and read back by `contextOf`. */
 const SPEC_PRIORITY = 900;
-/** **The owner's words, the task and its spec are never cut**: what gives way is the context, each cut said with where the
+/** **The user's words, the task and its spec are never cut**: what gives way is the context, each cut said with where the
  *  whole of it is (`workers/brief-rest.ts`). One hard limit stays, half a 200k-token window, or the vendor refuses the prompt. */
 const WHOLE = 100_000;
 const WHOLE_CHARS = WHOLE * CHARS_PER_TOKEN;
@@ -173,7 +174,7 @@ const WHOLE_CHARS = WHOLE * CHARS_PER_TOKEN;
 const CUT_ROOM = 400;
 /** A cut text keeps its start and its end. */
 const ENDS = 2;
-/** Past the hard limit, an owner's or task text loses its middle, and says how much (the owner, 2026-12-05). */
+/** Past the hard limit, a user's or task text loses its middle, and says how much. */
 const keptWhole = (text: string): string => {
   if (text.length <= WHOLE_CHARS) return text;
   const half = Math.floor((WHOLE_CHARS - CUT_ROOM) / ENDS), cut = text.length - ENDS * half;

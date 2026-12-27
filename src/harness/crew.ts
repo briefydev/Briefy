@@ -1,4 +1,4 @@
-// A finished row leaves the crew when the owner says so, and not before: its diff stands behind it. The removal is one fact
+// A finished row leaves the crew when the user says so, and not before: its diff stands behind it. The removal is one fact
 // written once: `dismissed_at` on the row, so the next client reads the same crew, and `task.dismissed` on the bus in the
 // same call, so the open one drops the row now. Nothing else about the task changes, and a task that starts again is back
 // in the crew (`tasks.ts` writes 0 on the start).
@@ -18,9 +18,8 @@ import { moveTask, type TaskMoves } from './task-row.js';
 const OVER: ReadonlySet<string> = new Set(['done', 'merged', 'failed']);
 
 /** An agent's room — your own CLI — is on the board while its CLI is open, closed or at rest: it never ends on its own,
- *  so its row would never be finished enough to leave (the owner, 2026-10-05: "if i exit and click on remove from crew
- *  its not working"). Removing one is saying you are done with it: it is closed for good first, its checkout and
- *  branch kept for `/diff`. A room no longer held here is written ended as it stands. */
+ *  so its row would never be finished enough to leave. Removing one is saying you are done with it: it is closed for
+ *  good first, its checkout and branch kept for `/diff`. A room no longer held here is written ended as it stands. */
 const endRoom = async (d: Removing, row: TaskRow): Promise<Result<string, string>> => {
   const closing = d.close?.(row.id, 'removed from the crew') ?? null;
   if (closing !== null) return closing;
@@ -59,8 +58,8 @@ export const blockedOut = (d: TaskMoves, row: TaskRow, on: readonly TaskRow[]): 
   if (on.some(outOfCrew)) letGo(d, [row]);
 };
 
-/** A row its owner is done with, removed or dropped: out of the crew, and what waited on it where it stopped, not where it
- *  finished — those are the answer's words. The row and the owner's mark commit together: the mark is what drops an
+/** A row the user is done with, removed or dropped: out of the crew, and what waited on it where it stopped, not where
+ *  it finished — those are the answer's words. The row and the user's mark commit together: the mark is what drops an
  *  accepted goal part on it. */
 export const leaveCrew = (d: Sweeping, id: string): Result<string, string> => {
   if ((taskIn(d.store, id)?.dismissedAt ?? 1) > 0) return ok('');

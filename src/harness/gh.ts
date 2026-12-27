@@ -1,6 +1,6 @@
-// GitHub, through the developer's own `gh` login (row 1). Run as the developer, unjailed, like `/pr`'s push
-// (13.8): this is the owner's remote and the owner's login — a worker never reaches it. One runner, typed so a test hands
-// in a stand-in, and the one door every word posted to GitHub passes: a secret in one is hidden (`providers/posted.ts`).
+// GitHub, through the developer's own `gh` login. Run as the developer, unjailed, like `/pr`'s push: this is the user's
+// remote and the user's login — a worker never reaches it. One runner, typed so a test hands in a stand-in, and the one
+// door every word posted to GitHub passes: a secret in one is hidden (`providers/posted.ts`).
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { gitSaid } from '../core/sentences.js';

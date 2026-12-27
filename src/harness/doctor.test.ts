@@ -1,5 +1,5 @@
-// `briefy doctor`'s footprint (the owner, 2026-10-18: "it should auto clean its mess"): what Briefy holds now, so a
-// person sees it without `ps`. The table is a seam: the jail refuses `ps`.
+// `briefy doctor`'s footprint: what Briefy holds now, so a person sees it without `ps`. The table is a seam: the jail
+// refuses `ps`.
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
@@ -126,9 +126,9 @@ it('shows the selected installed CLI and its repair even when no route is ready'
   expect(doctorLines([check]).join('\n')).toContain('✗ front: codex-native-thread:cli — installed CLI unavailable — sign in: codex login');
 });
 
-// First-run walk, 2026-11-16: a machine signed in to its coding CLI and nothing else is the commonest first run. Its
-// worker row named nothing and read `no route available` though that CLI runs every task there. Its chat runs in that
-// same installed CLI from the first typed line (the owner, 2026-11-19): the doctor says so, never that chat is off.
+// A machine signed in to its coding CLI and nothing else is the commonest first run. Its worker row must not name
+// nothing and read `no route available` when that CLI runs every task there. Its chat runs in that same installed CLI
+// from the first typed line: the doctor says so, never that chat is off.
 it('names the installed worker and how chat starts on a machine signed in to its coding CLI alone', async () => {
   firstRun({ sessionLogin: true, sessionHow: 'plan · max' });
   // With own calls on, the default since 2026-11-16, the doctor asks the installed plan CLI for its own status

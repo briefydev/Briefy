@@ -24,7 +24,7 @@ const taskOn = async (files: readonly string[]): Promise<{ readonly cwd: string;
 };
 
 /** The files of the diff its hunks are made from (`branch-diff.ts`), as git writes it: no list filtered after. */
-/** `taskOn`, and the repo's own checkout back on its landing branch, as the owner's stands while a task works beside it. */
+/** `taskOn`, and the repo's own checkout back on its landing branch, as the user's stands while a task works beside it. */
 const backOnLanding = async (files: readonly string[]): ReturnType<typeof taskOn> => {
   const t = await taskOn(files);
   git(t.cwd, 'checkout', '-q', t.landing);

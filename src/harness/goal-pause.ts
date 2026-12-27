@@ -1,11 +1,9 @@
-// A goal's pauses: the owner's own, and `/kill gN`. The pause a goal's parked tasks took went with the leash
-// (2026-12-13): no park of a task holds its goal now.
+// A goal's pauses: the user's own, and `/kill gN`. No park of a task holds its goal.
 //
-// **The owner's own pause is a latch, and only the owner lifts it** (S197). `/pause gN` used to be refused — a goal
-// is no task — and pausing its running tasks one by one only freed their slots for its own queued tasks, which
-// started within minutes. The goal's row says `paused by you` (`park.ts ownerPaused`); its queued tasks are held
-// where they stand in the slot queue (`core/semaphore.ts hold`), so the slots its pause frees go to other work; and
-// `/resume gN` is the one way back.
+// **The user's own pause is a latch, and only the user lifts it**. Pausing its running tasks one by one would only free
+// their slots for its own queued tasks, which start within minutes. The goal's row says `paused by you` (`park.ts
+// ownerPaused`); its queued tasks are held where they stand in the slot queue (`core/semaphore.ts hold`), so the slots
+// its pause frees go to other work; and `/resume gN` is the one way back.
 import type { EventBus, Stamped } from '../core/events.js';
 import { heldLine } from '../core/limits.js';
 import { err, ok, type Result } from '../core/result.js';

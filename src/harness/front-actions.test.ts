@@ -1,4 +1,4 @@
-// Front-door E1: an action waits only for earlier actions on what it holds — its task, and the owner's checkout — never
+// An action waits only for earlier actions on what it holds — its task, and the user's checkout — never
 // for the chat's turn (`turn-queue.test.ts`) and never for an action on something else.
 import { describe, expect, it } from 'vitest';
 import { createActions, holds, isAction, lineFrom, byMachine } from './front-actions.js';

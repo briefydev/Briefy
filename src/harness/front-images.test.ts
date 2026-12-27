@@ -15,7 +15,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
 describe('pictured (2026-09-24)', () => {
   it('takes a dropped screenshot whose name has spaces — every macOS one does — and names it where it stood', async () => {
-    // The owner's "Screenshot 2026-09-23 at 11.26.01 PM.png" never reached the model: the vendor's `@` stops at a space.
+    // A picture whose name holds spaces must reach the model: the vendor's `@` stops at a space.
     const dir = await aDir();
     const shot = join(dir, 'Screenshot 2026-09-24 at 1.20.00 AM.png');
     await writeFile(shot, PNG);

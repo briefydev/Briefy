@@ -80,9 +80,9 @@ export type GoalDeps = DispositionOptions & {
 const ownTasks = (store: Store, goalId: string): readonly TaskRow[] => valuesOf(store.goalTasks(goalId)).filter((r) => r.reviewOf === null);
 
 /** A verdict is asked only of the tasks a review reads (`reviewable`): a goal's merge plumbing, an investigation or a
- *  docs pass that changed nothing is never reviewed, so it never had one — g164 waited on "#2214 was reviewed before
- *  this daemon started" for a merge it resolved (2026-10-28), as every goal holding such a task did.
- *  Work removed from the crew or stopped by the owner asks none either (`outOfCrew`), as in the goal's report. */
+ *  docs pass that changed nothing is never reviewed, so it never has one, and a goal holding such a task would wait for
+ *  good on a verdict for a merge it resolved. Work removed from the crew or stopped by the user asks none either
+ *  (`outOfCrew`), as in the goal's report. */
 const tasksOf = (store: Store, goalId: string, verdict: GoalDeps['taskVerdict']): Promise<GoalInput['tasks']> =>
   Promise.all(ownTasks(store, goalId).filter((r) => reviewable(store, r) && !outOfCrew(r)).map(async (r) => {
     const said = await verdict(r.id);
@@ -102,11 +102,11 @@ const holdGoal = (o: Pick<GoalDeps, 'store' | 'bus'>, row: { readonly id: string
   o.bus.emit({ type: 'task.alert', taskId: row.id, kind: news ? 'no-take' : 'shadow-held', detail: said });
 };
 
-/** **A goal whose tasks went out one PR each** (the owner, 2026-09-25: one PR per task, merged in order). Nothing is
- *  left for the goal to publish as one: it is merged when every one of its tasks' PRs is. Null where any of its own
- *  tasks has no PR — a repo that does not publish, or a dial that held them — and the goal merges as one, as before.
- *  A merge resolved into the goal branch is the goal's plumbing, never a piece of it, and has no PR of its own: counted,
- *  it kept proof run 17's goal from ever being merged after all five of its PRs were (2026-09-26). */
+/** **A goal whose tasks went out one PR each**, merged in order. Nothing is left for the goal to publish as one: it is
+ *  merged when every one of its tasks' PRs is. Null where any of its own tasks has no PR — a repo that does not
+ *  publish, or a dial that held them — and the goal merges as one, as before. A merge resolved into the goal branch is
+ *  the goal's plumbing, never a piece of it, and has no PR of its own: counted, it would keep a goal from ever being
+ *  merged after all of its PRs were. */
 export const apart = (store: Store, goalId: string): { readonly merged: boolean; readonly numbers: readonly number[] } | null => {
   const prs = ownTasks(store, goalId).filter((r) => !isFrom(r, 'merge-fix')).map((r) => valueOr(store.prOf(r.id), null));
   if (prs.length === 0 || prs.some((pr) => pr === null)) return null;
@@ -161,7 +161,7 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
       tasks: await tasksOf(o.store, e.goalId, o.taskVerdict),
     });
     // A goal that failed says so in its own report, and full-auto raised no expectation of a take there: the
-    // line is only worth writing where the owner was told the goal was finished (R24).
+    // line is only worth writing where the user was told the goal was finished.
     if (!verdict.take) {
       if (e.failed === 0) heldGoal(o, row, verdict.why);
       return;

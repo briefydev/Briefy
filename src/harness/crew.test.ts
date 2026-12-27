@@ -1,4 +1,4 @@
-// A task waiting on one you removed goes with it (the owner, 2026-10-13: "I have removed those workers myself").
+// A task waiting on one you removed goes with it.
 import { describe, expect, it, vi } from 'vitest';
 import { createBus, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
@@ -71,7 +71,7 @@ describe('sweepWaiters at boot', () => {
   });
 });
 
-// The owner, 2026-10-13: a task you stopped is gone from the board as one you removed is, so what waits on it goes too.
+// A task you stopped is gone from the board as one you removed is, so what waits on it goes too.
 describe('a task you stopped', () => {
   it('takes what waits on it at boot, where a task that failed on its own keeps its waiters', () => {
     const { store, bus } = setUp([

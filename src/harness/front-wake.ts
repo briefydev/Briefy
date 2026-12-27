@@ -56,9 +56,9 @@ const firstLine = (text: string): string => text.split('\n')[0] ?? '';
 const head = (text: string): string => clip(firstLine(text), SUMMARY_CHARS);
 /** Words of several lines on one: the front's own line of the news holds them whole (`FRONT_ONLY`). */
 const oneLine = (text: string): string => text.split('\n').map((l) => l.trim()).filter((l) => l !== '').join(' · ');
-/** **Why it failed, whole** (the owner, 2026-10-29: "it should show proper reason, its showing trimmed and not adapting
- *  with screen resize"): the chat wraps a notice to its pane (`news-said.ts noticeRows`), so the reason's first line goes
- *  whole and the screen's width decides where it breaks, never a count of characters ending in `…` on every screen. */
+/** **Why it failed, whole**: the chat wraps a notice to its pane (`news-said.ts noticeRows`), so the reason's first
+ *  line goes whole and the screen's width decides where it breaks, never a count of characters ending in `…` on every
+ *  screen. */
 const wholeWhy = (text: string, id: string): string => {
   const line = firstLine(text).trim();
   return line.length <= WHY_CHARS ? line : `${line.slice(0, WHY_CHARS)}… /report ${id} has the rest`;
@@ -170,12 +170,12 @@ const goalDoneLine = (e: Of<'goal.done'>, stands: Stands): string => `goal ${e.g
 const waitingLine = (e: Of<'goal.waiting'>): string =>
   `goal ${e.goalId} ${waitShort(e.reason) ?? `waits${e.taskId === '' ? '' : ` on #${e.taskId}`} — ${head(e.reason)}`}\n${FRONT_ONLY}${e.words === '' ? 'nobody typed this goal: every line of it is Briefy’s' : `the user's own words for it: “${ownWords(e.words)}”`}`;
 
-/** **Routine news needs no model** (task row 62, 2026-10-04: of the owner's week, 69 event turns went to a model for ~78
+/** **Routine news needs no model** (measured over a real week: 69 event turns went to a model for ~78
  *  output tokens each, p50 3.6 s, a third of the front's turns, and 12 of the 14 read only re-worded the line). News of a
  *  landing that went as meant — done, merged, paused, reviewed with no must-fix, a goal done with nothing failed — is
  *  said as it landed, free, and the model reads it beside its next call's answer or in the next typed turn. What wants judgment — a failure, a
- *  hold, a park, a must-fix, a goal dropped, failed or with review findings left open (developer drive, 2026-12-10), a race
- *  — goes to the model. Read off the event, never off the words: the line is for a reader, the event is the fact. */
+ *  hold, a park, a must-fix, a goal dropped, failed or with review findings left open, a race — goes to the model. Read
+ *  off the event, never off the words: the line is for a reader, the event is the fact. */
 const SAID_AS_IS: ReadonlySet<string> = new Set(['task.done', 'task.merged', 'goal.merged', 'task.paused', 'task.review-accepted']);
 const routine = (e: Stamped): boolean => {
   if (e.type === 'task.reviewed') return blockingOf(e) === 0;

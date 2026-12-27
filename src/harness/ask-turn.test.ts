@@ -34,8 +34,8 @@ describe('a front turn\'s cards (2026-09-24)', () => {
   });
 
   it('come down with the turn, and nobody else\'s do', async () => {
-    // The owner's LinkedIn card of 2026-09-23 23:29 outlived its stopped turn by two hours, and the goal behind it
-    // held the front's browser lane: every later read queued behind a card nobody could answer.
+    // A card must not outlive its stopped turn: the goal behind it would hold the front's browser lane, and every later
+    // read queue behind a card nobody can answer.
     const { bus, seen: events } = recording();
     const asker = createAsker(bus);
     const mine = asker.ask('LinkedIn credentials — sign in manually', ['skip'], { kind: 'question', stopsWithTurn: 'turn:t10' });

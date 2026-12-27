@@ -93,8 +93,8 @@ const heardFront = async (): Promise<{ readonly b: Awaited<ReturnType<typeof off
   return { b, seen };
 };
 
-// Briefy guesses no check (the owner, 2026-12-12): `/checks write` no longer commits checks it found — it is `/checks ci`'s
-// other name, and files the task in which the agent declares them.
+// Briefy guesses no check: `/checks write` commits no checks it found — it is `/checks ci`'s other name, and files the
+// task in which the agent declares them.
 it('/checks write files the declare task, as /checks ci does, and commits nothing itself', async () => {
   const b = await offlineFront();
   const filed = vi.spyOn(b.front, 'file').mockResolvedValue('filed #1');
@@ -179,7 +179,7 @@ describe('a short status with details on request', () => {
     try {
       const summary = text(await b.front.run('/status')).split('\n');
       expect(summary[0]).toContain('Nothing is running');
-      // Four short rows (walk 3, the owner: "show only whats needed"): the all-time ledger and the cache are details.
+      // Four short rows: the all-time ledger and the cache are details.
       expect(summary).toHaveLength(4);
       // Names a person reads, never ids (first-time walk, 2026-11-28: `front: <candidate id> · workers: <adapter ids>`).
       expect(summary[1]).toMatch(/^Chat: .+ · Tasks/u);
@@ -293,11 +293,11 @@ describe('a name this front does not have (bugs.md, 2026-09-05)', () => {
 // nothing else — read by anything but the dial dialog, full-auto in force. The dialog's own sentence rides with it.
 describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
   const DIAL = 'Mode: full-auto · manual · auto-edits · full-auto · plan';
-  // A folder nobody dialled is on full-auto, switched on (the owner, 2026-12-04: `shadow.ts switchedOn`), and is never in
-  // shadow. Each case starts on a dial that was moved, where full-auto asked for again waits for the person's own act.
+  // A folder nobody dialled is on full-auto, switched on (`shadow.ts switchedOn`), and is never in shadow. Each case
+  // starts on a dial that was moved, where full-auto asked for again waits for the person's own act.
   const moved = (): ReturnType<typeof offlineFront> => offlineFront({ dial: 'auto-edits' });
 
-  // The owner, 2026-11-30: only the person's own line switches full-auto on; an agent's or a script's only moves the dial.
+  // Only the person's own line switches full-auto on; an agent's or a script's only moves the dial.
   it('says the shadow state and its rate, in the sentence the dial dialog shows, both when set and when asked', async () => {
     const b = await moved();
     const set = text(await b.front.run('/mode full-auto', { from: 'an agent' }));
@@ -312,9 +312,9 @@ describe('/mode on a repo in shadow (R20 pass 6, filed)', () => {
     await b.stop();
   });
 
-  // R20 pass 6 review: in the TUI a bare `/mode` opens the dial on the client, so the daemon's words for the dial reach
-  // the owner through a question and through `/status` — and both still said `mode full-auto` alone. Its second
-  // review: the sentence rode on a line of its own, and a question about the dial is answered in one line (P8, E78).
+  // In the TUI a bare `/mode` opens the dial on the client, so the daemon's words for the dial reach
+  // the user through a question and through `/status` — neither may say `mode full-auto` alone. The sentence never
+  // rides on a line of its own: a question about the dial is answered in one line.
   it('and says it the same way, on the dial’s own line, in /status', async () => {
     const b = await moved();
     await b.front.run('/mode full-auto', { from: 'briefy say' });
@@ -363,7 +363,7 @@ describe('/models and /model add (D18)', () => {
     // What runs and why in plain words — the worker a machine with a CLI signed in sends tasks to, or that none can.
     expect(lines[1]).toMatch(/^worker: (?:nothing signed in here can run it|\S.*)$/u);
     expect(lines.join('\n')).not.toMatch(/headroom|no line|line —|tasks run on/u);
-    // The role asked about, one row, nothing about other things (walk 3, 2026-11-28, the owner: "show only whats needed").
+    // The role asked about, one row, nothing about other things.
     expect(text(await b.front.run('/model worker'))).toBe(lines[1]);
     expect(text(await b.front.run('/model reviewer'))).toBe(lines[2]);
     expect(text(await b.front.run('/model chat'))).toBe(lines[0]);
@@ -568,8 +568,8 @@ describe('the words a command takes', () => {
   });
 });
 
-// Row 89 (the owner, 2026-10-07: a `!` line "vanished with no response"): the turn starts as the line you typed, which
-// is what replaces the client's echo, and a bare `!` says what it needs rather than running nothing.
+// A `!` line must not vanish with no response: the turn starts as the line you typed, which is what replaces the
+// client's echo, and a bare `!` says what it needs rather than running nothing.
 describe('a `!` line', () => {
   it('starts as typed, and a bare `!` runs nothing', async () => {
     const { b, seen } = await heardFront();

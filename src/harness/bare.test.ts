@@ -110,8 +110,8 @@ describe('a folder that is not a repo', () => {
     await s.close();
   });
 
-  // Row 12 (the owner, 2026-09-16): the empty folder was born at the pick with no question. It joins as a bare
-  // folder now, and the first task line asks — the same door every other folder without a repo goes through.
+  // An empty folder is not born at the pick with no question. It joins as a bare folder, and the first task line asks —
+  // the same door every other folder without a repo goes through.
   it('an empty folder is picked as it is — no repo yet, and the git question waits for the first task', async () => {
     const { s, empty } = await pickedEmpty();
     const a = await attach(s.repos, empty, s.repos.all()[0]?.folder ?? '');
@@ -129,8 +129,8 @@ describe('a folder that is not a repo', () => {
     await s.close();
   });
 
-  // §4b: the git question belongs to the **first task line** and to nothing before it — and since the owner's 2026-11-30
-  // decision Briefy answers it itself on a disk inside this machine: the safety net is set up, said, and the task filed.
+  // The git question belongs to the **first task line** and to nothing before it — and Briefy answers it itself on a
+  // disk inside this machine: the safety net is set up, said, and the task filed.
   it('asks nothing at the attach nor at a task line: sets up its safety net and files the task', async () => {
     const { s, home, bare } = await withBare('bare-task');
     const cards = declining(s);
@@ -142,16 +142,16 @@ describe('a folder that is not a repo', () => {
     await s.close();
   });
 
-  // The owner's `~/Desktop/f_0` had a `.git` and no commit: a task line there was filed with no base, parked
-  // behind git's own words, and the line was gone (2026-09-15). No HEAD is the same moment as no repo.
+  // A folder can have a `.git` and no commit: a task line filed there with no base would park behind git's own words,
+  // and the line be gone. No HEAD is the same moment as no repo.
   it('asks to set the repo up when a task line lands on a repo with no commits, and files nothing', async () => {
     const { s, home, bare } = await withBare('unborn-task');
     execFileSync('git', ['-C', bare, 'init', '-q', '-b', 'main']);
     const cards = declining(s);
     const a = await attach(s.repos, bare, home);
     expect(a.repo).not.toBe('');
-    // Asked below full-auto: on full-auto, where a new folder starts (the owner, 2026-12-04), nobody is asked and the
-    // first commit is made unasked (`offer-init.ts unaskedFor`).
+    // Asked below full-auto: on full-auto, where a new folder starts, nobody is asked and the first commit is made
+    // unasked (`offer-init.ts unaskedFor`).
     const there = s.repos.of(a.folder);
     there?.tasks.setProfile('auto-edits');
     const said = await there?.front.run('add a README to this folder', AS_TASK);
@@ -164,8 +164,8 @@ describe('a folder that is not a repo', () => {
     await s.close();
   });
 
-  // The owner's g2 in an empty `f_1` (2026-09-16): a goal-shaped line was planned first, and every task then failed on the
-  // spot with `not a git repo`. The safety net comes first, for a goal as for a task.
+  // Were a goal-shaped line in an empty folder planned first, every task would then fail on the spot with `not a git
+  // repo`. The safety net comes first, for a goal as for a task.
   it('sets up the safety net for a goal-shaped line too, before anything is planned', async () => {
     const { s, home, bare } = await withBare('bare-goal');
     const cards = declining(s);
@@ -175,8 +175,8 @@ describe('a folder that is not a repo', () => {
     await s.close();
   });
 
-  // Row 12 through the real boot: the owner typed a line into a fresh folder and "it never asked for the git prompt". At
-  // the auto-edits default Briefy now makes it a repo itself (the owner, 2026-11-30): `.git` and nothing else.
+  // Through the real boot: a line typed into a fresh folder. At the auto-edits default Briefy makes it a repo itself:
+  // `.git` and nothing else.
   it('makes an empty folder a repo with no card at a task line, at the auto-edits default', async () => {
     const { s, home, empty } = await pickedEmpty();
     const cards = declining(s);
@@ -185,8 +185,8 @@ describe('a folder that is not a repo', () => {
     await s.close();
   });
 
-  // …and at full-auto nobody is asked (the owner: "in fully auto mode nothing should be asked"): the folder is set
-  // up on the line itself, said once, and the client's re-attach files the line as before.
+  // …and at full-auto nobody is asked: the folder is set up on the line itself, said once, and the client's re-attach
+  // files the line as before.
   it('sets an empty folder up with no card when the dial is at full-auto', async () => {
     const { s, home, empty } = await pickedEmpty();
     const cards = declining(s);
@@ -194,7 +194,7 @@ describe('a folder that is not a repo', () => {
     const booted = await bootedOn(s, empty, home);
     booted?.tasks.setProfile('full-auto');
     const said = await booted?.front.run('add a README to this folder', AS_TASK);
-    // Full-auto raises no card, its own switch neither (the owner, 2026-11-30); the git question is never one.
+    // Full-auto raises no card, its own switch neither; the git question is never one.
     expect(cards).toEqual([]);
     expect(born).toEqual([repoKey(empty)]);
     expect(said?.ok === true ? said.value.text : '').toContain('set up without asking: the dial is at full-auto');
@@ -202,9 +202,9 @@ describe('a folder that is not a repo', () => {
     await s.close();
   });
 
-  // The owner set the dial to full-auto in a fresh folder; the folder was born, the client re-attached, and the
-  // dial read auto-edits and asked for everything (2026-09-16). The dial is the folder's, and the attachment the folder
-  // had grows into the repo in place (item 17): the same one, the dial where the owner left it.
+  // A dial set to full-auto in a fresh folder must not read auto-edits, and ask for everything, once the folder is born
+  // and the client re-attaches. The dial is the folder's, and the attachment the folder had grows into the repo in
+  // place: the same one, the dial where the user left it.
   it('keeps the dial the owner set through the folder becoming a repo', async () => {
     const { s, home } = await withBare('unused');
     const bare = folderIn('bare-dial');

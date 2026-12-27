@@ -1,5 +1,5 @@
-// Briefy's co-author line on the commits made for you (the owner, 2026-10-15): one read of whether it goes in — your
-// `coauthor` setting and the repo's `attribution`, weighed once by `core/prefer.ts creditsBriefy` — and one way of putting it in.
+// Briefy's co-author line on the commits made for you: one read of whether it goes in — your `coauthor` setting and the
+// repo's `attribution`, weighed once by `core/prefer.ts creditsBriefy` — and one way of putting it in.
 // The worker's brief, a room's leftover commit, a `/merge` and a goal's own landings all ask here, so none reads the two
 // settings its own way. A repo's commit-msg hook that refuses the line has the last word: a landing then goes in short
 // (`merge-way.ts worded`), and a goal's landing, which runs no hook of the repo's, asks it first (`creditedWhereTaken`).
@@ -52,8 +52,8 @@ export const creditTold = async (repo: string): Promise<string> => {
 export const uncredited = (credit: Pick<Credit, 'refused'>): string => (credit.refused === undefined ? '' : `without Briefy’s co-author line: ${credit.refused}`);
 
 /** The credit a worker is leased with — a task's, a room's, a tester's — and, where the repo's identity kept Briefy's line
- *  out, that said on `taskId`'s row (`uncredited`): the worker is told to add no line, so the owner hears why from here
- *  (the review of task #319: `refused` rode into the lease, and nothing read it). */
+ *  out, that said on `taskId`'s row (`uncredited`): the worker is told to add no line, so the user hears why from here:
+ *  nothing else reads the lease's `refused`. */
 export const leasedCredit = async (o: { readonly bus: EventBus; readonly repo: string }, taskId: string): Promise<Omit<Credit, 'refused'>> => {
   const { refused, ...credit } = await creditOf(o.repo);
   if (refused !== undefined) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: uncredited({ refused }) });

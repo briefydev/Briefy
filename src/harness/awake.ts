@@ -82,7 +82,7 @@ export type AwakeOptions = {
   readonly away?: ReadonlySet<string>;
   readonly hold?: Hold;
   /** Lid-closed mode's heartbeat (`lid.ts lidHold`), taken and let go with the hold: the daemon passes it always, and
-   *  it writes nothing while the owner has not turned lid mode on. */
+   *  it writes nothing while the user has not turned lid mode on. */
   readonly lid?: Hold;
   /** The bridge a stop hands a held machine to (`BRIDGE_SECONDS`). */
   readonly bridge?: () => void;
@@ -94,12 +94,12 @@ export type AwakeOptions = {
 const MINUTE_MS = 60_000;
 const QUIET_MINUTES = 60;
 
-/** **A goal that reads `running` holds the machine only while something moves** (the owner, 2026-11-23). g292 read
- *  `running` for eight days with no worker on any task of it — two of them paused, nothing queued, so no `goal.done`
- *  or `goal.dropped` was ever coming — and each daemon since took the hold at its start and never gave it back. A
- *  goal's own hold is for the gaps between its workers: landing, its branch's checks, the next task's start. So it
- *  lasts this long past the last movement — work starting or ending, or an event that names a running goal — and a
- *  worker holds the machine for itself throughout, as it always did. Anything moving takes the hold back. */
+/** **A goal that reads `running` holds the machine only while something moves**. A goal can read `running` for days
+ *  with no worker on any task of it — some paused, nothing queued, so no `goal.done` or `goal.dropped` is ever coming —
+ *  and a daemon that took the hold at its start would never give it back. A goal's own hold is for the gaps between its
+ *  workers: landing, its branch's checks, the next task's start. So it lasts this long past the last movement — work
+ *  starting or ending, or an event that names a running goal — and a worker holds the machine for itself throughout, as
+ *  it always did. Anything moving takes the hold back. */
 const QUIET_MS = QUIET_MINUTES * MINUTE_MS;
 
 const RUNNING = 'running';
@@ -127,8 +127,8 @@ const AT_WORK: ReadonlySet<string> = new Set<string>(['starting', 'working'] sat
  *  goal's word slept the machine under them, and a `/resume` never took the hold back. So a task that has a worker
  *  holds the machine, from its start to its end, whatever its goal says meanwhile — and a task on its own does too.
  *  A room holds it only while its CLI is at work (`room.state`), not for as long as it is open. */
-/** **The chat answering is work too**: a long chat build held nothing, so lid-closed mode let the Mac sleep under it
- *  (owner's walk, 2026-12-04). Keyed by repo, since turn ids repeat across repos. Undefined: not a turn event. */
+/** **The chat answering is work too**: were a long chat build to hold nothing, lid-closed mode would let the Mac sleep
+ *  under it. Keyed by repo, since turn ids repeat across repos. Undefined: not a turn event. */
 const chatOf = (e: Stamped): { readonly taskId: string; readonly working: boolean } | null | undefined => {
   if (e.type === 'turn.started') return e.kind === 'chat' || e.kind === 'event' ? { taskId: `chat:${e.repo ?? ''}:${e.turnId}`, working: true } : null;
   return e.type === 'turn.done' || e.type === 'turn.error' ? { taskId: `chat:${e.repo ?? ''}:${e.turnId}`, working: false } : undefined;

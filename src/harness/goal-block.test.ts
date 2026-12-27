@@ -28,7 +28,7 @@ describe('unblockable', () => {
   it('frees what waited only on the task that finished', () => {
     expect(ids(unblockable(board([['done', []], ['blocked', ['1']], ['blocked', ['2']]]), '1', state))).toEqual(['2']);
   });
-  // Owner, 2026-12-05: a failure of its own holds nothing; money (the day's ceiling) and your own stop do.
+  // A failure of its own holds nothing; money (the day's ceiling) and your own stop do.
   it('frees it past another that failed on its own, and keeps it behind one still held', () => {
     const behind = (second: Partial<TaskRow>) => ids(unblockable(board([['done', []], ['failed', []], ['blocked', ['1', '2']]]).map((r) => (r.id === '2' ? { ...r, ...second } : r)), '1', state));
     expect([behind({}), behind({ summary: 'killed by you: stopped from the board' }), behind({ state: 'blocked' }), behind({ summary: 'held: the day’s ceiling' })]).toEqual([['3'], [], [], []]);

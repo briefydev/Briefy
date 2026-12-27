@@ -23,7 +23,7 @@ export type Supervisor = (ask: Ask) => Promise<Answer | null>;
 /** The existing safest-choice answer, shared by a failed model call and the worker-call rule. */
 export const SUPERVISED: Answer = { text: 'take the option that still finishes the task with the least that cannot be undone, record the assumption in open_questions, and carry on — nobody will be asked', reason: 'briefy had no model to answer with, so it gave the safest answer it has' };
 
-/** What the owner's card calls that answer; the worker is given its whole text. */
+/** What the user's card calls that answer; the worker is given its whole text. */
 export const SAFEST = 'Let the worker choose the safest';
 
 /** The supervisor: Briefy's rule, said as the reason. */
@@ -67,7 +67,7 @@ export const reverseDecision = (o: {
   const made = [...o.tail].reverse().find((e): e is Extract<Stamped, { readonly type: 'decision.made' }> => e.type === 'decision.made' && e.taskId === o.taskId && (o.question === undefined || e.question === o.question));
   if (made === undefined) return err(`nothing briefy decided for #${o.taskId} is still on the log`);
   if (o.now > made.until) return err(`that answer’s window has closed — #${o.taskId} has had it for long enough to have acted on it, so /tell it what you want instead`);
-  // Briefy's words, not the owner's: never offered back to them as a lesson they had to say (row 79).
+  // Briefy's words, not the user's: never offered back to them as a lesson they had to say.
   const instead = o.instead ?? '';
   const told = o.tell(o.taskId, reversalTell({ question: made.question, withdrawn: made.answer, instead }), 'briefy');
   if (!told.ok) return told;

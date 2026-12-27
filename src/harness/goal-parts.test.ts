@@ -42,7 +42,7 @@ const approve = (f: ReturnType<typeof fixture>): readonly string[] => {
 };
 
 describe('immutable accepted goal parts', () => {
-  // Plan S5: a worker cannot remove a part; its owner's own stop of the part's task waives that part, and a resume of the
+  // A worker cannot remove a part; the user's own stop of the part's task waives that part, and a resume of the
   // task makes it required again. Only `/kill` and the board's stop record a stop (`task-stop.ts`).
   it('waives a part only by its owner stopping its task, and requires it again once resumed', () => {
     const f = fixture();
@@ -401,7 +401,7 @@ describe('immutable accepted goal parts', () => {
     } finally { f.store.close(); }
   });
 
-  // Owner, 2026-12-05: never held for its parts — judged from its tasks as they are, and never done on none.
+  // Never held for its parts — judged from its tasks as they are, and never done on none.
   it('judges a legacy goal from its tasks rather than a mutable current plan, never done with none', () => {
     const f = fixture();
     try {

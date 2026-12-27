@@ -1,6 +1,6 @@
-// The digest (P12): what Briefy decided while nobody was asked.
+// The digest: what Briefy decided while nobody was asked.
 //
-// At full-auto no card is raised, so the one place the owner would have seen a question is gone — and a supervisor
+// At full-auto no card is raised, so the one place the user would have seen a question is gone — and a supervisor
 // that decides in silence is indistinguishable from one that does nothing. So: **one line per decision**, and one
 // per park naming what lets it through. Nothing here is a summary or an opinion; every line comes off a `supervisor.decided` event that a
 // gate emitted at the moment it decided, so the digest cannot say something the daemon did not do.
@@ -20,7 +20,7 @@ import { BUDGET } from '../core/budgets.js';
 const SHOWN = 40;
 
 /** One decision, one line. A decline names what it would have done and the rule that lifts it — "every decline
- *  names its lifting rule" is the whole promise of the item, and a line that omitted it would leave the owner
+ *  names its lifting rule" is the whole promise of the item, and a line that omitted it would leave the user
  *  with a refusal and no way out of it. */
 export const decisionLine = (e: Stamped): string | null => {
   // **A question the supervisor answered on its merits** (part E item 3) says what it answered and why, because
@@ -42,8 +42,8 @@ export const decisionLine = (e: Stamped): string | null => {
  *  rather than from the sentence, so the mark is true rather than decorative (R29). */
 const autoLine = (e: Stamped): string | null => {
   if (e.type === 'task.merged' && e.auto) return `#${e.taskId} merged ${e.branch} on its own — nothing was asked`;
-  // **Every step of a PR** (row 1): opened, fixed, answered, learnt, merged, stopped — each one a thing done on
-  // GitHub in the owner's name, so each one is a line here.
+  // **Every step of a PR**: opened, fixed, answered, learnt, merged, stopped — each one a thing done on
+  // GitHub in the user's name, so each one is a line here.
   return e.type === 'task.alert' && e.kind === 'pr' ? `#${e.taskId} ${e.detail}` : null;
 };
 
@@ -87,9 +87,9 @@ export const digestBody = (tail: readonly Stamped[], now = Date.now()): readonly
   ];
 };
 
-/** One acceptance line the owner should not have to say twice, waiting on a `y` (part E item 2). The digest is
- *  where a proposal is visible to somebody who was away when its card went up — the card is the answer, this is
- *  the record that it was put. One withdrawn (`feedback.withdrawn`, S204) is waiting on nothing. */
+/** One acceptance line the user should not have to say twice, waiting on a `y`. The digest is where a proposal is
+ *  visible to somebody who was away when its card went up — the card is the answer, this is the record that it was put.
+ *  One withdrawn (`feedback.withdrawn`) is waiting on nothing. */
 const proposalLine = (e: Stamped, withdrawn: ReadonlySet<string>): string | null => {
   if (e.type !== 'feedback.proposed' || withdrawn.has(proposalKey(e))) return null;
   const where = e.paths.length === 0 ? `every ${e.mode} task` : e.paths.join(', ');

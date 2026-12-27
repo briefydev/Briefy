@@ -236,7 +236,7 @@ const repoCheck = async (cwd: string, git: string): Promise<Check> => {
   return { name: 'repo', ok: true, detail: `${top.ok ? top.value.stdout.trim() : cwd}${after}` };
 };
 
-/** How full-auto's finished work goes to GitHub from here, and the command that changes it (the owner, 2026-12-11). */
+/** How full-auto's finished work goes to GitHub from here, and the command that changes it. */
 const publishCheck = async (cwd: string): Promise<Check> => { const root = await repoRoot(cwd), w = await publishingDoor(folderKey(cwd, root.ok ? repoKey(root.value) : '')).now();
   return { name: 'github', ok: true, detail: w === null ? 'not chosen — full-auto asks before its first push · /github pr|merge|local' : `${w}: ${PUBLISHING_SAID[w]} · /github changes it` }; };
 /** A git failure is said once; repository checks only run after the worker's executable has worked. */

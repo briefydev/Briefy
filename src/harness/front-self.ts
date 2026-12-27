@@ -214,9 +214,9 @@ export const budgetSaid = async (o: FrontOptions, rest: readonly string[]): Prom
   ].join('\n'));
 };
 
-/** The fleet, and the six limits behind it (P14): how many workers run out of how many, and what the limits are. A
- *  limit silently lowered is one the owner misreads for weeks, so the ceiling note reads both numbers back, and a fleet
- *  pressed below its limit says what presses it: "0/1 running" over "6 workers at once" said nothing (2026-12-10). */
+/** The fleet, and the six limits behind it: how many workers run out of how many, and what the limits are. A
+ *  limit silently lowered is one the user misreads for weeks, so the ceiling note reads both numbers back, and a fleet
+ *  pressed below its limit says what presses it: "0/1 running" over "6 workers at once" says nothing. */
 export const fleetText = (o: Pick<FrontOptions, 'fleet'>): string => {
   const f = o.fleet();
   const pressed = f.slowed === undefined || f.slowed === '' ? '' : ` · slowed: ${f.slowed}`;

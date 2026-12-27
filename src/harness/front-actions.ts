@@ -1,6 +1,6 @@
 // The front's actions: a slash command, a `+` filing, a rule to keep, an answer from Briefy's own state — every line no
 // model answers — taken at once, never behind the chat's turn. An action waits only for earlier actions on what it
-// holds: its task, so `/resume 5` then `/merge 5` keep their order, and the owner's checkout, so no two acts run git in
+// holds: its task, so `/resume 5` then `/merge 5` keep their order, and the user's checkout, so no two acts run git in
 // it at once. The conversation keeps its own lane (`front-lane.ts`).
 import { randomUUID } from 'node:crypto';
 import type { EventBus, TurnKind } from '../core/events.js';
@@ -49,7 +49,7 @@ export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: V
 export const byMachine = (from: string | undefined): boolean => from === VIA_FROM.say || from === VIA_FROM.mcp || from === PROGRAM_FROM;
 
 const CHECKOUT = 'checkout';
-/** Commands known never to write the owner's checkout: each holds its task alone, or nothing. Every other command holds
+/** Commands known never to write the user's checkout: each holds its task alone, or nothing. Every other command holds
  *  the checkout too — a command missing here waits behind a merge, it never races one. */
 const CHECKOUT_FREE: ReadonlySet<string> = new Set(['/tell', '/switch', '/resume', '/review', '/report', '/diff', '/why', '/trace', '/turns', '/pause', '/kill', '/pin', '/first', '/recheck', '/dismiss', '/remove', '/forget', '/memory', '/status', '/update', '/models', '/decisions', '/failures', '/study', '/budget', '/effort', '/mode', '/settings', '/chatgpt', '/context', '/marks', '/theme', '/every', '/model', '/role']);
 /** A task or goal named the way the commands take one: `5`, `#5`, `g12`. */

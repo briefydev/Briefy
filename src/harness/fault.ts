@@ -1,8 +1,7 @@
-// **Every error in one shape** (task row 117, the owner 2026-10-10: "the error ui ux doesn't seem to be the best"):
-// what failed, why in plain words, and what to do now — said by the code that made the error (`core/fault.ts`), which
-// knows what happened, and carried beside its words on the event. This is how a screen says it: a task's failure under
-// its number, with the task's own step. The raw words stay where they were written (the store, the logs), so every
-// reader of them — `causeOf`, the offline resend, the stats — reads what it always read.
+// **Every error in one shape**: what failed, why in plain words, and what to do now — said by the code that made the
+// error (`core/fault.ts`), which knows what happened, and carried beside its words on the event. This is how a screen
+// says it: a task's failure under its number, with the task's own step. The raw words stay where they were written (the
+// store, the logs), so every reader of them — `causeOf`, the offline resend, the stats — reads what it always read.
 //
 // Words that came with no fault are said as they came: their head, then the rest, with the step to take where the
 // words name one. A few shapes the store has shown are still read here, until the code that makes them says its own.

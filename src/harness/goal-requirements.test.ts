@@ -104,7 +104,7 @@ describe('protected goal requirements', () => {
     } finally { f.store.close(); }
   });
 
-  // The owner, 2026-12-05: oversized owner requirements are carried whole, never failed or dropped.
+  // Oversized user requirements are carried whole, never failed or dropped.
   it('carries requirements that name secrets with only a key Briefy holds hidden, and oversized ones whole', () => {
     const f = fixture();
     try {

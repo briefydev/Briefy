@@ -286,8 +286,8 @@ describe('a turn that failed on its login', () => {
     expect(!stopped.ok && stopped.error).toBe(LAPSED);
   });
 
-  // S128: on a plan limit the chat retried every ~20 s (~20 times, turn.error + login.lapsed) instead of waiting on the
-  // limit card the owner answered "Wait". Wait on the card; one retry when it says so.
+  // On a plan limit the chat must not retry every ~20 s, with a turn.error and a login.lapsed each time, instead of
+  // waiting on the limit card the user answered "Wait". Wait on the card; one retry when it says so.
   it('is the limit, not the login, while its plan is shut: no fresh session tries it, no sign-in card', async () => {
     let opened = 0;
     const plan = candidate('plan-a:model-a', () => (opened++, failing()));
@@ -501,8 +501,8 @@ describe('the front\'s thread', () => {
     others.forEach(givenBack);
   });
 
-  // An API key's chat forgot all but its last twelve lines, and its answers were capped at 900 tokens (the owner,
-  // 2026-12-13). A conversation kept here is sent whole, as a plain agent's is, until its measured size restarts it.
+  // An API key's chat must not forget all but its last lines, nor its answers be capped short. A conversation kept here
+  // is sent whole, as a plain agent's is, until its measured size restarts it.
   it('is kept beside it for another session to be told, no more of it than that session is', async () => {
     const { s } = session(candidate('plan-a:model-a', () => threaded('noted')));
     for (let n = 0; n < FRONT.recapTurns + 2; n += 1) await modelTurn(s, typed(String(n)));
@@ -546,7 +546,7 @@ const nextOpening = async (s: Session, sent: readonly string[], size: { now: num
   return sent.at(-1) ?? '';
 };
 
-// Part B of the owner's 2026-10-17 goal: the restart kept 6 turns cut to 300 characters a side and nothing else.
+// A restart must keep more than 6 turns cut to 300 characters a side.
 describe('a restarted thread', () => {
   /** A session whose next turn says its thread is full, so it restarts after it; `sent` is what each turn sent. */
   const restarting = (): { readonly s: Session; readonly seen: Stamped[]; readonly sent: string[]; readonly size: { now: number } } => {

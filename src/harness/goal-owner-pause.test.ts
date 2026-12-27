@@ -1,6 +1,6 @@
-// `/pause gN` and `/resume gN` (S197): pausing a goal's running tasks one by one only freed their slots for its own
-// queued tasks, which started within minutes (#616-#618, then #619-#621), and there was no goal-wide pause at all. The
-// goal's own pause holds its queued tasks, pauses its running ones, and is lifted by the owner and nobody else.
+// `/pause gN` and `/resume gN`: pausing a goal's running tasks one by one only frees their slots for its own queued
+// tasks, which start within minutes. The goal's own pause holds its queued tasks, pauses its running ones, and is
+// lifted by the user and nobody else.
 import { describe, expect, it, vi } from 'vitest';
 import { heldLine } from '../core/limits.js';
 import { ok } from '../core/result.js';
@@ -238,9 +238,9 @@ describe('/resume gN (S197)', () => {
   });
 });
 
-// The goal token pause (the owner, 2026-10-29) is retired, 2026-11-16: a goal is one request, and its request's allowance
-// holds every leg of it before the leg starts, on every dial (`request-room.ts`; decisions 18-20). A goal past what used to
-// pause it runs on here; one that pause paused before the change still waits on the owner's own word.
+// No goal is paused for its tokens: a goal is one request, and its request's allowance holds every leg of it before the
+// leg starts, on every dial (`request-room.ts`). A goal past such a pause's old limit runs on here; one an earlier
+// version paused still waits on the user's own word.
 
 /** Two tasks running at g154's 351M-token shape, past where the retired pause stopped a goal. */
 const pastTheOldPause = async (): Promise<{ readonly h: TestHarness; readonly s: GoalSession; readonly calls: string[] }> => {

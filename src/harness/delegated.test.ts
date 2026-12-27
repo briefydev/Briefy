@@ -53,9 +53,9 @@ describe('a front decided before its folder was a repo', () => {
     await r.value.stop();
   });
 
-  // The owner's run of 2026-09-25: full-auto made the folder a repo unasked, the tool said only "tasks can run here",
-  // the model filed again and then told the owner to resend a goal Briefy had already planned. The line is filed on the
-  // repo now (item 17): the ack first, then the birth.
+  // On full-auto the folder is made a repo unasked. Were the tool to say only "tasks can run here", the model would
+  // file again and then tell the user to resend a goal Briefy had already planned. So the line is filed on the repo:
+  // the ack first, then the birth.
   it('born unasked at full-auto, it files the line and then says the birth', async () => {
     const { r } = await bareFront();
     r.value.tasks.setProfile('full-auto');
@@ -75,8 +75,7 @@ describe('a front decided before its folder was a repo', () => {
 });
 
 describe('a brief that needs a page', () => {
-  // The owner's g1, g3, #73, #74 and #77: promised, then sixteen launches and a fake. The owner, 2026-12-05: said where
-  // it is typed, never refused — the work is filed.
+  // A missing browser is said where the line is typed, never refused — the work is filed.
   it('is filed with a note on a machine that grants no browser', async () => {
     const f = await repoFiling();
     expect(await f.o.tasks.capabilities()).toEqual({ browser: false });
@@ -144,8 +143,8 @@ const droppedClip = (): string => {
 /** The door's repo marked as one Briefy made: its birth, as the offer says it. */
 const briefys = (o: Filing): void => { o.bus.emit({ type: 'repo.initialised', folder: o.repo, files: 0, ignored: false, how: 'card', kept: true }); };
 
-// Track 1 step 3 (the owner, 2026-11-29; with no card, 2026-11-30): files dropped into a project Briefy made are copied in
-// and committed before the task forks, so its checkout has them and its brief names them by their place in the project.
+// With no card, files dropped into a project Briefy made are copied in and committed before the task forks, so its
+// checkout has them and its brief names them by their place in the project.
 describe('a line naming a file outside its project', () => {
   it('copies it with no card in a repo Briefy made, in the commit the task forks from and named there in the brief', async () => {
     // A disk under 10 GB free asks the size card (`project-files.ts sizeAsk`): this case is about a disk with room, so it
@@ -209,7 +208,7 @@ describe('a line naming a file outside its project', () => {
     await f.stop();
   });
 
-  // The owner's answer 2: in a repo the person made, nothing is copied or committed; the brief names the file where it is.
+  // In a repo the person made, nothing is copied or committed; the brief names the file where it is.
   it('copies and commits nothing in a repo the person made, and starts the work with the file where it is', async () => {
     const f = await repoFiling();
     const clip = droppedClip();
@@ -277,8 +276,8 @@ describe('a filing whose turn was stopped', () => {
   });
 });
 
-// The owner, 2026-11-30: setup and starting asked-for work have no card on every dial, manual and plan included; a
-// paid-per-call route keeps one start card. "done build yet" (meant "dont", 2026-10-13) is answered by `/kill`.
+// Setup and starting asked-for work have no card on every dial, manual and plan included; a paid-per-call route keeps
+// one start card. A line mistyped into starting work is answered by `/kill`.
 describe('work the chat chose starts at once', () => {
   const said = { waits: true, spec: { doneWhen: ['arrow keys steer it'], constraints: ['plain JS, no build step'] } } as const;
   /** How a task lands with nothing said about it. */
@@ -396,7 +395,7 @@ describe('work the chat chose starts at once', () => {
     expect(first).toMatch(/^→ implement #\d+ · waits for your start on its card$/u);
     expect(rest).toEqual([SQUASHED, NONE_DECLARED]);
     expect(f.asked.map((c) => c.options)).toEqual([['start', 'not yet']]);
-    // Each item on its own line under its label (the owner, 2026-10-14: the `·`-joined card was one dense block).
+    // Each item on its own line under its label: a `·`-joined card is one dense block.
     expect(f.asked[0]?.text.split('\n')).toEqual(['#1 runs on your API key, which is paid per call.', 'build a snake game in plain HTML and JS', 'Done when:', '· arrow keys steer it', 'Limits:', '· plain JS, no build step', 'Briefy’s chat wrote these, not you.', 'Start it?']);
     expect(f.started).toEqual([]);
     f.answer('start');
@@ -494,7 +493,7 @@ describe('a line its delegate names a project for', () => {
     expect(await delegated(o, 'a reel for Rosie’s Bakery', { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
     expect([offered, filed]).toEqual([[true], ['Rosie: a reel for Rosie’s Bakery']]);
     const here = basename(o.repo);
-    // The owner, 2026-12-05: the filer's "new" stands; that the line names this folder is said beside the ack.
+    // The filer's "new" stands; that the line names this folder is said beside the ack.
     expect(await delegated(o, `another cut for ${here}`, { person: true, project: 'new' })).toBe(`→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project\nnote: the line names ${here}, the project it was typed in`);
     // Whole words only: a line that names this folder's name inside another word is not about it.
     expect(await delegated(o, `a reel for the ${here}s next door`, { person: true, project: 'new' })).toBe('→ implement #1 · /kill 1 stops it\nBriefy › Rosie is a new project');
@@ -516,8 +515,8 @@ describe('a line its delegate names a project for', () => {
   });
 });
 
-// The owner, 2026-11-30: a line where no project lives is filed in the project made for it, in the same call, through the
-// daemon's door into that folder; the window that sent it moves there after its turn. Stopped first, nothing is filed.
+// A line where no project lives is filed in the project made for it, in the same call, through the daemon's door into
+// that folder; the window that sent it moves there after its turn. Stopped first, nothing is filed.
 describe('a line a project was made for', () => {
   const PROJECT = '/Users/someone/Briefy/Spring Sale';
   /** A bare folder's door whose offer makes a project for the line, and what was filed there and taken back. */
@@ -583,8 +582,8 @@ describe('a paid Start card goes with its task', () => {
   });
 });
 
-// The owner's plan, wave 4: no word count or file count makes a filing a goal. A brief the filer said is one task is
-// filed and started as one, however long; whether to split work is the chat's: it lists the pieces (wave 7).
+// No word count or file count makes a filing a goal. A brief the filer said is one task is filed and started as one,
+// however long; whether to split work is the chat's: it lists the pieces.
 describe('a long brief filed as one task', () => {
   const THREE = [
     'Size the ceiling alert in src/harness/ceiling.ts and src/harness/ceiling-line.ts',
@@ -675,7 +674,7 @@ describe('a filing whose setup outlives its answer', () => {
     await f.stop();
   });
 
-  // The owner's plan, wave 4: the kind is the filer's word. A line naming a pull request is not read as a review.
+  // The kind is the filer's word. A line naming a pull request is not read as a review.
   it('files a line naming a pull request as implement where no kind was said, as said where one was, assuming nothing', async () => {
     const { f, checkout } = await heldFiling();
     checkout.release();

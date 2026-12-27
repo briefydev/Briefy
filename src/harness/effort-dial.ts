@@ -1,6 +1,6 @@
-// Where a folder's effort dial is kept and moved (the owner, 2026-09-25), beside `boot.ts` rather than in it: the word
-// is read from the config by folder like the permission dial, and the first `low` asks the fast-mode question — the
-// owner's money, billed to usage credits and never to the plan — once, for every repo.
+// Where a folder's effort dial is kept and moved, beside `boot.ts` rather than in it: the word is read from the config
+// by folder like the permission dial, and the first `low` asks the fast-mode question — the user's money, billed to
+// usage credits and never to the plan — once, for every repo.
 import type { Config } from '../core/config.js';
 import type { Asker } from './ask.js';
 import { fastQuestion } from '../providers/fast-mode.js';
@@ -8,7 +8,7 @@ import { asEffort, effortLine, FAST_ASK, FAST_NO, FAST_YES, wantsFast, type Effo
 
 export type { Effort } from './effort.js';
 
-/** Whether a spawn goes in fast mode now: the dial at `low` and the owner's one yes. */
+/** Whether a spawn goes in fast mode now: the dial at `low` and the user's one yes. */
 export const fastOn = (config: Config, e: Effort | null): boolean => wantsFast(e, config.fastMode);
 
 /** The effort you chose in this folder (`config.efforts`), keyed like the dial; null where you chose none. */
@@ -23,7 +23,7 @@ type DialDeps = {
   readonly set: (e: Effort | null) => void;
 };
 
-/** Your choice, or null for none here. Unattended callers can leave the optional fast-mode choice for the owner, without changing its saved answer. */
+/** Your choice, or null for none here. Unattended callers can leave the optional fast-mode choice for the user, without changing its saved answer. */
 export const effortSetter =
   (d: DialDeps) =>
   async (e: Effort | null, options?: { readonly askFast?: boolean }): Promise<string> => {

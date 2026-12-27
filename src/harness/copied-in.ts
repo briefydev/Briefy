@@ -1,5 +1,4 @@
-// A dropped file's copy in its project, made the one safe way (the owner, 2026-11-29: "if someone directly drop it some
-// files and give instructions it should edit it and save it locally"). What is copied, and where, is `project-files.ts`'s.
+// A dropped file's copy in its project, made the one safe way. What is copied, and where, is `project-files.ts`'s.
 //
 // A copy, never a move and never over a file: a clone where the disk can share the bytes, a real copy with its progress
 // said where it cannot (another disk) — each made whole under a hidden name beside its place, and only then given its
@@ -166,7 +165,7 @@ export const copiedInto = async (project: string, placed: readonly Placed[], o: 
   let done = 0;
   let said = 0;
   for (const p of copying(placed)) {
-    // **The copy hears the stop** (the owner, 2026-11-30): between files, and every copy made so far is taken back.
+    // **The copy hears the stop**: between files, and every copy made so far is taken back.
     if (o.signal?.aborted === true) {
       await Promise.all(made.map((m) => rm(m, { force: true })));
       return err(COPY_STOPPED);

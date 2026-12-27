@@ -128,7 +128,7 @@ const completeDays = (days: readonly MeasuredDay[]): number => {
   return Math.min(TARGET_DAYS, complete);
 };
 
-/** A partial or unobserved day cannot complete the owner's three-day target. These are recorded counts, no claim. */
+/** A partial or unobserved day cannot complete the user's three-day target. These are recorded counts, no claim. */
 export const dependabilityTarget = (days: readonly MeasuredDay[]): string => {
   const today = days.at(-1)?.dependability;
   const person = today?.person ?? 0;

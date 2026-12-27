@@ -184,7 +184,7 @@ it('leaves the person a rule the team’s file held first and they then said too
   expect(await rulesAt(at)).toEqual([[[TEAM_RULE, 'ours']], [[TEAM_RULE, 'ours']]]);
 });
 
-/** A repo whose owner moved the dial off the default and back to full-auto: full-auto in shadow until the card, as a
+/** A repo whose user moved the dial off the default and back to full-auto: full-auto in shadow until the card, as a
  *  folder nobody dialled is not (`switchedOn`). Waits for the moved dial to be saved, since the state reads it. */
 const movedToFullAuto = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise<void> => {
   b.tasks.setProfile('auto-edits');
@@ -557,14 +557,13 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     await b.stop();
   });
 
-  // R20 pass 6, filed, ruled by design: leaving full-auto does not take the confirmation back. The confirm is the owner
-  // taking the switch on the rate shown, not a dial position (`shadow.ts`: the first time full-auto is asked for; the
-  // switch is the only way shadow ends). It records the repo's path and nothing else — not the supervisor's model nor
-  // the rules the rate was earned under — so a later change to either does not shadow it again (R20 pass 6, second
-  // review: an owner call, filed beside there being no command to withdraw a confirm). Leaving already puts full-auto out of force at once, and the dial moves for
-  // reasons that are not a revocation: a plan card sets it (`goals.ts` approve), and every attach starts it at
-  // auto-edits, so a confirm tied to the position would end at each restart. Back again, shadow would re-offer a
-  // switch the same event log already supports, with nothing new on screen.
+  // By design, leaving full-auto does not take the confirmation back. The confirm is the user taking the switch on the
+  // rate shown, not a dial position (`shadow.ts`: the first time full-auto is asked for; the switch is the only way
+  // shadow ends). It records the repo's path and nothing else — not the supervisor's model nor the rules the rate was
+  // earned under — so a later change to either does not shadow it again. Leaving already puts full-auto out of force at
+  // once, and the dial moves for reasons that are not a revocation: a plan card sets it (`goals.ts` approve), and every
+  // attach starts it at auto-edits, so a confirm tied to the position would end at each restart. Back again, shadow
+  // would re-offer a switch the same event log already supports, with nothing new on screen.
   it('keeps a confirmed repo confirmed across a move away and back: away nothing is full-auto, back it is live', async () => {
     const b = await booted();
     await movedToFullAuto(b);
@@ -592,10 +591,10 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     });
   });
 
-  // R20 pass 6, third review (blocker), and then the owner, 2026-09-14: the gate and the answerer must read one thing to
-  // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
-  // dial as asked for now, so full-auto asks nobody in shadow either.
-  // Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a card.
+  // The gate and the answerer must read one thing to decide whether anyone is asked, or one raises a card the other
+  // would not. That one thing is the dial as asked for, not the shadow state, so full-auto asks nobody in shadow
+  // either. Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a
+  // card.
   it('hands the pool whose work a task is and what an open worker starts with, and the gate which workers no sandbox holds', async () => {
     const b = await booted(), filed = (facts: { readonly ranAsPerson?: true }): string => {
       const id = b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement');

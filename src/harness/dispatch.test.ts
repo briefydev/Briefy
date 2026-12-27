@@ -29,7 +29,7 @@ import { learnKeptOut } from '../workers/kept-out.js';
 
 const on = (permission: Permission): ReturnType<typeof defineTool> => defineTool({ name: `t-${permission}`, description: '', schema: z.object({}), permission, cost: 'free', handler: () => Promise.resolve(toolOk('ran')) });
 
-/** Full-auto the owner has taken for this repo, as `shadowState` derives it from the one stored bit. */
+/** Full-auto the user has taken for this repo, as `shadowState` derives it from the one stored bit. */
 const LIVE: ShadowStatus = { state: 'live', line: '', mayConfirm: false };
 /** Full-auto asked for and not yet taken: the dial reads `full-auto`, `auto-edits` is what runs. */
 const SHADOW: ShadowStatus = { state: 'shadow', line: '3 of 4 agreed', mayConfirm: true };
@@ -200,8 +200,8 @@ describe('askingPermits', () => {
     expect(cards).toEqual([[{ input: { new_string: 'b' } }], []]);
   });
 
-  // The owner, 2026-11-30 (D1/D2): an edit `^Z` takes back runs unasked from auto-edits up; any other write keeps its card.
-  // 2026-12-15: a tool of the person's own server asked on every call, full-auto's too, with no way to stop it asking.
+  // An edit `^Z` takes back runs unasked from auto-edits up; any other write keeps its card. A tool of the person's own
+  // server must not ask on every call, full-auto's too, with no way to stop it asking.
   it('asks once for a tool whose card offers "always", and again for another tool, another repo or a plain yes', async () => {
     const asked: (readonly string[])[] = [];
     let answer = 'allow';

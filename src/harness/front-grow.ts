@@ -41,8 +41,8 @@ export const grownFirst = (growth: FrontOptions['growth'], signal: () => AbortSi
   return now === null ? null : raced(now, signal());
 };
 
-/** **A `+` box line gets its own stop** (the owner, 2026-11-30): it files with no model turn, so Esc — which stopped only
- *  the model's turn — reached nothing, and the ⚠ card its folder's setup raised stayed up. Each line runs in a stop of its
+/** **A `+` box line gets its own stop**: it files with no model turn, so an Esc that stopped only the model's turn
+ *  would reach nothing, and the ⚠ card its folder's setup raised would stay up. Each line runs in a stop of its
  *  own, which Esc (`stop`, by the turn it names or every one) and the attachment's own stop both reach. */
 export type BoxStops = {
   readonly line: <T>(turnId: string, work: (signal: AbortSignal) => Promise<T>) => Promise<T>;

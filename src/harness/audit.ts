@@ -1,11 +1,11 @@
-// **Security scanning under the proof rule** (plan step 3). Every scanner ships a database and weighs 100 MB or
-// more; the weight budget forbids one, and the owner's standing rule is proven findings, not noise. So Briefy runs
-// the audit the repo already has — `npm audit`, `pnpm audit`, `bun audit` — which reads the lockfile the developer
-// committed and asks the same advisory database their own `install` would. Nothing is bundled, nothing runs until
-// asked, and the finding is the ecosystem's own, not a guess a model made.
+// **Security scanning under the proof rule**. Every scanner ships a database and weighs 100 MB or more; the weight
+// budget forbids one, and a finding must be proven, not noise. So Briefy runs the audit the repo already has — `npm
+// audit`, `pnpm audit`, `bun audit` — which reads the lockfile the developer committed and asks the
+// same advisory database their own `install` would. Nothing is bundled, nothing runs until asked, and the finding is
+// the ecosystem's own, not a guess a model made.
 //
 // **On demand, and only reported.** A dependency advisory is a fact — a version range with a CVE — so it needs no
-// test to be true; but the plan's rule is that a finding **blocks** only when a test or a request proves it, and
+// test to be true; but the rule is that a finding **blocks** only when a test or a request proves it, and
 // `/audit` is that request. It surfaces what the audit found and never stands in the way of a merge on its own:
 // whether a range matters here is the developer's call, and a code-level security finding a review makes is held to
 // the same proof gate every other must-fix is (`prove.ts`).

@@ -118,7 +118,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // own limits join the fold before anything can spawn.
     deps.limits.attach(deps.repo, declared.limits);
     // The repo's own rules, `.briefy.json`'s `ask` list, are kept as rules of this repo: every worker and the chat are
-    // told them like the owner's own, and a line the team took out of the file takes its row with it.
+    // told them like the user's own, and a line the team took out of the file takes its row with it.
     teamRulesAt(deps, declared);
     const assign = independentReviewAssignments(createAssign({ store: deps.store, adapters, quota, outcomes, saved: deps.saved, save: deps.save, repoPolicy: () => declared.policy, ...deps.roles }), deps.store);
     // **One answerer**, for the questions a checkpoint carries and the ones a worker raises mid-turn: it remembers a late answer.
@@ -132,8 +132,8 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     const nobodyAsked = (by: { readonly open?: boolean | undefined } = {}): boolean => nobodyAskedFor(deps.profile()) && dialSettles(deps, by);
     const taint = createTaint({ store: deps.store, there: thereFor(deps.store) });
     const gate = permissionGate({ taint, store: deps.store, bus: deps.bus, asker: deps.asker, repo: deps.repo, profile: acting, dial: deps.profile, dialledHere: deps.dialledHere, unfenced: (ref) => ref.open === true || process.env['BRIEFY_JAIL'] === 'off' });
-    // **The daemon's browser, one per task** (row 2): a page a worker drives from inside its jail, on the hosts its
-    // brief names and the owner's permits. Offered only where an adapter can host the tool in this process: the SDK
+    // **The daemon's browser, one per task**: a page a worker drives from inside its jail, on the hosts its
+    // brief names and the user's permits. Offered only where an adapter can host the tool in this process: the SDK
     // worker can, a CLI on a socket cannot.
     const browsers = browsersOn(deps, acting); void heldNames(deps.repo, deps.store);
     // Your own CLIs that open only in a room join the pool and the rooms, and nothing else (rooms P3): each list is made
@@ -296,19 +296,19 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     // A goal that was running when the daemon stopped is picked back up: nothing else would land or report it. Once what the
     // restart carries on is queued again, so a goal never waits on a task that is about to go on (`goal-rest.ts`).
     goals.resume();
-    // Disposition decides what happens to a reviewed task (M16 16.4). It subscribes after the review loop, so a
+    // Disposition decides what happens to a reviewed task. It subscribes after the review loop, so a
     // fix task is already filed by the time it reads the verdict, and it merges through the same `mergeTask` the
     // developer types — same refusals, same dirty-checkout guard, nothing new that can reach outward.
     //
-    // **The asker rides with it** (P11): a merge briefy decides on its own is the one the owner most wants a
-    // rule to hold, and with no card to raise "don't merge to main without my permission" would have had nothing
-    // to do but refuse it. Same table as a worker's `git merge`, same card.
-    // **On GitHub, full-auto publishes** (row 1): push, PR, and the watch takes it to merged; elsewhere it merges here.
+    // **The asker rides with it**: a merge briefy decides on its own is the one the user most wants a
+    // rule to hold, and with no card to raise "don't merge to main without my permission" would have nothing to do but
+    // refuse it. Same table as a worker's `git merge`, same card.
+    // **On GitHub, full-auto publishes**: push, PR, and the watch takes it to merged; elsewhere it merges here.
     const road = createPrRoad({ store, bus, asker, curator, cwd: o.cwd, repo, publishing: publishingDoor(folder), ...(o.gh === undefined ? {} : { gh: o.gh }), dial: () => dial.profile, auto: () => inForce(dial.profile, sh.shadow()) === 'full-auto', start: tasks.start, front, worker: () => workers?.assign.roles('').find((r) => r.role === 'worker')?.model ?? '' });
     const disposition = createDisposition({ store, bus, pick: (text, options) => asker.ask(text, options, { dialTakes: true }), cwd: o.cwd, repo, profile: () => inForce(dial.profile, sh.shadow()), shadowed: () => sh.shadow() === 'shadow', merge: road.merge, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', resume: tasks.resume, join: tasks.join });
     dial.disposition = disposition;
-    // **The loop that ends re-explaining** (part E item 2): one subscriber, so nothing that emits a rejection, a
-    // review, a `/tell` or a reversal has to know it exists (R16). It proposes; the owner's `y` keeps.
+    // **The loop that ends re-explaining**: one subscriber, so nothing that emits a rejection, a review, a `/tell` or a
+    // reversal has to know it exists. It proposes; the user's `y` keeps.
     const loop = createLoop({ store, bus, curator, asker, repo, quiet: () => nobodyAskedFor(dial.profile) });
     dial.loop = loop;
     late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, giveBack, told, spilled] };

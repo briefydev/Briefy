@@ -119,8 +119,8 @@ const asksFirst = (o: Filing, id: string): boolean => {
   return ownDial(dial, { here: o.tasks.dialledHere() }) !== dial && taskIn(o.store, id)?.origin?.facts?.mayOpen === true;
 };
 
-/** Every dial, plan and manual included (the owner, 2026-11-30): the task starts now — its ack ends with the one
- *  command that always stops it. */
+/** Every dial, plan and manual included: the task starts now — its ack ends with the one command that always stops
+ *  it. */
 const startFork = (o: Filing, intent: Intent, task: Filed, fork: Fork): string => {
   const asks = asksFirst(o, task.id);
   if (asks) saidOnRow(o, task.id, ASKS_FIRST, 'declared');
@@ -154,7 +154,7 @@ const TAKEN_BACK = 'nothing was filed: the person took this line back with ^Z, s
 /** Said where no door files again (`moved` absent): the birth, and that the line has to be sent once more. */
 const SEND_AGAIN = 'this folder is a repo now — send the line again to file it there';
 
-/** The words a filing reads for the files dropped: the owner's line first — what goes again in a project made for it —
+/** The words a filing reads for the files dropped: the user's line first — what goes again in a project made for it —
  *  then the brief, where it says more. */
 const wordsOf = (input: string, said: Said): readonly string[] => (said.owner === undefined || said.owner === input ? [input] : [said.owner, input]);
 
@@ -179,8 +179,8 @@ const needsRepo = async (o: Filing, input: string, said: Said): Promise<string |
   return settled.value === '' ? SEND_AGAIN : `${settled.value} · ${SEND_AGAIN}`;
 };
 
-/** **The line filed in the project made for it** (the owner, 2026-11-30): in the same call, through the daemon's door into
- *  that folder, its ack first — the `+` tab reads the arrow — then what was made. The window that sent it moves there once
+/** **The line filed in the project made for it**: in the same call, through the daemon's door into that folder, its ack
+ *  first — the `+` tab reads the arrow — then what was made. The window that sent it moves there once
  *  it is filed (`repo.chosen`, `filed`), after its turn, with nothing sent again; a phone's line is filed too. Stopped
  *  before it filed, what was made for it is taken back, and nothing is filed. */
 const filedThere = async (o: Filing, at: MadeAt, line: { readonly input: string; readonly said: Said }, made: string): Promise<string> => {
@@ -205,7 +205,7 @@ const refiled = async (o: Filing, input: string, said: Said, { born }: Born): Pr
  *  `implement`, never read off the words. */
 export type Said = {
   /** The door this line came through and its turn, kept with every row it files (`memory/work-origin.ts`). */ readonly origin: Origin;
-  /** Original owner words, carried by the filing door rather than recovered from its rewritten task. */
+  /** Original user words, carried by the filing door rather than recovered from its rewritten task. */
   readonly owner?: string;
   /** The tracker issue it is filed for, from the issue intake (`issues.ts`, `linear.ts`): kept with its row. */
   readonly issue?: IssueRef;
@@ -259,8 +259,8 @@ const namesHere = (line: string, folder: string): boolean => {
 };
 
 /** A project of its own for the line, made where it was typed, and the line filed there — the filer's choice, also where
- *  the line names this one: that is said beside the ack, never a refusal (the owner, 2026-12-05). Its folder is called
- *  what the chat named it (`new: <name>`, `project-place.ts newProjectName`), else by the day. */
+ *  the line names this one: that is said beside the ack, never a refusal. Its folder is called what the chat named it
+ *  (`new: <name>`, `project-place.ts newProjectName`), else by the day. */
 const newProject = async (o: Filing, l: { readonly input: string; readonly said: Said; readonly here: Said; readonly typedIn: string }): Promise<string> => {
   const note = namesHere(l.said.owner ?? l.input, l.typedIn) ? `\nnote: the line names ${basename(l.typedIn)}, the project it was typed in` : '';
   const told: { at: MadeAt | null } = { at: null };
@@ -303,10 +303,10 @@ const headOf = (repo: string): Promise<Result<string, Error>> => {
   return asked;
 };
 
-/** **Files the line names from outside the project are copied in first** (Track 1, the owner 2026-11-29; with no card,
- *  2026-11-30), in a repo Briefy made, and committed — so the commit the task forks from has them, and the line and the
- *  brief name them by their place in the project, never where the originals live. In your own repo they are read where
- *  they are (`project-files.ts`). `carded`: the copy-in went ahead, so the rest of the filing is the copy's (`cards`). */
+/** **Files the line names from outside the project are copied in first**, with no card, in a repo Briefy made, and
+ *  committed — so the commit the task forks from has them, and the line and the brief name them by their place in the
+ *  project, never where the originals live. In your own repo they are read where they are (`project-files.ts`).
+ *  `carded`: the copy-in went ahead, so the rest of the filing is the copy's (`cards`). */
 type Taken = { readonly input: string; readonly said: Said; readonly carded?: true };
 const copiedFor = async (o: Filing, input: string, said: Said): Promise<Result<Taken, string>> => {
   if (said.person !== true) return ok({ input, said });

@@ -69,9 +69,9 @@ export const foundLines = (findings: readonly Finding[]): readonly string[] =>
 /** The same finding said again: its file and its claim, whatever line it has moved to. */
 const restates = (a: Finding, b: Finding): boolean => a.path === b.path && a.claim.trim() === b.claim.trim();
 
-/** **A blocker the owner overruled stays overruled** (S146): a re-check went on raising one the owner had decided
- *  against (task #429). `found` with each finding of `had` the owner overruled kept: restated, it is marked superseded
- *  again; not restated, it is carried, so the next verdict does not wipe the record. */
+/** **A blocker the user overruled stays overruled**, or a re-check goes on raising one the user has decided against.
+ *  `found` with each finding of `had` the user overruled kept: restated, it is marked superseded again; not restated,
+ *  it is carried, so the next verdict does not wipe the record. */
 export const supersededKept = (had: readonly Finding[], found: readonly Finding[]): readonly Finding[] => {
   const over = had.filter((f) => f.superseded !== undefined);
   const marked = found.map((f) => {

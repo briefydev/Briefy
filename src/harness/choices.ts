@@ -169,12 +169,12 @@ export const carriedFrom = (typedIn: string, to: string, { own, atMachine }: { r
 /** An adapter chosen without a model: what the worker model's line picks the model on. */
 const bare = (chosen: string): boolean => chosen !== '' && splitIdentity(chosen).model === '';
 
-/** **A model chosen for one role, for one folder** (16.5b), written back through the same `save` — by folder like the
+/** **A model chosen for one role, for one folder**, written back through the same `save` — by folder like the
  *  edges above. An empty model clears the choice rather than storing '': the row goes back to the precedence.
  *  The worker's `opus`, `sonnet` or `haiku` is the worker model (`worker-model.ts`), not an identity: it is kept apart,
  *  and a named model and a line clear each other, so the last word you gave is the one in force — `auto` clears both.
- *  An adapter chosen without a model (`/role worker <key adapter>`) leaves the model to the line, so the two stand
- *  side by side (the owner, 2026-10-18). Written over what the folder runs on (`rolesIn`): its shared chat stays. */
+ *  An adapter chosen without a model (`/role worker <key adapter>`) leaves the model to the line, so the two stand side
+ *  by side. Written over what the folder runs on (`rolesIn`): its shared chat stays. */
 export const roleChooser = (shared: Keyed, folder: string) => (role: Role, model: string): Promise<void> => shared.save((config) => {
   const now = config.roles, here = rolesIn(config, folder);
   const line = role === 'worker' ? asWorkerModel(model) : null;

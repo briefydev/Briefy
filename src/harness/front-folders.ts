@@ -1,7 +1,7 @@
-// **The user's other folders, in the chat's state** (task row 99). The owner typed "lets start with the growth strategy"
-// in an empty folder while the strategy's notes sat in another of their folders, which the daemon knew and the chat was
-// never told: it asked which product, guessed one, and a worker wrote a generic document. One line a turn now names the
-// folders the daemon knows, those keeping notes for agents first, so the model can read the one the line is about.
+// **The user's other folders, in the chat's state**. A line typed in an empty folder can be about notes that sit in
+// another of the user's folders, which the daemon knows: a chat never told of it would guess at the subject, and a
+// worker write a generic document. One line a turn names the folders the daemon knows, those keeping notes for agents
+// first, so the model can read the one the line is about.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { attempt } from '../core/result.js';

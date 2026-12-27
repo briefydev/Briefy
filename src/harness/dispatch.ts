@@ -40,9 +40,9 @@ const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && !
 const lineAsked = (tool: Tool, input: unknown, ctx: ToolContext, permission: Permission): boolean =>
   permission === 'yours' || (permission === 'outward' && tool.namedBy?.(input, ctx.turnLine ?? '') === true);
 
-/** **A change `^Z` takes back** (the owner, 2026-11-30, D1/D2): the chat's own edit of a file in its folder, kept as it
- *  was before the turn's first change (`own-door.ts keepNow`). Auto-edits is the dial's word for edits with no card, so
- *  from auto-edits up it runs unasked; at manual it is a card, as every write is; plan changes nothing. */
+/** **A change `^Z` takes back**: the chat's own edit of a file in its folder, kept as it was before the turn's first
+ *  change (`own-door.ts keepNow`). Auto-edits is the dial's word for edits with no card, so from auto-edits up it runs
+ *  unasked; at manual it is a card, as every write is; plan changes nothing. */
 export type UndoableEdit = Tool & { readonly undoable: (raw: unknown, cwd: string) => boolean | Promise<boolean> };
 /** Whether this call is such an edit: the tool says so of the place it changes (`tools/own.ts freeEdit`). */
 const marked = (tool: Tool): tool is UndoableEdit => 'undoable' in tool && typeof tool.undoable === 'function';

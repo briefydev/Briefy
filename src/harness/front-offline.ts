@@ -1,7 +1,7 @@
-// **The chat's plan at its limit** (S128): on a plan limit the chat retried every ~20 s, ~20 times, turn.error +
-// login.lapsed each time, while the owner had answered "Wait". While the chat's plan is shut nothing goes to it by
-// itself: the limit card's answer moves the chat off the plan (your key lent, `spill.ts`), or the plan opens again
-// (its reset, or its word that it answers).
+// **The chat's plan at its limit**: the chat must not retry every ~20 s, with a turn.error and a login.lapsed each
+// time, when the user has answered "Wait". While the chat's plan is shut nothing goes to it by itself: the limit card's
+// answer moves the chat off the plan (your key lent, `spill.ts`), or the plan opens again (its reset, or its word that
+// it answers).
 import type { EventBus } from '../core/events.js';
 import { KEYS } from '../providers/keys.js';
 

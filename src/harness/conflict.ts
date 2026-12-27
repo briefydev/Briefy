@@ -22,7 +22,7 @@ const STOP = { kill: 'stops it and keeps the branch' } as const;
 const HOLDS = 'holds: the worker goes on with it';
 
 /** The sides a report names in `conflict_sides`, as the brief asks, each a choice on its card — never cut out of the
- *  conflict's prose; none where it names fewer than two, and the owner says which holds in words. */
+ *  conflict's prose; none where it names fewer than two, and the user says which holds in words. */
 export const sidesOf = (r: Report): readonly string[] => {
   const sides = [...new Set((r.conflict_sides ?? []).map((s) => s.trim()))].filter((s) => s !== '' && !(s in STOP));
   return sides.length > 1 ? sides : [];

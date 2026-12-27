@@ -139,8 +139,8 @@ export const hunksFor = (store: Store, repo: string, id: string, only?: string):
   });
 
 /** **A review is told of the lock files a change holds** (`changes.ts quietIn`): their bodies stay out of every read,
- *  and a person's view names none (the owner, 2026-09-24), but whoever judges the change must know they are in it. Not
- *  on a merge's resolutions, which read a log and no range's files. */
+ *  and a person's view names none, but whoever judges the change must know they are in it. Not on a merge's
+ *  resolutions, which read a log and no range's files. */
 const quietRead = async (repo: string, read: Read, over: { readonly command: readonly string[]; readonly range: string }): Promise<readonly Changed[]> =>
   read === 'review' && over.command[0] === 'diff' ? quietIn(git, repo, over.range) : [];
 

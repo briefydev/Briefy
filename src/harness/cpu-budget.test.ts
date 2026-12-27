@@ -1,6 +1,5 @@
-// The owner, 2026-10-28: "CPU budget + pause". Task #2300's worker ran a model server in its checkout for hours, the
-// machine sat at a load of 13 to 48, and every check and queue run went red on time. A played machine here: each look
-// is a minute, and each process spends what the case gives it.
+// A worker can run a model server in its checkout for hours, with the machine at a load of 13 to 48 and every check and
+// queue run red on time. A played machine here: each look is a minute, and each process spends what the case gives it.
 import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/events.js';
 import type { Count } from '../core/limits.js';

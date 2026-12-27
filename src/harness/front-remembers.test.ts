@@ -152,8 +152,8 @@ const replayed = async (b: Booted): Promise<readonly string[]> => {
 };
 
 describe('a folder made again under a gone folder’s name', () => {
-  // The owner's `V_Test` (2026-10-09): made at 19:51, it opened on the chat the deleted `V_test` had 18 days before —
-  // a gone folder's rows match its name case-blind, and a folder deleted on disk leaves no mark that ends its chat.
+  // A new `V_Test` must not open on the chat a deleted `V_test` had — a gone folder's rows match its name case-blind,
+  // and a folder deleted on disk leaves no mark that ends its chat.
   it('opens on an empty chat: what was said before the folder was made is neither replayed nor carried', async () => {
     const [cwd, db] = await onStore();
     const gone = repoKey(cwd).toUpperCase();

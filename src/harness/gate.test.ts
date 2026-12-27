@@ -1,6 +1,6 @@
-// The gate files each waiting task in its rank (S58): the load fix every other task waited on sat `2nd for a slot` while
-// two new builds took the slots it wanted. Read off the row as the semaphore sees it — a heal, a review, a fix, a build
-// — with the owner's `/first` over all of them, and each row says the rank it waits in.
+// The gate files each waiting task in its rank, or a fix every other task waits on sits `2nd for a slot` while two new
+// builds take the slots it wants. Read off the row as the semaphore sees it — a heal, a review, a fix, a build
+// — with the user's `/first` over all of them, and each row says the rank it waits in.
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { doorBlock, doorsFull } from '../workers/env.js';
 import { createSemaphore } from '../core/semaphore.js';
