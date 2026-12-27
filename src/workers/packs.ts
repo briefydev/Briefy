@@ -4,11 +4,10 @@
 // lowered it by 8 to 11.5 points (SkillsBench, arXiv 2602.12670). So a pack is Briefy's own: a folder it ships, never
 // fetched and never written by a worker, and handed to every worker started in a repo in the way its CLI takes one.
 //
-// **A repo that names none gets every pack Briefy ships** (the owner, 2026-11-29: "always think as a new user who would
-// use briefy for different purpose"). A person who opens Briefy in a folder of clips to make a Reel never writes a
-// `.briefy.json`, and was handed no video know-how at all. A repo narrows the list by naming packs
-// (`"packs": ["video"]`), or turns them off with `"packs": []`. Each skill says when to use it and when not to, so a
-// worker on code reads past the film ones.
+// **A repo that names none gets every pack Briefy ships**. A person who opens Briefy in a folder of clips to make a
+// Reel never writes a `.briefy.json`, and would be handed no video know-how at all. A repo narrows the list by naming
+// packs (`"packs": ["video"]`), or turns them off with `"packs": []`. Each skill says when to use it and when not to,
+// so a worker on code reads past the film ones.
 //
 // The same test found one to three focused skills help most and long cover-everything text hardly at all, and a test
 // of video agents found written editing advice made no real difference: a pack is steps, the limits the work is held

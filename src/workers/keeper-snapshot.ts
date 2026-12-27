@@ -1,11 +1,10 @@
-// The room holder runs from a copy of the code nothing changes (scale step 3, design §4.4 and §7 B1; the owner
-// 2026-10-22: "Bundle, keep 3"). Started over the checkout, a holder read modules from it all its life — a thread, a
-// lazy import — so a pull or an update changed a holder halfway through its rooms. Now:
+// The room holder runs from a copy of the code nothing changes. Started over the checkout, a holder reads modules from
+// it all its life — a thread, a lazy import — so a pull or an update would change it halfway through its rooms. So:
 // - the compiled binary: the version's own file (`~/.local/share/briefy/versions/<v>/briefy`), never the install's link,
 //   which an update moves; the updater keeps every version a holder runs from (`clients/self-update.ts`);
 // - over the sources: one bundle of the holder and its threads under `~/.briefy/holders/<hash>`, named by its bytes,
 //   so the same code is the same folder; the newest three are kept, and any a holder still runs from;
-// - `scale.holderBundle` off: the checkout itself, as before.
+// - `scale.holderBundle` off: the checkout itself.
 // No token or key is in a bundle: the holder asks the daemon for them at the call, as it always has.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';

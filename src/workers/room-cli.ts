@@ -33,9 +33,9 @@ export const readyCli = async (o: { readonly cli: string; readonly file: string 
  *  after its program died is given none. */
 export const firstPrompt = (o: { readonly first?: string | undefined }): readonly string[] => (o.first === undefined ? [] : ['--', o.first]);
 
-/** What the `+` form chose for a session the room begins (the owner, 2026-10-01): its model, by the CLI's `--model`,
- *  and its effort, by the flag the CLI names it with. A session taken up again keeps its own model, and a model you
- *  chose inside with the CLI's `/model` is never put back (the review, 2026-10-01), so a door passes the model on a new
- *  one only; an effort a resume drops is the door's to pass again (`claude-room.ts roomArgs`). */
+/** What the `+` form chose for a session the room begins: its model, by the CLI's `--model`, and its effort, by the
+ *  flag the CLI names it with. A session taken up again keeps its own model, and a model you chose inside with the
+ *  CLI's `/model` is never put back, so a door passes the model on a new one only; an effort a resume drops is the
+ *  door's to pass again (`claude-room.ts roomArgs`). */
 export type Chosen = { readonly model?: string | undefined; readonly effort?: string | undefined };
 export const chosenFlags = (o: Chosen, effort: (level: string) => readonly string[]): readonly string[] => [...(o.model === undefined ? [] : ['--model', o.model]), ...(o.effort === undefined ? [] : effort(o.effort))];

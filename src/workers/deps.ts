@@ -51,8 +51,8 @@ const INSTALLED = new Set(['node_modules', '.venv', 'venv', 'vendor', '.bundle',
  *  imports it. */
 export type Ignored = (name: string) => Promise<boolean>;
 
-/** A folder, or a link to one: a second checkout's install is often a link to the first's (2026-10-14, the bench's own).
- *  Read as nothing, the sibling clone copied the link, and the worker's checks wrote into the owner's install. */
+/** A folder, or a link to one: a second checkout's install is often a link to the first's. Read as nothing, the sibling
+ *  clone would copy the link, and the worker's checks would write into the user's install. */
 const aFolder = (dir: string, e: Dirent): boolean => {
   if (!e.isSymbolicLink()) return e.isDirectory();
   const target = attempt(() => statSync(join(dir, e.name)));
@@ -69,8 +69,8 @@ export const installedDirs = async (repo: string, ignored: Ignored): Promise<rea
 };
 
 /** Linked a package at a time into a folder of the checkout's own, never as one link: what runs there writes into
- *  it — Vite's `.vite`, a bundler's `.cache` — and in the jail a write through a link into the owner's own packages
- *  is refused (measured: Vite 8 answered 504 for every dependency). So the owner's caches are not linked either —
+ *  it — Vite's `.vite`, a bundler's `.cache` — and in the jail a write through a link into the user's own packages is
+ *  refused (measured: Vite 8 answered 504 for every dependency). So the user's caches are not linked either —
  *  the checkout makes its own, and never reads theirs — only the packages, and the `.bin` and `.pnpm` they run from. */
 export const SPREAD = 'node_modules';
 /** What a folder of package links carries, naming where its packages are: how it is read back as linked, empty or not. */
@@ -250,7 +250,7 @@ export const withShared = (c: Compiled, installed: Installed): Compiled => {
 };
 
 /** The folder cloned, copy-on-write, or false where this disk (or this platform's `cp`) cannot: nothing half made
- *  is left behind for a link to trip over. A link given is followed (`-H`): a copy of the link is the owner's folder.
+ *  is left behind for a link to trip over. A link given is followed (`-H`): a copy of the link is the user's folder.
  *  `full`: copied whole where it cannot be cloned, as macOS's `cp` does anyway, and a folder alone, never a link. */
 export const cloned = async (from: string, to: string, o: { readonly full?: true } = {}): Promise<boolean> => {
   const full = o.full === true, follow = full ? [] : ['-H'];
@@ -393,9 +393,9 @@ export type Git<E = unknown> = (cwd: string, args: readonly string[]) => Promise
 const LISTED = 'worktree ';
 
 /** **Where the repo's packages are installed**: its own checkout, or a checkout of it that has them — a task's, whose
- *  worker installed them. Work that lands on GitHub leaves the owner's checkout with none, and every film of the
- *  owner's run of 2026-09-26 died "the app exited before it answered". `exact` is an install made from this checkout's
- *  lockfile (`madeFor`); `any` is any complete one, the owner's own first. */
+ *  worker installed them. Work that lands on GitHub leaves the user's checkout with none, and an app started there
+ *  would exit before it answers. `exact` is an install made from this checkout's lockfile (`madeFor`); `any` is any
+ *  complete one, the user's own first. */
 export const installsFor = async (git: Git, repo: string, o: { readonly name: string; readonly dir: string }): Promise<{ readonly exact: string | null; readonly any: string | null }> => {
   const listed = await git(repo, ['worktree', 'list', '--porcelain']);
   const trees = listed.ok ? listed.value.split('\n').filter((l) => l.startsWith(LISTED)).map((l) => l.slice(LISTED.length)) : [];

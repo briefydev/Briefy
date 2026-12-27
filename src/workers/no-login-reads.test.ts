@@ -1,7 +1,7 @@
-// **No Briefy code reads a CLI's own login** (task row 106, the owner's proof, ORDER 4). Anthropic: "developers may not
-// collect, store, or intermediate Claude.ai credentials or session tokens"; OpenAI: "treat `~/.codex/auth.json` like a
-// password". Each line of Briefy's own source is read here — comments aside, tests aside — for the ways it once read
-// them: the Keychain item through `security`, a CLI's login file opened, a long-lived Claude token handed to a CLI.
+// **No Briefy code reads a CLI's own login**. Anthropic: "developers may not collect, store, or intermediate Claude.ai
+// credentials or session tokens"; OpenAI: "treat `~/.codex/auth.json` like a password". Each line of Briefy's own
+// source is read here — comments aside, tests aside — for the ways it could read them: the Keychain item through
+// `security`, a CLI's login file opened, a long-lived Claude token handed to a CLI.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

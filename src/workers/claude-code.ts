@@ -351,12 +351,12 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         ...claudeExecutable(),
         cwd: o.cwd,
         tools: { type: 'preset', preset: 'claude_code' },
-        // **The CLI's own system prompt** (the owner's speed drive, 2026-09-25). Left out, the SDK sends a minimal
-        // prompt with no working directory and no git status — measured live: "NONE / NO" where the preset says
-        // the checkout and its status — so every worker began by asking the shell `pwd && ls && git status`.
-        // `excludeDynamicSections` moves that per-checkout context into the first message, which leaves the
-        // system prompt byte-identical across worktrees: parallel workers read one prompt cache instead of each
-        // paying for its own (the docs' own words: worktrees otherwise "miss each other's cache").
+        // **The CLI's own system prompt**. Left out, the SDK sends a minimal prompt with no working directory and no
+        // git status — measured live: "NONE / NO" where the preset says the checkout and its status — so every worker
+        // would begin by asking the shell `pwd && ls && git status`. `excludeDynamicSections` moves that per-checkout
+        // context into the first message, which leaves the system prompt byte-identical across worktrees: parallel
+        // workers read one prompt cache instead of each paying for its own (the docs' own words: worktrees otherwise
+        // "miss each other's cache").
         systemPrompt: { type: 'preset', preset: 'claude_code', excludeDynamicSections: true },
         // Not in its tool list (row 9): a worker starts no agents of its own — the hook refuses the call too, for a
         // session that names the tool anyway — nor is it offered the CLI's tools that are no worker's (decision 26).
@@ -389,12 +389,12 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         ...(o.textOnly === true ? textOnlyReach(o.model) : {}),
         additionalDirectories: [o.cwd],
         // Fast mode is a launch setting on this path (the vendor's `-p` rule); the account may still refuse it, and
-        // the session's init says why (`extra_usage_disabled` on the owner's plan, 2026-09-25).
+        // the session's init says why (such as `extra_usage_disabled`).
         includePartialMessages: true,
         strictMcpConfig: true,
-        // **No `maxBudgetUsd`** (task row 75). The CLI holds a plan login to it at list price — `--max-budget-usd
-        // 0.0001` on the owner's Max login ended `error_max_budget_usd` (2.1.291, 2026-10-06) — so its $5 stopped a
-        // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
+        // **No `maxBudgetUsd`**. The CLI holds a plan login to it at list price — `--max-budget-usd
+        // 0.0001` on a Max login ended `error_max_budget_usd` (2.1.291) — so a ceiling here would stop a session nobody
+        // pays for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
     const opened = (): ClaudeQuery => { const on = { ...options, env: { ...env, ...ownEnv }, ...settingsWith(flags, setup) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };

@@ -46,9 +46,9 @@ describe('describePermission', () => {
   });
   it("keeps the worker's own home apart from every other home", () => {
     // The worker's own private vendor home is not outside anything: Briefy made it, the jail keeps it writable,
-    // and the CLI keeps its sessions and its own plan documents there. Reading it as OUTSIDE raised the one card
-    // no dial lifts, so full-auto stopped on Briefy's own plumbing (the owner, 2026-09-04, #49). Rooted in `/usr`,
-    // which is no scratch: under `/tmp` every one of these would be the jail's scratch.
+    // and the CLI keeps its sessions and its own plan documents there. Read as OUTSIDE, it would raise the one card no
+    // dial lifts, and full-auto would stop on Briefy's own plumbing. Rooted in `/usr`, which is no scratch: under
+    // `/tmp` every one of these would be the jail's scratch.
     const own = '/usr/h/vendor/w-1';
     expect(describePermission('Edit', { file_path: `${own}/plans/a.md` }, '/usr/h/worktrees/r/slot-1', own).blastRadius).toBe("one file in this worker's own home");
     // Every other home stays outside: another worker's, and the daemon's own store beside it.

@@ -1,5 +1,5 @@
-// What a process really holds (scale step 5; the owner 2026-10-23: "System call"): macOS's physical footprint — what
-// `footprint` and `vmmap` print — counts compressed pages that resident size drops, and the weigher books it.
+// What a process really holds: macOS's physical footprint — what `footprint` and `vmmap` print — counts compressed
+// pages that resident size drops, and the weigher books it.
 import { spawn } from 'node:child_process';
 import { describe, expect, vi } from 'vitest';
 import { onHost } from './jail-fixture.js';

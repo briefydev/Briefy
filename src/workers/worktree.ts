@@ -87,9 +87,9 @@ const configuredIdentity = async (repo: string, scope: readonly string[] = []): 
 export const IDENTITY_FAILED = 'briefy could not set its name for commits in this project';
 
 /** `git config --local` outside a repository exits 128 with a sentence about `--local`: git's way of saying there
- *  is no repo here, which `missingConfig` (exit 1, "no such key") does not read. The owner's recreated folder
- *  had no `.git` yet, and the task row printed the execFile dump (2026-09-15). Every other failure is git's own
- *  reason, one line — never the command echoed back (R17). `folderState` spawns twice, on the error path only. */
+ *  is no repo here, which `missingConfig` (exit 1, "no such key") does not read. A recreated folder may have no `.git`
+ *  yet, and the task row must not print the execFile dump. Every other failure is git's own reason, one line — never
+ *  the command echoed back. `folderState` spawns twice, on the error path only. */
 /** A folder git has never seen, asked for a branch: what every path says, and the one way in it names. */
 export const NOT_A_PROJECT = 'this folder is not a git project yet — /init sets one up';
 const noRepoOr = async (repo: string, e: Error): Promise<Error> => {
@@ -245,7 +245,7 @@ const pinnedAt = async (folder: string, repo: string, o: Cut): Promise<Result<st
 };
 
 export const createWorktree = async (repo: string, want: string, rules: Compiled, o: Cut = {}): Promise<Result<Worktree, Error>> => {
-  // A repo with no commits yet has no HEAD to fork from: it is born first (R27, the owner's empty repo).
+  // A repo with no commits yet has no HEAD to fork from: it is born first.
   const born = await ensureBorn(repo);
   if (!born.ok) return born;
   const from = await commitAt(repo, o.from ?? 'HEAD');

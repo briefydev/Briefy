@@ -197,8 +197,8 @@ describe('a headless turn, off the vendor’s own stream', () => {
     expect(ended).toEqual(['toolu_bg']);
   });
 
-  // The owner, 2026-10-23 ("everything should look alive"): the estimate between is said too, for the pane to count up as
-  // the chat's row does; it was the chat's alone before. A sub-agent's thought is still its own.
+  // The estimate between is said too, for the pane to count up as the chat's row does. A sub-agent's thought is still
+  // its own.
   it('says where its own thought opens, the estimate as it moves, and where it ends — nothing of a sub-agent’s', () => {
     const marks: Marks = { costSoFar: 0, sessionId: SESSION_ID, context: null };
     const base = { uuid: '00000000-0000-0000-0000-000000000000', session_id: SESSION_ID } as const;
@@ -220,8 +220,8 @@ describe('a headless turn, off the vendor’s own stream', () => {
     ]);
   });
 
-  // The owner, 2026-10-23: "everything should look alive" — a 150-line file streamed 754 pieces of its input over 25 s,
-  // and the pane read `quiet`. A 60-line Write as the CLI streamed it (2.1.309, recorded that day), its clock the
+  // A file being written streams its input for many seconds (a 150-line one, 754 pieces over 25 s), and the pane must
+  // not read `quiet` for them. A 60-line Write as the CLI streamed it (2.1.309, recorded), its clock the
   // recording's: the call is said from its first byte, named once its path is whole, its lines counted as they come —
   // and the pane never stands still much longer than the CLI's own longest gap.
   it('says the call its model is writing as the CLI streams it, from a recorded write', () => {
@@ -258,11 +258,11 @@ describe('a headless turn, off the vendor’s own stream', () => {
     expect(piece('\\necho 3')).toEqual([{ type: 'calling', id: 'c1', name, input: {}, lines: 4 }]);
   });
 
-  // Design #286 slice 10: a command sent to the background answers at launch, and its notification is its end.
-  // The stream is the host's own, in its order (Claude Code 2.1.300, the owner's probe on this Mac, 2026-10-16 05:06
-  // IST, `claude -p --output-format stream-json --verbose`). Its ids and words are as quoted; a field the SDK type
-  // requires and the quote left out (uuid, session_id, description) is filled, and the two turn results are the
-  // recorded turn's own. The quote elided the notification's summary, so `SUMMARY` stands in for it.
+  // A command sent to the background answers at launch, and its notification is its end. The stream is the host's own,
+  // in its order (Claude Code 2.1.300, a recorded run of `claude -p --output-format stream-json --verbose`). Its ids
+  // and words are as quoted; a field the SDK type requires and the quote left out (uuid, session_id, description) is
+  // filled, and the two turn results are the recorded turn's own. The quote elided the notification's summary, so
+  // `SUMMARY` stands in for it.
   describe('a Bash call started in the background, as the host streams it', () => {
     const ID = 'toolu_01Wyaj8xSC1vCr9Zzr3rgiTi';
     const TASK_ID = 'b7js00dpy';
@@ -663,8 +663,8 @@ describe('a turn the client starts by itself (p15-park find a)', () => {
 });
 
 describe('the vendor’s own rate-limit signal', () => {
-  // Kept on the owner's daemon (2026-10-02): `resetsAt` 1791277200 — seconds, 2026-10-06. Read as milliseconds against
-  // `Date.now()` (`harness/quota.ts`), a window the vendor shut was over before it began, and no backoff ever held.
+  // A recorded `resetsAt`, 1791277200, is in seconds. Read as milliseconds against `Date.now()` (`harness/quota.ts`), a
+  // window the vendor shut would be over before it began, and no backoff would ever hold.
   it('says when the window reopens in milliseconds, as everything that reads it does', () => {
     const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
     const shut: SDKMessage = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_791_277_200, rateLimitType: 'seven_day', utilization: 1 }, uuid: '00000000-0000-0000-0000-000000000000', session_id: SESSION_ID };
@@ -679,8 +679,8 @@ describe('the vendor’s own rate-limit signal', () => {
   });
 });
 
-// Task row 75: a turn's dollars are booked only where they were billed. On the owner's Max login (2026-10-06) the init
-// said `apiKeySource: 'none'`, the rate limit `isUsingOverage: false`, and the result still priced the turn at list.
+// A turn's dollars are booked only where they were billed. On a Max login the init said `apiKeySource: 'none'`, the
+// rate limit `isUsingOverage: false`, and the result still priced the turn at list.
 describe.each([false, true])('dollars only where they were billed (cumulative %s)', (cumulative) => {
   const ZERO = '00000000-0000-0000-0000-000000000000';
   const init = (apiKeySource: ApiKeySource): SDKMessage => ({ type: 'system', subtype: 'init', apiKeySource, claude_code_version: '2.1.291', cwd: '/tmp/wt', tools: [], mcp_servers: [], model: 'claude-opus-5', permissionMode: 'default', slash_commands: [], output_style: 'default', skills: [], plugins: [], uuid: ZERO, session_id: SESSION_ID });

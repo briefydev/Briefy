@@ -16,11 +16,11 @@ const FILE_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', '
 const isPlace = (path: string): boolean => existsSync(`/${path.split('/')[1] ?? ''}`);
 /** How far a call reaches. `own` is this worker's private vendor home — the directory Briefy made for it and
  *  the jail already keeps writable (`jail.ts` `vendor`). The CLI keeps its sessions, its cache and its own plan
- *  documents there, so every one of those writes read as "OUTSIDE the worktree", irreversible — and that is the
- *  one card no dial lifts, so full-auto stopped on Briefy's own plumbing (the owner, 2026-09-04, #49). It is not
- *  outside anything: it is the worker's own. Every other home stays outside, this daemon's and another worker's
- *  included. `scratch` is the temp folders the jail keeps writable for every process (`jail.ts` `scratchDirs`): a log,
- *  a probe or a backup in `/tmp` was "OUTSIDE the worktree" and asked more than 40 cards in one night (#192–#218). */
+ *  documents there, and read as "OUTSIDE the worktree", irreversible, every one of those writes would raise the one
+ *  card no dial lifts: full-auto would stop on Briefy's own plumbing. It is not outside anything: it is the worker's
+ *  own. Every other home stays outside, this daemon's and another worker's included. `scratch` is the temp folders the
+ *  jail keeps writable for every process (`jail.ts` `scratchDirs`): a log, a probe or a backup in `/tmp` read as
+ *  "OUTSIDE the worktree" would ask a card each time. */
 type Reach = 'worktree' | 'own' | 'scratch' | 'outside';
 /** Passed by callbacks in the daemon: its environment is not the worker's environment. */
 type PermissionSpace = Pick<Jail, 'scratch' | 'goalFiles'> & { readonly own?: string };
@@ -93,13 +93,13 @@ export const namedIn = (input: unknown): readonly string[] => {
 
 /** The worktrees live at `<home>/worktrees/<repo>-<hash>/<slot>/…` (workers/worktree.ts): the two segments after the
  *  root are the worktree, and what follows is the path the worker means. */
-/** A path inside a worktree, as the worker sees it — `src/a.ts`, never `/Users/…/worktrees/<repo>/<slot>/src/a.ts`:
- *  on the owner's worker screen every write row was the same forty-five characters of prefix and an ellipsis
- *  (2026-09-02). A target that is not under the worktrees root — a command, a pattern, a path outside — is untouched.
+/** A path inside a worktree, as the worker sees it — `src/a.ts`, never `/Users/…/worktrees/<repo>/<slot>/src/a.ts`, or
+ *  every write row on a worker's screen is the same forty-five characters of prefix and an ellipsis. A target that is
+ *  not under the worktrees root — a command, a pattern, a path outside — is untouched.
  *
  *  A checkout is `<root>/<repo-hash>/<branch>/…`, and the branch is two segments when it is Briefy's own
- *  (`briefy/slot-…`, `briefy/task-N`): counting two segments off the front left the slot on every row — `read
- *  slot-61465-5adaed6d-1/src/app.js` on the owner's screen (2026-09-14, W3). The slug is plumbing, not narrative. */
+ *  (`briefy/slot-…`, `briefy/task-N`): counting two segments off the front would leave the slot on every row: `read
+ *  slot-61465-5adaed6d-1/src/app.js`. The slug is plumbing, not narrative. */
 export const inWorktree = (target: string): string => {
   const root = `${paths.worktrees}/`;
   if (!target.startsWith(root)) return target;
@@ -113,10 +113,10 @@ export const inWorktree = (target: string): string => {
  *  call that merely runs long is not one (design #286 slice 10). */
 export const inBackground = (input: unknown): boolean => typeof input === 'object' && input !== null && 'run_in_background' in input && input.run_in_background === true;
 
-/** The vendor's structured-output call is the worker's report, not a tool: it reads as a note saying the summary
- *  (`struc` with nothing after it was the owner's worker screen, 2026-09-02). Briefy's own API worker hands its report
- *  back through a `report` call (`workers/raw-tools.ts REPORT_TOOL`): it drew as `⏺ Repor` (2026-10-13). A report
- *  does nothing, so the judge reads it as nothing done (S95): one reading for the screen and the rules (R7). */
+/** The vendor's structured-output call is the worker's report, not a tool: it reads as a note saying the summary, never
+ *  as `struc` with nothing after it. Briefy's own API worker hands its report back through a `report` call
+ *  (`workers/raw-tools.ts REPORT_TOOL`), read the same way. A report does nothing, so the judge reads it as nothing
+ *  done: one reading for the screen and the rules. */
 export const isReport = (name: string): boolean => name === 'report' || name.toLowerCase().startsWith('structured');
 
 export const targetOf = (input: unknown): string => inWorktree((namedIn(input)[0] ?? '').replace(/\s+/gu, ' '));

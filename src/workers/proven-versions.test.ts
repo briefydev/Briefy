@@ -1,4 +1,4 @@
-// The CLI versions proved on this machine, kept in one file of the home (`proven-versions.ts`; the owner, 2026-11-28).
+// The CLI versions proved on this machine, kept in one file of the home (`proven-versions.ts`).
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

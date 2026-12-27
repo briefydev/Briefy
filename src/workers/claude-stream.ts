@@ -93,10 +93,9 @@ export type Marks = Denied & {
   version?: string;
 };
 
-/** **The worker thinking** (the owner, 2026-10-21: the pane showed nothing of it): its thinking block opening and
- *  closing, read as the chat reads its own (`claude-session.ts thoughtOf`), and the CLI's running estimate between — the
- *  pane counts it up as the chat's row does (the owner, 2026-10-23: "everything should look alive"). Never what about:
- *  this path's thinking display is `omitted`. Null when this message says nothing of a thought. */
+/** **The worker thinking**: its thinking block opening and closing, read as the chat reads its own (`claude-session.ts
+ *  thoughtOf`), and the CLI's running estimate between — the pane counts it up as the chat's row does. Never what
+ *  about: this path's thinking display is `omitted`. Null when this message says nothing of a thought. */
 const thinking = (m: SDKMessage, s: Marks): readonly WorkerEvent[] | null => {
   const was = s.thought ?? null;
   const thinks = thoughtOf(m, was);
@@ -108,9 +107,9 @@ const thinking = (m: SDKMessage, s: Marks): readonly WorkerEvent[] | null => {
   return tokens === was.tokens ? [] : [{ type: 'thinking', subject: '', ended: false, tokens }];
 };
 
-/** **The call the worker's model is writing** (the owner, 2026-10-23: a 150-line file streamed 754 pieces of its input
- *  over 25 s and the pane read `quiet`): the chat's own reading of a call being written (`calling.ts writingStep`, task
- *  row 100), named as the pane names the call that follows (`cliNaming`). A sub-agent's calls are its own. */
+/** **The call the worker's model is writing**, or the pane would read `quiet` while a long file's input streams (754
+ *  pieces over 25 s for 150 lines): the chat's own reading of a call being written (`calling.ts writingStep`), named as
+ *  the pane names the call that follows (`cliNaming`). A sub-agent's calls are its own. */
 const writtenNow = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => {
   if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) return [];
   const step = writingStep(m.event, s.writing ?? null, { naming: cliNaming, cwd: '', now: Date.now() });
@@ -227,12 +226,12 @@ const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, s: Marks, report
 };
 
 /** A sub-agent's own end, by its call's id: for one sent to the background the call's result came at launch and
- *  this came at its end (measured 2026-09-13), so it is the only word that the sub-agent is over. A call started in
- *  the background — a sub-agent or a `Bash` with `run_in_background`, or one the CLI moved there (`movedOf`) — gets it as its second result, its summary the
- *  line under it, and only `completed` as a pass: `failed` and `stopped` end it red (design #286 slice 10). For a
- *  `Bash` that is the host's own stream (Claude Code 2.1.300, the owner's probe, 2026-10-16 05:06 IST): `task_started`
- *  with the call's `tool_use_id` and `is_backgrounded: true`, the launch result "Command running in background with
- *  ID: …", the turn's result, then `task_notification` with the same `tool_use_id`. The SDK types that id optional:
+ *  this came at its end, so it is the only word that the sub-agent is over. A call started in the background — a
+ *  sub-agent or a `Bash` with `run_in_background`, or one the CLI moved there (`movedOf`) — gets it as its second
+ *  result, its summary the line under it, and only `completed` as a pass: `failed` and `stopped` end it red. For a
+ *  `Bash` that is the host's own stream (Claude Code 2.1.300, recorded): `task_started` with the call's `tool_use_id`
+ *  and `is_backgrounded: true`, the launch result "Command running in background with ID:
+ *  …", the turn's result, then `task_notification` with the same `tool_use_id`. The SDK types that id optional:
  *  a notification without one ends nothing, and the call runs on. A foreground call's notification
  *  (`claude-session.ts WORK`) is no result: its own came already. */
 const endOf = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => {

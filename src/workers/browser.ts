@@ -1,13 +1,11 @@
-// **The browser is the daemon's, outside the jail** (tasks 2026-09-17 row 2, the design's capability table). "Run
-// it in the browser" was impossible by construction: `browse` was only a permission profile, no worker had a
-// browser, and the jail — `(deny network*)`, LaunchServices refused — stopped every one #77 tried to start:
-// sixteen launches, a Swift WKWebView, then jsdom as a fake, on g1, g3, #73 (3.5 M tokens), #74 and #77.
+// **The browser is the daemon's, outside the jail**: the jail refuses a worker its network and LaunchServices, so a
+// browser a worker started there cannot run.
 //
 // So one headless Chromium runs **here**, started by the daemon, and a worker drives it through a tool
 // (`browser-tool.ts`): open, click, type, read the page, screenshot, console, network. The worker never runs a
-// browser binary (the jail keeps it from the window server), never holds the owner's cookies — a fresh, ephemeral profile
-// per task — and never reaches a host the task was not granted: loopback, the hosts its brief names, the hosts
-// a permit of the owner's names (`core/hosts.ts`), and nothing else; every other request is refused at the
+// browser binary (the jail keeps it from the window server), never holds the user's cookies — a fresh, ephemeral
+// profile per task — and never reaches a host the task was not granted: loopback, the hosts its brief names, the hosts
+// a permit of the user's names (`core/hosts.ts`), and nothing else; every other request is refused at the
 // page. Playwright's headless shell, installed once by `briefy setup browser` (~95 MB), is what runs it.
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -51,9 +49,9 @@ export type BrowserSession = {
 type Control = { readonly line: string; readonly pays: boolean; readonly place: string };
 
 export type SessionOptions = {
-  /** Whether a host may be reached from this task's page: loopback, the brief's hosts, the owner's permits. */
+  /** Whether a host may be reached from this task's page: loopback, the brief's hosts, the user's permits. */
   readonly allow: (host: string) => boolean;
-  /** What a refused host is told: the rule that would permit it, in the owner's grammar. */
+  /** What a refused host is told: the rule that would permit it, in the user's grammar. */
   readonly lift: (host: string) => string;
   /** Where screenshots go: the worker's own facts directory, which its report can name. */
   readonly shots: string;

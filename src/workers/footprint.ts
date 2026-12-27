@@ -1,10 +1,10 @@
-// What a process really holds of this machine's memory (scale step 5; the owner 2026-10-23: "System call"). Resident
-// size undercounts a worker macOS has compressed — S246/S260 saw a CLI's RSS drop from 210 MB to 13 MB while it held
-// the same pages — so the count read too many workers into the same memory. macOS's physical footprint counts the
-// compressed pages too: `proc_pid_rusage`'s `ri_phys_footprint`, the number `footprint` and `vmmap` print, read in
-// 0.001 ms where `footprint -p` takes 42 ms and `vmmap` 1.35 s (measured 2026-10-23: 101 MB each, RSS 75 MB). Linux's
-// nearest is the proportional set size (`/proc/<pid>/smaps_rollup` Pss; untested here). Anywhere else, or a process
-// that has gone or is not ours to read, says null and its resident size stands.
+// What a process really holds of this machine's memory. Resident size undercounts a worker macOS has compressed — a
+// CLI's RSS drops from 210 MB to 13 MB while it holds the same pages — so a count by it would read too many workers
+// into the same memory. macOS's physical footprint counts the compressed pages too: `proc_pid_rusage`'s
+// `ri_phys_footprint`, the number `footprint` and `vmmap` print, read in 0.001 ms where `footprint -p` takes 42 ms and
+// `vmmap` 1.35 s (measured: 101 MB each, RSS 75 MB). Linux's nearest is the proportional set size
+// (`/proc/<pid>/smaps_rollup` Pss; untested here). Anywhere else, or a process that has gone or is not ours to read,
+// says null and its resident size stands.
 import { readFile } from 'node:fs/promises';
 import { tryCatch } from '../core/result.js';
 

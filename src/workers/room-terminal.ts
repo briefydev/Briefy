@@ -108,11 +108,10 @@ const floorAnswer = async (o: Pick<RoomTerminal, 'forbid' | 'judge' | 'calls' | 
   return rule === null ? null : { permissionDecision: floor, permissionDecisionReason: `briefy's rule: ${rule}` };
 };
 
-/** **Its CLI's permission dialog, a card as well** (owner 2026-12-02: "in agent mode i dont get cards to approve in
- *  mobile"): the dialog stays at the Mac and the card is the same question, so whichever is answered first settles it.
- *  Your allow or deny on the card answers the dialog; a card nobody answered, or one taken down — the dialog answered
- *  at the Mac ends its hook (`hooks.ts` `ended`) — answers nothing, and the dialog stays the Mac's. Only where the room
- *  can put a card (`permit`). */
+/** **Its CLI's permission dialog, a card as well**: the dialog stays at the Mac and the card is the same question, so
+ *  whichever is answered first settles it. Your allow or deny on the card answers the dialog; a card nobody answered,
+ *  or one taken down — the dialog answered at the Mac ends its hook (`hooks.ts` `ended`) — answers nothing, and the
+ *  dialog stays the Mac's. Only where the room can put a card (`permit`). */
 const permitted = async (o: Pick<RoomTerminal, 'permit' | 'cwd'>, hook: Extract<Hook, { hook_event_name: 'PermissionRequest' }>, signal: AbortSignal): Promise<PermissionAnswer | null> => {
   if (o.permit === undefined) return null;
   const said = await o.permit(describePermission(hook.tool_name, fields(hook.tool_input), o.cwd), signal);

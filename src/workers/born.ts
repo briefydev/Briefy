@@ -1,13 +1,12 @@
 // A task branch forks from HEAD, and a repo with no commits has none: `git worktree add -b` dies on the unborn
-// HEAD and the retry asks for a branch that was never made — "fatal: invalid reference: briefy/task-5" on the
-// owner's freshly `git init`ed repo (R27). Before any branch forks, the repo is born.
+// HEAD and the retry asks for a branch that was never made — "fatal: invalid reference: briefy/task-5" on a freshly
+// `git init`ed repo. Before any branch forks, the repo is born.
 //
-// What is born is the question. `git add -A` on an unborn repo takes *everything* sitting in the folder, and
-// this used to run with no card and no line: a `.env` with live keys, a private key and a scratch file went
-// into "first commit (briefy initialised this repo)" the moment a task started — measured 2026-09-04 (R27).
-// The offer on the tty asks before it does that (`init-here.ts`), and only that offer may take the tree. Every
-// other caller births an *empty* repo, which is free, and refuses a folder that has anything to lose — with the
-// sentence that says what to do. Committing a developer's untracked files is not a side effect of starting work.
+// What is born is the question. `git add -A` on an unborn repo takes *everything* sitting in the folder: a `.env` with
+// live keys, a private key or a scratch file would go into the first commit the moment a task starts. The offer on the
+// tty asks before it does that (`init-here.ts`), and only that offer may take the tree. Every other caller births an
+// *empty* repo, which is free, and refuses a folder that has anything to lose — with the sentence that says what to do.
+// Committing a developer's untracked files is not a side effect of starting work.
 import { err, ok, type Result } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';
 import type { Decision, PermissionRequest } from './adapter.js';
@@ -60,13 +59,13 @@ const birth = async (repo: string, o: Birth): Promise<Result<Born, Error>> => {
   return added.ok ? commit(repo) : added;
 };
 
-/** One birth per repo at a time: the warm slots and the first task raced their rev-parse past each other and an
- *  empty repo got two first commits (seen when this was driven by hand). A born repo stays born, so the settled
- *  promise is the cache — a *refusal* is not, or committing the files it named would never unblock the task.
+/** One birth per repo at a time: the warm slots and the first task can race their rev-parse past each other and give an
+ *  empty repo two first commits. A born repo stays born, so the settled promise is the cache — a *refusal* is not, or
+ *  committing the files it named would never unblock the task.
  *
- *  Born stays born **until its `.git` is not the one it was born in**. The owner deleted a repo and made a new
- *  folder at its path while the daemon ran; the memo said "born" of a HEAD that no longer existed, so `git init`
- *  there never got its first commit and `worktree add … HEAD` died on it (2026-09-15). A settled success is
+ *  Born stays born **until its `.git` is not the one it was born in**. When a repo is deleted and a new folder made at
+ *  its path while the daemon runs, a memo that still said "born" would speak of a HEAD that no longer exists: `git
+ *  init` there would never get its first commit and `worktree add … HEAD` would die on it. A settled success is
  *  answered for only while HEAD still resolves — two file reads, no spawn — and a pending birth stays pending. */
 const births = new Map<string, Promise<Result<Born, Error>>>();
 const born = new Set<string>();

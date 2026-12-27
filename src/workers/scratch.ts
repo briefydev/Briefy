@@ -23,10 +23,10 @@ const SOCKET_ROOM = 40;
  *  too, and its tmp/<key> took 116 bytes of sun_path. A lease holds a handful of scratches, which 32 bits keep apart. */
 const LEASED_KEY_CHARS = 8;
 
-/** **A goal's files** (the owner, 2026-10-28): what one task of a goal leaves for a later one — frame dumps, renders,
- *  fixtures not for the repo. A task's TMPDIR is its checkout's alone and goes with its worker, so #2192 hunted /tmp for
- *  11 minutes for the frames #2191 drew, and was parked. This folder is the goal's, open to each of its workers by this
- *  variable, and kept until the goal ends (`dropGoalFiles`). */
+/** **A goal's files**: what one task of a goal leaves for a later one — frame dumps, renders, fixtures not for the
+ *  repo. A task's TMPDIR is its checkout's alone and goes with its worker, so a later task would hunt /tmp for the
+ *  frames an earlier one drew. This folder is the goal's, open to each of its workers by this variable, and kept until
+ *  the goal ends (`dropGoalFiles`). */
 export const GOAL_FILES = 'BRIEFY_GOAL_FILES';
 const GOAL_ID = /^[\w-]+$/u;
 export const goalFilesOf = (goalId: string, root: string = paths.goalFiles): string => {

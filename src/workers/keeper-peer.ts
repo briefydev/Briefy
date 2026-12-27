@@ -9,8 +9,7 @@ import { LATE, ON_CARD } from './session-calls.js';
 
 const ANSWER_MS = 30_000;
 /** Asks that wait on you, not on the other end's work: a room's permission card (`room-permit.ts`), its push or a call that waits for a card (`session-calls.ts`) is up until you
- *  answer it, its hook gives up, or the link goes — a 30 s clock took it off the phone before anyone could (review of
- *  the owner's 2026-12-02 change). */
+ *  answer it, its hook gives up, or the link goes — a 30 s clock would take it off the phone before anyone could. */
 const YOURS: ReadonlySet<string> = new Set(['permission', 'push', ON_CARD]);
 // Existing news envelopes are accepted by frozen holders; an older peer ignores this unknown method.
 const CANCEL = '$cancel';

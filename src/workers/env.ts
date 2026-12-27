@@ -91,9 +91,9 @@ const NO_BYTECODE = { PYTHONDONTWRITEBYTECODE: '1' } as const;
  *  terminfo, and NO_COLOR keeps colour codes out of what a check says. A worker runs on a real terminal, and keeps its. */
 const NO_TERMINAL = { TERM: 'dumb', NO_COLOR: '1' } as const;
 
-/** **A check holds a capped heap and few threads** (S196): eslint held 650 MB beside four workers and took the owner's
- *  16 GB Mac to critical memory twice in an hour. Node's heap is capped unless the owner set a cap of their own, and
- *  each runner's pool — libuv's, vitest's, pytest-xdist's, Go's, Rayon's, OpenMP's, cargo's — runs `CHECKS.threads`. */
+/** **A check holds a capped heap and few threads**: eslint alone held 650 MB beside four workers, which can take a 16
+ *  GB Mac to critical memory. Node's heap is capped unless the user set a cap of their own, and each runner's pool —
+ *  libuv's, vitest's, pytest-xdist's, Go's, Rayon's, OpenMP's, cargo's — runs `CHECKS.threads`. */
 const THREADS = ['UV_THREADPOOL_SIZE', 'VITEST_MAX_WORKERS', 'PYTEST_XDIST_AUTO_NUM_WORKERS', 'GOMAXPROCS', 'RAYON_NUM_THREADS', 'OMP_NUM_THREADS', 'CARGO_BUILD_JOBS'] as const;
 const HEAP = '--max-old-space-size';
 const capped = (base: Record<string, string>): Record<string, string> => {
@@ -114,9 +114,9 @@ export const checkEnv = (alone = false, terminal?: TerminalEnvironment): Record<
 export const leaked = (base: NodeJS.ProcessEnv): string[] => Object.keys(base).filter((k) => isSecret(k) && k in workerEnv(base));
 
 /** A loopback port nothing holds right now, of Briefy's own range (`listenLocal`): bound, read, released. **One per worker
- *  spawn** (the owner's #74, 2026-09-16): the task's worker served its build on 5000, which macOS AirPlay holds,
- *  read AirTunes' 403 and failed three rounds on it. The port is the task's from its first leg — a rotation and a
- *  resume keep it (`pool.ts`) — and the brief says a server listens on `$PORT` (`harness/brief.ts`). */
+ *  spawn**: a worker that served its build on 5000, which macOS AirPlay holds, would read AirTunes' 403 and fail on it.
+ *  The port is the task's from its first leg — a rotation and a resume keep it (`pool.ts`) — and the brief says a
+ *  server listens on `$PORT` (`harness/brief.ts`). */
 export const freePort = async (): Promise<number> => {
   const probe = createServer();
   const port = await listenLocal(probe);
@@ -124,11 +124,10 @@ export const freePort = async (): Promise<number> => {
   return port;
 };
 
-/** **Briefy's own loopback ports sit below every range an OS hands out for `listen(0)`** (task row 103, 2026-10-09):
- *  macOS gives 49152-65535 (`sysctl net.inet.ip.portrange`, read on the owner's Mac) and Linux 32768-60999 (the
- *  kernel's default). A daemon held twenty of them on 127.0.0.1; express's test server, on `[::]`, was given one of
- *  the same — on macOS the two binds stand side by side — and supertest, which calls 127.0.0.1, reached Briefy's door:
- *  express's own suite went red two runs in five, and a task's check failed a correct fix. A port from here is one
+/** **Briefy's own loopback ports sit below every range an OS hands out for `listen(0)`**: macOS gives 49152-65535
+ *  (`sysctl net.inet.ip.portrange`) and Linux 32768-60999 (the kernel's default). Were a daemon's ports among them, a
+ *  test server on `[::]` could be given one of the same — on macOS the two binds stand side by side — and a test that
+ *  calls 127.0.0.1 would reach Briefy's door: a task's check would fail a correct fix. A port from here is one
  *  no `listen(0)` is ever given. Kubernetes' NodePorts (30000-32767) are left alone too. */
 const LOCAL = { first: 21256, last: 29999, tries: 64, probeMs: 250, hangUpMs: 5000 } as const;
 /** **Briefy's doors** (scale step 2, the owner's 2026-10-22 choice: a reserved block): the first 256 of Briefy's own

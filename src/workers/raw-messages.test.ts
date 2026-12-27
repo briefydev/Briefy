@@ -131,7 +131,7 @@ const legOn = async (reply: () => Said, model = MODEL, window = 200_000): Promis
 /** The same leg: what the stand-in heard. */
 const rawLeg = async (reply: () => Said, model = MODEL): Promise<readonly Heard[]> => (await legOn(reply, model)).heard;
 
-// The owner, 2026-10-23: an API worker's words showed only once its round was over, and the call it wrote not at all.
+// An API worker's words show as they come, not only once its round is over, and so does the call it is writing.
 describe('a raw round says what it streams as it streams', () => {
   it('says its words and the call it is writing before the round ends', async () => {
     const { events } = await legOn(inTurn([[{ type: 'text', text: 'Listing the repo first.' }, LIST('l1')], [REPORT]]));

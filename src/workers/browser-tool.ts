@@ -63,8 +63,8 @@ export const BROWSER_STOPPED = 'the worker browser call was cancelled';
 const stopped = (signal?: AbortSignal): boolean => signal?.aborted === true;
 const cancelledReply = (): BrowserReply => ({ content: [{ type: 'text', text: BROWSER_STOPPED }], isError: true });
 
-/** What judges a press: the card as the gate answers it — null allowed, else the refusal's own words — and the line
- *  the owner typed for the task. */
+/** What judges a press: the card as the gate answers it — null allowed, else the refusal's own words — and the line the
+ *  user typed for the task. */
 export type Gate = { readonly card: (req: PermissionRequest) => Promise<string | null>; readonly line: string };
 
 const lines = (items: readonly { readonly text: string }[], what: string): string => (items.length === 0 ? `nothing on the ${what} yet` : items.map((l) => l.text).join('\n'));
@@ -106,8 +106,8 @@ const pressOf = async (s: BrowserSession, act: Act): Promise<Result<Press, strin
   const press = { does: act.does, where, pays };
   return ok({ line, place, where, does: changesTheSite(press) ? consequenceOf(press) : null });
 };
-/** **A press, judged where the page is** (task #81; the owner, 2026-09-20): the reading above, then a card that names
- *  the origin and what the press does. The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
+/** **A press, judged where the page is**: the reading above, then a card that names the origin and what the press does.
+ *  The card is the gate's, on the worker's own channels, so full-auto parks it with the origin named and
  *  the refusal is the gate's own words — never "cannot name where to". Ok carries the control's words. */
 const pressJudged = async (s: BrowserSession, gate: Gate | null, act: Act, { clock, signal }: ActionContext): Promise<Result<string, string>> => {
   const target = await clock.time('pageMs', () => pressOf(s, act));

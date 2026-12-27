@@ -236,7 +236,7 @@ describe('worker output', () => {
     const mixed = parseWorkerOutput(JSON.stringify({ ...base, findings: [real, { severity: 'info', summary: 'nice' }] }));
     expect(mixed?.kind === 'report' && mixed.findings).toEqual([real]);
   });
-  // The owner, 2026-10-15: a report face is a headline, Changed, Proved, Needs you and Risks — the facts are fields.
+  // A report face is a headline, Changed, Proved, Needs you and Risks — the facts are fields.
   it('reads the fields the report face draws: a file\'s +a −d, a line\'s command, risks and notes', () => {
     const out = parseWorkerOutput({ kind: 'report', summary: 's', changes: [{ path: 'a.ts', kind: 'modified', note: 'n', added: 12, removed: 3 }], done_when: [{ criterion: 'c', met: true, command: 'npm test', evidence: 'ok' }], risks: ['r'], notes: 'why' });
     expect(out?.kind === 'report' ? [out.changes[0]?.added, out.changes[0]?.removed, out.done_when[0]?.command, out.risks, out.notes] : null).toEqual([12, 3, 'npm test', ['r'], 'why']);

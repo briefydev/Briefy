@@ -155,7 +155,7 @@ export const workBack = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, wa
   return next.ok ? movedUp(w, next.value.trim()) : next;
 };
 
-/** How often `followHead` stats `<gitdir>/HEAD`: well inside the few seconds an owner takes to type `git log`. */
+/** How often `followHead` stats `<gitdir>/HEAD`: well inside the few seconds a user takes to type `git log`. */
 const FOLLOW_MS = 250;
 
 /** The branch, kept on this worktree's HEAD for as long as the task runs — and once more when it stops.
@@ -163,18 +163,17 @@ const FOLLOW_MS = 250;
  *  **What the poll is for, since correctness no longer rests on it:** `/diff` advances the branch itself before
  *  it reads, and a checkout is never reclaimed before its branch has been advanced, so a dropped event here can
  *  only ever mean *staleness* — never a wrong diff and never lost work. What it buys is that
- *  `git log feat/add-dark-mode`, typed by the owner in their own terminal while the task is still running,
+ *  `git log feat/add-dark-mode`, typed by the user in their own terminal while the task is still running,
  *  answers with the work that exists. That is the whole point of branches that read like theirs, and it is worth
  *  a poll. Do not delete this as redundant: it is the only reason the branch is *live* rather than merely
  *  correct by the time the product looks at it.
  *
  *  The gitdir, not the checkout: on a detached HEAD the sha is written into `<gitdir>/HEAD`, and the checkout's
- *  own `.git` is a file pointing there. **Polled by stat, not watched (S177):** Bun's `fs.watch` on that directory
+ *  own `.git` is a file pointing there. **Polled by stat, not watched:** Bun's `fs.watch` on that directory
  *  (FSEvents) heard a commit's HEAD move 0.04–4.7s late, past 3s in 8 of 26 tries and never in 3, however long
- *  after the watch started the commit came; the stat poll beside it heard all 26 within 0.4s (Bun 1.4.2, in a
- *  jail, 2026-10-17). How late the watch is depends on the machine, not on this code, which g22 left as it was. It
- *  reads by path, so the rename git writes a ref with is a new inode at the same name and is seen. The poll was
- *  here once before, for another reason (6eb09f69, #442), and taken out as outside that task (9702b48f, #455).
+ *  after the watch started the commit came; the stat poll beside it heard all 26 within 0.4s (Bun 1.4.2, in a jail).
+ *  How late the watch is depends on the machine, not on this code. It reads by path, so the rename git writes a ref
+ *  with is a new inode at the same name and is seen.
  *
  *  **HEAD's log beside it**: a person who switched the checkout onto a branch and commits there moves the branch and never
  *  `HEAD`, and that commit is in the checkout's own store alone until the daemon's next read takes it in. git writes

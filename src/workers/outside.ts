@@ -41,7 +41,7 @@ const outsideShape = { command: z.string().min(1).describe('the exact shell comm
 export const OUTSIDE_SPEC = { name: OUTSIDE_TOOL, description: OUTSIDE_DESCRIPTION, shape: outsideShape };
 
 const HOUR_MS = 3_600_000;
-/** The card's request: a shell call, so the owner's rules, floors and judge read the command as they read any. Its reach
+/** The card's request: a shell call, so the user's rules, floors and judge read the command as they read any. Its reach
  *  says how long the command may run and names the copy it runs in, for the person to open before answering, where the command sees it (`seenAt`:
  *  the copy's own path, or the task's folder where a view shows it there), whether git runs on a copy of the task's git
  *  dir, what of the run is pinned and what is read as it is when it runs, with the places workers write named. */

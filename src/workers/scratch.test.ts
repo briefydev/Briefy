@@ -23,8 +23,8 @@ const inLease = (home: string): { readonly lease: string; readonly dir: string }
   return { lease, dir: scratchOf(CHECKOUT, { env: { ...jailed, TMPDIR: run.TMPDIR }, home: run.BRIEFY_HOME }).dir };
 };
 
-// The owner, 2026-10-21: every real pool a test run booted inside a worker's lease was refused before a worker started,
-// its scratch under the run's home under the lease — '/t.<pid>/home/tmp/<key>' and a socket's room, 116 bytes.
+// A real pool a test run boots inside a worker's lease must not be refused before a worker starts, its scratch under
+// the run's home under the lease — '/t.<pid>/home/tmp/<key>' and a socket's room, 116 bytes.
 it('fits a test run’s worker scratch and its socket beneath the lease’s own scratch, with room for a longer home', () => {
   const owners = inLease('/Users/owner');
   expect(owners.dir.startsWith(`${owners.lease}/`)).toBe(true);

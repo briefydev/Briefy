@@ -93,7 +93,7 @@ const cliAdapterOf = (candidate: string): AdapterId | null => {
 
 /** **The picker row that stands for a worker identity** (16.5): the candidate whose family and model spawn it, else the
  *  installed CLI's own row whose CLI runs that adapter. Those rows name no model, so a worker on `claude-code:<model>`
- *  lit no row and the bar sat on the first CLI listed — read as that one chosen (the owner, 2026-10-29). '' when none. */
+ *  would light no row and leave the bar on the first CLI listed, read as that one chosen. '' when none. */
 export const rowOfWorker = (candidates: readonly { readonly id: string }[], identity: string): string => {
   const exact = candidates.find((c) => workerOfFront(c.id) === identity);
   if (exact !== undefined) return exact.id;
@@ -103,8 +103,8 @@ export const rowOfWorker = (candidates: readonly { readonly id: string }[], iden
 
 /** **A pick of an installed CLI's own row for a role that spawns** — `rowOfWorker` the other way: the adapter that CLI
  *  runs, on what the role runs now where that is already this adapter, else the adapter alone, which the worker model's
- *  line names a model for, as `/role worker <adapter>` does. The row's own `cli` is no model: saved as one, the role fell
- *  back as "not installed" (the owner, 2026-10-29). Null for every other row. */
+ *  line names a model for, as `/role worker <adapter>` does. The row's own `cli` is no model: saved as one, the role
+ *  would fall back as "not installed". Null for every other row. */
 export const workerOfCliRow = (candidate: string, now: string): string | null => {
   const adapter = cliAdapterOf(candidate);
   if (adapter === null) return null;
@@ -165,12 +165,10 @@ export const rangeOf = (t: TestedOn): string => (t.oldest === t.newest ? t.oldes
 /** The CLI marked ✳: the name it runs under, and the package a runner such as `npx` starts it from. */
 export const MARKED_CLI = { program: 'claude', pkg: '@anthropic-ai/claude-code' };
 export const TESTED_ON: Readonly<Partial<Record<AdapterId, TestedOn>>> = {
-  // The driver's floor, its recorded control family replayed in its tests (`claude-binary.ts OLDEST`), to the CLI the
-  // 2026-11-15 bench ran this route on: 8 of 8 verified, 2.1.325 the only one its home's `cli-versions.json` asked.
-  // Then 2.1.331, the CLI's own update on the owner's machine: the 2026-11-24 bench ran worker and reviewer on it, 8 of
-  // 8 verified with no usage issue, 2.1.331 the only installed one its home asked. A stop mid-turn was not exercised.
-  // A version past this record is proved on the machine it runs on (`proven-versions.ts`, 2026-11-28), so the record
-  // need not chase each update: 2.1.332, one patch on, ran the first-run walk attended that day, 17 tasks verified.
+  // The driver's floor, its recorded control family replayed in its tests (`claude-binary.ts OLDEST`), to the last CLI
+  // a bench ran this route on, worker and reviewer: 2.1.331, 8 of 8 verified with no usage issue, a stop mid-turn not
+  // exercised. A version past this record is proved on the machine it runs on (`proven-versions.ts`), so the record
+  // need not chase each update.
   'claude-code': { cli: 'claude', oldest: '2.1.310', newest: '2.1.331' },
   // The one whole run of this route, against a stand-in key on 2026-10-10 (`claude-key.ts`).
   'claude-code-key': { cli: 'claude', oldest: '2.1.296', newest: '2.1.296' },
@@ -300,7 +298,8 @@ export const SHOWN_AS_COMMAND = 'not run: it was shown as a command, and an edit
 export const UNANSWERED_CALL = 'nobody answered the card, so this was not run. It is not a refusal: you may make the call again when you need this step';
 
 /** A question raised mid-turn whose card timed out, or whose last client went: the answer nobody gave (`answers.ts`). */
-/** What a worker's question got: an answer, which says who gave it where that is not the owner, or a bare line while there is none. */
+/** What a worker's question got: an answer, which says who gave it where that is not the user, or a bare line while
+ *  there is none. */
 export type AskSaid = string | { readonly answer: string }; /** `whose`: only the person can say, as a code sent to them or a CAPTCHA. `several`: more than one option may be the answer. */ export type HowAsked = { readonly whose?: 'owner' | undefined; readonly several?: true | undefined };
 export const wordsOf = (said: AskSaid): string => (typeof said === 'string' ? said : said.answer);
 export const UNANSWERED_ASK = 'no answer yet: take the safer option, keep the question in needs_answer, continue';
@@ -378,7 +377,7 @@ export type SpawnOptions = {
   readonly session?: string;
   /** The model this worker runs, when a role named one; absent means the adapter's own tier for the mode. */
   readonly model?: string;
-  /** **Fast mode** (the effort dial at `low`, after the owner said yes once): the vendor serves this session at its
+  /** **Fast mode** (the effort dial at `low`, after the user said yes once): the vendor serves this session at its
    *  faster, pricier speed. Set at the spawn — the vendor takes it at launch — and read from the repo's dial when the
    *  pool spawns, so a spare is warmed the way the next task will want it. */
   readonly fast?: boolean;
@@ -692,9 +691,8 @@ export type RoomDoor = {
   /** False: the room's word is not the room's own — Amp and Cursor read it from a folder every room of the repo shares
    *  (`room-home.ts writeAboveWorktree`) — so a switch's hand-over is typed as its first words (task row 122). */
   readonly ownWord?: false;
-  /** The `+` form's model and effort (the owner, 2026-10-01): flags this CLI takes on a session the room begins — the
-   *  adapter's models, each with the efforts its provider said it takes. Absent: the form offers neither, and the CLI
-   *  starts on its own. */
+  /** The `+` form's model and effort: flags this CLI takes on a session the room begins — the adapter's models, each
+   *  with the efforts its provider said it takes. Absent: the form offers neither, and the CLI starts on its own. */
   readonly takesModel?: true;
   /** Whether the CLI is on your PATH at all, without running it: what a folder with no git greys on the `+` form
    *  (task row 64), where no room's own checks have run. Absent: a door with a worker behind it, known by its login. */

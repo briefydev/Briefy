@@ -85,7 +85,7 @@ describe('what a worker is told to write into its commits', () => {
     expect(await readFile(join(dir, 'AGENTS.md'), 'utf8')).not.toContain('## Committing');
   });
 
-  // The owner, 2026-10-15: where the credit allows it (`harness/credit.ts`), Briefy's co-author line joins its trailers once,
+  // Where the credit allows it (`harness/credit.ts`), Briefy's co-author line joins its trailers once,
   // and the CLI's own line stays as the CLI writes it.
   it('carries Briefy’s co-author line once where the credit allows it, beside the CLI’s own, and none otherwise', async () => {
     const lease = (credit: { readonly attribution: string; readonly coauthor: boolean }): Promise<string> =>
@@ -159,8 +159,8 @@ describe('what a worker is told to write into its commits', () => {
   });
 
   it('points a room’s CLI at the file Briefy keeps its branch and landing in, never a name that goes stale (task row 123)', async () => {
-    // Asked "which branch are you on?", a room's CLI answered "a detached HEAD … Briefy moves the branch" (the owner,
-    // 2026-10-10). Its branch is named after the first ask and may land elsewhere later: so the file, not a name.
+    // Asked "which branch are you on?", a room's CLI would answer "a detached HEAD … Briefy moves the branch". Its
+    // branch is named after the first ask and may land elsewhere later: so the file, not a name.
     const room = await rulesWith({ taskId: '162', brief: 'a1b2c3d4.6f1e2d3c4b5a6978', type: 'feat', model: '', trailers: false, driven: true });
     expect(room).toContain(`Both names are in\n\`${BRANCH_FILE}\` in this folder, kept current by Briefy`);
     expect(room).toContain('Asked which branch you are on or where your work goes, read that');

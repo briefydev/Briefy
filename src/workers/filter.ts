@@ -54,11 +54,10 @@ const clipped = (line: string, at: number): string => (line.length <= at ? line 
 
 export const oneLine = (content: unknown): string => clipped(textOf(content).split('\n').find((row) => row.trim() !== '')?.trim() ?? '', TAIL_CHARS);
 
-/** The lines of what a call gave back, ANSI stripped and each cut to a row (T18 row 2), for the pane to draw under
- *  its call: the **first** of them where it worked — the agent CLI shows a block's head, three live and the rest on
- *  a press (the owner, 2026-10-13: "it should look like agent workers") — and the **last** where it failed, because
- *  what a failure printed last is what says why. Blank edge lines are dropped; blank lines inside are kept, so a
- *  stack trace keeps its shape. */
+/** The lines of what a call gave back, ANSI stripped and each cut to a row, for the pane to draw under
+ *  its call: the **first** of them where it worked — the agent CLI shows a block's head, three live and the rest on a
+ *  press — and the **last** where it failed, because what a failure printed last is what says why. Blank edge lines are
+ *  dropped; blank lines inside are kept, so a stack trace keeps its shape. */
 const rowsOf = (content: unknown): string[] => {
   const rows = textOf(content).replace(ANSI, '').replace(/\r\n?/gu, '\n').split('\n').map((row) => row.trimEnd());
   while (rows.length > 0 && rows.at(-1) === '') rows.pop();

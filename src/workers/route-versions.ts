@@ -1,11 +1,9 @@
-// A route's controls hold on the CLI versions they were tested on (`adapter.ts TESTED_ON`, plan scenario 12). The plan:
-// "Unknown or incompatible protocol behavior must surface a capability limitation, preserve work and block the affected
-// unattended action." So a task whose worker was spawned on another version says so once on its start line where a
-// person is there to answer, and so does one nobody is asked on, with what Briefy's own check of the route's controls on
-// that version found (`harness/route-proof.ts`). **It is a note, whatever the check found, and never holds the task** (the
-// owner, 2026-12-15: a plan out of quota failed the check, and the review stopped on "a version error").
-// Where nobody is asked, a Codex exec spawn first takes an installed codex inside its range (`codex.ts unattendedPick`),
-// and the start line says which ran instead of which.
+// A route's controls hold on the CLI versions they were tested on (`adapter.ts TESTED_ON`). So a task whose worker was
+// spawned on another version says so once on its start line where a person is there to answer, and so does one nobody
+// is asked on, with what Briefy's own check of the route's controls on that version found (`harness/route-proof.ts`).
+// **It is a note, whatever the check found, and never holds the task**: a plan out of quota fails the check too, and
+// that is no version error. Where nobody is asked, a Codex exec spawn first takes an installed codex inside its range
+// (`codex.ts unattendedPick`), and the start line says which ran instead of which.
 import { newer } from '../core/update-check.js';
 import { cliVersion } from '../providers/cli-bins.js';
 import { rangeOf, TESTED_ON, type AdapterId, type TestedOn } from './adapter.js';

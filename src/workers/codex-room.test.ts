@@ -196,8 +196,8 @@ describe('a Codex room’s title', () => {
   });
 });
 
-// Task row 113: the owner's Codex agent printed "403 Forbidden: Unknown error" — Briefy's door had no token for it and
-// said nothing. It says why now, and the room reads those words as signed out, so the bar offers the OK.
+// Where Briefy's door has no token for a Codex agent it says why, or the agent would print "403 Forbidden: Unknown
+// error"; and the room reads those words as signed out, so the bar offers the OK.
 describe('a Codex with no token behind it', () => {
   it('is told why by Briefy’s door, in words its room reads as signed out wherever Codex wraps them', async () => {
     await openaiMasks.ready();

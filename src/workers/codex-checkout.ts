@@ -1,11 +1,8 @@
-// **A Codex worker's checkout is data, never its settings** (2026-11-16). Codex loads a trusted project's
-// `.codex/config.toml`, and a worker's checkout was trusted wherever your own config trusts it: your home folder, or the
-// main checkout a linked worktree inherits from (both trusted on the owner's machine). A file in the checkout — the
-// repo's, or one the worker wrote there for its next turn, since the SDK starts Codex afresh each turn — then set the
-// worker's settings. Measured on CLI 0.166.0 with `codex exec`, a stand-in model and a home of a worker's shape: a
-// planted config changed the model, put its own developer instructions in front of the model, and started its own MCP
-// server's command at boot, with no hook asked. The worker's own flags held its approval policy, sandbox, hooks feature
-// and hook trust, and the repo's own hook did not run.
+// **A Codex worker's checkout is data, never its settings**. Codex loads a trusted project's `.codex/config.toml`, and
+// a worker's checkout would be trusted wherever your own config trusts it: your home folder, or the main checkout a
+// linked worktree inherits from. A file in the checkout, the repo's or one a worker wrote there, must set none of the
+// worker's settings: not its model, its instructions or the MCP servers it starts (checked on CLI 0.166.0). The
+// worker's own flags hold its approval policy, sandbox, hooks feature and hook trust.
 //
 // So the checkout is named untrusted on the command line, as the room names its own (`codex-room.ts`). Untrusted, Codex
 // also skips the repo's `AGENTS.md`, which the plan keeps as context: measured, it left the request, and came back once

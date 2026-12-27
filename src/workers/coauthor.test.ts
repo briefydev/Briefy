@@ -131,8 +131,8 @@ describe.skipIf(insideJail())('this repo’s commit-msg hook on co-author lines 
   });
 });
 
-// Goal g241 (2026-10-30): main took "Starting from branch carry/g165 (this goal's work so…" as a subject, against the
-// owner's 2026-10-29 ruling ("the commits, PRs etc should look meaningfull instead of just g123"), and nothing refused it.
+// A subject says what the change does: "Starting from branch carry/g165 (this goal's work so…" is no subject, and is
+// refused.
 describe.skipIf(insideJail())('this repo’s commit-msg hook on a subject that names its work by a handle (R20)', () => {
   const subjected = (subject: string): Promise<{ readonly code: number | null; readonly said: string }> => hooked(`${subject}\n\nCites R20 for M11.\n\nBriefy-Task: g165\n`);
 

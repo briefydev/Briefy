@@ -162,7 +162,7 @@ const readText = (file: string): string | null => writtenText(file, POINTER_BYTE
 
 /** **A detached checkout of `ref` cut for code nobody has read** (a gate's throwaway, `harness/throwaway.ts`), on the
  *  caller's runner. Cut with every hook off: `git worktree add` runs post-checkout, and where `core.hooksPath` is a
- *  folder the repo tracks the hook is the branch's own, and would run as the owner, unjailed. Pinned from the repo's
+ *  folder the repo tracks the hook is the branch's own, and would run as the user, unjailed. Pinned from the repo's
  *  side before anything runs in it, and `closed`: code nobody has read runs in it, so no jail is given its git dir
  *  and the daemon's git there never reads the `.git` it holds. Its store is yours, never laid out as a
  *  worker's is (`checkout-common.ts commonNamed`). */
@@ -343,7 +343,7 @@ export type StoreGit = (args: readonly string[], bounds?: Bounds) => Promise<Res
 
 /** **A worker's tree read with an empty store of Briefy's**, for a checkout whose own git is gone or refused (its repo
  *  moved or deleted, its `.git` gone with a removal that stopped partway). `GIT_DIR` is pinned to that store, so what
- *  the tree ignores is read from its own `.gitignore` files, the owner's global excludes and `excludes`, its repo's own
+ *  the tree ignores is read from its own `.gitignore` files, the user's global excludes and `excludes`, its repo's own
  *  list, and no config, hook or program of the tree's is. The store goes once `use` is done. */
 export const withEmptyStore = async <T>(path: string, excludes: string, use: (run: StoreGit) => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
   const store = await tryCatch(() => ownTemp('empty-store'));

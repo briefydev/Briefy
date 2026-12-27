@@ -1,8 +1,7 @@
-// **An agent's session, as its own CLI keeps it** (the owner, 2026-12-02: "why do i see turns … in agent mode while
-// live activity"): what you sent it, what it said, each tool it ran and how that came back — read off the session file
-// its CLI writes in the room's home, for the phone's live view (`task.session`). The same conversation the CLI's own
-// screen shows, as data, so a phone draws it as a phone should instead of copying a terminal. Read only; nothing is
-// kept. What each CLI writes, read here on 2026-12-02 (Claude Code 2.1, Codex 0.166):
+// **An agent's session, as its own CLI keeps it**: what you sent it, what it said, each tool it ran and how that came
+// back — read off the session file its CLI writes in the room's home, for the phone's live view (`task.session`). The
+// same conversation the CLI's own screen shows, as data, so a phone draws it as a phone should instead of copying a
+// terminal. Read only; nothing is kept. What each CLI writes, read here (Claude Code 2.1, Codex 0.166):
 // - Claude Code: `<home>/projects/<folder>/<session>.jsonl`; `user` rows hold your words (a string) or tool results,
 //   `assistant` rows its text and `tool_use` blocks, each row with an ISO `timestamp`.
 // - Codex: `<home>/sessions/YYYY/MM/DD/rollout-…-<session>.jsonl`; `response_item` rows hold `message`s (user and

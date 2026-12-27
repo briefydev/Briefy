@@ -648,8 +648,8 @@ describe('the identity briefy commits under', () => {
 });
 
 describe('the births memo', () => {
-  // The owner deleted a repo and made a new folder at its path while the daemon ran: the memo said "born" of a
-  // HEAD that no longer existed, so `git init` there never got its first commit (2026-09-15).
+  // A repo is deleted and a new folder made at its path while the daemon runs: a memo that still said "born" would
+  // speak of a HEAD that no longer exists, and `git init` there would never get its first commit.
   it('births a repo again once its .git is not the one it was born in', async () => {
     const dir = await tempDir();
     const init = (): void => {

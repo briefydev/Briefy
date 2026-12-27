@@ -1,6 +1,5 @@
-// The model a room's CLI is on now, and its effort (the owner, 2026-10-05: "inside the room i can see model gpt 5.6
-// terra medium but outside i see old gpt 5.6 sol"; "dont take shortcuts"). Every text here is what the CLI itself wrote or
-// drew when driven on a terminal with a private home (Codex 0.160.0, the first CLI 2.1.289, 2026-10-05).
+// The model a room's CLI is on now, and its effort. Every text here is what the CLI itself wrote or
+// drew when driven on a terminal with a private home (Codex 0.160.0, the first CLI 2.1.289).
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

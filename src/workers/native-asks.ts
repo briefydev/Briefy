@@ -49,7 +49,7 @@ const askedOf = (item: Params): readonly HeldCall[] | null => {
 
 /** A command as it will run: the CLI's own line, shell wrapper and all (the HEAD guard reads through it), else its
  *  reading of the command, and from its own folder where that is not the worker's. Asked once: a second reading would
- *  spend an owner's one-time override twice. */
+ *  spend a user's one-time override twice. */
 const commandCall = (p: Params, cwd: string): HeldCall => {
   const command = text(p['command']) || commandOf(p), inner = unwrapped(command), placed = fromItsFolder(p, cwd, inner);
   return ['Bash', { command: placed === inner ? command : placed }];

@@ -1,6 +1,5 @@
-// **Briefy cleans up after itself** (the owner, 2026-10-18: "it should auto clean its mess"). 66 processes of the pool's
-// test stand sat parentless for four days, 171 MB of a machine's 734 processes, and two room wrappers of test homes
-// long deleted lived on with their children; the user killed them by hand. Nothing could say which were Briefy's.
+// **Briefy cleans up after itself**. A process whose starter is gone lives on with its children until somebody kills it
+// by hand, and nothing in the process table says which are Briefy's.
 //
 // So every process Briefy starts carries its owner in its environment: `BRIEFY_OWNER=<pid>.<start>`, the process that
 // started it — a daemon, a test run, an eval — by its pid and the second it started, which no reused pid shares. A

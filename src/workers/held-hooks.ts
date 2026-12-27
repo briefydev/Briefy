@@ -1,11 +1,9 @@
-// **An agent cannot rewrite, remove or add its CLI's hooks** (task row 119, 2026-10-10; the owner: "fix the side issue as
-// well thinking from a developer perspective"). A CLI in the jail keeps its hook settings in its own home, which the jail
-// writes — measured on this machine: a jailed process moved its whole home to /tmp under seatbelt, and under bubblewrap
-// renamed the folder its home's mount lay in, each leaving room for fakes where the CLI reads its hooks. So a room's own
-// hook files (`RoomDoor.held`) are made before its jail is drawn, and held: each file read-only, every folder from the
-// home down to it pinned — written in, never moved, removed or replaced (`JailSpec.pinned`) — and a folder Briefy alone
-// owns emptied of anything else at every start, so nothing an agent added there outlives its session. The settings the
-// CLI writes itself — your model, your theme — stay yours to change: they are written afresh at every start.
+// **An agent cannot rewrite, remove or add its CLI's hooks**. A CLI in the jail keeps its hook settings in its own
+// home, which the jail writes. So a room's own hook files (`RoomDoor.held`) are made before its jail is drawn, and
+// held: each file read-only, every folder from the home down to it pinned — written in, never moved, removed or
+// replaced (`JailSpec.pinned`) — and a folder Briefy alone owns emptied of anything else at every start, so nothing an
+// agent added there outlives its session. The settings the CLI writes itself — your model, your theme — stay yours to
+// change: they are written afresh at every start.
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { attempt } from '../core/result.js';

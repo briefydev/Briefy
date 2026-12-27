@@ -1,10 +1,9 @@
-// §4 — Briefy's dial is the single source of truth, all the way down to the vendor's own status line.
+// Briefy's dial is the single source of truth, all the way down to the vendor's own status line.
 //
-// Three words for one dial and none of them authoritative: the action bar showed a client's copy of the
-// profile, fetched once at attach and never moved again; the CLI's own line said `manual mode on` because
-// every worker was spawned with the same pinned permission mode whatever the dial said; and a card raised by
-// the hook left the sidebar row saying `working`. The owner read `▸▸ full-auto` on the bar while the daemon
-// asked about a read-only `which … | head`, which full-auto never asks about.
+// Three places say it, and all three follow it: the action bar, never a client's copy fetched once at attach; the CLI's
+// own line, never one pinned permission mode for every worker; and the sidebar row, which a card raised by the hook
+// moves off `working`. Otherwise the bar says `▸▸ full-auto` while the daemon asks about a read-only `which … | head`,
+// which full-auto never asks about.
 import { describe, expect, it } from 'vitest';
 import { PERMISSION_MODE, dialLine, sdkMode } from './claude-code.js';
 import { DIAL_MARK, PROFILES } from '../harness/modes.js';

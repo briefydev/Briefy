@@ -153,8 +153,8 @@ describe('the hooks channel', () => {
     expect(blocking.map(([event]) => event)).toEqual(['PreToolUse']);
   });
 
-  // Owner 2026-12-02, "in agent mode i dont get cards to approve in mobile": the dialog's hook waits for the card, and its
-  // decision is the CLI's own shape for it (Claude Code 2.1.333 closed its dialog on it, measured).
+  // An agent's question reaches the phone as a card: the dialog's hook waits for the card, and its decision is the
+  // CLI's own shape for it (Claude Code 2.1.333 closed its dialog on it, measured).
   it('a room’s permission dialog that is a card waits for it and prints the CLI’s decision; nothing else waits longer', async () => {
     const { dir, settings } = await asking();
     const shape = settingsSchema.parse(JSON.parse(settings));

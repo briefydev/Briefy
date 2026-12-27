@@ -115,8 +115,8 @@ describe('a masked login', () => {
     expect(api.seen).toEqual([]);
   });
 
-  // Task row 113: the owner's Codex read "403 Forbidden: Unknown error" — the forwarder answered nothing. It says why now,
-  // in the error every vendor's client reads its message from, and never with a top-level `type` (Codex 0.160 waited on
+  // The forwarder says why it refuses, where Codex would else read "403 Forbidden: Unknown error", in the error every
+  // vendor's client reads its message from, and never with a top-level `type` (Codex 0.160 waited on
   // one for good): its words where its forwarder has some, how to give a login where it has none.
   onHost('says why it refused, in the error shape every CLI reads — its own words for a login it could not have', async () => {
     const api = await upstream();

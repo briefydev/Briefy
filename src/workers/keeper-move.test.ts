@@ -1,5 +1,5 @@
-// A room on a holder of an older protocol (scale step 3, the owner 2026-10-22: "Move each at idle"): found where it
-// runs, asked to move only once it is idle and quiet, and the old holder told to stop when the last one has left.
+// A room on a holder of an older protocol: found where it runs, asked to move only once it is idle and quiet, and the
+// old holder told to stop when the last one has left.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import { z } from 'zod';

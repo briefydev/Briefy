@@ -1,9 +1,9 @@
-// **The network, as a worker's vendor sees it** (the owner, 2026-09-25: "it should work automatically when internet
-// is back"). A call that met no answer says so as data (`core/fault.ts Cause`); here the vendor's own API is asked
-// whether it answers again: any HTTP answer at all is a network that works, whatever the status.
+// **The network, as a worker's vendor sees it**, so that work goes on by itself once the internet is back. A call that
+// met no answer says so as data (`core/fault.ts Cause`); here the vendor's own API is asked whether it answers again:
+// any HTTP answer at all is a network that works, whatever the status.
 import { tryCatch } from '../core/result.js';
 
-/** The API an adapter or a front talks to, by its id's family; one of the owner's own endpoints is asked through the
+/** The API an adapter or a front talks to, by its id's family; one of the user's own endpoints is asked through the
  *  first. Any HTTP answer at all is a network that works. */
 const HOSTS: readonly (readonly [RegExp, string])[] = [
   [/^codex/u, 'https://chatgpt.com'],

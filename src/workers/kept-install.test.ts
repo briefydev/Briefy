@@ -1,6 +1,5 @@
-// Each checkout gets the install its own lockfile names (`kept-install.ts`; the owner, 2026-11-28). The first-run walk:
-// a project's main checkout had no packages, every new checkout was told they were installed, and a room's checks said
-// `tsc: command not found`.
+// Each checkout gets the install its own lockfile names (`kept-install.ts`). Where a project's main checkout has no
+// packages, a new checkout is not told they are installed, or a room's checks would say `tsc: command not found`.
 import { afterEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';

@@ -72,21 +72,21 @@ describe('what a fresh checkout is missing', () => {
     expect(await linkInstalled(repo, worktree, ignoresAll)).toEqual(['node_modules']);
     expect((await lstat(join(worktree, 'node_modules'))).isDirectory()).toBe(true);
     expect(await readlink(join(worktree, 'node_modules', 'left-pad'))).toBe(join(repo, 'node_modules', 'left-pad'));
-    // The owner's cache is not linked, and the checkout's own is written where it stands.
+    // The user's cache is not linked, and the checkout's own is written where it stands.
     expect(existsSync(join(worktree, 'node_modules', '.vite'))).toBe(false);
     await mkdir(join(worktree, 'node_modules', '.vite-temp'));
     expect(existsSync(join(repo, 'node_modules', '.vite-temp'))).toBe(false);
     expect(await installedIn(worktree)).toEqual({ linked: ['node_modules'], cloned: [] });
   });
 
-  // 2026-10-14: a second checkout's install is often a link to the first's (the bench's own was). Read as nothing,
-  // the sibling clone copied the link, and the worker's checks wrote into the owner's install: refused in the jail.
+  // A second checkout's install is often a link to the first's. Read as nothing, the sibling clone would copy the link,
+  // and the worker's checks would write into the user's install, which the jail refuses.
   it('spreads an install the repo itself links from elsewhere, so its caches are still the checkout’s own', async () => {
     const { repo: owner } = await pair();
     await mkdir(join(owner, 'node_modules', 'left-pad'));
     const { repo, worktree } = await linkedPair(owner);
     expect(await installInto(repo, worktree, ignoresAll, {})).toEqual({ linked: ['node_modules'], cloned: [] });
-    // Written through a link, this folder would land in the owner's install.
+    // Written through a link, this folder would land in the user's install.
     await mkdir(join(worktree, 'node_modules', '.vite-temp'));
     expect(existsSync(join(owner, 'node_modules', '.vite-temp'))).toBe(false);
   });

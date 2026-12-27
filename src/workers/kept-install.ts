@@ -1,9 +1,8 @@
-// **Each checkout gets the install its own lockfile names** (the owner, 2026-11-28, after the first-run walk).
+// **Each checkout gets the install its own lockfile names**.
 //
-// A checkout took its packages from the main checkout whatever the two lockfiles said, and where the main one had none
-// its worker installed them — a model's turns spent on `npm ci` — or, in a room, nobody did and the repo's checks said
-// `tsc: command not found`. A task that landed a new dependency left every checkout after it on the old install, told
-// "already installed: do not install". Only a gate's own checkout was given a clean install (`harness/throwaway.ts`).
+// Taken from the main checkout whatever the two lockfiles say, the packages could be missing — a model's turns spent on
+// `npm ci`, or, in a room, `tsc: command not found` from the repo's checks — or old: a task that lands a new dependency
+// would leave every checkout after it on the old install.
 //
 // So, for a checkout that holds a lockfile a clean install is known for:
 //  · the main checkout's install is kept (`deps.ts`, linked or cloned) only where it is the one this lockfile names —
@@ -208,15 +207,14 @@ const rewordRules = async (dir: string, held: Installed, to: string): Promise<vo
   }));
 };
 
-/** **A task's own checks run on the packages its lockfile names now** (2026-11-30): a checkout was given its packages
- *  once, as it was cut, and a worker that added a package changed the lockfile under them — the task's checks ran on
- *  the old install, and only the merge's checkout installed afresh (`harness/throwaway.ts freshIn`), so a package left
- *  out was found at merge, or a check passed that should not have. So before the checks, a checkout whose packages are
- *  not the ones its lockfile names is given them as a new checkout is: the kept install for that lockfile cloned in,
- *  else a clean one, in the worker's jail with the registry in reach — into the checkout's own folder, what it held
- *  (a folder of links into the main checkout's packages among them) set aside first, so the owner's install is never
- *  written. The one plain line the verdict says; '' where nothing was asked: the same lockfile, no such lockfile, or
- *  no installer (a test, an eval). */
+/** **A task's own checks run on the packages its lockfile names now**: a checkout is given its packages as it is cut,
+ *  and a worker that adds a package changes the lockfile under them. Checked on the old install, a package left out
+ *  would be found only at the merge, whose checkout installs afresh (`harness/throwaway.ts freshIn`), or a check would
+ *  pass that should not. So before the checks, a checkout whose packages are not the ones its lockfile names is given
+ *  them as a new checkout is: the kept install for that lockfile cloned in, else a clean one, in the worker's jail with
+ *  the registry in reach — into the checkout's own folder, what it held (a folder of links into the main checkout's
+ *  packages among them) set aside first, so the user's install is never written. The one plain line the verdict says;
+ *  '' where nothing was asked: the same lockfile, no such lockfile, or no installer (a test, an eval). */
 export const freshenedFor = async (at: At, o: { readonly before: () => void }): Promise<string> => {
   const lock = await lockIn(at.worktree);
   if (lock === null || !(await at.ignored(SPREAD))) return '';

@@ -36,8 +36,8 @@ describe('a repo names the packs its work needs', () => {
     expect(await packsOf(['../elsewhere', '/etc', 'Video', 'vid eo'], places)).toEqual({ dirs: [], unknown: ['../elsewhere', '/etc', 'Video', 'vid eo'] });
   });
 
-  // The owner, 2026-11-29: "always think as a new user". A person making a Reel in a folder of clips writes no
-  // `.briefy.json`, and their workers were handed no video know-how.
+  // A person making a Reel in a folder of clips writes no `.briefy.json`, and their workers are handed the video
+  // know-how all the same.
   it('hands every pack Briefy ships to a repo that names none, and none to one that names an empty list', async () => {
     const places = await shipped();
     await mkdir(join(places.from, 'sheet', 'skills', 'build-workbook'), { recursive: true });

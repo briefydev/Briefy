@@ -43,7 +43,7 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   readonly adapters: AdapterList;
   /** What the rules file of a task says; of a spare, which has none yet, for null. */
   readonly rules: (taskId: string | null) => Compiled;
-  /** Warm spares per adapter, asked at every refill: the owner's number, live (P14). */
+  /** Warm spares per adapter, asked at every refill: the user's number, live. */
   readonly size: () => number;
   /** Sub-agents one worker may start, asked at the call the worker makes (P14). */
   readonly fanOut: () => number;
@@ -77,7 +77,7 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   readonly spareModel: (adapter: AdapterId) => string | null;
   /** The dial as it stands (§4): read at every spawn, so a worker starts in the permission mode the developer
    *  is on, and read again by `dial()` when it moves. */
-  // …and fast mode (effort `low` and the owner's yes), read at every spawn the same way.
+  // …and fast mode (effort `low` and the user's yes), read at every spawn the same way.
   // …and the colours the panes are painted in, the same way: what a program on a worker's real terminal is told
   // when it asks (`vt-talk.ts`). Absent is a dark room.
   readonly profile: () => Profile; readonly fast?: () => boolean; readonly ground?: () => Ground; /** The context servers of a task, or for null of a spare. */ readonly context?: (taskId: string | null) => NonNullable<SpawnOptions['context']>; /** The repo's declared packs, as folders, at this spawn (`workers/packs.ts`). */ readonly packs?: () => readonly string[]; /** The store folders this task's worker may read: a reviewer's, of what the reviewed task's checks kept. */ readonly shown?: (taskId: string | null) => readonly string[];
