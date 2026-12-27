@@ -52,7 +52,7 @@ import { arbiterOn } from './arbiter.js';
 import { reviewInOneCall } from './review-call.js';
 import { roleRows } from './roles.js';
 import * as worktrees from '../workers/worktree.js';
-import { NO_INSTALLED_CHAT, PLAN_CHAT_NAME, isPlanChat } from '../providers/logins.js';
+import { NO_CHAT, NO_INSTALLED_CHAT, PLAN_CHAT_NAME, SIGN_IN_WAYS, isPlanChat } from '../providers/logins.js';
 
 /** What types a bus carried, in order — the shape most of these tests read the bus for. */
 const typesFrom = (bus: EventBus): string[] => {
@@ -283,9 +283,13 @@ describe('the repo’s explicit CLI chat choice', () => {
     const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve());
     const { front, h } = chat(settings, '/a', createRegistry([]), { auth: { ...NO_AUTH, sessionLogin: true, codexLogin: false } });
     const ask = vi.spyOn(h.asker, 'ask');
+    const cards: unknown[] = [];
+    h.bus.subscribe((e) => { if (e.type === 'turn.error') cards.push(e.fault); });
     const said = turnText(await front.run('hello'));
     expect(said.split(NO_INSTALLED_CHAT).length - 1).toBe(1);
-    expect(said).toContain('unavailable: CLI not installed');
+    for (const way of SIGN_IN_WAYS) expect(said).toContain(`\n· ${way}`);
+    expect(said).not.toContain('CLI not installed');
+    expect(cards).toEqual([expect.objectContaining({ what: NO_CHAT, whole: true })]);
     expect(said).not.toContain('plan chat');
     expect(ask).not.toHaveBeenCalled();
   });
@@ -1115,7 +1119,7 @@ describe('bootFront', () => {
     // two ways on.
     const said = await r.value.front.run('why is the sky blue');
     expect(said.ok ? said.value.text : said.error).toContain(NO_INSTALLED_CHAT);
-    expect(said.ok ? said.value.text : said.error).toContain('add a key with `/key`');
+    expect(said.ok ? said.value.text : said.error).toContain('an API key — `/key` in Briefy');
     await r.value.stop();
   });
 });

@@ -16,6 +16,8 @@ export const faultSchema = z.object({
   /** What resolves it, exactly (task row 118): a line to send — one of Briefy's commands with all it takes, or a shell
    *  line as `!cmd` — or your own line again; null where nothing exact is known. */
   fix: z.union([z.object({ line: z.string() }), z.object({ again: z.literal(true) }), z.null()]),
+  /** The reason is a list of its maker's own to choose from: the conversation folds none of it away. */
+  whole: z.literal(true).optional(),
 });
 export type Fault = z.infer<typeof faultSchema>;
 

@@ -16,7 +16,10 @@ import { nativeChat, nativeSignIn } from './native-chat.js';
 import { nativeProblem } from './native-control.js';
 import { COMPAT, compatFamily, discovered, mergeModels, offered } from './catalog.js';
 import { capabilityOf, costUsd, isModelId, MODELS, modelIds, ownCodexChat, searchesOnly, shortOf, type Known } from './models.js';
-import { sessionPlanNow, keyNow, planNow } from './keys.js';
+import { sessionPlanNow, keyNow, keyRows, planNow } from './keys.js';
+import { ANY_ONE, NO_CHAT, NO_INSTALLED_CHAT, WAYS_LISTED } from './logins.js';
+import { faulted } from '../core/fault.js';
+import type { Result } from '../core/result.js';
 import { planSaid } from './plan-limits.js';
 import { offlineCandidate } from './offline.js';
 import { OPENAI_URL, openaiProvider } from './openai.js';
@@ -272,14 +275,30 @@ export const tasksOnly = (word: string, offered: readonly Pick<Candidate, 'id'>[
     ? null
     : 'This Codex row runs tasks. Choose it for the worker or the reviewer; the chat runs on the installed Codex row.';
 
+/** The CLIs that chat over ACP once installed, and those with no chat connection, which open in a tab alone. */
+const ACP_CHATS = ['cursor', 'copilot'], TAB_ONLY = ['grok', 'droid', 'kilo', 'goose', 'opencode', 'kimi', 'amp', 'crush', 'aider', 'pi'];
+const named = (ids: readonly string[]): string => ids.map((id) => cliFace(id).name).join(', ');
+/** **What a line is answered with where nothing can chat**: that one model is needed and each way to one, then each CLI that
+ *  is here and not ready by its own cause, and the rest by name. `more`: what the caller adds. */
+export const noChatSaid = async (more: readonly string[]): Promise<Result<never, string>> => {
+  const [signIn, { instead }] = await Promise.all([nativeSignIn(), cursorCli()]);
+  const said = [
+    ...WAYS_LISTED, ...keyRows().filter((r) => r.state === 'off').map((r) => `· your ${r.name} is switched off: \`/key on\``),
+    ...(signIn.ok ? [] : [`Codex · own login: ${signIn.error}`]), ...(instead === null ? [] : [instead('chat')]),
+    `More CLIs that chat here once installed: ${named(ACP_CHATS.filter((id) => id !== 'cursor' || instead === null))}`,
+    `Open in a tab with /drive, no chat yet: ${named(TAB_ONLY)}`, ...more,
+  ].join('\n');
+  return faulted(`${NO_INSTALLED_CHAT}\n${said}`, { fault: { what: NO_CHAT, why: `${ANY_ONE}\n${said}`, next: 'Then send your line again', fix: null, whole: true } });
+};
+
 /** Each CLI that could chat here and why it does not: offered rows are named as available, the rest by their cause. */
 export const unavailableCliChats = async (installed: readonly string[] = []): Promise<string> => {
   const [signIn, cursor] = await Promise.all([nativeSignIn(), cursorCli()]), missing = 'unavailable: CLI not installed', { instead } = cursor;
   return [
     ...(signIn.ok ? [] : [`Codex · own login — unavailable: ${signIn.error}`]),
     `Claude Code — ${installed.includes('claude-binary:cli') ? 'available: installed CLI · your plan' : missing}`,
-    ...['cursor', 'copilot'].map((id) => `${cliFace(id).name} — ${installed.includes(`acp:${id}`) ? 'available: installed CLI · your plan' : id === 'cursor' && instead !== null ? `unavailable: ${instead('chat')}` : missing}`),
-    ...['grok', 'droid', 'kilo', 'goose', 'opencode', 'kimi', 'amp', 'crush', 'aider', 'pi'].map((id) => `${cliFace(id).name} — unavailable: chat connection not built`),
+    ...ACP_CHATS.map((id) => `${cliFace(id).name} — ${installed.includes(`acp:${id}`) ? 'available: installed CLI · your plan' : id === 'cursor' && instead !== null ? `unavailable: ${instead('chat')}` : missing}`),
+    ...TAB_ONLY.map((id) => `${cliFace(id).name} — unavailable: chat connection not built`),
   ].join('\n');
 };
 

@@ -8,8 +8,8 @@ import { calledOf, lineOf, rowsCalled } from './models.js';
 import { offlineCandidate } from './offline.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { asAdapterId, runsNoWorker, splitIdentity } from '../workers/adapter.js';
-import { frontPays, tasksOnly, unavailableCliChats } from './index.js';
-import { CHAT_ON_KEY, CHAT_UNCHOSEN, NO_INSTALLED_CHAT, PLAN_CHAT_SETUP } from './logins.js';
+import { frontPays, noChatSaid, tasksOnly, unavailableCliChats } from './index.js';
+import { CHAT_ON_KEY, CHAT_UNCHOSEN, PLAN_CHAT_SETUP } from './logins.js';
 export { cliInstallation, planInstallation } from './cli-bins.js';
 export { calledOf, rowsCalled } from './models.js';
 
@@ -254,9 +254,9 @@ export const cliChoice = (o: Selection & {
 }): (() => Promise<Result<void, string>>) => {
   let pending: Promise<Result<void, string>> | null = null;
   let answered: Result<string, string> | null = null;
-  // No CLI can chat here: why, and each CLI by its own cause. An installed, signed-in Claude Code CLI is offered as a
+  // Nothing can chat here: that one model is needed, the ways to one, and what is known of the other CLIs. An installed, signed-in Claude Code CLI is offered as a
   // row of its own (`claude-chat.ts claudeBinaryCandidates`), so this is reached only where none is found.
-  const noChat = async (): Promise<string> => `${NO_INSTALLED_CHAT}.\n${await unavailableCliChats()}${o.chat?.answer() === 'move' && o.chat.legacy().length > 0 ? `\n${MOVE_BACK}` : ''}`;
+  const noChat = (): Promise<Result<never, string>> => noChatSaid(o.chat?.answer() === 'move' && o.chat.legacy().length > 0 ? [MOVE_BACK] : []);
   const select = async (id: string): Promise<Result<string, string>> => {
     const selected = await tryCatch(() => o.select(id));
     return selected.ok ? selected.value : err(selected.error.message);
@@ -345,7 +345,7 @@ export const cliChoice = (o: Selection & {
     if (saved !== undefined) return remembered(saved);
     if (answered !== null) return selectedReady(answered);
     const available = o.available();
-    if (available.length === 0) return err(await noChat());
+    if (available.length === 0) return noChat();
     const clis = available.filter((c) => !ownModel(c.id));
     const rows = clis.length > 0 ? clis : available;
     const before = chosenBefore(available);

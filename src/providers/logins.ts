@@ -17,6 +17,8 @@ export const SIGN_IN_WAYS: readonly string[] = [
   'a local model — `ollama serve` with a model pulled, on 127.0.0.1:11434 or where OLLAMA_HOST says',
   'any OpenAI-compatible server — export OPENAI_BASE_URL, or `/model add <name> <url> [KEY_ENV]` once briefy is up',
 ];
+/** The same, a line each, as every list of them is printed. */
+export const WAYS_LISTED: readonly string[] = SIGN_IN_WAYS.map((way) => `· ${way}`);
 
 /** The plan Codex runs on in Briefy, as the screen names it where it asks your OK for it (task row 111). */
 export const CHATGPT_PLAN = 'your ChatGPT plan';
@@ -46,8 +48,10 @@ export const CHAT_ON_KEY = 'chat: your first line asks which of your models answ
 /** **Why there is no chat, where nothing can chat**: the chat runs in an installed CLI on its own login, or on a model
  *  of your own — a
  *  key's, a local one, a server's: their rows stand beside the CLIs (`index.ts candidates`) — never on
- *  a plan login Briefy holds. Said by the welcome card, the first typed line and `briefy doctor`, with the ways on. */
-export const NO_INSTALLED_CHAT = 'no chat here yet: chat runs in a coding CLI installed and signed in on its own login, or on a model of your own, and neither is ready here — install a CLI and sign in with it, add a key with `/key` (`/key on` where yours is off), run a local model on Ollama, or add a model server with `/model add`';
+ *  a plan login Briefy holds. Said by the first typed line and `briefy doctor`, over `WAYS_LISTED`. */
+export const NO_CHAT = 'No chat here yet: Briefy needs one model to chat on';
+export const ANY_ONE = 'Any one of these is enough:';
+export const NO_INSTALLED_CHAT = `no chat here yet: Briefy needs one model to chat on. ${ANY_ONE}`;
 /** The chat the switch governs: the plan login's session inside Briefy. The installed CLI's own row (`claude-binary:cli`)
  *  is not one — it holds its own login and is offered wherever the CLI is found (`claude-chat.ts`). */
 export const isPlanChat = (id: unknown): boolean => typeof id === 'string' && id.startsWith('claude-session:');

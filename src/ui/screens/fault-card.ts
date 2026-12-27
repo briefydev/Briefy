@@ -10,7 +10,7 @@
 // min(room - 2, max(WIDEST, words)): a short error is a card, not a 43-column scrap.
 import type { Fault } from '../../core/fault.js';
 import { faultOf } from '../../harness/fault.js';
-import { wrapPlain } from '../markdown.js';
+import { wrapHung } from '../markdown.js';
 import { cellsWide } from '../paint/lay.js';
 import { moreCells } from './parts.js';
 import { bold, c, owned, p, row, widthOf, type Cell, type Ink, type Row, type RowHit } from '../paint/model.js';
@@ -60,7 +60,7 @@ const stepCells = (line: string, at: number): readonly Cell[] => [
 type Kept = { readonly lines: readonly string[]; readonly hidden: number };
 const kept = (lines: readonly string[], rows: number): Kept => (lines.length <= rows ? { lines, hidden: 0 } : { lines: lines.slice(0, rows - 1), hidden: lines.length - (rows - 1) });
 
-const linesOf = (text: string, width: number, rows: number): Kept => (text === '' ? { lines: [], hidden: 0 } : kept(wrapPlain(text, Math.max(1, width)).map((l) => l.trimEnd()), rows));
+const linesOf = (text: string, width: number, rows: number): Kept => (text === '' ? { lines: [], hidden: 0 } : kept(wrapHung(text, Math.max(1, width)).map((l) => l.trimEnd()), rows));
 
 const under = (): Cell => p(' '.repeat(UNDER));
 const foldRows = (k: Kept): Rows => (k.hidden === 0 ? [] : [[under(), ...moreCells(k.hidden)]]);
@@ -100,7 +100,7 @@ type CardOptions = { readonly corner?: boolean; readonly whole?: boolean; readon
 /** **The card**, `room - MARGIN` columns: the conversation's always, the corner's at most. */
 const laidCard = (message: string, room: number, o: CardOptions): Laid => {
   const f = faultIn(message, o.fault);
-  const fit = o.whole === true ? WHOLE : o.corner === true ? CORNER : KEPT;
+  const fit = o.whole === true ? WHOLE : o.corner === true ? CORNER : f.whole === true ? WHOLE : KEPT;
   const times = (o.times ?? 1) > 1 ? `  ×${String(o.times)}` : '';
   const most = room - MARGIN;
   if (most < NARROWEST) return wordRows(f, room - UNDER, { fit, times });
