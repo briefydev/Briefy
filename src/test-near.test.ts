@@ -143,11 +143,26 @@ describe('the tests nearest a change', () => {
     expect(nearTests(['src/jailed/change.ts'], g, (f) => f in files, { ...budget, jail: new Map() })).toEqual({ picked: tests, left: 0, leftOut: [] });
   });
 
-  it.each([['as it is', '\x1b'], ['as two characters', '^[']])('reads a CI log’s per-file times where gh writes the escape character %s', (_how, esc) => {
-    const line = (job: string, at: string, file: string, ms: number): string =>
-      `${job}\tRun the tests\t2026-12-27T07:44:0${at}.1968174Z  ${esc}[32m✓${esc}[39m ${file} ${esc}[2m(${esc}[22m${esc}[2m3 tests${esc}[22m${esc}[2m)${esc}[22m${esc}[33m ${String(ms)}${esc}[2mms${esc}[22m${esc}[39m`;
-    const log = [line('tests 1/8', '1', 'src/a.test.ts', 110562), 'tests 1/8\tRun the tests\t2026-12-27T07:44:02.1968174Z stdout', line('tests 2/8', '3', 'src/b.test.ts', 48)].join('\n');
-    expect([...ciDurations(log)]).toEqual([['src/a.test.ts', 110562], ['src/b.test.ts', 48]]);
+  describe('a CI log’s per-file times', () => {
+    /** A file's line as vitest prints it on CI, after what `gh` and CI put before it. */
+    const line = (before: string, file: string, ms: number, esc = '\x1b'): string =>
+      `${before}2026-12-27T07:44:01.1968174Z  ${esc}[32m✓${esc}[39m ${file} ${esc}[2m(${esc}[22m${esc}[2m3 tests${esc}[22m${esc}[2m)${esc}[22m${esc}[33m ${String(ms)}${esc}[2mms${esc}[22m${esc}[39m`;
+    const by = (job: string): string => `${job} (ubuntu-24.04)\tRun the tests\t`;
+
+    it.each([['as it is', '\x1b'], ['as two characters', '^[']])('are read where gh writes the escape character %s', (_how, esc) => {
+      const log = [line(by('tests 1/8'), 'src/a.test.ts', 110562, esc), `${by('tests 1/8')}2026-12-27T07:44:02.1968174Z stdout`, line(by('tests 2/8'), 'src/b.test.ts', 48, esc)].join('\n');
+      expect([...ciDurations(log)]).toEqual([['src/a.test.ts', 110562], ['src/b.test.ts', 48]]);
+    });
+
+    it('are those of the jobs that run a part of the suite, wherever another job that ran the same file stands', () => {
+      const part = line(by('tests 1/8'), 'src/a.test.ts', 12), other = line(by('cli-hooks'), 'src/a.test.ts', 344000);
+      for (const log of [[part, other], [other, part]]) expect([...ciDurations(log.join('\n'))]).toEqual([['src/a.test.ts', 12]]);
+      expect(ciDurations(other).size).toBe(0);
+    });
+
+    it('are all counted where the log names no job', () => {
+      expect([...ciDurations([line('', 'src/a.test.ts', 12), line('\uFEFF', 'src/b.test.ts', 7), ' ✓ src/c.test.ts (1 test) 5ms'].join('\n'))]).toEqual([['src/a.test.ts', 12], ['src/b.test.ts', 7], ['src/c.test.ts', 5]]);
+    });
   });
 
   it('keeps a task check’s per-file times where testDurations reads them back, the newest 200', async () => {
