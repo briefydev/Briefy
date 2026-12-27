@@ -1,8 +1,7 @@
-// A phone picks who answers and who works (the owner, 2026-11-23: "for workers there is a switch, but it is hidden and
-// limited; for chat the Mac does not allow it from a phone"). `front.list` is the desk's `/model` list and `role.set`
-// its pick, so a phone chooses as the desk does. One thing stays at the machine: a row billed to an API key. Choosing
-// it starts spending money per token, and that consent is the owner's at the terminal, as fast mode's is
-// (`front-commands.ts phoneRefusal`). Adding a model or a key was never a phone's and is not here.
+// A phone picks who answers and who works. `front.list` is the desk's `/model` list and `role.set` its pick, so a phone
+// chooses as the desk does. One thing stays at the machine: a row billed to an API key. Choosing it starts spending
+// money per token, and that consent is the user's at the terminal, as fast mode's is (`front-commands.ts
+// phoneRefusal`). Adding a model or a key was never a phone's and is not here.
 import { notFromAPhone } from '../core/relay.js';
 import { err } from '../core/result.js';
 import { isObject } from '../core/schema.js';

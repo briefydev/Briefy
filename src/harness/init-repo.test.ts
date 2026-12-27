@@ -1,5 +1,5 @@
-// Briefy's own setup of a folder's safety net (the owner, 2026-11-30): the room it needs is asked before anything is
-// written, and a stop before the first commit takes back what it made — `git add` over a big folder included.
+// Briefy's own setup of a folder's safety net: the room it needs is asked before anything is written, and a stop before
+// the first commit takes back what it made — `git add` over a big folder included.
 import { describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';

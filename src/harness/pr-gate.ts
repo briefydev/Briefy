@@ -1,9 +1,9 @@
-// **Green alone is not green together** (the owner's run, 2026-09-26): five PRs, each green on its own branch, were
-// merged one after another into a main that no longer type-checked — twelve errors — and each merge said "CI green"
-// in a repo that has no CI. Before Briefy merges a PR, the repo's own declared checks run on what the merge would
-// make: the base as GitHub has it now with the PR's head merged in, built as git objects alone (`merge-tree`, no
-// checkout touched) and checked in a throwaway checkout, jailed, as the local re-gate does (`merge-after.ts`). A red
-// one is a failed check, fixed like any other — the PR does not merge until it is green together.
+// **Green alone is not green together**: PRs that are each green on their own branch, merged one after another, can
+// leave a main that no longer type-checks, and a repo may have no CI to say so. Before Briefy merges a PR, the repo's
+// own declared checks run on what the merge would make: the base as GitHub has it now with the PR's head merged in,
+// built as git objects alone (`merge-tree`, no checkout touched) and checked in a throwaway checkout, jailed, as the
+// local re-gate does (`merge-after.ts`). A red one is a failed check, fixed like any other — the PR does not merge
+// until it is green together.
 import { declaredChecks } from './checks.js';
 import { ranIn } from './merge-after.js';
 import { withRefused, type Check } from './verify.js';

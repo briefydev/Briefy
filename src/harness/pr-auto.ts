@@ -62,7 +62,7 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   const own = { store: d.store, bus: d.bus, repo: d.repo, gh };
   // …and a PR that waited for the network when the daemon before this one stopped, taken up again (`rearmWaitingPrs`).
   rearmWaitingPrs(own, d.cwd, { dial: d.dial() });
-  // Every PR Briefy did not open, reviewed on GitHub where the owner turned it on (`pr-review.ts`).
+  // Every PR Briefy did not open, reviewed on GitHub where the user turned it on (`pr-review.ts`).
   const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, start: d.start, auto: d.auto, asker: d.asker, ...(d.worker === undefined ? {} : { worker: d.worker }) });
   // Open issues labelled `briefy`, taken as work through the front's own door (`issues.ts`).
   const front = d.front;

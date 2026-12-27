@@ -1,5 +1,5 @@
-// Six limits the owner can see and set: tasks at once for the whole daemon, warm spares, sub-agents, legs, dollars a goal
-// and a day — from the config, the owner's settings or the repo's own file.
+// Six limits the user can see and set: tasks at once for the whole daemon, warm spares, sub-agents, legs, dollars a goal
+// and a day — from the config, the user's settings or the repo's own file.
 //
 // These are the `WHEN … SHALL …` lines of the item, each against the thing it names: two repos with caps of
 // their own, a task held back saying which limit holds it, a boot the row admits to, the day's ceiling before a
@@ -134,9 +134,9 @@ describe('a task that cannot start yet', () => {
     await b.stop();
   });
 
-  // On a two-core box the machine holds one worker, whatever the owner asked for, and the second task's row read
-  // `queued · 1 of 1 running here` on the board — a repo cap nobody set — and nothing at all on an open client,
-  // because the gate wrote the board and said nothing on the bus (R29). Briefy looked idle.
+  // On a two-core box the machine holds one worker, whatever the user asked for, and the second task's row must not
+  // read `queued · 1 of 1 running here` — a repo cap nobody set. The gate says so on the bus as well as on the board,
+  // or an open client shows nothing and Briefy looks idle.
   it('names the machine when the machine is what holds it, on the board and on the row an open client draws', async () => {
     let open = emptyTree();
     /** What an open client's row for task 2 said just before its worker started. */
@@ -280,8 +280,8 @@ const started = (b: Booted): Promise<Result<unknown, string>> => {
   return row.ok && row.value?.state === 'paused' ? b.runner.resume('1') : b.runner.run('1', 'do a thing', 'implement');
 };
 
-/** The owner's rule that raises the day past what was spent. */
-/** The owner's `/budget day 50`, kept as the setting it is. */
+/** The user's rule that raises the day past what was spent. */
+/** The user's `/budget day 50`, kept as the setting it is. */
 const liftTheDay = (): void => {
   holdSettings({ '': { dayUsd: 50 } });
   onTestFinished(() => { holdSettings({}); });

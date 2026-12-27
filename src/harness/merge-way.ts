@@ -117,8 +117,8 @@ const CITED = /\b(?:[RM]\d+|UNLOCK)\b/gu;
 /** A line git reads as a trailer, as `credit.ts withTrailers` reads one: `Token: value`, the token one word. */
 const TRAILER = /^[A-Za-z][\w-]*: \S/u;
 
-/** Every rule and milestone ID a branch's commits cite — commits this same hook already passed (the owner, on #215's
- *  card) — on one line: the rule IDs, then the milestones and `UNLOCK` (`R6, R9. M11.`); '' where they cite none. */
+/** Every rule and milestone ID a branch's commits cite — commits this same hook already passed — on one line: the rule
+ *  IDs, then the milestones and `UNLOCK` (`R6, R9. M11.`); '' where they cite none. */
 const citedBy = (commits: string): string => {
   const cited = [...new Set(commits.match(CITED) ?? [])];
   const ids = [cited.filter((id) => id.startsWith('R')), cited.filter((id) => !id.startsWith('R'))].map((group) => group.join(', ')).filter((group) => group !== '');
@@ -259,7 +259,7 @@ const droppedAs = (line: string): string => (line === BRIEFY_COAUTHOR ? 'Briefy�
  *  commit's whole message (`ownMessage`) says that. */
 export const droppedLine = (l: Pick<Worded, 'dropped' | 'why' | 'own'>): string => {
   const refused = `the repo's commit-msg hook refused the landing message (${l.why})`;
-  // The body is the work's own commit's, which no card showed: said, so the owner knows whose words landed.
+  // The body is the work's own commit's, which no card showed: said, so the user knows whose words landed.
   if (l.why !== '' && l.own === true) return `${refused}, so it landed with the whole message of the work's own commit`;
   return l.why === '' || l.dropped.length === 0 ? '' : `${refused}, so it landed in short — dropped: ${l.dropped.map(droppedAs).join(' · ')}`;
 };

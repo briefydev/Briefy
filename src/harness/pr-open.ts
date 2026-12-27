@@ -1,11 +1,10 @@
-// `/pr` (row 1, steps 1–2): push the work and open its pull request — against the right base, once. It used to
-// run `gh pr create` with no `--base`, so the PR targeted the repo's default branch while `/merge` would have
-// landed on the branch checked out; a second `/pr` failed with "already exists"; and the URL was printed and
-// forgotten. Now the base is the branch's own (`branch.<name>.base`) or the one `/merge` would land on, the PR is
-// kept on the task (`prs`), and a second `/pr` pushes and says "updated PR #N".
+// `/pr`: push the work and open its pull request — against the right base, once. A `gh pr create` with no `--base`
+// would target the repo's default branch while `/merge` lands on the branch checked out, and a second one would fail
+// with "already exists". So the base is the branch's own (`branch.<name>.base`) or the one `/merge` would land on, the
+// PR is kept on the task (`prs`), and a second `/pr` pushes and says "updated PR #N".
 //
-// Both acts run as the developer, outside the jail (13.8): the push is to the owner's own remote and `gh` reads
-// the owner's own login. One taken up unasked is held while the jail is off (`own-delivery.ts mayBriefy`).
+// Both acts run as the developer, outside the jail: the push is to the user's own remote and `gh` reads
+// the user's own login. One taken up unasked is held while the jail is off (`own-delivery.ts mayBriefy`).
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
@@ -41,10 +40,10 @@ const namedBase = async (repo: string, row: Pick<Branched, 'branch' | 'landsOn'>
   return set.ok ? set.value.trim() : (intoSet(repo) ?? '');
 };
 
-/** **Step 1: the right base.** The branch the work lands on (task row 123, `lands-on.ts`), so the pull request and `/merge`
- *  never name two branches; for a row filed before that was kept, the branch's own `branch.<name>.base` where the owner (or
- *  a tool) set one, else your `into` setting for this repo (task row 93), else the one checked out. A
- *  detached checkout names no branch, and a branch that is its own base has nothing to be merged into. */
+/** **Step 1: the right base.** The branch the work lands on (`lands-on.ts`), so the pull request and `/merge`
+ *  never name two branches; for a row filed before that was kept, the branch's own `branch.<name>.base` where the user (or
+ *  a tool) set one, else your `into` setting for this repo, else the one checked out. A detached checkout names no
+ *  branch, and a branch that is its own base has nothing to be merged into. */
 const baseFor = async (store: PrDeps['store'], repo: string, row: Pick<Branched, 'branch' | 'id' | 'landsOn'>): Promise<Result<string, string>> => {
   const { branch, id } = row;
   if (row.landsOn === '') return err(`${titleOf(id, store) || 'This work'} lands on no branch — your checkout was on none when it opened — /into ${id} <branch> names one, then /pr ${id}`);
@@ -63,7 +62,7 @@ const changed = (d: Pick<PrDeps, 'store'>, id: string, detail: string): boolean 
   return d.store.firstSaid(`PR of ${id}`, hashOf(JSON.stringify(read.ok ? read.value : null, (key, value: unknown) => (WATCHS_OWN.has(key) ? undefined : value))), detail);
 };
 
-/** Say it where the owner is looking, and on the row's own line. */
+/** Say it where the user is looking, and on the row's own line. */
 export const sayPr = (d: Pick<PrDeps, 'store' | 'bus'>, id: string, detail: string): void => {
   if (!changed(d, id, detail)) return;
   if (!id.startsWith('g')) d.store.updateTask(id, { lastAction: detail });

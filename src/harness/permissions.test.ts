@@ -1,6 +1,6 @@
-// What the gate tells a worker it refused, and who it says refused it. Every refusal here used to arrive as the
-// bare string `denied by the user`: the developer had denied nothing, had been shown nothing, and the worker —
-// with no rule to read — retried the same call eight times (the owner, 2026-09-03, task #40).
+// What the gate tells a worker it refused, and who it says refused it. Were every refusal to arrive as the bare string
+// `denied by the user`, when the developer has denied nothing and been shown nothing, the worker — with no rule to read
+// — would retry the same call again and again.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GRANT, WORKER } from '../core/budgets.js';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
@@ -348,8 +348,8 @@ describe('a card nobody answered in time', () => {
   });
 });
 
-// The owner, 2026-09-16, row 11: a card up when the dial moved to full-auto stayed up — "it should adapt". The dial takes
-// the cards full-auto allows outright; what full-auto would have parked stays the owner's, since they are at the dial.
+// A card that is up when the dial moves to full-auto must not stay up. The dial takes the cards full-auto allows
+// outright; what full-auto would have parked stays the user's, since they are at the dial.
 describe('a card the dial reaching full-auto takes, and one it leaves', () => {
   const PUSH = outsideRequest('git push origin briefy/t40', '/w/slot-1', '/copy');
 
@@ -367,8 +367,8 @@ describe('a card the dial reaching full-auto takes, and one it leaves', () => {
     const g = gateFor('manual', null);
     const { taken, left, told } = await dialMoved(g, [WRITE]);
     expect([taken, left, told]).toEqual([1, [], ['allow']]);
-    // The card comes down on the open client first (R29), then the decision; the digest says what and when; no grant —
-    // an allow the dial gave is not an "always" the owner gave.
+    // The card comes down on the open client first, then the decision; the digest says what and when; no grant —
+    // an allow the dial gave is not an "always" the user gave.
     expect(g.closes()).toEqual(['question.answered', 'permission.decision']);
     expect(g.decided()).toEqual(['allowed: Write src/config.ts (allowed when you moved to full-auto)']);
     expect(g.store.grants('/repo')).toEqual({ ok: true, value: [] });
@@ -513,8 +513,8 @@ describe('a session opened for a task filed to read', () => {
     expect(g.alerts()).toEqual([]);
   });
 
-  // The owner, 2026-11-25: on the default dial a task filed to read starts as a build task does, with no card. The
-  // card's reply here is a refusal, so an allow can only be the dial's.
+  // On the default dial a task filed to read starts as a build task does, with no card. The card's reply here is a
+  // refusal, so an allow can only be the dial's.
   it.each(['investigate', 'browse', 'run'] as const)('opens the session for %s under auto-edits with no card and no misfiled line', async (mode) => {
     const g = gateFor('auto-edits', 'deny');
     expect(await g.ask({ ...REF, mode }, SESSION)).toBe('allow');

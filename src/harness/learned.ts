@@ -1,13 +1,13 @@
-// **The loop that ends re-explaining** (part E item 2). Two things mean the owner had to say something a task left
-// out: a **review gap whose fix the owner merged**, and a **merge Briefy decided on that the owner then undid**. Each
-// becomes one candidate acceptance line, proposed once, and on `y` it is kept as `feedback`, tagged with the mode and
-// the paths it came from, so the next task of that mode carries it in its omission list (`harness/spec.ts`).
+// **The loop that ends re-explaining**. Two things mean the user had to say something a task left out: a **review gap
+// whose fix the user merged**, and a **merge Briefy decided on that the user then undid**. Each becomes one candidate
+// acceptance line, proposed once, and on `y` it is kept as `feedback`, tagged with the mode and the paths it came from,
+// so the next task of that mode carries it in its omission list (`harness/spec.ts`).
 //
-// A `/tell` is not a source: what the owner told reaches the task it was told to, as written, and nothing reads its
-// words to make a standing requirement of them. A verifier's refusal is not one either (task row 114): every line it
-// offered was a check's own name, and the check already holds that line.
+// A `/tell` is not a source: what the user told reaches the task it was told to, as written, and nothing reads its
+// words to make a standing requirement of them. A verifier's refusal is not one either: every line it would offer is a
+// check's own name, and the check already holds that line.
 //
-// **Nothing here accepts a line on the owner's behalf.** The card is a plain question with `y` and `n`, deliberately
+// **Nothing here accepts a line on the user's behalf.** The card is a plain question with `y` and `n`, deliberately
 // not put through the gate (`permissions.ts`): full-auto silences acts, and this is not an act.
 import type { EventBus, Stamped } from '../core/events.js';
 import type { Asker } from './ask.js';
@@ -19,11 +19,11 @@ import { fixedIn } from './fix-line.js';
 import { blockingIn, blockingOf } from './severity.js';
 import { valuesOf } from '../core/result.js';
 
-/** One acceptance line the owner should not have to say twice: what it requires, where it came from, and what it
+/** One acceptance line the user should not have to say twice: what it requires, where it came from, and what it
  *  is scoped to. `shall` is the SHALL half of an EARS line — `omissionsFor` supplies the WHEN. */
 export type Candidate = {
   readonly shall: string;
-  /** Where it came from, said on the card: a review whose fix the owner merged, or a merge they undid. */
+  /** Where it came from, said on the card: a review whose fix the user merged, or a merge they undid. */
   readonly source: 'review' | 'reversal';
   readonly taskId: string;
   readonly mode: string;
@@ -60,10 +60,10 @@ const workOf = (store: Pick<Store, 'task'>, taskId: string): Work => {
   return { mode: row.mode, paths: report?.kind === 'report' ? report.changes.map((c) => c.path) : [] };
 };
 
-/** A review gap **the owner took the fix for**: their own `/merge` of the fix task (never a merge Briefy decided).
- *  The filing is not the acceptance — every blocker files its fix task unasked, so a review that was simply wrong
- *  used to come back as "keep it as a standing line?" before anybody had read it (2026-09-24 drive: three false
- *  must-fix, each offered as a rule). A fix the owner killed, or a task merged over its findings, taught nothing. */
+/** A review gap **the user took the fix for**: their own `/merge` of the fix task (never a merge Briefy decided).
+ *  The filing is not the acceptance — every blocker files its fix task unasked, so a review that is simply wrong would
+ *  come back as "keep it as a standing line?" before anybody has read it. A fix the user killed, or a task merged over
+ *  its findings, taught nothing. */
 const fromReview = (store: Pick<Store, 'tasks' | 'task'>, e: Extract<Stamped, { type: 'task.merged' }>): { readonly reviewed: string; readonly shall: string; readonly paths: readonly string[] } | null => {
   if (e.auto) return null;
   const fix = taskIn(store, e.taskId);
@@ -91,7 +91,7 @@ export const candidateOf = (store: Pick<Store, 'tasks' | 'task'>, e: Stamped): C
 // ── proposing it, once, and keeping it only on `y` ───────────────────────────────────────────────────────────
 
 /** What the card says. The source is named because it is the difference between a refusal and an opinion, and
- *  the owner answers the two differently. */
+ *  the user answers the two differently. */
 const SAYS: Readonly<Record<Candidate['source'], string>> = {
   review: 'the review found this and you merged its fix',
   reversal: 'you undid a merge briefy decided on',
@@ -102,7 +102,7 @@ const cardText = (c: Candidate): string =>
 
 const YES_NO: readonly string[] = ['y', 'n'];
 const PROPOSED = 'feedback.proposed';
-/** How far back "proposed once" looks. A digest the owner never opened is still a proposal that was made. */
+/** How far back "proposed once" looks. A digest the user never opened is still a proposal that was made. */
 const SEEN = 400;
 
 /** Has this line already been put to them, or already kept? Either way it is not proposed again — a digest that
@@ -133,11 +133,11 @@ export type LoopDeps = {
 
 /** A lesson as two tasks would say it: the task it was said on is the one word that differs (a reversal's "#4"). */
 const gist = (c: Candidate): string => `${c.source}\n${c.mode}\n${c.shall.replaceAll(`#${c.taskId}`, '#')}`;
-/** The events a lesson that needs a second task is read back from: the owner's merge of a fix. */
+/** The events a lesson that needs a second task is read back from: the user's merge of a fix. */
 const SAID = ['task.merged'];
 
-/** **A review's finding needs two tasks to say so** (S9): one task's merged fix is a note to that task, and only a
- *  second task of that mode producing the same finding makes it a line for every task of the kind. The owner's `y` on
+/** **A review's finding needs two tasks to say so**: one task's merged fix is a note to that task, and only a
+ *  second task of that mode producing the same finding makes it a line for every task of the kind. The user's `y` on
  *  the card is what keeps it. `heard` is this process's record and the store the days before it, as in `already`. */
 const twice = (store: Pick<Store, 'recent' | 'tasks' | 'task'>, repo: string, heard: Map<string, Set<string>>, c: Candidate): boolean => {
   const key = gist(c);
@@ -161,13 +161,12 @@ export const withdrawnIn = (events: readonly Stamped[]): ReadonlySet<string> => 
 
 export type Loop = { readonly stop: () => void };
 
-/** The loop itself: one subscriber over the bus, so nothing that emits a merge or a reversal has to know this
- *  exists (R16). A candidate is announced as `feedback.proposed` **before** the card
- *  goes up, so the digest carries it whether or not anybody was there to answer (R29 — the event is the fact).
+/** The loop itself: one subscriber over the bus, so nothing that emits a merge or a reversal has to know this exists. A
+ *  candidate is announced as `feedback.proposed` **before** the card goes up, so the digest carries it whether or not
+ *  anybody was there to answer: the event is the fact.
  *
  *  **The card is a question, not a permission.** It never reaches the gate, so full-auto does not answer
- *  it: the owner says `y` or the line is not kept, which is the item's one out-of-scope turned into the
- *  only path there is. */
+ *  it: the user says `y` or the line is not kept, and there is no other path. */
 export const createLoop = (d: LoopDeps): Loop => {
   const put = new Set<string>();
   const heard = new Map<string, Set<string>>();
@@ -188,7 +187,7 @@ export const createLoop = (d: LoopDeps): Loop => {
     if (!lesson(c) || already(d.store, d.repo, put, c.shall)) return;
     // **Off this dispatch.** Announcing a proposal from inside another event's dispatch puts a second event on
     // the bus before the first one has finished being delivered, and every listener then sees two where one was
-    // emitted (E42's bus probe counts exactly that). The card is a conversation with the owner; nothing about it
+    // emitted (E42's bus probe counts exactly that). The card is a conversation with the user; nothing about it
     // belongs on the emitting path.
     setImmediate(() => void offer(c));
   });
@@ -197,9 +196,9 @@ export const createLoop = (d: LoopDeps): Loop => {
 
 // ── the three numbers ───────────────────────────────────────────────────────────────────────────────────────
 //
-// The digest's own measurements, per repo, all off rows Briefy already wrote — the three, and since 2026-10-06 the two
-// outcomes a change to what Briefy learns is judged by: reviews that blocked, merges undone. Nothing here is an estimate:
-// a number the owner is shown beside a claim about getting faster has to be countable, or it is an adjective
+// The digest's own measurements, per repo, all off rows Briefy already wrote — the three, and the two outcomes a change
+// to what Briefy learns is judged by: reviews that blocked, merges undone. Nothing here is an estimate:
+// a number the user is shown beside a claim about getting faster has to be countable, or it is an adjective
 // with a decimal point in it.
 
 /** "This week" — the window the one-go rate is read over, written the way `core/budgets.ts` writes a duration. */
@@ -212,13 +211,13 @@ const DECIMALS = 1;
 export type LoopNumbers = {
   /** Reports accepted on the first try, this week. */
   readonly oneGo: string;
-  /** How many times the owner had to say something again, per task that finished. */
+  /** How many times the user had to say something again, per task that finished. */
   readonly reExplains: string;
   /** Tokens spent per task that was accepted. */
   readonly tokensPerTask: string;
   /** Reviewed tasks whose **first** review found something blocking, this week (the learning plan's yardstick, 2026-10-06). */
   readonly reviewBlocked: string;
-  /** This week's merges the owner undid since (`task.reverted`): the real outcome a passing verdict can hide. */
+  /** This week's merges the user undid since (`task.reverted`): the real outcome a passing verdict can hide. */
   readonly reverted: string;
 };
 

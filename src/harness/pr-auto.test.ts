@@ -63,7 +63,7 @@ const onTheRoad = async (publishing: ReturnType<typeof door>) => {
 };
 
 describe('the full-auto road', () => {
-  // The owner, 2026-12-11: an outside test saw full-auto push, open a PR and merge on GitHub unasked. Asked once per repo.
+  // Full-auto must not push, open a PR and merge on GitHub unasked. Asked once per repo.
   it.each([
     { answer: 'keep local', kept: ['local'], pr: false, ok: true },
     { answer: 'open PRs', kept: ['pr'], pr: true, ok: true },

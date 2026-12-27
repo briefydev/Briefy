@@ -1,9 +1,8 @@
-// Goal g196 (task #2655, c396bb52e) taught the daemon to book a measured adapter's own CPU cores against the
-// load-adjusted worker budget instead of cutting every worker's count by the same share of machine load
-// (src/core/pressure.ts admission, src/core/semaphore.ts cpuFits, src/harness/limits.ts slowed). A user who reads
-// the docs' "Under the hood" section relies on it to say why a worker is held and what changes that; these checks
-// fail until the docs task adds that, in the docs' own words. The section moved from README.md to docs/how-it-works.md
-// when the README was cut to a newcomer's five minutes (the owner, 2026-10-29).
+// The daemon books a measured adapter's own CPU cores against the load-adjusted worker budget, never cutting every
+// worker's count by the same share of machine load (src/core/pressure.ts admission, src/core/semaphore.ts cpuFits,
+// src/harness/limits.ts slowed). A user who reads the docs' "Under the hood" section relies on it to say why a worker
+// is held and what changes that; these checks fail where the docs do not say it, in their own words. The section is in
+// docs/how-it-works.md, since the README is a newcomer's five minutes.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';

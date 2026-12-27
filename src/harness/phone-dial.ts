@@ -1,8 +1,7 @@
-// **A phone lowers a project's dial, never raises it** (the owner, 2026-11-25). A task held on an untested CLI said its
-// way on was "run it attended: the dial below full-auto", and a phone had no dial: `/mode` stayed at the terminal since
-// the security pass (2026-09-25), while the plan card's "Yes, and use auto mode", answered from the same phone, had set
-// full-auto. Toward more asking is a phone's to choose, as `/effort` is; toward less — full-auto, or back up the ladder —
-// stays the owner's at the machine, as `/effort fast` does. Below full-auto there is no shadow: the move lifts it too.
+// **A phone lowers a project's dial, never raises it**. A task held on an untested CLI says its way on is "run it
+// attended: the dial below full-auto", so a phone needs a dial. Toward more asking is a phone's to choose, as `/effort`
+// is; toward less — full-auto, or back up the ladder — stays the user's at the machine, as `/effort fast` does. Below
+// full-auto there is no shadow: the move lifts it too.
 import { asProfile, type Profile } from './modes.js';
 
 /** The dial from least to most asking. `plan` writes nothing at all, so it stands past `manual`. */

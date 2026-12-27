@@ -1,7 +1,6 @@
-// **A goal at rest waits; it never reads `running`** (the owner's store, 2026-11-24: one goal had read `running` for nine
-// days with a task and its review paused, and nothing in it could move without a person). A task of a goal that was
-// paused left the goal where it was: never judged, rightly, and never said to wait either. Each boot picked it up as
-// running, held the machine awake for it and asked its ceiling again.
+// **A goal at rest waits; it never reads `running`**. Were a paused task to leave its goal where it was — never judged,
+// rightly, and never said to wait either — the goal would read `running` for days with nothing in it that can move
+// without a person, and each boot would pick it up as running, hold the machine awake for it and ask its ceiling again.
 //
 // So a goal whose every unfinished task is paused, or queued behind one that is, waits on them as it does on a task that
 // stopped (`goal-block.ts`): `awaiting`, its row and its one `goal.waiting` naming each paused task, why, and what lifts
@@ -106,7 +105,7 @@ export const createGoalRest = (o: Options): GoalRest => {
     return waits(row) && !seen.includes(row.id) && behind(rows, row).some((r) => stands(rows, r, [...seen, row.id]));
   };
   /** A review of this row still being made — but one whose reviewer is itself paused moves only with that row: a quick
-   *  review the owner paused keeps its reader, and its task reads as under review all the while (`review-session.ts`). */
+   *  review the user paused keeps its reader, and its task reads as under review all the while (`review-session.ts`). */
   const reviewed = (rows: readonly TaskRow[], row: TaskRow): boolean => o.reviewing?.(row.id) === true && !rows.some((r) => still(r) && [r.reviewOf, r.targetId].includes(row.id));
   const running = (goalId: string): boolean => o.rowOf(goalId)?.state === 'running';
   const moves = (rows: readonly TaskRow[]): boolean => rows.some((r) => !stands(rows, r) || reviewed(rows, r));

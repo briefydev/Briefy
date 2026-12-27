@@ -1,6 +1,5 @@
-// **No restart** (task row 109; the owner: "is restarting not included in B ?"): on a daemon's own logins, a key kept while it
-// runs is chat rows and a worker for the next task at once; switched off, its rows and worker are gone; switched on, they
-// are back. One boot throughout.
+// **No restart**: on a daemon's own logins, a key kept while it runs is chat rows and a worker for the next task at
+// once; switched off, its rows and worker are gone; switched on, they are back. One boot throughout.
 import { afterEach, describe, expect, vi } from 'vitest';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { KEYS, keysChanged, useKeyRing, type KeyVendor } from '../providers/keys.js';

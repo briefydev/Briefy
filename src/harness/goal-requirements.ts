@@ -9,7 +9,7 @@ export const protectedTaskGoal = (store: Store, taskId: string | undefined, o: {
   return secretsHidden(taskGoalRequirements(store, taskId, o));
 };
 
-/** The owner's word on a task as its reviewer and the prover of its must-fix read it: the goal's protected words, then
+/** The user's word on a task as its reviewer and the prover of its must-fix read it: the goal's protected words, then
  *  their own on the task (`answers.ts ownersWord`); '' where they said none. */
 export const ownerSaid = (store: Store, taskId: string): string => [protectedTaskGoal(store, taskId), ownersWord(store, taskId)].filter((text) => text !== '').join('\n\n');
 

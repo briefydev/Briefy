@@ -127,8 +127,8 @@ describe('a task killed while it waited', () => {
     const { b, seen, runner } = await twoSilent();
     const id = b.store.addTask('do a thing', 'implement');
     if (!id.ok) throw new Error(id.error.message);
-    // The owner's screenshot (2026-09-02): a killed row still read "not started — this repo has no…" and drew two
-    // more kills, each refused as "already failed".
+    // A killed row must not still read "not started — this repo has no…", which draws more kills, each refused as
+    // "already failed".
     b.store.updateTask(id.value, { state, lastAction: 'not started — this repo has no checks contract yet' });
     const killed = runner.kill(id.value);
     expect(killed.ok && killed.value).toContain('it is stopped');

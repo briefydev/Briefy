@@ -51,8 +51,8 @@ export type Inspection = {
   readonly nested: readonly string[];
   /** The ignore file that produced these numbers, for `e`. */
   readonly ignore: string;
-  /** The bytes the first commit would take: what a birth with no card is sized against (the owner, 2026-11-30: over 2 GB
-   *  asks once). Absent on a probe that failed. */
+  /** The bytes the first commit would take: what a birth with no card is sized against (over 2 GB asks once). Absent on
+   *  a probe that failed. */
   readonly bytes?: number;
 };
 

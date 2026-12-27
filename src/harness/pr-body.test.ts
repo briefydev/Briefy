@@ -1,6 +1,6 @@
-// A PR body as a senior engineer writes one (the owner, 2026-09-26: "looking like giant"): the summary, a few changes,
-// how it was tested, one small line at the foot — never the brief the worker was handed. The foot names the sealed
-// log by the start of its fingerprint (2026-09-25), and says nothing of a log that is not sealed yet.
+// A PR body as a senior engineer writes one: the summary, a few changes, how it was tested, one small line at the foot
+// — never the brief the worker was handed. The foot names the sealed log by the start of its fingerprint, and says
+// nothing of a log that is not sealed yet.
 import { describe, expect, it } from 'vitest';
 import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
 import { seedStore } from '../memory/fixture.js';
@@ -116,7 +116,7 @@ describe('a PR body a reviewer reads', () => {
     expect(said).not.toContain('src/f5.ts');
   });
 
-  // The owner's pick, 2026-12-12: the summary's words stand as written; only a Briefy id GitHub would mislink is titled.
+  // The summary's words stand as written; only a Briefy id GitHub would mislink is titled.
   it('uses stored work titles for Briefy ids, and keeps every other word and machine reference as written', () => {
     const store = withReport(0);
     store.updateTask('4', { name: 'Orders page' });

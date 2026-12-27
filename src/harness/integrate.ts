@@ -37,7 +37,7 @@ const unmerged = async (goal: Worktree): Promise<readonly string[]> =>
   valueOr(await inGoal(goal, ['diff', '--name-only', '--diff-filter=U']), '').split('\n').filter((p) => p !== '');
 
 /** Tracked changes only. Files the checks left behind (a `.build/`, a cache) are nobody's work: git's own merge refuses
- *  only where landing would overwrite one (owner, 2026-12-05: Briefy's own leftovers never hold work). */
+ *  only where landing would overwrite one: Briefy's own leftovers never hold work. */
 const dirty = async (goal: Worktree): Promise<boolean> => {
   const status = await inGoal(goal, ['status', '--porcelain', '--untracked-files=no']);
   return status.ok && status.value.trim() !== '';
@@ -74,10 +74,10 @@ export const landBranch = (goal: Worktree, branch: string, message: string): Pro
   if (await dirty(goal)) await restore(goal);
   if (await dirty(goal)) return err(`the goal checkout has uncommitted changes (${goal.path}); nothing was merged`);
   // With no program the tree names (`daemonGit` carries `CLOSED`): this checkout is Briefy's, and what it holds is the
-  // workers' code — a tracked `.husky/pre-merge-commit` a task edited ran here as the owner, unjailed (measured). The
+  // workers' code — a tracked `.husky/pre-merge-commit` a task edited must not run here as the user, unjailed. The
   // developer's own hooks run where their own branch takes the goal (`merge-card.ts clearHooks` asks first if it
   // changes them). Briefy's block in a rules file the repo tracks is set aside for the merge and put back after it,
-  // aborted or not (`withRulesAside`, row 53): git refused to land any task that changed that file.
+  // aborted or not (`withRulesAside`), or git refuses to land any task that changed that file.
   return withRulesAside(goal.path, async (): Promise<Result<Landing, string>> => {
     const attached = await onGoalBranch(goal);
     if (!attached.ok) return attached;

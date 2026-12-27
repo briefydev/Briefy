@@ -3,7 +3,7 @@
 // flipped through a crash, a kill -9 or a reboot of whatever flipped it.
 //
 // So the switch is never the daemon's. A root launchd job runs a short sh script every `RUN_EVERY_S` seconds; the
-// script reads two plain files in the owner's Briefy home and decides from them alone, against fixed words:
+// script reads two plain files in the user's Briefy home and decides from them alone, against fixed words:
 //   - `want`: `plugged` (only on the charger) or `battery` (on battery too, above `BATTERY_FLOOR` percent);
 //   - `beat`: its modified time is the daemon's heartbeat, touched every `BEAT_EVERY_MS` while work holds the machine.
 // Sleep is held off only while the beat is fresher than `FRESH_S`, the power allows it and the Mac reports no heat
@@ -32,7 +32,7 @@ export const FRESH_S = 20;
 /** Below this, on battery, the Mac sleeps with the lid shut as it always did. */
 export const BATTERY_FLOOR = 10;
 
-/** The folder of the lid's plain files in a Briefy home: `mode` is the owner's choice (written by `briefy lid on`),
+/** The folder of the lid's plain files in a Briefy home: `mode` is the user's choice (written by `briefy lid on`),
  *  `want` and `beat` are what the daemon says while work holds the machine. */
 export const lidFiles = (home: string): { readonly dir: string; readonly mode: string; readonly want: string; readonly beat: string } => {
   const dir = join(home, 'lid');
@@ -93,13 +93,13 @@ export const lidPlist = (): string => `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
-/** The owner's choice as `briefy lid on` wrote it, or null: lid mode is off. */
+/** The user's choice as `briefy lid on` wrote it, or null: lid mode is off. */
 export const lidMode = async (home: string): Promise<LidWant | null> => {
   const said = (await readFile(lidFiles(home).mode, 'utf8').catch(() => '')).trim();
   return isWant(said) ? said : null;
 };
 
-/** **The daemon's half**: while work holds the machine (`awake.ts`), say what the owner chose in `want` and touch
+/** **The daemon's half**: while work holds the machine (`awake.ts`), say what the user chose in `want` and touch
  *  `beat` every `BEAT_EVERY_MS`. Released, the beat stops and goes stale: sleep comes back within `FRESH_S` plus a run,
  *  and a daemon that restarts inside that time leaves no gap. With lid mode off it writes nothing. */
 export const lidHold = (home: string, every = BEAT_EVERY_MS): Hold => () => {

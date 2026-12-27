@@ -1,5 +1,5 @@
 // Talking back to the review (`pr-talk.ts`): a teammate's reply in a thread Briefy's review started is answered there,
-// once; what it teaches is kept for this repo — at once on full-auto, on the owner's `y` on every other dial — and the
+// once; what it teaches is kept for this repo — at once on full-auto, on the user's `y` on every other dial — and the
 // next review reads it.
 import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
@@ -108,7 +108,7 @@ describe('a reply in a thread Briefy started', () => {
     h.store.close();
   });
 
-  // Plan step 2a: one teammate's sentence steered every later review of the repo before the owner had read it.
+  // One teammate's sentence must not steer every later review of the repo before the user has read it.
   it('on every other dial, waits on the owner: kept on y, and nothing any review reads on n', async () => {
     const yes = talking({ auto: false, answer: 'y' });
     await yes.talk.look({ number: 5 });

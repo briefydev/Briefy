@@ -337,8 +337,8 @@ describe('/pr', () => {
     expect(r.store.prOf(id)).toEqual(ok(null));
   });
 
-  // The owner's run, 2026-09-25: `/pr 101` in the outage ended "gh pr create failed … error connecting to
-  // api.github.com", and nothing tried again.
+  // A `/pr` in an outage must not end at "gh pr create failed … error connecting to api.github.com" with nothing trying
+  // again.
   it.each([false, true])('retries a network wait, rechecking goal membership (joined: %s)', async (joined) => {
     const r = await withOrigin();
     const { gh: answers, calls } = fakeGh();

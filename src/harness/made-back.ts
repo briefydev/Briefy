@@ -1,7 +1,7 @@
-// **A project Briefy made for a line, taken back with the line** (the owner, 2026-11-30: no card makes it, so `^Z` there
-// takes it all back): only what Briefy made — its safety net, the ignore file it wrote, the copies, and each folder while
-// empty — and only while nothing else was made there. A copy that is the only one left of a file is never taken back
-// (cards2-3): its original is gone or changed, or lives in Briefy's own drops, which are cleared after a week.
+// **A project Briefy made for a line, taken back with the line**, since no card makes it: only what Briefy made — its
+// safety net, the ignore file it wrote, the copies, and each folder while empty — and only while nothing else was made
+// there. A copy that is the only one left of a file is never taken back: its original is gone or changed, or
+// lives in Briefy's own drops, which are cleared after a week.
 import { readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from '../core/paths.js';
@@ -113,9 +113,9 @@ const rewound = async (c: CopiedHere): Promise<string | null> => {
   return `the copies stay: they could not be taken out of the safety net — ${gitSaid(unstaged.error.message)}`;
 };
 
-/** **The copies a line's drops made, taken back with the line** (the owner, 2026-11-30): Briefy's copy commit is undone —
- *  only while it is on top and no other branch or remote holds it — and each copy still as it was copied goes from the
- *  disk. One you changed since, or whose original is gone, stays in the folder, out of the safety net, and is said. */
+/** **The copies a line's drops made, taken back with the line**: Briefy's copy commit is undone — only while it is on
+ *  top and no other branch or remote holds it — and each copy still as it was copied goes from the disk. One you
+ *  changed since, or whose original is gone, stays in the folder, out of the safety net, and is said. */
 export const copiedBack = async (c: CopiedHere, own: readonly string[], branches: readonly string[] = []): Promise<string> => {
   const refused = await notRewound(c, own, branches);
   if (refused !== null) return refused;

@@ -1,5 +1,5 @@
-// S3: the PR flows that carry an external effect, crashed right after each durable store write in turn and restarted —
-// the boot's repair, the PR road's rearm, then the request once more (what full-auto's rearm or the owner's next /pr
+// The PR flows that carry an external effect, crashed right after each durable store write in turn and restarted —
+// the boot's repair, the PR road's rearm, then the request once more (what full-auto's rearm or the user's next /pr
 // runs) — and two daemons publishing one task at once. The remote is a real bare origin that logs each ref it accepts,
 // and the PR service of `pr-publication-fixture.ts`, which keeps what it created across a lost answer.
 import { afterEach, describe, expect, it, vi } from 'vitest';

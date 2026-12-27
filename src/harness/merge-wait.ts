@@ -1,11 +1,11 @@
-// **What unfinished work waits on, said where its merge is refused** (task row 102). A goal read `running` for the five
-// minutes its own checks took — every task `merge`, the goal `running`, `/merge g1` refused with no word on why — and a
-// failed goal said `failed` and nothing else, so the chat guessed a cause that was not the one.
+// **What unfinished work waits on, said where its merge is refused**. A goal reads `running` for the minutes its own
+// checks take: were `/merge g1` refused with no word on why, or a failed goal to say `failed` and nothing else, the
+// chat would guess a cause that is not the one.
 //
-// **And what a fix still out holds back** (S117, the owner, 2026-10-15). `/merge 271` landed at 14:50 though its re-check
-// had filed must-fix #272 at 14:46:38: a re-check's verdict, and the next round's fix, go on the task the fix answers to
-// (`review.ts verdict`), and the merge read only the row it was asked for. So the merge reads every task it carries —
-// the task a fix fixes, the work a conflict's fix brings in, a goal's tasks — and reads it again before the branch moves.
+// **And what a fix still out holds back**. A re-check's verdict, and the next round's fix, go on the task the fix
+// answers to (`review.ts verdict`), so a merge that read only the row it is asked for would land over a must-fix. So
+// the merge reads every task it carries — the task a fix fixes, the work a conflict's fix brings in, a goal's tasks —
+// and reads it again before the branch moves.
 import type { Finding } from '../core/hunks.js';
 import { attempt, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
@@ -61,7 +61,7 @@ export const unfinishedWhy = (store: Pick<Store, 'tasks' | 'task'>, row: Unfinis
   return `goal ${row.id} is landing its work and checking its own branch now — /merge ${row.id} once it reports`;
 };
 
-/** The owner's request alone may settle a completion judgment. Other meanings of awaiting stay as they are. */
+/** The user's request alone may settle a completion judgment. Other meanings of awaiting stay as they are. */
 export const ownerMergeWord = (row: MergeRow, by: Requested): string =>
   by.auto !== true && row.kind === 'goal' && awaitsGoalJudgment(row)
     ? `Completion judge: ${row.summary.replace(/\s+/gu, ' ').trim()}\nMerging goal ${row.id} on the owner's word.\n`
@@ -71,16 +71,16 @@ export const ownerMergeWord = (row: MergeRow, by: Requested): string =>
 export const mergeWait = (store: Pick<Store, 'tasks' | 'task'>, row: MergeRow, by: Requested & { readonly reviewing?: (taskId: string) => boolean }): string | null => {
   const word = ownerMergeWord(row, by);
   if (row.state !== 'done' && word === '') return unfinishedWhy(store, row);
-  // A goal's task brings its siblings too: the goal remains the unit the owner merges.
+  // A goal's task brings its siblings too: the goal remains the unit the user merges.
   if (row.kind === 'task' && typeof row.goalId === 'string') return `task #${row.id} belongs to goal ${row.goalId}; its branch carries that goal's other work too — /merge ${row.goalId} (or /diff ${row.id} to read this task alone)`;
   const carried = carriedBy(store, row.id);
-  // A task out of the crew is work the goal waits on no longer (`crew.ts outOfCrew`, as `goals.ts` judges it): 2026-10-28,
-  // g187's removed round-2 fix refused the owner's `/merge g187` as "awaiting; only finished work merges".
+  // A task out of the crew is work the goal waits on no longer (`crew.ts outOfCrew`, as `goals.ts` judges it): a
+  // removed fix must not refuse the user's `/merge` as "awaiting; only finished work merges".
   if (row.state !== 'done' && carried.some((r) => !DONE_STATES.has(r.state) && !outOfCrew(r))) return unfinishedWhy(store, row);
   return blockerOf(store, { id: row.id, label: label(row) }, { reviewing: by.reviewing, carried, owner: by.auto !== true });
 };
-/** What the owner's /merge says of what was still open on the work it lands — a review running, a fix on its way, a
- *  request changed after its checks: the merge is the owner's word, and goes on (2026-12-15). */
+/** What the user's /merge says of what was still open on the work it lands — a review running, a fix on its way, a
+ *  request changed after its checks: the merge is the user's word, and goes on. */
 export const reviewingNote = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, id: string, reviewing?: (taskId: string) => boolean): string => {
   const all = taskRows(store), out = [id, ...carriedBy(store, id).map((c) => c.id)].filter((t) => reviewing?.(t) === true || runningReview(all, t) !== undefined);
   const fixes = fixWaits(store, { id, label: `#${id}` }, carriedBy(store, id)), row = taskIn(store, id), since = row === undefined ? null : steeredSince(store, { ...row, kind: 'task' });
@@ -189,7 +189,7 @@ const fixedWhat = (store: Pick<Store, 'tasks' | 'task'>, of: TaskRow): string =>
  *  merge that lands it. */
 const blockerOf = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, { reviewing, carried = carriedBy(store, row.id), owner = false }: { readonly reviewing?: ((taskId: string) => boolean) | undefined; readonly carried?: readonly TaskRow[]; readonly owner?: boolean }): string | null => {
   const all = taskRows(store);
-  // The owner's own /merge goes ahead while a review runs, said on its line (`reviewingNote`); only an automatic merge waits.
+  // The user's own /merge goes ahead while a review runs, said on its line (`reviewingNote`); only an automatic merge waits.
   const active = (id: string): boolean => !owner && (reviewing?.(id) === true || runningReview(all, id) !== undefined);
   if (active(row.id)) return `${row.label} is still being reviewed — /merge ${row.id} once its verdict is in (seconds); a must-fix then asks you first`;
   const out = carried.find((c) => active(c.id));
@@ -281,8 +281,8 @@ const tipMoved = async (row: { readonly id: string; readonly label: string }, ti
   return now === tip.began || now === made ? null : `${row.label}'s branch is at ${shaOf(now)} now, not the ${shaOf(tip.began)} this merge checked — /merge ${row.id} checks the work there now`;
 };
 
-/** **An automatic merge asks its dial again** (front-door E4: silence is never consent): what the dial says now, as the
- *  refusal where it no longer says full-auto — the owner turned it off while the checks ran, and `/merge` is theirs. */
+/** **An automatic merge asks its dial again**, since silence is never consent: what the dial says now, as the
+ *  refusal where it no longer says full-auto — the user turned it off while the checks ran, and `/merge` is theirs. */
 export const dialStill = (profile: () => Profile, id: string) => (): string | null => {
   const now = profile();
   return now === 'full-auto' ? null : `the dial is ${now} now, not the full-auto this merge was taken on — /merge ${id} lands it`;

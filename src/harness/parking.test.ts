@@ -82,9 +82,9 @@ const committed = (cwd: string, file: string): WorkerEvent => {
 const MARKS: string[] = [];
 
 /** A stand-in worker leaves when the process that spawned it is gone — it captures its parent at start and ends
- *  the moment that parent changes or is pid 1. Forty of these sat on the owner's machine for two days, reparented
- *  to launchd when a vitest worker died before `close` (2026-09-15); pid 1 alone is not portable, since
- *  `systemd --user` reparents an orphan to a subreaper. */
+ *  the moment that parent changes or is pid 1. Otherwise these sit on the machine for days, reparented to launchd when
+ *  a vitest worker dies before `close`; pid 1 alone is not portable, since `systemd --user` reparents an orphan to a
+ *  subreaper. */
 const STAND_IN = 'const p = process.ppid; setInterval(() => { if (process.ppid !== p || process.ppid === 1) process.exit(0); }, 1000);';
 
 afterAll(() => {

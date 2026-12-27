@@ -1,5 +1,5 @@
-// The owner, 2026-11-30: a project Briefy made for a line goes when the line is taken back — only what Briefy made, and
-// never a copy that is the only one left of a file (cards2-3).
+// A project Briefy made for a line goes when the line is taken back — only what Briefy made, and never a copy that is
+// the only one left of a file.
 import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -104,7 +104,7 @@ describe('a project made for a line, taken back with it', () => {
   });
 });
 
-// The owner, 2026-11-30: drops copied into a project Briefy made go back with the line, only those still as copied.
+// Drops copied into a project Briefy made go back with the line, only those still as copied.
 describe('copies a line dropped into a project, taken back with it', () => {
   const commit = (folder: string, m: string): string => {
     execFileSync('git', ['-C', folder, 'add', '-A']);

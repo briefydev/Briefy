@@ -2,12 +2,12 @@
 // the plan's windows, as every session the daemon runs hears them (`worker.quota`, the same bus `harness/quota.ts`
 // backs off on), the streams a vendor closed (`task.alert` `dropped`, a login's own concurrency), and this machine's own
 // free memory, read on a clock — its load shrinks only the cores measured workers book (`cpuBudget`). One per daemon, beside the one
-// semaphore it slows, because the plan and the machine are the daemon's and not one repo's (§13).
+// semaphore it slows, because the plan and the machine are the daemon's and not one repo's.
 //
 // **It slows starts and nothing else.** It never picks an adapter or a billing path — a held task starts on the one
 // `assign.ts` ranks for it when it starts, exactly as an unheld one does — never stops a running worker, and never
-// stands in front of an owner's answer, which takes no slot at all. It does *read* where a start is placed, because a
-// plan's window slows only a start placed on that plan (S213): a start the caller says is billed to a key is held by
+// stands in front of a user's answer, which takes no slot at all. It does *read* where a start is placed, because a
+// plan's window slows only a start placed on that plan: a start the caller says is billed to a key is held by
 // the machine and the day's dollars, never by a plan it does not use.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -20,7 +20,7 @@ import { attempt, tryCatch } from '../core/result.js';
 import { execOff } from '../workers/spawn-off.js';
 
 export type Pressure = {
-  /** The cap a start meets now, given the owner's number with the machine's ceiling applied, for the start as placed
+  /** The cap a start meets now, given the user's number with the machine's ceiling applied, for the start as placed
    *  (`core/pressure.ts Start`) — every plan's reading when its placement is not known. */
   readonly admission: (cap: number, start?: Start) => Admission;
   /** The sessions the login a start is placed on holds at once, and its row's words (`core/pressure.ts loginCap`). */
@@ -50,7 +50,7 @@ const PERCENT = 100;
 const SYSCTL_MS = 1000;
 
 /** `sysctl -n kern.memorystatus_level`: the share of memory macOS calls free, as a whole percent — the number
- *  `memory_pressure` prints as "System-wide memory free percentage" (45 on the owner's Mac, S196). */
+ *  `memory_pressure` prints as "System-wide memory free percentage" (45 on one Mac). */
 export const freeOfSysctl = (out: string): number | null => {
   const said = out.trim();
   const n = Number(said);

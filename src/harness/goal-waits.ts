@@ -41,8 +41,8 @@ const handoffOf = (d: TaskRow): string => {
   return `- task #${d.id}: ${said}${filesOf([...new Set((report?.changes ?? []).map((c) => c.path))])}${whereOf(d)}`;
 };
 
-/** **Started without it** (owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check
- *  hold work): a predecessor that failed on its own, or never landed, holds no dependent. It starts from the goal branch
+/** **Started without it**, since only money, publishing, deleting, secrets and the project's own red check hold work: a
+ *  predecessor that failed on its own, or never landed, holds no dependent. It starts from the goal branch
  *  as it stands, told what is missing and where that work is, and decides itself what to do about it. */
 const MISSED = 'Planned before this task, but not on the goal branch: it did not finish, or never landed. Where your task needs its work, do that part too, or say plainly what is missing:';
 const missedOf = (d: TaskRow): string => `- task #${d.id}: ${d.summary}${whereOf(d)}`;
@@ -133,9 +133,8 @@ export const startsFrom = (store: Pick<Store, 'goals'>, row: TaskRow): Result<st
   return ok(branch === '' ? queued : branch);
 };
 
-/** **A dropped goal takes no new work** (the owner, 2026-10-30): g231, dropped at 14:35:16, went on landing and filed
- *  merge fixes #3548 two seconds later and #3550 a minute after, and `/resume 3520` queued a task of g233 again 31 s
- *  after it was dropped. Every door that files, starts or queues again a goal's task asks this one: why the goal
+/** **A dropped goal takes no new work**, or its landing goes on filing merge fixes after the drop, and a `/resume`
+ *  queues its tasks again. Every door that files, starts or queues again a goal's task asks this one: why the goal
  *  takes none, or null where it does. */
 export const goalShut = (goal: Pick<GoalRow, 'id' | 'state'> | null | undefined): string | null =>
   goal?.state === 'dropped' ? `goal ${goal.id} was dropped — it takes no new work; file this on its own` : null;

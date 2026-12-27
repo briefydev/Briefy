@@ -1,9 +1,9 @@
-// **A goal that merged took its tasks with it** (the 5-of-66 study, 2026-09-30). A goal's tasks land on its
-// branch and the goal merges, but only the goal was marked: its tasks read `done` for good, and the owner's store
-// said 5 of 66 finished tasks ever merged when 11 more had gone out inside g4 and g5. Git says which went: a task
-// whose branch is in the goal branch went with it. One that never landed — a conflict nobody resolved — stays
-// `done`. An enclosing landing commits its own rows and event with these tasks, after all git reads settle.
-// Carried tasks have no task.merged event: only the whole goal landed, so no child gets an undo or a learned rule.
+// **A goal that merged took its tasks with it**. A goal's tasks land on its branch and the goal merges: were only the
+// goal marked, its tasks would read `done` for good, and a count of merged tasks would miss every one that went out
+// inside a goal. Git says which went: a task whose branch is in the goal branch went with it. One that never landed — a
+// conflict nobody resolved — stays `done`. An enclosing landing commits its own rows and event with these tasks, after
+// all git reads settle. Carried tasks have no task.merged event: only the whole goal landed, so no child gets an undo
+// or a learned rule.
 import { ok, orThrow, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { latestCompletion } from '../memory/task-completion.js';

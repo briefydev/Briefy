@@ -122,9 +122,8 @@ describe('the offer to make a folder a repo', () => {
     expect(card.consequences?.['set it up']).not.toContain('git init +');
   });
 
-  // Row 12 (the owner, 2026-09-16: "it never asked for the git prompt though it's a new folder" — "ask, but in
-  // fully auto mode nothing should be asked"). An empty folder was born free since 09-06 because "0 files" was a
-  // card with no question in it; the owner wants the question. Its words are its own, and No writes nothing.
+  // An empty folder is asked about too, except on full-auto, where nothing is asked. Its words are its own, and No
+  // writes nothing.
   it('asks about an empty folder in its own words, and No leaves it as it was', async () => {
     const root = mkdtempSync(join(tmpdir(), 'briefy-offer-empty-'));
     const { settle, cards, seen } = withAnswer('n');
@@ -271,9 +270,9 @@ describe('the offer to make a folder a repo', () => {
     expect(cards).toHaveLength(0);
   });
 
-  // The owner's own rail said "a card is up asking whether to make it one" on two rows where no card existed
-  // and none could: the attach handler announced one the moment it fired the offer, and never learned that the
-  // offer had refused. `asked` is what it must read instead.
+  // A row must not say "a card is up asking whether to make it one" where no card exists and none can: an attach
+  // handler that announces one the moment it fires the offer never learns that the offer refused. `asked` is what it
+  // must read instead.
   it('says whether a card actually went up, before anybody answers it', async () => {
     const { offer } = withAnswer('not now');
     const up = await offer(fixture());
@@ -333,10 +332,9 @@ describe('the offer to make a folder a repo', () => {
     expect(cards).toHaveLength(1);
   });
 
-  // §4b: the probe answered `probed: false` for every failure and named none of them, so the one sentence a
-  // person got was the same whether the folder had been deleted under them, macOS was refusing the daemon
-  // access, the walk was large, or git had something to say. The owner's own first refusal was one of these,
-  // on a folder that a second try went through on.
+  // The probe must name each failure, never a bare `probed: false` for all of them: a person has to know whether the
+  // folder was deleted under them, macOS is refusing the daemon access, the walk is large, or git has something to say.
+  // Some pass on a second try.
   it('names why a probe failed, in the words that fix that failure', async () => {
     const { settle } = withAnswer('set it up');
     const gone = join(tmpdir(), `briefy-offer-never-made-${String(Date.now())}`);
@@ -387,7 +385,7 @@ describe('the offer to make a folder a repo', () => {
     expect(readdirSync(empty)).toEqual([]);
   });
 
-  // Task row 129 (the owner, 2026-10-10): `!git init` worked, and the re-attach it set off said "no git yet".
+  // After a `!git init` that worked, the re-attach it sets off must not say "no git yet".
   it('a git init with nothing committed is a repo with no commits, never "no git yet"', async () => {
     const { root, prepare } = picker('briefy-prepare-unborn-');
     const unborn = join(root, 'Documents', 'zappy');
@@ -408,9 +406,9 @@ describe('the offer to make a folder a repo', () => {
   });
 });
 
-// The birth failing was the one outcome with no words of its own: `git init failed: Command failed: git init -q
-// /Users/…` reached the pane whole and cut off at the path (the owner, 2026-09-21). A person who answered the
-// card is asked once more, on a card that says what went wrong and the way out; nobody-asked gets one line.
+// A birth that fails has words of its own, never `git init failed: Command failed: git init -q /Users/…` cut off at the
+// path. A person who answered the card is asked once more, on a card that says what went wrong and the way out;
+// nobody-asked gets one line.
 describe('a birth that fails', () => {
   /** A folder git cannot write `.git` into. Mode bits mean nothing to root, so these cases skip there. */
   const readOnly = (): string => {
@@ -437,7 +435,7 @@ describe('a birth that fails', () => {
     return { offer: createOffer({ asker, bus, home, stateOf: () => Promise.resolve(ok('fresh')) }), cards, about };
   };
 
-  // The owner, 2026-11-30: a failed first commit is one line with the fix — no card to try again on.
+  // A failed first commit is one line with the fix — no card to try again on.
   it.skipIf(isRoot)('is one line after the card’s yes, with the reason and the way out, never in the machine’s words', async () => {
     const root = readOnly();
     const { offer, cards, about } = answering(['y']);
@@ -473,7 +471,7 @@ describe('a birth that fails', () => {
   });
 });
 
-// The owner, 2026-11-30: Briefy sets up the safety net itself, with no card on every dial, for a line asking for work in a
+// Briefy sets up the safety net itself, with no card on every dial, for a line asking for work in a
 // folder git has never seen on a disk inside this machine. Everything else keeps today's card, or is refused in words.
 describe('Briefy’s own setup for a line', () => {
   /** An offer on a disk of `kind`, its cards answered no, and what it raised. */
@@ -516,8 +514,8 @@ describe('Briefy’s own setup for a line', () => {
   });
 });
 
-// The front's own `git init` raised the same card two seconds after the person declined its delegate — asked
-// twice for one line, the second time by the thing they had just answered (the owner, 2026-09-21).
+// The front's own `git init` must not raise the same card just after the person declined its delegate: they would be
+// asked twice for one line, the second time by the thing they had just answered.
 describe('a no holds for the turn it was said in', () => {
   it('answers the model with the decline, not a second card, until the turn changes', async () => {
     const root = mkdtempSync(join(tmpdir(), 'briefy-offer-held-'));
@@ -550,10 +548,9 @@ describe('a no holds for the turn it was said in', () => {
   });
 });
 
-// The owner, 2026-11-29: "if someone directly drop it some files and give instructions it should edit it and save it
-// locally". A terminal starts in home; work asked for there, or in Downloads or on a disk, was refused with no way on.
-// The owner, 2026-11-30: setup steps have no card on every dial, manual and plan included. Where no project lives, work
-// asked for makes its project, in Briefy, named as the chat said; only a drop over 2 GB asks once.
+// A terminal starts in home; work asked for there, or in Downloads or on a disk, must not be refused with no way on.
+// Setup steps have no card on every dial, manual and plan included. Where no project lives, work asked for makes its
+// project, in Briefy, named as the chat said; only a drop over 2 GB asks once.
 describe('work asked for where no project lives', () => {
   const LINE = 'make a reel for our spring sale @~/Downloads/a.mov';
   /** A home with a clip in its Downloads: the folder places are this home's, never the machine's. */
@@ -602,7 +599,7 @@ describe('work asked for where no project lives', () => {
     expect(readdirSync(join(at, 'Briefy')).sort()).toEqual(['Budget', 'Spring Sale', 'Spring Sale 2']);
   });
 
-  // The owner, 2026-11-30: over 2 GB asks once, in the turn, naming the size and what it takes of the disk.
+  // Over 2 GB asks once, in the turn, naming the size and what it takes of the disk.
   it('asks once for a drop over 2 GB, and its no makes nothing', async () => {
     const at = place();
     truncateSync(join(at, 'Downloads', 'a.mov'), Math.round(2.1 * 1024 ** 3));
@@ -697,7 +694,7 @@ describe('work asked for where no project lives', () => {
     expect(orError(await asked(offer, at))).toBe(MADE);
   });
 
-  // The owner, 2026-11-30: one project per line. Every call of one line — side by side, or a round later — is told the one
+  // One project per line. Every call of one line — side by side, or a round later — is told the one
   // folder, and files there; another line makes its own.
   it('tells every call of one line the one project, a later round too, and makes another line its own', async () => {
     const at = place();

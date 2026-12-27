@@ -1,6 +1,6 @@
-// Drive 2026-09-22 row 17: every merge subject was the task's whole brief sentence, ~200 characters on one line. The
-// owner, 2026-10-29: "the commits, PRs etc should look meaningfull instead of just g123" — main read
-// `Merge goal g187: Fix the root cause of…`, `Merge task #2921: One task` and `… — /recheck g187 to judge completion again`.
+// A merge subject says what the work did: never the task's whole brief sentence, ~200 characters on one line, nor only
+// an id, as in `Merge goal g187: Fix the root cause of…`, `Merge task #2921: One task` and `… — /recheck g187 to judge
+// completion again`.
 import { describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -5,10 +5,9 @@
 // against those numbers. A miss is said in the file's own numbers: `is 10.0 s, where it is declared 2.5 to 3.5 s`.
 //
 // What is read is the copy Briefy made, the bytes its fingerprint names, never the checkout's file a second time:
-// a file measured in one place and stored from another could be two files (the review of this change, 2026-11-28).
-// The reader runs in a jail of that copy's own room, where it may read the copy and never write it
-// (`kept-probe.ts`), never in the daemon.
-// Nothing here watches the film: whether it is a good one is a reviewer's and the owner's to say.
+// a file measured in one place and stored from another could be two files. The reader runs in a jail of that copy's own
+// room, where it may read the copy and never write it (`kept-probe.ts`), never in the daemon.
+// Nothing here watches the film: whether it is a good one is a reviewer's and the user's to say.
 // A workbook, a deck and a PDF are read the same way by their own tools (`kept-office.ts`).
 import { dirname, join } from 'node:path';
 import { z } from 'zod';

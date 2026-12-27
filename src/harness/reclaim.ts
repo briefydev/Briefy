@@ -1,7 +1,7 @@
-// Checkouts nobody will read again, given back (A14, P15). The branch always stays: it is the work, and
-// `removeWorktree` advances it onto the checkout's last commit before the directory goes (1.40), so after a
-// reclaim the branch names the tip the worker left — even a commit made on a detached HEAD nothing had moved it to.
-// A checkout holding work nobody committed stays until its owner answers the keep/delete card.
+// Checkouts nobody will read again, given back. The branch always stays: it is the work, and `removeWorktree` advances
+// it onto the checkout's last commit before the directory goes, so after a reclaim the branch names the tip the
+// worker left — even a commit made on a detached HEAD nothing had moved it to. A checkout holding work nobody committed
+// stays until the user answers the keep/delete card.
 import { WORKER } from '../core/budgets.js';
 import { goalWasDropped, type EventBus } from '../core/events.js';
 import { plural, taskWord } from '../core/words.js';

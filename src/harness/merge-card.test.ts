@@ -287,7 +287,7 @@ describe('a must-fix is said on the merge card', () => {
     expect([r.landed, r.state]).toEqual([false, 'done']);
   });
 
-  // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. An unattended
+  // Only money, publishing, deleting, secrets and the project's own red check hold work. An unattended
   // merge is full-auto's take, which already weighed the must-fix and carries them as its note (`disposition.ts disposeOf`).
   it.each([
     ['lands unattended what full-auto took, asking nothing of the must-fix its take already weighed', 'merge anyway', { auto: true }],
@@ -298,10 +298,10 @@ describe('a must-fix is said on the merge card', () => {
   });
 });
 
-// **A branch that changes the hooks your checkout runs** (the owner, 2026-09-25). Briefy's merge commits in the
-// developer's checkout, and git runs the hooks from the tree it commits: a tracked `.husky/pre-commit` the worker
-// edited ran as the developer, outside any jail (measured). Such a merge waits for a card on every dial — full-auto
-// included — and every other merge runs the developer's own hooks as it always has.
+// **A branch that changes the hooks your checkout runs**. Briefy's merge commits in the developer's checkout, and git
+// runs the hooks from the tree it commits: a tracked `.husky/pre-commit` the worker edited would run as the developer,
+// outside any jail. Such a merge waits for a card on every dial — full-auto included — and every other merge
+// runs the developer's own hooks as it always has.
 type Hooked = Merged & { readonly ran: boolean; readonly mine: boolean };
 
 /** A repo whose hooks live in a tracked `.husky` (Husky's `core.hooksPath`); the task's branch rewrites the hook
@@ -405,7 +405,7 @@ it('lets an automatic merge through what its take weighed, refuses an unweighed 
   expect(said.map((r) => r.ok)).toEqual([true, true, false, true, false, false]);
 });
 
-// An interrupted merge must not make a clean checkout out of the owner's hidden changes.
+// An interrupted merge must not make a clean checkout out of the user's hidden changes.
 // Only the landing/check boundary is a stand-in: the card, stash, store and checkout are real.
 describe('interrupted merge stash recovery', () => {
   const BEFORE = 'the owner committed this\n';
@@ -427,7 +427,7 @@ describe('interrupted merge stash recovery', () => {
     stores.clear();
   });
 
-  /** The task was cut before the owner's edit, as it is in the interrupted /merge incident. */
+  /** The task was cut before the user's edit, as it is in the interrupted /merge incident. */
   const editable = async (): Promise<Ready> => {
     const r = await readyTask({ before: (repo) => {
       writeFileSync(join(repo, 'MINE.md'), BEFORE);
@@ -482,7 +482,7 @@ describe('interrupted merge stash recovery', () => {
     return { run, stash: stash.value };
   };
 
-  /** A task whose checkout holds the owner's edit and untracked scratch file. */
+  /** A task whose checkout holds the user's edit and untracked scratch file. */
   const dirty = async (): Promise<Ready> => {
     const r = await editable();
     writeFileSync(join(r.repo, 'MINE.md'), EDIT);
@@ -518,7 +518,7 @@ describe('interrupted merge stash recovery', () => {
     expect(await bootNews(repo)).toEqual([]);
   };
 
-  /** The owner's changes are back, nothing is left pending, and the stash was applied exactly once. */
+  /** The user's changes are back, nothing is left pending, and the stash was applied exactly once. */
   const expectRestoredOnce = async (repo: string, stash: string): Promise<void> => {
     expectOwnerChanges(repo);
     await expectNoPendingRecovery(repo, []);

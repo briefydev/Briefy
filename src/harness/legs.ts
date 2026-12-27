@@ -66,7 +66,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   /** The same per-role sign-in doctor, supplied by boot; synthetic workers need no host login. */
   readonly login?: (pick: Placement, role: Role) => Promise<LoginRow>;
   readonly loginEvents?: EventBus;
-  /** The live config: the owner's model-fallback answer (`capacity.ts`) and each folder's plan-move answer (`plan-move.ts`). */
+  /** The live config: the user's model-fallback answer (`capacity.ts`) and each folder's plan-move answer (`plan-move.ts`). */
   readonly config?: () => Partial<Pick<Config, 'modelFallback' | 'planMoves' | 'context'>>;
   /** Where those answers are kept; absent — a test — they hold for this runner only. */
   readonly save?: (patch: ConfigPatch) => Promise<void>;
@@ -88,7 +88,8 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   /** The repo these tasks belong to: no brief and no answer may carry another repo's memory (A7, A8). */
   readonly repo: string;
   /** Whether what this work's workers are told is the user's own words alone (`work-origin.ts ownContext`). */ readonly ownContext?: (id: string) => boolean; /** Whether it is known to be the user's own alone. */ readonly traced?: (id: string) => boolean;
-  /** This repo's limits as they stand (P14): what the fan-out line promises and what a day may cost. Read at every use, so a number the owner changes holds from the next spawn. */
+  /** This repo's limits as they stand: what the fan-out line promises and what a day may cost. Read at every use, so a
+   *  number the user changes holds from the next spawn. */
   readonly limits: () => Limits;
   /** One task line → a spec of six parts, once, before the first leg (M17 E1). Absent in an eval and on a
    *  machine with no login; then the line travels as it always did and the verifier has no acceptance to run. */
@@ -118,7 +119,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly recover?: (p: Progress, input: string, turn: (p: Progress, input: string, delivered?: () => void) => Promise<Leg>) => Promise<{ readonly p: Progress; readonly leg: Leg }>;
   /** A turn's vendor is retrying or waiting: its model is down, for the fallback card and the next session (`capacity.ts down`). */
   readonly unreachable?: ReturnType<typeof createCapacity<Progress>>['down'];
-  /** A turn's vendor says its model has no room and tries again by itself: the owner is asked once what a task may do. */
+  /** A turn's vendor says its model has no room and tries again by itself: the user is asked once what a task may do. */
   readonly crowded?: ReturnType<typeof createCapacity<Progress>>['crowded'];
 };
 
@@ -389,10 +390,11 @@ const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ re
 /** A declared check as the worker reads it: its command, and the files it covers where the repo says. */
 const checkSaid = (c: DeclaredCheck): string => `- ${c.name}: \`${c.run}\`${c.covers === undefined ? '' : ` · covers ${c.covers.join(', ')}`}`;
 
-/** The whole brief for a leg that starts a session: memory, siblings, handoff, the owner's word above the task (S97), the
- *  task, and the output contract for the mode. A fact about a file somebody changed since is lapsed first, in one git call (row 52, `file-facts.ts`).
- *  `queued`: the tells this leg hands over in `## from the user` instead, read once the brief is built — a tell said
- *  while it was being built is queued too — so a tell to the run reaches its worker once, never in a brief as well. */
+/** The whole brief for a leg that starts a session: memory, siblings, handoff, the user's word above the task, the
+ *  task, and the output contract for the mode. A fact about a file somebody changed since is lapsed first, in one git
+ *  call (`file-facts.ts`). `queued`: the tells this leg hands over in `## from the user` instead, read once the
+ *  brief is built — a tell said while it was being built is queued too — so a tell to the run reaches its worker once,
+ *  never in a brief as well. */
 export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => readonly string[] = () => []): Promise<string> => {
   const context = await generatedContext(o, p); sayLeftOut(o, p.taskId);
   const brief = buildBrief(toldFor(o, p.taskId, p.lease), { ...context, line: p.line, handoff: p.handoffText, mode: p.mode, repo: o.repo, taskId: p.taskId, queued: queued(), host: hostOf(p.lease), rulesLoaded: p.lease.worker.capability.rulesLoaded === true });

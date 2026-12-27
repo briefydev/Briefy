@@ -49,9 +49,9 @@ export const retryInitialPlan = (
   return ok(`goal ${g.id} carries on: its card goes up again`);
 };
 
-/** The three answers as words, so the card reads as choices rather than a legend to hunt for (R27, the owner:
- *  a prompt "controlled by the keyboard, exactly like the CLI" — the digits still work, for fingers and phones).
- *  The words are `core/goal.ts`'s one table, which the cockpit draws its rows and its key row from too (R7). */
+/** The three answers as words, so the card reads as choices rather than a legend to hunt for: the prompt is walked with
+ *  the keyboard, as the CLI's is, and the digits still work, for fingers and phones. The words are `core/goal.ts`'s one
+ *  table, which the cockpit draws its rows and its key row from too. */
 const CARD_OPTIONS: readonly string[] = PLAN_ANSWERS.map((a) => a.answer);
 const DROPPED = 'you dropped the plan';
 /** The card's own answers, by label or row number; any other answer is feedback. */
@@ -112,7 +112,7 @@ const show = async (o: CardOptions, goalId: string, line: string, { plan, note }
   return expected === undefined ? {} : { expected };
 };
 
-/** A late plan is retained on the row while the owner's pause continues to hold it. */
+/** A late plan is retained on the row while the user's pause continues to hold it. */
 const heldByOwner = (o: CardOptions, goalId: string): boolean => {
   const read = o.store.goal(goalId);
   if (!read.ok || read.value === null || !pausedByOwner(read.value)) return false;
@@ -135,8 +135,9 @@ const ownedAfter = (store: Pick<Store, 'goal' | 'updateGoal'>, goal: { readonly 
   return owner;
 };
 
-/** `ownedAfter` for a door that must say whether the words were kept: the goal's whole owner words once written, or
- *  why they were not — a read or write that failed, words with nothing in them, or a goal gone since it was read. */
+/** `ownedAfter` for a door that must say whether the words were kept: the user's words on the goal, whole, once
+ *  written, or why they were not — a read or write that failed, words with nothing in them, or a goal gone since it was
+ *  read. */
 export const keepOwner = (store: Pick<Store, 'goal' | 'updateGoal'>, goal: { readonly id: string; readonly owner: string }, words: string, bus?: EventBus): Result<string, string> => {
   if (words.trim() === '') return err('nothing to keep');
   let read: Error | undefined;
@@ -188,8 +189,8 @@ const askPlan = async (o: CardSession, goalId: string, line: string, { plan, not
     let current = plan;
     let hint = note;
     let basis = expected;
-    // **The card waits; only the owner drops a goal** (the owner, 2026-12-05): eight rounds, a gone client's counted
-    // too, used to drop it unasked. No client is no answer: the card is raised again.
+    // **The card waits; only the user drops a goal**, never a count of rounds, a gone client's among them. No client is
+    // no answer: the card is raised again.
     for (;;) {
       if (!cardCurrent(o, goalId, basis)) return null;
       const displayed = JSON.stringify(current);

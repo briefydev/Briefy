@@ -1,6 +1,6 @@
-// A goal whose unfinished tasks are all paused waits on them (`goal-rest.ts`): the owner's store held two goals that read
-// `running` for days with nothing in them a machine could move, picked up, held awake for and asked their ceiling at
-// every boot. Each case drives the real goal runner over a real store, on the events the task runner says.
+// A goal whose unfinished tasks are all paused waits on them (`goal-rest.ts`), or it reads `running` for days with
+// nothing in it a machine can move, picked up, held awake for and asked its ceiling at every boot. Each case drives the
+// real goal runner over a real store, on the events the task runner says.
 import { describe, expect, it, vi } from 'vitest';
 import { BUDGET } from '../core/budgets.js';
 import type { Plan } from '../core/goal.js';

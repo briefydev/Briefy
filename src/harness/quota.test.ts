@@ -217,7 +217,7 @@ describe('a plan’s window its CLI found shut', () => {
     expect(quota.backoff([ID])).toMatchObject({ ms: HOUR, reset: start + HOUR });
   });
 
-  // A spend cap, or credits gone, ends by its owner's hand alone: held as a window it was asked for ever.
+  // A spend cap, or credits gone, ends by the user's hand alone: held as a window it would be asked for ever.
   it('is no window in its words alone', () => {
     const { quota } = shutFor(HOUR);
     expect(quota.refused(ID, { error: PLAN_LIMIT })).toBe(false);

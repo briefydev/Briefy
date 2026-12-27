@@ -1,7 +1,6 @@
-// **A PR that could not reach GitHub opens by itself when GitHub answers** (the owner, 2026-09-25: "it should work
-// automatically when internet is back"). `/pr 101` in the outage ended on GitHub's silence, and nothing tried again;
-// full-auto's own PRs were held in the same words. Now the row says the PR waits, GitHub is asked every few seconds, and
-// the same PR is made the moment it answers.
+// **A PR that could not reach GitHub opens by itself when GitHub answers**, or a `/pr` in an outage ends on GitHub's
+// silence with nothing trying again, and full-auto's own PRs with it. The row says the PR waits, GitHub is asked every
+// few seconds, and the same PR is made the moment it answers.
 //
 // Neither git nor `gh` says as data why the other side failed it, so their words are never read for it: the act is marked
 // (`remoteErr`), and the host itself is asked.

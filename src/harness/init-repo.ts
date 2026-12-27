@@ -36,9 +36,9 @@ const nearest = async (path: string): Promise<string> => {
   }
 };
 
-/** **Room for the safety net and the task's own copy, asked before anything is written** (the owner, 2026-11-30): git
- *  keeps a whole copy of every file in the first commit, on the folder's disk, and the task's checkout writes each file
- *  once more on the disk Briefy keeps its work on — the same disk, most often, where both count. Null where it fits. */
+/** **Room for the safety net and the task's own copy, asked before anything is written**: git keeps a whole copy of
+ *  every file in the first commit, on the folder's disk, and the task's checkout writes each file once more on the disk
+ *  Briefy keeps its work on — the same disk, most often, where both count. Null where it fits. */
 export const roomForSetup = async (folder: string, bytes: number, disks: Disks = DISKS, work: string = paths.worktrees): Promise<string | null> => {
   if (bytes === 0) return null;
   const checkouts = await nearest(work);
@@ -67,9 +67,9 @@ const indexOf = async (folder: string): Promise<Index | null> => {
   return { path, bytes: bytes.ok ? bytes.value : null, locked: lock.ok };
 };
 
-/** **A stop before the first commit takes back what Briefy made** (the owner, 2026-11-30): the `.git` it made, the
- *  `.gitignore` it wrote, and — in a repo you made yourself — your index as it was, with the lock a killed `git add` of
- *  Briefy's left (never one that was there before). Then the stop goes on up. */
+/** **A stop before the first commit takes back what Briefy made**: the `.git` it made, the `.gitignore` it wrote, and —
+ *  in a repo you made yourself — your index as it was, with the lock a killed `git add` of Briefy's left (never one
+ *  that was there before). Then the stop goes on up. */
 const takenBack = async (folder: string, made: Made, stop: AbortSignal): Promise<never> => {
   if (made.git) await rm(join(folder, '.git'), { recursive: true, force: true });
   else if (made.index !== null) {
@@ -122,8 +122,8 @@ const initialised = async (folder: string, what: Inspection, { state, drops, fil
   const heard = async (): Promise<void> => { if (stop?.aborted === true) await takenBack(folder, made, stop); };
   // git's answer, not `existsSync('.git')`. A `.git` directory can be there and not be a repository — an old
   // worktree teardown leaves one holding `objects` and `refs` with no `HEAD` and no `config`, and git says
-  // "not a git repository" to it. Trusting the directory meant skipping `git init` and then failing the first
-  // commit against a folder that was never initialised (found in the owner's own rail, 2026-09-06).
+  // "not a git repository" to it. Trusting the directory would mean skipping `git init` and then failing the first
+  // commit against a folder that was never initialised.
   await heard();
   if (state === 'fresh') {
     const init = await initHere(folder, made);
@@ -138,8 +138,8 @@ const initialised = async (folder: string, what: Inspection, { state, drops, fil
     if (!written.ok) return err(`could not write .gitignore: ${written.error.message}`);
     made.ignore = true;
   }
-  // **A dropped file is in the first commit whatever the ignore file says** (the owner, 2026-11-29): it was dropped to be
-  // worked on, and a task's checkout is cut from this commit — a crash's `app.log` under `*.log` was left out of it. By
+  // **A dropped file is in the first commit whatever the ignore file says**: it was dropped to be worked on, and a
+  // task's checkout is cut from this commit — a crash's `app.log` under `*.log` would be left out of it. By
   // name and literally (`checks.ts commitOnly`'s way): `Wedding [4K].mp4` is that file, never a pattern.
   await heard();
   if (drops.length > 0) {

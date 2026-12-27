@@ -1,5 +1,5 @@
-// `/publish` (the owner's speed drive, 2026-09-25): Briefy makes the GitHub repo itself — private unless asked, named
-// after the folder unless named — and never twice.
+// `/publish`: Briefy makes the GitHub repo itself — private unless asked, named after the folder unless named — and
+// never twice.
 import { describe, expect, it } from 'vitest';
 import { basename } from 'node:path';
 import { CUT_OFF } from '../core/cut-off.js';

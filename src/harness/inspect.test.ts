@@ -59,9 +59,9 @@ describe('what the card is told before the first commit', () => {
     expect([r.risky, r.unread]).toEqual([['src/config.ts'], ['data.bin']]);
   });
 
-  // The daemon was started in a scratch folder the owner then deleted; git read its own cwd before the folder
-  // it was asked about, and every probe after that said `Unable to read current working directory` — shown as a
-  // macOS privacy refusal (2026-09-16). The probe runs in the folder it asks about, wherever the process stands.
+  // A daemon can be started in a scratch folder the user then deletes; git reads its own cwd before the folder it is
+  // asked about, so every probe after that would say `Unable to read current working directory` — shown as a macOS
+  // privacy refusal. The probe runs in the folder it asks about, wherever the process stands.
   it('answers for the folder it is asked about while the process stands in a folder that is gone', async () => {
     const root = fixture();
     const gone = mkdtempSync(join(tmpdir(), 'briefy-inspect-gone-'));
@@ -86,7 +86,7 @@ describe('what the card is told before the first commit', () => {
     expect(before).not.toContain('.git');
   });
 
-  // Its own git went nowhere: four were left in the owner's temp dir by 2026-10-07, one per offer (task row 83).
+  // Its own git folder goes with it, or each offer leaves one in the user's temp dir.
   it('takes its own probe away with it', async () => {
     const root = fixture();
     const probes = (): readonly string[] => [tmpdir(), turnsFolder()].flatMap((dir) => (existsSync(dir) ? readdirSync(dir) : [])).filter((name) => name.startsWith('briefy-inspect-') || name.startsWith(`${String(process.pid)}-inspect-`));

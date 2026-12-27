@@ -44,9 +44,9 @@ const triesTold = (event: StreamEvent, state: Observed): number => {
   state.attempt = attempt;
   return told;
 };
-/** **A call that reserved on its own row holds its reservation once more for each try counted** (`invocationRetried`;
- *  the owner, 2026-11-25), and once ended holds no other work for them. A retry nobody numbered, any other problem, and
- *  every problem of a call its leg's claim holds are marked as they always were, and hold admission as they did. */
+/** **A call that reserved on its own row holds its reservation once more for each try counted** (`invocationRetried`),
+ *  and once ended holds no other work for them. A retry nobody numbered, any other problem, and every problem of a call
+ *  its leg's claim holds are marked as they always were, and hold admission as they did. */
 const markProblem = (options: Options, event: StreamEvent, state: Observed): Result<void, Error> => {
   const told = options.reserve === undefined ? 0 : triesTold(event, state);
   if (told > 0) return options.store.invocationRetried(options.start.id, told);
