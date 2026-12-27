@@ -10,10 +10,10 @@
 
 <br>
 
-https://github.com/user-attachments/assets/db6ac9d8-b88f-452c-91e9-46ff2539732e
+<a href="https://briefy.sh/film.mp4"><img alt="A 54-second film of Briefy: one line becomes four tasks, three agents build side by side, an agent CLI is opened by hand in its own tab, another model reviews, the work merges, and the finished app opens" src="docs/readme/film.avif" width="880"></a>
 
-<sub>A 60-second film of one real run of Briefy 0.1.8 on a scratch Rust project, filmed from the real client and cut for
-time. Real models did the work. The agent CLI's name is shown as "your agent".</sub>
+<sub>One real run of Briefy on a small practice project, recorded from the real client and cut for time. Real models did
+the work. Account usage, folder paths and version numbers are taken off the screen. Click the film to open the video.</sub>
 
 </div>
 
@@ -86,7 +86,7 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
 
 ## How it works
 
-<img alt="The Briefy cockpit 64 seconds into the filmed run: two workers in the sidebar, the chat with the plan, its three tasks and the first finished task, and the board with three tasks under Working" src="docs/readme/cockpit.svg" width="880">
+<img alt="The Briefy cockpit during a run: two workers in the sidebar, the chat with the plan, its three tasks and the first finished task, and the board with three tasks under Working" src="docs/readme/cockpit.svg" width="880">
 
 1. **Route.** A slash command from the command table, with only the words it takes, is handled with no model call.
    Every other line goes to the chat's model, a sentence that happens to start with a command's name included.
