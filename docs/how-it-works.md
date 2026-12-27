@@ -968,8 +968,9 @@ CLIs.
 - **MCP servers** (on sandboxed work): `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
   servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and
   the `.mcp.json` ones you approved, each inside the sandbox. The Codex worker also
-  reads a copy of your own Codex `config.toml`, so the servers named there reach it. The copy leaves out what signs you
-  in to a model provider of your own, since that worker runs on Briefy's login. Key and local model workers
+  reads a copy of your own Codex `config.toml`, so the servers named there reach it. The first row of its first turn
+  names each server that reads a variable the worker does not have. What the copy leaves out, and what
+  the agent can read of it, is in [Safety](guide.md#safety). Key and local model workers
   have a fixed tool list and take no servers. Of the fourteen CLIs, one reads a copy of your own configuration, one
   is not established, and the others start with a configuration that is the room's, not yours.
 - **Images**: every worker is sent text. An image you drop into the chat reaches the chat's own turn; in a line that
@@ -1015,7 +1016,7 @@ CLIs.
 An administrator can set Codex up for everyone on a computer, in `/etc/codex`. The native Codex session runs there.
 Where those settings change how Codex runs, the task or the chat says what they change and names the file. The tool servers of Briefy's Codex profile and of the computer run in the worker's sandbox,
 so what one can reach is what the task can reach, and the credentials its settings hold are inside that sandbox too, as they are
-for a worker on the Codex you installed. A server you signed in to through OAuth is not signed in there, and Briefy cannot sign
+for a worker on the Codex you installed ([Safety](guide.md#safety)). A server you signed in to through OAuth is not signed in there, and Briefy cannot sign
 it in for this worker. A token that `bearer_token_env_var` names, and the variables in `env_vars`, are read from an environment
 that does not hold them, or holds few. A server that does not start there is named on the task, with what Codex said of it; one
 that starts and then fails its calls is not. A server whose request headers come from a program (`http_headers_helper`), or that

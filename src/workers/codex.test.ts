@@ -466,6 +466,17 @@ describe('a Codex worker’s plan-compatible model catalog', () => {
     } finally { await worker.close(); }
   });
 
+  it('heads the first turn of a sandboxed worker, and no later one, with the variable a tool server lacks there', async () => {
+    const home = await tempDir();
+    writeFileSync(join(home, 'config.toml'), '[mcp_servers.docs]\ncommand = "serve"\nenv_vars = ["DOCS_TOKEN"]\n');
+    const worker = codexAdapterFor(null).spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: home });
+    const rows = async (): Promise<readonly string[]> => { const texts: string[] = []; for await (const event of worker.send('inspect')) if (event.type === 'unmodeled') texts.push(event.text); return texts; };
+    try {
+      expect(await rows()).toEqual([expect.stringContaining('“docs” DOCS_TOKEN')]);
+      expect(await rows()).toEqual([]);
+    } finally { await worker.close(); }
+  });
+
   it('does not start inference if the selected CLI cannot supply its catalog', async () => {
     vi.mocked(catalogs.readRoomCatalog).mockResolvedValueOnce({ ok: false, error: 'Could not check Codex’s model settings. Reopen the agent tab to retry.\nCatalog unreadable.' });
     const worker = codexAdapterFor(null).spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: await tempDir() });

@@ -89,6 +89,8 @@ const typedIn = (terminal: TerminalEnvironment): Variables => {
   return Object.fromEntries(Object.entries(own).filter(([name]) => !isOf(OF_THE_TERMINAL, name)));
 };
 const isApart = (cli: CliNames, name: string): boolean => isOf(cli.leftOut, name) && !cli.kept.includes(name);
+/** Whether a variable set in the terminal is the same in the CLI's own process, and so in what that process starts itself. */
+export const reachesCli = (cli: CliNames, name: string): boolean => !isOf(OF_THE_TERMINAL, name) && !isApart(cli, name) && !cli.sets.includes(name);
 const isScrubbed = (typed: Variables, { scrubs }: CliNames): boolean => scrubs !== undefined && (typed[scrubs] ?? '') !== '';
 const carriedOf = (typed: Variables, cli: CliNames): readonly string[] => {
   const scrubbed = isScrubbed(typed, cli);

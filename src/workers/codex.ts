@@ -12,6 +12,7 @@ import { hooksFileIn, holdCodexCalls, type HeldCalls } from './codex-hooks.js';
 import { carryInstructions, untrustedLine } from './codex-checkout.js';
 import { codexSetup, codexShares, handSkills } from './codex-skills.js';
 import { saidFirst } from './setup-said.js';
+import { unsetHere } from './codex-unset.js';
 import { heldFile, writeMade } from './room-home.js';
 import { attempt, ok, type Result } from '../core/result.js';
 import { answerOf } from './filter.js';
@@ -186,7 +187,7 @@ export const codexAdapterFor = (defaultModel: string | null, stated?: Capability
     let catalog: Promise<string | null> | null = null;
     /** What handing it your skills left out, said on its first turn (`setup-said.ts`). */
     let handed: Promise<readonly string[]> = Promise.resolve([]);
-    const told = saidFirst(async () => [...await session.said(), ...commands.said(env), ...await handed]);
+    const told = saidFirst(async () => [...await session.said(), ...commands.said(env), ...(o.asYou === undefined ? await unsetHere(o.vendorHome, env) : []), ...await handed]);
     const refusal = (): Promise<string | null> => {
       gate ??= calls.ok ? sessionRefusal(o) : Promise.resolve(calls.error);
       // The checkout's instructions, carried into the home before every turn, the task's rules as they now stand.

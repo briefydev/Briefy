@@ -1407,6 +1407,13 @@ in the sandbox too:
   chat on Briefy's ChatGPT plan or your OpenAI key starts them inside its sandbox, with a worker's environment.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
+- **What sandboxed Codex reads of your settings.** A Codex worker, tab or chat in the sandbox works from a copy of your
+  Codex `config.toml`. What signs you in to a model provider of your own is left out, unless an administrator set that
+  provider. The rest is there for the agent and its commands to read, with any token written into an MCP server's
+  entry, so give such a server a token of its own, with few rights and an expiry date.
+  A token that the entry takes from a variable of your shell does not reach a server in the sandbox. A new task of yours that
+  runs [with no sandbox](#your-own-work-and-the-sandbox) has the variables of the terminal you type it in, but for those
+  whose names start with `OPENAI_` or `CODEX_`.
 - **Your home is closed.** Everything in your home is hidden from a worker, `~/Documents`, `~/Downloads` and files at
   its top included, but its own checkout, and for a checkout Briefy made (a task's, a merge gate's) the repository's
   git folder and installed dependencies it was made from (`node_modules`, `.venv`, `vendor` and the like) read-only, with the folders of the
