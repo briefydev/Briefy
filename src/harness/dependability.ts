@@ -135,5 +135,5 @@ export const dependabilityTarget = (days: readonly MeasuredDay[]): string => {
   const lost = today?.lost ?? 0;
   const complete = person === 0 && lost === 0 ? completeDays(days) : 0;
   const left = TARGET_DAYS - complete;
-  return `target (owner 2026-10-28): 0 person steps and 0 work lost for 3 consecutive days · today: ${String(person)} person steps, ${String(lost)} work lost · ${String(complete)}/3 complete days · ${String(left)} ${left === 1 ? 'day' : 'days'} left; today is open`;
+  return `target: 0 person steps and 0 work lost for 3 consecutive days · today: ${String(person)} person steps, ${String(lost)} work lost · ${String(complete)}/3 complete days · ${String(left)} ${left === 1 ? 'day' : 'days'} left; today is open`;
 };
