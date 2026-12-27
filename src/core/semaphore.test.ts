@@ -169,7 +169,7 @@ const heldAtOne = async (): Promise<{ cap: ReturnType<typeof movingCap>; s: Sema
 
 describe('a cap that pressure moves', () => {
   it('holds new starts when it falls, and stops none of the ones running', async () => {
-    // The repo's own cap is the owner's number, as `harness/limits.ts` gives it: only the daemon's is pressed.
+    // The repo's own cap is the user's number, as `harness/limits.ts` gives it: only the daemon's is pressed.
     const cap = movingCap(SIX, { '': SIX });
     const s = createSemaphore(cap.caps);
     for (const id of ['r1', 'r2', 'r3']) await s.take(id);
@@ -713,7 +713,7 @@ describe('a bound on how many starts wait', () => {
     void wait('b1');
     void wait('b2');
     await expect(wait('b3')).rejects.toThrow(fullFor('b3', '2 starts'));
-    // The owner's pick, two reviews and a start that had its place each join past the bound.
+    // The user's pick, two reviews and a start that had its place each join past the bound.
     void wait('f1', 'repo-a', 'first');
     void wait('h1', 'repo-a', 'review');
     void wait('r1', 'repo-a', 'review');

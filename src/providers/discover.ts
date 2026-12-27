@@ -1,13 +1,11 @@
-// Asking each sign-in what it offers (R22, R23; 2026-09-16 "check if we can get updated ones through api or so").
-// Four doors, one per family the picker draws from, each a read-only list call on the login the developer
-// already has: the first vendor's binary initializes on a plan, its Agent SDK answers `supportedModels()` on a key,
-// and neither is sent a turn (the SDK list measured 902 ms, no tokens spent); the second vendor's CLI renders
-// its catalog with `debug models` (1.5 s); a raw
-// key lists through the SDK already in the deps. Each CLI's catalog is cut per client version — on 2026-09-16 the
-// path's codex 0.154.0 listed the model the owner was missing and the bundled 0.149.1 did not — so each is asked of
-// the binary every spawn then runs: the newer of the SDK's own and the developer's (`cli-bins.ts pickNewest`, task
-// row 63), kept with the list. The parsers are pure and tested with the vendors' real shapes; the probes are the
-// seam a test replaces.
+// Asking each sign-in what it offers. Four doors, one per family the picker draws from, each a read-only list call on
+// the login the developer already has: the first vendor's binary initializes on a plan, its Agent SDK answers
+// `supportedModels()` on a key, and neither is sent a turn (the SDK list measured 902 ms, no tokens spent); the second
+// vendor's CLI renders its catalog with `debug models` (1.5 s); a raw
+// key lists through the SDK already in the deps. Each CLI's catalog is cut per client version — codex 0.154.0 lists a
+// model that 0.149.1 does not — so each is asked of the binary every spawn then runs: the newer of the SDK's own and
+// the developer's (`cli-bins.ts pickNewest`), kept with the list. The parsers are pure and tested with the
+// vendors' real shapes; the probes are the seam a test replaces.
 import type { ModelInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';

@@ -1,9 +1,7 @@
-// Every wall-clock time the surface draws is the viewer's own, never UTC (the owner, 2026-09-14: a screenshot
-// taken at 04:39 IST with worker lines stamped 23:08 — five and a half hours behind, exactly the zone's offset).
-// The zone is pinned here and a known instant is rendered through the real renderers, so the assertion is the
-// wall time a person in that zone reads, not whatever the machine running the test happens to be set to. The
-// worker pane draws no clock at all since the ratified spec (W4); what keeps an absolute time — the memory
-// dialog, `/why`, a grant, a replaced rule — keeps it local.
+// Every wall-clock time the surface draws is the viewer's own, never UTC. The zone is pinned here and a known instant
+// is rendered through the real renderers, so the assertion is the wall time a person in that zone reads, not whatever
+// the machine running the test happens to be set to. The worker pane draws no clock at all; what keeps an absolute time
+// — the memory dialog, `/why`, a grant, a replaced rule — keeps it local.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asStamped } from './events.js';
 import { localClock, localDate, localMinute } from './time.js';

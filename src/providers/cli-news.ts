@@ -1,8 +1,8 @@
-// **What is new for the agents you run** (the owner, 2026-12-13: an agent's update and a new model were never said): the
-// agent CLIs installed here with a newer release out, and the models a sign-in lists that it never listed before. Looked
-// at once a day with Briefy's own release check and each time the model lists land; never at start-up, and never holding
-// work. Each is said once: what `/update` listed is kept in the home, and the same version or model is not news again.
-// The pill that shows it is `clients/update-pill.ts`'s; nothing here is installed without `/update agents`.
+// **What is new for the agents you run**: the agent CLIs installed here with a newer release out, and the models a
+// sign-in lists that it never listed before. Looked at once a day with Briefy's own release check and each time the
+// model lists land; never at start-up, and never holding work. Each is said once: what `/update` listed is kept in the
+// home, and the same version or model is not news again. The pill that shows it is `clients/update-pill.ts`'s; nothing
+// here is installed without `/update agents`.
 import { spawn } from 'node:child_process';
 import { open, readFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';

@@ -1,17 +1,16 @@
-// **Where each CLI keeps its sign-in, by the CLI's own rule** (task row 83, 2026-10-07). Briefy read `~/.codex` and
-// Keychain's default item whatever the environment said, while the CLIs it starts follow a variable of their own:
+// **Where each CLI keeps its sign-in, by the CLI's own rule**. The CLIs Briefy starts follow a variable of their own,
+// not `~/.codex` and Keychain's default item whatever the environment says:
 //
 //  - Codex 0.160 — `CODEX_HOME` when set and not empty, else `~/.codex` (`utils/home-dir find_codex_home`); a set one
 //    must exist.
 //  - Claude Code 2.1.292 — `CLAUDE_CONFIG_DIR` when set and not empty, else `~/.claude`; set, its Keychain item is
 //    named for that folder: `Claude Code-credentials-` and the first 8 hex of the folder's sha256 (`vF`).
 //
-// So a developer who had moved a CLI's home had another login read than the one the CLI runs on, and a test run that
-// points both at empty folders (`vitest.config.ts`, `scripts/evals.sh`) was still handed the developer's own: from
-// 17 Sep to 4 Oct 2026 the unit tests and the evals ran 29,585 front turns on the owner's Codex login — 281M tokens —
-// and left ~1 GB of their sessions in the owner's `~/.codex` (state_5.sqlite, measured that day).
+// Read any other way, a developer who has moved a CLI's home would have another login read than the one the CLI runs
+// on, and a test run that points both at empty folders (`vitest.config.ts`, `scripts/evals.sh`) would still run on the
+// developer's own, spend its tokens and leave its sessions there.
 //
-// **Briefy reads none of these logins** (task row 106, 2026-10-09): each CLI reads its own. This file only says where.
+// **Briefy reads none of these logins**: each CLI reads its own. This file only says where.
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';

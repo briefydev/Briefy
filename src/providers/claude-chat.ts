@@ -151,10 +151,9 @@ const claudeChatSeat = (o: ChatOptions, transport?: Transport): Seat => {
 };
 export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provider => claudeChatSeat(o, transport).provider;
 
-/** **The installed CLI's own chat is not behind the plan-chat switch** (the owner, 2026-11-19). The switch dates from
- *  when chat ran on the plan login inside Briefy; this row starts the user's own CLI, which holds its login, as a task
- *  already does. Left gated, a machine whose one sign-in was that CLI
- *  listed no chat at all and its first typed line was refused. */
+/** **The installed CLI's own chat is not behind the plan-chat switch**. The switch is for a chat that runs on the plan
+ *  login inside Briefy; this row starts the user's own CLI, which holds its login, as a task already does. Gated, a
+ *  machine whose one sign-in is that CLI would list no chat at all and refuse its first typed line. */
 const UNSWITCHED = (): boolean => true;
 
 /** Listing reads only the already-resolved installation cache; opening owns one persistent CLI session. */
@@ -174,8 +173,7 @@ export const claudeBinaryCandidates = (ctx: CandidateContext, transport?: Transp
     if (on === undefined || asYou === undefined || apart === undefined) return seat(model, on).provider;
     return twoSeats({ mode: () => PERMISSION_MODE[asYou.dial()], turn: asYou.turn, open: (launch, from, mine) => seat(model, from, apart(mine, launch), launch) }, on);
   };
-  // **A row for each model its sign-in lists** (the owner, 2026-11-23: "i cant see claude models to select"; Codex's
-  // rows named eight, this CLI's one named none). The same installed CLI on the same login, told `--model`
+  // **A row for each model its sign-in lists**, as Codex has. The same installed CLI on the same login, told `--model`
   // (`chatArguments`). Only what the sign-in answered (`catalog.ts discovered`): before it has, the one row.
   return [
     { ...row, id: 'claude-binary:cli', model: 'default', short: 'Claude Code · installed CLI', open: open('default') },

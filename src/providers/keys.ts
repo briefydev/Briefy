@@ -1,16 +1,15 @@
-// **Your own API key, held by Briefy** (task row 109, 2026-10-09; the owner: "make api key part even smoother"): pasted once
-// on a card (`/key`, `harness/key-said.ts`), checked with the vendor's own model list, kept sealed (`memory/store-secrets.ts`),
-// and read here, live, by everything that calls a vendor with a key — the chat, the API worker, Codex on a key, and the rooms
-// whose CLI takes the same key — so a key reaches each of them at once, with no restart. A key in your shell still works
-// and wins, as every vendor's own CLI lets it: the newest one a `briefy` handed in from its shell (`shell-keys.ts`), else
-// the one the daemon started with — what a script or CI starts briefy with. Every surface says which is used (`keySource`).
-// A key can be switched off without being forgotten: every role on it goes back to your plan, and switched on again
-// they come back.
+// **Your own API key, held by Briefy**: pasted once on a card (`/key`, `harness/key-said.ts`), checked with the
+// vendor's own model list, kept sealed (`memory/store-secrets.ts`), and read here, live, by everything that calls a
+// vendor with a key — the chat, the API worker, Codex on a key, and the rooms whose CLI takes the same key — so a key
+// reaches each of them at once, with no restart. A key in your shell still works and wins, as every vendor's own CLI
+// lets it: the newest one a `briefy` handed in from its shell (`shell-keys.ts`), else the one the daemon started with —
+// what a script or CI starts briefy with. Every surface says which is used (`keySource`). A key can be switched off
+// without being forgotten: every role on it goes back to your plan, and switched on again they come back.
 //
-// The vendors' own terms allow it (CLAUDE.md rule 8, read 2026-10-09; the task file's row 109 table). Anthropic: "This does not
-// restrict how customers provision and manage their own API keys … provided the resulting usage is billed to the key owner"
-// (code.claude.com/docs/en/legal-and-compliance). OpenAI: "store them in a secure location" (developers.openai.com/api/docs/
-// guides/production-best-practices). Never a key Briefy ships; never one person's key for another.
+// The vendors' own terms allow it. Anthropic: "This does not restrict how customers provision and manage their own API
+// keys … provided the resulting usage is billed to the key owner" (code.claude.com/docs/en/legal-and-compliance).
+// OpenAI: "store them in a secure location" (developers.openai.com/api/docs/ guides/production-best-practices). Never a
+// key Briefy ships; never one person's key for another.
 import { createKeyLimits } from './key-limits.js';
 import { digestedNames } from '../core/known-digests.js';
 import { credentialsHidden, isCredential, keptOutNow, type Known } from '../core/secrets.js';
@@ -41,9 +40,8 @@ export type KeySpec = {
   readonly door: string;
   /** A paste that is not one of its keys is refused before any call is made. */
   readonly shape: RegExp;
-  /** Where a person makes one: the page's whole address, so every sentence that names it is a link a terminal opens
-   *  (the owner, 2026-11-27: "extremely smooth with links for someone who is creating api key from here"). It was the
-   *  site and a path of menus to click through, `platform.claude.com → API keys`. Both answered on 2026-11-27. */
+  /** Where a person makes one: the page's whole address, so every sentence that names it is a link a terminal opens,
+   *  never the site and a path of menus to click through. */
   readonly make: string;
   /** The family of candidates it unlocks (`index.ts`), and the one its model list lands in (`discover.ts`). */
   readonly family: Family;
@@ -246,19 +244,18 @@ export const sessionPlanNow = (): string | null => claudePlan;
 const PLAN_NAMES: Readonly<Record<string, string>> = { max: 'Max plan', pro: 'Pro plan', team: 'Team plan', enterprise: 'Enterprise plan' };
 /** The plan beside a vendor's key, by its name — `Max plan`, `ChatGPT plan` — or null where you hold none (task row 125). */
 export const planNameOf = (vendor: KeyVendor): string | null => (vendor === 'anthropic' ? (claudePlan === null ? null : (PLAN_NAMES[claudePlan] ?? 'plan')) : planNow() ? 'ChatGPT plan' : null);
-/** What a plan gives with a key, said where the key is offered — and only for a plan that has it (task row 125; the owner:
- *  "If someone doesnt have api credit we can simply hide it"). "Monthly API credits for Max, Ultra, and Team plans": Max
- *  $100, Ultra $200, Team per seat pooled up to $500; "Free, Pro, and Enterprise plans aren't eligible"; claimed by linking
- *  a Console organization on claude.ai (support.claude.com/en/articles/17154008, read again 2026-12-10). The CLI names no
- *  `ultra` in reach here, so `max` says both. */
+/** What a plan gives with a key, said where the key is offered — and only for a plan that has it. "Monthly API credits
+ *  for Max, Ultra, and Team plans": Max $100, Ultra $200, Team per seat pooled up to $500; "Free, Pro, and Enterprise
+ *  plans aren't eligible"; claimed by linking a Console organization on claude.ai
+ *  (support.claude.com/en/articles/17154008). The CLI names no `ultra` in reach here, so `max` says both. */
 const CREDIT: Readonly<Record<string, string>> = { max: 'your plan includes $100 (Max) or $200 (Ultra) of API credit a month · claim it on claude.ai', team: 'your Team plan includes API credit each month · claim it on claude.ai' };
 const perkOf = (vendor: KeyVendor): string | null => (vendor === 'anthropic' && claudePlan !== null ? (CREDIT[claudePlan] ?? null) : null);
 
-/** **The keys their vendor refused at the last ask of its model list** (2026-11-27: the owner's key had been refused for
- *  two weeks — `401 invalid x-api-key` in the daemon's log at every refresh — and every surface said `on`). Told by each
- *  landing (`harness/discovery.ts land`): refused where the key's own list call was, cleared where it answered; a list
- *  that could not be reached says nothing either way. For this daemon's life: the next refresh says it again. The vendors
- *  refused now come back, for the catalog the landing keeps (`catalog.ts refused`), which `briefy doctor` reads. */
+/** **The keys their vendor refused at the last ask of its model list**, so no surface says `on` of a key that answers
+ *  `401 invalid x-api-key`. Told by each landing (`harness/discovery.ts land`): refused where the key's own list call
+ *  was, cleared where it answered; a list that could not be reached says nothing either way. For this daemon's life:
+ *  the next refresh says it again. The vendors refused now come back, for the catalog the landing keeps (`catalog.ts
+ *  refused`), which `briefy doctor` reads. */
 const refusedKeys = new Set<KeyVendor>();
 export const keysAsked = (asked: { readonly answered: readonly string[]; readonly noes: Readonly<Partial<Record<string, 'refused' | 'silent'>>> }): readonly KeyVendor[] => {
   for (const spec of KEYS) {

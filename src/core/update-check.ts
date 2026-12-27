@@ -1,6 +1,6 @@
-// A newer Briefy, the way an app shows it (the owner, 2026-12-11: "like Ghostty, in the bottom right"). The daemon asks
-// the release page for the latest tag as a window opens and every hour; an install brings itself to it in the background and
-// restarts at its next safe point, as agent CLIs do. What the person sees is **one pill** at the
+// A newer Briefy, the way an app shows it. The daemon asks the release page for the latest tag as a window opens and
+// every hour; an install brings itself to it in the background and restarts at its next safe point, as agent CLIs do.
+// What the person sees is **one pill** at the
 // status line's right end (`ui/screens/cockpit-bar.ts`): a release out, one downloading, one installed and waiting for
 // the restart, the version it updated to, or an update that failed. A press on it runs `/update`, which checks now and
 // says where it stands, or `/update agents` where it counts agent CLIs' updates. Everything here is pure: the

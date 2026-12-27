@@ -1,10 +1,10 @@
 // One owner of "is this the same place": the spelling a folder is stored under, and how two spellings compare.
 //
-// Every key in the daemon was the raw string its caller happened to hold — `git rev-parse --show-toplevel` for a
+// A key must not be the raw string its caller happens to hold — `git rev-parse --show-toplevel` for a
 // repo, `resolve(cwd)` for a bare folder, whatever the developer typed after `/repo remove`. APFS is
-// case-insensitive by default, so `~/Desktop/F_0` and `~/Desktop/f_0` are one directory and were two repos: two
-// sidebar rows, two role tables, tasks and memory split between them (the owner, 2026-09-15). A symlink, a
-// trailing slash and macOS's `/tmp` → `/private/tmp` did the same more quietly.
+// case-insensitive by default, so `~/Desktop/F_0` and `~/Desktop/f_0` are one directory and would be two repos: two
+// sidebar rows, two role tables, tasks and memory split between them. A symlink, a trailing slash and macOS's `/tmp` →
+// `/private/tmp` do the same more quietly.
 //
 // `repoKey` is the spelling a place is **stored** under: what the disk says — on-disk casing, symlinks followed,
 // which is also what git answers — or the spelling itself when the path is not on disk, because re-spelling a

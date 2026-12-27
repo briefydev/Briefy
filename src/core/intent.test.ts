@@ -24,8 +24,8 @@ describe('E14 brief fidelity', () => {
 });
 
 describe('intent compiler', () => {
-  // The owner's plan, wave 4: keyword modes are replaced by the model's pick. A line that names a review, an
-  // investigation, a page or a command is still implement until the filer says otherwise.
+  // No keyword sets the mode; the model picks it. A line that names a review, an investigation, a page or a command is
+  // still implement until the filer says otherwise.
   it('reads no mode off the words: a line with no mode is implement, and a named mode always wins', () => {
     const lines = ['review PR #12', 'please investigate why the build fails', 'check the login page in the browser', 'run the app', 'build the site', 'One task. Investigate only, read and report'];
     expect(lines.map((line) => [compileIntent(line).mode, structuredIntent({ task: line, constraints: [], doneWhen: [] }).mode])).toEqual(lines.map(() => ['implement', 'implement']));
@@ -81,7 +81,7 @@ describe('intent compiler', () => {
     expect(parseBriefLine(briefLine(i))).toEqual({ task: i.task, constraints: i.constraints, doneWhen: i.doneWhen });
     expect(parseBriefLine(briefLine(i)).constraints).toEqual([]);
   });
-  // Briefs filed before the change may carry the done-when Briefy wrote for nobody: never read as the owner's.
+  // Briefs filed before the change may carry the done-when Briefy wrote for nobody: never read as the user's.
   it('reads an older brief’s default done-when as none typed, and keeps any other', () => {
     expect(typedDone(['the change is committed on the task branch', 'existing tests still pass'])).toEqual([]);
     expect(typedDone(['the change is committed on the task branch'])).toEqual(['the change is committed on the task branch']);

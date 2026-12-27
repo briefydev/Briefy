@@ -34,7 +34,7 @@ describe('a sealed codex thread turns off what the CLI has on', () => {
   });
 
   // Found as a worker finds it (`codexBinary`): a bare `codex` under `npm test` is `node_modules/.bin`'s launcher
-  // script, which fails wherever the install lost its native binary (the owner's checkout, 2026-09-26 15:32).
+  // script, which fails wherever the install lost its native binary.
   it('reads the features off the codex binary itself, never the SDK’s launcher script', async () => {
     // An empty home: `debug models` lists the bundled catalog with no login, so no test asks anything of a plan.
     const home = mkdtempSync(join(tmpdir(), 'codex-home-'));

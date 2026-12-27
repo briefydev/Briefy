@@ -40,7 +40,7 @@ export const briefLines = (text: string): readonly string[] => {
 };
 
 /** Text older briefs carry: the done-when Briefy once wrote where nobody typed one. Read only to strip it, so such a
- *  line is never taken for the owner's (`integrate.ts`, `fix-line.ts`). */
+ *  line is never taken for the user's (`integrate.ts`, `fix-line.ts`). */
 const LEGACY_DONE: readonly string[] = ['the change is committed on the task branch', 'existing tests still pass'];
 /** The done-when the developer typed: a brief's old default reads as none. */
 export const typedDone = (doneWhen: readonly string[]): readonly string[] =>
@@ -56,8 +56,8 @@ const asTyped = (text: string): string => {
 };
 
 const DELEGATE = /^delegate:\s*/iu;
-/** **"One task." said first is the filer's own word for how many pieces of work a line is** (the owner, 2026-10-27):
- *  said, never guessed, as the chat's own `tasks` list is (`tools/delegate.ts`). */
+/** **"One task." said first is the filer's own word for how many pieces of work a line is**: said, never guessed, as
+ *  the chat's own `tasks` list is (`tools/delegate.ts`). */
 const ONE_TASK = /^\s*one task\s*[.,:;]/iu;
 /** `raw` with the filer's own `One task.` taken off, as a title reads it (`ui/work-title.ts`). */
 export const withoutOneTask = (raw: string): string => raw.replace(ONE_TASK, '').trimStart();

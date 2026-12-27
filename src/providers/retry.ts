@@ -1,9 +1,7 @@
-// A vendor that cannot reach its API says so and tries again by itself (the owner, 2026-09-24: offline, the chat
-// "keeps on failing instead of saying error in one line", and "the retry mechanism at the same time … 1/10, 2/10,
-// see how claude code cli does it"). The Claude CLI waited ~3 minutes through ten tries while the chat said only
-// `thinking`; Codex said `Reconnecting... 2/5` as an *error*, and the turn failed even when the next try got
-// through. Each vendor says it its own way; both are read here into one `retry` event, which the turn puts on the
-// bus and the chat draws under its working row — where the reference CLI draws it, under its spinner.
+// A vendor that cannot reach its API says so and tries again by itself. The Claude CLI waits ~3 minutes through ten
+// tries, and Codex says `Reconnecting... 2/5` as an *error* though the next try can get through. Each vendor says it
+// its own way; both are read here into one `retry` event, which the turn puts on the bus and the chat draws under its
+// working row — where the reference CLI draws it, under its spinner.
 import { withCause } from '../core/fault.js';
 import { claudeCause } from './cause.js';
 import type { StreamEvent } from './types.js';

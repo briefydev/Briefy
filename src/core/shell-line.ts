@@ -247,13 +247,13 @@ export const masked = (text: string): string => scan(text).code;
 export const segmentsOf = (command: string): readonly string[] => command.replaceAll('$(', ';').replaceAll('`', ';').replaceAll(')', ' ').split(/[;&|\n\r]+/u);
 
 /** **A redirect that writes a file**, outside quotes: `>`, `>>`, `>|`, `&>`, a descriptor's `2>` — glued to its file or
- *  not, and never into `/dev/null` or another descriptor (`2>&1`). `MUTATING`'s `>{1,2}\s` read only the spaced
- *  spelling, so `echo x >notes.md` in a review task wrote a file unasked (pass7-modes). That older reading still
- *  stands beside this one, so nothing it called an edit — a spaced `> /dev/null`, a `> ` inside quotes — reads as
- *  none: 48,231 cells of 67,138 real commands would loosen, and that is the owner's call, not a filed row's.
+ *  not, and never into `/dev/null` or another descriptor (`2>&1`). `MUTATING`'s `>{1,2}\s` reads only the spaced
+ *  spelling, and `echo x >notes.md` writes a file too. That older reading still stands beside this one, so nothing it
+ *  called an edit — a spaced `> /dev/null`, a `> ` inside quotes — reads as none: 48,231 cells of 67,138 real commands
+ *  would loosen, which is a maintainer's decision.
  *
- *  A descriptor's digits are not read (row 41): the `>` after them is where the write is, and it holds after a digit
- *  as after anything else but `<` or `>`. Read, they were tried from every digit of a run, the square of the run. */
+ *  A descriptor's digits are not read: the `>` after them is where the write is, and it holds after a digit
+ *  as after anything else but `<` or `>`. Read, they would be tried from every digit of a run, the square of the run. */
 const WRITES_A_FILE = /(?<![<>])(?:&>>?|>>?\|?)[ \t]*(?!\/dev\/(?:null|stdout|stderr|tty)(?![\w./-]))[^\s&|;<>]/u;
 export const writesAFile = (one: string): boolean => WRITES_A_FILE.test(masked(one));
 

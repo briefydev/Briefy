@@ -124,7 +124,7 @@ const pinnedRed = async (cwd: string, c: DeclaredCheck, ran: Ran | null, o: Pinn
   return { ...ran, ...(await inDoubt(cwd, c, await lackedAt(cwd, o.dir, o.paths ?? []), { before: HEAD_FILES, signal: o.signal })) };
 };
 /** **The check with its own files as HEAD has them**, where the checkout changed one (`workers/check-files.ts`): run as
- *  the checkout stands, then in a throwaway of its files with those laid back as HEAD has them; the owner's checkout is
+ *  the checkout stands, then in a throwaway of its files with those laid back as HEAD has them; the user's checkout is
  *  never written. A pass says it ran so; a red is the check's own, said the same way. */
 const pinnedLook = async (cwd: string, c: DeclaredCheck, o: Pinned): Promise<Ran | null> => {
   const rowOf = (ran: Ran | null): { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly ran: Ran | null; readonly unrun?: true; readonly timedOut?: true } => ({ name: c.name, ok: ran?.ok === true, evidence: ran?.output ?? '', ran, ...(ran === null || ran.unrun !== undefined ? { unrun: true as const } : {}), ...(ran?.stopped === true ? { timedOut: true as const } : {}) });
@@ -171,8 +171,8 @@ const changedIn = async (cwd: string, args: readonly string[]): Promise<readonly
 };
 
 /** The files under a check's own globs git does not track that changed since `since`: the tree of the files leaves out
- *  an ignored one, such as an `.env`, and one from before the turn is the owner's own. Read by when the disk last changed
- *  it, which no program sets back. Null where git could not say. */
+ *  an ignored one, such as an `.env`, and one from before the turn is the user's own. Read by when the disk last
+ *  changed it, which no program sets back. Null where git could not say. */
 const leftSince = async (cwd: string, globs: readonly string[], since: number): Promise<readonly string[] | null> => {
   const [top, left] = await Promise.all([daemonGit(cwd, ['rev-parse', '--show-toplevel']), untrackedIn(cwd, undefined)(globs)]);
   if (!top.ok || left === null) return null;

@@ -223,8 +223,8 @@ export type Finish = 'stop' | 'length' | 'tool' | 'paused' | 'unknown';
 
 /** What the vendor itself said of the turn's **last** request, where it says it: the context that request held with
  *  its answer, the model's window, and the model that served it — null where the vendor does not say. A `done`'s
- *  usage is the whole turn's, summed over its requests, so it is no context at all; the bar's gauge reads this, never
- *  a default (the owner, 2026-09-24: "check if all data are real and being fetched as per providers"). */
+ *  usage is the whole turn's, summed over its requests, so it is no context at all; the bar's gauge reads this, never a
+ *  default. */
 export type Reading = { /** As the vendor counted it, or Briefy's estimate where a server reported no usage (`openai.ts windowed`). */ readonly context: number; readonly window: number | null; /** The model the vendor said served it; null where it named none. */ readonly model: string | null; /** What it was asked to run on, where the path knows better than the request. */ readonly asked?: string };
 
 /** A line said to a running turn, and the id its sender gave it. */
@@ -369,9 +369,9 @@ export const lastUserImages = (messages: readonly ChatMessage[]): readonly Image
 
 export const EMPTY_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
-/** The vendor's own usage block in our words, and the context it implies — input plus both cache halves, which
- *  is what the next request carries (AUDIT §2). One owner: the headless stream reports it on every result and
- *  the session log writes it on every message, and the two must never come to say different numbers (R7). */
+/** The vendor's own usage block in our words, and the context it implies — input plus both cache halves, which is what
+ *  the next request carries. One owner: the headless stream reports it on every result and the session log writes it on
+ *  every message, and the two must never come to say different numbers. */
 export const vendorUsage = (u: { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens: number; readonly cache_creation_input_tokens: number }): { readonly usage: Usage; readonly contextTokens: number } => ({
   usage: { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens },
   contextTokens: u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens,

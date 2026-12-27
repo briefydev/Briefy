@@ -89,9 +89,9 @@ export const writtenAs: Naming = (tool, f, cwd) => {
   return { name: shown.name, input: by === undefined || f.whole[by] !== undefined ? texts(shown.input) : {}, lines: changeLines(f, CHANGES.get(tool)) };
 };
 
-/** **A worker's call being written, named as its pane will name the call** (the owner, 2026-10-23): the CLI's own tool
- *  name — the pane reads `Write`, `Bash` as it reads the call that follows (`worker-calls.ts`), so the words do not jump
- *  when it lands — and only the field that names it, once that field is whole; the lines written so far. */
+/** **A worker's call being written, named as its pane will name the call**: the CLI's own tool name — the pane reads
+ *  `Write`, `Bash` as it reads the call that follows (`worker-calls.ts`), so the words do not jump when it lands — and
+ *  only the field that names it, once that field is whole; the lines written so far. */
 export const cliNaming: Naming = (tool, f) => {
   const by = NAMED_BY.get(tool);
   const whole = by === undefined ? undefined : f.whole[by];

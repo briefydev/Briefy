@@ -41,7 +41,7 @@ describe('a name to take, for free', () => {
     expect([untitled(`Aider${UNTITLED}`), untitled('room · aider'), untitled('fix it')]).toEqual([true, true, false]);
   });
 
-  // The owner's board: six of sixteen agents were titled by a greeting. One word names no work.
+  // A greeting is no title: one word names no work.
   it('waits for a line of two words or more to name an agent', () => {
     expect([namesWork('hi'), namesWork(' Hello '), namesWork('introduce yourself')]).toEqual([false, false, true]);
   });

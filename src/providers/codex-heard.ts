@@ -164,10 +164,10 @@ const startedStep = (n: Notice, h: Heard): Step => {
   return isObject(item) && item['type'] === 'userMessage' ? userStep(item, h) : itemStep(n, h);
 };
 
-/** **The model thinking, said as it goes** (the owner, 2026-10-22: the chat sat 58 s with nothing moving before it filed
- *  a task — t38). The server streams a reasoning item's summary as it writes it, as it does for a worker
- *  (`native-heard.ts thinkingStep`): its start opens the stretch, each summary part's heading is said as what the model
- *  is doing now — said again only where it changes — and its end closes the stretch. */
+/** **The model thinking, said as it goes**, or the chat can sit for a minute with nothing moving. The server streams a
+ *  reasoning item's summary as it writes it, as it does for a worker (`native-heard.ts thinkingStep`): its start opens
+ *  the stretch, each summary part's heading is said as what the model is doing now — said again only where it changes —
+ *  and its end closes the stretch. */
 const thinkingStep = (n: Notice, h: Heard): Step => {
   const thoughts = h.thoughts ?? {};
   if (n.method === 'item/reasoning/summaryTextDelta') return summaryStep(n, h, thoughts);

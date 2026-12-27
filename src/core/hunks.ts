@@ -132,8 +132,8 @@ export const placeOf = (f: { readonly path: string; readonly line: number }): st
 /** A finding on one line of a brief or a card: its place, then its claim. */
 export const claimAt = (f: { readonly path: string; readonly line: number; readonly claim: string }): string => `${placeOf(f)}${f.path === '' ? ':' : ''} ${f.claim}`;
 
-/** `superseded`: the owner overruled it, and why (S146) — kept on the record, never blocking, never raised again.
- *  `fix`: the fix task the verdict filed for it (S215) — once that fix is in the branch being merged, it is settled.
+/** `superseded`: the user overruled it, and why — kept on the record, never blocking, never raised again.
+ *  `fix`: the fix task the verdict filed for it — once that fix is in the branch being merged, it is settled.
  *  `check`: the test that fails while the defect is there (`round-check.ts`); a must-fix without one is a note.
  *  `unfixed`: a must-fix set down as a note with nothing showing it fixed, in its reviewer's own words (`severity.ts`).
  *  `fixed`: one its own check showed fixed, in the same words. */

@@ -57,8 +57,8 @@ const packageDir = (name: string, from: string = join(runningFrom(), 'package.js
 const present = (file: string | null): string | null => (file !== null && existsSync(file) ? file : null);
 
 /** The developer's own `name`: the first on the PATH outside a `node_modules/.bin` — under `npm run` one of
- *  those sits in front and holds the SDK's launcher again, which is how the owner's daemon (`npm run dev`) saw
- *  0.149.1's catalog with 0.154.0 installed. Null when there is none. */
+ *  those sits in front and holds the SDK's launcher again, so a daemon under `npm run dev` would see an older catalog
+ *  than the installed CLI's. Null when there is none. */
 const pathEntries = (name: string, env: NodeJS.ProcessEnv = process.env): string[] =>
   (env['PATH'] ?? '')
     .split(delimiter)
@@ -287,11 +287,11 @@ const moved = (cli: Cli, from: string, stamp: string | undefined): string | null
   return now === stamp ? passed(cli, from) : `${from} has changed since it was kept (now ${now})`;
 };
 
-/** **Why what was kept no longer fits the binary a spawn should run** (2026-11-16), one line per CLI and none where
- *  each kept binary fits. A vendor cuts its list per CLI version, and a CLI updates itself where it stands: the
- *  owner's one path ran 19 versions between 2026-10-12 and 2026-11-13 (2.1.296 to 2.1.325, `cli-versions.json`), and
- *  a list asked of one stood under the next until the lists were asked again. Whoever keeps the lists asks again on
- *  a line here (`harness/discovery.ts`), and the binary and its list land together, as at any refresh. */
+/** **Why what was kept no longer fits the binary a spawn should run**, one line per CLI and none where
+ *  each kept binary fits. A vendor cuts its list per CLI version, and a CLI updates itself where it stands: one path
+ *  ran 19 versions in a month (2.1.296 to 2.1.325), and a list asked of one stands under the next until the lists are
+ *  asked again. Whoever keeps the lists asks again on a line here (`harness/discovery.ts`), and the binary and its list
+ *  land together, as at any refresh. */
 export const movedBins = (c: Catalog = catalog()): string[] =>
   CLIS.flatMap((cli) => {
     const from = c.bins?.[cli];

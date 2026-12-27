@@ -38,7 +38,7 @@ describe('a branch a person recognises', () => {
     expect(branchOf({ mode: 'implement', line, subject: 'add a turn clock' })).toBe('feat/add-turn-clock');
   });
 
-  // The owner, 2026-10-29: "a user may not like to see goal everywhere" — every goal's branch read `goal/…`.
+  // A goal's branch is named as any work is, never `goal/…`.
   it('names a goal’s branch as any work is, never goal/, and a task of the same words its own — git cannot hold a ref beside its directory', async () => {
     expect([goalBranchOf('the checkout flow'), goalBranchOf('Fix the login redirect'), goalBranchOf('fix: the login redirect')]).toEqual(['feat/checkout-flow', 'feat/fix-login-redirect', 'fix/login-redirect']);
     expect(uniqueBranch(branchOf({ mode: 'implement', line: 'the checkout flow' }), [goalBranchOf('the checkout flow')])).toBe('feat/checkout-flow-2');

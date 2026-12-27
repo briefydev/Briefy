@@ -319,9 +319,9 @@ export const removedNote = (repo: string, home: string): string => {
   return `${name} is not in the sidebar — you removed it earlier, and its earlier chat is put away. /repo add ${underHome(repo, home)}, or a task, puts the folder back`;
 };
 
-/** **The chat follows the sidebar** (the owner, 2026-10-13): `briefy` started in a folder you removed opens the chat on
- *  a folder that is listed, and says which, and how the removed one comes back. Two windows started in a removed folder
- *  had the sidebar on one project and the chat on the other, and a whole design conversation searched the wrong one. */
+/** **The chat follows the sidebar**: `briefy` started in a folder you removed opens the chat on a folder that is
+ *  listed, and says which, and how the removed one comes back. With the sidebar on one project and the chat on another,
+ *  a conversation searches the wrong one. */
 export const openedInstead = (removed: string, opened: string, home: string): string => {
   const name = basename(removed) || removed;
   return `${name} is not in the sidebar — you removed it — so this chat is ${basename(opened) || opened}'s. /repo add ${underHome(removed, home)} puts ${name} back`;

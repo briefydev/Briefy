@@ -51,14 +51,13 @@ const render = (chosen: readonly Chosen[]): string =>
     .map((c) => `## ${c.name}\n${c.items.map((i) => i.text).join('\n')}`)
     .join('\n\n');
 
-/** The segments the knapsack may not eat. The task is obvious. The **spec** (M17 E1) is not: the verifier runs
+/** The segments the knapsack may not eat. The task is obvious. The **spec** is not: the verifier runs
  *  every acceptance check the spec carries whether or not the worker was shown the line, so an acceptance line
  *  dropped here is a worker rejected for a requirement it never read — the exact failure the spec exists to end,
- *  committed by the assembler itself. **`rules`** is the sandbox sentence and the pointer to the rules file; it
- *  lived inside `task` until M17 E6 moved it in front, and it was never droppable there either. **The owner's word**
- *  (S97) is what they said to the task after its brief, and it wins over the brief's literal words: dropped, a worker
- *  undoes what the owner decided to match the line they overrode. All four are capped at source instead; what gives
- *  way is the context. */
+ *  committed by the assembler itself. **`rules`** is the sandbox sentence and the pointer to the rules file; it is
+ *  never droppable either. **The user's word** is what they said to the task after its brief, and it wins over the
+ *  brief's literal words: dropped, a worker undoes what the user decided to match the line they overrode. All four are
+ *  capped at source instead; what gives way is the context. */
 export const OWNERS_SEGMENT = "owner's word";
 /** **What a reviewer is to do** beside the spec (`spec.ts REVIEW_HEAD`): the diff or its range, the touched files, the
  *  asks and the answer's shape. Dropped, a reviewer judges a diff it was never shown. Capped at source, as the four

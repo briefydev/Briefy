@@ -1,58 +1,57 @@
-// How many workers may run at once (pain 9), and **whose** turn it is when a slot frees. The limit is the
-// developer's review bandwidth, not a per-repo quota: one daemon serving three repos ran three times the limit,
-// because each attachment counted its own (§13). One semaphore lives on the shared boot and every repo takes
-// from it.
+// How many workers may run at once, and **whose** turn it is when a slot frees. The limit is the developer's review
+// bandwidth, not a per-repo quota: one daemon serving three repos would run three times the limit if each attachment
+// counted its own. One semaphore lives on the shared boot and every repo takes from it.
 //
-// It is also the only place that decides which waiting task goes next, so two pressures meet here and pull in
-// opposite directions (M17 E6, P14):
+// It is also the only place that decides which waiting task goes next, so two pressures meet here and pull in opposite
+// directions:
 //
 //   - **a cache run.** A provider's prompt cache is content-keyed on the bytes in front of the ask, and a
 //     brief's stable head is one repo's — so a waiter of the repo that just freed the slot is worth more than
 //     the queue's head, whose prefix is cold.
 //   - **fairness.** Strict FIFO after the run is not fair either: with six of repo A queued ahead of repo B,
-//     the head is repo A's again, and B waits out the whole of A (§25.26 row 11).
+//     the head is repo A's again, and B waits out the whole of A.
 //
 // The answer is a **bounded run, then a switch**: one repo may keep the slot `CACHE.runLength` times inside the
 // window, and when its run is spent the slot goes to the repo that has waited longest, not to the queue's head.
 // Round-robin between repos with work, cache-warm inside each turn — the two pressures each get the half of the
 // problem they are right about.
 //
-// Both pressures act **inside a rank** (S58, the owner's decision 2026-10-17). The load fix every other task waited on
-// sat `2nd for a slot` while two new builds took the slots it was waiting for, because nothing here knew one task
-// unblocks the rest. So a freed slot goes to the best rank with room first, in a fixed order: a task the owner put
-// first (`/first`), a review or a review's fix (it unblocks a merge), then new build work.
+// Both pressures act **inside a rank**, or a task that unblocks the rest could wait behind new builds. So a freed slot
+// goes to the best rank with room first, in a fixed order: a task the user put first (`/first`), a review or a
+// review's fix (it unblocks a merge), then new build work.
 // Inside that rank the bounded run and the switch decide as they always have. It is still the one queue.
 //
-// A rank is a priority, not a starvation (D33): a waiter that better-ranked work keeps passing climbs a rank for every
+// A rank is a priority, not a starvation: a waiter that better-ranked work keeps passing climbs a rank for every
 // `AGING_PASSES` grants that went past it, as far up as a review, so a stream of reviews holds a build back for
-// a bounded count of grants and never for ever. The owner's `/first` stays above everything.
+// a bounded count of grants and never for ever. The user's `/first` stays above everything.
 //
-// **Memory is held in bytes, not in workers** (goal brief 4). Every start books what its worker weighs
-// (`core/limits.ts startBytes`) against one budget for the whole machine, whichever repo asks — the daemon's one
-// semaphore is the only place that grants, and it grants synchronously, so two starts can never book the same bytes.
-// Under memory pressure the budget shrinks (`core/pressure.ts memoryBudget`) and the next start waits; nothing booked
-// is ever taken back, so running work and the UI go on. One start always runs on an idle machine, as `machineHolds`
-// never answers zero — and a start that weighs more than the machine's whole budget is refused, never queued for ever.
+// **Memory is held in bytes, not in workers**. Every start books what its worker weighs (`core/limits.ts startBytes`)
+// against one budget for the whole machine, whichever repo asks — the daemon's one semaphore is the only place that
+// grants, and it grants synchronously, so two starts can never book the same bytes. Under memory pressure the budget
+// shrinks (`core/pressure.ts memoryBudget`) and the next start waits; nothing booked is ever taken back, so running
+// work and the UI go on. One start always runs on an idle machine, as `machineHolds` never answers zero — and a start
+// that weighs more than the machine's whole budget is refused, never queued for ever.
 //
-// Bytes are a priority's twin (front-door E4): a heavy start the budget cannot cover yet lets lighter ones go past it,
-// and a stream of them held it back for ever. Passed `RESERVE_PASSES` times by starts that fitted while only its bytes
+// Bytes are a priority's twin: a heavy start the budget cannot cover yet lets lighter ones go past it, and a stream of
+// them could hold it back for ever. Passed `RESERVE_PASSES` times by starts that fitted while only its bytes
 // held it, it reserves them: a start goes past it then only where both fit beside what runs (backfill), and the bytes
 // that free go to it.
 //
 // **The queue is bounded; what unblocks work is not.** Past `SlotCaps.queued` waiting, every repo's together, a new
-// build start is refused out loud, where the person set that bound: Briefy's own is past any queue worth meeting. Only new build work meets it: the owner's `/first` and a review (each unblocks work already
-// done) and a start that already had its place (`rejoin`: a resume from a checkpoint, a wait carried over a restart, a
-// goal's own answer, a slot taken back) always queue, and nothing waiting is ever turned out by it. Stop, steer and
-// status take no slot. A carried short review that names no task carries no mark of its place and waits as new build
-// work, so the bound can refuse it (`harness/tasks.ts` reads the marks).
+// build start is refused out loud, where the person set that bound: Briefy's own is past any queue worth meeting. Only
+// new build work meets it: the user's `/first` and a review (each unblocks work already done) and a start that already
+// had its place (`rejoin`: a resume from a checkpoint, a wait carried over a restart, a goal's own answer, a slot taken
+// back) always queue, and nothing waiting is ever turned out by it. Stop, steer and status take no slot. A carried
+// short review that names no task carries no mark of its place and waits as new build work, so the bound can refuse it
+// (`harness/tasks.ts` reads the marks).
 //
-// **Reviews have places of their own** (`Lane`). A review that waited for a worker's place held the merge it reads back
-// while new builds ran, and a build waited behind reviews in turn. So a review counts only against the review places,
-// as many as the daemon's count of workers, and never against a repo's own count, which is its workers' alone. The
-// machine is still one: its bytes, its cores and a login's sessions are shared by both, so neither lane can overrun it.
-// Cores are held to two limits: builds between them to the cores less one, and builds and reviews together to all of
-// them. So builds that fill their share leave a review a core, and a freed core is one either lane could take: a build
-// that reviews pass for it still ages.
+// **Reviews have places of their own** (`Lane`). A review that waits for a worker's place holds back the merge it reads
+// while new builds run, and a build would wait behind reviews in turn. So a review counts only against the review
+// places, as many as the daemon's count of workers, and never against a repo's own count, which is its workers' alone.
+// The machine is still one: its bytes, its cores and a login's sessions are shared by both, so neither lane can overrun
+// it. Cores are held to two limits: builds between them to the cores less one, and builds and reviews together to all
+// of them. So builds that fill their share leave a review a core, and a freed core is one either lane could take: a
+// build that reviews pass for it still ages.
 // It is still one queue: where both lanes wait on the machine, the better rank goes first and the one passed over ages.
 // A start leaves the bytes and cores of every better-standing waiter that has its own places, so a lighter build never
 // takes what a waiting review needs: it goes past one only where both fit beside what runs (backfill). The waiter that
@@ -67,11 +66,11 @@ import { plural } from './words.js';
 const RANKS = ['first', 'review', 'build'] as const;
 export type Rank = (typeof RANKS)[number];
 const rankAt = (rank: Rank): number => RANKS.indexOf(rank);
-/** **Aging** (D33): a waiter climbs one rank for every this many slots that went past it to a better rank while it
+/** **Aging**: a waiter climbs one rank for every this many slots that went past it to a better rank while it
  *  could have taken them, as far up as a review — so a stream of reviews holds a build back for a bounded
- *  count of grants, never for ever. Counted in grants passed, not on the clock, so a clock jump ages nobody (D42);
- *  a held waiter and one whose repo is at its own cap are not passed over by rank, so they do not age. The owner's
- *  `/first` is the owner's: nothing ages into it. */
+ *  count of grants, never for ever. Counted in grants passed, not on the clock, so a clock jump ages nobody; a held
+ *  waiter and one whose repo is at its own cap are not passed over by rank, so they do not age. The user's `/first` is
+ *  the user's: nothing ages into it. */
 const AGING_PASSES = 4;
 const AGED_TOP = rankAt('review');
 /** Where work taking its slot back stands: ahead of every rank (`Semaphore.back`). */
@@ -84,8 +83,8 @@ export type Lane = 'work' | 'review';
 /** A task's lane, by its mode (a stored row's too): a review reads work done, and takes a review's place for it. */
 export const laneFor = (mode: string): Lane => (mode === 'review' ? 'review' : 'work');
 
-/** What bounds a start, asked at every decision rather than fixed at boot: a limit the owner changes is live
- *  from the next spawn, which is the whole of P14 (`harness/limits.ts` answers both). */
+/** What bounds a start, asked at every decision rather than fixed at boot: a limit the user changes is live from the
+ *  next spawn (`harness/limits.ts` answers both). */
 export type SlotCaps = {
   /** Tasks this daemon may run at once in each lane, the machine's own ceiling already applied — and, for a start placed as `start`
    *  says, under the pressure that start meets (a plan's pace only for one placed on that plan, S213). Without one, the
@@ -167,7 +166,7 @@ export type Semaphore = {
   readonly rankOf: (id: string) => Rank | null;
   /** The lane a waiting task waits in, or null when it is not waiting: whose places its row counts. */
   readonly laneOf: (id: string) => Lane | null;
-  /** The owner's override (`/first`): a waiting task moves to the first rank, behind only others put first before
+  /** The user's override (`/first`): a waiting task moves to the first rank, behind only others put first before
    *  it. False when it is not waiting. It frees no slot, so it starts nothing by itself. */
   readonly first: (id: string) => boolean;
   /** Take a waiting task out of the queue: its `take` rejects, and it never counts as taken (M11.5, /kill). */

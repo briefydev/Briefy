@@ -39,14 +39,13 @@ export type SealedAnswer = z.infer<typeof sealedAnswer>;
  *  again with every stream's heartbeat, so an `off` that never arrives cannot leave a Mac sending. */
 export const daemonUp = z.discriminatedUnion('t', [z.object({ t: z.literal('events'), events: z.array(sealedEvent) }), z.object({ t: z.literal('answers'), answers: z.array(sealedAnswer) })]);
 export type DaemonUp = z.infer<typeof daemonUp>;
-/** The relay's wire (scale step 6a; the owner, 2026-10-23: "Additive forever"). One hosted relay serves every daemon and
- *  every phone build ever released, so what crosses only grows: a message kind or a field is added, optional, and never
- *  taken away. A relay that does not know a message closes the socket it came on (`relay-worker.ts webSocketMessage`),
- *  so a daemon sends a new kind up only once its relay's `hello` names a wire that has it; a daemon skips a kind it does
- *  not know, so the relay's `hello` goes to every daemon, the oldest too. The daemon says its own wire in WIRE_HEADER as
- *  it dials, which a relay older than the wire ignores; none said is a daemon from before it, wire 1. What is inside a
- *  box is versioned apart, and where no relay can change it: `briefy/1/…` is bound into every seal (`seal.ts
- *  sealContext`). */
+/** The relay's wire. One hosted relay serves every daemon and every phone build ever released, so what crosses only
+ *  grows: a message kind or a field is added, optional, and never taken away. A relay that does not know a message
+ *  closes the socket it came on (`relay-worker.ts webSocketMessage`), so a daemon sends a new kind up only once its
+ *  relay's `hello` names a wire that has it; a daemon skips a kind it does not know, so the relay's `hello` goes to
+ *  every daemon, the oldest too. The daemon says its own wire in WIRE_HEADER as it dials, which a relay older than the
+ *  wire ignores; none said is a daemon from before it, wire 1. What is inside a box is versioned apart, and where no
+ *  relay can change it: `briefy/1/…` is bound into every seal (`seal.ts sealContext`). */
 export const RELAY_LIVE_WIRE = 2;
 // The wire this build speaks: today the one that brought live updates. Its own number, not that name again —
 // the next wire moves this one and leaves the other where it is.
@@ -64,21 +63,18 @@ export type DaemonDown = z.infer<typeof daemonDown>;
 /** What cannot be undone stays off the phone, whatever token it holds (R20 review, carried from the console). */
 export const RELAY_NEVER: ReadonlySet<string> = new Set(['memory.forget', 'task.drop', 'undo', 'rules.write', 'repo.read']);
 
-/** What a phone may ask for: cards, the board, the actions on a task — every one already a daemon method. A room
- *  joined on 2026-10-01 (the owner: "giving tasks in a project to both briefy and rooms"): `room.clis` and `task.room`
- *  are the desk's `+` form, so a phone opens one as the desk does; what its CLI asks stays with the CLI. `task.room`
- *  may carry the key a CLI's rooms run on (sign in on the fly, 2026-10-05): it crosses only inside the seal, the relay
- *  never opens it, the daemon logs no call's params, keeps it in its sealed store, and answers without it — the same
- *  reach `/drive login`'s secret card already gave a phone (`relay-dial.test.ts`). `front.list` and `role.set` joined on
- *  2026-11-23 (the owner: "for chat the Mac does not allow it from a phone"): the desk's `/model` list and its pick;
- *  a row billed to an API key stays at the machine (`harness/phone-models.ts`). `push.activity` joined on 2026-11-24 (the owner: counts and nothing
- *  else): the phone's Live Activity's ticket, for the counts sent it while its app is closed. `project.roots`,
- *  `project.create` and `task.image` joined the same day (the owner: start a project and see pictures from the phone):
- *  a project is made only in a place this Mac lists, by its id, and a picture is read only from the task's own checkout
- *  or from what a phone sent (`harness/project-create.ts`, `harness/task-image.ts`). `repo.read` stays out.
- *  `task.screen` joined on 2026-12-01 (the owner: "i still cant see live stream in agent mode"): a room's terminal as
- *  it stands, read and never typed into — `task.keys` stays at the machine, and the phone's words still go by `task.tell`.
- *  `task.session` joined on 2026-12-02 (the owner: live activity, not turns): the same agent's conversation as its CLI
+/** What a phone may ask for: cards, the board, the actions on a task — every one already a daemon method. For a room,
+ *  `room.clis` and `task.room` are the desk's `+` form, so a phone opens one as the desk does; what its CLI asks stays
+ *  with the CLI. `task.room` may carry the key a CLI's rooms run on (sign in on the fly): it crosses only
+ *  inside the seal, the relay never opens it, the daemon logs no call's params, keeps it in its sealed store, and
+ *  answers without it — the same reach `/drive login`'s secret card already gave a phone (`relay-dial.test.ts`).
+ *  `front.list` and `role.set` are the desk's `/model` list and its pick; a row billed to an API key stays at the
+ *  machine (`harness/phone-models.ts`). `push.activity` is the phone's Live Activity's ticket, for the counts, and
+ *  nothing else, sent it while its app is closed. `project.roots`, `project.create` and `task.image` start a project
+ *  and show pictures: a project is made only in a place this Mac lists, by its id, and a picture is read only from the
+ *  task's own checkout or from what a phone sent (`harness/project-create.ts`, `harness/task-image.ts`). `repo.read`
+ *  stays out. `task.screen` is a room's terminal as it stands, read and never typed into — `task.keys` stays at the
+ *  machine, and the phone's words still go by `task.tell`. `task.session` is the same agent's conversation as its CLI
  *  keeps it, read only. `phone.key` registers a phone's own key, on a yes typed at Briefy's own terminal, and
  *  `card.whole` reads a card to it that it may then answer with that key (`clients/phone-keys.ts`). */
 export const RELAY_METHODS: ReadonlySet<string> = new Set(['status', 'board.list', 'question.answer', 'task.tell', 'task.pause', 'task.kill', 'task.resume', 'task.switch', 'task.offers', 'task.merge', 'task.diff', 'task.report', 'turn.run', 'repos.list', 'room.clis', 'task.room', 'push.register', 'push.summary', 'push.activity', 'project.roots', 'project.create', 'task.image', 'task.screen', 'task.session', 'front.list', 'role.set', 'phone.key', 'card.whole']);
@@ -89,16 +85,15 @@ export type Door = 'here' | 'remote';
 
 /** The slash commands a remote turn may run: the methods above and the reads, as typed. `turn.run` carried every
  *  other one past RELAY_NEVER — /forget, /drop, /mode, `/model add` — and the `!` line, which runs unjailed as the
- *  owner. The turn's words still reach the front, and its cards still reach the phone. A room's outcomes are the
- *  phone's to approve (rooms task row 6): `/done` runs its gate and its review, `/turns` reads what it did, and the
- *  cards that follow — take it, open a PR, a failed check's draft — are answered there; its tool calls stay with its
- *  CLI, whose own remote control covers them. */
-// `/settings` joined on 2026-10-01: on a phone it is text, every setting read and none changed — a read like `/status`.
-// `/effort` joined the same day (the owner: "can someone increase effort … on project level"): the dial is a repo's own
-// speed and depth (`effort.ts`), the owner's to turn from wherever they are. `/effort fast` stays at the machine: it
-// bills usage credits for every repo, and its card is the owner's own consent (`phoneRefusal`).
-// `/mode` joined on 2026-11-25 (the owner): a phone lowers a project's dial toward more asking and never raises it —
-// full-auto, or back up the ladder, stays at the machine (`harness/phone-dial.ts`).
+ *  user. The turn's words still reach the front, and its cards still reach the phone. A room's outcomes are the
+ *  phone's to approve: `/done` runs its gate and its review, `/turns` reads what it did, and the cards that follow —
+ *  take it, open a PR, a failed check's draft — are answered there; its tool calls stay with its CLI, whose own remote
+ *  control covers them. */
+// `/settings`: on a phone it is text, every setting read and none changed — a read like `/status`. `/effort`: the dial
+// is a repo's own speed and depth (`effort.ts`), the user's to turn from wherever they are. `/effort fast` stays at the
+// machine: it bills usage credits for every repo, and its card is the user's own consent (`phoneRefusal`).
+// `/mode`: a phone lowers a project's dial toward more asking and never raises it — full-auto, or back up the ladder,
+// stays at the machine (`harness/phone-dial.ts`).
 export const RELAY_COMMANDS: ReadonlySet<string> = new Set(['/help', '/status', '/settings', '/effort', '/mode', '/report', '/diff', '/trace', '/why', '/decisions', '/memory', '/models', '/tell', '/pause', '/kill', '/resume', '/merge', '/done', '/turns', '/study']);
 /** Who sent a line that came by the relay, as the conversation draws it (`harness/front-actions.ts lineFrom`). */
 export const PHONE_FROM = 'your phone';
@@ -131,18 +126,18 @@ export const RELAY = {
   replayWaitMs: 1_500, // how long a phone's snapshot waits for the daemon's replay when a watch begins
 } as const;
 
-/** What the daemon answers a call whose id it has run already (the owner, 2026-10-01: a line typed while the Mac
- *  sleeps waits on the phone and runs once). The phone keeps such a line under its first id and sends it again when
- *  the Mac is back, so these words are how it learns an earlier send landed: never run twice, never lost. */
+/** What the daemon answers a call whose id it has run already: a line typed while the Mac sleeps waits on the phone and
+ *  runs once. The phone keeps such a line under its first id and sends it again when the Mac is back, so these words
+ *  are how it learns an earlier send landed: never run twice, never lost. */
 export const RAN_ALREADY = 'a call this Mac ran already';
 
 /** What the daemon answers a call sent again while its first send is still running (a long turn outlasts the relay's
  *  ten seconds): the phone keeps the line and asks again later, and the call is never run twice. */
 export const RUNNING_ALREADY = 'a call this Mac is still running';
 
-/** What the daemon answers a call sent again whose first send was still running when the Briefy that ran it ended
- *  (scale step 6c; the owner, 2026-10-23): it is not run again — it may have done part of its work — and the sender
- *  says it anew, under a new id, if it still wants it. */
+/** What the daemon answers a call sent again whose first send was still running when the Briefy that ran it ended: it
+ *  is not run again — it may have done part of its work — and the sender says it anew, under a new id, if it still
+ *  wants it. */
 export const CUT_ALREADY = "a call cut short when this Mac's Briefy restarted: it is not run again — send it anew if you still want it";
 
 /** A run record that could not be read never authorizes another execution, on the socket or the phone. */

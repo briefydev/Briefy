@@ -1,7 +1,7 @@
-// Where Briefy starts a project for you, and what it calls it (the owner, 2026-11-29: "if someone directly drop it some
-// files and give instructions it should edit it and save it locally"). Every project goes in `~/Briefy/<Project>`,
-// named as the chat said it (the delegate's `project: "new: <name>"`), else by the day. Inside, the files you dropped
-// go in one folder, `Files/` — nothing here reads what kind of work it is, or what a file holds.
+// Where Briefy starts a project for you, and what it calls it, where files are dropped with an instruction and no
+// project. Every project goes in `~/Briefy/<Project>`, named as the chat said it (the delegate's `project: "new:
+// <name>"`), else by the day. Inside, the files you dropped go in one folder, `Files/` — nothing here reads what kind
+// of work it is, or what a file holds.
 //
 // Pure, for both ends of the wire: the daemon makes the folder and the client says where it is, and both say it in the
 // words Finder shows (`Briefy › Spring Sale`), never the machine's own path, which names its owner.

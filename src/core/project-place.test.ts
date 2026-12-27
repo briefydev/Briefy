@@ -1,5 +1,5 @@
-// Where Briefy starts a project for a person who dropped files where no project lives, and what it calls it (the owner,
-// 2026-11-29): every project in Briefy, named as the chat said it, else by the day — never a guess at the kind of work.
+// Where Briefy starts a project for a person who dropped files where no project lives, and what it calls it: every
+// project in Briefy, named as the chat said it, else by the day — never a guess at the kind of work.
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FILES_FOLDER, finderWords, folderName, newProjectName, projectFor } from './project-place.js';

@@ -103,38 +103,38 @@ const schema = z.object({
    *  is enough to make the row again — so leaving has to be a fact of its own or it lasts until the next
    *  `repos.list`. `/repo add`, the picker or `^Z` clears it; a boot or a reconnect does not (2026-09-15). */
   archived: z.array(z.string()).default([]),
-  /** **Repos where the owner has confirmed full-auto** with the agreement rate in front of them (part E item 3,
-   *  shadow mode). A repo dialled to full-auto that is *not* in this list is in **shadow**: the dial says
-   *  full-auto because that is what was asked for, the supervisor runs and decides nothing, every question is
-   *  still a card, and `auto-edits` is what actually governs a worker until the owner takes the switch.
+  /** **Repos where the user has confirmed full-auto** with the agreement rate in front of them (shadow mode). A repo
+   *  dialled to full-auto that is *not* in this list is in **shadow**: the dial says full-auto because that is what was
+   *  asked for, the supervisor runs and decides nothing, every question is still a card, and `auto-edits` is what
+   *  actually governs a worker until the user takes the switch.
    *
    *  One list rather than a state per repo: the state is the dial and this bit, derived (`harness/shadow.ts`),
-   *  because a stored state machine is one that can disagree with the dial the owner is looking at. */
+   *  because a stored state machine is one that can disagree with the dial the user is looking at. */
   fullAuto: z.array(z.string()).default([]),
-  /** The dial, by folder: what the owner last asked for in each. It lived in the attachment alone, so the
-   *  re-attach after a folder became a repo — and every daemon restart — began at `auto-edits` and asked for
-   *  everything the owner had just said not to ask about (2026-09-16). A word this build does not know is read
-   *  as the default (`harness/modes.ts asProfile`). */
+  /** The dial, by folder: what the user last asked for in each. Kept here and not in the attachment alone, or the
+   *  re-attach after a folder becomes a repo — and every daemon restart — would ask for everything the user has just
+   *  said not to ask about. A word this build does not know is read as the default (`harness/modes.ts asProfile`). */
   dials: z.record(z.string(), z.string()).default({}),
   /** The dial by folder as the user last set it at this machine's own terminal, '' once another client moved it. It counts
    *  only while it is the position in `dials`. Absent, the position stands as it is; one that cannot be read is '', and for
    *  every folder where the field itself cannot (`core/profile.ts dialledHere`). */
   dialsHere: z.record(z.string(), z.string().catch('')).catch({ [EVERY]: '' }).default({}),
-  /** **The effort dial**, by folder like the dial above (the owner, 2026-09-25): `low` · `medium` · `high`, how fast
-   *  work goes and what it buys (`harness/effort.ts`). Absent is `medium`; a word this build does not know is too. */
+  /** **The effort dial**, by folder like the dial above: `low` · `medium` · `high`, how fast work goes and what it buys
+   *  (`harness/effort.ts`). Absent is `medium`; a word this build does not know is too. */
   efforts: z.record(z.string(), z.string()).default({}),
-  /** **The worker model**, by folder (the owner, 2026-10-16): `auto` · `opus` · `sonnet` · `haiku` (`harness/worker-model.ts`). Absent is `auto`. */
+  /** **The worker model**, by folder: `auto` · `opus` · `sonnet` · `haiku` (`harness/worker-model.ts`). Absent is
+   *  `auto`. */
   workerModels: z.record(z.string(), z.string()).default({}),
-  /** **How full-auto's finished work goes to GitHub**, by folder (the owner, 2026-12-11, after an outside test found it
-   *  pushed, opened a PR and merged unasked): a `Publishing` word, asked once before a repo's first push, changed with
-   *  `/github`, said by `briefy doctor`. Absent is not asked yet; a word this build does not know is too. */
+  /** **How full-auto's finished work goes to GitHub**, by folder: a `Publishing` word, asked once before a repo's first
+   *  push, changed with `/github`, said by `briefy doctor`. Absent is not asked yet; a word this build does not know is
+   *  too. */
   publishing: z.record(z.string(), z.string()).default({}),
   /** The settings the dialog and `/budget` keep, by project, '' for every project (`core/setting.ts`). */
   prefer: settingsSchema.default({}),
-  /** The owner's one answer to the fast-mode card (asked the first time a folder goes to `low`): `yes` · `no` · ''
+  /** The user's one answer to the fast-mode card (asked the first time a folder goes to `low`): `yes` · `no` · ''
    *  while never asked. Fast mode bills usage credits, not the plan, so it is theirs to say — once, for every repo. */
   fastMode: z.string().default(''),
-  /** The owner's one answer to the model-fallback card (`harness/capacity.ts`, asked the first time a model is down):
+  /** The user's one answer to the model-fallback card (`harness/capacity.ts`, asked the first time a model is down):
    *  `move` · `wait` · '' while never asked. Whether a task may go to the next model of the same login is theirs to
    *  say — once, for every repo; a word this build does not know is never asked. */
   modelFallback: z.string().default(''),
@@ -144,11 +144,11 @@ const schema = z.object({
   /** Each folder's answer to the card asked before work moves off the worker you chose (`harness/plan-move.ts`):
    *  `move` · `wait`; a folder never asked is absent. */
   planMoves: z.record(z.string(), z.string()).default({}),
-  /** The owner's one answer to keeping today's API or ChatGPT chat: '' while never asked.
+  /** The user's one answer to keeping today's API or ChatGPT chat: '' while never asked.
    *  Kept separately from the model-fallback answer so neither choice overwrites the other. */
   keepChat: z.string().default(''),
   /** **Repos whose every PR Briefy reviews** (`harness/pr-review.ts`), by folder: `/review prs on` adds one. Reviews
-   *  are posted on GitHub, so the list is the owner's standing word for it — absent, only `/review pr <n>` reviews. */
+   *  are posted on GitHub, so the list is the user's standing word for it — absent, only `/review pr <n>` reviews. */
   prReviews: z.array(z.string()).default([]),
   /** **Repos whose issues labelled `briefy` are not work** (`harness/issues.ts`), by folder. `/settings issues off`
    *  stops the intake in every repo. */
@@ -193,10 +193,10 @@ const schema = z.object({
   keyLimits: z.record(z.string(), z.number().int().positive().nullable()).default({}),
   /** What you said once to do when a plan or a credit runs out (task row 125): `<vendor>.plan` → `key`, `<vendor>.credit` → `plan`. */
   whenOut: z.record(z.string(), z.string()).default({}),
-  /** Code-context servers of the developer's own (owner, 2026-10-01: the RAG gap): MCP servers every headless
-   *  worker is given, by a command it starts in its jail or a url — `[{ "name": "code", "command": ["index-server",
-   *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index.
-   *  `here`: added at this machine's own terminal, or taken as theirs there, which the user's own work needs. */
+  /** Code-context servers of the developer's own: MCP servers every headless worker is given, by a command it starts in
+   *  its jail or a url — `[{ "name": "code", "command": ["index-server", "--stdio"] }]`, written by `/context add`.
+   *  Briefy runs no index of its own; whichever server is named is the index. `here`: added at this machine's own
+   *  terminal, or taken as theirs there, which the user's own work needs. */
   context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default(''), here: z.literal(true).optional() })).default([]),
   /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, written the first time
    *  an extension asks for the key (T33), 0 until then. The token that admits it is sealed in the store
@@ -213,21 +213,20 @@ const schema = z.object({
   /** Learning (2026-09-24, `browser/learn.ts`), both off until `/learn` turns one on: `idle` — while nothing runs, a
    *  site's search found in a throwaway browser; `decisions` — each plan kept on this machine for a local picker. */
   learn: z.object({ idle: z.boolean().default(false), decisions: z.boolean().default(false) }).prefault({}),
-  /** **Scale step 2's switches** (design §4.7, §4.3; each goes back to the old way by a word, locked handoff §4
-   *  "Rollback"): the proxy and the login forwarders on a thread of their own (`egressThread`), each worker's proxy
-   *  address with a password of its own (`egressTokens`), the tunnels a worker may hold open at once (`tunnels`; null,
-   *  Briefy's own number; 0, no limit), and each proxied worker held to a port of its own of the proxy, its
-   *  jail shut to every other port of Briefy's reserved block (`pinLocal`, `workers/env.ts DOORS`). Step 3's (design §4.4):
-   *  a graceful stop lets the holder's rooms run on (`releaseRooms`); the holder runs from a bundle of its own, never the
-   *  checkout (`holderBundle`); a holder that answers late, or speaks another protocol, no longer stops the boot
-   *  (`holderTolerant`). Step 4's: an update waits two minutes for its safe point, then leaves what still works for the
-   *  next daemon, a task cut mid-check to be checked again there (`rollingUpdate`). Step 5's: a worker weighed by its
-   *  physical footprint, not its resident size (`weighFootprint`); and the count made by memory alone, the fixed six and
-   *  cores−1 gone (`countFollowsMemory`, off until steps 1–2 pass their live gates: the owner, 2026-10-23). Step 6b's: every
-   *  row change said to the clients that read rows, and the topics they ask for (`subscriptions`); off, the
-   *  daemon names none of it in its hello, and every client listens and reads the board as before. Step 6d's: the cards a
-   *  daemon before this one left up closed at boot, and a phone paired for push keeping cards open a day with no client
-   *  here (`keptCards`). */
+  /** **Switches that each go back to the old way by a word**: the proxy and the login forwarders on a thread of their
+   *  own (`egressThread`), each worker's proxy address with a password of its own (`egressTokens`), the tunnels a
+   *  worker may hold open at once (`tunnels`; null, Briefy's own number; 0, no limit), and each proxied worker held to
+   *  a port of its own of the proxy, its jail shut to every other port of Briefy's reserved block (`pinLocal`,
+   *  `workers/env.ts DOORS`). The room holder's: a graceful stop lets the holder's rooms run on (`releaseRooms`); the
+   *  holder runs from a bundle of its own, never the checkout (`holderBundle`); a holder that answers late, or speaks
+   *  another protocol, no longer stops the boot (`holderTolerant`). An update's: it waits two minutes for its safe
+   *  point, then leaves what still works for the next daemon, a task cut mid-check to be checked again there
+   *  (`rollingUpdate`). The count's: a worker weighed by its physical footprint, not its resident size
+   *  (`weighFootprint`); and the count made by memory alone, the fixed six and cores−1 gone (`countFollowsMemory`, off
+   *  by default). The clients': every row change said to the clients that read rows, and the topics they ask for
+   *  (`subscriptions`); off, the daemon names none of it in its hello, and every client listens and reads the board as
+   *  before. And the cards a daemon before this one left up closed at boot, and a phone paired for push keeping
+   *  cards open a day with no client here (`keptCards`). */
   scale: z.object({ egressThread: z.boolean().default(true), egressTokens: z.boolean().default(true), tunnels: z.number().int().nonnegative().nullable().default(null), pinLocal: z.boolean().default(true), releaseRooms: z.boolean().default(true), holderBundle: z.boolean().default(true), holderTolerant: z.boolean().default(true), rollingUpdate: z.boolean().default(true), weighFootprint: z.boolean().default(true), countFollowsMemory: z.boolean().default(false), subscriptions: z.boolean().default(true), keptCards: z.boolean().default(true) }).prefault({}),
   /** A newer Briefy, said once and snoozed (T30, `core/update-check.ts`): `check` false turns it off; `auto` false
    *  leaves only that line where an install would update itself (`clients/self-update.ts`); the rest is the
@@ -483,8 +482,8 @@ export const featureSaid = async (rest: readonly string[], path: string = paths.
   return ok(how === 'on' ? `${FEATURE_NAMES[name]} on` : `${FEATURE_NAMES[name]} off: ${OFF_MEANS[name]} · /settings ${name} on brings it back`);
 };
 
-/** **A folder's word on publishing, read and kept in the file each time** (the owner, 2026-12-11): `/github` and the
- *  one-time card before a repo's first push both write it, and the daemon's held copy would not see the other's word. */
+/** **A folder's word on publishing, read and kept in the file each time**: `/github` and the one-time card before a
+ *  repo's first push both write it, and the daemon's held copy would not see the other's word. */
 export type PublishingDoor = { readonly now: () => Promise<Publishing | null>; readonly keep: (w: Publishing) => Promise<void>; readonly forget?: () => Promise<void> };
 export const publishingDoor = (folder: string, path: string = paths.config): PublishingDoor => ({
   now: async () => publishingIn(await readConfig(path), folder),

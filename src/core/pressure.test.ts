@@ -73,7 +73,7 @@ describe('the machine’s load: the cores measured workers book, never the count
 
 describe('the machine’s free memory (S196)', () => {
   it('slows nothing at or over the calm share free, nor where nothing was read', () => {
-    // 45% free: what the owner's Mac read at 18:3x, calm.
+    // 45% free: what a calm 16 GB Mac reads.
     expect(admission(CAP, { quota: [], memory: 0.45, now: NOW })).toEqual({ cap: CAP, why: '' });
     expect(admission(CAP, { quota: [], memory: PRESSURE.calmFree, now: NOW })).toEqual({ cap: CAP, why: '' });
     expect(admission(CAP, { quota: [], memory: null, now: NOW })).toEqual({ cap: CAP, why: '' });
@@ -121,7 +121,7 @@ describe('easing', () => {
     expect(admission(CAP, { quota, memory: 0.45, now: NOW })).toEqual({ cap: 3, why: 'plan 50% used' });
     // The plan's window reopened: low memory is still named.
     expect(admission(CAP, { quota, memory: 0.1, now: NOW + QUOTA.windowMs })).toEqual({ cap: CAP, why: 'memory 10% free' });
-    // Both eased: the owner's number, whole.
+    // Both eased: the user's number, whole.
     expect(admission(CAP, { quota, now: NOW + QUOTA.windowMs })).toEqual({ cap: CAP, why: '' });
   });
 
@@ -138,7 +138,7 @@ describe('easing', () => {
 });
 
 describe('where a start is placed (S213)', () => {
-  /** The owner's plan, 90% of its week spent with the week not yet half over: every start on it slows to one. */
+  /** The user's plan, 90% of its week spent with the week not yet half over: every start on it slows to one. */
   const plan: QuotaReading = { adapter: 'codex', status: 'allowed', utilization: 0.9, resetsAt: NOW + 120 * HOUR, window: 'seven_day', heardAt: NOW };
   const inputs = { quota: [plan], now: NOW };
 

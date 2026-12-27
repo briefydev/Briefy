@@ -11,7 +11,7 @@ describe('a failure a person can act on', () => {
     expect(r.fix).toBe('make it writable — `chmod u+w "$HOME/Movies/Briefy/Spring Sale"` — or pick a folder you own, then try again');
   });
 
-  // The line the owner read on 2026-09-21: node's prefix, the command echoed back, the path cut off.
+  // The raw line: node's prefix, the command echoed back, the path cut off.
   const DENIED = 'Command failed: git init -q /Users/you/Desktop/f\n/Users/you/Desktop/f/.git: Permission denied\n';
 
   it('names the reason in one clause and the way out in one sentence, with the folder as the person sees it', () => {

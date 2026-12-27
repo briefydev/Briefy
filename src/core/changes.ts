@@ -1,11 +1,10 @@
-// What a task changed, told whole and read in pieces (2026-09-24, task #83). The diff used to be one blob cut at
-// 60,000 characters: a React app's `package-lock.json` alone was 112 KB, so the cut fell inside it and
-// `package.json`, `vite.config.js` and all of `src/` never reached the pane — which then counted what arrived
-// ("3 files +1752" for 14 files +3810) — nor the one-call review, which said clean about code it never saw.
+// What a task changed, told whole and read in pieces. One blob cut at a length would fall inside a React app's
+// `package-lock.json`, 112 KB alone, and `package.json`, `vite.config.js` and all of `src/` would never reach the pane,
+// which counts what arrives, nor the one-call review, which would say clean about code it never saw.
 //
-// Two rules now. **The list is git's own and never cut**: `--numstat` names every file with its counts, whatever
+// Two rules. **The list is git's own and never cut**: `--numstat` names every file with its counts, whatever
 // the size. **The bodies are read in pieces**: whole files, up to a budget, and any one file on request. And a
-// file nobody reads is not in either: the owner, on the lock file — "remove package lock, no one cares".
+// lock file, which nobody reads, is not in either.
 import { extname } from 'node:path';
 import { ok, type Result } from './result.js';
 import { plural } from './words.js';

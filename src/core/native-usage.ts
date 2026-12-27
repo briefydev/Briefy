@@ -7,7 +7,7 @@ export type NativeUsageSink = (observation: NativeUsageObservation) => Result<vo
 export type NativeUsageIdentity = Pick<NativeUsageObservation, 'profile' | 'threadId' | 'turnId'>;
 export const NATIVE_USAGE_MODEL = 'native turn changed model; per-model attribution is unresolved';
 /** The vendor ended a turn and never reported its usage: a cut turn has none to give. It is unknown and stays shown
- *  as unknown; it is not a ledger that cannot be read, so it does not hold admission (the owner, 2026-11-11). */
+ *  as unknown; it is not a ledger that cannot be read, so it does not hold admission. */
 export const NATIVE_USAGE_UNREPORTED = 'native turn ended without a usage observation';
 export const NATIVE_USAGE_BASELINE = 'native usage resumed without a known cumulative baseline';
 export const NATIVE_USAGE_BOUNDARY = 'native usage crosses an unproven turn boundary';

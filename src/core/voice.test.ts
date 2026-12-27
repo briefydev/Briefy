@@ -84,8 +84,8 @@ describe('the whole verdict', () => {
   });
 });
 
-// The owner, 2026-11-26: "nothing should be vague and everything should be in precise", "avoid being robotic" — as
-// Briefy's default, and counted. What a program can count in an answer; what it cannot is said in `voice-fixture.ts`.
+// Precise and never robotic by default, and counted. What a program can count in an answer; what it cannot is said in
+// `voice-fixture.ts`.
 describe('one answer, read for what can be counted in it', () => {
   it('finds nothing off in an answer that leads, names its facts and stops', () => {
     const r = readingOf('is anything failing?', 'No. #142 is running and #141 is done.\nIt waits on `/merge 141`.');

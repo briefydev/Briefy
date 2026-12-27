@@ -51,8 +51,8 @@ const withoutNativeProfile = () => {
 describe('own-login chat candidates', () => {
   withoutNativeProfile();
 
-  // 2026-11-27: the list held the CLIs alone, so a key that was on had no row anywhere (the owner: "why dont i see
-  // claude api key option"). A key's models now stand beside the CLIs, and so does a local model.
+  // A list of the CLIs alone would give a key that is on no row anywhere. A key's models stand beside the CLIs, and so
+  // does a local model.
   it('offers the installed CLI connection, the models of a key that is on and a local model, opening no process while listing', async () => {
     const open = vi.spyOn(threads, 'codexThreadProvider');
     const connect = vi.spyOn(app, 'warmServer').mockResolvedValue(err('stand-in connection'));
@@ -112,10 +112,10 @@ describe('own-login chat candidates', () => {
     expect(rows.map(({ id, model, quota, sealed }) => ({ id, model, quota, sealed }))).toEqual([{ id: 'claude-binary:cli', model: 'default', quota: 'plan', sealed: null }]);
     expect(planBin).toHaveBeenCalledOnce();
     expect(installed).not.toHaveBeenCalled();
-    // The installed CLI holds its own login: its row is not behind the plan-chat switch (the owner, 2026-11-19).
+    // The installed CLI holds its own login: its row is not behind the plan-chat switch.
     expect(candidates(auth({}), { ...ctx, planChat: () => false, planBin }).map((r) => r.id)).toEqual(['claude-binary:cli']);
-    // A row for each model its sign-in lists (the owner, 2026-11-23: "i cant see claude models to select"): the same
-    // installed CLI, and for a role that spawns, that CLI's worker on that model. Its own row still names none.
+    // A row for each model its sign-in lists: the same installed CLI, and for a role that spawns, that CLI's worker on
+    // that model. Its own row still names none.
     setCatalog({ at: '2026-11-23', families: { 'claude-session': ['claude-opus-5-5', 'claude-sonnet-5-5'] } });
     const listed = claudeBinaryCandidates({ ...ctx, planBin });
     setCatalog(EMPTY_CATALOG);
@@ -749,8 +749,8 @@ describe('installed ACP chat', () => {
     expect(drawn).toMatch(/\d\. Claude Code\s+✳/u);
     expect(drawn).not.toContain('· installed CLI');
     expect(drawn).not.toContain('fixture-local');
-    // The owner, 2026-10-29: a worker chosen on a model the installed CLI runs lit no row on its tab, and the bar sat on
-    // the first CLI listed, which read as that one chosen. The roles are answered as the daemon does (`handlers.ts rowFor`).
+    // A worker chosen on a model the installed CLI runs lights its own row: a bar on the first CLI listed would read as
+    // that one chosen. The roles are answered as the daemon does (`handlers.ts rowFor`).
     for (const [role, model, said] of [['worker', 'claude-code:claude-opus-5-5', 'opus-5-5'], ['reviewer', 'claude-code:claude-sonnet-5-5', 'sonnet-5-5']] as const) {
       const roles = [{ role, model, by: 'chosen for this role', why: '', front: rowOfWorker(enabled, model) }];
       const tab = { ...installed, fronts: { ...installed.fronts, roles }, ui: { ...installed.ui, pickFor: SHOWN_ROLES.indexOf(role) } };
@@ -767,7 +767,7 @@ describe('what one plan sign-in offers (R23: the dated session list, not the pri
     const off = { prefix: ctx.prefix, cwd: ctx.cwd, tools: ctx.tools, dispatch: ctx.dispatch };
     expect(legacyCandidates(status, off)).toEqual([]);
     expect(legacyCandidates(status, { ...ctx, planChat: () => false })).toEqual([]);
-    // The installed CLI's own row needs no switch (the owner, 2026-11-19).
+    // The installed CLI's own row needs no switch.
     expect(candidates(status, { ...off, planBin: () => '/installed/claude' }).map((c) => c.id)).toEqual(['claude-binary:cli']);
     const choice = startingFront(legacyCandidates(status, off), null, { keepChat: 'keep', planLogin: true });
     if (choice === null) throw new Error('no setup front');
@@ -824,9 +824,8 @@ describe('what a sign-in says it offers beyond the dated list (2026-09-16: "i se
   });
 
   it('lists every model the plan login named, in the login’s own order, with the family glyph', () => {
-    // The owner's machine: the codex catalog names five listable models; the dated list and the login's own
-    // default account for two of them. The picker drew those two and nothing else — then drew the dated one first,
-    // ahead of the newer models the login itself puts first (task row 58).
+    // The codex catalog names five listable models; the dated list and the login's own default account for two of them.
+    // The picker draws all of them, and the newer models the login itself puts first stay ahead of the dated one.
     setCatalog({ at: '2026-09-16', families: { 'codex-thread': ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5'] } });
     const out = legacyCandidates(auth({ codexLogin: true, codexModel: 'gpt-5.6-sol' }), ctx);
     expect(out.map((c) => c.id)).toEqual(['codex-thread:gpt-6-astra', 'codex-thread:gpt-5.6-sol', 'codex-thread:gpt-5.6-terra', 'codex-thread:gpt-5.6-luna', 'codex-thread:gpt-5.5']);

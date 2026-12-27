@@ -1,11 +1,10 @@
-// What a model costs and how much it may write, for every model the dated table has not met (task row 63; the owner,
-// 2026-10-04: "whatever providers we are using they keep on changing or updating their models"). No vendor serves its
+// What a model costs and how much it may write, for every model the dated table has not met. No vendor serves its
 // prices to a program, so they come from the public lists that keep them: models.dev first, LiteLLM's file when that
-// does not answer. Both carried all five rows of the dated table at its very numbers on 2026-10-04 — and the newest
-// models the logins list, which the table had not met and the picker called "price unknown". The dated table still
-// wins wherever it has a row (`models.ts capabilityOf`); this fills the rest. Fetched once a day behind the daemon's
-// boot (`harness/pricing.ts`) and kept beside the model catalog, read synchronously like it: a price is asked inside
-// a spawn and a candidate list, which cannot await. Never a fetch in a test or an eval.
+// does not answer. Both carry the dated table's rows at its very numbers, and the newest models the logins list, which
+// the picker would else call "price unknown". The dated table still wins wherever it has a row (`models.ts
+// capabilityOf`); this fills the rest. Fetched once a day behind the daemon's boot (`harness/pricing.ts`) and kept
+// beside the model catalog, read synchronously like it: a price is asked inside a spawn and a candidate list, which
+// cannot await. Never a fetch in a test or an eval.
 
 import { z } from 'zod';
 import { readChecked } from '../core/json-file.js';

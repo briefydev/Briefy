@@ -1,18 +1,17 @@
-// **Every update is signed** (the owner, 2026-10-13: "checksum + signature: latest.json is signed, and the binary
-// carries the public key"). The release's `latest.json` is signed with `ssh-keygen -Y sign`
-// (`scripts/publish-latest.sh`, run by the release workflow once the owner approves, or by hand); `scripts/install.sh`
-// checks it with `ssh-keygen -Y verify` and this binary checks the same `.sig` here, with `node:crypto` alone.
-// Ed25519, not openssl: macOS ships LibreSSL 3.3.6, which has no Ed25519 ("Algorithm ed25519 not found", measured
-// 2026-10-13); OpenSSH has had `-Y` since 8.1.
+// **Every update is signed**, and the binary carries the public key. The release's `latest.json` is signed with
+// `ssh-keygen -Y sign` (`scripts/publish-latest.sh`, run by the release workflow once a maintainer approves, or by
+// hand); `scripts/install.sh` checks it with `ssh-keygen -Y verify` and this binary checks the same `.sig` here, with
+// `node:crypto` alone. Ed25519, not openssl: macOS ships LibreSSL 3.3.6, which has no Ed25519 ("Algorithm ed25519 not
+// found", measured); OpenSSH has had `-Y` since 8.1.
 // The format is OpenSSH's PROTOCOL.sshsig: an armored blob of `SSHSIG`, version, public key, namespace, reserved,
 // hash and signature, over `SSHSIG` + namespace + reserved + hash + H(message).
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { attempt } from './result.js';
 
-/** The release key's public half, as `ssh-keygen` writes a `.pub` line; '' until the owner makes the key
+/** The release key's public half, as `ssh-keygen` writes a `.pub` line; '' until a maintainer makes the key
  *  (`scripts/release-key.sh` writes it here and into `scripts/install.sh`). With none, no update is trusted. */
 export const RELEASE_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL7iVINoyELNjQi1QDo0Tb7LiyNqa/OJbtDyXSOwIGiq';
-/** The backup key's public half, '' until the owner adds one (`scripts/release-key.sh --backup <file.pub>` writes it
+/** The backup key's public half, '' until a maintainer adds one (`scripts/release-key.sh --backup <file.pub>` writes it
  *  here and into `scripts/install.sh`): a second key, made and kept on another machine. A binary built with the
  *  release key alone could never take an update again once that one key was lost. */
 export const BACKUP_KEY = '';

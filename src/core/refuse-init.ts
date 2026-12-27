@@ -91,9 +91,9 @@ export const refusedInit = (path: string, o: RefuseInput): string | null => wron
  *  much — is a `set it up` refusal, said on the card, because both are fine to *be in* and only wrong to commit. */
 export const refusedPlace = (path: string, home: string): string | null => wrongPlace(repoKey(path), repoKey(home))?.said ?? null;
 
-/** **A place to start a project from** (the owner, 2026-11-29): home, one of its own folders, a whole disk, a machine root
- *  or a folder of Briefy's projects. Work asked for there is not refused: one card offers a new project for it
- *  (`offer-init.ts`). A synced folder is not one — the folder may be a project somebody keeps there. */
+/** **A place to start a project from**: home, one of its own folders, a whole disk, a machine root or a folder of
+ *  Briefy's projects. Work asked for there is not refused: one card offers a new project for it (`offer-init.ts`). A
+ *  synced folder is not one — the folder may be a project somebody keeps there. */
 export const startsProject = (path: string, home: string): boolean => {
   const place = wrongPlace(repoKey(path), repoKey(home));
   return place !== null && place.kind !== 'synced';

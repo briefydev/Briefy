@@ -1,10 +1,9 @@
-// **The model writing a call** (task row 100; the owner, of a chat row that said `thinking` for 19 of a turn's 49 s:
-// "make user feel briefy is alive in every step"). A vendor that streams its calls says which tool the model has
-// started and sends the input in pieces — measured on the session CLI (2.1.294): the block opens at once, an edit's
-// input streams for three seconds, and only after its last byte does the call run. Read here into `calling`: the tool
-// and the input as far as it is whole, in Briefy's words, and how many lines of a change are written so far — said
-// again only when the words move or the count reaches its next step, so a long write is a handful of events, not one
-// per piece, and its input is read once (`partial-json.ts`).
+// **The model writing a call**. A vendor that streams its calls says which tool the model has started and sends the
+// input in pieces — measured on the session CLI (2.1.294): the block opens at once, an edit's input streams for three
+// seconds, and only after its last byte does the call run. Read here into `calling`: the tool and the input as far as
+// it is whole, in Briefy's words, and how many lines of a change are written so far — said again only when the words
+// move or the count reaches its next step, so a long write is a handful of events, not one per piece, and its input is
+// read once (`partial-json.ts`).
 import type Anthropic from '@anthropic-ai/sdk';
 import { openLines, scanned, UNREAD, type Fields, type Scan } from './partial-json.js';
 import type { StreamEvent } from './types.js';
@@ -54,9 +53,9 @@ const stepOf = (lines: number): number => (lines < TEN ? lines : lines < HUNDRED
 export type Writing = { readonly index: number; readonly id: string; readonly tool: string; readonly json: string; readonly scan: Scan; readonly said: string; readonly lines: number; readonly saidAt: number };
 export type Wrote = { readonly writing: Writing | null; readonly out: Extract<StreamEvent, { type: 'calling' }> | null };
 
-/** **A count that moved is said again after this long, step or no step** (the owner, 2026-10-23: "everything should look
- *  alive"): past a hundred lines the steps are a hundred apart, and a file written at six lines a second sat on `100
- *  lines` for seventeen seconds (the session CLI, measured that day). About one event a second while a call is written. */
+/** **A count that moved is said again after this long, step or no step**: past a hundred lines the steps are a hundred
+ *  apart, and a file written at six lines a second would sit on `100 lines` for seventeen seconds. About one event a
+ *  second while a call is written. */
 export const SAID_EVERY_MS = 1000;
 
 /** How a stream's reader reads a call: how it names one, the folder its paths are read from, and the time now — absent,

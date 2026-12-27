@@ -43,9 +43,9 @@ export const CHAT_UNCHOSEN = 'chat: your first line asks which installed CLI ans
 /** The same where models of your own — a key's, a local one, a server's — are all there is to chat on: the first
  *  line's card asks which of them (`providers/front.ts askWhich`). */
 export const CHAT_ON_KEY = 'chat: your first line asks which of your models answers it';
-/** **Why there is no chat, where nothing can chat** (the owner's decision 1, 2026-11-16): the chat runs in an
- *  installed CLI on its own login, or on a model of your own — a
- *  key's, a local one, a server's: their rows stand beside the CLIs since 2026-11-27 (`index.ts candidates`) — never on
+/** **Why there is no chat, where nothing can chat**: the chat runs in an installed CLI on its own login, or on a model
+ *  of your own — a
+ *  key's, a local one, a server's: their rows stand beside the CLIs (`index.ts candidates`) — never on
  *  a plan login Briefy holds. Said by the welcome card, the first typed line and `briefy doctor`, with the ways on. */
 export const NO_INSTALLED_CHAT = 'no chat here yet: chat runs in a coding CLI installed and signed in on its own login, or on a model of your own, and neither is ready here — install a CLI and sign in with it, add a key with `/key` (`/key on` where yours is off), run a local model on Ollama, or add a model server with `/model add`';
 /** The chat the switch governs: the plan login's session inside Briefy. The installed CLI's own row (`claude-binary:cli`)

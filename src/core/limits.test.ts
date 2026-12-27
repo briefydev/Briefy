@@ -1,4 +1,4 @@
-// The six limits: how the four sources fold, and the ceiling the machine keeps whatever the owner asks for.
+// The six limits: how the four sources fold, and the ceiling the machine keeps whatever the user asks for.
 import { describe, expect, it } from 'vitest';
 import { KILL } from './budgets.js';
 import { asLimitPatch, DEFAULT_LIMITS, fleetLine, holdsNote, limitLines, checkLanes, firstLine, doorLine, heldLine, holderOf, machineBytes, machineHolds, queuedLine, startBytes, resolveLimits, type Machine } from './limits.js';
@@ -94,11 +94,11 @@ describe('what the rows and the bar say', () => {
   it('names the machine when its ceiling is the limit in the way, and never calls that the repo’s cap', () => {
     expect(queuedLine({ here: { running: 1, limit: 1 }, all: { taken: 1, limit: 1 }, place: 2, holds: 1 })).toBe('queued · 2nd for a slot · this machine holds 1');
     expect(queuedLine({ here: { running: 1, limit: 1 }, all: { taken: 1, limit: 1 }, place: 1, holds: 1 })).toBe('queued · next for a slot · this machine holds 1');
-    // The owner's own lower limit is theirs to raise, not the machine's.
+    // The user's own lower limit is theirs to raise, not the machine's.
     expect(queuedLine({ here: { running: 2, limit: 2 }, all: { taken: 2, limit: 2 }, place: 1, holds: EIGHT })).toBe('queued · next for a slot · 2 of 2 running');
   });
 
-  // Pressure is raised by no number the owner sets, so the row names the pressure and not a limit to raise.
+  // Pressure is raised by no number the user sets, so the row names the pressure and not a limit to raise.
   it('names the plan’s pace or the machine’s load when pressure is what slows the start', () => {
     expect(queuedLine({ here: { running: 1, limit: EIGHT }, all: { taken: 1, limit: 1 }, place: 1, ...ROOM, slowed: 'plan 88% used' })).toBe('queued · next for a slot · slowed: plan 88% used');
     // Nothing pressing reads exactly as before.

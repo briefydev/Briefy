@@ -52,9 +52,9 @@ const backSaid = (made: MadeFor | undefined, born: BornFor | undefined, copied: 
   return born === undefined ? copies : `, and the safety net goes: its .git folder and the .gitignore Briefy wrote. Your files stay as they are${copies}`;
 };
 
-/** **A line you sent, taken back whole** (the owner, 2026-11-30: setup and the start have no card, so `^Z` is how a line
- *  is taken back): every task it filed stops, in one confirm. The stops it makes are spent (`line.undone`), so no later
- *  `^Z` restarts them (`spends`). */
+/** **A line you sent, taken back whole** (setup and the start have no card, so `^Z` is how a line is taken back): every
+ *  task it filed stops, in one confirm. The stops it makes are spent (`line.undone`), so no later `^Z` restarts them
+ *  (`spends`). */
 const lineInverse = (line: Line, lines: Lines, tasks: readonly string[]): Undo => {
   const named = tasks.map((id) => `#${id}`).join(' and ');
   // A line whose copies were kept but whose work never started (a stop after the copy commit) has nothing to stop.
@@ -229,8 +229,8 @@ const spends = (e: Stamped, spent: Set<string>): void => {
   if (e.type === 'task.reverted') spent.add(`merge:${e.taskId}`);
   if (e.type === 'repo.joined') spent.add(`row:${e.path}`);
 };
-/** **A line taken back is spent whole, wherever its events fall** (the owner, 2026-11-30): the stop the undo made may land
- *  after its `line.undone`, so these are read over the whole tail first — that stop is never offered as a restart. */
+/** **A line taken back is spent whole, wherever its events fall**: the stop the undo made may land after its
+ *  `line.undone`, so these are read over the whole tail first — that stop is never offered as a restart. */
 const lineSpends = (e: Stamped, spent: Set<string>): void => {
   if (e.type !== 'line.undone') return;
   spent.add(`line:${e.line}`);

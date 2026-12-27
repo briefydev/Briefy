@@ -1,6 +1,6 @@
-// **Which work runs on your API key** (task row 109; the owner: "if i want to switch again from api to normal how are we cleanly
-// differentiating"): said on the bar, the board and a task's own pane, so a model on your key never reads like the same model on
-// your plan. Briefy's own worker over a vendor's API is billed per token on the key; its local twin runs on this machine.
+// **Which work runs on your API key**: said on the bar, the board and a task's own pane, so a model on your key never
+// reads like the same model on your plan. Briefy's own worker over a vendor's API is billed per token on the key; its
+// local twin runs on this machine.
 const LOCAL = 'raw-ollama';
 
 /** Whether a worker on this adapter runs on an API key. */

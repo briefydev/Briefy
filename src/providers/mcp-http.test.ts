@@ -121,7 +121,7 @@ describe('the front\'s tools over MCP HTTP (2026-09-24)', () => {
       const token = helperHeaders(served)['x-briefy-token'] ?? '';
       expect(token).toMatch(/^[0-9a-f]{64}$/u);
       expect(`${served.url} ${served.headersHelper}`).not.toContain(token);
-      // Under Briefy's home, which no jail lets a worker read, and the owner's alone.
+      // Under Briefy's home, which no jail lets a worker read, and the user's alone.
       expect(file.startsWith(paths.home)).toBe(true);
       expect(statSync(file).mode & 0o777).toBe(0o600);
     } finally {

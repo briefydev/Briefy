@@ -6,8 +6,8 @@ const INIT_CARD = 'init:';
 /** The card's id for a folder, as `repoKey` spells the folder. */
 export const initCardId = (folder: string): string => `${INIT_CARD}${folder}`;
 
-/** **The size card's name** (the owner, 2026-11-30): files dropped into a project Briefy made are copied in with no card,
- *  and only a copy-in over 2 GB asks once, `copy:<folder>` — also the copy's lock key (`harness/project-files.ts`). */
+/** **The size card's name**: files dropped into a project Briefy made are copied in with no card, and only a copy-in
+ *  over 2 GB asks once, `copy:<folder>` — also the copy's lock key (`harness/project-files.ts`). */
 const COPY_CARD = 'copy:';
 export const copyCardId = (folder: string): string => `${COPY_CARD}${folder}`;
 /** The size card's yes; `not now` is its no. */

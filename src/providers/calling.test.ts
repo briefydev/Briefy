@@ -155,8 +155,8 @@ describe('writingStep', () => {
     expect(counts.filter((n) => n >= 100 && n % 100 !== 0)).toEqual([]);
   });
 
-  // The owner, 2026-10-23: past a hundred lines the steps are a hundred apart, and a write at six lines a second sat on
-  // `100 lines` for seventeen seconds. With a clock, a count that moved is said again once a second has passed.
+  // Past a hundred lines the steps are a hundred apart, and a write at six lines a second would sit on `100 lines` for
+  // seventeen seconds. With a clock, a count that moved is said again once a second has passed.
   it('says a count that moved again once a second has passed, step or no step — and never one that did not move', () => {
     const body = Array.from({ length: 150 }, (_, n) => `line ${String(n)}`).join('\\n');
     const json = `{"file_path": "/repo/big.txt", "content": "${body}`;

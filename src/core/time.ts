@@ -27,10 +27,9 @@ export const sharedWithin = <T>(read: (name: string) => Promise<T>, o: { readonl
   };
 };
 
-// The wall clock, **in the viewer's own zone** — and one owner of it (R7). Five surfaces each sliced
-// `toISOString()`, which is UTC whatever the terminal's zone is: the owner read a screenshot taken at 04:39 IST
-// with worker lines stamped 23:08, five and a half hours behind (2026-09-14). `Date`'s own local getters read
-// `TZ` and the machine's zone; nothing here consults a locale, so the shape is fixed wherever it is drawn.
+// The wall clock, **in the viewer's own zone** — and one owner of it. A surface that slices `toISOString()` draws UTC,
+// whatever the terminal's zone is. `Date`'s own local getters read `TZ` and the machine's zone; nothing here consults a
+// locale, so the shape is fixed wherever it is drawn.
 const TWO = 2;
 /** `hh:mm` out of `hh:mm:ss`. */
 const MINUTE_CHARS = 5;

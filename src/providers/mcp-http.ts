@@ -1,17 +1,15 @@
-// The front's tools over MCP's streamable HTTP (2026-09-24), for a session that runs as a program of its own and
+// The front's tools over MCP's streamable HTTP, for a session that runs as a program of its own and
 // cannot hold an in-process server: the Codex CLI. `claude-session.ts` hosts the same tools in its own process
-// (`createSdkMcpServer`); a codex front had none at all — it answered "no browser tool is available", could not read
-// the board or act on a task, and its one door was a spoken `delegate:` line (the owner's drive, 2026-09-24). Here
+// (`createSdkMcpServer`); without them a codex front could not read the board or act on a task. Here
 // the daemon listens on loopback at a path nobody can guess, answers `initialize`, `tools/list` and `tools/call`
 // with plain JSON (the transport's JSON reply; no event stream is offered), and every call goes back into the
 // front's own dispatcher — the same permission cards and the same bus rows as every other path.
 //
-// **The path is not the secret** (security pass, 2026-09-25): the URL rides on the codex process's command line,
-// which any process of the user's reads through the kernel's process table — a jailed worker included, measured
-// on macOS, where the jail cannot refuse it — and on Linux any account on the machine. Loopback is open to a
-// worker, so the address alone called the front's tools. Every call now carries a token that never touches a
-// command line or an environment: it waits in a file under Briefy's home, which no jail lets a worker read, and
-// codex reads it through its headers helper on each connection.
+// **The path is not the secret**: the URL rides on the codex process's command line, which any process of the user's
+// reads through the kernel's process table — a jailed worker included, measured on macOS, where the jail cannot refuse
+// it — and on Linux any account on the machine. Loopback is open to a worker, so the address alone must not be enough.
+// Every call carries a token that never touches a command line or an environment: it waits in a file under
+// Briefy's home, which no jail lets a worker read, and codex reads it through its headers helper on each connection.
 import { textResult } from '../core/tool-text.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { rmSync } from 'node:fs';
@@ -29,7 +27,7 @@ const PATH_BYTES = 16;
 const TOKEN_BYTES = 32;
 /** Not `authorization`: codex refuses that one from a helper as "a reserved header" (0.149.1, measured). */
 const TOKEN_HEADER = 'x-briefy-token';
-/** Where the tokens wait: under Briefy's home, and each file the owner's alone. */
+/** Where the tokens wait: under Briefy's home, and each file the user's alone. */
 const TOKENS_DIR = join(paths.home, TOKEN_FILES.tools);
 const HTTP = { ok: 200, accepted: 202, notFound: 404, notAllowed: 405, bad: 400 } as const;
 const JSON_TYPE = 'application/json';

@@ -36,8 +36,8 @@ export const clearRole = (role: string): string => `/role ${role} ${CLEAR}`;
 export type Command = {
   readonly name: string;
   readonly args: string;
-  /** One line, sentence case, no period: what the menu, the palette and `/help all` show (2026-12-12, the owner:
-   *  professional wording; the leading coding CLIs' and gh's command lists read this way). */
+  /** One line, sentence case, no period: what the menu, the palette and `/help all` show (the leading coding CLIs' and
+   *  gh's command lists read this way). */
   readonly help: string;
   /** The rest, in full sentences, one option to a line: what `/help <command>` adds under the usage. */
   readonly more?: string;

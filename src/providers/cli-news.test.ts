@@ -1,4 +1,4 @@
-// What is new for the agents you run (`cli-news.ts`; the owner, 2026-12-13): each update and each new model said once.
+// What is new for the agents you run (`cli-news.ts`): each update and each new model said once.
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

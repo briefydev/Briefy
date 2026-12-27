@@ -1,9 +1,8 @@
-// The shape of a stall, said once (2026-09-16). The owner's words were "sometimes it's stopped, not scrolling,
-// it's very difficult to use" — and nothing in the client kept a trace of *what* had stopped, so every such
-// moment was a memory rather than a measurement (R21). The detector in `engine/stalls.ts` writes one of these
-// lines into `<home>/client.log` the moment the loop's drift, an input's frame or a call to the daemon crosses
-// its ceiling (`UI.lagMs` · `UI.inputPaintMs` · `UI.rpcMs`), and `briefy doctor` counts them back. Both ends
-// read this file, so the line a person pastes and the line the doctor parses are one shape.
+// The shape of a stall, said once: a trace of *what* stopped, so such a moment is a measurement rather than a memory.
+// The detector in `engine/stalls.ts` writes one of these lines into `<home>/client.log` the moment the loop's drift, an
+// input's frame or a call to the daemon crosses its ceiling (`UI.lagMs` · `UI.inputPaintMs` · `UI.rpcMs`), and `briefy
+// doctor` counts them back. Both ends read this file, so the line a person pastes and the line the doctor parses are
+// one shape.
 import { appendFileSync } from 'node:fs';
 import { heldWords } from './held-by.js';
 import { paths } from './paths.js';

@@ -102,8 +102,7 @@ describe('a try the Codex server says it will make again', () => {
   });
 });
 
-// The owner, 2026-10-22: the chat sat 58 s on `deep in thought` before it filed a task (t38); the server had been saying
-// what its reasoning was about the whole time.
+// The server says what its reasoning is about while it thinks, so the chat need not sit on `deep in thought`.
 describe('a Codex turn’s thinking', () => {
   it('opens on a reasoning item, says each new summary heading as what it is doing, and closes on its end', () => {
     const notices: Notice[] = [

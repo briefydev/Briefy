@@ -1,14 +1,13 @@
-// The codex CLI as one warm process (task row 81): `codex app-server`, its JSON-RPC on stdio, and one process for
+// The codex CLI as one warm process: `codex app-server`, its JSON-RPC on stdio, and one process for
 // every thread Briefy opens on that binary and process config — the front's for as long as the front runs, a sealed
-// aside's on its own, for its one call (S147: the model catalog is the process's, never a thread's).
-// `codex exec`, which the front ran on before, is a process a turn that sends its answer only whole: on the owner's
-// front the first word came at 8.7 s, 19.8 s and 19.1 s, about a second before each turn ended, and every turn stayed
-// open 1–2 s longer while the CLI exited and its log was read. Measured on this one (CLI 0.160, 2026-10-07): a warm
-// thread's first word in 1.5–1.7 s, its words as they are written, each tool call the moment it starts, the turn over
-// as its last word lands, and 82 MB for the process at rest.
+// aside's on its own, for its one call (the model catalog is the process's, never a thread's). `codex exec` is a
+// process a turn that sends its answer only whole: measured, the first word came at 8.7 s, 19.8 s and 19.1 s, about a
+// second before each turn ended, and every turn stayed open 1–2 s longer while the CLI exited and its log was read.
+// Measured on this one (CLI 0.160): a warm thread's first word in 1.5–1.7 s, its words as they are written, each tool
+// call the moment it starts, the turn over as its last word lands, and 82 MB for the process at rest.
 //
 // The process asks things of its client too (an approval, a question for the person). The chat's own thread runs its
-// own tools behind Briefy's dial (task row 99): each approval goes to the thread that asked (`asks`), and it answers.
+// own tools behind Briefy's dial: each approval goes to the thread that asked (`asks`), and it answers.
 // Anything nobody here answers is refused at once, never left unanswered — a request nobody answers is a turn that
 // never ends.
 import { AGENT_NAME } from './chatgpt-signin.js';

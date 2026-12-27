@@ -27,8 +27,8 @@ const harnessed = (): ReturnType<typeof codexHarness> & { readonly h: ReturnType
 const serverAsk = (args: unknown): Record<string, unknown> => ({ threadId: 't', turnId: 'u', serverName: 'mine', mode: 'form', message: 'Allow?', requestedSchema: { type: 'object', properties: {} }, _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: args } });
 
 describe('codexHarness', () => {
-  // The owner, 2026-11-30 (D1/D2, de010170): a checkout edit is the dial's to decide on every route (`tools/own.ts
-  // ownRefusal`), as `claude-own.test.ts` says; this dial allows everything, so the edits and the commands pass.
+  // A checkout edit is the dial's to decide on every route (`tools/own.ts ownRefusal`), as `claude-own.test.ts` says;
+  // this dial allows everything, so the edits and the commands pass.
   it('puts checkout changes, commands and reads to the dial, which here allows everything', async () => {
     const { dir, door } = checkoutDoor();
     const { answer, observe } = codexHarness(door, dir);

@@ -1,15 +1,12 @@
-// The limits, as the owner's numbers rather than as constants (P14). They existed — six tasks at once for
-// the whole daemon, one warm spare, three sub-agents, five dollars a goal, twenty-five a day — and
-// not one of them could be seen or set: no command, no config field and no rule reached any of them, and the
-// daily one was enforced nowhere at all.
+// The limits, as the user's numbers rather than as constants: each can be seen and set, and is enforced.
 //
 // This file is the **shape and the arithmetic**, and nothing else: what a limit is, what it defaults to, how a
 // written one is read, how the four sources fold into one answer, and the ceiling the machine itself imposes
-// whatever the owner asks for. Where the sources actually are — the config file, the repo's declaration, the
+// whatever the user asks for. Where the sources actually are — the config file, the repo's declaration, the
 // rules in memory, this machine's own RAM and cores — is `harness/limits.ts`, because those are a daemon's and
 // this layer depends on nothing.
 //
-// One owner per number (R7): `budgets.ts` still holds every default, and this is the only place that decides
+// One owner per number: `budgets.ts` still holds every default, and this is the only place that decides
 // which of the four sources wins.
 import { availableParallelism } from 'node:os';
 import { z } from 'zod';
@@ -18,9 +15,8 @@ import { isLoginWhy } from './pressure.js';
 import { plural } from './words.js';
 import type { Lane, Rank } from './semaphore.js';
 
-/** Everything the owner may set. `here` is the one number that was never a constant at all: the WIP limit is
- *  the daemon's, across every repo it serves (§13), so a task in repo B waited behind six in repo A with no
- *  way to say "at most three of those may be mine" (§25.26 row 11). */
+/** Everything the user may set. The WIP limit is the daemon's, across every repo it serves, so without `here` a task in
+ *  repo B would wait behind six in repo A with no way to say "at most three of those may be mine". */
 export type Limits = {
   /** Tasks this daemon runs at once, across every repo. */
   readonly workers: number;
@@ -152,8 +148,8 @@ export const coresIn = (lane: Lane, m: Machine, share: number | null): number | 
 export const machineHolds = (m: Machine, o: { readonly count?: Count } = {}): number =>
   Math.max(1, Math.min(Math.floor(machineBytes(m) / startBytes(m.workerBytes)), coresCounted(m, o.count ?? 'fixed') ?? Number.POSITIVE_INFINITY));
 
-/** What one worker's checks hold at their peak, **measured** (S196): eslint alone held 650 MB on the owner's 16 GB Mac
- *  while four workers ran, and took it to critical memory twice in an hour… */
+/** What one worker's checks hold at their peak, **measured**: eslint alone held 650 MB on a 16 GB Mac while four
+ *  workers ran, and took it to critical memory twice in an hour… */
 const CHECK_MB = 650;
 export const CHECK_BYTES = CHECK_MB * MB;
 // …until this machine has weighed one of its own checks: the heaviest process tree a check ran here
@@ -172,8 +168,8 @@ export const CHECKS = { heapMb: 2048, threads: 2 } as const;
 /** How many heavy checks this machine runs at once: the cores the daemon leaves, at `CHECKS.threads` each, never none. */
 export const checkLanes = (cores: number): number => Math.max(1, Math.floor((cores - CORES_KEPT) / CHECKS.threads));
 
-/** The owner asked for more than the machine holds: keep ours, and say both numbers (the addendum, 17:03).
- *  '' when what was asked for fits, because there is nothing to report then. */
+/** The user asked for more than the machine holds: keep ours, and say both numbers. '' when what was asked for fits,
+ *  because there is nothing to report then. */
 export const holdsNote = (asked: number, holds: number): string =>
   asked <= holds ? '' : `you asked for ${String(asked)}; this machine holds about ${String(holds)} at once — the rest queue`;
 
@@ -182,15 +178,15 @@ export type LimitSources = {
   readonly global: LimitPatch;
   /** This repo's `.briefy.json`: what the team ships with the checkout. */
   readonly repo: LimitPatch;
-  /** The owner's settings: above the config file, and below a repo's own declaration, which is about that repo alone. */
+  /** The user's settings: above the config file, and below a repo's own declaration, which is about that repo alone. */
   readonly settings: LimitPatch;
   readonly machine: Machine;
   /** How the count is made where nothing asked for one (`Count`). */
   readonly count?: Count;
 };
 
-/** The four sources folded into one answer — the defaults, then the daemon's config, then the owner's settings,
- *  then this repo's own declaration — with the machine's ceiling applied last, because it is the only one
+/** The four sources folded into one answer — the defaults, then the daemon's config, then the user's settings, then
+ *  this repo's own declaration — with the machine's ceiling applied last, because it is the only one
  *  of the five that is not an opinion. `here` follows `workers` unless something asked for it by name,
  *  otherwise raising the daemon's limit to 20 would leave every repo silently capped at the old six. */
 export const resolveLimits = (s: LimitSources): Limits => {
@@ -248,9 +244,9 @@ const FOR_A_SLOT = ' for a slot · ';
 const SLOWED = 'slowed: ';
 
 /** Why this task is not running, on its own row, **naming what holds it**. A limit that holds work back and says
- *  nothing is the row the owner reads as stuck (§25.26 row 11), and one that names the wrong limit sends them to
- *  raise a number that is not in the way: a two-core box holds one worker, and its second task read `1 of 1
- *  running here` — a repo cap nobody set — so Briefy looked idle for a reason nothing on screen gave (P14).
+ *  nothing is the row the user reads as stuck, and one that names the wrong limit sends them to raise a number that is
+ *  not in the way: a two-core box holds one worker, and a second task that read `1 of 1 running here` — a repo cap
+ *  nobody set — would leave Briefy idle for a reason nothing on screen gives.
  *
  *  Three holders, three sentences, because each has a different answer: the repo's own cap is raised in this repo;
  *  the machine's ceiling is not raised at all; the daemon's limit is raised for every repo at once. The repo's cap
@@ -283,7 +279,7 @@ export const queuedLine = (o: {
   readonly place: number;
   /** How many workers this machine holds at once (`machineHolds`): the daemon's limit when that is the one in the way. */
   readonly holds: number;
-  /** Why starts are slowed (`core/pressure.ts`), or '': a fourth holder, raised by nothing the owner sets — it eases
+  /** Why starts are slowed (`core/pressure.ts`), or '': a fourth holder, raised by nothing the user sets — it eases
    *  as the plan's pace or the machine's load does. */
   readonly slowed?: string;
   /** The rank it waits in (S58, `core/semaphore.ts RANKS`): said first, so a row behind a review reads why it is. */
@@ -358,7 +354,7 @@ export const blockedOf = (line: string): 'memory' | 'here' | 'door' | '' => {
 const ceilingsLine = (v: { readonly limits: Limits; readonly note: string }): string =>
   `ceilings · ${usd(v.limits.goalUsd)} a goal · ${usd(v.limits.dayUsd)} a day${v.note === '' ? '' : ` · ${v.note}`}`;
 
-/** Every limit as it stands, for `/status`: the numbers, what the owner's settings set, and the machine's own answer. */
+/** Every limit as it stands, for `/status`: the numbers, what the user's settings set, and the machine's own answer. */
 export const limitLines = (v: { readonly limits: Limits; readonly note: string; readonly settings: LimitPatch }): readonly string[] => {
   const l = v.limits;
   const said = limitSaid(v.settings);

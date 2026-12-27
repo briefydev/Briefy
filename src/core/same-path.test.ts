@@ -1,5 +1,5 @@
-// One spelling per place. The owner's `~/Desktop/F_0` and `~/Desktop/f_0` were two repos in the store, two rows
-// in the sidebar and two role tables — one directory on APFS (2026-09-15).
+// One spelling per place. `~/Desktop/F_0` and `~/Desktop/f_0` are one directory on APFS: never two repos in the store,
+// two rows in the sidebar and two role tables.
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';

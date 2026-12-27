@@ -62,11 +62,10 @@ export const homeUnusable = (home: string): string => {
     : `${home} cannot be created: ${owner} is not writable — set BRIEFY_HOME to a directory you can write to`;
 };
 
-/** **The home is the owner's alone** (security pass 2026-09-25). It holds the browser's key, the relay's tokens, a
- *  copy of each worker's login, the store and a checkout of every repo — and was made under the umask, 0755 with its
- *  files 0644, so another account on the machine read `browser-key.json` and took a seat at the /front door. Made
- *  0700, and a home an older build made is closed on every start. `mode` covers only what `mkdir` creates, hence the
- *  chmod; one that fails (a home on a volume with no modes) leaves Briefy running, as it ran before. */
+/** **The home is the user's alone**. It holds the browser's key, the relay's tokens, a copy of each worker's login, the
+ *  store and a checkout of every repo, which no other account on the machine may read. Made 0700, and a home an older
+ *  build made is closed on every start. `mode` covers only what `mkdir` creates, hence the chmod; one that fails (a
+ *  home on a volume with no modes) leaves Briefy running, as it ran before. */
 export const OWNER_ONLY_DIR = 0o700;
 export const makeHome = async (home: string = HOME_DIR): Promise<void> => {
   await mkdir(home, { recursive: true, mode: OWNER_ONLY_DIR });
@@ -134,7 +133,7 @@ export const paths = {
    *  nothing else — what `briefy doctor` counts and what a person pastes when "it stopped" (2026-09-16). */
   clientLog: join(HOME_DIR, 'client.log'),
   /** Sixty seconds of the client's input bytes and frame timings, written on `BRIEFY_TRACE_INPUT=1`
-   *  (`engine/trace.ts`, T21): what E77 replays when the owner says the scroll fluctuates and the stand does not. */
+   *  (`engine/trace.ts`): what E77 replays when a user says the scroll fluctuates and the stand does not. */
   inputTrace: join(HOME_DIR, 'input.trace'),
   worktrees: join(HOME_DIR, 'worktrees'),
   /** The throwaway checkouts checks run in (`harness/throwaway.ts`): each open to its own jail alone, as a worktree is. */
