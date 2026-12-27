@@ -1,18 +1,14 @@
-// The grammar of every dialog — one component, and only the content inside it changes (the owner, 2026-09-16:
-// "the toast and the cards need a full redesign and ONE reusable component is supposed to be used for everything
-// like plan mode, asking anything, any / command — all should appear in the same reusable modal"). These are the
+// The grammar of every dialog — one component, and only the content inside it changes. These are the
 // **rows**; the box they stand in — a rounded border on all four sides, the title cut into its top edge — is
-// `dialog-box.ts`, and where it lands is `cockpit-dialog.ts` (the owner, 2026-09-25: "the border should be from
-// all 4 sides", "the modal should be always centered") — except a card, whose same rows stand in the tray that grows
-// out of the composer, in glass (`glass-box.ts`, the owner, 2026-10-14). Every kind wears the same rows and the same
-// indent; only the ink says which kind it is — the accent for a dialog you opened, the warn ink for one that asks.
+// `dialog-box.ts`, and where it lands is `cockpit-dialog.ts` — except a card, whose same rows stand in the tray that
+// grows out of the composer, in glass (`glass-box.ts`). Every kind wears the same rows and the same indent; only the
+// ink says which kind it is — the accent for a dialog you opened, the warn ink for one that asks.
 //
 // No row is plain. The thing asked about is content ink and its risk row bold in the warn ink; descriptions,
 // numbers and the legend are quiet; the row the bar is on says so itself — `❯ N. label`, the bar and the label
 // in the accent — and a picker's current item is green with its `✔`. The inks are roles, not the reference's
 // hues: they resolve through `theme.ts` like every other cell of the cockpit, so both themes and all four depths
-// hold. **Nothing is cut** (2026-09-25: "when a text is too long horizontally it should automatically come to
-// the next line"): a label, a description and the legend all wrap to the dialog's width.
+// hold. **Nothing is cut**: a label, a description and the legend all wrap to the dialog's width.
 //
 // The `/` menu takes rows above the composer. Toasts reuse this grammar over content in their corner.
 import { cellsWide, clipClauses, clipWords, padEnd } from '../paint/lay.js';
@@ -283,8 +279,7 @@ const NONE = -1;
 // ── Toasts ───────────────────────────────────────────────────────────────────────────────────────────────────
 /** What a toast is about: a dim unmarked hint, or `● text`, the mark in the news's own ink and the text in content ink —
  *  or in the warn or fail ink when that is the news. A refusal's mark says it in a shape as well as an ink — `✕` — so it
- *  needs no `rejected:` in front of its words; and a long one wraps to a second row rather than being cut (the owner,
- *  2026-10-05: "so ugly and truncated and appears thrice"). */
+ *  needs no `rejected:` in front of its words; and a long one wraps to a second row rather than being cut. */
 const NOTE_INK: Readonly<Record<Note, ChromeInk>> = { ok: 'green', fail: 'red', warn: 'yellow', info: 'accent', hint: 'overlay1' };
 const NOTE_MARK: Readonly<Record<Note, string>> = { ok: '● ', fail: '✕ ', warn: '● ', info: '● ', hint: '' };
 /** The rows one toast may take: the second is cut at a word, and the whole stays in the conversation. */

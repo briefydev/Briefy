@@ -236,8 +236,8 @@ it('board snapshots isolate sidebar changes but retain board changes', () => {
 });
 
 describe('the board, drawn', () => {
-  // An empty lane is not drawn (the owner, 2026-11-26): `Landing 0` and `Done today 0` were rows that said nothing. Needs
-  // you and Working keep their heading at nought — they say how the project stands now.
+  // An empty lane is not drawn: `Landing 0` and `Done today 0` would be rows that say nothing. Needs
+  // you and Working keep their heading at nought — they say how the project stands.
   it('stands its lanes in order, an empty one not drawn but for Needs you and Working, and default folds counted', () => {
     const drawn = lines(board({ rows: ROWS.filter((r) => r.section !== 'running') }));
     const heads = drawn.filter((l) => HEAD_WORDS.test(l));
@@ -538,9 +538,9 @@ describe('the board, drawn', () => {
     if (columns === 75) expect(inspection(pane).map(text)[0]).toBe('details');
   });
 
-  // #496: every row's head is built, only the lit one's drawn, so only its running span asks for the next plan. The
-  // same for a running row's word (the owner's client, 2026-10-18: up 2 h 25 min it idled at 24-30% CPU): a row cut
-  // off below the fold asked for a plan of the whole board every wall second.
+  // Every row's head is built, only the lit one's drawn, so only its running span asks for the next plan. The
+  // same for a running row's word: a row cut off below the fold would ask for a plan of the whole board every wall
+  // second, and an idle client would sit at 24-30% CPU.
   it('asks the clock for the lit row’s head and the words of the rows in view alone', () => {
     const T = 1_000_000;
     const timed = board({ rows: ROWS.map((r) => (r.key === '81' ? { ...r, headDue: T + 2_000 } : r.key === '84' ? { ...r, headDue: T + 5_000 } : r)) });
@@ -565,7 +565,7 @@ describe('the board, drawn', () => {
   it('draws quiet labels without inventing counts or passing checks for rows without facts', () => {
     expect(titleText(boardPane(board(), RECT))).toBe('Board   Changes   Review   Checks');
     expect(titleText(boardPane(board({ rows: [] }), RECT))).toBe('Board   Changes   Review   Checks');
-    // A goal being planned and a card no task carries are said as what they are (the owner, 2026-10-23).
+    // A goal being planned and a card no task carries are said as what they are.
     const goal = row({ key: 'g7', section: 'running', kind: 'planning' });
     const card = row({ key: 'qp', section: 'needs you', kind: 'card' });
     for (const selected of [card, goal]) {
@@ -582,7 +582,7 @@ describe('the board, drawn', () => {
     expect(drawn.filter((l) => /Tell Briefy|each task/u.test(l)).map((l) => l.trim()).join(' ')).toBe('Tell Briefy in the chat what to build; each task shows here.');
   });
 
-  // The owner's screenshot, 2026-10-28 22:14: 15 queued review rows all read "You are reviewing a change, not…".
+  // Queued review rows must not all read "You are reviewing a change, not…".
   it('names each queued review row for the task it reviews, restored and live, never the reviewer prompt', async () => {
     const r = reviewerHarness({ answer: '{"findings":[]}' });
     const queued: string[] = [];
@@ -680,7 +680,7 @@ describe('the board, drawn', () => {
     expect(drawn.at(-1)).toContain('↑↓ move');
   });
 
-  // The owner, 2026-10-17: "board is not scrollable" — a cut list gave no sign there was more of it.
+  // A cut list says there is more of it.
   describe('a list cut short', () => {
     const MANY = Array.from({ length: 30 }, (_, i) => row({ key: String(100 + i), section: 'running' }));
     const SHORT = { ...RECT, h: 20 };
@@ -1031,9 +1031,8 @@ describe('the drawn board tabs', () => {
     expect(auto.screen.rows.map((r) => text(r.cells)).join('\n')).toContain('merge anyway');
   });
 
-  // The owner, 2026-10-28: "very less column assigned to working, landing, done today", then "when i open other pull
-  // requests … other sections gets compacted … let the sections grow vertically with scrolling allowed". One list: an
-  // open lane is drawn whole, and the list scrolls as one under a fixed details band.
+  // Opening one lane does not squeeze the others. One list: an open lane is drawn whole, and the list scrolls as one
+  // under a fixed details band.
   it('draws open lanes whole as one list that scrolls, never a share per lane, the selected row in view', () => {
     const rows = Array.from({ length: 200 }, (_, i) => row({ key: String(i + 1), section: i < 176 ? 'needs you' : i < 190 ? 'running' : 'landing' }));
     const top = boardPane(board({ rows, at: '1', focused: true }), { ...RECT, h: 60 });

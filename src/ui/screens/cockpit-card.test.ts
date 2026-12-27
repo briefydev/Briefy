@@ -1,6 +1,5 @@
-// §6 — a permission card is a modal, never part of the diff. The owner watched eight rows of
-// `run: cat … ; cat … ; cat …` sit above `no changes yet · watching` in the pane that exists to show the
-// change, and no diff at all. Nobody else draws it that way: the chat-first orchestrators put approval cards
+// A permission card is a modal, never part of the diff: its rows would take the place of the change in the pane that
+// exists to show it. Nobody else draws it that way: the chat-first orchestrators put approval cards
 // in the chat, the terminal-first ones leave the question in the agent's own prompt.
 //
 // Each case here fails on a one-line revert of the fix it is about.
@@ -135,8 +134,8 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     expect(drawn(0).some((line) => line.includes(THUMB))).toBe(true);
   });
 
-  // A plan long enough to scroll pushed its own three answers off the bottom of the box, and the owner read a
-  // card with nothing to press (2026-09-16). The answers are pinned under the window, whatever it shows.
+  // A plan long enough to scroll must not push its own three answers off the bottom of the box, or the card has nothing
+  // to press. The answers are pinned under the window, whatever it shows.
   it('keeps its answers on screen at every scroll, under what is asked', () => {
     for (const scroll of [0, PAST_THE_TOP, PAST_THE_TOP * PAST_THE_TOP]) {
       const rows = rowTexts(cockpitScreen(cockpitFrom(asked({ modalScroll: scroll }))));
@@ -166,8 +165,7 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     expect([drawn('asked because the dial was not last set at this machine'), drawn()]).toEqual([true, false]);
   });
 
-  // The owner, 2026-10-14 (replacing 2026-09-25's "the modal should be always centered of the briefy PTY screen"):
-  // every card grows up out of the composer, as wide as it, a block of its own.
+  // Every card grows up out of the composer, as wide as it, a block of its own.
   it('stands where the composer stood: its columns, its foot, and the bar right under it', () => {
     const trayIn = (f: FrameInput): { readonly rim: number; readonly x: number; readonly w: number; readonly foot: number } => {
       const rows = rowTexts(cockpitScreen(cockpitFrom(f)));
@@ -273,8 +271,8 @@ describe('esc hides a card; it never decides it', () => {
     expect(cardFocusKey({ ...hidden, key: { ...NO_KEYS, return: true } })).toEqual([{ type: 'patch', patch: { cardHidden: null } }]);
     expect(cardFocusKey({ ...hidden, input: ' ' })).toEqual([{ type: 'patch', patch: { cardHidden: null } }]);
     // `y` on a card nobody can see must not allow anything: it brings the card back with the bar on that row,
-    // and the next `y` is the answer. Before, it fell through to the composer, and `1` typed at a hidden plan
-    // card went to the daemon as a chat line (the owner, 2026-09-16).
+    // and the next `y` is the answer. Were it to fall through to the composer, `1` typed at a hidden plan card would go
+    // to the daemon as a chat line.
     expect(cardFocusKey({ ...hidden, input: 'y' })).toEqual([{ type: 'patch', patch: { cardHidden: null, choice: 0 } }]);
     expect(cardFocusKey({ ...hidden, input: 'n' })).toEqual([{ type: 'patch', patch: { cardHidden: null, choice: 2 } }]);
     // A key that is none of its answers still falls through to the composer.
@@ -354,9 +352,8 @@ describe('a card in the dock beside the diff pane (2026-09-24 drive)', () => {
   });
 });
 
-// 2026-09-25, the owner: one card at a time, in one place — and the others wait behind it, said. The queue was
-// already in the state (`questions`, oldest first, the head drawn); nothing said it was there, and nothing but a
-// key the floor lost reached the second card.
+// One card at a time, in one place — and the others wait behind it, said. The queue is in the state (`questions`,
+// oldest first, the head drawn), and the second card can be reached.
 describe('the queue of cards', () => {
   const two = (over: Partial<FrameInput> = {}): FrameInput => ({ ...asked(), cards: 3, ...over });
 

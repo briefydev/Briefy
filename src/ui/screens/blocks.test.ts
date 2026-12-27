@@ -1,5 +1,5 @@
-// A reply's markdown → the blocks C1 draws → rows in the screens' own inks (UITodo C). What the old renderer's
-// tests asserted about colour names is asserted about inks here: nothing in a reply names a colour.
+// A reply's markdown → its blocks → rows in the screens' own inks. The assertions are about inks: nothing in a reply
+// names a colour.
 import { describe, expect, it } from 'vitest';
 import { blocksOf } from './blocks.js';
 import { replyRows, withCursor } from './reply.js';
@@ -13,12 +13,7 @@ const texts = (rows: readonly Row[]): string[] => rows.map((r) => textOf(r).trim
 const widest = (rows: readonly Row[]): number => Math.max(...rows.map((r) => textOf(r).length));
 
 describe('a reply as blocks', () => {
-  // F-e30 preservation ledger — E30/R11 (e055fd2df, 2026-09-02).
-  // Every sets/e30.jsonl id/input/expected-lines fixture below moves to this file's
-  // "E30 %s draws its expected frame whole and byte by byte" case, at the original width 40.
-  // Both predicates survive: exact independent expected lines and full/stream-final equality.
-  // Removal reason: the old execution only called blocksOf → replyRows → textOf, as draw does.
-  // Existing wrapping, ink, table, fence, quote and underscore regressions remain below.
+  // The expected lines are written out, never computed, and the streamed end must equal the whole.
   it.each([
     ['e30-01', '# Title', ['  ▍Title']],
     ['e30-02', '- one\n- two', ['  • one', '  • two']],
@@ -50,10 +45,10 @@ describe('a reply as blocks', () => {
     // A wrapped line hangs under its item's words, never under its mark; and a numbered item keeps its own number.
     expect(texts(rows)[list + 1]).toMatch(/^ {4}\S/u);
     expect(texts(rows)).toContain('  2. second code and loud here');
-    // Inline code is the accent and bold is bold — the reference CLI's two roles inside a reply (2026-09-16).
+    // Inline code is the accent and bold is bold — the reference CLI's two roles inside a reply.
     const second = rows.find((r) => textOf(r).includes('second'));
     expect(second?.cells.find((c) => c.text === 'code')?.ink).toBe('accent');
-    // Prose is the bright, unbolded `prose` step (the glass chat, 2026-10-14); bold is its own weight on it.
+    // Prose is the bright, unbolded `prose` step; bold is its own weight on it.
     expect(second?.cells.find((c) => c.text === 'loud')).toMatchObject({ ink: 'prose', paint: { bold: true } });
     const code = rows.find((r) => r.surface === 'sink');
     expect(code).toBeDefined();
@@ -81,8 +76,8 @@ describe('a reply as blocks', () => {
     const two = texts(draw(`| | first | second |\n|---|---|---|\n| risk | ${'a missing price makes the total wrong '.repeat(2)}| ${'the code match is exact so it is skipped '.repeat(2)}|`, 78));
     expect(two[0]).toMatch(/^ {8}first {29}second$/u);
     expect(two.length).toBeLessThanOrEqual(5);
-    // A short column gives back what its one long cell held to the sentences beside it (developer drive, 2026-12-10:
-    // `README (#10), whole goal` kept its column 24 cells wide, the sentences stood 23 and six rows deep each).
+    // A short column gives back what its one long cell held to the sentences beside it, which would
+    // otherwise stand narrow and deep.
     const notes = Array.from({ length: 5 }, (_, i) => `| #${String(i)} | export (#${String(i)}) | ${'the export ignores the extra words and prints the list '.repeat(2)}|`);
     const review = texts(draw(['| Review | Of | What it noted |', '|---|---|---|', ...notes, '| #11, #12 | README (#10), whole goal | No findings. |'].join('\n'), 60));
     expect((review[1] ?? '').trim().split(/\s+/u).map((rule) => rule.length)).toEqual([6, 10, 38]);
@@ -90,8 +85,8 @@ describe('a reply as blocks', () => {
     // Too narrow for each column's longest word: one `head: value` line a cell, never a word cut across two rows.
     const narrow = texts(draw('| Point | total | withCoupon |\n|---|---|---|\n| Test cover | cart.test.js:5 covers it | cart.test.js:9 covers one |', 30));
     expect(narrow).toEqual(['  Point: Test cover', '  total: cart.test.js:5 covers', '  it', '  withCoupon: cart.test.js:9', '  covers one']);
-    // Columns that fit only word by word (the live room, a 61-cell pane): the column of sentences had ten cells and
-    // two rows stood twenty-five deep. Stacked is the shorter read there, and with room the same table stays a table.
+    // Columns that fit only word by word leave the sentences a column of a few cells. Stacked is the shorter read
+    // there, and with room the same table stays a table.
     const wordy = '| Function | Input | Output | Edge case it misses |\n|---|---|---|---|\n| `total(items)` | Array of `{ price, qty }`, price in cents | Sum of `price * qty`, in cents | An item with no price or no qty makes the whole sum NaN, with no error |\n| `withCoupon(cents, code)` | A price in cents and a code string | `Math.round(cents * 0.8)` for `SAVE20`, otherwise cents unchanged | Any other spelling silently gets no discount, and so does an unknown code |';
     const cramped = texts(draw(wordy, 61));
     expect(cramped.slice(0, 3)).toEqual(['  Function: total(items)', '  Input: Array of { price, qty }, price in cents', '  Output: Sum of price * qty, in cents']);
@@ -117,8 +112,8 @@ describe('a reply as blocks', () => {
     expect(widest(draw(['```js', `\t${'a'.repeat(50)}`, '```'].join('\n')))).toBeLessThanOrEqual(40);
   });
 
-  // The first-time walk, 2026-11-28: a command in an answer was cut at the pane's edge — `--tag …` — and could be read
-  // or copied whole nowhere. A reply's code wraps under its indentation; its numbers count the writer's lines.
+  // A command cut at the pane's edge can be read or copied whole nowhere. A reply's code wraps under its
+  // indentation; its numbers count the writer's lines.
   it('wraps a long code line under its indentation, every word kept, the number on its first row only', () => {
     const command = 'node src/cli.js add https://example.com --title "Example" --tag docs';
     const rows = texts(draw(['```sh', command, '  if (x) return links.filter((l) => l.tags.some((t) => t === want));', 'npm test', '```'].join('\n'), 50));
@@ -145,16 +140,15 @@ describe('a reply as blocks', () => {
     expect(rows.at(-1)?.cells.find((c) => c.text === '#11')?.ink).toBe('accent');
   });
 
-  // Task row 104: the help a machine with no model reads named `OPENAI_API_KEY` as `OPENAIAPIKEY` — `_API_` read as an
-  // italic. CommonMark's rule: `_` is emphasis only outside a word, and the variable a person copies keeps its name.
+  // CommonMark's rule: `_` is emphasis only outside a word, so a variable a person copies (`OPENAI_API_KEY`)
+  // keeps its name.
   it('keeps the underscores of a name inside a word, and still reads a word that stands in them as emphasis', () => {
     const said = (rows: readonly Row[]): string[] => texts(rows).map((t) => t.trim());
     expect(said(draw('export OPENAI_API_KEY or OPENAI_BASE_URL, and read my_long_name', 80))).toEqual(['export OPENAI_API_KEY or OPENAI_BASE_URL, and read my_long_name']);
     const italic = draw('it is _never_ empty', 80);
     expect(said(italic)).toEqual(['it is never empty']);
   });
-  // The owner, 2026-11-26: "the chat response should adapt into everything be it a formatted table, bullet points,
-  // decorated div". Each case below stood wrong on the reader this one replaced (the drawn rows are in the PR).
+  // The shapes a reader that takes a reply one line at a time gets wrong: blocks that hold other blocks.
   it('draws bullets as bullets, a list under an item set in under it, and a task as its box', () => {
     expect(texts(draw('- Frontend\n  - React 19\n  - Vite\n- Backend\n  - Bun\n    - SQLite'))).toEqual(['  • Frontend', '    • React 19', '    • Vite', '  • Backend', '    • Bun', '      • SQLite']);
     expect(texts(draw('- [ ] write the test\n- [x] fix the bug'))).toEqual(['  ☐ write the test', '  ☑ fix the bug']);
@@ -179,8 +173,7 @@ describe('a reply as blocks', () => {
     expect(texts(rows).join('\n')).not.toContain('```');
     expect(texts(rows).at(-1)).toBe('  • Then test.');
     // Set in by the mark alone, as its caption is: the block under a `1.` stands as a block at the top does, moved three
-    // columns (the third walk: the number stood thirteen cells in, two further from `sh` than at the top). Every row
-    // still ends inside the room.
+    // columns. Every row still ends inside the room.
     const where = (source: string): readonly number[] => ['sh', '1  npm', 'npm'].map((word) => texts(draw(source, 40)).find((t) => t.includes(word))?.indexOf(word) ?? -1);
     expect(where('1. Run:\n\n   ```sh\n   npm test\n   ```')).toEqual(where('```sh\nnpm test\n```').map((column) => column + '1. '.length));
     expect(Math.max(...texts(draw('1. Run:\n\n   ```sh\n   ' + 'x'.repeat(80) + '\n   ```', 40)).map((t) => t.length))).toBeLessThanOrEqual(40);

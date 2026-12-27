@@ -99,7 +99,7 @@ describe('an error on glass (task row 117)', () => {
   });
 });
 
-// Design task #286, slice 3 (the owner, 2026-10-15): a failed task says the same thing everywhere, in the card's words.
+// A failed task says the same thing everywhere, in the card's words.
 describe('a failed task, in the one set of words', () => {
   const LINES = Array.from({ length: 12 }, (_, i) => `stderr line ${String(i + 1)}`);
   const VENDOR = `Codex Exec exited with code 1: Reading prompt from stdin...\n${LINES.join('\n')}`;

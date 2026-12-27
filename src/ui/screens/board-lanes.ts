@@ -10,9 +10,9 @@ export const GAP = 1;
 const SIDES = 3;
 const TITLES: Readonly<Record<BoardSection, string>> = { 'needs you': 'Needs you', running: 'Working', landing: 'Landing', 'pull requests': 'Pull requests', 'done today': 'Done today' };
 const DEFAULT_CLOSED: ReadonlySet<BoardSection> = new Set(['pull requests', 'done today']);
-/** **An empty lane is not drawn** (the owner, 2026-11-26): `Landing 0`, `Pull requests 0` and `Done today 0` were six
- *  rows of a narrow pane that said nothing. The two lanes that say how the project stands now keep their heading at
- *  nought — nothing needs you, nothing is working — so a calm board still reads as a board. */
+/** **An empty lane is not drawn**: `Landing 0`, `Pull requests 0` and `Done today 0` would be six rows of a narrow pane
+ *  that say nothing. The two lanes that say how the project stands now keep their heading at nought — nothing needs
+ *  you, nothing is working — so a calm board still reads as a board. */
 const ALWAYS: ReadonlySet<BoardSection> = new Set(['needs you', 'running']);
 const counts = new Intl.NumberFormat('en-US');
 export type Section = { readonly section: BoardSection; readonly positions: readonly number[]; readonly from: number; readonly end: number; readonly folded: boolean; /** What the heading counts. */ readonly count: number; /** The rows it does not count, said beside it. */ readonly resting: readonly Resting[] };

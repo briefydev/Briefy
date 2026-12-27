@@ -1,8 +1,7 @@
-// The pane's foot as an instrument (the owner: "advanced interaction", still one live edge — P1). The living
-// row carries the burn as a braille sparkline and, where the pane is wide and the worker is talking, its
-// context as a segmented bar; a finished row lights up in the flash the sidebar already reads. Every one of
-// these is drawn from data, so the bytes are the same at a fixed tree whatever the clock says: the pane's one
-// moving edge stays the star, and only while the dock is idle.
+// The pane's foot as an instrument, still one live edge. The living row carries the burn as a braille sparkline and,
+// where the pane is wide and the worker is talking, its context as a segmented bar; a finished row lights up in the
+// flash the sidebar already reads. Every one of these is drawn from data, so the bytes are the same at a fixed tree
+// whatever the clock says: the pane's one moving edge stays the star, and only while the dock is idle.
 import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../../core/events.js';
 import { FLASH_FRAMES, type Flash } from '../../engine/motion.js';
@@ -46,8 +45,8 @@ const text = (cells: readonly Cell[]): string => cells.map((cell) => cell.text).
 const living = (events: readonly Stamped[], o: Partial<StreamPane> = {}): readonly Cell[] => streamPane(paneOf(events, o)).living;
 const inked = (cells: readonly Cell[]): readonly Cell[] => cells.filter((cell) => cell.ink !== 'plain' && cell.text.trim() !== '');
 
-// Changed on purpose (the owner, 2026-10-22, of the pane's foot: "a fixed dynamic footer"): the burn's sparkline sat flat
-// on the live line through every quiet stretch. The sidebar's row keeps the burn; the live line says the step and its cost.
+// The burn's sparkline would sit flat on the live line through every quiet stretch. The sidebar's row keeps the burn;
+// the live line says the step and its cost.
 describe('the living row carries no burn', () => {
   it('draws no sparkline, the sidebar keeping it', () => {
     expect(text(living([...started, ...call, ...usage]))).not.toContain(burn(levelsOf([...SPENT])));
@@ -162,7 +161,7 @@ describe('one live edge', () => {
 
   it('stops everything in the one frame a task stops: no star, a clock that holds, the rows kept', () => {
     const events = [...started, ...call, ...usage, failed];
-    // A finished task's work is folded under its answer (the owner, 2026-10-22): opened, its rows are all there.
+    // A finished task's work is folded under its answer: opened, its rows are all there.
     const a = streamPane(paneOf(events, { now: at + 5_000, folds: { [`${TASK}:work`]: true, [`${TASK}:t0`]: true, [`${TASK}:t0:command`]: true } }));
     const b = streamPane(paneOf(events, { now: at + 9_000, folds: { [`${TASK}:work`]: true, [`${TASK}:t0`]: true, [`${TASK}:t0:command`]: true } }));
     expect(a.living).toEqual(b.living);

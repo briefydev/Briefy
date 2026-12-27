@@ -2,12 +2,12 @@
 // file draws a region; this one decides where the regions are and writes them onto one canvas.
 //
 // The diff pane is the one region herdr does not have, and it is the reason the surface splits at all: its body
-// is `diff.ts`'s, unchanged, because a second diff renderer is the duplication R7 forbids and because that one
+// is `diff.ts`'s, unchanged, because a second diff renderer would be duplication and because that one
 // already obeys the rule the pane exists for — nothing in it comes from the worker's mouth.
 //
-// **Every dialog is one component** (row 10, the owner, 2026-09-16): the reference CLI's grammar (`dialog.ts`),
-// placed over the surface by `cockpit-dialog.ts`, and only the top of the stack is drawn, so two open dialogs
-// never bleed through. Notices overlay their content corner, held clear of pane borders and the composer.
+// **Every dialog is one component**: the reference CLI's grammar (`dialog.ts`), placed over the surface by
+// `cockpit-dialog.ts`, and only the top of the stack is drawn, so two open dialogs never bleed through. Notices overlay
+// their content corner, held clear of pane borders and the composer.
 import { workLabel } from '../../core/goal.js';
 import { takeCells } from '../paint/lay.js';
 import { GLYPH } from '../../core/glyphs.js';
@@ -88,9 +88,9 @@ export type Modal = {
    *  type and the row the bar is on are never two `❯` on one screen (the settings dialog, 2026-10-01). */
   readonly inputMark?: string;
   /** Rows held **under** the content window and never scrolled out of it: a card's answers. A plan long enough to
-   *  scroll pushed its own three answers off the bottom, and the owner read a card with nothing to press
-   *  (2026-09-16). They are content rows to the pointer — their `picks` follow the content's, index by index —
-   *  and chrome to the window, which is sized around them. */
+   *  scroll would push its own three answers off the bottom and leave a card with nothing to press. They are content
+   *  rows to the pointer — their `picks` follow the content's, index by index — and chrome to the window, which is
+   *  sized around them. */
   readonly pinned?: readonly (readonly Cell[])[];
   /** The pick Enter takes among the pinned rows: the answer a card too tall for its room keeps drawn (`card-fit.ts`). */
   readonly field?: { readonly row: number; readonly column: number; readonly cols: number; readonly caret: { readonly row: number; readonly column: number } }; /** The own-words row being typed in: its first content row, the column its words start at, what they wrap to, and its caret. */
@@ -107,16 +107,15 @@ export type Modal = {
   readonly alike?: readonly Modal[];
   /** What each content row **stands for**, as the number the dialog's own keys use — the choice, the profile,
    *  the folder — or null for a row that is nobody's: a consequence line, a path, a blank. Absent means the rows
-   *  are the list itself, one for one. The pointer reads it (M1): a dialog that draws a line under the row you
-   *  are on moves every row after it, and a press counted off the layout instead of off this answered for the
-   *  neighbour of the row it landed on (the owner, 2026-09-14). */
+   *  are the list itself, one for one. The pointer reads it: a dialog that draws a line under the row you
+   *  are on moves every row after it, and a press counted off the layout instead of off this would answer for the
+   *  neighbour of the row it landed on. */
   readonly picks?: readonly (number | null)[];
   /** Drawn as glass over the bar's gauge it opened from, not centred in a box (task row 115, `glass-box.ts`): the card of
    *  what an agent has left, which belongs to the word you pressed. Its rows come laid out whole, title and legend in. */
   readonly glass?: true;
-  /** **A card, in the tray** (the owner, 2026-10-14): it takes the composer's place, grown out of its box,
-   *  as wide as the composer, its title in the state's colour (`glass-box.ts drawTray`). Its rows are
-   *  the dialog's own, unchanged. */
+  /** **A card, in the tray**: it takes the composer's place, grown out of its box, as wide as the composer, its title
+   *  in the state's colour (`glass-box.ts drawTray`). Its rows are the dialog's own, unchanged. */
   readonly tray?: true; /** The ink of the mark before a card's title; absent, the one of a card that asks leave. */ readonly mark?: Ink; /** What `risk` says cannot be undone: the one line of a card in the warn ink. */ readonly risky?: true;
   /** Drawn as `+`'s glass capsule (`capsule-box.ts`): a bar over the middle of the screen whose panel grows out of it,
    *  its status line under the glass, and what each part of a row stands for. */
@@ -250,8 +249,8 @@ export const workPaneSize = (o: { readonly rows: number; readonly columns: numbe
   // the work area rather than off this pane: `layout()` has already subtracted it by the time this reads `work`.
   //
   // **The dock at rest, never as drawn** (§5, P6): `stty` is the one geometry number with a consequence outside
-  // Briefy, and a draft must not resize a running program on the way. The dock's height is a number the owner
-  // drags and the draft grows *inside* it, so this moves once, when the drag settles.
+  // Briefy, and a draft must not resize a running program on the way. The dock's height is a number the user drags and
+  // the draft grows *inside* it, so this moves once, when the drag settles.
   const at = o.pane === undefined ? r.work : (paneRects(o.pane.tree, r.work).find((p) => p.id === o.pane?.id)?.rect ?? r.work);
   return { cols: Math.max(1, at.w - VENDOR_CHROME), rows: Math.max(PANE_MIN_ROWS, at.h - BORDERS) };
 };
@@ -264,9 +263,9 @@ const BORDER = 1;
 const BORDERS = BORDER + BORDER;
 
 /** The diff pane's document as drawn into `rect` (`diff.ts`): the one layout the pane, the wheel's room and the
- *  hit test all read (R7), at the field the pane draws its rows in — `paneField`, the box less its air and the
- *  bar's column. It was laid out to the box less its borders alone, two columns wider than the field, so every
- *  file's counts ran under the bar and `+1657` drew as `+1` (the owner's capture, 2026-09-16). */
+ *  hit test all read, at the field the pane draws its rows in — `paneField`, the box less its air and the
+ *  bar's column. Laid out to the box less its borders alone, two columns wider than the field, every file's counts
+ *  would run under the bar and `+1657` draw as `+1`. */
 const docIn = (d: Diff, rect: Rect): DiffDoc => diffDoc(d.hunks, { width: Math.max(1, paneField(rect)), task: d.task, folds: d.folds ?? NO_FOLDS, fileErrors: d.fileErrors, quiet: d.quiet, uncommitted: d.uncommitted, ...(d.files === undefined ? {} : { files: d.files, loaded: d.loaded ?? [] }), ...(d.repoPath === undefined ? {} : { repoPath: d.repoPath }) });
 /** …with its lines' code slid as far as the pane slides it (`diff-slide.ts`): the frame, the copy of a selection
  *  and the hit test read the rows the pane drew. */

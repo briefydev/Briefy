@@ -1,11 +1,10 @@
 // `+`'s capsule, laid out (`capsule.ts` says what it holds, `capsule-box.ts` draws the glass): the bar — the worker chip,
 // the line you type, ↵ — and under the glass one status line; or, with the panel open, the search, the pinned four, and
-// the workers. Each part a press means something on carries its act (`Zone`), read back by the pointer (M1).
+// the workers. Each part a press means something on carries its act (`Zone`), read back by the pointer.
 //
-// **It moves like glass** (the owner, 2026-10-13: "the smoothness level should be similar to swift liquid glass UI"):
-// the panel grows down out of the bar and back into it on the motion clock (`motion.ts`, seven frames), eased out both
-// ways — most of the way in the first frames, the last row landing softly; the status line rides the glass's foot.
-// Motion off — the developer's word, a screen reader, ASCII — every frame is the settled one.
+// **It moves like glass**: the panel grows down out of the bar and back into it on the motion clock (`motion.ts`, seven
+// frames), eased out both ways — most of the way in the first frames, the last row landing softly; the status line
+// rides the glass's foot. Motion off — the developer's word, a screen reader, ASCII — every frame is the settled one.
 import { OWN_EFFORT } from '../../harness/effort.js';
 import { iconCell } from '../paint/icons.js';
 import { bold, c, widthOf, type Cell } from '../paint/model.js';
@@ -30,7 +29,7 @@ const WIDE = 60;
 /** The glass's own rows: the rim and the foot. */
 const EDGES = 2;
 const BETWEEN = ' · ';
-/** Air between the worker chip and the line: a gap, not a rule — a drawn bar read as a second edge (the owner, 2026-12-11). */
+/** Air between the worker chip and the line: a gap, not a rule — a drawn bar would read as a second edge. */
 const GAP = '  ';
 /** A panel row's lead — `❯ ` on the row the bar is on — and the air between its names and what they say. */
 const LEAD = 2;

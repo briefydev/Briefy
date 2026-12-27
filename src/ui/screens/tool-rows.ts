@@ -1,18 +1,17 @@
-// The per-tool rows of a headless worker's pane (T18 row 2). The other CLIs draw one renderer per kind of tool —
-// opencode's `InlineTool` and `BlockTool`, the Rust CLI's `exec_cell` with its five-line cap — and the pane drew
-// one flat line for everything. Here a read is one line with its duration at the right, a command is a block
-// with the lines it printed, a sub-agent's calls nest under its own row, and the call a card is waiting on
-// says so in the warn ink. The conversation keeps its own flat `⏺` grammar (`chat.ts callRows`): this is
-// reached only where a call carries a `tool`, which only a worker's live timeline sets.
+// The per-tool rows of a headless worker's pane. The other CLIs draw one renderer per kind of tool —
+// opencode's `InlineTool` and `BlockTool`, the Rust CLI's `exec_cell` with its five-line cap. Here a read is one line
+// with its duration at the right, a command is a block with the lines it printed, a sub-agent's calls nest under its
+// own row, and the call a card is waiting on says so in the warn ink. The conversation keeps its own flat `⏺` grammar
+// (`chat.ts callRows`): this is reached only where a call carries a `tool`, which only a worker's live timeline sets.
 //
-// **A worker on your key reads like the agent CLI in a room** (the owner, 2026-10-13: "it should look like agent
-// workers"). A room's pane is the CLI's own screen; a headless worker has none (the CLI's `--help`: `--json-schema`,
-// `--input-format`, `--permission-prompt-tool` only work with `--print`), so this draws its grammar, read from the
-// reference CLI's installed code (2026-10-13): `⏺ Bash(npm test)`, the dot saying how the call ended, then `⎿` with
-// the first three lines and, for the rest, `+N ▸` — the CLI's `… +N lines (ctrl+o to expand)` with no words.
+// **A worker on your key reads like the agent CLI in a room**. A room's pane is the CLI's own screen; a headless worker
+// has none (the CLI's `--help`: `--json-schema`, `--input-format`, `--permission-prompt-tool` only work with
+// `--print`), so this draws its grammar, read from the reference CLI's installed code: `⏺ Bash(npm test)`,
+// the dot saying how the call ended, then `⎿` with the first three lines and, for the rest, `+N ▸` — the CLI's `… +N
+// lines (ctrl+o to expand)` with no words.
 //
 // Nothing here knows what a worker is: it takes a call and its state and lays out rows. The state itself —
-// running, done, waiting, failed — is `live-worker.ts`'s reading of the stream (R7).
+// running, done, waiting, failed — is `live-worker.ts`'s reading of the stream.
 import { UI } from '../../core/budgets.js';
 import { failureLines } from '../../core/check-words.js';
 import type { TestRun } from '../../core/events.js';
@@ -197,8 +196,8 @@ const runRows = (run: TestRun, t: ToolRow, o: { readonly to: number; readonly hi
 };
 
 /** The one line the conversation would draw under a call — none for an edit that landed, which says itself in its
- *  counts and its hunk: the tool's own `The file /Users/…/slot-… has been updated` said a path nobody reads (the
- *  owner's screen, 2026-10-22). A failed edit keeps its error. */
+ *  counts and its hunk: the tool's own `The file /Users/…/slot-… has been updated` says a path nobody reads. A failed
+ *  edit keeps its error. */
 const resultRow = (call: Call, t: ToolRow, gutter: readonly Cell[], to: number): readonly Row[] => {
   if (call.result === undefined || (call.edit !== undefined && t.state !== 'failed')) return [];
   // **A failure's reason is said whole**, wrapped to the pane: cut to one row, a refusal read `…hook error: forbidden by

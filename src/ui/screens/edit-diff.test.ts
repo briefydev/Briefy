@@ -1,7 +1,6 @@
-// The worker pane shows the work (Phase 2, #1; the owner: "no diff visible / basic"): an edit the worker makes
-// is drawn as the change itself — added on the green ground, removed on the red, context dim, the code lit —
-// under the latest edit's row, and older edits collapse to their counts. The change is read off the call's own
-// input, never scraped from a screen (P1).
+// The worker pane shows the work: an edit the worker makes is drawn as the change itself — added on the green ground,
+// removed on the red, context dim, the code lit — under the latest edit's row, and older edits collapse to their
+// counts. The change is read off the call's own input, never scraped from a screen.
 import { describe, expect, it } from 'vitest';
 import { paths } from '../../core/paths.js';
 import { c } from '../paint/model.js';
@@ -81,7 +80,7 @@ describe('the one diff-line renderer', () => {
     expect(parseDiffLine('\\ No newline at end of file')).toEqual({ sign: ' ', text: '\\ No newline at end of file' });
   });
 
-  // The owner, 2026-11-28: a changed line wraps, whole, in the narrow diff pane. A diff is read for its exact text.
+  // A changed line wraps, whole, in the narrow diff pane. A diff is read for its exact text.
   it('wraps a changed line keeping every character, the spaces where it breaks too, and counts its rows the same', () => {
     const line = { sign: '+' as const, text: "    x = slug('  Trim me  ') + slug('  and  me  ')" };
     const rows = diffLineRows(line, { lang: 'ts', to: 24, look: 'changes' });

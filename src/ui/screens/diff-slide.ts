@@ -1,8 +1,6 @@
-// The diff's code slid sideways (the owner, 2026-09-25: "scroll horizontally only if something is growing
-// horizontally … on smaller mac screens or linux"). A line longer than the pane was cut at its edge, and the rest
-// of it could not be read short of dragging the pane wider. Now the code slides — **only the code**: the file
-// rows, the `path:line` heads, the indent and the `+` `−` gutter stay put, so which file and which way a line went
-// never slide out of sight.
+// The diff's code slid sideways. A line longer than the pane is cut at its edge, and the rest of it could not be read
+// short of dragging the pane wider. So the code slides — **only the code**: the file rows, the `path:line` heads, the
+// indent and the `+` `−` gutter stay put, so which file and which way a line went never slide out of sight.
 //
 // **Only where something is cut.** How far the code can slide is how far the widest line *in view* runs past the
 // field. Where everything in view fits that is 0 and nothing slides, so a wide screen never meets any of this.

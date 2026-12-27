@@ -206,8 +206,8 @@ const bodyLines = (r: BoardRow, w: number, shape: InspectorShape): readonly Line
   let kept = bodies.get(r);
   if (kept?.width !== w) {
     const { said, evidence } = evidenceSplit(r.body), body = said.replace(/\s+/gu, ' '), width = Math.max(1, w - PAD);
-    // Wrapped, each of its lines is laid by itself: a card's brief puts `Done when:`, `Limits:` and every item on its own
-    // line (the owner, 2026-10-14), and laid as one run the details read it as one block (the first-time walk, 2026-11-28).
+    // Wrapped, each of its lines is laid by itself: a card's brief puts `Done when:`, `Limits:` and every item on its
+    // own line, and laid as one run the details would read as one block.
     kept = { width: w, clipped: [[c('prose', clipWords(body, Math.max(0, w - PAD)))]], wrapped: said.split('\n').map((line) => line.replace(/\s+/gu, ' ').trim()).filter((line) => line !== '').flatMap((line) => wrapRuns([c('prose', line)], width)), evidence: evidence.flatMap((line) => wrapRuns(evidenceCells(line), width)) };
     bodies.set(r, kept);
   }

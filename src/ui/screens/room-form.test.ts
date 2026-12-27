@@ -1,7 +1,6 @@
-// The `+` form's rows on a CLI (the owner, 2026-10-01: "choose the model, effort, type what he wants to start with",
-// then "this modal needs to be improved a lot"; task row 64: `‹ default · opus-5 · sonnet-5 ›`): its model and its
-// effort — and on the switch form the CLI — one line each, the chosen one filled, the row the keys are on lit, a long
-// row scrolled to its choice — and a press read off the layout drawn.
+// The `+` form's rows on a CLI (`‹ default · opus-5 · sonnet-5 ›`): its model and its effort — and on the switch form
+// the CLI — one line each, the chosen one filled, the row the keys are on lit, a long row scrolled to its choice — and
+// a press read off the layout drawn.
 import { describe, expect, it } from 'vitest';
 import { keyContext } from '../../evals/kit.js';
 import { rowTexts, wideFrame } from '../../evals/frame-fixture.js';

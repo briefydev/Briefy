@@ -77,8 +77,7 @@ describe('a parked worker, and one with sub-agents, say so where the row is read
   it('reads `waiting on you · parked` on the pane and `parked` on the row, from the event and from a restored board', () => {
     const live = withWorker([ASKING], parked(TREE));
     const restored = withWorker([ASKING], restoreTree([{ ...boardRow(57, 'running'), id: '58', workerId: 'w1', lastAction: PARKED_ROW }]));
-    // Changed on purpose (the design, 2026-10-22, owner yes 15:4x): a row a card holds says the card's question, as
-    // the sidebar's second line says a working row's live step.
+    // A row a card holds says the card's question, as the sidebar's second line says a working row's live step.
     for (const f of [live, restored]) {
       expect(noteOf(f)).toBe(PARKED_ROW);
       expect(labelOf(f)).toBe(`${f.question?.text ?? ''} · parked`);

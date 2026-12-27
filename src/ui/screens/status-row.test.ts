@@ -23,10 +23,9 @@ const row = (events: readonly Stamped[], over: Partial<StatusInput> = {}): strin
 const live = (type: 'worker.thinking' | 'worker.delta', seq: number): Stamped => asStamped(type === 'worker.delta' ? { type, taskId: TASK, workerId: WORKER_ID, text: 'The budget' } : { type, taskId: TASK, workerId: WORKER_ID, subject: 'the budget', ended: false }, { seq, at: at + seq, repo: '' });
 
 describe('the status row', () => {
-  // Changed on purpose (the owner, 2026-10-21: "ugly 'running' and 'checking' only"): the row said `running` through
-  // every call. It says what the worker is doing now in its timeline's words — and, changed again on purpose (the owner,
-  // 2026-10-22: "looks dead"), as the live line of the reference CLIs: the step lit, `Reading a.ts…`, what it cost dim in
-  // brackets, and between calls the chat's own words for that wait (`reading the result`, then thinking).
+  // The row never says `running` through every call. It says what the worker is doing now in its timeline's words, as
+  // the live line of the reference CLIs: the step lit, `Reading a.ts…`, what it cost dim in brackets, and between calls
+  // the chat's own words for that wait (`reading the result`, then thinking).
   it('says the call the worker waits on in its row’s words, with the clock, and reads the answer once it came', () => {
     expect(row(started)).toMatch(/^. Thinking… \(0m05s/u);
     expect(row([...started, call('r1', 'Read', { file_path: 'src/a.ts' }, 3)])).toMatch(/^. Reading a\.ts… \(0m05s/u);
@@ -45,9 +44,9 @@ describe('the status row', () => {
     expect(row([...started, red])).toMatch(/^. Thinking… \(0m05s/u);
   });
 
-  // The owner, 2026-10-23 ("everything should look alive"): the call the model is writing is said from its first byte in
-  // the words of the row it becomes, its lines counted beside the clock, and nothing jumps when it lands; a thought's
-  // estimate counts up beside the clock as the chat's row counts it.
+  // The call the model is writing is said from its first byte in the words of the row it becomes, its lines counted
+  // beside the clock, and nothing jumps when it lands; a thought's estimate counts up beside the clock as the chat's
+  // row counts it.
   it('says the call being written as its row will, with its lines, and a thought’s estimate counting up', () => {
     const writing = (seq: number, input: Readonly<Record<string, string>>, lines: number): Stamped => asStamped({ type: 'worker.calling', taskId: TASK, workerId: WORKER_ID, callId: 'w1', name: 'Write', input, lines }, { seq, at: at + seq, repo: '' });
     const named = writing(4, { file_path: '/repo/notes.md' }, 87);
@@ -170,9 +169,9 @@ describe('the status row', () => {
     expect(row(mixed)).toMatch(/^. Searching for x… /u);
   });
 
-  // Changed on purpose (the owner, 2026-10-23: the pane's star "lagging" — it rested half a second at each end with nothing
-  // else on its row moving; measured 514 ms still against the reference CLI's 230 ms): the step wears the light the chat's
-  // row does, so between the star's steps a column of its words moves. The words themselves stay.
+  // The star rests half a second at each end (measured 514 ms still against the reference CLI's 230 ms), and the step
+  // wears the light the chat's row does, so between the star's steps a column of its words moves. The words themselves
+  // stay.
   it('breathes the glyph and sweeps a light along the step, and holds still when motion is off', () => {
     const a = statusRow(input(started, { now: at + 5_000 }));
     const b = statusRow(input(started, { now: at + 5_400 }));
@@ -188,9 +187,8 @@ describe('the status row', () => {
     expect(text(stillA).startsWith(star(-1))).toBe(true);
   });
 
-  // Changed on purpose (the owner, 2026-10-22, of the pane's foot: "a fixed dynamic footer"): the hint named where the
-  // row's menu is, the same words on every frame. No key reaches a worker (`keymap-quit.ts ctrlC`), so the live line
-  // carries no hint at all, whatever the pane hands in.
+  // A hint that names where the row's menu is would be the same words on every frame. No key reaches a worker
+  // (`keymap-quit.ts ctrlC`), so the live line carries no hint at all, whatever the pane hands in.
   it('carries no fixed hint on the live line', () => {
     const out = [...started, asStamped({ type: 'worker.subagents', taskId: TASK, workerId: WORKER_ID, running: 2 }, { seq: 3, at: at + 3, repo: '' })];
     expect(row(out, { hint: 'its row\'s menu pauses it' })).not.toContain('menu');
@@ -206,7 +204,7 @@ describe('the status row', () => {
     const done: Stamped = asStamped({ type: 'task.done', taskId: TASK, summary: 'done', confidence: 1, workerId: WORKER_ID, kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: false, reviewOf: null }, { seq: 9, at: at + 3_000, repo: '' });
     // Nothing measured, nothing said after the clock (task row 107): not `done · 0m03s ·` on a dot.
     expect(row([...started, done]).trimEnd()).toBe('done · 0m03s');
-    // A stop you made reads as its row reads it, `stopped` (task row 113): the owner's pane said `failed · 2h29m`.
+    // A stop you made reads as its row reads it, `stopped`, never `failed · 2h29m`.
     const stopped: Stamped = asStamped({ type: 'task.failed', taskId: TASK, message: 'killed by you: removed from the crew' }, { seq: 9, at: at + 3_000, repo: '' });
     expect(row([...started, stopped]).trimEnd()).toBe('stopped · 0m03s');
     // A pause opens on its glyph (the design, 2026-10-22).

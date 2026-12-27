@@ -1,8 +1,7 @@
-// The pointer's reach (the owner's reference, 2026-09-05): what the mouse is over decides what lights up and
-// what the pointer itself looks like. A rail entry is two rows sharing one hit, so "under the pointer" is the
-// whole contiguous run of rows wearing that hit — a light that lifted half an entry looked broken — and the run
-// is what the highlight (`frame.ts`) and the pointer's shape (`engine/paint.ts`) both read, so the two can
-// never disagree about what is under the hand.
+// The pointer's reach: what the mouse is over decides what lights up and what the pointer itself looks like. A rail
+// entry is two rows sharing one hit, so "under the pointer" is the whole contiguous run of rows wearing that hit — a
+// light that lifted half an entry would look broken — and the run is what the highlight (`frame.ts`) and the pointer's
+// shape (`engine/paint.ts`) both read, so the two can never disagree about what is under the hand.
 import { inSpan, type RowHit } from '../paint/model.js';
 
 /** The one field the walk reads: what a row stands for, if anything. */

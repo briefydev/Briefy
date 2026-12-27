@@ -117,10 +117,9 @@ describe('the cockpit’s frame', () => {
     }
   });
 
-  // **Weighed in reads, never timed** (the owner's rule 3, 2026-10-18): a frame here took one to three milliseconds,
-  // and one descheduled render of 160 ms on a busy machine read as a slow frame (1.46, §25.77). Each streamed line
-  // costs the frame a fixed share, so a fourfold stream weighs under four frames; a frame that rescans the stream
-  // per line weighs sixteen.
+  // **Weighed in reads, never timed**: a frame here takes one to three milliseconds, and one descheduled render of 160
+  // ms on a busy machine would read as a slow frame. Each streamed line costs the frame a fixed share, so a fourfold
+  // stream weighs under four frames; a frame that rescans the stream per line weighs sixteen.
   it('draws a full frame with the diff pane open at a fixed cost a streamed line, under a stream of 1000 lines', () => {
     const [stream, fourfold] = [streaming(UI.streamLines), streaming(4 * UI.streamLines)];
     // Under five frames, not four (2026-10-23): a string's width is known once measured (`core/width.ts`), so the

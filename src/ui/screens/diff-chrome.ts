@@ -38,9 +38,9 @@ const TITLE = 3;
 const SUMMARY_LINES = 2;
 const SHORT_SHA = 7;
 /** **What the Changes pane shows, said as a plain label**, never as tabs: only the branch is served (`board-task-pane.ts
- *  changesOf`) and nothing switches the scope, and a screen shows only what can be chosen (the owner, 2026-11-28). Drawn
- *  as tabs, `branch  last turn  uncommitted` offered two choices nobody could pick, and read as one phrase (walk 2). When
- *  the other two are served they come back as real tabs, through the one drawing of a row of tabs (`board-tabs.ts`). */
+ *  changesOf`) and nothing switches the scope, and a screen shows only what can be chosen. Drawn as tabs, `branch  last
+ *  turn  uncommitted` would offer two choices nobody can pick, and read as one phrase. When the other two are served
+ *  they come back as real tabs, through the one drawing of a row of tabs (`board-tabs.ts`). */
 const SCOPE_SAID: Readonly<Record<ChangesView['scope'], string>> = { branch: 'whole branch', turn: 'last turn', uncommitted: 'uncommitted' };
 const FOOT = [{ key: '↑↓', word: 'file' }, { key: '⏎', word: 'whole diff' }, { key: '[ ]', word: 'tabs' }, { key: 'esc', word: 'back' }];
 

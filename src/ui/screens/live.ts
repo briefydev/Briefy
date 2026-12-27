@@ -72,7 +72,7 @@ export type LiveInput = {
 export const momentOf = (live: Pick<LiveInput, 'now' | 'alive'>): Moment => ({ now: live.now, alive: live.alive === true });
 
 /** The middle column: which model is on it and what it is burning, or why it has not started — and for a ready
- *  row, the branch the work waits on: the one fact that answers "where is it?" (the owner's empty folder). */
+ *  row, the branch the work waits on: the one fact that answers "where is it?". */
 /** The reason a row wears, when its state is the reason: a failure in the state's ink, a refused gate (`◆ #12 …
  *  gate refused deps`, S4), the branch a finished row waits on. Null when the row's fact is its worker. */
 /** A paused row's reason is the pause, in the ink a thing you press wears: its worker is gone, so the adapter

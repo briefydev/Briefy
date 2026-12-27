@@ -23,7 +23,7 @@ describe('the gear on the tab strip', () => {
   });
 
   // No fill, shut or open: the strip is the screen's top row, and a fill there is carried into the window's padding
-  // (`cockpit-tabs.ts`, the owner, 2026-11-28). Open is the accent in bold, as the tab with the keys is.
+  // (`cockpit-tabs.ts`). Open is the accent in bold, as the tab with the keys is.
   it('is drawn as ≡ in the accent beside a quiet word while shut, and all in the accent, bold, while its dialog is up', () => {
     const at = RECT.w - 12;
     const row = (gear: 'shut' | 'open'): readonly Cell[] => tabRows(bar(gear), RECT)[0]?.cells ?? [];

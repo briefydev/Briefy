@@ -23,7 +23,7 @@ export const currentOf = (x: Front, role: Role, row: RoleRow | undefined): { rea
 };
 
 /** The model the role runs, where its row names another: an installed CLI's row is on its login's own model, and
- *  the worker it stands for runs `opus-5-5` — the row alone did not say which (the owner, 2026-10-29). */
+ *  the worker it stands for runs `opus-5-5` — the row alone does not say which. */
 const runsOn = (x: Front, row: RoleRow): string => {
   const model = row.model.includes(':') ? shortOfIdentity(row.model) : '';
   return model === shortOf(x.model) ? '' : model;
@@ -34,9 +34,8 @@ const runsOn = (x: Front, row: RoleRow): string => {
  *  so rather than carrying an invented number (2026-09-16: every model a sign-in offers, not the dated six). */
 const RIDE: Readonly<Record<Front['quota'], string>> = { plan: 'plan sign-in', api: 'api key', local: 'on this machine · $0' };
 /** Public CLI facts are independent: an installed binary proves neither a login nor its payment method. One fact a
- *  row, the one you choose by (2026-11-23, the owner: "most classic minimal instead of showing a lot of text"): the
- *  plan a signed-in CLI is on, else where its sign-in stands. What is not known is not said: a CLI that gives no
- *  sign-in status signs you in itself, and its row says that, never "sign-in unknown" (first-time walk, 2026-11-28). */
+ *  row, the one you choose by: the plan a signed-in CLI is on, else where its sign-in stands. What is not known is not
+ *  said: a CLI that gives no sign-in status signs you in itself, and its row says that, never "sign-in unknown". */
 const loginSaid = (login: NonNullable<Front['login']>): string => {
   if (login.signedIn === null) return 'uses its own sign-in';
   if (!login.signedIn) return 'signed out';

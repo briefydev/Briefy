@@ -9,10 +9,9 @@ import { wipe, type Canvas } from './canvas.js';
 import { groundOf } from '../theme.js';
 import type { Rect } from './layout.js';
 
-/** The two things that stand above the composer: the menu on top of the stack, and the toasts. A card is not one
- *  of them — it stood here as rows where the conversation had room for it (T19 row 5) and floated where it did not;
- *  every card grows out of the composer in its tray now, the one home for all of them, and the toasts stand over it
- *  (`glass-box.ts`, the owner, 2026-10-14). */
+/** The two things that stand above the composer: the menu on top of the stack, and the toasts. A card is not one of
+ *  them: every card grows out of the composer in its tray, the one home for all of them, and the toasts stand over it
+ *  (`glass-box.ts`). */
 export type Above = { readonly menu: Modal | null; readonly toasts: readonly Toast[] };
 
 export const NOTHING_ABOVE: Above = { menu: null, toasts: [] };

@@ -1,8 +1,7 @@
-// The work itself, in the worker's pane (Phase 2, #1 — the owner, 2026-09-15: the pane read as "a flat verb
-// list, no diff visible"). An edit the worker makes carries the old text and the new on its own call, so the
-// change is derived here and drawn as a change: the lines that go out on the red ground, the lines that come
-// in on the green, the lines around them dim, the code lit by the one colourer every fence uses (R7). Bounded
-// head and tail, never the middle (the addendum A4). Nothing is scraped from a screen (P1).
+// The work itself, in the worker's pane, never a flat list of verbs. An edit the worker makes carries the old text and
+// the new on its own call, so the change is derived here and drawn as a change: the lines that go out on the red
+// ground, the lines that come in on the green, the lines around them dim, the code lit by the one colourer every fence
+// uses. Bounded head and tail, never the middle. Nothing is scraped from a screen.
 import { z } from 'zod';
 import { inWorktree } from '../../workers/describe.js';
 import { highlight } from '../paint/code.js';
@@ -172,11 +171,10 @@ const wrapped = (l: DiffLine, room: number, body: (text: string) => readonly Cel
 /** Whether a line keeps one row: context, and a changed line that fits. */
 const oneRow = (l: DiffLine, room: number): boolean => l.sign === ' ' || room <= 0 || widthOf(l.text) <= room;
 
-/** **A changed line is never cut: it wraps** (the owner, 2026-11-28, asked how the narrow diff pane should show a long
- *  changed line: "wrap lines there"). Cut at the edge, `+ [ "$(slug '  Trim me  ')" = trim-me ] …` said less than the
- *  change, and the review is of the change. Its rows after the first keep the gutter blank and the line's own
+/** **A changed line is never cut: it wraps**. Cut at the edge, `+ [ "$(slug '  Trim me  ')" = trim-me ] …` says less
+ *  than the change, and the review is of the change. Its rows after the first keep the gutter blank and the line's own
  *  indentation, so they read as the line going on, on the same ground; and it never slides, being whole. Context stays
- *  one row, cut and slid as before (`diffLineCells`): wrapped, the lines that only place the change would bury it. */
+ *  one row, cut and slid (`diffLineCells`): wrapped, the lines that only place the change would bury it. */
 export const diffLineRows = (l: DiffLine, o: Parameters<typeof diffLineCells>[1]): readonly (readonly Cell[])[] => {
   const room = codeCols(o.to);
   if (oneRow(l, room)) return [diffLineCells(l, l.sign === ' ' ? o : { ...o, from: 0 })];

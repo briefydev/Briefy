@@ -1,9 +1,9 @@
-// Inline code inside a dialog's row, set in the accent (the owner, 2026-09-16: "the content inside the modal has
-// to look good"). The reference CLI draws a plan step's paths and commands in its accent — `LICENSE`,
-// `README.md`, `ls -la` — and the rest of the sentence in the content ink, so the eye finds what the step touches
-// without reading it. The reference has a model to mark them; this reads the two signs a pure function can:
+// Inline code inside a dialog's row, set in the accent. The reference CLI draws a plan step's paths and commands in its
+// accent — `LICENSE`, `README.md`, `ls -la` — and the rest of the sentence in the content ink, so the eye finds what
+// the step touches without reading it. The reference has a model to mark them; this reads the two signs a pure function
+// can:
 // a span in backticks, and a token that looks like a path or a file name. One marker, so a plan step and a card's
-// command are set the same way (R7).
+// command are set the same way.
 import { c, type Cell } from '../paint/model.js';
 import { inkOf, type ChromeInk } from '../theme.js';
 

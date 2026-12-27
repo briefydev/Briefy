@@ -1,9 +1,9 @@
-// The docked supervisor (P6): on every tab, with the one composer inside it, and no worker pane drawing a
+// The docked supervisor: on every tab, with the one composer inside it, and no worker pane drawing a
 // composer or a status line of its own.
 //
-// The owner drove the supervisor as a leaf of the tab's tree and then a worker beside it and could not tell the
-// two apart — "both look like a chat with a line to type into". This file is the assertion that only one of the
-// regions on screen has a line to type into, whatever the tab holds.
+// The supervisor as a leaf of the tab's tree, with a worker beside it, would look the same: two chats with a line to
+// type into. This file is the assertion that only one of the regions on screen has a line to type into, whatever the
+// tab holds.
 import { describe, expect, it } from 'vitest';
 import { rowTexts, wideFrame, withWorker } from '../../evals/frame-fixture.js';
 import { cockpitFrom, dockRowsIn, dockRowsOf } from './cockpit-live.js';
@@ -98,9 +98,9 @@ describe('collapsed, zoomed, and how many rows it takes', () => {
     expect(rows).toHaveLength(DOCK_COLLAPSED);
   });
 
-  // The owner, 2026-09-25: four lines typed on a worker tab showed the last word alone. The fold keeps its one
-  // line in the layout — the panes, and the worker's `stty` with them, never move while you type — and the box
-  // rises over the panes to show the draft whole, up to the composer's six rows.
+  // Four lines typed on a worker tab must not show the last word alone. The fold keeps its one line in the layout — the
+  // panes, and the worker's `stty` with them, never move while you type — and the box rises over the panes to show the
+  // draft whole, up to the composer's six rows.
   const typed = (text: string, size?: FrameInput['size']): FrameInput =>
     framed((x) => ({ ...x, ...(size === undefined ? {} : { size }), ui: { ...x.ui, cockpit: foldDock(x.ui.cockpit) }, editor: { ...x.editor, text, cursor: text.length } }));
   const rectsOf = (f: FrameInput, rise?: number): ReturnType<typeof layout> =>
@@ -189,8 +189,8 @@ describe('collapsed, zoomed, and how many rows it takes', () => {
     expect(dockRows({ want: 99, work: 40 })).toBe(37);
   });
 
-  // The owner, 2026-10-22 ("A"): while you talk to Briefy the dock opens to half the work area — the conversation is the
-  // screen, as in the reference CLIs — and stays so while the answer is read, then goes back to the size you gave it.
+  // While you talk to Briefy the dock opens to half the work area — the conversation is the screen, as in the reference
+  // CLIs — and stays so while the answer is read, then goes back to the size you gave it.
   it('opens to half the work area while you talk, and goes back 20 s after the answer', () => {
     const f = framed();
     const work = workRows(f);

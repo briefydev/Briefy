@@ -1,8 +1,8 @@
-// A task's pane before its worker's first call (S205, the owner's screenshot 21:39): the pane said `nothing yet` for
-// the 24 s a start takes on average, while what it was waiting on, what it would build and how it would be judged
-// were all known. This is that, in the pane's own grammar: the task's line, the start's steps with their clocks — the
-// one under way ticking at the right edge, as a running call's does — the finding the brief carries, and the spec's
-// acceptance lines the moment it is written. The worker's first call replaces it (`stream-pane.ts`).
+// A task's pane before its worker's first call. A start takes 24 s on average, while what it waits on, what it will
+// build and how it will be judged are all known. This is that, in the pane's own grammar: the task's line, the start's
+// steps with their clocks — the one under way ticking at the right edge, as a running call's does — the finding the
+// brief carries, and the spec's acceptance lines the moment it is written. The worker's first call replaces it
+// (`stream-pane.ts`).
 import { parseBriefLine } from '../../core/intent.js';
 import { SPEC_PHASES } from '../../core/words.js';
 import { parseSpec, splitSpec, WHEN_DONE, WORKER_MARK, type Acceptance } from '../../harness/spec.js';
@@ -70,9 +70,9 @@ const findingOf = (task: string, o: { readonly doneWhen: readonly string[]; read
   return rows.length === 0 ? [] : [BLANK, ...rows];
 };
 
-/** **An acceptance line as it reads.** The owner's Done when is stored under one fixed condition (`doneLines`), so its
- *  own words are the line. A line with a condition of its own says both: drawn by its second half alone it read
- *  `· return 1234 or -5; invalid text throws.` (2026-11-27). The mark a review's copy puts on a worker's line is for
+/** **An acceptance line as it reads.** The user's Done when is stored under one fixed condition (`doneLines`), so its
+ *  own words are the line. A line with a condition of its own says both: drawn by its second half alone it would read
+ *  `· return 1234 or -5; invalid text throws.` The mark a review's copy puts on a worker's line is for
  *  the reviewer (`reviewedSpec`), never the reader. */
 const acceptSaid = (a: Acceptance): string => {
   const shall = a.shall.endsWith(WORKER_MARK) ? a.shall.slice(0, -WORKER_MARK.length) : a.shall;

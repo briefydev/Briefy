@@ -1,10 +1,8 @@
-// A reply while it streams (the addendum A1–A2; task row 81, the owner: "the front model pane should look extremely
-// smooth extremely fast"). Recorded frame by frame on the real client, the pane drew a mark before it knew what the
-// mark was — a bare `**`, a backtick, a `-`, a whole `| task | state |` row — and swapped it for its styling a frame
-// later; it numbered a second list item `1.` and then `2.`; it re-aligned a table's columns with every row; it left a
-// half-written word at a row's end and moved it to the next row as it grew; and it folded an answer you had just read
-// down to its first line the moment it finished. Each of those is a thing on the screen changing after it was drawn.
-// The rule here is the one every row above the cursor already kept: **what is drawn stays as it was drawn.**
+// A reply while it streams. A mark drawn before it is known what the mark is — a bare `**`, a backtick, a `-`, a whole
+// `| task | state |` row — and swapped for its styling a frame later; a second list item numbered `1.` and then `2.`; a
+// table's columns re-aligned with every row; a half-written word moved to the next row as it grows; an answer you have
+// just read folded down to its first line the moment it finishes: each of those is a thing on the screen changing after
+// it was drawn. The rule here is the one every row above the cursor keeps: **what is drawn stays as it was drawn.**
 //
 // - Words arrive whole: the flow (`engine/motion.ts`) reveals the answer a few characters a frame, steady whatever the
 //   wire's bursts, and a word still being written is drawn once it is done (or once the stream has paused on it).
@@ -178,12 +176,11 @@ const saidInner = (inner: readonly Inner[]): number => inner.reduce((n, x) => n 
  *  the offer of the next step — behind a fold as tall as the line (the live room, 2026-11-26). */
 const FOLD_AFTER = VOICE.explainedLines + VOICE.explainedLines;
 
-/** **Where the answer folds** (T19 row 6, D12), decided as it streams so nothing shown is ever taken back (task row
- *  81). An answer shows what it is made of — its table, its list, its steps, its note (the owner, 2026-11-26: 59 of
- *  the 72 saved answers that held a table had it behind `why ▸`). Only a long one folds: past `FOLD_AFTER` lines, the
- *  blocks that follow go behind `why ▸` — at a block's start, never inside one, and never straight after a line that
- *  introduces what follows (task row 107). null: the reply folds nothing — it is not that long, or it opens with no
- *  answer of its own (a heading, a list, a command's lines). */
+/** **Where the answer folds**, decided as it streams so nothing shown is ever taken back. An answer shows what it is
+ *  made of — its table, its list, its steps, its note. Only a long one folds: past `FOLD_AFTER` lines, the blocks that
+ *  follow go behind `why ▸` — at a block's start, never inside one, and never straight after a line that introduces
+ *  what follows. null: the reply folds nothing — it is not that long, or it opens with no answer of its
+ *  own (a heading, a list, a command's lines). */
 export const foldAt = (blocks: readonly Block[]): number | null => {
   if (!headed(blocks[0])) return null;
   let said = 0;

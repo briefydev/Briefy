@@ -105,10 +105,10 @@ describe('the strip’s arrows', () => {
   });
 });
 
-// The owner's client at ~124 columns with #804 and #795 open (2026-10-18): the two names overlapped on one row
-// (`#804 ───9─── 795`) and `#795` spilled onto a second row above the pane. Pinned here through the whole way a
-// frame goes — planned, composed, written by the emitter and read back by a terminal — with each agent's own mark,
-// both of which a terminal may draw in two cells (`core/width.ts` EMOJI_FORM).
+// At ~124 columns with #804 and #795 open, the two names must not overlap on one row (`#804 ───9─── 795`) nor `#795`
+// spill onto a second row above the pane. Pinned here through the whole way a frame goes — planned, composed, written
+// by the emitter and read back by a terminal — with each agent's own mark, both of which a terminal may draw in two
+// cells (`core/width.ts` EMOJI_FORM).
 describe('the strip on the real frame, at 100 to 140 columns with two to five tabs', () => {
   const MARKED = [['804', '⬢ #804'], ['795', '✳ #795'], ['801', '✳ #801'], ['812', '⬢ #812'], ['790', '✳ #790']] as const;
   const ROWS = 38;

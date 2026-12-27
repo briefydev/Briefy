@@ -1,9 +1,8 @@
-// The dock's text, in the reference CLI's grammar (the owner, 2026-09-16: "follow the font, spacing of words and
-// lines what the reference CLI uses"; "refer the reference CLI for modal and text, font and cleanliness"). Two
-// golden frames typed from that grammar, not recorded from the renderer: your line `❯ text` on a faint ground,
-// one blank row between every block, a tool's rows dim with the count bold, the reply `⏺ text` wrapped under
-// the glyph's column, the finished turn's `✳ 8s · done 11:35` line, the composer between two dim rules,
-// and the status line under it at a two-space indent — our words, the reference's ink and spacing.
+// The dock's text, in the reference CLI's grammar. Two golden frames typed from that grammar, not recorded from the
+// renderer: your line `❯ text` on a faint ground, one blank row between every block, a tool's rows dim with the count
+// bold, the reply `⏺ text` wrapped under the glyph's column, the finished turn's `✳ 8s · done 11:35` line, the composer
+// between two dim rules, and the status line under it at a two-space indent — our words, the reference's ink and
+// spacing.
 import { describe, expect, it } from 'vitest';
 import { CHAT_TURN, rowTexts, wideFrame } from '../../evals/frame-fixture.js';
 import { cockpitFrom, dockFieldOf } from './cockpit-live.js';
@@ -51,9 +50,8 @@ const dockRows = (f: FrameInput): readonly string[] => {
     .map((row) => row.slice(at.x + CHROME, at.x + at.w - CHROME).trimEnd());
 };
 
-/** The glass's edges span the dock's own field between its sides (the owner, 2026-10-13): the work area less the
- *  dock's border and its column of air each side, where the glass's rounded corners stand — a thin line since
- *  2026-10-14, top and foot alike. */
+/** The glass's edges span the dock's own field between its sides: the work area less the dock's border and its column
+ *  of air each side, where the glass's rounded corners stand — a thin line, top and foot alike. */
 const RIM_120 = '─'.repeat(90);
 const FOOT_120 = '─'.repeat(90);
 const textOf = (l: readonly { readonly text: string }[]): string => l.map((s) => s.text).join('');
@@ -84,7 +82,7 @@ describe('the dock in the reference CLI’s grammar', () => {
       expect.stringMatching(WAYS_IN),
       FOOT_120,
     ]);
-    // The bar is the dock's last row (the owner, 2026-11-26): no row of air under it.
+    // The bar is the dock's last row: no row of air under it.
     const bar = rows.at(-1) ?? '';
     // Facts (slice 6a): the dial, where you are, the gauge and the model — and the dial's key beside its word (the design,
     // 2026-10-22, as the reference CLIs' footers say it).
@@ -141,8 +139,8 @@ describe('the dock in the reference CLI’s grammar', () => {
     expect(reply[1]?.bold).not.toBe(true);
   });
 
-  // No ground of its own (the owner, 2026-12-11): its lines run through the middle of their rows, so a fill under the
-  // whole box stood half a row past both lines on a darker room. Here the room is the terminal's own: nothing painted.
+  // No ground of its own: its lines run through the middle of their rows, so a fill under the whole box would stand
+  // half a row past both lines on a darker room. Here the room is the terminal's own: nothing painted.
   it.each([[120, 40], [80, 24]])('draws the composer\'s edges on the room\'s own ground at %ix%i', (columns, rows) => {
     const view = cockpitFrom(framed(columns, rows));
     const painted = cockpitScreen(view).rows.flatMap((row) => paintRow(row, LOOK));
@@ -160,14 +158,14 @@ describe('the dock in the reference CLI’s grammar', () => {
     const painted = cockpitScreen(view).rows.slice(at.y + 1, at.y + at.h - 1).map((r) => paintRow(r, LOOK));
     const edgeOf = (run: string): (typeof painted)[number][number] | undefined => painted.flat().find((span) => span.text.includes(run));
     expect(edgeOf(`╭${RIM_120}`)?.color).toBe(paintOf(LOOK, 'sheen').color);
-    // The foot in the glass's `track`, never the body's own ink, where it was there and invisible (the owner, 2026-10-14).
+    // The foot in the glass's `track`, never the body's own ink, where it would be there and invisible.
     expect(edgeOf(`╰${FOOT_120}`)?.color).toBe(paintOf(LOOK, 'track').color);
     expect(edgeOf(`╰${FOOT_120}`)?.color).not.toBe(paintOf(LOOK, 'raised').color);
     const hint = painted.find((l) => l.some((span) => span.text.includes(PLACEHOLDER))) ?? [];
     expect(hint.find((span) => span.text.includes(PLACEHOLDER))).toMatchObject({ color: '#848c88' });
     expect(hint.filter((span) => span.text.includes(PLACEHOLDER)).map((span) => span.bg)).toEqual([undefined]);
     const bar = (painted.at(-1) ?? []).filter((span) => span.text.trim() !== '' && !'│└┘'.includes(span.text.trim()));
-    // The owner, 2026-09-24: the mode and the model in the theme's own colour; every other word the one dim step.
+    // The mode and the model in the theme's own colour; every other word the one dim step.
     const warm = paintOf(LOOK, 'accent').color;
     expect(bar.find((span) => span.text.includes('auto-edits'))?.color).toBe(warm);
     expect(bar.find((span) => span.text.includes('front'))?.color).toBe(warm);

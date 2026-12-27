@@ -1,13 +1,12 @@
-// **What a task's card already says** (the owner's glass chat, 2026-10-14). One delegated task reached the conversation
-// six times in four shapes: the model's sentence, the `delegate` call with its `→ implement #N · constraints: …`
-// answer, the compiled block, the card, the row's `ungated` fact, and "Task #N is filed and a worker is on it." The
-// card is the task's one home now (`task-card.ts`); these are the lines it makes redundant, so they draw nothing where
-// they stand:
+// **What a task's card already says**. One delegated task could reach the conversation six times in four shapes: the
+// model's sentence, the `delegate` call with its `→ implement #N · constraints: …` answer, the compiled block, the
+// card, the row's `ungated` fact, and "Task #N is filed and a worker is on it." The card is the task's one home
+// (`task-card.ts`); these are the lines it makes redundant, so they draw nothing where they stand:
 //
 // - the `delegate` call whose answer names a task that has a card — the card is what it filed;
 // - the compiled block — the card is drawn where it stood, and its done-when and limits are the card's oldest facts.
 //
-// A reply is the chat's own words and always stays, as written, however short (the owner's pick, 2026-12-12).
+// A reply is the chat's own words and always stays, as written, however short.
 import type { Keyed } from '../state.js';
 import type { CallPlan } from './call-rows.js';
 import { c, type Row } from '../paint/model.js';

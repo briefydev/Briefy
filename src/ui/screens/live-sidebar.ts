@@ -35,9 +35,9 @@ const stateOf = (f: FrameInput): State => crewOf(f).state;
  *  timeline's words — in place of the adapter id, and a stream gone quiet says so, in words and no colour.
  *  **The gate outranks the call** (fix 5): `verify · test` while the checks run, `review` while the change is
  *  read — the one stage reading every surface shares (`stageOf`). */
-/** …and since the design of 2026-10-22 (the owner's yes, 15:4x): a working row's second line is **its live step** — the
- *  pane's own live line, `Reading wheel.ts…` — where it was the worker's latest speech; a row a card holds says the
- *  question. The board and the dock's row keep the speech (`lastVerbOf`). */
+/** …and a working row's second line is **its live step** — the pane's own live line, `Reading wheel.ts…` — not the
+ *  worker's latest speech; a row a card holds says the question. The board and the dock's row keep the speech
+ *  (`lastVerbOf`). */
 const verbOf = (f: FrameInput, w: WorkerNode): string | null => {
   const asked = f.question?.taskId === w.taskId ? f.question.text : null;
   // Before its first call a working row still says who it is (P16): the adapter, `light` for Briefy's own.

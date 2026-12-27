@@ -1,5 +1,5 @@
-// The words a worker is writing now (`worker.delta`), as the pane draws them before their sentence lands (the owner,
-// 2026-10-21): a note of their own, or the note above carried on. The reducer that keeps them is `live-worker.ts wrote`.
+// The words a worker is writing now (`worker.delta`), as the pane draws them before their sentence lands: a note of
+// their own, or the note above carried on. The reducer that keeps them is `live-worker.ts wrote`.
 import { joinSaid } from '../../core/sentences.js';
 import { noteOf, type Seen, type WorkerInput } from './live-worker.js';
 import { opensObject } from './worker-report.js';

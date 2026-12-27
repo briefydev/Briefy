@@ -6,22 +6,21 @@
 //   gap          one cell after each chip
 //   label        centred, left pad floor(padding / 2) and the remainder on the right
 //   buttons      ` < ` and ` > `, three cells each, only when overflowing and the mouse is captured — four on
-//                Briefy's own strip since task row 80, each counting the tabs out of sight its way: `< 3 `, ` 16>`
+//                Briefy's own strip, each counting the tabs out of sight its way: `< 3 `, ` 16>`
 //   new tab      ` + `, three cells at the right, only when the mouse is captured
 //   status       the right-hand entries reserve their own width plus one
 //
-// Two things the brief gets wrong here and the source settles (the owner's standing rule): there is **no rule
-// between chips** — the gap is a space — and the focused chip is **contrast on the accent**, not `text` on
-// `activeRowBg`. The `…` at either end is not part of a chip: it is one cell drawn over whatever is under it,
-// which is why a clipped last label reads `sch…` where the chip alone would have said `sche`.
+// Two things the brief gets wrong here and the source settles: there is **no rule between chips** — the gap is a space
+// — and the focused chip is **contrast on the accent**, not `text` on `activeRowBg`. The `…` at either end is not part
+// of a chip: it is one cell drawn over whatever is under it, which is why a clipped last label reads `sch…` where the
+// chip alone would have said `sche`.
 //
-// **Nothing on the strip wears a ground** (the owner, 2026-11-28: "the tabs are growing vertically"). The strip is the
-// screen's top row, and a terminal that paints its window's padding with the edge cells' own ground (Ghostty's
-// `window-padding-color = extend`) carried the band and every chip's fill up into that padding — taller the more
-// padding there was, and `window-padding-balance` changes that with the window's height. Nothing here can keep a fill
-// off the padding, so there is none to carry: a tab is its label in the quiet ink, and the one with the keys is the
-// accent in bold — what its fill already degraded to below 256 colours (`paint/model.ts` `onaccent`). The six numbers
-// above are as they were, and so is every hit column: only what a cell wears changed.
+// **Nothing on the strip wears a ground**. The strip is the screen's top row, and a terminal that paints its window's
+// padding with the edge cells' own ground (Ghostty's `window-padding-color = extend`) would carry a band and every
+// chip's fill up into that padding — taller the more padding there was, and `window-padding-balance` changes that with
+// the window's height. Nothing here can keep a fill off the padding, so there is none to carry: a tab is its label in
+// the quiet ink, and the one with the keys is the accent in bold — what its fill already degraded to below 256 colours
+// (`paint/model.ts` `onaccent`). The six numbers above and every hit column stand without a fill.
 import { takeCells } from '../paint/lay.js';
 import { groundOf, inkOf } from '../theme.js';
 import { c, widthOf, type Cell, type Ink, type Pen, type Row } from '../paint/model.js';
@@ -34,7 +33,7 @@ export type Tab = {
   readonly id: string;
   readonly active?: boolean;
   readonly zoomed?: boolean;
-  /** A tab the owner renamed: its own ink, and bold when it also has the keys. */
+  /** A tab the user renamed: its own ink, and bold when it also has the keys. */
   readonly custom?: boolean;
   /** A card waits on this tab's task and is not drawn (`card-home.ts`): the chip wears the warn ink. */
   readonly asks?: boolean;
@@ -88,10 +87,9 @@ const MORE = '…';
 const LEFT_BUTTON = ' < ';
 const RIGHT_BUTTON = ' > ';
 const NEW_TAB = ' + ';
-/** `≡`, one cell, in the face the terminal's own font draws: ⚙ is not in JetBrains Mono, Ghostty's default and the
- *  owner's, so it came from Menlo and sat smaller and lower than the `✕` beside it (the owner, task row 100). A lone
- *  glyph read as a speck (owner, 2026-10-02) — so it wears a word and a chip like the tabs', which is what makes it
- *  big enough to see and to hit. */
+/** `≡`, one cell, in the face the terminal's own font draws: ⚙ is not in JetBrains Mono, Ghostty's default, so it would
+ *  come from Menlo and sit smaller and lower than the `✕` beside it. A lone glyph reads as a speck — so it wears a word
+ *  and a chip like the tabs', which is what makes it big enough to see and to hit. */
 const GEAR = ' ≡ settings ';
 /** The agents chip: a word on a chip like the gear's, so it reads as a thing to press and not as a tab. */
 const AGENTS = ' ▸ agents ';
@@ -275,7 +273,7 @@ const ownWear = (state: 'shut' | 'open'): Wear => (state === 'open' ? HERE : { i
 type RightChip = Wear & { readonly id: string; readonly text: string; readonly mark?: Ink };
 
 /** A chip that opens something of Briefy's — the gear, `▸ agents` — shut or open. */
-/** Its glyph wears the theme's accent, as `+ new`'s `+` does (the owner, task row 100), shut or open. */
+/** Its glyph wears the theme's accent, as `+ new`'s `+` does, shut or open. */
 const ownChip = (id: string, text: string, state: 'shut' | 'open'): RightChip => ({ id, text, ...ownWear(state), mark: inkOf('accent') });
 
 /** The gear, shut or open. */

@@ -1,24 +1,19 @@
-// The action bar (§1): one row of words under the composer, at the foot of the work area.
+// The action bar: one row of words under the composer, at the foot of the work area.
 //
-// **It was a key table.** `^A ? keys  ^A a attach #60` — three chords, a caret notation nobody says out loud,
-// and not one fact about the work. The owner read it and asked for the reference's own shape instead: the
-// state and the cost, in words. So this row is now a **status line** of facts (UI slice 6a, design 286) — the dial,
+// **It is no key table.** `^A ? keys  ^A a attach #60` would be three chords, a caret notation nobody says out loud, and
+// not one fact about the work. This row is a **status line** of facts, the state and the cost in words — the dial,
 // the selected worker's state and its clock, and, right-aligned, a context gauge with the model and the spend. The
 // keys are the `?` overlay's (`screens/keys.ts keysModal`); no key strip stands on this row.
 //
-// This file only *draws*. Every word and every number on the row comes from `ui/status.ts`, which is their one
-// owner (R7); what is left here is the arithmetic of a row that must fit — which part goes first when the work
-// area narrows, and where each clickable word landed so the hit test finds it in the columns the frame drew it
-// in (E35's rule).
+// This file only *draws*. Every word and every number on the row comes from `ui/status.ts`, which is their one owner;
+// what is left here is the arithmetic of a row that must fit — which part goes first when the work area narrows, and
+// where each clickable word landed so the hit test finds it in the columns the frame drew it in.
 //
-// No ground. It is a row of words, not a strip: a block of another colour under a bordered pane is a box inside
-// a box, and that is the one thing §12's seven frames forbid outright.
+// No ground. It is a row of words, not a strip: a block of another colour under a bordered pane is a box inside a box.
 //
-// **A two-space indent, a dim step, and three facts in colour.** The reference's status line was
-// `  ⏸ manual mode on · ? for shortcuts` under the composer's second rule (the owner, 2026-09-16) — the fact kept,
-// the hint not (slice 6a). The row was one
-// dim ink end to end until the owner read it again (2026-09-24: "looks bad UI and outdated"): the dial and the model
-// now wear the theme's one warm hue, the branch is green, and the gauge is a line in two inks — the three things
+// **A two-space indent, a dim step, and three facts in colour.** The reference's status line is `  ⏸ manual mode on · ?
+// for shortcuts` under the composer's second rule: the fact is kept, the hint not. The dial and the model wear the
+// theme's one warm hue, the branch is green, and the gauge is a line in two inks — the three things
 // you glance down for. Every other word keeps the dim step, so the row still reads as one quiet line.
 import { between, cellsWide, clipWhole } from '../paint/lay.js';
 import { inkOf } from '../theme.js';
@@ -55,10 +50,10 @@ const LADDER: readonly Shed[] = ['keys', 'hint', 'billed', 'model', 'duration', 
  *  that terminal are not standing hints: they go after everything but the dial's word, the state included, so the
  *  one key that matters there is the last a short bar gives up (2026-10-01). */
 const WAITING_LADDER: readonly Shed[] = ['keys', 'billed', 'model', 'duration', 'next', 'day', 'spend', 'update', 'calm', 'crew', 'gauge', 'limit', 'state', 'hint', 'word'];
-/** **Prose goes before facts; a mode does not** (the owner, 2026-10-16). A hint that says what Enter does right now is a
- *  mode, like the dial's word — the shell's `! shell` (Enter runs a command on this machine) and a rule's (Enter saves a
- *  rule), marked `last` in `status.ts` — so it is kept after the facts, with news that waits for you and the way out of
- *  a terminal you hold. Every other hint is prose and is the first thing the bar gives up, before any fact. */
+/** **Prose goes before facts; a mode does not**. A hint that says what Enter does right now is a mode, like the dial's
+ *  word — the shell's `! shell` (Enter runs a command on this machine) and a rule's (Enter saves a rule), marked `last`
+ *  in `status.ts` — so it is kept after the facts, with news that waits for you and the way out of a terminal you hold.
+ *  Every other hint is prose and is the first thing the bar gives up, before any fact. */
 const ladderOf = (s: StatusLine): readonly Shed[] => (s.hint.waits === true || s.hint.last === true ? WAITING_LADDER : LADDER);
 
 /** Two columns between two groups of words: enough that they read as two things and not as one long one. */
@@ -73,7 +68,7 @@ const GAUGE_CELLS = 6;
 const quiet = (text: string): Cell => c(inkOf('overlay1'), text);
 /** The theme's one warm hue: the dial, the model, and what the window has used. */
 const warm = (text: string): Cell => c(inkOf('accent'), text);
-/** The branch (the owner, 2026-09-24: "branch name should be green"). */
+/** The branch, in green. */
 const green = (text: string): Cell => c(inkOf('green'), text);
 /** What the window has left: a step under the words, so the used part is what reads. */
 const faint = (text: string): Cell => c(inkOf('overlay0'), text);
@@ -157,9 +152,8 @@ const rightOf = (s: StatusLine, gone: ReadonlySet<Shed>): readonly Part[] => [
   ...(gone.has('update') || s.update === undefined ? [] : [{ item: 'update' as const, cells: [pillOf(s.update)], sep: GAP }]),
 ];
 
-/** **The update pill** (the owner, 2026-12-11: Ghostty's, "in the bottom right of the terminal nice looking"): a capsule
- *  at the row's very end — the accent's own ground where there is news for you, a quiet chip while it downloads and
- *  waits for its restart, the warning's where it failed. A press runs `/update`, or
+/** **The update pill**: a capsule at the row's very end — the accent's own ground where there is news for you, a quiet
+ *  chip while it downloads and waits for its restart, the warning's where it failed. A press runs `/update`, or
  *  `/update agents` where it counts agent updates. */
 const PILL: Readonly<Record<UpdateShown['kind'], { readonly mark: string; readonly ink: Ink; readonly surface: Surface; readonly loud?: true }>> = {
   out: { mark: GLYPH.take, ink: 'onaccent', surface: 'spot', loud: true },
@@ -176,8 +170,8 @@ const pillOf = (u: UpdateShown): Cell => {
 };
 
 /** **The bar on the screen's last row** keeps no ground: a terminal that paints its margin with the edge row's ground
- *  (the owner's Ghostty, `window-padding-color = extend`) drew the filled pill there stretched down into it, 2026-12-11.
- *  A capsule's words take its ground's colour instead. */
+ *  (Ghostty's `window-padding-color = extend`) would draw a filled pill there stretched down into it. A capsule's words
+ *  take its ground's colour instead. */
 const BARE: Partial<Readonly<Record<Surface, Ink>>> = { spot: 'accent' };
 const bare = (cell: Cell): Cell => {
   if (cell.surface === undefined) return cell;
@@ -240,8 +234,8 @@ const laid = (s: StatusLine, gone: ReadonlySet<Shed>, room: number): { readonly 
   return { bar: { cells: between([...l.cells, ...pad, ...r.cells], 0, room), spans: spans.filter((sp) => sp.to <= room) }, wants };
 };
 
-/** The row cut to the room. It starts in the column `❯` does (the owner, 2026-10-01: "it should start from left"):
- *  the reference's two-column indent read as the line drifting right under a prompt flush with the edge. */
+/** The row cut to the room. It starts in the column `❯` does: the reference's two-column indent would read as the line
+ *  drifting right under a prompt flush with the edge. */
 const cut = (bar: ActionBar, room: number): ActionBar => ({ cells: between(bar.cells, 0, room), spans: bar.spans.filter((span) => span.to <= room) });
 
 /** The bar, and where each of its words landed. */
@@ -249,8 +243,7 @@ export const actionBar = (s: StatusLine, room: number): ActionBar => {
   const width = Math.max(0, room);
   const gone = new Set<Shed>();
   // The way out of a terminal you hold is given up after the state, so a short bar never loses the key that matters
-  // there (it lost `ctrl+q to detach` first: the owner's 2026-10-01 screenshot; `ctrl+q briefy` since task row 64). Out of it, a standing offer is still
-  // the first thing given up (P2): moved later, it cost the spend on every recorded screen.
+  // there. Out of it, a standing offer is the first thing given up: moved later, it would cost the spend.
   for (const step of ladderOf(s)) {
     const tried = laid(s, gone, width);
     if (tried.wants <= width) return cut(tried.bar, room);

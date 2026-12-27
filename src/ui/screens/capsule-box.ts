@@ -1,9 +1,9 @@
-// **The capsule's glass** (`capsule.ts`, the owner's design 2026-10-13): `+`'s box as one floating bar of frosted glass —
-// the usage card's rounded rim (`glass-box.ts`): a lit top edge, quiet sides and foot — centred over the screen, with its
-// status line under it. It stands where its tallest state fits, so the panel grows down out of the bar and never moves it.
-// It wipes the words under it and keeps the room's own ground (the owner, 2026-12-11): its lines run through the middle
-// of their cells, so a body on `raise` left half a row of the darker room inside every edge ("black padding inside"),
-// and a shadow column on `sink` read as a black bar stuck to the rim.
+// **The capsule's glass** (`capsule.ts`): `+`'s box as one floating bar of frosted glass — the usage card's rounded rim
+// (`glass-box.ts`): a lit top edge, quiet sides and foot — centred over the screen, with its status line under it. It
+// stands where its tallest state fits, so the panel grows down out of the bar and never moves it. It wipes the words
+// under it and keeps the room's own ground: its lines run through the middle of their cells, so a body on `raise` would
+// leave half a row of the darker room inside every edge, and a shadow column on `sink` would read as a black bar stuck
+// to the rim.
 //
 //     ╭──────────────────────────────────────────────╮
 //     │ ◆ Briefy ⌄  fix the login redirect loop▌   ↵ │
@@ -11,7 +11,7 @@
 //       ‹ opus-5-5 › · medium · ▸ you merge
 //
 // What each part of a row stands for is said by the builder (`zones`, `capsule-modal.ts`) and read back by the pointer
-// off the very rows drawn here (M1).
+// off the very rows drawn here.
 import type { Cell } from '../paint/model.js';
 import type { Canvas } from './canvas.js';
 import type { Modal } from './cockpit.js';

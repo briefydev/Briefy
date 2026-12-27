@@ -24,7 +24,7 @@ const SLOT_CELLS = 4;
  *  belong to it: `failed` under `done` is how a task that died reads as one that worked (§13). */
 export type Group = 'needs you' | 'working' | 'queued' | 'ready' | 'failed' | 'done';
 
-/** `ready` sits above `queued`: work awaiting your decision outranks work not started (the owner, 2026-08-31). */
+/** `ready` sits above `queued`: work awaiting your decision outranks work not started. */
 export const GROUPS: readonly Group[] = ['needs you', 'working', 'ready', 'queued', 'failed', 'done'];
 
 /** The ink each state wears (plan.md 31.3): queued is `t4`, the quietest step — work that has not started is
@@ -230,8 +230,8 @@ const fieldRow = (f: Card['fields'][number]): Row => row('warn', [p('   '), c('t
  *  names its consequences must name them wherever it is answered, not only on the floor). */
 export type Choice = Hint & { readonly quiet?: boolean; readonly focused?: boolean; readonly cost?: string };
 
-/** `#14 asks` when the card belongs to a task; the asker's own name when it does not — `# asks` named nothing,
- *  which read as a broken screen (R27, the owner's screenshot). */
+/** `#14 asks` when the card belongs to a task; the asker's own name when it does not — `# asks` would name nothing and
+ *  read as a broken screen. */
 const askRow = (v: Card): Row => {
   const b = build('warn').put('plain', ' ').put('warn', GLYPH.needsYou).put('plain', ' ').put('t1', `${v.id === '' ? (v.who === '' || v.who === undefined ? 'briefy' : v.who) : `#${v.id}`} asks`);
   if (v.from !== undefined && v.from !== '') b.put('t3', ' · ').put('t2', v.from);

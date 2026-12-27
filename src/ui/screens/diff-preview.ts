@@ -1,7 +1,7 @@
 // The Changes tab's preview of the file picked in its list (`diff.ts drawChanges`), on the rows its lines take. A long
-// changed line wraps there (the owner, 2026-11-28: "wrap lines there"; `edit-diff.ts diffLineRows`), so the preview is
-// counted in rows, never lines: where it is scrolled to, how much of it there is and how far it slides are all read off
-// one index of where each line's rows begin, laid out once a file and a width (split out of `diff.ts` at its cap, R6).
+// changed line wraps there (`edit-diff.ts diffLineRows`), so the preview is counted in rows, never lines: where it is
+// scrolled to, how much of it there is and how far it slides are all read off one index of where each line's rows
+// begin, laid out once a file and a width (split out of `diff.ts` at its cap).
 import { row, type Row } from '../paint/model.js';
 import type { ReviewHunk } from '../review.js';
 import { diffLineRowCount, diffLineRows, langOf, overOf, parseDiffLine, type DiffLine } from './edit-diff.js';

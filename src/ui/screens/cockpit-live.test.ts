@@ -158,18 +158,15 @@ describe('the cockpit, built from what the client holds', () => {
   });
 });
 
-// P5 — **the two `working` rows for one task.** After `/kill 7` the sidebar showed two rows for task #7 — one
-// per adapter — and both read `working`. The owner's own store settled which of the two candidate causes it was:
-// task #7 started on the first adapter, that adapter answered a `no-start` ("produced nothing — not logged in"),
-// and the second took the task **434 ms later**, the first having spent `input 0, output 0`. It was never two
-// live workers; it was a handover whose first row never left. The reducer was right all along (`tree.ts` marks
-// the replaced worker `rotated`); the sidebar mapped `rotated` to `working` and drew every worker the tree had
-// ever held. Eleven tasks in that store have the same shape, each with a `no-start` before its second start.
-// The adapter ids here are the harness's own neutral ones (R18); the events are the logged ones otherwise.
+// **One row for a task handed over, never two that read `working`.** A task starts on the first adapter, that adapter
+// answers a `no-start` ("produced nothing — not logged in"), and the second takes the task at once. These are
+// not two live workers but a handover, and the first row must leave: `tree.ts` marks the replaced worker `rotated`,
+// which the sidebar must not read as `working`. The adapter ids here are the harness's own neutral ones; the events are
+// logged ones otherwise.
 describe('a task has one live worker row (P5)', () => {
   const REPO = '/tmp/freshdir';
   const at = 1_788_080_273_000;
-  /** The two `task.started` and the `no-start` between them, in the shape the owner's log holds them. */
+  /** The two `task.started` and the `no-start` between them, in the shape a real log holds them. */
   const HANDOVER: readonly Stamped[] = [
     { type: 'task.created', taskId: '7', brief: 'add a title line to notes.txt', compiled: null, seq: 483, at, repo: REPO },
     { type: 'task.started', taskId: '7', workerId: 'raw-openai-2', adapter: 'raw-openai', cwd: '', rulesHash: '', cardHash: '', reason: 'unused in the window', light: false, seq: 489, at: at + 72, repo: REPO },
@@ -196,8 +193,8 @@ describe('a task has one live worker row (P5)', () => {
   });
 
   it('still shows one row when a client reconnects — the board restores it, the tail replays the handover', () => {
-    // The owner's screenshot had the adapter that *took* the task **first**: `restoreTree` seeds it from the board before the replayed
-    // `task.started` re-creates the retired one behind it. That ordering is what identified the frame.
+    // The adapter that *took* the task stands **first**: `restoreTree` seeds it from the board before the replayed
+    // `task.started` re-creates the retired one behind it.
     const tree = HANDOVER.slice(1).reduce(reduceTree, restoreTree(BOARD));
     expect(Object.keys(tree.workers)).toEqual(['raw-ollama-3', 'raw-openai-2']);
     expect(rowsOf(tree)).toEqual(['freshdir · 7 working raw-ollama']);
@@ -210,9 +207,9 @@ describe('a task has one live worker row (P5)', () => {
     expect(rowsOf(tree, ['7'])).toEqual(['freshdir · 7 stopping raw-ollama']);
   });
 
-  // Row 20 (the owner, 2026-09-16): "it should be there until a user removes it, that's the whole point, since each
-  // worker has a diff". A row that stopped because you asked it to used to leave the crew on the outcome (P5); now
-  // no finished row leaves on its own. It wears its own word — `failed`, not `blocked`: nothing is waiting on you.
+  // A finished row stays until the user removes it, since each worker has a diff: none leaves on its own, a row that
+  // stopped because you asked it to included. It wears its own word — `failed`, not `blocked`: nothing is waiting on
+  // you.
   it('keeps the row once the worker it was told to stop has stopped, wearing stopped — a kill is not a failure (T66 row 2)', () => {
     const ended = (message: string) => reduceTree(HANDOVER.reduce(reduceTree, emptyTree()), { type: 'task.failed', taskId: '7', message, seq: 494, at: at + 9_000, repo: REPO });
     expect(rowsOf(ended('killed by you: stopped with /kill'), ['7'])).toEqual(['freshdir · 7 stopped raw-ollama']);
@@ -322,8 +319,8 @@ describe('a light worker says so on its second line (P16)', () => {
   });
 });
 
-// A room's row is `running` and its worker `working` whatever its CLI does: the sidebar read `working · quiet 28m` over
-// a CLI that had closed (the owner's screenshot, 2026-10-01). It says the room's own head word now.
+// A room's row is `running` and its worker `working` whatever its CLI does, so the sidebar would read `working · quiet
+// 28m` over a CLI that has closed. It says the room's own head word.
 describe('a room says its own state in the sidebar, never a worker clock (2026-10-01)', () => {
   const at = 1_788_080_273_000;
   const events = (detail: string): readonly Stamped[] => [

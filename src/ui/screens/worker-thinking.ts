@@ -1,6 +1,6 @@
-// A worker's thought on its pane (the owner, 2026-10-21: the reference CLIs' way, never Codex's): while it thinks, the
-// status row's word; once the stretch ends, one quiet line saying how long and what about — `Thought for 6s · the
-// budget mismatch`. Timed by the one thinking clock the chat's front row reads (`ui/thinking.ts`), never a second.
+// A worker's thought on its pane (the reference CLIs' way, never Codex's): while it thinks, the status row's word; once
+// the stretch ends, one quiet line saying how long and what about — `Thought for 6s · the budget mismatch`. Timed by
+// the one thinking clock the chat's front row reads (`ui/thinking.ts`), never a second.
 import type { Stamped } from '../../core/events.js';
 import { clipWords } from '../paint/lay.js';
 import { shortClock } from '../paint/units.js';

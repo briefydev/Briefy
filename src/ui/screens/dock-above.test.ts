@@ -104,10 +104,9 @@ describe('a toast the dock’s conversation already shows is not said twice (tas
   });
 });
 
-// The owner, 2026-10-05: "this notification div is so ugly and truncated and appears thrice". One refusal pressed three
-// times is one toast counted; a refusal wears `✕` rather than `rejected:`; a long one wraps to a second row.
-// Task row 117: a failure in the corner goes when the conversation shows its card — read whole, never by a title many
-// failures share, and never while scrolled back, where an older card in the same words is not this one.
+// One refusal pressed three times is one toast counted; a refusal wears `✕` rather than `rejected:`; a long one wraps
+// to a second row. A failure in the corner goes when the conversation shows its card — read whole, never
+// by a title many failures share, and never while scrolled back, where an older card in the same words is not this one.
 describe('a failure the conversation already shows', () => {
   const card = (message: string): readonly (readonly Cell[])[] => faultCard(message, 80);
   const BUG = 'handler threw: boom';

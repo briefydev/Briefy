@@ -55,8 +55,8 @@ const TEXT_AT = BAR.length + ID_AT + KIND_AT;
 
 /** One entry of the walk, whichever list it is in: the bar, the id, the word that says what kind of thing it is,
  *  and what it says. The two lists differ only in that word and in what rides the right margin — writing the
- *  builder twice is how the two came to disagree about their own columns (R7). **The text wraps under itself**:
- *  cut at the margin, "WHEN the app is built and served from dist/, T" was all a rule said (owner, 2026-10-07). */
+ *  builder twice is how the two came to disagree about their own columns. **The text wraps under itself**: cut at the
+ *  margin, "WHEN the app is built and served from dist/, T" would be all a rule says. */
 const walkRows = (o: { readonly on: boolean; readonly id: string; readonly kind: string; readonly text: string; readonly right: string; readonly width: number }): readonly Row[] => {
   const ground = o.on ? 'raise' : 'base';
   const ink = o.on ? 't1' : 't2';

@@ -44,7 +44,7 @@ import type { StatusLine } from '../status.js';
 import type { ImageProtocol } from '../paint/image.js';
 
 /** One drawn line: its spans, what it stands for, and the row it was painted from where there was one (E60 reads inks). */
-export type Painted = { readonly line: Line; readonly hit: RowHit | null; readonly row?: Row; /** A picture placed at this row (T18 row 9): the painter draws it after the text, at the column the row says. */ readonly picture?: Row['picture']; /** The row the developer types into. Marked so a keystroke can repaint one row instead of replanning the whole frame (2.1d ii). */ readonly composer?: true; /** The column this row leaves the terminal's own cursor at, shown: a worker's screen, attached. */ readonly caret?: number; /** The row's own ground, so the pad that fills it to the terminal's width has a colour even when the row has no spans (2.1b iii). */ readonly bg?: string; /** Drawn from the window's own left edge, gutter and all: the floor's rows, so the rail's block starts where the window does (the owner, 2026-09-06). */ readonly bleed?: true };
+export type Painted = { readonly line: Line; readonly hit: RowHit | null; readonly row?: Row; /** A picture placed at this row (T18 row 9): the painter draws it after the text, at the column the row says. */ readonly picture?: Row['picture']; /** The row the developer types into. Marked so a keystroke can repaint one row instead of replanning the whole frame (2.1d ii). */ readonly composer?: true; /** The column this row leaves the terminal's own cursor at, shown: a worker's screen, attached. */ readonly caret?: number; /** The row's own ground, so the pad that fills it to the terminal's width has a colour even when the row has no spans (2.1b iii). */ readonly bg?: string; /** Drawn from the window's own left edge, gutter and all: the floor's rows, so the rail's block starts where the window does. */ readonly bleed?: true };
 
 export type FrameInput = {
   readonly size: { readonly rows: number; readonly columns: number };
@@ -135,8 +135,8 @@ const full = (rows: readonly Row[], f: FrameInput): readonly Painted[] => {
   return [...drawn, ...Array.from({ length: Math.max(0, f.size.rows - drawn.length) }, blank(f.look))];
 };
 
-/** The room's task rows and live blocks share a third of the height; the conversation keeps the rest (the owner,
- *  2026-09-02: eight ready rows, two queued and two blocks took seventy percent of the screen). */
+/** The room's task rows and live blocks share a third of the height; the conversation keeps the rest: eight ready rows,
+ *  two queued and two blocks would take seventy percent of the screen. */
 /** Conversation rows get whatever the banner, the tasks, the composer and the hint bar leave. */
 /** The cockpit, full-bleed: the sidebar is a region with its own ground, and a gutter under it shifted every
  *  column right by one and ate the last (found by driving it, R27). It is the surface — there is no other. */

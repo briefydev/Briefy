@@ -96,12 +96,11 @@ const lineRows = (call: Call): readonly Row[] =>
 /** The columns a note's own words keep, under the dot: the glyph and the space after it. */
 const UNDER_DOT = 2;
 
-/** **A note is prose, and prose is the reply's** (the drive's row 8; the owner, 2026-10-22: "i still dont see worker
- *  conversation like agent conversation"). A worker's own words are not a call: they take the dot and then as many
- *  rows as the words need. They were wrapped plain, so `the bare \`.cursor/rules\` file` showed its backticks and
- *  `**not**` its stars; now they are laid out by the reply's own blocks (`reply.ts`), as the chat's answer is — a code
+/** **A note is prose, and prose is the reply's**. A worker's own words are not a call: they take the dot and then as
+ *  many rows as the words need. Wrapped plain, `the bare \`.cursor/rules\` file` would show its backticks and `**not**`
+ *  its stars, so they are laid out by the reply's own blocks (`reply.ts`), as the chat's answer is — a code
  *  span in the accent, a list numbered, a fence sunken — and words still being written by its streaming parse
- *  (`streamed.ts`), which draws an open mark as what it opens, so the sentence that lands takes nothing back (R7). */
+ *  (`streamed.ts`), which draws an open mark as what it opens, so the sentence that lands takes nothing back. */
 const noteRows = (call: Call): readonly Row[] => {
   const ink = call.ink ?? 't2';
   const said = call.subject.map((cell) => cell.text).join('').trimEnd();
@@ -205,8 +204,8 @@ export const MARGIN = 3;
 
 /** `✳ thinking   4s   1.2k   esc to interrupt` — never a bare spinner: always the elapsed time, the spend and
  *  the way out (the page's Never table). The glyph is the caller's, because the live one turns. It stands at the
- *  first column like every glyph that opens a block (the owner, 2026-09-16): it is the row the finished turn's
- *  `✳ 8s · 1.2k · done 11:35` settles into, and the two must not sit in different columns. */
+ *  first column like every glyph that opens a block: it is the row the finished turn's `✳ 8s · 1.2k · done 11:35`
+ *  settles into, and the two must not sit in different columns. */
 /** `hint` is the trailing word: Esc interrupts the turn you are watching, and in a worker's own pane it
  *  interrupts nothing — the keys there are the cockpit's, so that pane passes `''` and the row ends at the
  *  spend (P1). */

@@ -26,9 +26,9 @@ export type Viewed = ScreenView | Opened;
 export type Ask = { readonly kind: Opened['kind']; readonly arg: string; readonly at: number; readonly filter?: string; readonly searching?: boolean; readonly scrolling?: boolean };
 
 /** The view as it is drawn: a memory list with its bar where the keys and the pointer left it (`ui.surface.at`).
- *  The daemon's answer comes with the bar on its first row, and nothing put the walk back on it — `↑↓` and a press
- *  moved a bar nobody saw, and `d` then forgot a row the bar was not drawn on (owner, 2026-10-07). One owner for
- *  the dialog, the reader and the pointer, because the pointer's map of rows moves with the bar's note line. */
+ *  The daemon's answer comes with the bar on its first row, and unless the walk is put back on it `↑↓` and a press move
+ *  a bar nobody sees, and `d` forgets a row the bar is not drawn on. One owner for the dialog, the reader and the
+ *  pointer, because the pointer's map of rows moves with the bar's note line. */
 export const barred = (v: Viewed, surface: Ask | null): Viewed => {
   if (v.kind !== 'memory' || surface?.kind !== 'memory') return v;
   const query = surface.filter?.toLowerCase() ?? '';
@@ -40,9 +40,9 @@ export const barred = (v: Viewed, surface: Ask | null): Viewed => {
 const OPENED: ReadonlySet<string> = new Set<Opened['kind']>(['report', 'memory']);
 export const isOpened = (v: Viewed | null): v is Opened => v !== null && OPENED.has(v.kind);
 
-/** The screen a view draws as — **one owner** (R7). Three surfaces read it: the cockpit's dialog, the reader's
- *  linear text, and `briefy screens`. Leaving any of them to map the kinds itself is how `/why`
- *  came to announce nothing at all in reader mode (R20 review, blocker). */
+/** The screen a view draws as — **one owner**. Three surfaces read it: the cockpit's dialog, the reader's
+ *  linear text, and `briefy screens`. Leaving any of them to map the kinds itself is how one comes to announce nothing
+ *  at all in reader mode. */
 /** Which entry of the memory list each drawn row is, so a press walks the bar to the row under the pointer
  *  (M1). Empty for every other view: they hold no list, and their own actions are the chords on their footer. */
 export const walkOf = (v: Viewed, width?: number): readonly (number | null)[] => (v.kind === 'memory' ? memoryScreen(v.memory, width).walk : []);

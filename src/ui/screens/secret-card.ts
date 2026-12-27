@@ -1,9 +1,7 @@
-// **A key is typed inside its own card** (task row 125; the owner: "while asking for api key for any flow, the modal itself
-// should have a composer (its very very important)"). A secret card — an API key, a token, a password — drew its question
-// and a "Type your answer" row while the key went into the composer under it, two places to look at for one line. Now the
-// card holds the field: what it asks in bold, where to get one quiet under it, and the line you type into as dots with its
-// caret. The keys still reach the one editor (`lines.ts secretTakes` routes its line to the card), so paste and editing
-// are the composer's own; only where it is drawn moved.
+// **A key is typed inside its own card**. A secret card — an API key, a token, a password — with the key going into the
+// composer under it would be two places to look at for one line. So the card holds the field: what it asks in bold,
+// where to get one quiet under it, and the line you type into as dots with its caret. The keys still reach the one
+// editor (`lines.ts secretTakes` routes its line to the card), so paste and editing are the composer's own.
 import { c, type Cell } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import { BLANK, chipsRow, quiet, sentence, type Key } from './dialog.js';
@@ -23,11 +21,11 @@ const KEYS: readonly Key[] = [
   { key: 'esc', word: 'back' },
 ];
 
-/** **The page that makes the key, as a link** (the owner, 2026-11-27: "extremely smooth with links"): each whole web
- *  address the card says, in the link's ink. Its `https://` is what a terminal finds to open — the cockpit's canvas
- *  keeps a column's ink and no hyperlink (`canvas.ts Mark`), so the cell's own `link` is read only where a row is
- *  painted as it was built. Only an address said whole on one row: a part of one cut at a narrow card's edge would open
- *  another page. The mark that ends its sentence is the sentence's, never the address's. */
+/** **The page that makes the key, as a link**: each whole web address the card says, in the link's ink. Its `https://`
+ *  is what a terminal finds to open — the cockpit's canvas keeps a column's ink and no hyperlink (`canvas.ts Mark`), so
+ *  the cell's own `link` is read only where a row is painted as it was built. Only an address said whole on one row: a
+ *  part of one cut at a narrow card's edge would open another page. The mark that ends its sentence is the sentence's,
+ *  never the address's. */
 const ADDRESS = /(https:\/\/\S*[^\s.,;:!?)\]}'"’”])/u;
 const linked = (rows: readonly (readonly Cell[])[], text: string): readonly (readonly Cell[])[] => {
   const whole = new Set(text.match(new RegExp(ADDRESS.source, 'gu')) ?? []);

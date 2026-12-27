@@ -45,7 +45,7 @@ const TONES: Readonly<Record<string, Tone>> = { note: 'note', tip: 'tip', import
 type Wear = { readonly base: Ink; bold: number; italic: number; struck: number; from: number; href: string; readonly out: Cell[] };
 
 /** A cell in what the words around it wear. Inline code keeps the accent and bold is bold, as the reference CLI sets
- *  them inside a reply (the owner, 2026-09-16); words struck through are the quiet step, their marks gone. */
+ *  them inside a reply; words struck through are the quiet step, their marks gone. */
 const worn = (w: Wear, cell: Cell): Cell => {
   const inked = w.struck > 0 ? { ...cell, ink: 't4' as const } : cell;
   if (w.bold === 0 && w.italic === 0) return inked;
@@ -90,8 +90,8 @@ const INLINE: Readonly<Record<string, (w: Wear, t: Token) => void>> = {
 };
 
 /** **One line's words → runs**: code and a reference in the accent, bold in bold, italic in italic, the rest prose —
- *  bright and not bold (`prose`, the owner's glass chat, 2026-10-14: grey words on a dark room read as vague). `_` is
- *  italic only outside a word, as CommonMark has it: `OPENAI_API_KEY` keeps both underscores (task row 104). */
+ *  bright and not bold (`prose`: grey words on a dark room read as vague). `_` is italic only outside a word, as
+ *  CommonMark has it: `OPENAI_API_KEY` keeps both underscores. */
 const runsOf = (line: string, o: { readonly base?: Ink; readonly firm?: true } = {}): readonly Cell[] => {
   const w: Wear = { base: o.base ?? 'prose', bold: o.firm === true ? 1 : 0, italic: 0, struck: 0, from: 0, href: '', out: [] };
   for (const t of READER.parseInline(line, {})[0]?.children ?? []) INLINE[t.type]?.(w, t);

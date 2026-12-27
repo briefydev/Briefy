@@ -1,6 +1,5 @@
-// Row 59 (the owner, 2026-10-04: "the workers are visible after 10 seconds why a delay ?"). A task between its plan
-// and its worker — its spec being written, its worker being made — has a row in the crew from the first second and a
-// clock that starts with that step; a queued task says what it waits on. Every case here was red on the code before.
+// A task between its plan and its worker — its spec being written, its worker being made — has a row in the crew from
+// the first second and a clock that starts with that step; a queued task says what it waits on.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../../core/events.js';
 import { afterOf, afterRow, isStartingRow, SPEC_ROW, STARTING_ROW, stepOf } from '../../core/words.js';

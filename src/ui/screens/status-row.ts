@@ -60,11 +60,11 @@ const withContext = (cells: readonly Cell[], w: WorkerNode, to: number): readonl
   return rightAt(build('base').putAll(cells), bar, 'base', to).cells;
 };
 
-/** **The live line** (the owner, 2026-10-22: "looks dead"; the reference CLIs' own): the turning glyph, the step
- *  happening now as words that read — `Running rules-files.test.ts…`, `Thinking…`, `Writing…` — bright, and what it has
- *  cost so far dim beside it, `(1m11s · 46k)`; the context gauge at the right end. A card keeps its needs-you row. The
- *  call's own row in view says the step already (`rowSays`), so the line is then its clock and its cost alone. The
- *  flat burn line and the menu's hint said nothing that moved, and are gone from it: the sidebar's row keeps the burn. */
+/** **The live line** (the reference CLIs' own): the turning glyph, the step happening now as words that read — `Running
+ *  rules-files.test.ts…`, `Thinking…`, `Writing…` — bright, and what it has cost so far dim beside it, `(1m11s · 46k)`;
+ *  the context gauge at the right end. A card keeps its needs-you row. The call's own row in view says the step already
+ *  (`rowSays`), so the line is then its clock and its cost alone. A flat burn line or a hint for the menu would say
+ *  nothing that moves: the sidebar's row keeps the burn. */
 const workingRow = (i: StatusInput): readonly Cell[] => {
   const to = i.to ?? RIGHT;
   if (i.waiting !== null) return doingRow({ kind: 'waiting', note: i.waiting, elapsed: spanOf(i.tree.tasks[i.taskId], i.now) || clock(0) }, { hint: '', to }).cells;
@@ -82,8 +82,8 @@ const workingRow = (i: StatusInput): readonly Cell[] => {
 /** The step's words. A narrow pane keeps the clock and the cost whole and gives them the `room` that is left. */
 const stepCells = (i: StatusInput, at: Moment, o: { readonly drift: Ink | null; readonly room: number }): readonly Cell[] => {
   const step = clipWords(stepLine(i.watched, i.taskId, i.now, i.tree), Math.max(1, o.room));
-  // The step under the sweeping light the chat's row wears (R7; the owner, 2026-10-23: the star alone "lagging" through
-  // its rests) — still, in the silence's ink, once the worker has gone quiet.
+  // The step under the sweeping light the chat's row wears, because the star alone seems to lag through its rests —
+  // still, in the silence's ink, once the worker has gone quiet.
   return o.drift === null ? sweptCells(c('t1', step), LEAD_SWEEP, at) : [c(o.drift, step)];
 };
 

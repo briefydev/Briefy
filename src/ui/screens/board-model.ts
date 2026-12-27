@@ -1,8 +1,7 @@
-// The board beside the Briefy tab (the owner, 2026-09-24: "lock this board design"), as data. Three sections that
-// never move — what needs you, what is running, the pull requests — one row each, and the lit row's detail. Pure:
-// the frame in, the rows out; `cockpit-board.ts` draws them.
+// The board beside the Briefy tab, as data. Three sections that never move — what needs you, what is running, the pull
+// requests — one row each, and the lit row's detail. Pure: the frame in, the rows out; `cockpit-board.ts` draws them.
 //
-// Nothing here decides anything a second time (R7). A task's column is `core/board.ts`'s, the one the Deck and a
+// Nothing here decides anything a second time. A task's column is `core/board.ts`'s, the one the Deck and a
 // drop read; its mark is the sidebar's; what can be done with it next is the chips a reply offers (`offer.ts`);
 // its span and its spend are written the way every screen writes them. The board is one more way of *reading*
 // the crew, so it can never say a thing about a row the sidebar or the chat would say differently.

@@ -1,7 +1,6 @@
-// The action bar (P2): a **status line**, not a key table. What it says left to right, what it gives up as the
+// The action bar: a **status line**, not a key table. What it says left to right, what it gives up as the
 // work area narrows, that no chord on it is ever written with a caret, and where the hit test finds each of its
-// clickable words. The row it replaced said `^A ? keys  ^A a attach #60` — three chords and nothing about the
-// work — and the owner read it and asked for the reference's own shape instead.
+// clickable words. A row such as `^A ? keys  ^A a attach #60` would be three chords and nothing about the work.
 import { describe, expect, it } from 'vitest';
 import { actionBar } from './cockpit-bar.js';
 import { cellsWide } from '../paint/lay.js';
@@ -69,8 +68,8 @@ describe('the dial’s key and the crew’s counts', () => {
   });
 });
 
-// The update pill (the owner, 2026-12-11: Ghostty's, at the bottom right): the row's last word, a capsule on a ground
-// of its own, which a press runs `/update` from; given up after the spend and before the gauge.
+// The update pill: the row's last word, a capsule on a ground of its own, which a press runs `/update` from; given up
+// after the spend and before the gauge.
 describe('the update pill', () => {
   const OUT: StatusLine = { ...RUNNING, update: { kind: 'out', version: '0.2.0', how: '' } };
   it('ends the row in the accent\'s capsule, and a press on it is the pill\'s', () => {
@@ -131,7 +130,7 @@ describe('news that waits for you (rooms task row 6)', () => {
 describe('what the bar says', () => {
   it('the dial, then the worker’s state, then the gauge with the model and the spend — from the left edge', () => {
     const row = at(RUNNING, WIDE);
-    // It starts where `❯` does (the owner, 2026-10-01: "it should start from left"); the dial's key is `?`'s (slice 6a).
+    // It starts where `❯` does; the dial's key is `?`'s.
     expect(row.startsWith(`${DIAL_MARK.manual} manual  #61`)).toBe(true);
     expect(row).toContain('#61 working 2m10s · 5.4k tokens');
     expect(row.trimEnd().endsWith('  haiku-4-5 · ctx ━━━━━━ 34% · $0.12')).toBe(true);
@@ -149,8 +148,8 @@ describe('what the bar says', () => {
     expect(lit({ ...RUNNING, ctx: { ...RUNNING.ctx, share: 1 } }, 'fail')).toBe(6);
   });
 
-  // The owner, 2026-09-24: "ctx text is overlapping with percentage". `▰▱` came from a fallback font on their
-  // terminal, wider than its cell; box drawing is in every terminal font, one cell wide.
+  // `▰▱` can come from a fallback font, wider than its cell, and overlap the percentage; box drawing is in every
+  // terminal font, one cell wide.
   it('the gauge is box drawing, one cell a glyph, with a space either side', () => {
     const gauge = actionBar(RUNNING, WIDE).cells.filter((cell) => cell.text.includes('━'));
     for (const cell of gauge) expect(cellsWide([cell])).toBe(cell.text.length);
@@ -172,8 +171,8 @@ describe('what the bar says', () => {
     expect(at({ ...RUNNING, hint: { item: 'attach', text: 'ctrl+q to detach' } }, WIDE)).toContain('ctrl+q to detach');
   });
 
-  // The owner, 2026-09-24: "mode should be of our primary color, branch name should be green", and the model name
-  // "has to be of primary color too". Everything else keeps the one dim step.
+  // The mode and the model name wear the primary colour, and the branch is green. Everything else keeps the one dim
+  // step.
   it('the dial and the model in the theme’s warm hue, the branch in green, every other word dim', () => {
     const here: StatusLine = { ...RUNNING, subject: { head: 'p-map', branch: 'main', duration: '', next: '' } };
     expect(inkAt(here, 'manual')).toBe(inkOf('accent'));
@@ -183,7 +182,7 @@ describe('what the bar says', () => {
     expect(at(here, WIDE)).toContain('p-map · main');
   });
 
-  // The one thing the owner named outright: `^A` is a manual's notation for a byte, not a key anybody says.
+  // `^A` is a manual's notation for a byte, not a key anybody says.
   it('no chord on the row is ever written with a caret, at any width', () => {
     for (const room of [WIDE, 80, 60, 40, 24, 12, 4]) expect(at(RUNNING, room)).not.toContain('^');
   });
@@ -200,7 +199,7 @@ describe('what it gives up as the work area narrows', () => {
     expect(dropped(58)).toEqual(['ctrl+q ↩ ✳ #57', 'haiku-4-5', '2m10s']);
   });
 
-  // The owner, 2026-10-16: a hint that is not a mode — not what Enter does right now — is prose, and goes before any fact.
+  // A hint that is not a mode — not what Enter does right now — is prose, and goes before any fact.
   it('gives up a hint that is not a mode before the spend', () => {
     const prose: StatusLine = { ...RUNNING, hint: { item: null, text: 'the readme has two open lines', short: 'readme' } };
     // 90 columns hold every fact on the line, and not the hint with them: the hint goes, and every fact stays.
@@ -272,11 +271,9 @@ describe('where the bar is drawn, and where the pointer finds it', () => {
   it('is the dock’s last inner row, under the composer’s second rule', () => {
     const rows = drawn(RECT.h + DOCK_DEFAULT);
     const last = RECT.h + DOCK_DEFAULT - 1;
-    // Bottom up (the reference CLI's composer, 2026-09-16): the dock's own bottom border, the bar straight over it (the
-    // owner, 2026-11-26: the row of air between them "looks unnecessary"), a rule, the
-    // row you type into — centred between the rules (the owner, 2026-10-01) — a rule, then the replies directly above.
-    // The rules are the glass's edges now (the owner, 2026-10-13): its lit top edge, the line between its half-cell
-    // sides, its foot — on the same rows the rules held.
+    // Bottom up (the reference CLI's composer): the dock's own bottom border, the bar straight over it, a rule, the
+    // row you type into — centred between the rules — a rule, then the replies directly above. The rules are the
+    // glass's edges: its lit top edge, the line between its half-cell sides, its foot.
     expect(rows[last]).toContain('└');
     expect(rows[last - 1]).toContain('manual');
     expect(rows[last - 2]).toMatch(/^│╰─+╯│$/u);
@@ -314,8 +311,8 @@ describe('where the bar is drawn, and where the pointer finds it', () => {
     expect(row).not.toContain('Enter b');
   });
 
-  // The owner's Ghostty (`window-padding-color = extend`) paints its margin with the edge row's grounds when every cell of
-  // that row has one: the filled pill on the screen's last row stood stretched down into it (2026-12-11).
+  // A terminal can paint its margin (Ghostty's `window-padding-color = extend`) with the edge row's grounds when every
+  // cell of that row has one: a filled pill on the screen's last row would stand stretched down into it.
   it('draws the update pill with no ground of its own on the screen\'s last row, filled anywhere else', () => {
     const pill: Strip = { ...strip, bar: actionBar({ ...RUNNING, update: { kind: 'updated', version: '0.2.0', how: '' } }, RECT.w - 4) };
     const pillIn = (h: number): { readonly last: boolean; readonly surface: string | undefined; readonly ink: string | undefined } => {
@@ -350,8 +347,7 @@ describe('where the bar is drawn, and where the pointer finds it', () => {
   });
 
   it('held — a terminal has the keys — draws no line to type on, and no box: the bar alone (2026-10-05)', () => {
-    // The owner: "then what is the point of showing the composer?" (2026-10-01) — and, with its box and a row of air
-    // left, "i can still see briefy composer when in a room" (2026-10-05).
+    // No composer over a terminal that has the keys, nor its box or a row of air, which would still read as one.
     expect(composerRows(strip, { collapsed: true, held: true })).toBe(COMPOSER_HELD);
     expect(COMPOSER_HELD).toBe(1);
     const text = folded(COMPOSER_HELD, { collapsed: true, held: true });

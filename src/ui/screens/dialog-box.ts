@@ -1,12 +1,10 @@
-// The box every dialog stands in (the owner, 2026-09-25: "the border should be from all 4 sides"). A rounded
-// border in the dialog's own ink — the accent on one you opened, the warn ink on one that asks — with the title
-// cut into its top edge and a column of air inside it; the rows are `dialog.ts`'s and `dialog-rows.ts`'s, and
-// where the box lands is `cockpit-dialog.ts`. The panes' boxes are square (`canvas.ts box`); a dialog's corners
-// are round, so what floats never reads as one more pane.
+// The box every dialog stands in. A rounded border in the dialog's own ink — the accent on one you opened, the warn ink
+// on one that asks — with the title cut into its top edge and a column of air inside it; the rows are `dialog.ts`'s and
+// `dialog-rows.ts`'s, and where the box lands is `cockpit-dialog.ts`. The panes' boxes are square (`canvas.ts box`); a
+// dialog's corners are round, so what floats never reads as one more pane.
 //
-// It replaces the reference CLI's grammar of 2026-09-16 — a rule across the top, a quiet rule under the rows and
-// no sides — which floated over pane text with nothing to its left or right, so the panes' words ran straight
-// into its rows and the owner read it as "still not the best it can be".
+// Not the reference CLI's grammar, a rule across the top, a quiet rule under the rows and no sides: floating over pane
+// text with nothing to its left or right, the panes' words would run straight into its rows.
 import { clipMiddle } from '../paint/lay.js';
 import { bold, c, widthOf, type Cell } from '../paint/model.js';
 import { inkOf } from '../theme.js';

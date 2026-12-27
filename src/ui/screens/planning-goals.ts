@@ -1,7 +1,7 @@
-// A goal while its planner works (the owner, 2026-10-23: the chat sat blank ~50 s after "planning … the plan card follows",
-// and the board said nothing ran). Each planning goal is kept off `goal.planning` — since when, the step it is on — until
-// any other news of it: its plan, its approval, its end, or the planner's failure (`goal.waiting`). The chat's live line
-// (`live-fact.ts`) and the board's row (`board-goals.ts`) read this one fact (R7).
+// A goal while its planner works, or the chat would sit blank for ~50 s and the board say nothing runs. Each planning
+// goal is kept off `goal.planning` — since when, the step it is on — until any other news of it: its plan, its
+// approval, its end, or the planner's failure (`goal.waiting`). The chat's live line (`live-fact.ts`) and the board's
+// row (`board-goals.ts`) read this one fact.
 import type { Stamped } from '../../core/events.js';
 
 export type PlanningGoal = {

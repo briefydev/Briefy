@@ -1,10 +1,10 @@
-// The one composer, inside the **docked supervisor** at the foot of the work area (§2, §5, P6), and the
-// one-row fast path that repaints it.
+// The one composer, inside the **docked supervisor** at the foot of the work area, and the one-row fast path that
+// repaints it.
 //
-// It used to be inside the focused pane, which meant a worker pane drew the vendor's own prompt and status line
-// *and* Briefy's composer and bar under them — two composers, and Enter in the wrong one. Then it was a strip
-// under the tree, which left the owner reading a worker pane and a supervisor pane as two chats. It is the
-// dock's now: one box, Briefy's replies, and the line you type on directly under them.
+// Inside the focused pane, a worker pane would draw the vendor's own prompt and status line *and* Briefy's composer and
+// bar under them — two composers, and Enter in the wrong one. As a strip under the tree, a worker pane and a supervisor
+// pane would read as two chats. So it is the dock's: one box, Briefy's replies, and the line you type on directly under
+// them.
 import { describe, expect, it } from 'vitest';
 import { rowTexts, wideFrame } from '../../evals/frame-fixture.js';
 import { planFrame } from './frame.js';
@@ -22,10 +22,9 @@ describe('the one composer, inside the dock', () => {
   it('is the replies, the glass with the row to type into, and the bar — inside one box', () => {
     const screen = cockpitScreen(COCKPIT_COMPOSER_DEMO);
     const rows = inWork(rowTexts(screen));
-    // Bottom up (§5, P6, the reference CLI's composer of 2026-09-16 on glass since 2026-10-13): the dock's bottom
-    // border, the status line straight over it (the owner, 2026-11-26: the row of air under it "looks unnecessary"), the
-    // glass's foot, the row you type into between its half-cell sides, the glass's lit top edge — on the rows the two
-    // rules held — and Briefy's last reply above.
+    // Bottom up (the reference CLI's composer, on glass): the dock's bottom border, the status line straight over it,
+    // the glass's foot, the row you type into between its half-cell sides, the glass's lit top edge, and Briefy's last
+    // reply above.
     expect(rows.at(-1) ?? '').toMatch(/└─+┘/u);
     expect(rows.at(-2) ?? '').toContain('⏸ manual');
     expect(rows.at(-3) ?? '').toMatch(/^│╰─+╯│$/u);

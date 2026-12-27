@@ -157,8 +157,7 @@ describe('a picture wrapped to its pane (design #286, slice 5)', () => {
   });
 });
 
-// The owner, 2026-11-11: a bar in every pane "is making it look ugly". The mark is on the border, takes no column,
-// and is lit only while the pane is scrolled.
+// No bar in every pane. The mark is on the border, takes no column, and is lit only while the pane is scrolled.
 describe('the scroll mark on a pane’s border', () => {
   const EDGE = RECT.x + RECT.w - 1;
   const HEAVY = /[┃╿╽]/u;
@@ -249,7 +248,7 @@ describe('what arrived under a pane read back through', () => {
   });
 });
 
-// The owner, 2026-11-27: "the pane open should stay put with a close icon like vs code".
+// An open pane stays put, with a close icon.
 describe('a worker pane’s close mark', () => {
   const top = (p: Pane): string => (drawnRows(p)[RECT.y] ?? '').slice(RECT.x);
   const mark = RECT.x + RECT.w - 3;
@@ -295,7 +294,7 @@ describe('a hovered row’s key', () => {
   });
 });
 
-// The owner, 2026-10-22, after the reference CLIs: the live row was pinned at the pane's foot under a field of nothing.
+// The live row stands under the last row, as in the reference CLIs, never at the pane's foot under a field of nothing.
 describe('the living row', () => {
   const rowOf = (p: Pane, text: string): number => drawnRows(p).findIndex((row) => row.includes(text));
 
