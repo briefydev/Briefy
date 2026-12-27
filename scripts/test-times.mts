@@ -1,5 +1,6 @@
 // Writes `scripts/test-times.txt` anew: what each test file takes on CI, which `test-shards.ts` cuts the suite by. Give it
-// the logs of a few green Linux runs, one file a run; a file's time is the median of them.
+// the logs of a few green Linux runs, one file a run; a file's time is the median of them. Only the jobs that run a part of
+// the suite are read.
 //
 //   gh run view <run> --log > <run>.log
 //   bun scripts/test-times.mts <run>.log …
