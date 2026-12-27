@@ -79,9 +79,9 @@ const HASH_CHARS = 6;
 /** What was injected, as a row says it: the short rules and card hashes, read off `task.started` and off the board. */
 export const loadedOf = (rulesHash: string, cardHash: string): string => (rulesHash === '' ? '' : `rules ${rulesHash.slice(0, HASH_CHARS)} · card ${cardHash.slice(0, HASH_CHARS)}`);
 
-/** **A blocked row is paused** (2026-10-14): the daemon says a dependent behind a stop `task.paused` (`goal-block.ts`),
- *  and this read it as `queued` — a row that moves — so a client holding one kept its clock at eight frames a second
- *  forever: the owner's idle client spent 8.5% of a core on five dismissed blocked rows, the daemon 4.2% answering it. */
+/** **A blocked row is paused**: the daemon says a dependent behind a stop `task.paused` (`goal-block.ts`). Read as
+ *  `queued` — a row that moves — it would keep the clock of a client holding one at eight frames a second forever:
+ *  measured on five dismissed blocked rows, 8.5% of a core in an idle client and 4.2% in the daemon answering it. */
 const stateOf = (state: string): TaskNode['state'] => {
   if (state === 'running' || state === 'verifying') return 'running';
   if (state === 'done' || state === 'failed' || state === 'merged' || state === 'paused') return state;
@@ -100,10 +100,10 @@ const rowDrift = (t: TaskNode | undefined, r: BoardRow): string => {
   return gone ? `task ${r.id}: removed on the daemon, not here` : `task ${r.id}: removed here, not on the daemon`;
 };
 
-/** **The tree set against the daemon's board** (S208): the owner's client drew task 693 working for an hour after
- *  the daemon had merged it, and seven tasks the daemon ran never reached its crew — nothing compared the two. What
- *  differs, row by row and then the tree's own tasks the board has not, the first few named and the rest counted;
- *  '' where they agree. The board's words are read as `taskPatch` reads them, so a row restored is never drift. */
+/** **The tree set against the daemon's board**, or a client can draw a task working long after the daemon has merged
+ *  it, and miss tasks the daemon runs. What differs, row by row and then the tree's own tasks the board has not, the
+ *  first few named and the rest counted; '' where they agree. The board's words are read as `taskPatch` reads them, so
+ *  a row restored is never drift. */
 export const boardDrift = (tasks: Readonly<Record<string, TaskNode>>, rows: readonly BoardRow[]): string => {
   const onBoard = new Set(rows.map((r) => r.id));
   const parts = [...rows.map((r) => rowDrift(tasks[r.id], r)), ...Object.keys(tasks).filter((id) => !onBoard.has(id)).map((id) => `task ${id}: here, not on the daemon's board`)].filter((p) => p !== '');

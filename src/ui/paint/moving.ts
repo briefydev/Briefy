@@ -1,12 +1,11 @@
-// What moves by the clock alone (the alive design, 2026-10-23; the owner: "everything should look like alive … the
-// fastest cli experience in the world"). A row is planned once per change. A part of it that moves by the time alone —
+// What moves by the clock alone. A row is planned once per change. A part of it that moves by the time alone —
 // the star breathing, the light sweeping along the step's words, a running clock, an estimate rolling up, a running
 // call's dot — is built here as a cell that says what it is (`core/cell.ts Moving`), and the painter draws it again at
 // every tick on the cells it landed on (`engine/paint.ts`), with no frame planned: a star's step or a clock's second
 // costs a few cells, never a frame. A cell says, when its row is built, what it shows at that moment, so a frame read
-// once reads as it always did; it asks for a frame only where its words will change width — a clock past `9s` — which
+// once reads as any other; it asks for a frame only where its words will change width — a clock past `9s` — which
 // a cell drawn again in place cannot hold. Where motion is off nothing is moving: the plain words, on the clock's own
-// frames, as before.
+// frames.
 import type { Cell as GridCell, Moving } from '../../core/cell.js';
 import { ageDue, bandAt, blinkAt, clockDue, starAt, star } from './living.js';
 import type { Cell, Ink } from './model.js';
@@ -34,8 +33,8 @@ export const movingBlink = (ink: Ink, glyph: string, at: Moment): Cell => (at.al
 /** The inks a swept word wears: its own between the band's steps, the band's half steps, and its bright column. */
 export type SweepInks = { readonly base: Ink; readonly half: Ink; readonly lit: Ink };
 
-/** **A word under the sweeping light** (the reference CLIs' shimmer; the owner, 2026-10-23: the worker pane's star "lagging"
- *  where nothing else on its row moved): the cell's letters each a cell of their own, lit at `now` as the band lights
+/** **A word under the sweeping light** (the reference CLIs' shimmer), because the worker pane's star seems to lag where
+ *  nothing else on its row moves: the cell's letters each a cell of their own, lit at `now` as the band lights
  *  them, everything else about the cell kept — its weight, its surface. One cell, unswept, where motion is off. */
 export const sweptCells = (cell: Cell, inks: SweepInks, at: Moment): readonly Cell[] => {
   const letters = Array.from(cell.text);

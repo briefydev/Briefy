@@ -1,17 +1,14 @@
-// The conversation as lines (R11, R14, §4a C1, **a terminal transcript again, 2026-09-07**): every voice on the
-// left margin, yours behind a `❯` and the reply `⏺ text` under it, one blank row between every block and none
-// inside one. The two voices were re-sided on 2026-09-06 — yours a raised block on the right under a quiet
-// `you  14:02` — and that is reversed here. A terminal transcript is a column you read downward and scroll
-// through, and a chat app's sides put half of every screen on the wrong side of a pane that is already sharing
-// its width. The block a line compiled to, replies as the blocks C1 draws, a front tool's call and result one
-// line each, a failure the only coloured thing, and — while a turn runs — C3's working row and what you queued.
-// Pure: state + width → lines.
+// The conversation as lines, **a terminal transcript**: every voice on the left margin, yours behind a `❯` and the
+// reply `⏺ text` under it, one blank row between every block and none inside one. A terminal transcript is a column you
+// read downward and scroll through, and a chat app's sides would put half of every screen on the wrong side of a pane
+// that is already sharing its width. The block a line compiled to, replies as blocks, a front tool's call
+// and result one line each, a failure the only coloured thing, and — while a turn runs — the working row and what you
+// queued. Pure: state + width → lines.
 //
-// **The grammar is the reference CLI's** (the owner, 2026-09-16: "follow the font, spacing of words and lines
-// what the reference CLI uses"), in our inks: your line `❯ text`, the glyph in the structure step on a ground
+// **The grammar is the reference CLI's**, in our inks: your line `❯ text`, the glyph in the structure step on a ground
 // one shade above the canvas and the words near-white; a tool's rows in the dim step with the count bold; the
 // reply in the text step, wrapped under the glyph's column; the finished turn's `✳ 8s · 1.2k · done 11:35` dim.
-// What a row *says* did not move — every fact on it is the event's (R29); how it is set did.
+// What a row *says* is Briefy's own — every fact on it is the event's.
 //
 // Every row here is one of the flow map's forms (UITodo C). A row that cannot be pointed to on the Screens page
 // is not drawn; that discipline is what deleted the dim-prose channel.
@@ -94,14 +91,14 @@ export { elsewhereOf, liveKeyOf, liveRowsOf, reviewingOf } from './screens/live-
 
 type Draw = PictureDrawing & { /** What a piece of work is called (`work-title.ts`), '' where the client holds nothing of it. */ readonly titled: (id: string) => string; readonly width: number; readonly look: Look; readonly verbose: boolean; readonly reveal: number; /** How far the streaming reply's flow has reached (task row 81, `engine/motion.ts`); none, the whole of it. */ readonly flow: Flow | null; readonly live: Live; /** A finished task's first changed lines, where the client has read them (task row 62). */ readonly peeks: (taskId: string) => Peek | null; /** Every card's facts open: a reading that is linear — the transcript, a screen reader — has no fold to press (task row 62). */ readonly open: boolean; /** The folder a `path:line` in a reply links into (T18 row 7); none, no links. */ readonly repoPath: string | undefined; /** The latest reply's chips (T19 row 2), drawn under it once it has settled. */ readonly offer: readonly Chip[]; /** The decision's option `→` stands on (`keymap-offer.ts offerOnOf`). */ readonly offerOn: number | null; /** The offer's letters run now (`offer.ts offerLettersOf`): drawn only then; undefined, once stepped on. */ readonly offerLetters: boolean | undefined; /** The offer's numbers run now; undefined, they do. */ readonly offerNumbers: boolean | undefined; /** The folds a press set (T19 row 6): `why ▸` open where the map says so. */ readonly folds: Readonly<Record<string, boolean>>; /** Whether a press has opened the front's fold of this id. */ readonly opened: (id: string) => boolean; /** Each call's answer and the calls still out (task row 100, `call-rows.ts`). */ readonly calls: CallPlan; /** The clock a call out ticks by; none, a call out draws as its row alone. */ readonly now: number | null; /** The conversation's lines: what a decision says of the task it is about (`offer-card.ts`). */ readonly lines: readonly Keyed[]; /** …and the checks its merge found red. */ readonly redOnMerge: RedOnMerge; /** Drawn inside a card's frame (`card-frame.ts`): the frame's bottom edge says the steps, so the live row's rail does not. */ readonly inFrame: boolean; /** Motion is on: a live row's star breathes and its clock runs between frames (`paint/moving.ts`). */ readonly alive: boolean; /** A finished task that waits on no merge of its own: its card says done, never ready to merge. Undefined, none. */ readonly elsewhere: ((taskId: string) => boolean) | undefined; /** A finished task whose review is still out: its card says in review, never ready to merge. Undefined, none. */ readonly reviewing: ((taskId: string) => boolean) | undefined; /** The rows of conversation the dock shows at rest (`cockpit-dock.ts talkRowsAt`): an answer longer says how long it is. Undefined, the dock as it opens. */ readonly room: number | undefined };
 
-/** Your turn, the way a terminal shows one (the owner, 2026-09-07): the prompt glyph, then the words, on the
- *  left margin like everything else, wrapped under the words. No block, no side and no clock — a transcript is
- *  read down a column, and the time each line was typed is not what anyone is reading it for.
+/** Your turn, the way a terminal shows one: the prompt glyph, then the words, on the left margin like everything else,
+ *  wrapped under the words. No block, no side and no clock — a transcript is read down a column, and the time each line
+ *  was typed is not what anyone is reading it for.
  *
- *  **Set as the reference CLI sets it** (the owner, 2026-09-16): the `❯` in the structure step, the words in
- *  the bright step but not bold, and the whole row on a ground one shade above the canvas — `raise`, which is
- *  what a band is in this system — so your line is the one thing on the transcript with a ground under it, and
- *  the eye finds each turn by it. The glyph is the composer's own, so what you typed reads as what you typed. */
+ *  **Set as the reference CLI sets it**: the `❯` in the structure step, the words in the bright step but not bold, and
+ *  the whole row on a ground one shade above the canvas — `raise`, which is what a band is in this system — so your
+ *  line is the one thing on the transcript with a ground under it, and the eye finds each turn by it. The glyph is the
+ *  composer's own, so what you typed reads as what you typed. */
 const CARET = `${GLYPHS.prompt} `;
 
 /** One row of your line: every cell wears the ground, and the row is padded to the width so the band reaches
@@ -113,7 +110,7 @@ const youRow = (lead: Cell, text: string, width: number): Row => {
 };
 
 /** Your line opens on the caret. Another sender's is set the same way on a quieter mark, with where it came from under
- *  it: never drawn as the owner's own, and never walked by `^P` as one. */
+ *  it: never drawn as the user's own, and never walked by `^P` as one. */
 const SENT = '› ';
 const youRows = (l: { readonly text: string; readonly from?: string }, d: Draw): Row[] => {
   const lead = c(l.from === undefined ? 't4' : DIM, l.from === undefined ? CARET : SENT);
@@ -199,9 +196,9 @@ const noteRows = (text: string, d: Draw): Row[] => text === '' ? [] : wrapPlain(
  *  working row's clock settled under the answer, in the place the working row stood (the reference CLI's own last
  *  line, `✻ Cooked for 3s · done 9:04 AM` on 2.1.292). No token count (task row 81): `16k` under a one-line answer is
  *  a meter nobody asked to read, and the bar keeps the thread's gauge. */
-/** **A quick turn ends without a line of its own** (the owner's glass chat, 2026-10-14: one question and its answer took
- *  four rows, the time under it two of them). Its answer is the end; a turn that took ten seconds or more still says how
- *  long, because that is when the time is worth reading. */
+/** **A quick turn ends without a line of its own**, or one question and its answer take four rows, the time under it
+ *  two of them. Its answer is the end; a turn that took ten seconds or more still says how long, because that is when
+ *  the time is worth reading. */
 const TURN_SAID_MS = 10_000;
 // The design, 2026-10-22: the reference CLI's own words for it, `✻ Worked for 9s · done 2:41pm`.
 /** The finished turn's line opens with these words, the reference CLI's own: what the reader says as finished. */
@@ -226,9 +223,9 @@ type Flow = { readonly key: number; readonly shown: number };
  *  far as the flow has reached, in whole words (`shownOf`, task row 81), folded where the finished reply will fold. */
 const replySaid = (l: { readonly turnId: string; readonly text: string; readonly done: boolean; readonly seq: number; readonly memory?: true }, d: Draw, o: Around): Row[] => {
   const w = { prose: d.width, full: d.width };
-  // **A reply is drawn as written** (the owner's pick, 2026-12-12): its `#3` stays `#3`, a press on it still opens that
-  // task (`taskLinked`), and no line of it is dropped for repeating a filing its card says. Briefy adds facts beside the
-  // words — the card, the press — and never rewrites them.
+  // **A reply is drawn as written**: its `#3` stays `#3`, a press on it still opens that task (`taskLinked`), and no
+  // line of it is dropped for repeating a filing its card says. Briefy adds facts beside the words — the card, the
+  // press — and never rewrites them.
   // A reply a later line stands under — a tool's row after the words that led to it — is written: no cursor, no word
   // held back, though its turn runs on.
   if (l.done || o.last !== true) return writtenRows(l, d, { ...o, w });
@@ -316,8 +313,8 @@ const chipRows = (d: Draw): Row[] => [...offerRows(d.offer, { width: d.width, pe
  *  `why` fold — keeps its own. */
 const linkedRows = (rows: readonly Row[], d: Pick<Draw, 'repoPath'>): Row[] => rows.map((r) => taskLinked(d.repoPath === undefined ? r : { ...r, cells: linkedCells(r.cells, d.repoPath) }));
 
-/** **A reply's ids are its presses** (T19 row 7): the first `#12` or `g125` a row says, as written, selects that work. A
- *  reply is never retitled (the owner's pick, 2026-12-12): the work's title is the card's and the board's to say. */
+/** **A reply's ids are its presses**: the first `#12` or `g125` a row says, as written, selects that work. A
+ *  reply is never retitled: the work's title is the card's and the board's to say. */
 const taskLinked = (r: Row): Row => {
   const said = titledCells(r.cells, (): string => '', { rendered: true });
   return r.hit !== undefined || said.first === null ? r : owned({ ...r, cells: said.cells }, { kind: 'task', id: said.first.id, span: { from: said.first.from, to: said.first.to } });
@@ -442,11 +439,10 @@ const rowsOf = (l: Keyed, around: Around, d: Draw): Row[] => (isFact(l) ? factRo
  *  call's second row, and the block a line compiled to hangs off that line's spine. Everything else — your line,
  *  the reply, each tool call, each task line, a card's answer, a goal's line, the turn's end — is a block.
  *
- *  This and `joined` are the one owner of vertical rhythm (R7): **one blank row between blocks, none inside
- *  one** — the reference CLI's own spacing of lines, which the owner asked for by name (2026-09-16). It was one
- *  blank row between *turns*, and a turn's tool rows, its answer and the task lines under it ran together as one
- *  grey column. Rows are appended per event by independent emitters, so without this rule in one place the
- *  spacing exists only in the picture. */
+ *  This and `joined` are the one owner of vertical rhythm: **one blank row between blocks, none inside
+ *  one** — the reference CLI's own spacing of lines. With one blank row between *turns* only, a turn's tool rows, its
+ *  answer and the task lines under it would run together as one grey column. Rows are appended per event by independent
+ *  emitters, so without this rule in one place the spacing exists only in the picture. */
 const continues = (l: Keyed, prev: Keyed | undefined): boolean => prev !== undefined && (l.kind === 'result' || (l.kind === 'compiled' && prev.kind === 'you'));
 
 /** The conversation as **blocks** — each a run of rows that belongs together — before the blank rows are laid

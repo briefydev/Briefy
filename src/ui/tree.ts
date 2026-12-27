@@ -93,9 +93,9 @@ export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 're
   /** The clock, held while a human is asked (the addendum A6): `open` cards on the task, when the hold began,
    *  and the milliseconds held so far. A timer that counts on while the worker waits on you is lying. */
   readonly paused: Paused;
-  /** The owner removed this row from the crew (row 20, 2026-09-16: a finished row stays "until a user removes it,
-   *  that's the whole point, since each worker has a diff"). Only the crew reads it: the task, its tab, its diff
-   *  and `/report` know nothing of it. A new worker on the task clears it — a row that is working is in the crew. */
+  /** The user removed this row from the crew: a finished row stays until then, since each worker has a diff. Only the
+   *  crew reads it: the task, its tab, its diff and `/report` know nothing of it. A new worker on the task clears it —
+   *  a row that is working is in the crew. */
   readonly dismissed: boolean;
   /** The stage the row names (`live-fact.ts stageOf`), and the checks the verifier is running, by name — empty
    *  outside `verify`. One owner: the ticking row, the crew row and the pane read this. */
@@ -165,8 +165,8 @@ export type Tree = {
   readonly early?: Readonly<Record<string, Extract<Stamped, { type: 'task.alert' }>>>;
 };
 
-// The limit starts at the budget, not at zero: before the first `wip.changed` arrives the header read
-// `slots 0/0`, which looks like a machine that cannot run work at all (R27, the owner's screenshot).
+// The limit starts at the budget, not at zero: before the first `wip.changed` arrives the header would read `slots
+// 0/0`, which looks like a machine that cannot run work at all.
 export const emptyTree = (): Tree => ({ tasks: {}, order: [], workers: {}, spend: {}, wip: { taken: 0, waiting: 0, limit: KILL.wipLimit }, reviews: { taken: 0, waiting: 0, limit: KILL.wipLimit }, asking: {}, asked: {}, prNews: 0 });
 
 const taskNode = (existing: TaskNode | undefined, taskId: string, patch: Partial<TaskNode>): TaskNode =>
@@ -244,11 +244,11 @@ const isTaskEvent = (e: Stamped): e is TaskEvent => TASK_TYPES.has(e.type);
 const isWorkerEvent = (e: Stamped): e is WorkerEvent => WORKER_TYPES.has(e.type);
 const isHeldEvent = (e: Stamped): e is HeldEvent => HELD_TYPES.has(e.type);
 
-/** What a worker holds that costs nothing to look at (P15): a process given back while it waits on you, and the
+/** What a worker holds that costs nothing to look at: a process given back while it waits on you, and the
  *  sub-agents it has running. A parked worker comes back as the same worker id, so its row stays one row and only
  *  these words move; the next thing it does clears `held`. **A side worker that gave its process back for good**
  *  (`worker.ended`) is retired the way a task's end retires one: a working or waiting worker leaves the crew, and a
- *  finished one, or one this client never saw, stays as it was (the owner, 2026-10-28). */
+ *  finished one, or one this client never saw, stays as it was. */
 const reduceHeld = (t: Tree, e: HeldEvent): Tree => {
   if (e.type === 'worker.ended') return t.workers[e.workerId]?.state === 'working' || t.workers[e.workerId]?.state === 'waiting' ? withWorker(t, e.workerId, { state: 'rotated', held: '', running: 0 }, e.at) : t;
   return withWorker(t, e.workerId, e.type === 'worker.subagents' ? { running: e.running } : e.type === 'worker.parked' ? { held: 'parked', running: 0 } : { held: 'resuming' }, e.at);
@@ -257,11 +257,11 @@ const reduceHeld = (t: Tree, e: HeldEvent): Tree => {
 /** A task that finished, either way, and its worker with it: a failed task's worker kept drawing as `working`
  *  in the live block until this (E66). */
 /** Every worker of the task still drawn as working — the one that finished it and any earlier one that never
- *  said it stopped — takes the task's end. A codex session that could not start and was replaced stayed
- *  `working` at 0% in the live block for an hour after the task was done (R27, the owner). **So does every worker
- *  that carries the task's id and never had a task start** — a film's or a side worker's, which a card made: a deny
- *  moved it back to `working` and nothing ended it, so the bar read `●19 working` while 2 tasks ran (the owner,
- *  2026-10-28). One still waiting on a card ends too, or that card's late answer would make it working again. */
+ *  said it stopped — takes the task's end. A codex session that could not start and was replaced would otherwise stay
+ *  `working` at 0% in the live block after the task is done. **So does every worker that carries the task's id and
+ *  never had a task start** — a film's or a side worker's, which a card made: a deny moves it back to `working` and
+ *  nothing else ends it, so the bar would read `●19 working` while 2 tasks run. One still waiting on a
+ *  card ends too, or that card's late answer would make it working again. */
 const stillWorking = (t: Tree, taskId: string, except: string): readonly string[] => {
   const carried = Object.values(t.workers).filter((w) => w.taskId === taskId).map((w) => w.workerId);
   return [...new Set([...(t.tasks[taskId]?.workers ?? []), ...carried])].filter((id) => id !== except && (t.workers[id]?.state === 'working' || t.workers[id]?.state === 'waiting'));
@@ -306,11 +306,11 @@ const started = (t: Tree, e: Extract<TaskEvent, { type: 'task.started' }>): Tree
  *  nothing said on it yet — a client already open drew it paused, `resume` on it, until a worker took it. */
 /** **An alert is said on a row the tree holds; it never makes one.** Its id is not always a task's: the daemon-wide
  *  alert names none, the merge queue says `queued` of a goal by its goal id (`merge-queue.ts markQueued`), and a side
- *  job — the chat's browser check — is alerted under an id of its own (`chat-browse.ts runChat`). A row guessed
- *  from one drew a blank `queued 0m` in Working that no task ever closed (the owner, 2026-10-28; walk 8, 2026-12-08).
- *  What is a task is the daemon's to say. An alert can still reach a client before its task's creation does
- *  (`goal-plan-filing.ts filePlanTasks` pins before it publishes), so the last one said of an id with no row is kept
- *  aside and goes on the row when the row comes (`born`); of an id never filed it is drawn nowhere. */
+ *  job — the chat's browser check — is alerted under an id of its own (`chat-browse.ts runChat`). A row guessed from
+ *  one would draw a blank `queued 0m` in Working that no task ever closes. What is a task is the daemon's to say. An
+ *  alert can still reach a client before its task's creation does (`goal-plan-filing.ts filePlanTasks` pins before it
+ *  publishes), so the last one said of an id with no row is kept aside and goes on the row when the row comes (`born`);
+ *  of an id never filed it is drawn nowhere. */
 /** **A row that begins starting starts its clock there** (row 59): a goal's task waited minutes `after #N`, and a
  *  clock run from its filing would read `4m30s` on a spec begun a second ago. Each later step keeps the clock. */
 const waits = (t: Tree, e: Extract<TaskEvent, { type: 'task.alert' | 'task.resumed' }>): Tree => {
@@ -404,7 +404,7 @@ const rotated = (t: Tree, e: Extract<WorkerEvent, { type: 'worker.rotated' }>): 
 };
 
 /** A card up holds its worker and its task's clock. **The worker carries the card's task** — one a card made, a film's
- *  or a side worker's, had none, so its task's end never reached it (the owner, 2026-10-28). A card with no task
+ *  or a side worker's, has none of its own, so its task's end would never reach it. A card with no task
  *  (`ref.taskId` null, `permissions.ts`) leaves the worker on the task it has. */
 const asked = (t: Tree, e: Extract<WorkerEvent, { type: 'permission.request' }>): Tree => ({ ...withWorker(held(t, e.taskId, e.at), e.workerId, e.taskId === '' ? { state: 'waiting' } : { state: 'waiting', taskId: e.taskId }, e.at), asking: { ...t.asking, [e.requestId]: e.workerId } });
 

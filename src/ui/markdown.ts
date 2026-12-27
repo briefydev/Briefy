@@ -1,7 +1,7 @@
-// Text for the terminal (R3: ours, no dependency): the span every line is made of, word-wrap that never cuts a
+// Text for the terminal (ours, no dependency): the span every line is made of, word-wrap that never cuts a
 // word, and the two ways to cut a string that is too long. The markdown a reply carries is read by
-// `screens/blocks.ts` — the one place a library reads for us (`markdown-it`, the owner's word, 2026-11-26) — and
-// drawn by `screens/reply.ts` in the screens' own inks — nothing here names a colour.
+// `screens/blocks.ts` — the one place a library reads for us (`markdown-it`) — and drawn by `screens/reply.ts` in the
+// screens' own inks — nothing here names a colour.
 import { eachCell } from '../core/width.js';
 import type { Moving } from '../core/cell.js';
 import type { Icon } from './paint/model.js';
@@ -14,11 +14,11 @@ export const KEYWORDS: ReadonlySet<string> = new Set(['const', 'let', 'var', 'fu
 
 const width = (line: Line): number => line.reduce((n, s) => n + s.text.length, 0);
 
-/** **A word wider than a whole line, in pieces that each fit one** (the owner, 2026-10-14: "it hides instead of
- *  adapting"). JSON, a URL, a hash or a path has no space to break at; kept whole, its line ran past the pane and the
- *  pane cut it, so a 401's body read `{"type":"error","error":{"type":"authenticati` with the rest gone. The pieces are
- *  measured in cells, so a wide glyph is never split across the edge; the space after the word stays on its last one.
- *  Only such a word pays for this: the rest of the wrap is the loop it always was (A/B by CPU time, 2026-10-14). */
+/** **A word wider than a whole line, in pieces that each fit one**. JSON, a URL, a hash or a path has no space to break
+ *  at; kept whole, its line would run past the pane and the pane cut it, so a 401's body would read
+ *  `{"type":"error","error":{"type":"authenticati` with the rest gone. The pieces are measured in cells, so a wide
+ *  glyph is never split across the edge; the space after the word stays on its last one. Only such a word pays for
+ *  this: the rest of the wrap is the plain loop. */
 const piecesOf = (word: string, room: number): string[] => {
   const bare = word.trimEnd();
   const out: string[] = [];

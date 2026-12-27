@@ -108,7 +108,7 @@ describe('the dial', () => {
   it('is not on the bar while you hold a terminal\'s keys: its CLI has its own modes, and shift+tab is its key (2026-10-01)', () => {
     const s = statusOf(inputOf({ attached: true, held: true }));
     expect(s.dial).toBeUndefined();
-    // In the dial's place, the key that gives the keys back (the owner, 2026-11-28).
+    // In the dial's place, the key that gives the keys back.
     expect(s.hint).toEqual({ item: 'leave', text: 'ctrl+q to Briefy', short: 'ctrl+q', last: true });
   });
 });
@@ -172,7 +172,7 @@ describe('the selected worker’s state, and the fact after it', () => {
   });
 
   it('nothing selected: where you are — the repo and its branch', () => {
-    // The branch is a word of its own, so the bar can ink it green (the owner, 2026-09-24).
+    // The branch is a word of its own, so the bar can ink it green.
     expect(statusOf(inputOf({ subject: null })).subject).toEqual({ head: 'p-map', branch: 'main', duration: '', next: '' });
     expect(statusOf(inputOf({ subject: null, branch: '' })).subject).toEqual({ head: 'p-map', branch: '', duration: '', next: '' });
     expect(statusSaid(statusOf(inputOf({ subject: null })))).toContain('p-map · main');
@@ -243,8 +243,8 @@ describe('the right side: the context gauge, the model and the spend', () => {
     expect(statusOf(inputOf({ subject: null, tour: true })).model).toBe('model-a');
   });
 
-  // The owner, 2026-09-24: "check if all data are real and being fetched as per providers". The front's gauge read
-  // a fixed 200k window and the turns' summed usage; it reads only what the vendor said of the last request now.
+  // The front's gauge reads only what the vendor said of the last request, never a fixed 200k window and the turns'
+  // summed usage.
   it('the front’s window, count and model are the vendor’s own, once a turn has said them', () => {
     const fronts = { chosen: true, fronts: [{ id: 'plan-a:model-a', model: 'model-a', mark: '✳', short: 'short-a', quota: 'plan' as const, priced: true, selected: true }], roles: [] };
     const said = { ...initial('plan-a:model-a'), tokens: { input: 90_000, output: 4000, cacheRead: 0 }, held: 24_000, window: 1_000_000, served: 'short-b' };
@@ -273,8 +273,8 @@ describe('the right side: the context gauge, the model and the spend', () => {
 });
 
 describe('no standing hint and no key: only news', () => {
-  // Task row 85 (the owner: "! for shell mode … in our own way"): a `!` line runs as you on this machine, and the bar
-  // says so in words over the composer's pink — on a worker pane as much as with nothing selected.
+  // A `!` line runs as you on this machine, and the bar says so in words over the composer's pink — on a worker pane as
+  // much as with nothing selected.
   it('says what a `!` line does while one is typed, and gives way only to a card that waits or a terminal you hold', () => {
     const shell = { item: null, text: '! shell · runs on this machine, as you', short: '! shell', last: true, shell: true };
     expect(statusOf(inputOf({ subject: null, shell: true })).hint).toEqual(shell);
@@ -283,17 +283,17 @@ describe('no standing hint and no key: only news', () => {
     expect(statusOf(inputOf({ shell: true, attached: true })).hint.text).toBe('');
   });
 
-  // Slice 6a (design #286) took every key off the bar. The owner, 2026-11-28, put one back: while a terminal holds the
-  // keys, the key that gives them back — a new user in a CLI had nothing on screen that said how to get out.
+  // No key is on the bar but one: while a terminal holds the keys, the key that gives them back. Without it a new user
+  // in a CLI would have nothing on screen that says how to get out.
   it('says nothing with nothing selected, on a worker pane, or on Briefy’s own line over a room', () => {
     for (const over of [{ subject: null }, {}, { attached: true }] as const) {
       expect(statusOf(inputOf(over)).hint).toEqual({ item: null, text: '' });
     }
   });
 
-  // The owner, 2026-11-28: while a terminal holds the keys, the bar says the way back. Given up first, it was on no bar of
-  // the usual layout (the third walk: 156 columns, sidebar and board open, "#45 your turn  ctx ━━━━━━ 0% 0k/1M ·" and a
-  // long model name). The model and the gauge give way to it, at every width down to a bar of a few cells.
+  // While a terminal holds the keys, the bar says the way back. Given up first, it would be on no bar of the usual
+  // layout (156 columns, sidebar and board open, a gauge and a long model name). The model and the gauge give way to
+  // it, at every width down to a bar of a few cells.
   it('keeps the way back on the bar at every width, the model and the gauge giving way first', () => {
     const ui = { ...keyContext().ui, focus: 'pty' as const, attached: '61' };
     const held = statusOf(inputOf({ attached: true, held: true, live: liveOf(treeOf({ model: 'a-model-with-a-long-name', effort: 'xhigh' }, { room: true })) }));

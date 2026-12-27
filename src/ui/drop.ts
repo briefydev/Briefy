@@ -65,7 +65,7 @@ export const dropFrom = (attached: { readonly repo: string; readonly folder: str
   attached.repo === '' && starts(attached.folder) ? '' : attached.folder;
 
 /** A picture in a folder that empties itself: a screenshot's floating thumbnail dragged in is a file under the temp
- *  folder that macOS takes away seconds later — before the line is sent (the owner's, 2026-09-23 23:26). */
+ *  folder that macOS takes away seconds later — before the line is sent. */
 const PASSING = /^\/(private\/)?(var\/folders|tmp)\//u;
 const PICTURE = new RegExp(`${PICTURE_ENDS}$`, 'iu');
 

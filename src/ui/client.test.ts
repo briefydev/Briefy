@@ -139,9 +139,9 @@ const sentTurn = async (st: Stand): Promise<{ readonly waiting: ReturnType<Clien
   return { waiting };
 };
 
-// S208: the owner's client drew #693 working for an hour after the daemon had merged it, stayed connected, and logged
-// nothing: an event it could not read was dropped without a word, and a line that was not JSON threw away the rest
-// of its read. Each such line is now one `unapplied` line in client.log, and the next line is read as ever.
+// An event the client cannot read must not be dropped without a word, or a merged task is drawn working while the
+// client stays connected and logs nothing; and a line that is not JSON must not throw away the rest of its read. Each
+// such line is one `unapplied` line in client.log, and the next line is read as ever.
 describe('readLine — a line the client cannot apply (S208)', () => {
   afterEach(() => {
     vi.useRealTimers();

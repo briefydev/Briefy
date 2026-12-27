@@ -51,7 +51,7 @@ const oneVerdictRow = (events: readonly Stamped[]): void => {
 };
 
 describe('one task, one card', () => {
-  // The owner, 2026-10-14: the chat said the open card again and argued with it ("is queued… Type /resume 186").
+  // The chat must not say the open card again and argue with it ("is queued… Type /resume 186").
   it('a task waiting on your start says so once, on its edge — no fact row repeats it', () => {
     const waiting = [...FILED.slice(0, 3), ev({ type: 'task.alert', taskId: '1', kind: 'no-start', detail: WAITS_FOR_START, why: WAITS_FOR_START })];
     const rows = rowsText(screenOf(waiting));
@@ -230,8 +230,8 @@ describe('the news, said once', () => {
     expect(said).not.toContain('event: task');
   });
 
-  // 2026-11-26, the owner's own chat: `/kill g239` drew the goal's row and then its news as a second line, and a hold the
-  // daemon raised twice was two identical notices of five rows each.
+  // `/kill g239` has the goal's row and then its news as a second line, and a hold the daemon raises twice is two
+  // identical notices of five rows each: each is said once.
   it('a goal you stopped is said once, by its news, and a notice said twice in a row is drawn once, the newer one', () => {
     const dropped = ev({ type: 'goal.dropped', goalId: 'g1', reason: 'stopped by you' });
     const stop = 'goal g1 dropped — stopped by you';

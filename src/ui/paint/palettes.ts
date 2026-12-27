@@ -1,20 +1,17 @@
-// The two palettes (M17 17.0, plan.md section 12 "two themes"): every ink at the three tiers that name a colour,
-// the surfaces, and the ink the room collapses to behind an overlay. `paint.ts` resolves a role through one of
-// these; nothing else names a hex. Both keep the ramp at ~20 L* steps (E63 `rampSpacing`), the accent outside
-// the state hues, the five state hues apart in ΔE (E63 `stateSpacing`), the meter its own hue, and colour
-// never the only signal.
+// The two palettes: every ink at the three tiers that name a colour, the surfaces, and the ink the room collapses to
+// behind an overlay. `paint.ts` resolves a role through one of these; nothing else names a hex. Both keep the ramp at
+// ~20 L* steps (E63 `rampSpacing`), the accent outside the state hues, the five state hues apart in ΔE (E63
+// `stateSpacing`), the meter its own hue, and colour never the only signal.
 //
-// Clay (dark, the default; the owner's call of 2026-09-17 — it was Verdigris from 2026-09-03, and Bone before
-// that, both retired): a green-black ground, a grey-green ramp and a terracotta bar. The accent is the one warm
+// Clay (dark, the default): a green-black ground, a grey-green ramp and a terracotta bar. The accent is the one warm
 // hue on the floor, which is the whole reason a theme ships with one: nothing else on the screen is orange, so
 // the bar, the chip, the rule under the focused pane and the `full-auto` mark can answer *where are my keys*.
-// The roles that used to be orange-ish (`you`, `num`, `kw`, `vaccent`) live in the teal family Verdigris's
-// accent vacated, each at its own lightness; `ok` stays lime and the meter sky, so three of one hue never meet.
-// Paper (light) takes the same accent on warm paper: an ink-dark ramp at the same steps, and the roles that
-// were orange there moved to the ink-blue its old accent vacated. The truecolor ramps were solved for
-// L* 96.7 · 77.5 · 57.5 · 37.6 (dark) and 10 · 30 · 50 · 70 (light); `plain` is the midpoint of t2 and t3. The
-// 256 tier uses xterm's own greys for the ramp — the cube holds no tinted grey at those steps — so its spread is
-// 2.2 and the theme is carried there by the accent and the state hues.
+// The roles that used to be orange-ish (`you`, `num`, `kw`, `vaccent`) live in the teal family, each at its own
+// lightness; `ok` stays lime and the meter sky, so three of one hue never meet. Paper (light) takes the same accent on
+// warm paper: an ink-dark ramp at the same steps, and the roles that would be orange there are ink-blue. The truecolor
+// ramps were solved for L* 96.7 · 77.5 · 57.5 · 37.6 (dark) and 10 · 30 · 50 · 70 (light); `plain` is the midpoint of
+// t2 and t3. The 256 tier uses xterm's own greys for the ramp — the cube holds no tinted grey at those steps — so its
+// spread is 2.2 and the theme is carried there by the accent and the state hues.
 import type { Theme } from '../../core/theme.js';
 import type { Ink, Surface } from './model.js';
 
@@ -198,8 +195,8 @@ const CLAY: Palette = {
     // nothing is written for them. The value is never read — `paint.ts` answers null for `none` at every depth —
     // and it is the palette's `base` here only so that a reader of this table is not left guessing.
     none: '#11111d',
-    // The owner's own values (2026-09-06): the window's ground, and the chrome raised off it — the floor's tab
-    // strip and the room's header both sit on `raise`, so one pair sets both.
+    // The window's ground, and the chrome raised off it — the floor's tab strip and the room's header both sit on
+    // `raise`, so one pair sets both.
     base: '#11111d',
     raise: '#1f1e2e',
     // `sink` is one step under the ground and `dim` is the ground behind an overlay, so both follow it: left at

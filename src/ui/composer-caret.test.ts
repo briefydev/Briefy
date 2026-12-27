@@ -119,7 +119,7 @@ describe('a draft longer than the composer is wide (1.37)', () => {
     const { rows, top } = drawnAt({ text: TEXT, cursor: 0 }, FIELD);
     // Six rows of seventy-eight cells — the field less the `❯ ` every row spends — which is what the composer's
     // own ceiling holds. Read back off the glass and put together again: nothing was cut, and every row ends at a
-    // space, so no word is split across two rows (the owner, 2026-12-16).
+    // space, so no word is split across two rows.
     const drawn = rows.slice(top, top + 6).map((r) => r.slice(INSET + PROMPT, INSET + FIELD));
     expect(drawn.map((r) => r.trimEnd()).join(' ')).toBe(TEXT);
     expect(drawn[0]).toHaveLength(FIELD - PROMPT);

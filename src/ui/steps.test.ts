@@ -1,7 +1,6 @@
-// Every step its own words (task row 100; the owner, of a chat row that said `thinking` for 19 of a turn's 49 s: "make
-// user feel briefy is alive in every step"): the call the model is writing, the call out with its own clock, the answer
-// read in its own words, each call's answer under its own call, a long call's steps as they go — and new words brought
-// in from the dim step, a count rolled up rather than jumped to.
+// Every step its own words, rather than `thinking` for all of them: the call the model is writing, the call out with
+// its own clock, the answer read in its own words, each call's answer under its own call, a long call's steps as they
+// go — and new words brought in from the dim step, a count rolled up rather than jumped to.
 import { describe, expect, it } from 'vitest';
 import { asStamped } from '../core/events.js';
 import { factOf, argOf } from './fact.js';
@@ -33,7 +32,7 @@ describe('the status row through every step', () => {
     expect(s.calling).toBeNull();
   });
 
-  // Changed on purpose (the owner, 2026-12-16: "not a made-up sentence"): a long wait no longer goes deeper by the clock.
+  // A long wait does not go deeper by the clock.
   it('reads an answer in its own words once it is back, until the model says or does more', () => {
     const searched = go(opened(), called(1000, 'c1', 'search', { pattern: 'Jarred' }), answered(1030, 'c1', 'search', { lines: 3 }));
     expect(row(searched, 2000)).toBe('✳ Reading the matches… (2s)');
@@ -73,7 +72,7 @@ describe('the status row through every step', () => {
 describe('a call out, and its answer under it', () => {
   it('has its second row from the start — what it is on and its clock — and the answer takes that row’s place', () => {
     let s = go(opened(), called(1000, 'm1', 'browser', { do: 'find fresh posts on X about evals', url: 'https://x.com' }));
-    // The call in its tense (the design, 2026-10-22), on one row; what it was given one press away (the owner, 2026-12-16).
+    // The call in its tense, on one row; what it was given one press away.
     expect(talk(s, 5000).slice(-2)).toEqual([expect.stringMatching(/^⏺ Working in your browser ▸$/u), expect.stringMatching(/^ {2}⎿ {2}✳ running +4s$/u)]);
     s = go(s, [6000, { type: 'tool.progress', turnId: 't1', callId: 'm1', text: 'planning the next steps' }]);
     expect(talk(s, 9000).at(-1)).toMatch(/^ {2}⎿ {2}✳ planning the next steps +8s$/u);
@@ -101,8 +100,7 @@ describe('a call out, and its answer under it', () => {
   });
 });
 
-// The owner, 2026-12-16: "A wall of raw commands. Long greps fill the screen. Show one short plain line for each, with the
-// command one key away."
+// One short plain line for each command, with the command itself one key away: long greps would fill the screen.
 describe('a command the chat runs', () => {
   const grep = `grep -rn "statusRowOf\\|actionRows\\|lookRunRows\\|callDoing\\|streamingCells" src --include='*.test.ts' | grep -v snapshots | head -40`;
   const ran = go(opened(), called(1000, 'c1', 'shell', { command: grep }), answered(1100, 'c1', 'shell', 'src/ui/doing.test.ts'));

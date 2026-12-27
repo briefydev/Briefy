@@ -1,17 +1,16 @@
-// The status line (P2), **facts only** (UI slice 6a, design 286): the dial you are on, what the selected task is doing
-// and for how long, the clock, how much of the window has gone, who served the turn, and what it has spent. The keys
-// are not on it: they are in the one `?` overlay, read off the key table (`keys.ts BINDINGS`), for the surface you are
-// on. The row used to say `(shift+tab to cycle)`, `enter to open the card`, `d for the diff · m to merge`,
-// `? for shortcuts` — prose about keys, standing on every frame, that the owner's design took off it.
+// The status line, **facts only**: the dial you are on, what the selected task is doing and for how long, the clock,
+// how much of the window has gone, who served the turn, and what it has spent. The keys are not on it: they are in the
+// one `?` overlay, read off the key table (`keys.ts BINDINGS`), for the surface you are on, never prose about keys
+// standing on every frame.
 //
-// This module is the **one owner** of those words and numbers (R7). `screens/cockpit-bar.ts` only draws what
+// This module is the **one owner** of those words and numbers. `screens/cockpit-bar.ts` only draws what
 // this returns and decides what to shed when the row is short; nothing else recomputes a number that is here.
 //
 // What stays on the right of it is news, not a key strip and never a chord: a card that waits for you elsewhere, a room
-// whose CLI is not signed in, a `!` line or a rule as it is typed. **One key is the exception** (the owner, 2026-11-28,
-// amending slice 6a): while a CLI you drive, or a worker's terminal you attached to, holds the keys, the hint says the
-// key that gives them back — the one `keys.json` binds to leave, never a spelling of its own. A new user in a CLI had
-// nothing on screen that said how to get out. Every other key stays the `?` overlay's.
+// whose CLI is not signed in, a `!` line or a rule as it is typed. **One key is the exception**: while a CLI you drive,
+// or a worker's terminal you attached to, holds the keys, the hint says the key that gives them back — the one
+// `keys.json` binds to leave, never a spelling of its own. Without it a new user in a CLI would have nothing on screen
+// that says how to get out. Every other key is the `?` overlay's.
 import { asYouWord } from '../providers/two-sessions.js';
 import { adapterSaid, ON_KEY, ON_KEY_BAR, onKey } from '../core/on-key.js';
 import { lastWorkerOf, taskSpend, type Tree, type WorkerNode } from './tree.js';
@@ -51,12 +50,12 @@ export type StatusLine = {
    *  keys: its CLI keeps its own modes, so a Briefy dial there said a thing that was not so (2026-10-01). */
   readonly dial?: { readonly mark: string; readonly word: string; /** The key that turns it, said after its word (the design, 2026-10-22): `shift+tab`. */ readonly key?: string };
   /** The selected worker's state, how long it has been in it, and what it is burning or held by — or, with nothing
-   *  selected, where you are: the repo you are attached to (`head`) and its branch, a word of its own so the bar
-   *  can ink it (the owner, 2026-09-24: "branch name should be green"). */
+   *  selected, where you are: the repo you are attached to (`head`) and its branch, a word of its own so the bar can
+   *  ink it. */
   readonly subject: { readonly head: string; readonly branch: string; readonly duration: string; readonly next: string; /** That duration as a running clock, drawn again between frames while the worker runs (`paint/moving.ts`); absent where it stands still. */ readonly clock?: Cell };
-  /** The context gauge: the share of the window that is gone, and the two counts it is made of — each only where
-   *  the vendor said it (the owner, 2026-09-24: "check if all data are real"). No window: `share` is null and the
-   *  bar shows the count alone. No count either: `used` is empty and the bar shows no gauge at all. */
+  /** The context gauge: the share of the window that is gone, and the two counts it is made of — each only where the
+   *  vendor said it. No window: `share` is null and the bar shows the count alone. No count either: `used` is empty and
+   *  the bar shows no gauge at all. */
   readonly ctx: Fill;
   /** Who served the last turn — the model the vendor named, else the adapter that ran it. */
   readonly model: string;
@@ -332,11 +331,11 @@ const limitOf = (m: Meter, now: number): NonNullable<StatusLine['limit']> | null
 
 const NO_HINT: StatusLine['hint'] = { item: null, text: '' };
 
-/** At most one hint, and a key only for the way out of a terminal you hold (slice 6a, amended by the owner 2026-11-28):
- *  `? for shortcuts`, `ctrl+a a to attach` and the key that answers a card were said on every frame, and are the `?`
- *  overlay's. First of all, a card that waits for you and is not drawn here: `#N asks` (`card-home.ts`) — then a room you
- *  hold whose CLI shows its login screen: `not signed in` — then, while a terminal holds the keys, the key that gives them
- *  back (`leaveHint`). A click on any of them runs what the leave chord runs (R7). */
+/** At most one hint, and a key only for the way out of a terminal you hold: `? for shortcuts`, `ctrl+a a to attach` and
+ *  the key that answers a card are the `?` overlay's. First of all, a card that waits for you and is not drawn here:
+ *  `#N asks` (`card-home.ts`) — then a room you hold whose CLI shows its login screen: `not signed in` — then, while a
+ *  terminal holds the keys, the key that gives them back (`leaveHint`). A click on any of them runs what the leave
+ *  chord runs. */
 const hintOf = (i: StatusInput): StatusLine['hint'] => {
   const asks = i.asks ?? '';
   if (asks !== '') return { item: 'leave', text: `${asks} asks`, waits: true, ...(i.asksCard === undefined ? {} : { card: i.asksCard }) };
@@ -370,9 +369,9 @@ const tabSaid = (i: StatusInput): readonly string[] => {
 /** What the line being typed is, said while it is typed: a `!` line runs as you. */
 const typedHint = (i: StatusInput): StatusLine['hint'] | null => (i.shell === true ? SHELL_HINT : null);
 
-/** **Shell mode, in words** (task row 85; the owner: "! for shell mode … in our own way"): what a `!` line does — it
- *  runs on this machine, as you, and no model is in it. Not a key to press, so nothing to click; kept to the last as
- *  the bar narrows, because over a pink composer it is the sentence that says why. */
+/** **Shell mode, in words**: what a `!` line does — it runs on this machine, as you, and no model is in it. Not a key
+ *  to press, so nothing to click; kept to the last as the bar narrows, because over a pink composer it is the sentence
+ *  that says why. */
 const SHELL_HINT: StatusLine['hint'] = { item: null, text: '! shell · runs on this machine, as you', short: '! shell', last: true, shell: true };
 
 /** A worker's model as the bar says it: its effort beside it where one is known — `gpt-5.6-terra medium`, as the CLI's

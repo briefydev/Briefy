@@ -105,12 +105,12 @@ export const pictureBytes = (protocol: ImageProtocol, p: Placed, at?: Placement)
  *  cells themselves and go with the text that overwrites them. */
 export const clearPictures = (protocol: ImageProtocol): string => (protocol === 'kitty' ? `${ESC}_Ga=d,d=A${ESC}\\` : '');
 
-/** **Kitty's pictures sent once, then only placed** (the owner, 2026-10-27 22:37: two pictures in a working pane flickered
- *  "like hail"). Step one wrote nothing while nothing moved; a picture that did move — the pane scrolled, a row grew above
- *  it — was cleared with every other and its PNG sent again, every frame of the scroll. Now each picture is sent once under
- *  an id of its own and placed by that id and its slot: the same id and slot replace the last placement in place, without
- *  flicker (the kitty spec, and Ghostty's own `display` action). A slot no longer drawn is let go; a picture drawn nowhere
- *  is freed. A grid drawn whole again (`whole`) clears all and sends again, as a terminal that reset holds nothing. */
+/** **Kitty's pictures sent once, then only placed**. Were a picture that moves — the pane scrolls, a row grows above it
+ *  — cleared with every other and its PNG sent again, every frame of the scroll would flicker. So each picture is sent
+ *  once under an id of its own and placed by that id and its slot: the same id and slot replace the last placement in
+ *  place, without flicker (the kitty spec, and Ghostty's own `display` action). A slot no longer drawn is let go; a
+ *  picture drawn nowhere is freed. A grid drawn whole again (`whole`) clears all and sends again, as a terminal that
+ *  reset holds nothing. */
 export type KittySlot = { readonly id: number; readonly slot: number };
 export type KittyIds = { readonly of: (png: string) => number; readonly sent: Set<number>; readonly drop: (id: number) => void };
 /** Ids for one painter: clear of the query's own (`ASK_IMAGES`, 31). */

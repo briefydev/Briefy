@@ -63,8 +63,7 @@ describe('the running-task row (C4)', () => {
   it('settles once the task has ended: the digest carries no live line', () => {
     const s = reduce(FILED.reduce(reduce, initial('front')), DONE);
     expect(text(s, { live: () => RUNNING })).not.toContain('✳');
-    // Its headline alone: never the trace's `verified · kept 1 fact` (the owner, 2026-10-15), nor the keys, which are
-    // the `?` overlay's (slice 6a, design #286).
+    // Its headline alone: never the trace's `verified · kept 1 fact`, nor the keys, which are the `?` overlay's.
     expect(text(s, { live: () => RUNNING })).toMatch(/⏺ #62 +the todo app runs/u);
     expect(text(s, { live: () => RUNNING })).not.toContain('d diff');
     expect(text(s, { live: () => RUNNING })).not.toContain('verified');
@@ -165,7 +164,7 @@ describe('the addendum, section A', () => {
   it('A2: an answer shows its table as it streams, and its end takes back nothing it showed — a quick one adds nothing (task row 81)', () => {
     const answer = 'Two options.\n\n| name | cost |\n| --- | --- |\n| a | $1 |\n\nThe second is cheaper.';
     const live = text(streaming(answer)).replace(GLYPH.cursor, '').split('\n');
-    // The table is the answer (the owner, 2026-11-26): in view, never behind `why ▸`. The last word waits to be whole.
+    // The table is the answer: in view, never behind `why ▸`. The last word waits to be whole.
     expect(live).toEqual(['❯ compare them', '', '⏺ Two options.', '', '  name  cost', '  ────  ────', '  a       $1', '', '  The second is']);
     const settled = ended(answer);
     // A turn under ten seconds ends on its answer: no `✳ … · done` line, no blank row for one (the glass chat, 2026-10-14).

@@ -142,7 +142,7 @@ describe('the report', () => {
     expect(await Promise.all([{}, { state: 'merged' }].map(async (row) => (await reportRows(board(row))).join('\n').includes('merge it')))).toEqual([true, false]);
   });
 
-  // The owner, 2026-10-15: the fields the face draws ride through as the worker wrote them; a report from before them reads as empty.
+  // The fields the face draws ride through as the worker wrote them; a report from before them reads as empty.
   it('reads the counts, commands, open questions and risks the face draws, and none from a report without them', async () => {
     const full = { ...REPORT, changes: [{ path: 'src/a.ts', kind: 'modified', note: '', added: 4, removed: 1 }], done_when: [{ criterion: 'c', met: true, evidence: 'ok', command: 'npm test' }], needs_answer: ['Q?'], open_questions: ['Assumed A.'], risks: ['R'], notes: 'the story' };
     const view = await openedView(answering({ 'board.report': JSON.stringify(full), 'board.list': [{ ...ROW, report: JSON.stringify(full) }] }), { kind: 'report', arg: '1', at: 0 }, at);
@@ -220,7 +220,7 @@ describe('the report', () => {
     expect(said?.total).toBe('');
     expect(said?.usage).toEqual(usageLines(usage));
     expect(said?.usage.join('\n')).toContain('3 tool calls over 2 turns');
-    // …and the face's one row (walk 3, the owner: "we dont need to show history"): the model, the turns, every token.
+    // …and the face's one row: the model, the turns, every token.
     expect(said?.short).toBe('opus · 2 turns · 2k tokens, 500 of them from the cache');
     const lost = await openedView(answering({ 'board.report': JSON.stringify(REPORT), 'board.list': [{ ...ROW, report: JSON.stringify(REPORT) }], 'task.cost': { costUsd: 0, shares: [], reviews: [], usage: { failed: 'disk I/O error' } } }), { kind: 'report', arg: '1', at: 0 }, at);
     expect(lost?.kind === 'report' && lost.report.cost.usage).toEqual(['the ledger could not be read — disk I/O error']);

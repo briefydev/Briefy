@@ -1,19 +1,18 @@
-// A press on a dialog is the key that row answers to (M1). **Not a second implementation of the dialog's
+// A press on a dialog is the key that row answers to. **Not a second implementation of the dialog's
 // behaviour** — the hit is turned into the bar position and the keystroke it stands for, and then the ordinary
 // key router runs. So a click on an answer and pressing that answer's key are the same code path by
 // construction, which is what the accept line asks for, and a dialog that changes what a key does changes what
-// a click does in the same edit (R7).
+// a click does in the same edit.
 //
-// The owner's words, 2026-09-11: *"currently briefy is not mouse first click … I want mouse to be working
-// inside briefy everywhere."* Everything that had moved into a dialog — the permission card's answers, the plan
-// card's three, the model and mode pickers, the command menu, and the three surfaces pass 4 built — was
-// keyboard-only, because the hit test resolved thirteen kinds of furniture and knew nothing about a dialog.
+// The mouse works everywhere inside Briefy, dialogs included: the permission card's answers, the plan card's three, the
+// model and mode pickers, the command menu, and the three surfaces a command opens. Without this they would be
+// keyboard-only, because the hit test knows nothing about a dialog.
 //
 // **Which row is which is the dialog's to say** (`Modal.picks`), never counted off the layout here. The card
 // draws a consequence line under the row you are on, the dial draws shadow's two rows under the profiles, and
-// the browser draws a path over its folders — counted from the bottom, a press on `keep` answered `take back`
-// (the owner, 2026-09-14). And a row is **taken** on one click wherever the keys take it on ↵: the tenth model
-// of an Ollama list has no digit, and a click that only moved the bar there read as a click that did nothing.
+// the browser draws a path over its folders — counted from the bottom, a press on `keep` would answer `take back`. And
+// a row is **taken** on one click wherever the keys take it on ↵: the tenth model of an Ollama list has no digit, and a
+// click that only moved the bar there would read as a click that did nothing.
 import { barred, walkOf } from './screens/opened.js';
 import { ABOUT_INDENT, chipAt } from './screens/dialog.js';
 import { OPTION_DIGITS } from './keys.js';

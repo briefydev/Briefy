@@ -60,7 +60,7 @@ describe('the memory list', () => {
     expect(patch?.patch.screen).toBeNull();
   });
 
-  // The owner, 2026-10-07: a `↓` past the end counted on where nobody saw it, and every `↑` after it walked nothing.
+  // A `↓` past the end must not count on where nobody sees it, or every `↑` after it walks nothing.
   it('stops at the last row, and walks back from one past it at once', () => {
     const arrow = (dir: 'upArrow' | 'downArrow', at: number): ReturnType<typeof routeKey> =>
       routeKey(keyContext({ key: { ...keyContext().key, [dir]: true }, ui: { ...keyContext().ui, screen: { kind: 'memory', memory: MEMORY }, surface: { kind: 'memory', arg: '', at } } }));

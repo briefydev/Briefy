@@ -1,7 +1,7 @@
-// What the status row says while one of the front's tools runs (task row 81), in the words a person uses: "reading
-// the board", "merging g10", "handing it to a worker". It said `running act g10` and `running board` — the tool's name
-// and its first argument — and, between calls, `thinking` for everything else (the owner: "it only says thinking
-// always"). The call's own row keeps the tool's grammar (`⏺ act g10`); this is the live line's sentence.
+// What the status row says while one of the front's tools runs, in the words a person uses: "reading
+// the board", "merging g10", "handing it to a worker" — never the tool's name and its first argument, `running act
+// g10`, nor `thinking` for everything between calls. The call's own row keeps the tool's grammar (`⏺ act g10`); this is
+// the live line's sentence.
 import { gitCallCommands } from '../core/git-calls.js';
 import { remembered } from '../core/remembered.js';
 import { isObject } from '../core/schema.js';
@@ -85,9 +85,8 @@ const SAYS: Readonly<Record<string, (i: Readonly<Record<string, unknown>>) => st
   shell: (i) => `${i['background'] === true ? 'starting' : 'running'} ${commandSubject(text(i['command']))}`,
 };
 
-/** **What the model does with a call's answer**, once it is back and until it says more (task row 100; the owner, of a
- *  row that went back to `thinking` after every call: "make user feel briefy is alive in every step"): it reads what
- *  came back — the matches, the file, the page, the output — and a change it made, it checks. */
+/** **What the model does with a call's answer**, once it is back and until it says more, never `thinking` after every
+ *  call: it reads what came back — the matches, the file, the page, the output — and a change it made, it checks. */
 const AFTER: Readonly<Record<string, (i: Readonly<Record<string, unknown>>) => string>> = {
   read_file: (i) => `reading ${or(fileOf(text(i['path'])), 'the file')}`,
   search: () => 'reading the matches',
@@ -156,8 +155,8 @@ export const LINE_WAITS = 'waiting: the chat is busy';
 /** The status row's sentence while a call runs; an unknown tool says its own name. */
 export const callDoing = (name: string, input: unknown): string => (SAYS[name] ?? (() => `running ${name}`))(isObject(input) ? input : {});
 
-/** The programs whose first word after the name is what they do — `git log`, `gh pr` — said with it: `Ran git` named
- *  every git call alike, five in a row (the owner's screen, 2026-10-22). */
+/** The programs whose first word after the name is what they do — `git log`, `gh pr` — said with it: `Ran git` would
+ *  name every git call alike. */
 const SUBCOMMANDS: ReadonlySet<string> = new Set(['git', 'gh', 'docker', 'cargo', 'go', 'kubectl', 'brew', 'make']);
 
 /** The words that only run the program after them: `time ./soak.sh` ran `soak.sh`. */
@@ -325,7 +324,7 @@ export const workerCallPhrases = (call: WorkerCall, state: CallState): readonly 
   partsOf(call).map((part) => { const ph = phraseOf(part, state); return { ...ph, doing: capital(ph.doing) }; });
 
 /** What a worker is doing in the call it waits on, as its pane's status row says it: the same parts, lower case —
- *  `reading near.mts`, `running tests` (the owner, 2026-10-21: the row said `running` and nothing more). */
+ *  `reading near.mts`, `running tests`, never `running` alone. */
 export const workerDoing = (call: WorkerCall): string => {
   const looked = call.verb === 'bash' ? lookedAt(call) : null;
   return looked === null ? partsOf(call).map((part) => said(phraseOf(part, 'running'))).join(' · ') : lookingSaid(looked);
@@ -343,15 +342,15 @@ const lookingSaid = (l: Looked): string => {
   ].join(', ');
 };
 
-/** **A call still being written** (the owner, 2026-10-23): `workerDoing`'s words, but a part whose object is not whole yet
- *  says its action alone — `changing`, `reading` — never `a call`, which no call is. A call that runs something is not
+/** **A call still being written**: `workerDoing`'s words, but a part whose object is not whole yet says its action
+ *  alone — `changing`, `reading` — never `a call`, which no call is. A call that runs something is not
  *  running until it is written, so until then it is said as being written. */
 export const workerWriting = (call: WorkerCall): string =>
   call.subject === '' && (WORKER_ACTIONS[call.verb] ?? RUN) === RUN ? `writing ${call.verb === 'bash' ? 'a command' : 'a tool call'}` : partsOf(call).map((part) => { const ph = phraseOf(part, 'running'); return part.on === '' ? ph.doing : said(ph); }).join(' · ');
 
-/** **The programs that only look** (the owner, 2026-10-22: a pane of `Ran sed`, `Ran grep`, `Ran sed`, each with its
- *  lines): a run of calls made only of these folds into one exploration line (`turn-fold.ts`), the way the reference
- *  CLIs say a stretch of reading and searching once. `sed` that edits in place is no look, nor a stage that writes a file. */
+/** **The programs that only look**: a run of calls made only of these folds into one exploration line (`turn-fold.ts`),
+ *  the way the reference CLIs say a stretch of reading and searching once. `sed` that edits in place is no look, nor a
+ *  stage that writes a file. */
 const LOOKS: Readonly<Record<string, 'read' | 'search' | 'list'>> = {
   sed: 'read', cat: 'read', head: 'read', tail: 'read', nl: 'read', wc: 'read', 'git log': 'read', 'git show': 'read', 'git diff': 'read', 'git status': 'read', 'git blame': 'read',
   'git shortlog': 'read', 'git describe': 'read', 'git rev-parse': 'read', 'git cat-file': 'read', 'git reflog': 'read', 'git check-ignore': 'read',

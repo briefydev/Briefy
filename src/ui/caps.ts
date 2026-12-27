@@ -40,7 +40,7 @@ export type Caps = {
   readonly progress?: boolean;
   /** Inside tmux or screen (`multiplexedOf`): what answers a query there is the multiplexer, not the terminal behind
    *  it. tmux built with sixel tells every program it draws sixel, and where the terminal behind it cannot, prints
-   *  `SIXEL IMAGE (2x1)` over the screen for each picture, where it stays (the owner, 2026-11-28, tmux in Ghostty). So
+   *  `SIXEL IMAGE (2x1)` over the screen for each picture, where it stays (seen with tmux in Ghostty). So
    *  a sixel answer is not believed there (`engine/paint.ts`); `images=sixel` in `BRIEFY_CAPS` still asks for it. */
   readonly multiplexed?: boolean;
   /** Bone or Paper (M17 17.0): the daemon's config decides for the live client; `BRIEFY_THEME` decides for `briefy screens` and overrides. */

@@ -74,21 +74,19 @@ const keptOf = (e: Extract<Stamped, { type: 'task.done' }>): string => {
   return parts.length === 0 ? '' : `kept ${parts.join(', ')}`;
 };
 
-/** A finished worker, in the rows a finish is worth (§27 P8): **what changed** and where it waits, and **what needs
- *  you**; the next key is the `?` overlay's (slice 6a, design 286). Everything else — the checks by name, the
- *  decisions, the lessons, the findings — is `/report`, which is long because it was asked for.
+/** A finished worker, in the rows a finish is worth: **what changed** and where it waits, and **what needs
+ *  you**; the next key is the `?` overlay's. Everything else — the checks by name, the decisions, the lessons, the
+ *  findings — is `/report`, which is long because it was asked for.
  *
- *  This reverses "a task's own finish is the room's `⇡ ready` row" (§26). The row is still the state; it is not
- *  the *answer* — a developer who has been reading the conversation had to go and look at a rail to find out
- *  that the thing they asked for was done, and then guess which key took them to it.
+ *  The room's `⇡ ready` row is the state; it is not the *answer* — a developer who has been reading the conversation
+ *  would have to go and look at a rail to find out that the thing they asked for is done.
  *
- *  **The headline, and what needs you** (the owner, 2026-10-15): the first row is the report's headline, never the
- *  worker's story (`headlineOf` — a summary stored before the contract held is its first sentence), and where the
- *  worker left questions the rows under it are `open questions` and one line each, whole — never joined and cut, which
- *  hid every question after the first. A note, never `needs you`: nothing waits on them, the board said "Needs you 0"
- *  beside it and the work merged (developer drive, 2026-12-10); a question that holds work is a card. Where it left none, the line is the headline alone. What the line said before —
- *  `verified`, or what stood in its place (`proved.ts`), and what the curator kept — is the trace's now,
- *  off the face, never lost. */
+ *  **The headline, and what needs you**: the first row is the report's headline, never the worker's story (`headlineOf`
+ *  — a summary stored before the contract held is its first sentence), and where the worker left questions the rows
+ *  under it are `open questions` and one line each, whole — never joined and cut, which would hide every question after
+ *  the first. A note, never `needs you`: nothing waits on them and the work merges; a question that holds work is a
+ *  card. Where it left none, the line is the headline alone. `verified`, or what stands in its place (`proved.ts`), and
+ *  what the curator kept are the trace's, off the face, never lost. */
 const finished = (e: Extract<Stamped, { type: 'task.done' }>, proved: Proved): Pair => {
   const needs = [...(e.needs ?? []), ...(e.leftOpen ?? [])];
   const gate = [provedSaid(proved, e.taskId), keptOf(e)].filter((part) => part !== '').join(' · ');
@@ -352,7 +350,7 @@ const goalDone = (e: Extract<GoalEvent, { type: 'goal.done' }>): Pair =>
 const droppedSubject = (state: Extract<GoalEvent, { type: 'goal.dropped' }>['state']): string => state === 'awaiting' ? 'waits' : state ?? 'dropped';
 const droppedMoment = (e: Extract<GoalEvent, { type: 'goal.dropped' }>): Pair =>
   pair({ key: `dropped:${e.goalId}`, ink: e.state === 'awaiting' ? 'accent' : 'fail', verb: e.goalId, subject: droppedSubject(e.state), result: e.reason });
-/** **The planner at work** (the owner, 2026-10-23: the chat sat blank ~50 s under the ack): one line, ticking with the
+/** **The planner at work**, so the chat does not sit blank ~50 s under the ack: one line, ticking with the
  *  planner's step and its clock (`live-fact.ts planningFact`) until the plan settles it in place — its card comes next,
  *  or, on a dial that takes plans by itself, its tasks start: either way the plan is made. */
 const planningForm = (e: Planning): Line =>
@@ -462,8 +460,8 @@ const backForm = (e: Extract<Stamped, { type: 'worker.quota' }>): Pair | null =>
 };
 
 /** Each goal's ask, which its later events leave out: they say its id alone, and the chat draws each id as its work's title
- *  (`work-title.ts`, the owner, 2026-10-29: "a user may not like to see goal everywhere"). Its planning says it
- *  (`goal.planning`, `goal.planned`, replayed on connect), and the chat keeps it (`rememberName`). */
+ *  (`work-title.ts`). Its planning says it (`goal.planning`, `goal.planned`, replayed on connect), and the chat keeps
+ *  it (`rememberName`). */
 type Names = Readonly<Record<string, string>>;
 /** The chat's part of it: each goal's ask, as its planning said it. */
 export type Named = { readonly names?: Names };

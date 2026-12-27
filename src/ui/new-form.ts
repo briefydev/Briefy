@@ -1,9 +1,6 @@
-// The `+` form (the owner, 2026-10-01: "when i click on plus icon from tabs it should show me a full modal with all
-// infos maybe to choose the model, effort, type what he wants to start with"). `+`'s box grown, never a second way
-// beside it (§5). It asks **who does the work** (task row 64, the owner's design): Briefy — which plans, codes and
-// checks it for you, as the box always filed it — or one of your own CLIs, which you drive on its own screen. A CLI
-// has two rows, one choice each: its model and the model's effort; ↑↓ walk the rows and ←→ the choices on one (the
-// owner, 2026-10-01: "this modal needs to be improved a lot … its not easy to use yet"). The CLIs, their names and
+// The `+` form: `+`'s box grown, never a second way beside it. It asks **who does the work**: Briefy — which plans,
+// codes and checks it for you — or one of your own CLIs, which you drive on its own screen. A CLI has two rows, one
+// choice each: its model and the model's effort; ↑↓ walk the rows and ←→ the choices on one. The CLIs, their names and
 // marks, and the models each can start on are the daemon's (`room.clis`), carried in the pick itself, so neither the
 // keys nor the frame need a second copy.
 import type { RoomClis } from '../core/rpc.js';
@@ -50,8 +47,8 @@ export type NewPick = {
   /** Briefy's worker model as ←→ last chose it, shown while the daemon takes it (`role.set`). */
   readonly worker?: string;
   readonly row?: FormRow;
-  /** The keys are on the picked CLI's rows rather than on the answers (the owner, 2026-10-05: "when i click on down
-   *  arrow or up arrow its not working"): ↑↓ walk the answers and, under the one picked, its rows; ←→ change a row. */
+  /** The keys are on the picked CLI's rows rather than on the answers: ↑↓ walk the answers and, under the one picked,
+   *  its rows; ←→ change a row. */
   readonly inRows?: true;
   readonly opening?: true;
   /** A switch on its way (task row 122): when Enter was pressed, and the step the agent's row last said with when it came

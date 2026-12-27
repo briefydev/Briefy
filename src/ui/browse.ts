@@ -1,5 +1,5 @@
-// The in-TUI folder browser (§C11), as a model and a reducer. It is the **fallback**: it opens only on a machine
-// with no folder dialog of its own, or when the owner asked for it with `--tui`. Everywhere else `+`, ` new` and
+// The in-TUI folder browser, as a model and a reducer. It is the **fallback**: it opens only on a machine
+// with no folder dialog of its own, or when the user asked for it with `--tui`. Everywhere else `+`, ` new` and
 // `/repo add` open the operating system's own picker, which can already browse anywhere, remembers where you
 // were, and makes a new folder inside itself.
 //

@@ -7,8 +7,8 @@ export type OpenTurns = readonly { readonly id: string; readonly at: number; rea
 type Heard = { readonly type: string; readonly turnId: string; readonly at: number; readonly kind?: string };
 
 /** The turns open once a turn's event is heard: a start opens one, and only its own end closes it. How long it has been
- *  silent says nothing: a chat turn at work in its tools for minutes was read as over, its working row went, and the next
- *  line was sent as a turn of its own (the owner, 2026-12-13). One whose daemon died under it is ended as the client
+ *  silent says nothing: a chat turn at work in its tools for minutes, read as over, would lose its working row, and the
+ *  next line would be sent as a turn of its own. One whose daemon died under it is ended as the client
  *  comes back to a daemon (`engine/attach.ts endings`). */
 const openAfter = (open: OpenTurns, e: Heard): OpenTurns => {
   if (e.type === 'turn.started') return [...open.filter((t) => t.id !== e.turnId), { id: e.turnId, at: e.at, kind: e.kind ?? '' }];

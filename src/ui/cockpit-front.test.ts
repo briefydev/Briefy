@@ -1,5 +1,5 @@
-// The Briefy tab (the owner, 2026-09-24): the strip's first chip, never closed, holding no worker. Its work area is
-// the conversation, whole; the board stands beside it where there is room. Every worker tab means what it meant.
+// The Briefy tab: the strip's first chip, never closed, holding no worker. Its work area is the conversation, whole;
+// the board stands beside it where there is room. Every worker tab keeps its meaning.
 import { describe, expect, it } from 'vitest';
 import { bindPending, BOARD_PANE, BRIEFY_TAB, closePane, closePending, diffOpen, DOCK_PANE, dockFills, emptyCockpit, focusPane, gotoTab, newTab, nextRegion, openingCockpit, panesIn, pinnedNext, resize, selectedIn, selectTab, showIn, sizedOf, split, stepTab, swapDir, tabOf, treeToKeep, zoom, type Cockpit } from './cockpit-tree.js';
 import { DOCK_DEFAULT } from './screens/cockpit-dock.js';

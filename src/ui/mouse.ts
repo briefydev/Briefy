@@ -12,10 +12,10 @@ const BUTTON_MASK = 3;
 /** Of the wheel's two codes (64 up, 65 down), the bit that says which. */
 const WHEEL_DOWN_BIT = 1;
 /** The wheel's other axis: 66 is left and 67 right — a trackpad's sideways drift, which Terminal.app never
- *  reports and iTerm2, Ghostty, kitty and WezTerm do. Read through `WHEEL_DOWN_BIT` alone, 66 was *up* and
- *  67 *down*, so a two-finger scroll with the least sideways in it interleaved reversals into the stream, and
- *  `wheel.ts` paid each reversal a whole notch the other way at once: the pane see-sawed two rows a frame for
- *  as long as the finger moved (the owner's recording, 2026-09-21). */
+ *  reports and iTerm2, Ghostty, kitty and WezTerm do. Read through `WHEEL_DOWN_BIT` alone, 66 would be *up* and 67
+ *  *down*, so a two-finger scroll with the least sideways in it would interleave reversals into the stream, and
+ *  `wheel.ts` pays each reversal a whole notch the other way at once: the pane would see-saw two rows a frame for as
+ *  long as the finger moves. */
 const WHEEL_SIDEWAYS_BIT = 2;
 
 /** A parsed report. `button` is the *masked* button — 0, 1, 2 — which is what a press means; the wheel's own

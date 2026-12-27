@@ -117,8 +117,8 @@ describe('the bytes each protocol takes', () => {
   });
 });
 
-// The owner, 2026-10-27 22:37: a working pane's pictures flickered "like hail". Step one wrote nothing while nothing moved;
-// a picture that moved was cleared with every other and its PNG sent again. Each is now sent once and placed by its id.
+// A working pane's pictures must not flicker, which they would if one that moves were cleared with every other and its
+// PNG sent again. Each is sent once and placed by its id.
 describe('kitty pictures sent once, then placed by id', () => {
   const blue = pngOf(4, 4, () => [0, 0, 255]).toString('base64');
   const red = pngOf(4, 4, () => [255, 0, 0]).toString('base64');

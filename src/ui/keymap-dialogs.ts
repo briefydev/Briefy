@@ -19,10 +19,9 @@ import { expandPastes, type EditorAction } from './editor.js';
 /** What a command opens with, wherever the developer types it. */
 const SLASH = '/';
 
-/** The mode dial (§4a P4) walks like every list: ↑↓ move through it and apply as you pass each position, so
- *  what the other three do is visible on the way; a digit or Enter takes the one you are on and closes it. Only
- *  ⇧⇥ was ever wired here, which read as "the keyboard is broken" the moment a terminal ate that one chord
- *  (R27, the owner, live). It lives beside the other dialogs' keys: the dial is one. */
+/** The mode dial walks like every list: ↑↓ move through it and apply as you pass each position, so what the other three
+ *  do is visible on the way; a digit or Enter takes the one you are on and closes it. With ⇧⇥ alone the keyboard would
+ *  seem broken the moment a terminal eats that one chord. It lives beside the other dialogs' keys: the dial is one. */
 
 export const dialKey = (c: KeyContext): Command[] => {
   const at = PROFILES.indexOf(c.ui.dialPick ?? c.ui.profile);
@@ -33,8 +32,8 @@ export const dialKey = (c: KeyContext): Command[] => {
   return dialTake(c, at);
 };
 const dialTake = (c: KeyContext, at: number): Command[] => {
-  // **↵ on full-auto switches it on, from any position, in one act** (the owner, 2026-11-30: no card): the dial moves,
-  // then the switch is taken — the daemon refuses it again on arrival where it may not be (R17). Already on, it stays.
+  // **↵ on full-auto switches it on, from any position, in one act**, with no card: the dial moves,
+  // then the switch is taken — the daemon refuses it again on arrival where it may not be. Already on, it stays.
   if (c.key.return && (c.ui.dialPick ?? c.ui.profile) === 'full-auto' && c.ui.shadow.state !== 'live') return [...dialTo('full-auto'), call('profile.confirm', {}), patch({ dial: false, dialPick: null })];
   const profile = PROFILES[c.key.return ? at : OPTION_DIGITS.indexOf(c.input)];
   if (profile === undefined) return [];
@@ -97,8 +96,7 @@ export const browseCommands = (c: KeyContext): Command[] | null => (c.ui.browse 
  *  nothing to file, and the box stays open and says what it wants rather than opening a tab for no work.
  *
  *  A line that opens with `/` is refused the same way, **in place**: the box stays up with the line still in it.
- *  `/model` typed here was filed as task #60, and the worker read "/model" as the work — it edited
- *  `.briefy.json` and committed it (R27, the owner, 2026-09-08). The box is for a piece of work; the composer is
+ *  `/model` filed as a task would be read by its worker as the work. The box is for a piece of work; the composer is
  *  where a command goes, and the refusal says so rather than guessing which command was meant. */
 const fileIt = (c: KeyContext, text: string): Command[] => {
   const line = text.trim();

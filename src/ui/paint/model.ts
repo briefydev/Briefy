@@ -25,8 +25,8 @@ export type Ink =
   | 'plain'
   | 't1'
   | 't2'
-  /** Briefy's own words in a reply (the owner's glass chat, 2026-10-14): bright and never bold — the step your line is
-   *  set in, so the two voices read at one weight and the band under yours tells them apart. */
+  /** Briefy's own words in a reply: bright and never bold — the step your line is set in, so the two voices read at one
+   *  weight and the band under yours tells them apart. */
   | 'prose'
   | 't3'
   | 't4'
@@ -58,9 +58,9 @@ export type Ink =
    *  must not read as a line (the cockpit brief §0). Below 256 colours no ground is painted, so it degrades to
    *  the hairline: a faint rule is the honest thing to show when "the ground" is not a colour we know. */
   | 'ground'
-  /** The focused row's ground, as an ink: the lips a sidebar draws on the blank rows around a focused entry
-   *  (the owner, 2026-09-23 and 2026-11-28). Below 256 colours no ground is painted, and there a lip is not drawn
-   *  at all (`paint.ts lipOrAir`): half of a ground that is not there is a stray bar. */
+  /** The focused row's ground, as an ink: the lips a sidebar draws on the blank rows around a focused entry. Below 256
+   *  colours no ground is painted, and there a lip is not drawn at all (`paint.ts lipOrAir`): half of a ground that is
+   *  not there is a stray bar. */
   | 'lift'
   /** The floating card's glass (task row 115): `raised` is the `raise` ground as an ink, for the half-cell edges that
    *  round the card off; `sheen` its lit top edge; `track` the empty part of a bar on it. Below 256 colours no ground is
@@ -109,8 +109,7 @@ export type CellMoving = Exclude<Moving, { kind: 'sweep' }> | (Omit<Extract<Movi
 
 /** The columns a hit answers to on its own row, half-open `[from, to)`. Absent on every screen where a row *is*
  *  the width; present on the cockpit, where the sidebar and a pane share a row and the sidebar's hit must stop
- *  at its own last column (the owner, 2026-09-04: clicking a line of the conversation moved the session to
- *  another repo). */
+ *  at its own last column, or clicking a line of the conversation would move the session to another repo. */
 type Span = { readonly from: number; readonly to: number };
 
 /** What a row stands for when the pointer lands on it: a task, a group a task can be dropped into — and, in a

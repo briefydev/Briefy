@@ -419,7 +419,7 @@ describe('the board’s keys', () => {
     expect(tabOf(after).focused).toBe(owner);
   });
 
-  // The board as one scrolling list (the owner, 2026-10-28): a lane is crossed in one key, not a row at a time.
+  // The board as one scrolling list: a lane is crossed in one key, not a row at a time.
   it('jump a lane at a time with ⇧↓ and ⇧↑, to a lane\'s first row, and stay at either end', () => {
     expect(patchOf(press('', { downArrow: true, shift: true }, { boardAt: '81' }))).toEqual({ boardAt: '#2' });
     expect(patchOf(press('', { downArrow: true, shift: true }, { boardAt: '#2' }))).toBeUndefined();
@@ -433,7 +433,7 @@ describe('the board’s keys', () => {
     expect(patchOf(press('', { return: true }, { boardAt: '#2' }))).toEqual({ selected: '84' });
   });
 
-  // The owner, 2026-10-23: what is no task yet — a card no row carries, a goal being planned — is in the chat.
+  // What is no task yet — a card no row carries, a goal being planned — is in the chat.
   it('give the keys to the chat for a row that is no task yet, where its card and its planning line are', () => {
     const board: readonly BoardKey[] = [...ROWS, { key: 'qp', chips: [], opens: '', loud: true }];
     expect(patchOf(press('', { return: true }, { boardAt: 'qp', board }))?.cockpit).toEqual(focusPane(onBoard, DOCK_PANE));
@@ -531,7 +531,7 @@ describe('the chords on the Briefy tab', () => {
   });
 });
 
-// F-e33 control ledger — owner 2026-10-22; E33 (R11, pain 15, §4a S4), src/evals/e33/run.ts, e33/tasks/screen.
+// F-e33 control ledger: E33, src/evals/e33/run.ts, e33/tasks/screen.
 // Destination: src/ui/keymap-board.test.ts, each table label below is both the exact original predicate and
 // exact kept case name. Removal reason: routeKey executes the original agents context here, without runEval.
 // Fixture unchanged: 12 running rows alternating codex/raw-openai; adapters raw-openai/raw-ollama;

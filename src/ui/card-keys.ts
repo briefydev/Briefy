@@ -145,11 +145,10 @@ const cardNav = (c: KeyContext): Command[] | null => {
   return moved(c, { walk, at, id: q.questionId });
 };
 
-/** Space on a card that takes words: your next line is its answer, and the composer's hint says so. The key
- *  table has always documented this gesture ("or space, then your words"); until now nothing implemented it and
- *  *every* typed line was eaten by the card instead (the owner, 2026-09-03). **The words row's own digit does the
- *  same** (2026-09-16): every row of a card reads `N. label` now, and a `4.` that a `4` did not reach would be
- *  the one number on the card that is not a key. The shell's card opens its words on the same keys. */
+/** Space on a card that takes words: your next line is its answer, and the composer's hint says so. The key table
+ *  documents this gesture ("or space, then your words"). **The words row's own digit does the same**: every row of a
+ *  card reads `N. label`, and a `4.` that a `4` did not reach would be the one number on the card that is not a key.
+ *  The shell's card opens its words on the same keys. */
 export const opensWords = (q: Question, input: string): boolean => takesWords(q) && (input === ' ' || input === 's' || input === OPTION_DIGITS[walkable(q).findIndex((ch) => ch.words === true)]);
 
 export const addressCard = (c: KeyContext): Command[] | null => {
@@ -198,16 +197,14 @@ export const onCard = (c: KeyContext, commands: Command[]): Command[] => {
   return picture.length > 0 ? [...(row === null ? [] : [p(row)]), ...picture] : commands.filter((cmd) => !writes(cmd));
 };
 
-/** A card put away with Esc is **hidden, not answered** (§6): it is still pending, its row is still blocked, and
+/** A card put away with Esc is **hidden, not answered**: it is still pending, its row is still blocked, and
  *  the keys that would have answered it bring it back first — Enter, Space, and the digit or letter of one of its
  *  answers, which lands the bar on that row without taking it. Answering a card nobody can see is the one thing
- *  a hidden card must never allow; before the digits brought it back, `1` typed at a hidden plan card went to
- *  the daemon as a chat line and was answered "1 isn't something I can act on" (the owner, 2026-09-16). Every
- *  other key falls through to the composer.
+ *  a hidden card must never allow, and a `1` typed at a hidden plan card must not go to the daemon as a chat line it
+ *  cannot act on. Every other key falls through to the composer.
  *
- *  **Only on an empty composer** (T36 row 3). A line being typed is the composer's: Enter sends it, Space and a
- *  digit are letters of it. Before, Enter on "open linkedin.com" brought the card back and the line stayed on
- *  the composer, unsent — a card put away with Esc must not swallow the next task (the owner, 2026-09-20). */
+ *  **Only on an empty composer.** A line being typed is the composer's: Enter sends it, Space and a
+ *  digit are letters of it, or a card put away with Esc would swallow the next task. */
 const hidden = (c: KeyContext): Command[] | null => {
   const q = c.question;
   if (c.ui.cardHidden === null || c.ui.cardHidden !== q?.questionId) return null;
@@ -246,9 +243,9 @@ export const cardFocusKey = (c: KeyContext): Command[] | null => {
   // Once the card is addressed every letter is a letter of your answer — `y` is not "yes" in the middle of a
   // word, and `s` is not "say" when you are already saying something. The editor takes them. Addressed is read
   // off the bar as much as off `answering` (`addressedCard`): a words-only card's only row is the field and the
-  // bar stands on it from the start, so the first letter typed at it is the first letter of the answer — not a
-  // brief for a second worker, which is what it became (D2, the owner, 2026-09-16). On a mixed card with the
-  // bar on `Yes, once` nothing here changes: `y` picks and any other letter is new work (2026-09-03).
+  // bar stands on it from the start, so the first letter typed at it is the first letter of the answer — not a brief
+  // for a second worker. On a mixed card with the bar on `Yes, once` nothing here changes: `y` picks and any other
+  // letter is new work.
   if (addressedCard(c.ui, c.question)) return spaceOnField(c, c.question);
   const addressed = addressCard(c);
   if (addressed !== null) return addressed;

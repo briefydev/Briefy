@@ -1,15 +1,15 @@
-// **The `+` box as one glass capsule** (the owner's design, 2026-10-13, `new-task-capsule-ui.md`): a worker chip and the
-// task line in one bar, and under it one status line — the model, the effort and how the work comes back. The full list
-// of workers is a panel the chip grows into (⇥, or a press on the chip), searched by typing, so it stays short however
-// many agent CLIs a machine has. Its first row pins the first four that can run, numbered 1–4 and never reordered
-// (Ghostty keeps ⌘1–4 for its own tabs); past eight rows, the ones that cannot run yet fold into one `⋯ N more` line.
+// **The `+` box as one glass capsule**: a worker chip and the task line in one bar, and under it one status line — the
+// model, the effort and how the work comes back. The full list of workers is a panel the chip grows into (⇥, or a press
+// on the chip), searched by typing, so it stays short however many agent CLIs a machine has. Its first row pins the
+// first four that can run, numbered 1–4 and never reordered (Ghostty keeps ⌘1–4 for its own tabs); past eight rows, the
+// ones that cannot run yet fold into one `⋯ N more` line.
 //
 // With own calls on (the default) Briefy takes a task wherever a worker can run it — your installed CLI on its own login
 // is one — and the daemon says so (`front.list tasks`). With them off its own calls need an API key or a local model,
-// never a plan login (the repo's rule 8, vendor terms). Where it cannot run, the chip starts on
-// the first agent that can, Briefy's row offers the key (`task-setup.ts openKeyFlow`), and the chip goes back to
-// Briefy once one is saved. Everything else — what Enter files or opens, sign-in on the fly, a key-run CLI's field — is
-// the form it always was (`new-form.ts`, `keymap-dialogs.ts`); this file decides only what the bar and the panel hold.
+// never a plan login (vendor terms). Where it cannot run, the chip starts on the first agent that can, Briefy's row
+// offers the key (`task-setup.ts openKeyFlow`), and the chip goes back to Briefy once one is saved. Everything else —
+// what Enter files or opens, sign-in on the fly, a key-run CLI's field — is the form it always was (`new-form.ts`,
+// `keymap-dialogs.ts`); this file decides only what the bar and the panel hold.
 import type { FrontListResult } from '../core/rpc.js';
 import type { Profile } from '../harness/modes.js';
 import type { Command, KeyContext } from './keymap.js';
@@ -21,8 +21,7 @@ import { openKeyFlow } from './task-setup.js';
 /** The pinned workers' keys: 1–4. */
 const PINS = 4;
 /** The most workers the panel lists before the ones that cannot run yet fold into one line: with the search, the pins,
- *  the rule and the keys, a panel that still fits a 24-row terminal (the owner, 2026-10-13: "we can show some more on
- *  list before hiding others"). */
+ *  the rule and the keys, a panel that still fits a 24-row terminal. */
 const LISTED = 8;
 
 /** The `+` box is the capsule; the agents form, a switch and a row's one-line boxes keep their own look. */

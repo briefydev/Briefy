@@ -1,6 +1,6 @@
-// Leaving Briefy, and closing a room, as two different acts (the owner, 2026-10-05: four presses to leave a room, and a
-// room found closed after a restart — its CLI took the ^C meant for Briefy). Quitting says what runs on; a ^C into a
-// room at rest is held once; a closed room opens again when you arrive at it; a room's menu says what its calls do.
+// Leaving Briefy, and closing a room, as two different acts, or a CLI takes the ^C meant for Briefy and the room is
+// found closed after a restart. Quitting says what runs on; a ^C into a room at rest is held once; a closed room opens
+// again when you arrive at it; a room's menu says what its calls do.
 import { keysCall } from '../core/rpc.js';
 import { describe, expect, it } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';

@@ -67,8 +67,7 @@ describe('chat reflow on resize', () => {
     const lookup: Screen = { ...live, lines: [{ ...call, look: true }] };
     const defaults = frameInput().ui;
     const ui = { ...defaults, motion: true, cockpit: { ...defaults.cockpit, front: true } };
-    // A call's row is its own words; what it was given waits behind a press on it (the owner, 2026-12-16: "Long greps
-    // fill the screen. Show one short plain line for each, with the command one key away").
+    // A call's row is its own words; what it was given waits behind a press on it.
     const given = { 'front:given:1': true };
     const shut = { kind: 'call', id: 'given:1', open: false } as const;
     const opened = { ...shut, open: true } as const;
@@ -1856,7 +1855,7 @@ describe('chat reflow on resize', () => {
     const label = `Resume ${title}?`;
     const decision = text(transcriptLines(news('Paused.'), 40, [], { look, offer: [{ key: 'r', label, line: '/resume 2085' }] })).join(' ').replace(/\s+/gu, ' ');
     expect(decision).toContain(`Resume #2085 ${title}?`);
-    // Not stepped onto (the owner, 2026-11-12): no `→`, no letter that would only be typed, and the card says how to reach it.
+    // Not stepped onto: no `→`, no letter that would only be typed, and the card says how to reach it.
     expect(decision).toContain(` 1. Resume ${title} 2. Not now esc`);
     expect(decision).not.toContain('→');
     expect(decision).toContain('press a number to choose');
@@ -1866,7 +1865,7 @@ describe('chat reflow on resize', () => {
 });
 
 describe('the conversation on the screens layer', () => {
-  // Front-door E2: on 2026-10-27 another agent's `briefy say` lines were drawn as the owner's own.
+  // Another agent's `briefy say` lines are not drawn as the user's own.
   it('draws a line another sender sent on its name, never on your caret', () => {
     const s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'finish task #1911 on its branch', from: 'briefy say', seq: 1, at: 0, repo: '' });
     const rows = text(transcriptLines(s, 28, [], { look: { depth: 'truecolor', theme: 'clay' } })).map((r) => r.trimEnd());
@@ -1882,7 +1881,7 @@ describe('the conversation on the screens layer', () => {
     expect(rows.join('\n')).not.toContain('╭');
     expect(rows.join('\n')).not.toMatch(/\d{2}:\d{2}/u);
     // The ground is one shade above the canvas and reaches the row's end; the glyph is the structure step on it,
-    // the words the bright step without its weight (the owner, 2026-09-16: the reference's own user line).
+    // the words the bright step without its weight: the reference's own user line.
     expect(lines[0]?.[0]).toMatchObject({ text: '❯ ', color: '#545a57', bg: '#1f1e2e' });
     expect(lines[0]?.[1]).toMatchObject({ color: '#ebf9f2', bg: '#1f1e2e' });
     expect(lines[0]?.[1]?.bold).not.toBe(true);
@@ -1979,8 +1978,8 @@ describe('the flow map (UITodo C)', () => {
     expect(none.join(' ').replace(/\s+/gu, ' ')).toContain('→ implement #12 · constraints: keep the public API');
   });
 
-  // Design task #286, slice 3 (the owner, 2026-10-15): a failed task was one clipped pair, `#7 failed · The checks
-  // failed…`. It is its failure's glass card, in the words the corner says and the composer's fix reads.
+  // A failed task is no clipped pair, `#7 failed · The checks failed…`. It is its failure's glass card, in the words
+  // the corner says and the composer's fix reads.
   it('draws a failed task as its failure’s card, in the corner’s words, the step you type in the accent', () => {
     const failed = { type: 'task.failed', taskId: '1', message: `verifier: npm test failed — ${'expected 200, got 404 '.repeat(5)}`, seq: 4, at, repo: '' } as const;
     const s = reduce(reduce(filed(), started('1', 3)), failed);
@@ -2051,7 +2050,7 @@ describe('the flow map (UITodo C)', () => {
     expect(said(open)).not.toContain('▸');
   });
 
-  // The owner named the two sizes (design #286, slice 3): the card in the chat, drawn by the cockpit itself.
+  // The two sizes: the card in the chat, drawn by the cockpit itself.
   it('draws a failed task in the chat as its card at 120x40, and keeps the corner’s at 80x24 where the chat cannot show it', async () => {
     const s = await quit();
     const look = { depth: 'truecolor', theme: 'clay' } as const;
@@ -2083,14 +2082,13 @@ describe('the flow map (UITodo C)', () => {
     s = reduce(s, { type: 'turn.started', turnId: 't2', kind: 'chat', input: 'fix it', seq: 7, at, repo: '' });
     s = reduce(s, { type: 'turn.delta', turnId: 't2', text: 'Filed. ', seq: 8, at, repo: '' });
     const rows = drawn(s);
-    // The reference CLI's spacing of lines (the owner, 2026-09-16): every block — your line, each call with its
-    // result, the reply, the turn's end — has one blank row before it and none inside it. A result is its call's
-    // second row. The duration sits beside what it timed, two columns along (T1). The finished turn is the
-    // working row settled: the same glyph, its span and the clock, dim — no token count (task row 81).
-    // Changed on purpose (the design, 2026-10-22): Briefy's look-ups fold to one dim line, past tense, their time and
-    // `▸` at the right; the turn ends on the reference CLI's own words, `✻ Worked for 12s · done 11:35`. Changed on
-    // purpose (the owner, 2026-12-16): a call is said in its own words, what it was given no longer run on after them —
-    // this search, given a `query` its tool does not name (`tools/search.ts` takes a `pattern`), says it searched.
+    // The reference CLI's spacing of lines: every block — your line, each call with its result, the reply, the turn's
+    // end — has one blank row before it and none inside it. A result is its call's second row. The duration sits beside
+    // what it timed, two columns along. The finished turn is the working row settled: the same glyph, its span and
+    // the clock, dim — no token count. Briefy's look-ups fold to one dim line, past tense, their time and `▸` at the
+    // right; the turn ends on the reference CLI's own words, `✻ Worked for 12s · done 11:35`. A call is said in its own
+    // words, what it was given not run on after them — this search, given a `query` its tool does not name
+    // (`tools/search.ts` takes a `pattern`), says it searched.
     expect(rows).toEqual([
       '❯ why',
       '',
@@ -2111,8 +2109,8 @@ describe('the flow map (UITodo C)', () => {
     expect(said?.[0]).toMatchObject({ text: '⏺ ', color: '#d97757' });
   });
 
-  // A refused or failed call is `{ error }` on the wire, and read as any payload it painted its one key: `⎿ error`.
-  // The row says the error's own words, the way a person reads them, in the fail ink (the owner, 2026-09-21).
+  // A refused or failed call is `{ error }` on the wire, and read as any payload it would paint its one key: `⎿ error`.
+  // The row says the error's own words, the way a person reads them, in the fail ink.
   it('says a failed call in its own words, in the fail ink, never as the word error', () => {
     let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'init here', seq: 1, at, repo: '' });
     s = reduce(s, { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'git', input: { args: ['init'] }, seq: 2, at, repo: '' });
@@ -2132,9 +2130,8 @@ describe('the flow map (UITodo C)', () => {
     expect(inkOf(2, '⏺')).toBe('#ff6b6b');
   });
 
-  // Task row 84: the shell's call row read `⏺ shell command · background`, its input's keys. Changed on purpose (the
-  // owner, 2026-12-16: "Long greps fill the screen. Show one short plain line for each, with the command one key
-  // away"): the program it ran, and the command behind a press on that row.
+  // The shell's call row is not its input's keys, `⏺ shell command · background`, but the program it ran, and the
+  // command behind a press on that row.
   it('draws a shell call as the program it ran, its command one press away', () => {
     let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'caffeinate the session for an hour', seq: 1, at, repo: '' });
     s = reduce(s, { type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: { command: 'caffeinate -t 3600', background: true }, seq: 2, at, repo: '' });
@@ -2258,14 +2255,14 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     next = reduce(next, { type: 'turn.delta', turnId: `t${String(n)}`, text: `answer ${String(n)}`, seq: n * 3 + 1, at: 0, repo: '' });
     return reduce(next, { type: 'turn.done', turnId: `t${String(n)}`, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, seq: n * 3 + 2, at: 0, repo: '' });
   };
-  // Changed on purpose (the design, 2026-10-22; the owner's pick 21:2x): an offer that asks is a decision card under the
-  // answer — the question bold over a lavender rule, the options numbered with their keys in a column, `Not now` last —
-  // and one that asks nothing is a row of chips, its words and its keys, with no `↳` and no brackets.
+  // An offer that asks is a decision card under the answer — the question bold over a lavender rule, the options
+  // numbered with their keys in a column, `Not now` last — and one that asks nothing is a row of chips, its words and
+  // its keys, with no `↳` and no brackets.
   it('draws an offer that asks as a decision under the latest reply only, and one that asks nothing as its chips', () => {
     const s = answered(2, answered(1));
     const rows = text(transcriptLines(s, 80, [], { look, offer: chips }));
     const at = rows.indexOf('⏺ answer 2');
-    // The owner, 2026-11-12: the line you type on is yours, so an offer wears no `→` until `↓` steps onto it, and says so.
+    // The line you type on is yours, so an offer wears no `→` until `↓` steps onto it, and says so.
     expect(rows.slice(at, at + 9)).toEqual(['⏺ answer 2', '', `  ${'─'.repeat(78)}`, '  2 findings. Fix them?', '', '    1. Fix them', '    2. Diff', '    3. Not now    esc', '    press a number to choose, twice for 1']);
     const stood = text(transcriptLines(s, 80, [], { look, offer: chips, offerOn: 0 }));
     expect(stood.slice(at + 5, at + 9)).toEqual(['  → 1. Fix them   y', '    2. Diff       d', '    3. Not now    esc', '    press 1 or ↵ to choose · ↑↓ to move']);
@@ -2460,10 +2457,10 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
     { type: 'turn.started', turnId: 't2', kind: 'chat', input: 'add itemCount with a test', seq: 1, at: 0, repo: '' },
     { type: 'task.created', taskId: '1', brief: 'Add itemCount with a test', compiled: { task: 'Add itemCount with a test', constraints: [], doneWhen: [], mode: 'implement' }, seq: 2, at: 0, repo: '' },
   ];
-  // The live room, 2026-11-26: a task that waits for its start says so in news of its own, a turn inside the turn that
-  // filed it. The model's words after the hand-over are its answer, drawn as it wrote them (the owner's pick,
-  // 2026-12-12: Briefy adds facts beside the agent's words and never hides or rewrites them). Briefy's own notice of the
-  // wait is said once, and goes once the task's card holds the wait.
+  // A task that waits for its start says so in news of its own, a turn inside the turn that filed it. The model's words
+  // after the hand-over are its answer, drawn as it wrote them (Briefy adds facts beside the agent's words and never
+  // hides or rewrites them). Briefy's own notice of the wait is said once, and goes once the task's card holds the
+  // wait.
   it.each([
     ['in pieces', ['→ implement #1 ·', ' waits for your start on its card']],
     ['once after each call, after a blank line', ['\n\n→ implement #1 · waits for your start on its card', '\n\n→ implement #1 · waits for your start on its card']],
@@ -2732,8 +2729,8 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
   });
 });
 
-// The owner, 2026-09-24: offline, the chat said `thinking` for minutes — "one line of error", and the tries counted
-// as the reference CLI counts them under its spinner.
+// Offline, the chat must not say `thinking` for minutes: one line of error, and the tries counted as the reference CLI
+// counts them under its spinner.
 describe('the vendor trying again, under the working row', () => {
   const look = { depth: 'truecolor', theme: 'clay' } as const;
   const at = 10_000;
@@ -2774,7 +2771,7 @@ describe('the vendor trying again, under the working row', () => {
   });
 });
 
-// The owner, 2026-10-23: after "goal g139: planning … the plan card follows" the chat sat blank for ~50 s.
+// After "goal g139: planning … the plan card follows" the chat must not sit blank until the plan is made, ~50 s.
 describe('a goal while its planner works', () => {
   const at = (seq: number, ms: number) => ({ seq, at: ms, repo: '' });
   const look = { depth: 'truecolor', theme: 'clay' } as const;
@@ -2793,7 +2790,7 @@ describe('a goal while its planner works', () => {
 
   it('ticks a line under the answer with the planner’s step and its clock, and settles it in place once planned', () => {
     const planning = drawn(events, 25_000);
-    // Called by its own words, never `goal g1` (the owner, 2026-10-29: "a user may not like to see goal everywhere").
+    // Called by its own words, never `goal g1`.
     const line = planning.findIndex((r) => /build a url shortener:\s+planning/u.test(r));
     expect(line).toBeGreaterThan(planning.findIndex((r) => r.includes('The plan card follows')));
     expect(planning[line + 1]).toMatch(/writing the plan.*0m24s/u);

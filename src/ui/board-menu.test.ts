@@ -1,6 +1,6 @@
-// Task row 74 (the owner, 2026-10-06): a right click on a row of the board opens a menu of what a developer does with
-// that row next — and nothing they would not ("we shouldnt give option which wont be used") — and an act that cannot be
-// undone asks first in a box ("someone may have clicked it accidentally"), which knows full-auto merges by itself.
+// A right click on a row of the board opens a menu of what a developer does with that row next — and nothing they would
+// not — and an act that cannot be undone asks first in a box, since the click may be an accident, which knows full-auto
+// merges by itself.
 import { describe, expect, it } from 'vitest';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import { routeKey, type KeyContext, type Ui } from './keymap.js';
@@ -29,7 +29,7 @@ const task = (over: Partial<TaskNode> = {}): TaskNode => ({
 });
 const box = (a: RowMenuAct | null, t: TaskNode, auto = false): ReturnType<typeof confirmOf> => (a === null ? null : confirmOf(a, { tasks: { 141: t }, auto }));
 
-// F-e34 ledger: src/evals/e34/run.ts, e34/board/rules, R25 (14e34e407, 2026-08-27; owner 2026-10-22).
+// F-e34 ledger: src/evals/e34/run.ts, e34/board/rules, R25 (14e34e407).
 // Move pure dropCommand coverage here; kept names below identify every fixture in src/ui/board-menu.test.ts.
 // First six triples preserve EXPECTED/right===6; last two fix the other documented exclusions independently.
 // All 28 refused pairs keep a nonempty reason (six same-column twins, 22 unsupported); every row must pass.

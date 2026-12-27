@@ -1,9 +1,9 @@
-// The tabs walked with ← and → (the owner, 2026-10-05: "the tabs should also scrollable with left and right keyboard").
-// The arrows belong to whatever holds the keys — a CLI's own prompt, the caret in a line you are writing — so they walk
-// the tabs only where they have nothing else to do: **Briefy's own line, empty**. That is the Briefy tab's composer,
-// and the line `ctrl+q` opens over an agent. Arriving at an agent keeps that line open over it, so the next arrow walks
-// on; Enter or Esc on the empty line hands the keys to the agent you stopped on (`room-keys.ts keysDue`). So
-// `ctrl+q ← ← ⏎` is a tab switcher, and no arrow is ever taken from a CLI. The strip centres on the tab in front.
+// The tabs walked with ← and →. The arrows belong to whatever holds the keys — a CLI's own prompt, the caret in a line
+// you are writing — so they walk the tabs only where they have nothing else to do: **Briefy's own line, empty**. That
+// is the Briefy tab's composer, and the line `ctrl+q` opens over an agent. Arriving at an agent keeps that line open
+// over it, so the next arrow walks on; Enter or Esc on the empty line hands the keys to the agent you stopped on
+// (`room-keys.ts keysDue`). So `ctrl+q ← ← ⏎` is a tab switcher, and no arrow is ever taken from a CLI. The strip
+// centres on the tab in front.
 import { DOCK_PANE, stepTab, tabOf, workerOfTab } from './cockpit-tree.js';
 import { call, patch } from './keymap-cmd.js';
 import type { Command, KeyContext } from './keymap.js';

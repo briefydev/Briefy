@@ -1,10 +1,9 @@
-// Socket client for the daemon: requests by id, events fanned out to listeners. No logic beyond framing (R25) —
-// and one clock (T36, tasks 2026-09-20): a call the daemon has not answered, on a socket nothing has arrived on,
-// is asked about, and a socket that answers nothing is dead rather than slow. The owner's screen sat for an hour
-// on a socket the daemon had left (`turn.run 164 s, question.answer 100 s …` in `client.log`), every call
-// pending forever, because under one runtime `close` never fired and nothing else was watching. And where the socket
-// can look at its daemon's process, that clock tells the two apart rather than guessing: a daemon still running and
-// answering nothing is "Briefy is busy", waited on for a while; one killed or replaced is gone within a second.
+// Socket client for the daemon: requests by id, events fanned out to listeners. No logic beyond framing — and one
+// clock: a call the daemon has not answered, on a socket nothing has arrived on, is asked about, and a socket that
+// answers nothing is dead rather than slow. Under one runtime `close` can never fire for a socket the daemon has left,
+// and with nothing else watching every call would be pending forever. And where the socket can look at its daemon's
+// process, that clock tells the two apart rather than guessing: a daemon still running and answering nothing is "Briefy
+// is busy", waited on for a while; one killed or replaced is gone within a second.
 import { createConnection, type Socket } from 'node:net';
 import { z } from 'zod';
 import { CLIENT, HOST } from '../core/budgets.js';
@@ -52,16 +51,16 @@ export type There = {
 export const DISCONNECTED = 'disconnected';
 
 /** **A call whose failure the bus will carry**, so a client that is listening does not say it twice. A turn's
- *  refusal arrives as `turn.error` on the event stream, which every client already draws; saying it again off
- *  the call's own answer was the two-line error the owner saw (2026-09-20).
+ *  refusal arrives as `turn.error` on the event stream, which every client already draws; saying it again off the
+ *  call's own answer would be the same error on two lines.
  *
  *  The two `turn.run` refusals that never became a turn are the exceptions, and are the caller's to say: a turn
- *  already running, and a socket that died under the line (T36) — the line was echoed, the daemon may never
+ *  already running, and a socket that died under the line — the line was echoed, the daemon may never
  *  have read it, and nothing else on screen says so.
  *
- *  One owner because two clients read it now (R7): the cockpit's corner and the side panel's line. It mattered
- *  only for a turn that *threw* until a refused command became a `turn.error` too (2026-09-22 row 7), and then
- *  the panel answered every `/merge` that did not land with the same sentence twice. */
+ *  One owner because two clients read it: the cockpit's corner and the side panel's line. A refused command is a
+ *  `turn.error` too, so without this the panel would answer every `/merge` that does not land with the same sentence
+ *  twice. */
 export const saidOnTheBus = (method: string, error: string): boolean => method === 'turn.run' && !error.startsWith('a turn is already') && !error.startsWith(DISCONNECTED);
 
 /** The clocks the socket keeps: the budget's, or a test's shorter ones. `busyMs` is read only where the socket can look
@@ -124,12 +123,11 @@ export type Reader = { readonly answer: (id: number, r: Result<unknown, string>)
 const named = z.object({ type: z.string() });
 const oneLine = (e: z.ZodError): string => z.prettifyError(e).replaceAll('\n', ' ');
 
-/** **One line off the socket, applied or said** (S208). The owner's client, opened before its daemon restarted onto
- *  newer code, drew task 693 working for an hour after the daemon had merged it, connected all the while, and
- *  logged nothing: a line it could not read was dropped without a word, and one that was not JSON threw away the
- *  rest of its read. Now a line not JSON, not a message, an event of a type or shape this client does not read, or
- *  one its handler threw on, is one `unapplied` line in `client.log` with its type and why — and never a throw, so
- *  the next line is read as ever. */
+/** **One line off the socket, applied or said**. A client opened before its daemon restarted onto newer code can get
+ *  lines it cannot read: dropped without a word, they would leave a merged task drawn working, connected all the while,
+ *  with nothing logged; and one that is not JSON would throw away the rest of its read. So a line not JSON, not a
+ *  message, an event of a type or shape this client does not read, or one its handler threw on, is one `unapplied` line
+ *  in `client.log` with its type and why — and never a throw, so the next line is read as ever. */
 export const readLine = (line: string, to: Reader): void => {
   const unapplied = (type: string, why: string): void => {
     logClient(unappliedLine(Date.now(), type, why));

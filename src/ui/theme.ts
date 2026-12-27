@@ -19,13 +19,12 @@ export const TONES = ['needsYou', 'working', 'queued', 'ready', 'failed', 'muted
 
 export type Tone = (typeof TONES)[number];
 
-/** Which ink each role wears. The states are herdr's `status_color` (`client/shell.rs:241-253`, the owner's
- *  word of 2026-09-17: "these colors should be like herdr"): working is yellow, what needs you is red, what is
- *  finished is teal, idle is green, and nothing waiting is the quiet step. `working` and `ready` differ in
- *  lightness as well as hue — the one difference a red/green-blind reader still sees — and a card, a plan and
- *  help share the plan ink because they are the same kind of thing: something Briefy is asking of you.
- *  `accent` and `heading` wear the theme's one warm hue (the terracotta bar since 2026-09-17) and no state
- *  does: a state must not recolour when the accent does, which `working: 'accent'` used to do. */
+/** Which ink each role wears. The states are herdr's `status_color` (`client/shell.rs:241-253`): working is yellow,
+ *  what needs you is red, what is finished is teal, idle is green, and nothing waiting is the quiet step. `working` and
+ *  `ready` differ in lightness as well as hue — the one difference a red/green-blind reader still sees — and a card, a
+ *  plan and help share the plan ink because they are the same kind of thing: something Briefy is asking of you.
+ *  `accent` and `heading` wear the theme's one warm hue (the terracotta bar) and no state does: a state must not
+ *  recolour when the accent does. */
 const TONE_INK: Readonly<Record<Tone, Ink>> = {
   needsYou: 'fail',
   working: 'busy',
@@ -71,7 +70,7 @@ const CHROME_INK = {
   // 25 was the single loudest thing separating our sidebar from herdr's.
   surfaceDim: 'ground',
   panelBg: 'onaccent',
-  // The focused row's ground as an ink: the lips around a focused sidebar entry (the owner, 2026-09-23).
+  // The focused row's ground as an ink: the lips around a focused sidebar entry.
   activeRowBg: 'lift',
   overlay0: 't4',
   overlay1: 't3',

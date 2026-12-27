@@ -35,7 +35,7 @@ const HISTORY: readonly Stamped[] = [
   ev({ type: 'turn.delta', turnId: 't2', text: 'is ' }, 16),
   ev({ type: 'turn.delta', turnId: 't2', text: 'running.' }, 17),
   ev({ type: 'turn.done', turnId: 't2', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 2 }, 18),
-  // An ack that streamed in pieces (the owner's #84): `→` and ` implement…` are each shown, so their join must be too.
+  // An ack that streamed in pieces: `→` and ` implement…` are each shown, so their join must be too.
   ev({ type: 'turn.started', turnId: 't4', kind: 'task', input: said }, 23),
   ev({ type: 'task.created', taskId: '2', brief: said, compiled: { task: intent.task, constraints: [...intent.constraints], doneWhen: [...intent.doneWhen], mode: intent.mode } }, 24),
   ev({ type: 'turn.delta', turnId: 't4', text: '→' }, 25),

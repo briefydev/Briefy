@@ -1,5 +1,5 @@
-// A room's tab is its CLI (the owner, 2026-10-05): one rule hands the keys back whatever path left you on a room's tab
-// with them on Briefy's composer — a daemon restart, a project you came back to, a click on its row, `^A h j k l`.
+// A room's tab is its CLI: one rule hands the keys back whatever path left you on a room's tab with them on Briefy's
+// composer — a daemon restart, a project you came back to, a click on its row, `^A h j k l`.
 import { describe, expect, it } from 'vitest';
 import { keyContext } from '../evals/kit.js';
 import { BRIEFY, ON_CLI, ON_TASK } from '../evals/tabs-fixture.js';

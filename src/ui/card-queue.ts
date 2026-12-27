@@ -60,8 +60,8 @@ export const cardKept = (s: Screen, questionId: string): Screen => {
   return card === undefined ? s : { ...s, questions: [card, ...s.questions], closing: s.closing.filter((q) => q.questionId !== questionId) };
 };
 
-// **How long the chat's own cards waited on you** (owner's walk, 2026-12-04): a turn that sat an hour on an unanswered
-// git card ended "✻ Worked for 58m35s". The screen times each of the chat's cards from the event that put it up to the
+// **How long the chat's own cards waited on you**, or a turn that sat an hour on an unanswered git card would end "✻
+// Worked for 58m35s". The screen times each of the chat's cards from the event that put it up to the
 // one that took it down, whatever path did either, and a turn's worked time leaves that out (`state.ts ended`). A turn
 // that goes on working beside an open card is not waiting on it, so its wait is what follows its last sign of work.
 

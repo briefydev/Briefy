@@ -1,6 +1,6 @@
-// What quitting Briefy leaves running (2026-10-05): the rooms whose CLI is open go on in the daemon, and the next
-// `briefy` comes back to them as they stand — tmux's `[detached]`, said in words. The owner closed a room by reaching
-// for ^C ^C inside it, because nothing said that leaving Briefy was safe; the ask to quit and the line after it say so.
+// What quitting Briefy leaves running: the rooms whose CLI is open go on in the daemon, and the next
+// `briefy` comes back to them as they stand — tmux's `[detached]`, said in words. Unless something says that leaving
+// Briefy is safe, a room gets closed by reaching for ^C ^C inside it; the ask to quit and the line after it say so.
 import { IDLE_MINUTES } from '../harness/idle.js';
 import { closedRoom, openRoom } from './tree.js';
 

@@ -357,10 +357,10 @@ export const ADD_FOLDER = '/repo add ';
 const keysBack = (): Focus => 'input';
 
 /** Attached to a real terminal: every key is the worker's, as the bytes a terminal would send — the vendor's
- *  own ^C, ^L, ⇧⇥ and the rest reach it, encoded the way its program asked (`key-bytes.ts`). **Esc is the
- *  program's too** (the owner, 2026-09-26: Esc behaves as in the vendor's own CLI, "because people are habituated
- *  with that"): it interrupts there, and Esc Esc is its own. Only ^Q stays ours; it gives the keys back — or the
- *  chord `keys.json` binds to leave, for a program that needs its ^Q (rooms P1b, task row 4). */
+ *  own ^C, ^L, ⇧⇥ and the rest reach it, encoded the way its program asked (`key-bytes.ts`). **Esc is the program's
+ *  too**, because people are used to what it does in the vendor's own CLI: it interrupts there, and Esc Esc is its own.
+ *  Only ^Q stays ours; it gives the keys back — or the chord `keys.json` binds to leave, for a program that needs its
+ *  ^Q. */
 export const ptyKeys = (c: KeyContext): readonly Command[] => {
   if (leaves(c)) return detach(c.ui.attached);
   const bytes = keyBytes(c.input, c.key, c.named ?? '', c.attachedKeys ?? 0);
@@ -431,7 +431,7 @@ export const attachTo = (taskId: string, cockpit: Cockpit): Command[] => [
 ];
 
 /** A tab brought to the front by a chord: a room's tab is the room, as a click on it is (`held-clicks.ts`), so the keys
- *  go into its CLI and not to a composer drawn under it (the owner, 2026-10-01). Any other tab is only shown. */
+ *  go into its CLI and not to a composer drawn under it. Any other tab is only shown. */
 const broughtTo = (c: Surface, cockpit: Cockpit): readonly Command[] => {
   const room = tabOf(cockpit).id === tabOf(c.ui.cockpit).id && cockpit.front === c.ui.cockpit.front ? null : workerOfTab(cockpit);
   const row = room === null ? undefined : c.rows?.find((r) => r.taskId === room);
@@ -495,9 +495,9 @@ const selectionEscape = (c: KeyContext): readonly Command[] | null => {
 
 /** **Enter with nothing typed** sends what the empty composer offers, and is the submit it always was where it offers
  *  nothing (null): the lines waiting on the answer go now (`keymap-cmd.ts sendNow`), the call the pointer rests on
- *  opens or shuts — the press a click would be (T18 rows 2–3) — the welcome card's default is its dry run (task row 54), and the option you walked to on an offer is taken. **A guess at
- *  your next line is never sent by Enter alone** (the owner, 2026-11-12): Tab takes it into the line, and Enter sends
- *  the line. A popup takes Enter for itself. */
+ *  opens or shuts — the press a click would be — the welcome card's default is its dry run, and the
+ *  option you walked to on an offer is taken. **A guess at your next line is never sent by Enter alone**: Tab takes it
+ *  into the line, and Enter sends the line. A popup takes Enter for itself. */
 export const emptyEnter = (c: KeyContext): Command[] | null => {
   if (c.editor.text !== '' || c.popup !== null) return null;
   const now = sendNow(c);

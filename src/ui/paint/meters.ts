@@ -29,8 +29,8 @@ export const gauge = (fraction: number, cells: number): string => {
 };
 
 /** The same gauge as one line in two inks, lit and not: `━` is box drawing, which every terminal font carries and
- *  most terminals draw themselves, so it is one cell wide everywhere. `▰▱` came from a fallback font on the owner's
- *  terminal and ran into the percentage beside them (2026-09-24: "ctx text is overlapping with percentage"). */
+ *  most terminals draw themselves, so it is one cell wide everywhere. `▰▱` can come from a fallback font and run into
+ *  the percentage beside them. */
 export const gaugeLine = (fraction: number, cells: number): { readonly lit: string; readonly rest: string } => {
   const lit = litOf(fraction, cells);
   return { lit: LINE.repeat(lit), rest: LINE.repeat(cells - lit) };
