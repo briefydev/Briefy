@@ -7,6 +7,7 @@ import { planned } from './harness/verify-scope.js';
 import { commitFiles, fixtureRepo, tempDir } from './workers/fixture.js';
 import { insideJail } from './workers/jail-fixture.js';
 import { taskTests } from '../scripts/near.mjs';
+import { ciDurations } from '../scripts/ci-times.js';
 import ShardsByTime, { jobsOf, ofJob, TIMES_FILE, timesIn } from '../scripts/test-shards.js';
 
 /** A small repo: a hub, a leaf, the leaf's own test, and tests one and two steps out. */
@@ -140,6 +141,13 @@ describe('the tests nearest a change', () => {
       .toEqual({ picked: tests.slice(0, 5), left: 1, leftOut: tests.slice(5) });
     // Nothing timed in the jail: host time or the floor, as before.
     expect(nearTests(['src/jailed/change.ts'], g, (f) => f in files, { ...budget, jail: new Map() })).toEqual({ picked: tests, left: 0, leftOut: [] });
+  });
+
+  it.each([['as it is', '\x1b'], ['as two characters', '^[']])('reads a CI log’s per-file times where gh writes the escape character %s', (_how, esc) => {
+    const line = (job: string, at: string, file: string, ms: number): string =>
+      `${job}\tRun the tests\t2026-12-27T07:44:0${at}.1968174Z  ${esc}[32m✓${esc}[39m ${file} ${esc}[2m(${esc}[22m${esc}[2m3 tests${esc}[22m${esc}[2m)${esc}[22m${esc}[33m ${String(ms)}${esc}[2mms${esc}[22m${esc}[39m`;
+    const log = [line('tests 1/8', '1', 'src/a.test.ts', 110562), 'tests 1/8\tRun the tests\t2026-12-27T07:44:02.1968174Z stdout', line('tests 2/8', '3', 'src/b.test.ts', 48)].join('\n');
+    expect([...ciDurations(log)]).toEqual([['src/a.test.ts', 110562], ['src/b.test.ts', 48]]);
   });
 
   it('keeps a task check’s per-file times where testDurations reads them back, the newest 200', async () => {
