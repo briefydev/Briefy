@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { chooseFront, cliChoice, cliInstallation, listCandidates, rankCandidates, rowNamed, selectFront, startingFront } from './front.js';
 import type { Candidate } from './index.js';
-import { NO_INSTALLED_CHAT } from './logins.js';
+import { ANY_ONE, CHAT_WAYS, NO_CHAT, NO_INSTALLED_CHAT } from './logins.js';
 import { KEYS, keysChanged, useKeyRing } from './keys.js';
 import * as loginHomes from './login-homes.js';
+import { faultIn } from '../core/fault.js';
 import { err, ok } from '../core/result.js';
 import { readConfig, writeConfig } from '../core/config.js';
 import { tempDir } from '../workers/fixture.js';
@@ -391,16 +392,33 @@ describe('remembering keep or move', () => {
     });
   });
 
-  // No CLI can chat: why, with own calls on, and each CLI by its own cause, said once. A plan login changes
-  // nothing here: its installed CLI is a row of its own wherever it is found.
-  it('says why there is no chat and names each CLI by its cause where none can chat', async () => {
+  // A plan login changes nothing here: its installed CLI is a row of its own wherever it is found.
+  it('says one model is needed, then each way to one on its own line, a CLI’s own cause, and the CLIs that are not here by name', async () => {
     const f = chatSelection('move');
     f.state.rows = [];
     const answered = await f.choice();
     const said = answered.ok ? '' : answered.error;
     expect(said.split(NO_INSTALLED_CHAT).length - 1).toBe(1);
-    expect(said).toContain('Claude Code — unavailable: CLI not installed');
+    const lines = said.split('\n');
+    expect(lines.slice(1, 1 + CHAT_WAYS.length)).toEqual(CHAT_WAYS);
+    // Beside a CLI that is not here stands no failure; one that is not ready keeps its cause.
+    expect(said).not.toContain('unavailable');
+    expect(lines).toContain('Codex · own login: stand-in native profile');
+    expect(lines).toContain('More CLIs that chat here once installed: Cursor, Copilot');
+    expect(lines.find((line) => line.startsWith('Open in a tab with /drive, no chat yet: '))).toContain('Kilo Code');
+    // The card says the same: a short title, every line under it, none of it folded.
+    expect(faultIn(answered)).toMatchObject({ what: NO_CHAT, why: [ANY_ONE, ...lines.slice(1)].join('\n'), whole: true });
     expect(f.ask).not.toHaveBeenCalled();
+  });
+
+  it('names a key of yours that is switched off, and what switches it on, where none can chat', async () => {
+    onTestFinished(() => { useKeyRing(null); keysChanged(); });
+    useKeyRing({ sealed: () => 'sk-ant-api03-fixture-only-0123456789', off: (vendor) => vendor === 'anthropic', plan: () => false });
+    keysChanged();
+    const f = chatSelection('move');
+    f.state.rows = [];
+    const answered = await f.choice();
+    expect((answered.ok ? '' : answered.error).split('\n').filter((line) => line.includes('switched off'))).toEqual(['· your Claude API key is switched off: `/key on`']);
   });
 
   // A fresh install: one sign-in, the Claude Code CLI, and nothing saved. Its first typed line chooses that CLI's own

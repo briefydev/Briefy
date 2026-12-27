@@ -132,6 +132,19 @@ describe('a failed task, in the one set of words', () => {
     expect(whole.join('\n')).not.toMatch(/▸|…/u);
   });
 
+  it('keeps a list its maker made to choose from whole in the conversation, a row each and nothing to press, and short in the corner', () => {
+    const ways = Array.from({ length: 12 }, (_, i) => `· way ${String(i + 1)}`);
+    const list = { what: 'No chat here yet', why: ways.join('\n'), next: 'Then send your line again', fix: null, whole: true } as const;
+    for (const room of [80, 120]) {
+      expect(said(faultCard('no chat', room, { fault: list })).slice(1, -1)).toEqual(['✕  No chat here yet', ...ways, '→ Then send your line again']);
+    }
+    // A way that runs on goes on under its own words, so each dot starts one.
+    const long = faultCard('no chat', 40, { fault: { ...list, why: '· a local model on this computer, once it is pulled' } }).map(text);
+    expect(long.slice(2, 4).map((r) => r.slice(1, -1).trimEnd())).toEqual(['     · a local model on this', '       computer, once it is pulled']);
+    expect(faultRows('no chat', 80, { id: 'fault:4', open: false, fault: list }).every((r) => r.hit === undefined)).toBe(true);
+    expect(said(faultCard('no chat', 80, { corner: true, fault: list }))).toContain('+11 ▸');
+  });
+
   it('opens and shuts its `+N ▸` with one press: every row of a card that folds is the fold’s hit, open or shut', () => {
     const fold = { id: 'fault:4', open: false, fault };
     const shut = faultRows(taskFailed('3', VENDOR), 80, fold);

@@ -16,7 +16,11 @@ import { nativeChat, nativeSignIn } from './native-chat.js';
 import { nativeProblem } from './native-control.js';
 import { COMPAT, compatFamily, discovered, mergeModels, offered } from './catalog.js';
 import { capabilityOf, costUsd, isModelId, MODELS, modelIds, ownCodexChat, searchesOnly, shortOf, type Known } from './models.js';
-import { sessionPlanNow, keyNow, planNow } from './keys.js';
+import { sessionPlanNow, keyNow, keyRows, planNow } from './keys.js';
+import { ANY_ONE, CHAT_WAYS, NO_CHAT, NO_INSTALLED_CHAT } from './logins.js';
+import { faulted } from '../core/fault.js';
+import type { Result } from '../core/result.js';
+import type { RoomOnlyId } from '../workers/adapter.js';
 import { planSaid } from './plan-limits.js';
 import { offlineCandidate } from './offline.js';
 import { OPENAI_URL, openaiProvider } from './openai.js';
@@ -107,7 +111,7 @@ const OTHER_MARK = '◇';
 export type CliFace = { readonly name: string; readonly mark: string; readonly warm?: true };
 /** The other CLIs by their products' own names (task row 107): `gemini`, `copilot` and `cursor` stood in lowercase beside
  *  Claude Code and Codex, the command where every other answer had a name. The command you type is `ROOM_WORDS`'. */
-const NAMED: Readonly<Record<string, string>> = { gemini: 'Gemini', copilot: 'Copilot', cursor: 'Cursor', opencode: 'OpenCode', amp: 'Amp', aider: 'Aider', kilo: 'Kilo Code', pi: 'Pi', droid: 'Droid', qwen: 'Qwen Code', kimi: 'Kimi', grok: 'Grok', crush: 'Crush', goose: 'Goose' };
+const NAMED: Readonly<Record<RoomOnlyId, string>> = { gemini: 'Gemini', copilot: 'Copilot', cursor: 'Cursor', opencode: 'OpenCode', amp: 'Amp', aider: 'Aider', kilo: 'Kilo Code', pi: 'Pi', droid: 'Droid', qwen: 'Qwen Code', kimi: 'Kimi', grok: 'Grok', crush: 'Crush', goose: 'Goose' };
 const FACES: Readonly<Record<string, CliFace>> = { 'claude-code': { name: 'Claude Code', mark: CLAUDE_MARK, warm: true }, 'claude-code-key': { name: 'Claude Code', mark: CLAUDE_MARK, warm: true }, codex: { name: 'Codex', mark: OPENAI_MARK }, ...Object.fromEntries(Object.entries(NAMED).map(([id, name]) => [id, { name, mark: OTHER_MARK }])) };
 export const cliFace = (id: string): CliFace => FACES[id === 'codex-native' ? 'codex' : id] ?? { name: id, mark: OTHER_MARK };
 /** The CLI a chat runs its commands in as the user whatever the switch for their own work says, by its name, or '' where that covers it. */
@@ -272,14 +276,30 @@ export const tasksOnly = (word: string, offered: readonly Pick<Candidate, 'id'>[
     ? null
     : 'This Codex row runs tasks. Choose it for the worker or the reviewer; the chat runs on the installed Codex row.';
 
+/** The CLIs that chat over ACP once installed, and every other that opens in a tab alone: it has no chat connection. */
+const ACP_CHATS: readonly string[] = ['cursor', 'copilot'], TAB_ONLY = Object.keys(NAMED).filter((id) => !ACP_CHATS.includes(id));
+const named = (ids: readonly string[]): string => ids.map((id) => cliFace(id).name).join(', ');
+/** **What a line is answered with where nothing can chat**: that one model is needed and each way to one, then each CLI that
+ *  is here and not ready by its own cause, and the rest by name. `more`: what the caller adds. */
+export const noChatSaid = async (more: readonly string[]): Promise<Result<never, string>> => {
+  const [signIn, { instead }] = await Promise.all([nativeSignIn(), cursorCli()]);
+  const said = [
+    ...CHAT_WAYS, ...keyRows().filter((r) => r.state === 'off').map((r) => `· your ${r.name} is switched off: \`/key on\``),
+    ...(signIn.ok ? [] : [`Codex · own login: ${signIn.error}`]), ...(instead === null ? [] : [instead('chat')]),
+    `More CLIs that chat here once installed: ${named(ACP_CHATS.filter((id) => id !== 'cursor' || instead === null))}`,
+    `Open in a tab with /drive, no chat yet: ${named(TAB_ONLY)}`, ...more,
+  ].join('\n');
+  return faulted(`${NO_INSTALLED_CHAT}\n${said}`, { fault: { what: NO_CHAT, why: `${ANY_ONE}\n${said}`, next: 'Then send your line again', fix: null, whole: true } });
+};
+
 /** Each CLI that could chat here and why it does not: offered rows are named as available, the rest by their cause. */
 export const unavailableCliChats = async (installed: readonly string[] = []): Promise<string> => {
   const [signIn, cursor] = await Promise.all([nativeSignIn(), cursorCli()]), missing = 'unavailable: CLI not installed', { instead } = cursor;
   return [
     ...(signIn.ok ? [] : [`Codex · own login — unavailable: ${signIn.error}`]),
     `Claude Code — ${installed.includes('claude-binary:cli') ? 'available: installed CLI · your plan' : missing}`,
-    ...['cursor', 'copilot'].map((id) => `${cliFace(id).name} — ${installed.includes(`acp:${id}`) ? 'available: installed CLI · your plan' : id === 'cursor' && instead !== null ? `unavailable: ${instead('chat')}` : missing}`),
-    ...['grok', 'droid', 'kilo', 'goose', 'opencode', 'kimi', 'amp', 'crush', 'aider', 'pi'].map((id) => `${cliFace(id).name} — unavailable: chat connection not built`),
+    ...ACP_CHATS.map((id) => `${cliFace(id).name} — ${installed.includes(`acp:${id}`) ? 'available: installed CLI · your plan' : id === 'cursor' && instead !== null ? `unavailable: ${instead('chat')}` : missing}`),
+    ...TAB_ONLY.map((id) => `${cliFace(id).name} — unavailable: chat connection not built`),
   ].join('\n');
 };
 

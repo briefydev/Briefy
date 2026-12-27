@@ -5,18 +5,20 @@
 import type { AuthStatus } from './auth.js';
 import { discovered } from './catalog.js';
 
-/** One line per path `auth.ts` detects, in the order `auth.ts` reads them. Each sign-in is the vendor's own way (task row
- *  106): Claude Code's own `claude auth login`, which Briefy never reads behind; OpenAI's Sign in with ChatGPT, which
- *  issues Briefy a token of its own — never Codex's `auth.json`. */
-export const SIGN_IN_WAYS: readonly string[] = [
+/** One line per path `auth.ts` detects, in the order `auth.ts` reads them, short enough for one row of a narrow terminal: the
+ *  variables that do the same are in `SIGN_IN_THEN` and the guide. Each sign-in is the vendor's own way. */
+const waysOn = (codex: string): readonly string[] => [
   // No word of the plan-chat switch here (2026-11-28): the installed CLI is the chat and that switch does nothing for
   // it, so the line sent a newcomer to turn it for no effect.
-  'a Claude plan — install Claude Code and sign in with it: `claude auth login`',
-  'a ChatGPT plan — install the Codex CLI, then `briefy login chatgpt`: you consent once, in your browser, and Codex in Briefy runs on your plan',
-  'an API key — `/key` in Briefy takes yours once, checked and kept sealed, at once with no restart (or export ANTHROPIC_API_KEY or OPENAI_API_KEY in the shell you open briefy from)',
-  'a local model — `ollama serve` with a model pulled, on 127.0.0.1:11434 or where OLLAMA_HOST says',
-  'any OpenAI-compatible server — export OPENAI_BASE_URL, or `/model add <name> <url> [KEY_ENV]` once briefy is up',
+  '· a Claude plan: install Claude Code, then `claude auth login`',
+  `· a ChatGPT plan: install the Codex CLI, then \`${codex}\``,
+  '· an API key: type `/key` in Briefy',
+  '· a local model: `ollama serve`, with a model pulled',
+  '· any OpenAI-compatible server: `/model add <name> <url> [KEY_ENV]`',
 ];
+/** The ways to a model that answers the chat, and to one that runs tasks. Codex chats on its CLI's own login, and runs
+ *  tasks on a token OpenAI issues Briefy, never on Codex's `auth.json`. */
+export const CHAT_WAYS = waysOn('codex login'), WORK_WAYS = waysOn('briefy login chatgpt');
 
 /** The plan Codex runs on in Briefy, as the screen names it where it asks your OK for it (task row 111). */
 export const CHATGPT_PLAN = 'your ChatGPT plan';
@@ -44,10 +46,11 @@ export const CHAT_UNCHOSEN = 'chat: your first line asks which installed CLI ans
  *  line's card asks which of them (`providers/front.ts askWhich`). */
 export const CHAT_ON_KEY = 'chat: your first line asks which of your models answers it';
 /** **Why there is no chat, where nothing can chat**: the chat runs in an installed CLI on its own login, or on a model
- *  of your own — a
- *  key's, a local one, a server's: their rows stand beside the CLIs (`index.ts candidates`) — never on
- *  a plan login Briefy holds. Said by the welcome card, the first typed line and `briefy doctor`, with the ways on. */
-export const NO_INSTALLED_CHAT = 'no chat here yet: chat runs in a coding CLI installed and signed in on its own login, or on a model of your own, and neither is ready here — install a CLI and sign in with it, add a key with `/key` (`/key on` where yours is off), run a local model on Ollama, or add a model server with `/model add`';
+ *  of your own — a key's, a local one, a server's: their rows stand beside the CLIs (`index.ts candidates`) — never on
+ *  a plan login Briefy holds. Said by the first typed line and `briefy doctor`, over `CHAT_WAYS`. */
+export const NO_CHAT = 'No chat here yet: Briefy needs one model to chat on';
+export const ANY_ONE = 'Any one of these is enough:';
+export const NO_INSTALLED_CHAT = `no chat here yet: Briefy needs one model to chat on. ${ANY_ONE}`;
 /** The chat the switch governs: the plan login's session inside Briefy. The installed CLI's own row (`claude-binary:cli`)
  *  is not one — it holds its own login and is offered wherever the CLI is found (`claude-chat.ts`). */
 export const isPlanChat = (id: unknown): boolean => typeof id === 'string' && id.startsWith('claude-session:');
@@ -56,7 +59,7 @@ export const isPlanChat = (id: unknown): boolean => typeof id === 'string' && id
  *  word). A CLI's own login is asked at each pick and each task (`keys.ts loginsBehind`, `login-refused.ts`), a `/key` key and
  *  Briefy's ChatGPT plan where they are used, and a shell's key comes with the next `briefy` opened there (`shell-keys.ts`).
  *  Only a Claude plan chat kept in Briefy (`/settings chat keep`) reads that login at the start (`auth.ts detectAuth`). */
-export const SIGN_IN_THEN = 'No restart needed: Briefy sees a new sign-in or `/key` key at once, and a key exported in your shell when you next open briefy there (a Claude plan chat kept in Briefy needs `briefy restart` after a new sign-in)';
+export const SIGN_IN_THEN = 'No restart needed: Briefy sees a new sign-in or `/key` key at once, and a key exported in your shell (ANTHROPIC_API_KEY or OPENAI_API_KEY) when you next open briefy there (a Claude plan chat kept in Briefy needs `briefy restart` after a new sign-in)';
 
 /** A discovered catalog is not a login. Explain missing native rows without enabling or changing a route. **Nothing
  *  where Codex is already a row** (first-time walk, 2026-11-28): the installed CLI's own row stood as choice 2 while

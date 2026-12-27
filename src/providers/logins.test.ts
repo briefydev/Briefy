@@ -3,7 +3,7 @@
 // allowed here and nowhere else (R18), so the list lives here and both surfaces print it.
 import { hostname } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
-import { SIGN_IN_THEN, SIGN_IN_WAYS } from './logins.js';
+import { CHAT_WAYS, SIGN_IN_THEN, WORK_WAYS } from './logins.js';
 import { offlineCandidate } from './offline.js';
 import * as cliBins from './cli-bins.js';
 import * as cliStatus from './claude-status.js';
@@ -64,8 +64,15 @@ it.each([true, false])('refreshes session admission and recovery after boot sign
 
 describe('the ways to give briefy a model', () => {
   it('names the command to run or the variable to set for every path detection reads', () => {
-    const all = SIGN_IN_WAYS.join('\n');
-    for (const said of ['`claude auth login`', 'Claude Code', '`briefy login chatgpt`', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', '`ollama serve`', 'OLLAMA_HOST', 'OPENAI_BASE_URL', '`/model add <name> <url> [KEY_ENV]`']) expect(all).toContain(said);
+    for (const ways of [CHAT_WAYS, WORK_WAYS]) {
+      for (const said of ['`claude auth login`', 'Claude Code', '`/key`', '`ollama serve`', '`/model add <name> <url> [KEY_ENV]`']) expect(ways.join('\n')).toContain(said);
+      // One row each on the card at 80 columns.
+      for (const way of ways) expect(way.replaceAll('`', '').length, way).toBeLessThanOrEqual(70);
+    }
+    // The chat runs on the Codex CLI's own login; its tasks run on the sign-in OpenAI gives Briefy.
+    expect(CHAT_WAYS.join('\n')).toContain('`codex login`');
+    expect(WORK_WAYS.join('\n')).toContain('`briefy login chatgpt`');
+    for (const variable of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY']) expect(SIGN_IN_THEN).toContain(variable);
     // No restart (2026-12-11): it said "`briefy restart` for a CLI login or a variable", false since logins are read live.
     expect(SIGN_IN_THEN).toContain('No restart needed');
     expect(SIGN_IN_THEN).toContain('kept in Briefy needs `briefy restart`');
@@ -75,7 +82,7 @@ describe('the ways to give briefy a model', () => {
     let text = '';
     const stream = offlineCandidate().open().stream({ model: 'no model', prefix: '', messages: [], tools: [], maxOutputTokens: 1, effort: 'none' });
     for await (const e of stream) if (e.type === 'delta') text += e.text;
-    for (const way of SIGN_IN_WAYS) expect(text).toContain(way);
+    for (const way of CHAT_WAYS) expect(text).toContain(way);
     expect(text).toContain(SIGN_IN_THEN);
     expect(text).not.toContain('before starting the daemon');
     expect(text).toContain('No model is signed in');

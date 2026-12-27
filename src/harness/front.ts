@@ -229,7 +229,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     const chosen = await transport();
     if (!chosen.ok || stop.signal.aborted) {
       stop.abort(); toolStop = null; inFlight = null; uncut();
-      return local(o, turnId, { kind: 'command', input, ...turnFrom, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
+      return local(o, turnId, { kind: 'command', input, ...turnFrom, answer: () => (chosen.ok ? err('Chat choice cancelled') : chosen) });
     }
     const sat = await seated.sit(sitting(), (by) => satOn(session.provider, by, stop.signal));
     const bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom }), whole = seat() === 'yours' ? mine.traced : undefined, telling = told.turn(stop.signal, { bare: bare !== null, of: only(), whole });

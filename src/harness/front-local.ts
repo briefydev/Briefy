@@ -5,6 +5,7 @@ import type { Door } from '../core/relay.js';
 // A turn answered without a model (R1): memory and slash lines, a task filed through `+`, a line nobody can parse, the
 // daemon's routine news. Out of `front.ts` for size (R6), whole: the turn's events, its refusal, and the answer.
 import type { EventBus, NewsAbout } from '../core/events.js';
+import { faultIn, withFault } from '../core/fault.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import type { Answer } from './front-commands.js';
@@ -25,20 +26,16 @@ export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Lo
   const started = performance.now();
   o.bus.emit({ ...startedOf({ turnId, kind: l.kind, input: l.input, ...(l.from === undefined ? {} : { from: l.from }) }), ...(l.news === undefined ? {} : { news: [...l.news] }) });
   const answered = await tryCatch(() => Promise.resolve(l.answer()));
-  if (!answered.ok) {
-    o.bus.emit({ type: 'turn.error', turnId, message: answered.error.message });
-    return err(answered.error.message);
-  }
   // **A command that refused is a turn that did not work** (2026-09-22 row 7). The bus has had two words for
   // this all along and only ever used the second for a throw: `turn.delta` is an answer, `turn.error` is one
   // that never happened. Handed down as ordinary answer text a refusal is indistinguishable from a merge that
   // landed — and the client, which draws a `/merge` in a corner that expires in `UI.toastMs`, had nothing to
   // tell them apart by. It drew the failed merge with the same ok-coloured dot, offered `^Z undoes the merge`
   // over an event tail whose last merge was somebody else's, and threw the whole line away three seconds later.
-  const said = saidIn(answered.value);
+  const said = answered.ok ? saidIn(answered.value) : err(answered.error.message);
   if (!said.ok) {
-    o.bus.emit({ type: 'turn.error', turnId, message: said.error });
-    return err(said.error);
+    o.bus.emit({ type: 'turn.error', turnId, message: said.error, ...withFault(faultIn(said)) });
+    return said;
   }
   const text = said.value;
   o.bus.emit({ type: 'turn.delta', turnId, text });
