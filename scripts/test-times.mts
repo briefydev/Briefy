@@ -7,16 +7,14 @@
 // The commit hook refuses a vendor's name here, in a file's path too: take those lines out, and the files count as the median.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { summarize } from '../src/core/stats.js';
-import { testDurations } from '../src/test-near.js';
+import { ciDurations } from './ci-times.js';
 import { TIMES_FILE } from './test-shards.js';
 
 const LEAST_S = 5;
-/** What CI puts before each line: the job and its step, where `gh` names them, and the time. */
-const STAMP = /^.*?\d{4}-\d\d-\d\dT[\d:.]+Z /gmu;
 
 const logs = process.argv.slice(2);
 const taken = new Map<string, number[]>();
-for (const log of logs) for (const [file, ms] of testDurations(readFileSync(log, 'utf8').replace(STAMP, ''))) taken.set(file, [...(taken.get(file) ?? []), ms]);
+for (const log of logs) for (const [file, ms] of ciDurations(readFileSync(log, 'utf8'))) taken.set(file, [...(taken.get(file) ?? []), ms]);
 if (taken.size === 0) {
   process.stderr.write('test-times: no test file’s time in what was given; name the logs of whole CI runs\n');
   process.exit(1);
