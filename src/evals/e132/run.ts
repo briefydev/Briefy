@@ -7,7 +7,7 @@
 //
 // So this drives the whole of what "leave it to it" means, on real boots and real git:
 //   1. the switch is **one act**, the user's own where they moved the dial — ↵ on full-auto, and no card for it; left
-//   untaken, the repo stays in shadow
+//      untaken, the repo stays in shadow
 //   2. a merge that breaks the developer's tree **never lands**: checked on a trial first, with the check that broke named
 //   3. the undo reverts the merge's **own commit**, not the newest thing that looks like it
 //   4. a local merge **pushes nothing**, whatever a kept rule says

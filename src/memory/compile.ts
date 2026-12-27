@@ -86,8 +86,7 @@ const unproven = (store: Store, repo: string): ReadonlySet<number> => {
   return new Set(decided.value.filter((m) => m.provenance === 'worker').map((m) => m.id));
 };
 
-/** The co-author setting, said to every agent: off until the user turns it on. Id 0 is no row, so nothing to `/forget`.
- *  */
+/** The co-author setting, said to every agent: off until the user turns it on. Id 0 is no row, so nothing to `/forget`. */
 const COAUTHOR_OFF_ROW: Memory = { id: 0, at: 0, kind: 'rule', text: COAUTHOR_OFF, tags: [], source: 'setting', provenance: 'user', confidence: 1, expiresAt: null, why: 'your co-author setting', confirmed: 0, repo: null };
 /** The co-author setting as a rule, unless it is on or the user said the same line. */
 const coauthorRule = (repo: string, said: readonly Memory[]): readonly Memory[] =>

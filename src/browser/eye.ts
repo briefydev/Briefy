@@ -3,7 +3,7 @@
 // almost never.
 //
 // - **Rare.** The describing tree and the app's own code names name nearly everything with no picture at all. Only a
-// ref the page leaves with no name reaches here, and at most `EYE.refs` of them.
+//   ref the page leaves with no name reaches here, and at most `EYE.refs` of them.
 // - **Early.** A screen read is a screen looked at: the looks start the moment the snapshot comes back and run
 //   while the planner's turn runs, so the wait is the planner's, not the user's. Nothing here is awaited on the
 //   way in; the answers are taken when the acts are about to run.

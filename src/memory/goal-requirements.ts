@@ -26,8 +26,7 @@ const requestOrigin = (store: Source, row: GoalRow): string => {
   if (request.value?.at !== parent.at) throw new Error('protected goal request is missing or replaced');
   return `Original request reference: ${JSON.stringify(parent)}. ${parent.origin === 'legacy-work' ? 'Legacy accounting root; original front request unknown.' : 'The reference identifies the original intake; this goal line and current owner words define this goal’s scope.'}`;
 };
-/** The goal line is not patchable; the user's words change through the existing steering door. Plans are supplemental.
- *  */
+/** The goal line is not patchable; the user's words change through the existing steering door. Plans are supplemental. */
 export const goalRequirements = (store: Source, row: GoalRow, options: { readonly includeParts?: boolean; readonly includeWords?: boolean; /** Bind one task's review: parts joined later for other tasks are left out (`goal-parts.ts partsFor`). */ readonly forTask?: string } = {}): string => {
   const origin = requestOrigin(store, row);
   const accepted = acceptedGoalParts(store, row);
