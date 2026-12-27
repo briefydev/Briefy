@@ -1,5 +1,5 @@
 #!/bin/sh
-# The release key, made once on the owner's machine (2026-10-13): an Ed25519 SSH key, its private half asked a
+# The release key, made once on a maintainer's machine: an Ed25519 SSH key, its private half asked a
 # passphrase and kept in ~/.ssh (`BRIEFY_SIGNING_KEY` names another place), never in this repository; in CI only as
 # the `release` environment's secret (`--ci` below). Its
 # public half is written where it is checked: `src/core/release-sig.ts` (the binary) and `scripts/install.sh`.
@@ -23,12 +23,12 @@
 # Commit both. Only a copy built after believes the backup, so add it before it is needed. To sign with it, on the
 # machine that holds it: `BRIEFY_SIGNING_KEY=~/.ssh/briefy-release-backup scripts/publish-latest.sh <tag> <site>`.
 #
-# **Signing in the release workflow** (the owner, 2026-12-11: no passphrase typed by hand each release). Run once by
-# the owner, on the machine that holds the key:
+# **Signing in the release workflow**, so no passphrase is typed by hand each release. Run once by a maintainer, on the
+# machine that holds the key:
 #
 #     scripts/release-key.sh --ci
 #
-# It makes the repository's `release` environment, with the owner as its required reviewer and only `v*` tags let
+# It makes the repository's `release` environment, with whoever runs it as its required reviewer and only `v*` tags let
 # in, so each release waits for one Approve click. It makes a deploy key that may write to the site repository alone;
 # its private half goes only into the environment's secret and is deleted here. It asks for the release key's
 # passphrase (nothing shows as it is typed), checks it opens the key this repository carries, and puts the key and
@@ -102,7 +102,7 @@ if [ "${1:-}" = --backup ]; then
   ! grep -qF "RELEASE_KEY = '$pub'" src/core/release-sig.ts ||
     refuse "$2 is the release key itself, and a backup is a second key, made on another machine"
   written BACKUP_KEY BACKUP_KEY
-  # Written, or not said: a file that has no such line would leave the owner believing in a backup that is not there.
+  # Written, or not said: a file that has no such line would leave a maintainer believing in a backup that is not there.
   grep -qF "BACKUP_KEY = '$pub'" src/core/release-sig.ts && grep -qxF "BACKUP_KEY='$pub'" scripts/install.sh ||
     refuse "src/core/release-sig.ts and scripts/install.sh have no BACKUP_KEY line to write it on"
   echo "backup key $pub written into src/core/release-sig.ts and scripts/install.sh — commit both"
