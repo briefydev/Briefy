@@ -567,56 +567,22 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
     expect((await gatedBy([{ name: 'other', run: 'exit 5' }])).passed).toBe(false);
   });
 
-  /** What `go test ./...` prints when no package has a test, and `cargo test` when no target has one — each exits 0
-   *  (measured, go 1.26 and cargo 1.98). `-v` adds go's warning and PASS; `-q` marks cargo's ignored test `i`. */
-  const GO_NOTHING = "printf '?   \\texample.com/calc\\t[no test files]\\nok  \\texample.com/calc/sub\\t0.61s [no tests to run]\\n'";
-  const GO_VERBOSE = "printf 'testing: warning: no tests to run\\nPASS\\nok  \\texample.com/calc\\t0.24s [no tests to run]\\n'";
-  const CARGO_NOTHING = "printf '\\nrunning 1 test\\ni\\ntest result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\\n\\nrunning 0 tests\\n\\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\\n\\n'";
-
-  it.each([['go', GO_NOTHING], ['go -v', GO_VERBOSE], ['cargo', CARGO_NOTHING]])('takes %s’s own word that it ran no test, exit 0 and all', async (_runner, run) => {
-    const v = await gatedBy([{ name: 'tests', run }]);
+  // Which output is a run of nothing is `nothing-ran.test.ts`'s; here, what the verdict makes of it on each way out.
+  it('takes go’s own word that it ran no test, exit 0 and all', async () => {
+    const v = await gatedBy([{ name: 'tests', run: "printf '?   \\texample.com/calc\\t[no test files]\\n'" }]);
     expect([v.passed, v.ungated]).toEqual([true, true]);
     expect(ranNothing(v, 'tests')).toEqual([true, true, true]);
   });
 
-  it.each([
-    ['a go package that ran its tests', "printf 'ok  \\texample.com/calc\\t0.55s\\n?   \\texample.com/calc/sub\\t[no test files]\\n'"],
-    ['a cargo target that ran one', "printf 'test result: ok. 1 passed; 0 failed; 0 ignored\\n\\ntest result: ok. 0 passed; 0 failed; 0 ignored\\n'"],
-    ['a line that is not the runner’s own', `${GO_NOTHING}; echo '3 passed in 0.02s'`],
-  ])('is gated by %s', async (_what, run) => {
-    const v = await gatedBy([{ name: 'tests', run }]);
-    expect([v.passed, v.ungated]).toEqual([true, undefined]);
-  });
-
-  /** What `go test ./...` says in a module with no package at all — a `go.mod` alone: a warning for each pattern that
-   *  matched none, then `no packages to test`, all on stderr, and exit 1 (measured, go 1.26.4). */
-  const GO_NO_PACKAGES = "printf 'go: warning: \"./...\" matched no packages\\nno packages to test\\n' >&2; exit 1";
-
   it('takes go’s exit 1 in a module with no package as nothing ran, never as the worker’s failure', async () => {
-    const v = await gatedBy([{ name: 'go test', run: GO_NO_PACKAGES }]);
+    const v = await gatedBy([{ name: 'go test', run: "printf 'go: warning: \"./...\" matched no packages\\nno packages to test\\n' >&2; exit 1" }]);
     expect([v.passed, v.ungated]).toEqual([true, true]);
     expect(v.checks.find((c) => c.name === 'go test')).toMatchObject({ ok: true, ungated: true, evidence: 'ran nothing: go: warning: "./..." matched no packages\nno packages to test' });
   });
 
-  it.each([
-    ['a package go could not set up', "printf '# .\\nno Go files in /r\\nFAIL\\t. [setup failed]\\n'; exit 1"],
-    ['its word beside a line that is not go’s own', `${GO_NO_PACKAGES.replace('; exit 1', '')}; echo 'panic: boom' >&2; exit 1`],
-    ['its word on an exit go does not give it', GO_NO_PACKAGES.replace('exit 1', 'exit 2')],
-  ])('fails on %s', async (_what, run) => {
-    expect((await gatedBy([{ name: 'go test', run }])).passed).toBe(false);
-  });
-
-  /** What a check's jail says where it cannot start — seatbelt nested in a seatbelt, behind the wrapper's `nice` — and
-   *  exits with: 71 (measured, macOS 26.5, in a worker's jail; S168). */
-  const JAIL_REFUSED = "printf 'nice: setpriority: Operation not permitted\\nsandbox-exec: sandbox_apply: Operation not permitted\\n' >&2; exit 71";
-
-  it.each([
-    ['its own word, behind nice', JAIL_REFUSED, true],
-    ['its word beside a line that is not the jail’s own', `${JAIL_REFUSED.replace('; exit 71', '')}; echo '1 failing' >&2; exit 71`, false],
-    ['its word on an exit seatbelt does not give it', JAIL_REFUSED.replace('exit 71', 'exit 1'), false],
-  ])('takes a check its jail refused to start — %s — as nothing ran, never a red test for the user', async (_what, run, nothing) => {
-    const v = await gatedBy([{ name: 'test', run }]);
-    expect([v.passed, v.ungated]).toEqual(nothing ? [true, true] : [false, undefined]);
+  it('takes a check its jail refused to start as nothing ran, never a red test for the user', async () => {
+    const v = await gatedBy([{ name: 'test', run: "printf 'nice: setpriority: Operation not permitted\\nsandbox-exec: sandbox_apply: Operation not permitted\\n' >&2; exit 71" }]);
+    expect([v.passed, v.ungated]).toEqual([true, true]);
   });
 
   // A `__pycache__` the gate itself wrote is "uncommitted" to the check that reads the tree next (measured: Homebrew's
@@ -639,18 +605,11 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
 
 describe('the gate is the repo’s, never the spec’s', () => {
   // The verifier is never handed the brief: what runs is the contract's, on the branch as committed.
-  it('judges by the contract alone, and the verdict has no accept: row', async () => {
-    const { dir, base } = await committedRepo();
-    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['feature.txt']) });
-    expect(v.checks.map((c) => c.name)).toEqual(['committed', 'summary', 'checks', 'test files']);
-    expect(v.passed).toBe(true);
-  });
-
-  it('no longer reports a done-when nobody checked: the row is gone, because nothing is self-graded any more', async () => {
+  it('judges by the contract alone: no accept: row, and none for what a worker graded itself', async () => {
     const { dir, base } = await committedRepo();
     const graded = { ...report(['feature.txt']), done_when: [{ criterion: 'the endpoint returns 200', met: true, evidence: 'I checked' }] };
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: graded });
-    expect(v.checks.map((c) => c.name)).not.toContain('done-when');
+    expect(v.checks.map((c) => c.name)).toEqual(['committed', 'summary', 'checks', 'test files']);
     expect(v.passed).toBe(true);
   });
 

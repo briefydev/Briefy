@@ -114,11 +114,16 @@ const beside = (then: (s: Session, table: { readonly looks: () => number; readon
 });
 const AGAIN = (id: string): Result<never, string> => err(`#${id} is starting again in the sandbox: send that again in a moment`);
 
-onHost('gives a tell from another sender to the sandboxed program alone, and says why on the row', () => withSession(async (s) => {
+/** The sessions the store holds as asked for open. */
+const recorded = ({ h }: Session): readonly string[] => { const read = h.store.sessionsOpened(); return read.ok ? [...read.value.keys()] : [read.error.message]; };
+
+onHost('gives a tell from another sender to the sandboxed program alone, says why on the row, and is recorded as asked for open only until then', () => withSession(async (s) => {
+  expect(recorded(s)).toEqual([s.id]);
   s.from('here').keys('mine');
   await looked();
   expect(s.from('phone').tell('also keep the old name').ok).toBe(true);
   expect(await settled(s, 2)).toBe(true);
+  expect(recorded(s)).toEqual([]);
   expect(s.starts()).toEqual([['open', null], ['sandboxed', 'also keep the old name']]);
   expect(holder.started.map((p) => [p.keys, p.ended])).toEqual([[['mine'], true], [[], false]]);
   expect(s.rows).toContain('words came from your phone, so it goes on in the sandbox');
@@ -144,20 +149,10 @@ onHost('gives what other senders send to no program until the open one has ended
   expect([programs(), s.starts()]).toEqual([[gone, [false, words, expect.any(Array), [], false]], [['open', null], ['sandboxed', words]]]);
 }));
 
-onHost('is recorded as asked for open until what it left running is stopped, and is in the sandbox where that cannot be recorded', async () => {
-  const recorded = ({ h }: Session): readonly string[] => { const read = h.store.sessionsOpened(); return read.ok ? [...read.value.keys()] : [read.error.message]; };
-  await withSession(async (s) => {
-    expect(recorded(s)).toEqual([s.id]);
-    s.from('phone').tell('go on');
-    expect(await settled(s, 2)).toBe(true);
-    expect(recorded(s)).toEqual([]);
-  });
-  holder.started.length = 0;
-  await withSession((s) => {
-    expect([s.starts(), recorded(s)]).toEqual([[['sandboxed', null]], []]);
-    return Promise.resolve();
-  }, () => ({ sessionOpens: () => err(new Error('the disk is full')) }));
-});
+onHost('is in the sandbox where it cannot be recorded as asked for open', () => withSession((s) => {
+  expect([s.starts(), recorded(s)]).toEqual([[['sandboxed', null]], []]);
+  return Promise.resolve();
+}, () => ({ sessionOpens: () => err(new Error('the disk is full')) })));
 
 onHost('has its branch on the row before its program starts, and is kept in the sandbox where that cannot be saved', async () => {
   for (const [saves, starts] of [[true, 'open'], [false, 'sandboxed']] as const) {

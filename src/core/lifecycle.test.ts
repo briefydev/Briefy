@@ -649,7 +649,8 @@ describe('a guarded row and its sequenced event', () => {
     } finally { db.close(); }
   });
 
-  it.each(Array.from({ length: 100 }, (_, run) => run))('preserves rows, caches and counters after a full rollback and reopen (run %i)', async (run) => {
+  // Four starting counters, each with a goal row and then an event as what fails.
+  it.each(Array.from({ length: 8 }, (_, run) => run))('preserves rows, caches and counters after a full rollback and reopen (run %i)', async (run) => {
     const path = join(await tempDir(), 'rolled-back.sqlite');
     seedStore([], path).close();
     const db = openDb(path);
@@ -666,7 +667,7 @@ describe('a guarded row and its sequenced event', () => {
     try {
       for (let seq = 0; seq < initialSeq; seq += 1) store.nextSeq(milestone);
       const before = snapshot();
-      const failing = Math.floor(run / 4) % 2 === 0 ? "UPDATE ON goals WHEN NEW.state = 'done'" : `INSERT ON events WHEN NEW.seq = ${String(initialSeq + 2)}`;
+      const failing = run < 4 ? "UPDATE ON goals WHEN NEW.state = 'done'" : `INSERT ON events WHEN NEW.seq = ${String(initialSeq + 2)}`;
       db.exec(`CREATE TEMP TRIGGER full BEFORE ${failing} BEGIN SELECT RAISE(ROLLBACK, 'full'); END`);
       expect(() => { transact(db, () => {
         valueOf(store.writeRowEvent(completedWrite('task'), milestone, publish));

@@ -714,26 +714,16 @@ describe('a parked task whose card nobody answered', () => {
     await wentOn(r, r.lives);
   }, caseMs(3));
 
-  onHost('stays paused by you when you paused it on that card, even where the worker never makes the call again', async () => {
-    const r = await runOn(asksOnce([], { again: false }), await tempRepo());
-    await parkedIn(r.seen);
-    pauseIt(r);
-    r.b.asker.answer(cardsIn(r.seen)[0]?.id ?? '', NO_CLIENT);
-    const { cp } = await pausedWithACheckpoint(r);
-    await r.b.stop();
-    expect(cp.done).toEqual(['proof.txt']);
-  }, caseMs(3));
-
   // Words taken for an opening that a stop then ends must not be dropped: the next start would owe nothing, and
   // Briefy's own are in no history of the user's to read back.
-  onHost('hands words told while paused to the start after one stopped before its worker heard them, once', async () => {
+  onHost('stays paused by you when you paused it on that card, and hands words told while paused to the start after one stopped before its worker heard them, once', async () => {
     const lives: Life[] = [];
     const r = await runOn(asksOnce(lives, { again: false }), await tempRepo());
     const { b, seen } = r;
     await parkedIn(seen);
     pauseIt(r);
     b.asker.answer(cardsIn(seen)[0]?.id ?? '', NO_CLIENT);
-    await pausedWithACheckpoint(r);
+    expect((await pausedWithACheckpoint(r)).cp.done).toEqual(['proof.txt']);
     const before = lives.flatMap((l) => l.inputs).length;
     expect([b.tasks.tell('1', 'use pnpm').ok, b.runner?.tell('1', 'the answer is yes', 'briefy').ok]).toEqual([true, true]);
     let stop = true;

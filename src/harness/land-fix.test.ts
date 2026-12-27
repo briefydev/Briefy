@@ -206,18 +206,23 @@ describe('a conflict’s fix whose work landed without it', () => {
     expect(await fixAfterTurn(r, bus)).toBe('done');
   });
 
-  it.each(['merging', 'in the merge queue', 'on an open pull request', 'on a stopped pull request'] as const)('is left alone while it is %s itself, and ends once it is not', async (how) => {
+  it('is left alone while it is merging, in the merge queue, or on an open or a stopped pull request itself, and ends once it is none of them', async () => {
     const { r, bus } = await withFix();
-    if (how === 'in the merge queue') r.store.updateTask('2', { landed: 'queued-commit' });
-    if (how.endsWith('pull request')) expect(r.store.keepPr('2', { repo: r.repo, number: 7, url: 'https://example.test/7', base: 'main', branch: 'fix/bring-main-in', pushed: 'head', state: how === 'on a stopped pull request' ? 'stopped' : 'open' }).ok).toBe(true);
+    const stays = async (how: string): Promise<void> => { expect(await fixAfterTurn(r, bus), how).toBe('done'); };
+    const pr = (patch: Parameters<Ready['store']['keepPr']>[1]): void => { expect(r.store.keepPr('2', patch).ok).toBe(true); };
     settledByHand(r);
-    const landed = async (): Promise<void> => {
+    await whileMerging('2', async () => {
       expect(await refusal(r, bus)).toMatch(/^merged: /u);
-      expect(await fixAfterTurn(r, bus)).toBe('done');
-    };
-    await (how === 'merging' ? whileMerging('2', landed) : landed());
-    if (how === 'in the merge queue') r.store.updateTask('2', { landed: '' });
-    if (how.endsWith('pull request')) expect(r.store.keepPr('2', { state: 'closed' }).ok).toBe(true);
+      await stays('merging');
+      r.store.updateTask('2', { landed: 'queued-commit' });
+    });
+    await stays('in the merge queue');
+    pr({ repo: r.repo, number: 7, url: 'https://example.test/7', base: 'main', branch: 'fix/bring-main-in', pushed: 'head', state: 'open' });
+    r.store.updateTask('2', { landed: '' });
+    await stays('on an open pull request');
+    pr({ state: 'stopped' });
+    await stays('on a stopped pull request');
+    pr({ state: 'closed' });
     expect(await fixAfterTurn(r, bus)).toBe('failed');
   });
 

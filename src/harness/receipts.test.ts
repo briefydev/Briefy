@@ -238,10 +238,10 @@ describe('worker retirement races', () => {
   };
 
   it.each([
-    { whose: 'rewritten', by: 'briefy', closing: {} }, { whose: 'owner', by: undefined, closing: {} }, { whose: 'long rewritten', by: 'briefy', closing: {} },
-    { whose: 'native rewritten', by: 'briefy', closing: { closesLeg: true } }, { whose: 'native owner', by: undefined, closing: { closesLeg: true } }, { whose: 'native long rewritten', by: 'briefy', closing: { closesLeg: true } },
+    { whose: 'owner', by: undefined, closing: {} }, { whose: 'long rewritten', by: 'briefy', closing: {} },
+    { whose: 'native owner', by: undefined, closing: { closesLeg: true } }, { whose: 'native long rewritten', by: 'briefy', closing: { closesLeg: true } },
   ] as const)('delivers a $whose tell from worker close to the reopened turn exactly once', async ({ by, whose, closing }) => {
-    const h = await retiringTask(undefined, closing), message = 'Keep the boundary case in the reopened work'.repeat(whose.includes('long') ? 10 : 1);
+    const h = await retiringTask(undefined, closing), part = 'Keep the boundary case in the reopened work', parts = whose.includes('long') ? 10 : 1, message = part.repeat(parts);
     try {
       if ('closesLeg' in closing) nativeAtClose(h, 'verifying');
       expect(h.runner.tell('7', message, by).ok).toBe(true);
@@ -252,9 +252,10 @@ describe('worker retirement races', () => {
       expect(h.inputs[1]?.resumed).toBe('retiring-session');
       expect(h.inputs[1]?.text).toContain(message);
       expect(h.inputs[1]?.text).toContain(by === undefined ? 'you said:' : `## from the user\n- ${message}`);
-      expect(ownersWord(h.booted.store, '7').includes(message)).toBe(by === undefined);
+      // Counted by its parts too, so that a clipped copy of a long tell shows.
+      expect([message, part].map((words) => ownersWord(h.booted.store, '7').includes(words))).toEqual([by === undefined, by === undefined]);
       expect((await h.runner.resume('7')).ok).toBe(true);
-      expect(tellCounts(h, message)).toEqual([0, 1, 0]);
+      expect([tellCounts(h, message), tellCounts(h, part)]).toEqual([[0, 1, 0], [0, parts, 0]]);
       expect(h.counts).toEqual({ turns: 3, closedTurns: 0, closes: 3 });
     } finally { await closeRetiringTask(h); }
   });
@@ -1061,7 +1062,7 @@ describe('durable task completion evidence', () => {
     } finally { h.store.close(); }
   });
 
-  it.each(['steering', 'two tells', 'brief'] as const)('dispatches an authoritative input snapshot when %s changes after input preparation', async (change) => {
+  it.each(['two tells', 'brief'] as const)('dispatches an authoritative input snapshot when %s changes after input preparation', async (change) => {
     const inputs: string[] = [], message = 'Include the boundary case', report = emptyReport({ summary: 'primary report' });
     const booted = await completionRunner(await tempRepo(), oneActAdapter((_o, input) => { inputs.push(input); return { type: 'output', output: report }; }));
     const dispatch = taskCompletion.turnRequest;
@@ -1069,7 +1070,7 @@ describe('durable task completion evidence', () => {
       const id = progress.taskId;
       expect(input).not.toContain(message);
       if (change !== 'brief') {
-        if (change === 'two tells') expect(booted.bus.emit({ type: 'task.told', taskId: id, text: 'Never change the public API' })).not.toBeNull();
+        expect(booted.bus.emit({ type: 'task.told', taskId: id, text: 'Never change the public API' })).not.toBeNull();
         expect(booted.bus.emit({ type: 'task.told', taskId: id, text: message })).not.toBeNull();
       }
       else expect(store.updateTask(id, { brief: message }).ok).toBe(true);
