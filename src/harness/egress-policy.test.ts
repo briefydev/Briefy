@@ -1,6 +1,6 @@
-// Who may reach which host (rooms task row 6; the owner's call: ask on a card). The list goes through without a card;
-// any other host is one card per worker, however many connections wait on it; "always for this repo" is a grant every
-// later worker of the repo reads; a no holds for that worker and is never asked twice.
+// Who may reach which host: a new one is asked on a card. The list goes through without a card; any other host is one
+// card per worker, however many connections wait on it; "always for this repo" is a grant every later worker of the
+// repo reads; a no holds for that worker and is never asked twice.
 import { describe, expect, it, vi } from 'vitest';
 import { installsOf } from '../workers/scratch.js';
 import { createBus, type Stamped } from '../core/events.js';
@@ -477,8 +477,8 @@ const askedOnResume = async (p: Held, taskId: string, workerId: string): Promise
   expect(p.cards).toHaveLength(2);
 };
 
-// The owner's cards step, 2026-11-30: a new site's card waits 3 minutes while it is shown; past them the worker goes on
-// without the site, nothing pauses, and the task's next resume asks again.
+// A new site's card waits 3 minutes while it is shown; past them the worker goes on without the site, nothing pauses,
+// and the task's next resume asks again.
 describe('a site card nobody answers', () => {
   it('counts only while shown, lapses after 3 minutes as not answered, holds for that worker, and asks again on resume', () => onTimers(async (p) => {
     const taskId = running(p, 'w-1');
@@ -548,8 +548,8 @@ describe('a site card nobody answers', () => {
   }, ONCE));
 });
 
-// The review of #543: a lapse holds for the task and not for the worker that raised it. The owner, 2026-12-16: no dial
-// lets a new site through, so moving to full-auto leaves the card up.
+// A lapse holds for the task and not for the worker that raised it. No dial lets a new site through, so moving to
+// full-auto leaves the card up.
 describe('a site card across workers and dials', () => {
   it('stays up when the dial moves to full-auto, and the site is refused until it is answered', async () => {
     const p = heldCards();

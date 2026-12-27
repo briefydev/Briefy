@@ -87,8 +87,8 @@ describe('the host a call addresses', () => {
 });
 
 
-// The owner's run of 2026-09-25: a search for `event.key` — keyboard code — read as a private key file (`*.key`),
-// tainted the Users page, and parked its `vite preview` as an outward call carrying a secret.
+// A search for `event.key` — keyboard code — must not read as a private key file (`*.key`), taint the page being built,
+// and park its `vite preview` as an outward call carrying a secret.
 describe('what a task has read that is a secret (the taint)', () => {
   // A key Briefy holds, by where it came from: the vendor variable it reads, and a copy of that value under another name.
   const HELD = 'OPENAI_API_KEY', COPY = 'DEPLOY_SECRET', VALUE = 'sk-held-key-value-0123456789';

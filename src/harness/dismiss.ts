@@ -1,4 +1,4 @@
-// Disagreeing with a finding (§12 phase 4), in one place.
+// Disagreeing with a finding, in one place.
 //
 // Two callers: the typed command, for the chat, `briefy say` and an MCP host, and `task.dismiss`, which `x` in the
 // review pane calls.
@@ -6,8 +6,8 @@
 // A dismissal is **feedback**, not a delete: the reason goes to the curator, so the next review reads it and the same
 // objection does not come back. That is why a reason is required.
 //
-// **And the finding is kept as superseded** (S146): the owner overruled it, so it blocks nothing and no later verdict
-// or re-check raises it again (`findings.ts supersededKept`). The curator's lesson alone did not hold a re-check back.
+// **And the finding is kept as superseded**: the user overruled it, so it blocks nothing and no later verdict
+// or re-check raises it again (`findings.ts supersededKept`). The curator's lesson alone does not hold a re-check back.
 import type { Curator } from '../memory/curator.js';
 import { DISMISS } from '../memory/kinds.js';
 import { asItIs, type Heard } from '../memory/work-origin.js';

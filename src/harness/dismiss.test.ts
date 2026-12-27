@@ -115,7 +115,7 @@ describe('/dismiss typed, where there is no review pane (S155)', () => {
     } finally { h.store.close(); }
   });
 
-  // The owner's store, 2026-11-24: 32 dismissals of one project's reviews, every one of them read by every project.
+  // The dismissals of one project's reviews must not be read by every project.
   it('keeps the reason for the project reviewed alone, and for every review of it', () => {
     const h = bootHarness('/repos/a');
     const id = filedTask(h, 'fix the cart total', { reviewFindings: JSON.stringify(MINE) });

@@ -1,9 +1,9 @@
-// **A goal is cut from what origin has, not from a stale checkout** (plan step 2, 2026-10-13). A goal's branch was cut
-// from the HEAD of the owner's checkout — a `dev` 162 commits behind `origin/dev` — and its workers hunted for code only
-// origin had. Now, before it is cut, the branch the checkout is on is read against its upstream (`base-sync.ts
-// freshness`): level with it, or with none, it is cut as before. Behind, a card asks where to cut it. Where nobody is
-// asked — full-auto — it is decided and said (the owner's pick): behind only, from the upstream,
-// which holds everything the checkout has; with commits of its own too, from the checkout, which keeps them.
+// **A goal is cut from what origin has, not from a stale checkout**. A goal's branch cut from the HEAD of a checkout
+// far behind its upstream sends its workers hunting for code only origin has. So, before it is cut, the branch the
+// checkout is on is read against its upstream (`base-sync.ts freshness`): level with it, or with none, it is cut as
+// before. Behind, a card asks where to cut it. Where nobody is asked — full-auto — it is decided and said: behind only,
+// from the upstream, which holds everything the checkout has; with commits of its own too, from the checkout, which
+// keeps them.
 import { plural } from '../core/words.js';
 import { freshness, type Freshness } from './base-sync.js';
 import type { Dialled as Deps } from './ceiling.js';

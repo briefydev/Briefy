@@ -69,8 +69,9 @@ describe('what Briefy\'s own work took to deliver', () => {
   });
 
   // A goal is one piece: g1, filed at 1 h, plans tasks 7 and 8 (and a review of 8, #9) and lands by `goal.merged` at
-  // 9 h — its tasks never get a `task.merged` (the owner's store, 10-27: 316 merged goal tasks, none). One `/resume 7`
-  // and one `/merge g1` are its two touches; g2 is dropped whole. Before, 7, 8 and 9's root read as two open pieces.
+  // 9 h — its tasks never get a `task.merged` (in a real store: 316 merged goal tasks, none). One `/resume 7`
+  // and one `/merge g1` are its two touches; g2 is dropped whole. Read by their tasks alone, 7, 8 and 9's root would be
+  // two open pieces.
   it('counts a goal as one piece, landed when it merges', () => {
     const goalRows = [row('7', 2 * HOUR, { goalId: 'g1' }), row('8', 2 * HOUR, { goalId: 'g1' }), row('9', 3 * HOUR, { mode: 'review', reviewOf: '8' }), row('12', 2 * HOUR, { goalId: 'g2' })];
     const goalEvents: readonly Stamped[] = [
@@ -85,8 +86,8 @@ describe('what Briefy\'s own work took to deliver', () => {
     ]);
   });
 
-  // Front-door E6: a touch says who made it — `briefy say` and an agent's lines carry `from` (front-door E2); the owner's
-  // composer and phone are the person. Task 30's `/resume 30` came from a script, its `/merge 30` from the composer.
+  // A touch says who made it — `briefy say` and an agent's lines carry `from`; the user's composer and phone are the
+  // person. Task 30's `/resume 30` came from a script, its `/merge 30` from the composer.
   it('says how many touches a script or an agent made', () => {
     const fromSay: Stamped = { type: 'turn.started', turnId: 't1', kind: 'command', input: '/resume 30', from: 'briefy say', at: HOUR, seq: 1, ...base };
     const fromPhone: Stamped = { type: 'turn.started', turnId: 't2', kind: 'command', input: '/tell 30 keep going', from: 'your phone', at: HOUR, seq: 2, ...base };

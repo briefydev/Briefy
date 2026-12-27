@@ -74,8 +74,8 @@ export type Shared = {
   readonly checks?: Semaphore;
   /** Holds that queue while an update waits on its safe point (S107, `safe-update.ts`). */
   readonly hold: Pressure['hold'];
-  /** The six limits, folded from the config, each repo's declaration and the owner's rules, under the ceiling
-   *  this machine imposes (P14). One per daemon, because `workers` and the day's spend are the daemon's. */
+  /** The six limits, folded from the config, each repo's declaration and the user's rules, under the ceiling
+   *  this machine imposes. One per daemon, because `workers` and the day's spend are the daemon's. */
   readonly limits: Fleet;
   /** Which one repo may hold warm spares (P15): the daemon's, so idle spares are counted once, not per repo. */
   readonly warmth: Warmth;
@@ -98,7 +98,7 @@ export type Shared = {
   /** The folders attached right now, repos and bare folders alike, for what is built before `repos.ts` owns them.
    *  `repos.ts` fills it; a fixture that never attaches leaves it out. */
   readonly attached?: { current: () => readonly string[] };
-  /** **The daemon's door into any folder** (the owner, 2026-11-30): its attachment, and that attachment's own filing door —
+  /** **The daemon's door into any folder**: its attachment, and that attachment's own filing door —
    *  where a line made a project, it is filed there in the same call (`delegated.ts`). `repos.ts` fills it. */
   readonly fileIn?: { current: FileIn };
   readonly close: () => Promise<void>;
@@ -132,8 +132,8 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
   await loginMasksReady(planOn(store.value), { thread: config().scale.egressThread, doors: config().scale.pinLocal }); weighBy({ by: config().scale.weighFootprint ? 'footprint' : 'resident' });
   // The cards a daemon before this one left up are closed for real (scale step 6d, `cards-left.ts`).
   const asker = createAsker(bus); if (config().scale.keptCards) closeLeftCards(store.value, bus, asker);
-  // Read live, never snapshotted: a limit raised in `config.json` holds from the next spawn (P14).
-  // The plan's pace and this machine's load and free memory slow new starts, never a running worker nor an owner's
+  // Read live, never snapshotted: a limit raised in `config.json` holds from the next spawn.
+  // The plan's pace and this machine's load and free memory slow new starts, never a running worker nor a user's
   // answer (`harness/pressure.ts`). Only the daemon reads this host's; any other boot is calm unless it states one.
   const pressure = createPressure({ bus, load: o.load ?? (() => CALM_LOAD), ...(o.memory === undefined ? {} : { memory: o.memory }) });
   // The kept rules are read live for the daemon's own cap too, so a count said in chat holds from the next start.

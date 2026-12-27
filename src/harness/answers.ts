@@ -236,11 +236,11 @@ const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Param
   return o.answer === null ? null : { answer: o.answer };
 };
 
-/** How many of a task's events a later brief and the review read the owner's word from; past it, they say so. */
+/** How many of a task's events a later brief and the review read the user's word from; past it, they say so. */
 export const OWNERS_READ = 200;
 const flat = (text: string): string => secretsHidden(text).replace(/\s+/gu, ' ').trim();
 
-/** One event as the owner's word: its key — the question, so a newer answer replaces an older one — and its raw words,
+/** One event as the user's word: its key — the question, so a newer answer replaces an older one — and its raw words,
  *  or null for what is not theirs: an answer from memory, the supervisor or the clock, and a tell Briefy wrote. */
 const ownersOf = (e: Stamped): { readonly key: string; readonly raw: string; readonly line: string } | null => {
   const when = localMinute(e.at);
@@ -249,7 +249,7 @@ const ownersOf = (e: Stamped): { readonly key: string; readonly raw: string; rea
   return null;
 };
 
-/** Reuse the owner's existing privacy and attribution rules when input preparation predates a tell. */
+/** Reuse the user's existing privacy and attribution rules when input preparation predates a tell. */
 export const steeringAtInput = (event: Stamped | undefined, input: string): string => {
   if (event?.type !== 'task.told' || event.text === '' || input.includes(event.text)) return '';
   const own = ownersOf(event);
@@ -262,7 +262,7 @@ export const steeringAtInput = (event: Stamped | undefined, input: string): stri
 const FILED_FROM = 'When this task was filed, the owner typed this to Briefy’s chat:';
 const FILED_NOTE = 'The chat, which had read the conversation before it, wrote the task below from that line for a worker. Where the task goes against the line, the line wins. What the line asks beyond the task is other work, not this task’s.';
 /** Whole, as a goal's words are, since it is the request itself, read off the filing event; left out where it looks
- *  like a secret, because the owner's word is repeated into every later brief and review. '' for a task
+ *  like a secret, because the user's word is repeated into every later brief and review. '' for a task
  *  nobody typed a line for. */
 const filedWord = (store: Pick<Store, 'events' | 'task'>, taskId: string): string => {
   const typed = (filedEvent(store, taskId)?.owner ?? '').trim();
@@ -279,7 +279,7 @@ const goalWord = (store: Pick<Store, 'task' | 'goal'>, taskId: string): string =
   return `For goal ${goal.id}, you said:\n${secretsHidden(goal.owner)}`;
 };
 
-/** **What the owner said to this task and its goal**: the goal's stored words, the line they typed where the task was
+/** **What the user said to this task and its goal**: the goal's stored words, the line they typed where the task was
  *  filed from one (`filedWord`), then their own answers on its cards, the newest per question, and their `/tell` and
  *  `/resume` words, dated, each whole on one line, oldest first, secret values hidden; '' for none. `queued`: the tells
  *  still waiting for the worker's next leg (`tasks.ts proceed`), left out, since they reach it there as `## from the user`. */
@@ -298,8 +298,8 @@ export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskI
 /** Where the newest `OWNERS_READ` were not all a task held, a line saying what is not carried. */
 const notCarried = (rows: readonly Stamped[]): string => (rows.length < OWNERS_READ ? '' : `- (Anything you said to this task before ${localMinute(rows[0]?.at ?? 0)} is not carried here: only its newest ${String(OWNERS_READ)} answers and messages are read.)`);
 
-/** **The owner's word as the review reads it** (S98): review #220 asked again what #215's cards had settled at 04:51,
- *  05:12, 05:16 and 05:19 — so it reaches the reviewer as settled scope, a line for `review.ts reviewLineOf`, none for ''. */
+/** **The user's word as the review reads it**, or a review asks again what the task's cards have settled: it reaches
+ *  the reviewer as settled scope, a line for `review.ts reviewLineOf`, none for ''. */
 export const settledScope = (taskId: string, owner: string | undefined): readonly string[] => (owner === undefined || owner === '' ? [] : [`The owner's decisions on scope for task #${taskId}, from its goal, cards and messages, are settled. They win over the spec's literal words: a change that follows them is not a finding, and none of them is to be asked again. They never lift repository rules, the sandbox, a card or a secret's protection.\n${owner}`]);
 
 export const createAnswerer = (deps: Deps): Answerer => {
@@ -374,7 +374,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
     if (owed !== null) return { answer: owed };
     const { chat, chatAsked, answer: first } = await known(asked, signal);
     const decidedText = first === null ? await supervised(deps, asked) : null, settled = first ?? decidedText;
-    // Where somebody is asked, a task's worker carries on while the owner reads the card; a room's waits on it below.
+    // Where somebody is asked, a task's worker carries on while the user reads the card; a room's waits on it below.
     if (settled === null && taskId !== '') return askOwner(asked, signal);
     const got = settled === null ? await fromCard(asked, signal) : { decided: decidedText, answer: settled };
     // Answered any way but the clock, or no longer waited on: the task's own card for these words has nothing left to be

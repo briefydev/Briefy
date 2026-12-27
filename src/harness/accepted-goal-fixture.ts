@@ -52,9 +52,9 @@ export const approvedGoalDone = (o: Approving, goalId: string, summary: string, 
   return ids;
 };
 
-/** The goal's retained parts are not all done with current evidence, nor waived by its owner. */
+/** The goal's retained parts are not all done with current evidence, nor waived by the user. */
 export const partsUnfinished = (store: Store, goalId: string): void => { expect(() => { requireCompletedGoalParts(store, goalOf(store, goalId)); }).toThrow('has no current completion evidence'); };
-/** Every retained part of the goal is done with current evidence, or waived by its owner. */
+/** Every retained part of the goal is done with current evidence, or waived by the user. */
 export const partsFinished = (store: Store, goalId: string): void => { expect(() => { requireCompletedGoalParts(store, goalOf(store, goalId)); }).not.toThrow(); };
 
 /** Positive legacy fixtures explicitly record their existing crew as the goal's parts (`completion-fixture.ts recordLegacyParts`). */

@@ -1,5 +1,4 @@
-// A worker's reported conflict (task row 32, lever 4): never verified as done — settled by the owner in words, or the
-// task's ending.
+// A worker's reported conflict: never verified as done — settled by the user in words, or the task's ending.
 import { describe, expect, it, vi } from 'vitest';
 import { KILL } from '../core/budgets.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';

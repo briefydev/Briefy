@@ -191,7 +191,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     return relay.url === '' ? 'no relay: `briefy pair` pairs your iPhone through the relay Briefy hosts; `briefy relay` runs one on this machine' : `relay: ${relay.url} as ${relay.id} · \`briefy pair\` shows your phone's link in your terminal · \`briefy pair --new\` cuts off the phone paired before, and shows a new link`;
   },
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
-  // At full-auto no card was raised, so this is where the owner sees what was decided in their name and which parks still
+  // At full-auto no card was raised, so this is where the user sees what was decided in their name and which parks still
   // wait on them, under the repo's own ledger; in shadow, also the rate the dial dialog offers the switch with.
   '/decisions': (o) => `${ledgerText(o.store, o.repo)}\n\n${digestText(o.store, o.repo, Date.now(), shadowDigestLine(o.store, o.repo, o.tasks.shadow().state))}`,
   // Typed, off the menu (S155): `x` in the review pane, for the chat, `briefy say` and an MCP host, which have no pane.

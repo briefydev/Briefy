@@ -1,12 +1,12 @@
-// Where a folder's conversation starts (task row 104). `/clear` starts it again, and so does the folder leaving the
+// Where a folder's conversation starts. `/clear` starts it again, and so does the folder leaving the
 // sidebar; `^Z` after leaving puts it back. Nothing is deleted: the start is the newest mark in the folder's own
 // stream, and every reader of the conversation — the transcript a client replays, the front's recap at boot, the
 // guess at your next line — reads from it. One reader, so the three cannot come to disagree about where it begins.
 //
-// **…and never before the folder was made** (task row 110). A folder deleted on disk is never removed from the
-// sidebar, so no mark ends its chat; one made again under its name — or under its other casing, which a gone path
-// compares as (`same-path.ts`) — opened on the old folder's conversation: the owner's new `V_Test` replayed the
-// deleted `V_test`'s chat of 18 days before. Nothing can have been said in a folder before it existed.
+// **…and never before the folder was made**. A folder deleted on disk is never removed from the sidebar, so no mark
+// ends its chat; one made again under its name — or under its other casing, which a gone path compares as
+// (`same-path.ts`) — would open on the old folder's conversation: a new `V_Test` replaying the deleted `V_test`'s chat.
+// Nothing can have been said in a folder before it existed.
 import { statSync } from 'node:fs';
 import type { EventBus, Stamped } from '../core/events.js';
 import { repoKey } from '../core/same-path.js';

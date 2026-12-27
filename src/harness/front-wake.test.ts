@@ -56,7 +56,7 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'task.done', taskId: '9', summary: 'verdict', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: '7' }))).toBeNull();
     // One that changed no file has nothing to land, nor to throw away.
     expect(wakeLine(stamped({ ...done, taskId: '78', branch: 'feat/read', changed: 0 }))).toBe(`task #78 done — added split · /report 78 has the details\n${FRONT_ONLY}its branch is feat/read`);
-    // A goal's task lands with its goal (the owner's screenshot, 2026-10-27 21:24: "/merge 2188 lands it" under g176's audit).
+    // A goal's task lands with its goal: news of a goal's audit never says `/merge 2188 lands it`.
     expect(wakeLine(stamped({ ...done, taskId: '2188', branch: 'chore/audit-board-rows' }), new Map(), (id) => ({ goal: id === '2188' ? 'g176' : null, landing: 'yours', resumes: false }))).toBe(
       `task #2188 done — added split · /report 2188 has the details\n${FRONT_ONLY}its branch is chore/audit-board-rows; it lands with goal g176; the branch goes once it lands`,
     );
@@ -85,8 +85,8 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'goal.dropped', goalId: 'g3', reason: 'the folder is gone' }))).toBe('goal g3 dropped — the folder is gone');
     // One killed task and a branch that failed its checks: one task failed, and the branch's problem said apart.
     expect(wakeLine(stamped({ type: 'goal.done', goalId: 'g6', summary: '#113 failed', done: 0, failed: 2, notes: 1 }))).toBe('goal g6 failed — #113 failed · 0 done · 1 failed · 1 problem on its branch');
-    // A failure's why goes whole (the owner, 2026-10-29: "showing trimmed and not adapting with screen resize"): it was cut
-    // at 200 characters, so the chat ended it in `…` at one word on every screen and never reached the failing test.
+    // A failure's why goes whole: cut at 200 characters, the chat would end it in `…` at one word on every screen and
+    // never reach the failing test.
     const red = `the goal branch fails its own checks: test ✗ (${'FAIL src/harness/merge-after.test.ts > names the failing test '.repeat(4)}· AssertionError: expected 1 to be 2)`;
     // goals.ts joins its notes and every task's part with ' · ': the notes lead and go whole, the rest stops at one ceiling.
     const failed = wakeLine(stamped({ type: 'goal.done', goalId: 'g7', summary: [red, '#2 failed', '#3 done'].join(' · '), done: 1, failed: 1, notes: 1 })) ?? '';
@@ -238,8 +238,8 @@ describe('what the daemon wakes the front with', () => {
     } finally { wake.stop(); }
   });
 
-  // Task row 113: a stop you made woke the model for a paid turn, which told the owner a stopped agent had "nothing
-  // built" over the 287 lines it wrote. It is news you made: said as it landed, no model on it.
+  // A stop you made must not wake the model for a paid turn, which can tell the user a stopped agent has "nothing
+  // built" over the lines it wrote. It is news you made: said as it landed, no model on it.
   it('says a stop you made as it landed, with no model, and still sends a real failure to the model', async () => {
     const w = woken();
     w.bus.emit({ type: 'task.failed', taskId: '5', message: 'killed by you: removed from the crew' });
@@ -480,8 +480,8 @@ describe('a goal step’s done news is said at its time, never after its goal', 
   });
 });
 
-// **Task row 62, 2026-10-04: routine news needs no model.** 81 event turns on the owner's store called no tool, and 12 of
-// the 14 newest only re-worded a line that already named its next command — at 3.6 s and a paid turn each.
+// **Routine news needs no model.** Measured on a real store, 81 event turns called no tool, and 12 of the 14 newest
+// only re-worded a line that already named its next command — at 3.6 s and a paid turn each.
 describe('which news is routine', () => {
   type Emitted = Parameters<ReturnType<typeof createBus>['emit']>[0];
   const reviewed = (blocking: number): Emitted => ({ type: 'task.reviewed', taskId: '1', reviewTaskId: '', adapter: 'a', blockers: blocking, blocking, fixTaskId: '', findings: [] });

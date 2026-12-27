@@ -1,9 +1,7 @@
-// The owner, 2026-09-14, on a card that sat blocking task #62 in full-auto: "if i am running in fully auto mode why
-// is it asking me, instead supervisor should take care of what would be the best and should deal with everything".
 // Full-auto — in shadow and live alike — asks nobody: Briefy's rule answers, the task goes on at once, and what it
 // decided is a line in the digest, never a card. These drive a real boot, so a reader wired to the dial
 // in force rather than the dial as asked for shows up as a card. The seven cases that wait on that boot's worker are
-// onHost: run alone inside the jail they time out on the base too (the owner, 2026-10-22).
+// onHost: run alone inside the jail they time out on the base too.
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -29,7 +27,7 @@ const WAIT_MS = 15_000;
 const NEVER = new Promise<never>(() => undefined);
 
 /** A worker that asks one question mid-turn and says what it was told, and holds its turn until `held` settles: one
- *  carrying on past a card, with something left to do, while the owner reads it. */
+ *  carrying on past a card, with something left to do, while the user reads it. */
 const heard: AskSaid[] = [];
 let held: Promise<void> = Promise.resolve();
 const asking: WorkerAdapter = oneStepWorker(async function* ask(o): AsyncGenerator<WorkerEvent> {
@@ -66,7 +64,7 @@ const boot = async (dial: Dial, worker: 'quiet' | 'asking' | 'permissions' = 'qu
     up();
   });
   b.tasks.setProfile(dial === 'auto-edits' || dial === 'manual' ? dial : 'full-auto');
-  // Live is the owner's own act, with no card (the owner, 2026-11-30): the dial's ↵ on full-auto.
+  // Live is the user's own act, with no card: the dial's ↵ on full-auto.
   if (dial === 'live') await b.tasks.confirmFullAuto();
   await sleep(0);
   if (dial === 'live' && b.tasks.shadow().state !== 'live') throw new Error('the switch was not taken');
@@ -122,9 +120,9 @@ describe('a worker’s question is answered by Briefy’s rule in full-auto, sha
   });
 });
 
-// The owner, 2026-09-16, row 11: a plan approved in manual, then the dial moved to full-auto, and "#70 is asking" stayed
-// up: "it should adapt". `nobodyAskedFor` was read when the card was raised, so a card already up when the dial got
-// there was nobody's to answer until its own clock assumed, ten minutes on.
+// A plan approved in manual, then the dial moved to full-auto: `#70 is asking` must not stay up. Were `nobodyAskedFor`
+// read only when the card is raised, a card already up when the dial gets there would be nobody's to answer until its
+// own clock assumed, ten minutes on.
 describe('a card already up when the dial reaches full-auto is Briefy’s to answer (the owner, 2026-09-16, #70)', () => {
   const MOVED = 'when you moved to full-auto';
 
@@ -135,7 +133,7 @@ describe('a card already up when the dial reaches full-auto is Briefy’s to ans
     return { digest: () => digestLines(seen), answered: () => seen.flatMap((e) => (e.type === 'question.answered' ? [e.questionId] : [])) };
   };
 
-  /** The card up, the way the owner saw it: `taskId` waiting on a card of `kind`. */
+  /** The card up, the way the user saw it: `taskId` waiting on a card of `kind`. */
   const cardUp = async (b: Awaited<ReturnType<typeof mustBoot>>, taskId: string, kind: string): Promise<string> => {
     await vi.waitFor(() => {
       expect(b.asker.pending().filter((q) => q.taskId === taskId).map((q) => q.kind)).toContain(kind);
@@ -194,8 +192,8 @@ describe('a card up while the worker starts', () => {
     const dir = await mkdtemp(join(tmpdir(), 'unborn-'));
     execFileSync('git', ['init', '-q', dir]);
     await writeFile(join(dir, 'a.txt'), 'x\n');
-    // Below full-auto, where the first-commit card goes up: at full-auto, a new folder's dial (the owner, 2026-12-04),
-    // nobody is asked and the gate answers the pool's request on the dial, with no card (`permissions.ts judged`).
+    // Below full-auto, where the first-commit card goes up: at full-auto, a new folder's dial, nobody is asked and the
+    // gate answers the pool's request on the dial, with no card (`permissions.ts judged`).
     const b = await mustBoot({ cwd: dir, db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: null, dial: 'auto-edits' });
     const failed: string[] = [];
     b.bus.subscribe((e) => { if (e.type === 'task.failed') failed.push(e.message); });

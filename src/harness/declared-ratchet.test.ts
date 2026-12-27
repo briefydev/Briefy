@@ -1,6 +1,6 @@
-// The ratchet on `.briefy.json` (the owner, 2026-09-25): a worker may tighten the repo's declaration, never loosen
-// it on its own. The comparison is one function, read here field by field in both directions; the merge is read on
-// a real repo, every way it lands, with what the checkout holds afterwards as the claim.
+// The ratchet on `.briefy.json`: a worker may tighten the repo's declaration, never loosen it on its own. The
+// comparison is one function, read here field by field in both directions; the merge is read on a real repo, every way
+// it lands, with what the checkout holds afterwards as the claim.
 import { describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

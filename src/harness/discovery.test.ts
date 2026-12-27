@@ -1,7 +1,6 @@
-// What the owner saw on 2026-09-16: the picker drew the dated rows while the plan login's own catalog had more
-// ("i see missing astra and other models"). The front is built before discovery lands — that is the boot — so
-// the proof is a front that already exists listing the new row once the refresh has landed, and the bus
-// carrying the event an open client redraws on (R29), and the file the next daemon opens from (R1).
+// The picker must not draw the dated rows while the plan login's own catalog has more. The front is built before
+// discovery lands — that is the boot — so the proof is a front that already exists listing the new row once the refresh
+// has landed, and the bus carrying the event an open client redraws on, and the file the next daemon opens from.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -24,7 +23,7 @@ import { endpointsNow, NOTHING_SIGNED_IN, setEndpoints, type AuthStatus } from '
 import { candidates, OWN_CLI_CHAT } from '../providers/index.js';
 import { chooseFront } from '../providers/front.js';
 
-/** `codex debug models`, cut to what is read: the owner's catalog, with the row the picker was missing. */
+/** `codex debug models`, cut to what is read: a real catalog, with a row the dated list does not have. */
 const CATALOG = JSON.stringify({ models: [{ slug: 'gpt-6-astra', visibility: 'list', priority: 1 }, { slug: 'gpt-reserve', visibility: 'hide', priority: 3 }, { slug: 'gpt-5.6-luna', visibility: 'list', priority: 8 }] });
 const never = (): Promise<never> => Promise.reject(new Error('not asked'));
 const PROBES: Probes = { pick: () => Promise.resolve(null), session: never, codex: () => Promise.resolve(CATALOG), messagesKey: never, responsesKey: never };
@@ -373,7 +372,7 @@ describe('asked again when the list is read on an old catalog (task row 58: "the
     expect(door.asks()).toBe(1);
   });
 
-  // 2026-11-16: the owner's daemon kept a three-day-old list. Its clients did not read the list, and only a read asked.
+  // Were only a read to ask, a daemon whose clients do not read the list would keep one three days old.
   it('a daemon whose list nobody reads asks on age alone, at most once an hour, and not after it stops', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     const door = answering();

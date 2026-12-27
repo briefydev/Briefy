@@ -2,7 +2,7 @@
 //
 //   (a) a report the verifier refused → `retry(note)` · `accept` · `ask` · `kill`: the loop's own retry until it is
 //       spent, and **the same check failing twice with the same output never runs a third time** — that is the
-//       owner's rule. A spent loop asks where somebody can be asked (not full-auto).
+//       user's rule. A spent loop asks where somebody can be asked (not full-auto).
 //   (b) a declared check red the same way before the task began → whether the task asked for it to pass: one call on
 //       the judge's model, since only the task's own words can say so (`recourse.ts answered`).
 //   (c) a task done → `none` · `one-call` · `session`: the review the task's size alone earns (`review.ts`).
@@ -22,7 +22,7 @@ export const asSize = (text: string): Size | null => SIZES.find((s) => s === tex
 type Depth = 'none' | 'one-call' | 'session';
 
 /** What becomes of a report the verifier refused. `retry` carries the note the next leg reads; `ask` is the
- *  owner's card; `kill` is the task failing on the verifier's word, as it did once the loop was spent. */
+ *  user's card; `kill` is the task failing on the verifier's word, as it did once the loop was spent. */
 export type Recourse = { readonly kind: 'retry'; readonly note: string } | { readonly kind: 'accept'; readonly why: string } | { readonly kind: 'ask' } | { readonly kind: 'kill'; readonly why: string };
 
 type RecourseAsk = {
@@ -36,8 +36,8 @@ type RecourseAsk = {
 
 type DepthAsk = { readonly size: Size };
 
-/** A declared check red the same way before the task began: the task as it was filed, what its owner has said to it since
- *  (`goal-requirements.ts ownerSaid`, '' for nothing), and the check by name and command. */
+/** A declared check red the same way before the task began: the task as it was filed, what the user has said to it
+ *  since (`goal-requirements.ts ownerSaid`, '' for nothing), and the check by name and command. */
 type WantedAsk = { readonly taskId: string; readonly task: string; readonly owner: string; readonly check: string; readonly run: string };
 /** The judge's model, asked on a task's behalf: its spend is that task's. */
 export type JudgeModel = (taskId: string) => Once;
@@ -50,7 +50,7 @@ export type Arbiter = {
 };
 
 /** The code half of gate (a): whether a retry is on offer at all. **The same check failing twice with the same
- *  output never runs a third time** — that is the owner's rule, and the loop it replaces ran it three times. */
+ *  output never runs a third time** — that is the user's rule, and the loop it replaces ran it three times. */
 const mayRetry = (ask: Pick<RecourseAsk, 'repeated' | 'retries'>): boolean => !ask.repeated && ask.retries < KILL.verifyRetries;
 
 /** What the verifier's own send-back says, which is the note the loop always gave. */

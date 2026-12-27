@@ -1,9 +1,9 @@
-// **Why a task ended badly, as one word** (the harness research, 2026-10-01, lever 2). The owner's store held 43
-// failed or blocked tasks, and only 3 of them were a worker writing the wrong code: 15 were the folder (gone, or not a
-// repo yet), 6 the vendor's process, 4 a worker that never sent its report, 5 a budget, 6 a task blocked behind
-// another, 4 stopped by the owner. A failure rate with the causes mixed says nothing about what to fix; MAST
-// ("Why do multi-agent LLM systems fail?") makes the same point for agent systems at large. So every ending is read
-// into one cause here, from the words the harness itself wrote — never a model's reading of them.
+// **Why a task ended badly, as one word**. A real store held 43 failed or blocked tasks, and only 3 of them were a
+// worker writing the wrong code: 15 were the folder (gone, or not a repo yet), 6 the vendor's process, 4 a worker that
+// never sent its report, 5 a budget, 6 a task blocked behind another, 4 stopped by the user. A failure rate with the
+// causes mixed says nothing about what to fix; MAST ("Why do multi-agent LLM systems fail?") makes the same point for
+// agent systems at large. So every ending is read into one cause here, from the words the harness itself wrote — never
+// a model's reading of them.
 //
 // Order matters: the first rule that matches is the cause. `blocked` and `stopped` are read before the rest because
 // their messages quote the failure they stand behind.

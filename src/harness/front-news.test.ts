@@ -1,6 +1,6 @@
-// **Routine news without a model** (task row 62, 2026-10-04). Every landing woke the front's model, and on the owner's
-// store 81 such turns called no tool, 69 of them paid a model ~78 output tokens to re-word a line that already named
-// its next command (first token p50 2.3 s, the whole turn 3.6 s). This boots a front on a model and lands news on its
+// **Routine news without a model**. Were every landing to wake the front's model, it would be paid to re-word a line
+// that already names its next command: measured on a real store, 81 such turns called no tool, 69 of them at ~78 output
+// tokens (first token p50 2.3 s, the whole turn 3.6 s). This boots a front on a model and lands news on its
 // bus: a done task and a merge are said as they landed with nothing sent to the model, and a failure is still its.
 import { describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';

@@ -148,7 +148,7 @@ describe('a declared check runs with its own files as the base has them', () => 
   });
 
   // A module the check's program imports may be the check's or the program it tests: a red with the base's copy is said
-  // to the owner and the reviewer, and never holds the work.
+  // to the user and the reviewer, and never holds the work.
   it('says where a check passes only with the work’s copy of a module its program loads, and holds nothing for it', async () => {
     const loading = async (own: readonly string[] | undefined, types: string) => {
       const cwd = await tempRepo(), check = { name: 'typecheck', run: 'node tools/check.mjs', ...(own === undefined ? {} : { own }) };

@@ -11,7 +11,7 @@ import { liveGoal } from './goal-plan-filing.js';
 import { goalParent } from '../memory/goal-requirements.js';
 import { moveTask } from './task-row.js';
 
-// Joined under an owner's pause, the part waits for the resume like the rest of the goal's work.
+// Joined under a user's pause, the part waits for the resume like the rest of the goal's work.
 const additionGoal = (o: { readonly store: Store }, goalId: string): GoalRow => liveGoal(o.store, goalId, 'the goal for this added part', { paused: 'held' });
 const additionTask = (o: { readonly store: Store }, origin: Origin, { brief, mode, parent, mustPass }: { readonly brief: string; readonly mode: Mode; readonly parent: RequestIdentity | undefined; readonly mustPass: readonly string[] | undefined }): string => {
   const made = orThrow(o.store.addTaskFrom(origin, brief, mode, { mustPass }));

@@ -19,8 +19,7 @@ type Local = { readonly kind: 'memory' | 'command' | 'task' | 'unknown' | 'event
 export const saidIn = (a: Answer): Result<string, string> => (typeof a === 'string' ? ok(a) : a);
 
 /** The same promise `settled` keeps for a model turn: a throw closes the turn on the bus, or the client stays
- *  busy forever (R27, the owner hit it live — a delegated task threw before this existed, and only clearing
- *  the draft could reach the room again, because Escape's cancel has nothing in flight to abort). Takes only
+ *  busy forever: when a delegated task throws, Escape's cancel has nothing in flight to abort. Takes only
  *  the bus it uses, not the whole session, so the guarantee is testable on its own (as `settled` already is). */
 export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Local): Promise<Result<TurnResult, string>> => {
   const started = performance.now();

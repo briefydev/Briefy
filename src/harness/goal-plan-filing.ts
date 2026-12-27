@@ -17,8 +17,8 @@ import { moveTask } from './task-row.js';
 type Approval = { readonly expected: string; readonly accepted: Plan };
 export type PlanFiling = Pick<GoalsOptions, 'store' | 'bus' | 'pin'> & { readonly starting?: Pick<TaskRow, 'base'>; readonly approval?: Approval; readonly continuedFrom?: string; readonly expected?: string; readonly expectedSource?: string };
 /** A task's ending, as its continuation was planned from it. Never what its own clean-up writes once it has ended — the
- *  checkout given back (`reclaim.ts givenBack`), the run's claim let go (`task-owner.ts`), and the time of either: read as
- *  a change, they threw away a plan a planner was paid for (2026-11-24). A new run takes a new claim (`ownerRevision`). */
+ *  checkout given back (`reclaim.ts givenBack`), the run's claim let go (`task-owner.ts`), and the time of either: read
+ *  as a change, they would throw away a plan a planner was paid for. A new run takes a new claim (`ownerRevision`). */
 export const taskContinuationBasis = (row: TaskRow): string => hashOf(JSON.stringify([
   row.id, row.at, row.state, row.ownerRevision, row.stopRevision, row.stopReason,
   row.summary, row.report, row.brief, row.taskHash, row.branch, row.dismissedAt,
@@ -49,7 +49,7 @@ const approvalCurrent = (o: PlanFiling, row: GoalRow): void => {
   if (expected !== undefined && goalApprovalBasis(o.store, row) !== expected) throw new Error('the goal changed while its plan approval was in flight');
   if (o.approval !== undefined) initialApprovalKnown(o.store, row);
 };
-/** The goal as it stands now, refused where it is gone, shut or paused by its owner. */
+/** The goal as it stands now, refused where it is gone, shut or paused by the user. */
 export const liveGoal = (store: Store, goalId: string, what: string, o: { readonly paused?: 'held' } = {}): GoalRow => {
   const read = orThrow(store.goal(goalId));
   if (read === null) throw new Error(`${what} is unavailable`);

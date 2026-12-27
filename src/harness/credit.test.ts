@@ -1,7 +1,7 @@
 import { fakeDone } from './completion-fixture.js';
-// Briefy's co-author line (the owner, 2026-10-15, for the public launch): one reading of your setting and the repo's
-// `attribution` (`credit.ts creditOf`), one way of putting the line in (`withCredit`), and every landing honouring a repo
-// hook that refuses it — in short, said once, one commit.
+// Briefy's co-author line: one reading of your setting and the repo's `attribution` (`credit.ts creditOf`), one way of
+// putting the line in (`withCredit`), and every landing honouring a repo hook that refuses it — in short, said once,
+// one commit.
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

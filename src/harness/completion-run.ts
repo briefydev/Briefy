@@ -153,7 +153,7 @@ export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | '
   const afterClose = (p: Progress): Result<never, string> | null => {
     if (!running()) return err(BY_A_RESTART);
     // A native leg that failed untouched has not said its outcome yet. Confirm its stop after close too, while
-    // leaving terminal rows and a row already queued by owner resume alone. Failed close still keeps the hold.
+    // leaving terminal rows and a row already queued by the user's resume alone. Failed close still keeps the hold.
     const row = taskIn(o.store, p.taskId);
     if (row === undefined || !['paused', 'running', 'verifying'].includes(row.state) || (row.stopReason ?? '') === '') return null;
     const stopped = taskStopReason(o.store, p.taskId);
@@ -166,7 +166,7 @@ export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | '
     if (!running()) return outcome;
     const stopped = afterClose(p);
     if (stopped !== null) return stopped;
-    // Native success is staged until owner release. Read its close-time tells before the runner clears them;
+    // Native success is staged until the user releases it. Read its close-time tells before the runner clears them;
     // a pause here keeps the accepted cursor and prevents that staged report from being published as done.
     const pending = retiredHold(p, outcome);
     return pending === null ? outcome : announced(p, pending, sessionFor(p, pending), undefined).outcome;

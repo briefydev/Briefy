@@ -3,8 +3,8 @@
 //
 // So the folder is cut again where the goal needs it, on the goal's own branch: taken up where it stands, never made, moved
 // or renamed, and the goal keeps the base it was filed with. A goal that goes nowhere by itself and has nothing to land
-// gets none. Where the branch is gone too, or git will not hand it over, this throws, and the goal is held for the owner in
-// `goals.ts advance`'s own words. Nothing is blocked, failed or removed for a folder.
+// gets none. Where the branch is gone too, or git will not hand it over, this throws, and the goal is held for the user
+// in `goals.ts advance`'s own words. Nothing is blocked, failed or removed for a folder.
 import { access } from 'node:fs/promises';
 import { tryCatch } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';

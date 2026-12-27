@@ -1,7 +1,6 @@
-// Part E item 3 — the supervisor answers a worker's question where nobody is asked, and the owner can take the
-// answer back.
+// The supervisor answers a worker's question where nobody is asked, and the user can take the answer back.
 //
-// The supervisor is Briefy's rule, `SUPERVISOR`, and no model: a worker's question on a task goes to the owner's card
+// The supervisor is Briefy's rule, `SUPERVISOR`, and no model: a worker's question on a task goes to the user's card
 // first, with the rule's safe line offered first, and the rule answers only once nobody did. What is proved here: the
 // answer and its record, the card before the default, the digest's one line, and `^Z`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,7 +87,7 @@ const timedOut = async (): Promise<Room> => {
   return r;
 };
 
-/** A room below full-auto whose one question was put on the owner's card and nobody answered it, so Briefy's
+/** A room below full-auto whose one question was put on the user's card and nobody answered it, so Briefy's
  *  default stands. Every block below starts from one, and writing it out at the top of each is what jscpd is a gate against. */
 const asked = async (): Promise<Room> => {
   vi.useFakeTimers({ now: NOW });

@@ -152,8 +152,8 @@ it('filing a goal reports missing references alongside the existing inputs it st
   ));
 });
 
-// Track 1 (the owner, 2026-11-29): a drop is `@<path>` in the line, and a phone's picture is kept in Briefy's drops —
-// the one folder under Briefy's home that holds the person's own files.
+// A drop is `@<path>` in the line, and a phone's picture is kept in Briefy's drops — the one folder under Briefy's home
+// that holds the person's own files.
 it('stages a dropped mention and a picture in Briefy’s drops, and nothing else of Briefy’s home', async () => {
   const dropped = join(outside, 'p1', 'a.png');
   mkdirSync(join(paths.home, 'drops'), { recursive: true });
@@ -229,9 +229,8 @@ it('quoted, home-relative, and escaping relative paths retain their typed source
 });
 
 it('g268 system and store evidence never becomes an input, while bounded handovers survive unreadable inputs', async () => {
-  // Seq 813032, 2026-11-08 02:03: slash-containing evidence copied a system binary
-  // directory, hit unreadable sudo, and rejected preparation before the planner.
-  // Stand-ins for the PATH folder and store never open the owner's state.
+  // Slash-containing evidence must not copy a system binary directory, hit unreadable sudo, and reject preparation
+  // before the planner. Stand-ins for the PATH folder and store never open the user's state.
   const tools = join(root, 'tools');
   const bin = join(root, 'path-alias');
   mkdirSync(tools);

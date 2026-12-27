@@ -73,7 +73,7 @@ describe('disposeOf', () => {
     expect(disposeOf({ ...takeable, profile: 'manual', blocking: 2 }).why).toContain('must-fix');
   });
 
-  // Owner, 2026-12-05: with the declared checks green, the review's placement is a note on the merge, never a hold.
+  // With the declared checks green, the review's placement is a note on the merge, never a hold.
   it('takes work a model reviewed of itself, with that said as a note', () => {
     const self = { ...takeable, reviewedBy: 'codex' };
     expect(disposeOf(self)).toMatchObject({ take: true });
@@ -539,8 +539,8 @@ it('says a clean finished task’s shadow hold on its row alone, whole for every
   expect([h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take'), h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'shadow-held').length, merged]).toEqual([[], 2, []]);
 });
 
-// 2026-11-16 decision (the plan: "A fresh session can use the same subscription. Another model is optional"): where the
-// owner's roles give the writer no other reviewer, a review in a fresh session on its model is the review there is.
+// A fresh session can use the same subscription, and another model is optional: where the user's roles give the writer
+// no other reviewer, a review in a fresh session on its model is the review there is.
 describe('a review on the writer’s own model', () => {
   const alone = identity(VENDOR, 'small');
   const self = { ...takeable, wroteIt: [alone], reviewedBy: alone };
@@ -555,8 +555,8 @@ describe('a review on the writer’s own model', () => {
     expect(disposeOf({ ...self, wroteIt: [VENDOR, alone], soleModel: [alone] }).why).toContain('not independent');
   });
 
-  // The wiring: the disposition asks the owner's roles as the review loop does (`boot.ts`).
-  // Owner, 2026-12-05: where another model is set up, the same-model review is a note on the merge, never a hold.
+  // The wiring: the disposition asks the user's roles as the review loop does (`boot.ts`).
+  // Where another model is set up, the same-model review is a note on the merge, never a hold.
   it.each(['codex:m1', 'codex:m2'])('a clean review by the writer’s model, the roles giving %s: taken', async (reviewer) => {
     const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' }, () => 'full-auto', () => false, () => reviewer);
     const id = filedTask(h, `the work, reviewer ${reviewer}`, { state: 'done', branch: `briefy/task-${reviewer.replace(':', '-')}`, adapter: 'codex', model: 'm1' });
@@ -587,7 +587,7 @@ describe('a verdict no check ran', () => {
     expect(disposeOf({ ...takeable, unread: true })).toMatchObject({ take: true, why: 'verified · not reviewed · checks declared' });
   });
 
-  // Owner, 2026-12-05: a run that ran nothing is no red of the project's own check — a note on the merge, never a hold.
+  // A run that ran nothing is no red of the project's own check — a note on the merge, never a hold.
   it('is taken under full-auto, with what ran nothing said as a note on its merge', async () => {
     const { h, merged, cwd, noted } = await fullAuto({ name: 'pytest', run: 'python3 -m pytest' });
     const reviewed = async ({ ungated }: { readonly ungated: boolean }): Promise<string> => {
@@ -678,8 +678,8 @@ describe('a verdict no check ran', () => {
   });
 });
 
-// Front-door E4: the dial was read once, before the merge's checks ran for minutes; the owner turning full-auto off
-// meanwhile still landed it. The merge now carries a read of the dial as it is, asked last before the branch moves.
+// Were the dial read only once, before the merge's checks run for minutes, the user turning full-auto off meanwhile
+// would still land it. The merge carries a read of the dial as it is, asked last before the branch moves.
 describe('an automatic merge asks its dial again', () => {
   it('hands the merge a read of the dial now, which refuses once full-auto is off', async () => {
     let dial: Profile = 'full-auto';
@@ -965,7 +965,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     });
   });
 
-  // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. Must-fix its
+  // Only money, publishing, deleting, secrets and the project's own red check hold work. Must-fix its
   // review sends nowhere more stand after Briefy's one retry: full-auto takes the work with them as its note.
   // A fix that failed ends Briefy's one retry: full-auto decides the task again and takes it, its must-fix the note.
   // One its own session refused is filed after the verdict, which names none (`fix-line.ts continueReviewFeedback`).
@@ -1014,8 +1014,8 @@ describe('where the work stands when nothing more will happen to it', () => {
     expect(s.said()).toEqual([{ taskId: s.of, detail: `handed back — nothing more will happen to this on its own · nothing read this: its branch changes no file · /report ${s.of} has the detail · /drop ${s.of} throws it away` }]);
   });
 
-  // Owner, 2026-12-05 (bank-1205c): a trivial change no review reads was handed back with nobody asked, and a review that
-  // read nothing twice left the work unmerged. On full-auto, with nothing red and no must-fix, each merges with why as a note.
+  // A trivial change no review reads must not be handed back with nobody asked, nor a review that read nothing twice
+  // leave the work unmerged. On full-auto, with nothing red and no must-fix, each merges with why as a note.
   it.each([
     { why: 'quiet', note: 'nothing read this: its branch changes no file a review reads' },
     { why: 'waived', note: 'not reviewed: the judge saw the task line and the report, not the diff, and asked for no review' },
@@ -1079,9 +1079,9 @@ describe('a request that mentions a pull request', () => {
     }
   });
 
-  // The drive of 2026-12-10: the must-fix went back into the task's session, the round changed nothing, and the goal sat
-  // held. That round was Briefy's one retry: on full-auto the work is taken, its must-fix the note — never on a commit the
-  // review did not read, which a new review decides (owner, 2026-12-05).
+  // A must-fix that goes back into the task's session and a round that changes nothing must not leave the goal held.
+  // That round is Briefy's one retry: on full-auto the work is taken, its must-fix the note — never on a commit the
+  // review did not read, which a new review decides.
   it('takes on full-auto work its session round left as the review read it, its must-fix the note', async () => {
     const { h, id, merged, cwd } = await finished({ brief: ASKED, dial: 'full-auto', blocking: 1, inSession: true });
     const branch = taskIn(h.store, id)?.branch ?? '';

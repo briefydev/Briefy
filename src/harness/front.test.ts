@@ -276,7 +276,7 @@ describe('the repo’s explicit CLI chat choice', () => {
 
   // A folder whose only login is the plan: where its CLI is found, that CLI's own chat row answers (its provider's
   // installed-CLI candidates). Where none is found, the first line says why there is no chat and the two ways on —
-  // never the plan-chat switch, which only governs a kept chat (the owner, 2026-11-19).
+  // never the plan-chat switch, which only governs a kept chat.
   it('answers a plan-only first turn with why there is no chat where no CLI is found', async () => {
     vi.spyOn(state, 'stateNow').mockResolvedValue('state bytes');
     vi.spyOn(providers, 'candidates').mockReturnValue([]);
@@ -438,7 +438,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     write.mockClear();
 
     const shown = turnText(await front.run(`/role ${role}`));
-    // The owner's bare /role reviewer used to erase the choice it was meant to inspect.
+    // A bare /role reviewer must not erase the choice it is meant to inspect.
     expect(settings.config().roles['/a']?.[role]).toBe(picked);
     // In the words `/model` says a role in (walk 2, 2026-11-28): the model by its short name and the one reason.
     expect(shown).toBe(`${ROLE_LABEL[role]}: picked — ${role === 'front' ? '/use changes it' : 'you chose it'}`);
@@ -870,8 +870,9 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(keep).not.toHaveBeenCalled();
   });
 
-  // The owner, 2026-11-30: a `+` box line files with no model turn, so Esc stopped nothing and the ⚠ card its folder's
-  // setup raised stayed up. The line has its own stop: Esc reaches it, a move (`/clear`, the folder grown) never does.
+  // A `+` box line files with no model turn, so an Esc that stops only a turn would stop nothing and the ⚠ card its
+  // folder's setup raised stay up. The line has its own stop: Esc reaches it, a move (`/clear`, the folder grown) never
+  // does.
   /** An offer whose card waits on the stop it was raised under, and every such stop it heard. */
   const stopHeard = (): { readonly heard: AbortSignal[]; readonly offer: FrontOptions['offer'] } => {
     const heard: AbortSignal[] = [];
@@ -918,9 +919,9 @@ describe('the repo’s explicit CLI chat choice', () => {
     await filed;
   });
 
-  // 2026-12-04: "commit this" where no git is ran the chat's own `git init`, which is `/init`. Its card said workers were
-  // about to change files, and its row read `running 41s` under it: the offer heard neither why nor which call it held up.
-  // The owner's walk, 2026-12-04: a restart under an answering turn left "The installed CLI chat is closed." on screen.
+  // "commit this" where no git is runs the chat's own `git init`, which is `/init`. The offer must hear why and which
+  // call it holds up, or its card says workers are about to change files and its row reads `running 41s` under it. A
+  // restart under an answering turn must not leave "The installed CLI chat is closed." on screen.
   it('ends a turn still answering as a stop that names Briefy stopping, when the front closes under it', async () => {
     const id = 'codex-native-thread:cli';
     installedCli();
@@ -1200,8 +1201,8 @@ describe('delegating into a repo with no checks contract (R27, the owner: "it sh
     ['config', '--local', '--list'],
   ].map((args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }));
 
-  // 3b, the side-effect guard: a first task filed the way the front files one leaves the person's repo exactly as it
-  // was — any change they did not ask for fails here, whatever made it. The owner's own two repos: nothing to run at
+  // The side-effect guard: a first task filed the way the front files one leaves the person's repo exactly as it
+  // was — any change they did not ask for fails here, whatever made it. Two kinds of repo: nothing to run at
   // all, and calc.py with its test (pytest here or not, the answer is the same: nothing is written).
   it.each([
     ['nothing to run', { 'README.md': 'mine\n' }],
@@ -1384,9 +1385,9 @@ describe('asker', () => {
   });
 });
 
-/** `+`'s dialog sends `kind: 'task'`, which used to bypass the router altogether: `/model` typed into the box was
- *  filed as task #60, and the worker read "/model" as the work — it added `"model"` to `checks` in `.briefy.json`
- *  and committed it (R27, the owner, 2026-09-08). The forced kind keeps its purpose and loses the bypass. */
+/** `+`'s dialog sends `kind: 'task'`, which must not bypass the router: `/model` typed into the box would be filed as a
+ *  task, and its worker read "/model" as the work — adding `"model"` to `checks` in `.briefy.json` and committing it.
+ *  The forced kind keeps its purpose without a bypass. */
 describe('a forced kind: task overrides everything but a slash command', () => {
   const forced = { as: 'task' as const };
 

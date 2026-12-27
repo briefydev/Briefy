@@ -1,9 +1,9 @@
-// The daemon's answer regression (S17, the owner's 2026-10-16 target): the calls every attach and every switch
-// waits on, each answered with bounded work — the span `serve.ts timed` logs as a slow rpc, the handler from its call
-// to its answer, here run straight off the router so it holds inside a jail as well as on the host. A real daemon on
-// a fresh git repo, an in-memory store and no workers. **Weighed in processes, never in milliseconds** (rule 3): what
-// makes a handler slow is a process it starts and waits on, and a count of them is the same on every machine at any
-// load, where a clock read under a full suite timed the machine.
+// The daemon's answer regression: the calls every attach and every switch waits on, each answered with bounded work —
+// the span `serve.ts timed` logs as a slow rpc, the handler from its call to its answer, here run straight off the
+// router so it holds inside a jail as well as on the host. A real daemon on a fresh git repo, an in-memory store and no
+// workers. **Weighed in processes, never in milliseconds**: what makes a handler slow is a process it starts
+// and waits on, and a count of them is the same on every machine at any load, where a clock read under a full suite
+// timed the machine.
 import { describe, expect, it, vi } from 'vitest';
 import { ChildProcess, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';

@@ -143,8 +143,8 @@ describe('the checks contract', () => {
     return cwd;
   };
 
-  // Briefy guesses no check from a repo's files (the owner, 2026-12-12): a red test script nobody declared runs
-  // nowhere and blocks nothing, and the note says how to declare it.
+  // Briefy guesses no check from a repo's files: a red test script nobody declared runs nowhere and blocks nothing, and
+  // the note says how to declare it.
   it('runs nothing and blocks nothing where no .briefy.json declares a check, whatever the repo’s files hold', async () => {
     const node = await undeclared({ 'package.json': JSON.stringify({ scripts: { test: 'exit 1' } }), Makefile: 'test:\n\texit 1\n' }, 'node');
     expect(await declaredChecks(node, 'HEAD')).toEqual({ checks: [], source: 'none', note: NONE_DECLARED });
@@ -293,7 +293,7 @@ describe('the repo\'s worker policy', () => {
   });
 });
 
-// P11 — the same file carries the standing rules the **team** ships with the repo, in the grammar the owner
+// The same file carries the standing rules the **team** ships with the repo, in the grammar the user
 // types into briefy. They are committed, so a second developer inherits them without being told, and they meet
 // the same judge a rule in memory does: there is one table, and this is a repo putting rows into it.
 describe('the repo\'s own standing rules', () => {

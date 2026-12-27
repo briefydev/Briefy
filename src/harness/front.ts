@@ -152,8 +152,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // The model's `delegate`, `act` and `git` go through the same doors as the composer's `+` and slash commands.
   // **Through the one offer that holds a "no" for the turn** (`heldOffer`): an act of the model's after the person declined
   // hears the decline, not a second card. The person's typed `/init` takes `o` itself and asks whenever they want.
-  // …and a tell in its own words is said to be Briefy's, never offered back to the person as theirs (row 79).
-  // …and a goal it files carries the line the owner typed this turn as their words: a news turn's line is '' (`begin`).
+  // …and a tell in its own words is said to be Briefy's, never offered back to the person as theirs.
+  // …and a goal it files carries the line the user typed this turn as their words: a news turn's line is '' (`begin`).
   // Taken per call: what the attachment hands (`boot.ts`) is read through to the body its folder has now.
   const heldOn = heldOffer((folder, by) => o.offer(folder, by), () => turnId);
   const doors = (): FrontOptions => ({ ...o, offer: (folder, by) => heldOn(folder, { ...by, ...hereCard() }), asker: { ...o.asker, ask: (text, options, extra) => o.asker.ask(text, options, { ...extra, ...hereCard() }) }, tasks: ownedPlans(markedTells(questions.heard(o.tasks), () => turnLine), () => turnLine) });
@@ -336,8 +336,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     chooseRole: async (role, model) => {
       await o.chooseRole(role, model);
     },
-    // A line the answer took is the owner's too: a goal that answer files carries it (task row 102's review).
-    // One with a key or a picture in it waits for a turn of its own, which takes both as they are.
+    // A line the answer took is the user's too: a goal that answer files carries it. One with a key or a picture in it
+    // waits for a turn of its own, which takes both as they are.
     ...steering({
       fits: async (input) => keysIn(input).length === 0 && await slashes.line(input, { kind: 'chat', door: 'here' }) === null && (await pictured(input, o.cwd)).images.length === 0,
       into: () => ({ provider: session.provider, live: inFlight !== null, here: turnHere, inbox: session.inbox }),

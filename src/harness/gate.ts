@@ -94,7 +94,7 @@ export type Gate = {
   readonly slotAgain: (taskId: string) => Promise<void>;
   /** The task is over: its slot goes back, and every row behind it is re-read. */
   readonly freeSlot: (taskId: string) => void;
-  /** The owner's override (`/first`, `task.first`): this repo's waiting task goes ahead of every rank and starts when
+  /** The user's override (`/first`, `task.first`): this repo's waiting task goes ahead of every rank and starts when
    *  the next slot it can use frees — it frees none and stops nothing — and every waiting row is re-read. The reply says
    *  so (`firstLine`), naming the login whose sessions are all running when that is what holds it. Refused for a task
    *  that is not waiting here. */
@@ -122,7 +122,7 @@ const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
  *  (`spend.ts keyLine`), which the spawn, a leg's claim and a call all read, so keeping it lets the task on. */
 const dayRule = (needUsd: number): string => `/budget day ${String(Math.floor(needUsd) + 1)}`;
 
-/** What holds a task of a goal the owner paused (S197), or '': read at the take, so one launched or resumed while its
+/** What holds a task of a goal the user paused, or '': read at the take, so one launched or resumed while its
  *  goal is paused never slips through on a slot that is free. */
 const goalHold = (store: Store, taskId: string): string => {
   const goalId = taskIn(store, taskId)?.goalId ?? null;
@@ -143,7 +143,7 @@ export const createGate = (o: GateOptions): Gate => {
   /** Where each waiting task would be placed, as its slot asks it: what its row's `slowed:` is weighed for (S213). */
   const starts = new Map<string, () => Placement | undefined>();
   const ours = heldSlots<Placement>({ slots: o.slots, group: o.repo, rank: (id, asked) => rankOf(o.store, id, asked) });
-  /** Preserve a full queue's refusal; otherwise say whether the owner paused or killed this queued start. */
+  /** Preserve a full queue's refusal; otherwise say whether the user paused or killed this queued start. */
   const slotFailed = (e: unknown, taskId: string, revision: number): never => {
     if (e instanceof SpendHeld) throw e;
     if (e instanceof Error && e.message.includes(QUEUE_FULL)) throw e;

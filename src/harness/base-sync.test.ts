@@ -1,5 +1,5 @@
-// The base as GitHub has it (2026-09-25): a PR's "before" is read against `origin/<base>`, and after a merge on
-// GitHub the owner's own branch follows — fast-forward where it can, a merge only where full-auto may make one.
+// The base as GitHub has it: a PR's "before" is read against `origin/<base>`, and after a merge on GitHub the user's
+// own branch follows — fast-forward where it can, a merge only where full-auto may make one.
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,7 @@ import { err, ok } from '../core/result.js';
 import * as results from './results.js';
 import type { Profile } from './modes.js';
 
-/** The owner's checkout on `main`, pushed to a bare origin, and a second clone that moves origin on — GitHub merging. */
+/** The user's checkout on `main`, pushed to a bare origin, and a second clone that moves origin on — GitHub merging. */
 const published = async (): Promise<{ readonly repo: string; readonly other: string }> => {
   const repo = await tempRepo();
   bareOrigin(repo);
@@ -59,14 +59,14 @@ describe('the base, as GitHub has it', () => {
   });
 });
 
-/** `published`, with the owner's `main` tracking `origin/main` as a clone's does. */
+/** `published`, with the user's `main` tracking `origin/main` as a clone's does. */
 const tracking = async (): Promise<{ readonly repo: string; readonly other: string }> => {
   const p = await published();
   git(p.repo, ['branch', '-q', '-u', 'origin/main']);
   return p;
 };
 
-/** A commit of the owner's own, never pushed. */
+/** A commit of the user's own, never pushed. */
 const commitMine = (repo: string): void => {
   writeFileSync(join(repo, 'mine.txt'), 'mine\n');
   git(repo, ['add', '-A']);

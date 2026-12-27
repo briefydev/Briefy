@@ -70,7 +70,7 @@ export const closeLeftCards = (store: Pick<Store, 'recent'>, bus: EventBus, aske
 };
 
 /** How long the cards up stay open once the last client here goes, past `ms`: a day where a phone is paired to be woken
- *  for them (the owner, 2026-10-23: "Until answered if a phone is paired") — it answers later, through its push, and a
- *  task waiting meanwhile gives its process back (`parking.ts`) — else `ms`, as before. */
+ *  for them — it answers later, through its push, and a task waiting meanwhile gives its process back (`parking.ts`) —
+ *  else `ms`, as before. */
 const PHONE_GRACE_MS = 86_400_000;
 export const cardsGrace = (c: Pick<Config, 'relay' | 'scale'>, ms: number): number => (c.scale.keptCards && c.relay.url !== '' && c.relay.pushTickets.length > 0 ? PHONE_GRACE_MS : ms);

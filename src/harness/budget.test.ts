@@ -35,8 +35,8 @@ const keeping = (sent: string[], answer: (input: string) => WorkerEvent): Worker
     yield await Promise.resolve(answer(input));
   });
 
-/** The owner's task #73: seventy tool turns, each 2k of fresh input over a 50k context read back from the cache and
- *  1k written to it, on a model the price table knows — its cheapest rung, named without spelling it (R18). */
+/** A task of seventy tool turns, each 2k of fresh input over a 50k context read back from the cache and
+ *  1k written to it, on a model the price table knows — its cheapest rung, named without spelling it. */
 const TURNS = 70;
 const HONEST_TURN: Usage = { input: 2_000, output: 200, cacheRead: 50_000, cacheWrite: 1_000 };
 const HONEST_CONTEXT = HONEST_TURN.input + HONEST_TURN.cacheRead + HONEST_TURN.cacheWrite;
@@ -104,8 +104,8 @@ describe('what a task spends', () => {
     expect([ended, seen.some((e) => e.type === 'task.alert' && e.kind === 'kill')]).toEqual(['done', false]);
   });
 
-  // Owner, 2026-12-13: only money stops a task's work. Thirteen legs, each checkpoint naming the same failed attempt
-  // again, used to be killed twice over — stuck three times on one failure, and past a twelve-leg cap.
+  // Only money stops a task's work. Thirteen legs, each checkpoint naming the same failed attempt again, are killed
+  // neither for being stuck three times on one failure nor for passing a count of legs.
   it('runs a task past thirteen legs that keep naming the same failure, to its report', async () => {
     const LEGS = 13;
     const sent: string[] = [];

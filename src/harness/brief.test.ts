@@ -306,7 +306,7 @@ describe('buildBrief', () => {
     const db = openDb(path);
     const instruction = "Owner instruction for goal g19's plan and EVERY task in it: 'make sure the UI looks extremely clean'. Draw REAL sidebar frames at BOTH 120x40 and 80x24, including actual frames in each task report. Carry this requirement into the goal's plan and every current or future implementation, fix and review task.";
     try {
-      // Owner-supplied lead, not a read of the owner's database. Its absent scope row is intentional.
+      // User-supplied lead, not a read of the user's database. Its absent scope row is intentional.
       store.close();
       rewind(db, 53);
       db.prepare('INSERT INTO memories (rowid, text, tags, kind, source, at, provenance, confidence, expires_at, why, confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -745,7 +745,7 @@ describe('buildBrief', () => {
   });
 });
 
-// S97 (2026-10-15): what the owner said to a task after its brief rides above the brief and says it wins over its line.
+// What the user said to a task after its brief rides above the brief and says it wins over its line.
 describe('the owner’s word above the brief', () => {
   const at = (hour: number, minute: number): number => new Date(2026, 9, 15, hour, minute).getTime();
   const said = (store: ReturnType<typeof seedStore>, e: Stamped): void => {
@@ -760,8 +760,8 @@ describe('the owner’s word above the brief', () => {
     return goal.value;
   };
 
-  // 16:44: `/resume 279 Take your option (a), I authorise it` rode only the handoff, below the brief's "never edit a
-  // test", and its worker (pool slot 10) failed again on "a test edit only the owner can authorise".
+  // Were `/resume 279 Take your option (a), I authorise it` to ride only the handoff, below the brief's "never edit a
+  // test", its worker would fail again on a test edit only the user can authorise.
   it('puts task #279’s /resume words above its task line, saying they win, and nothing without a task id', () => {
     const store = seedStore([]);
     said(store, { type: 'task.told', taskId: '279', text: 'Take your option (a), I authorise it', seq: 1, at: at(16, 44), repo: '/r' });
@@ -836,9 +836,9 @@ describe('the owner’s word above the brief', () => {
     expect(brief.droppedItems[OWNERS_SEGMENT]).toEqual([]);
   });
 
-  // Goal g305, 2026-12-04: reviews #4889 and #4890 of merge-in task #4887 failed on "protected goal requirements exceed
-  // the worker brief budget". Their line already held the goal's words (the reviewed task's settled scope, ~4k tokens),
-  // and the owner's segment wrote the same words again.
+  // A review of a merge-in task must not fail on "protected goal requirements exceed the worker brief budget". Its line
+  // already holds the goal's words (the reviewed task's settled scope, ~4k tokens), and the user's segment must not
+  // write the same words again.
   it('writes a goal’s words once when the review line already carries them', () => {
     const store = seedStore([]);
     goalFor(store, Array.from({ length: 300 }, (_, i) => `Decision ${String(i)}: keep compare, CSV export and validation.`).join('\n'));
@@ -852,7 +852,7 @@ describe('the owner’s word above the brief', () => {
     expect(brief.tokens).toBeLessThanOrEqual(BRIEF.total);
   });
 
-  // The owner, 2026-12-05: a brief is never failed for its size, and the owner's words are never cut.
+  // A brief is never failed for its size, and the user's words are never cut.
   it('keeps growing goal decisions whole, however long, and builds the brief', () => {
     const store = seedStore([]);
     const goal = goalFor(store, '');
@@ -869,7 +869,7 @@ describe('the owner’s word above the brief', () => {
     }
   });
 
-  // The owner, 2026-12-05: the spec's own cap dropped its last lines, the owner's Done-when among them, unsaid.
+  // The spec must have no cap of its own that drops its last lines, the user's Done-when among them, unsaid.
   it('keeps a long spec whole, and says what context was cut for size', () => {
     const store = seedStore([]);
     const accepts = Array.from({ length: 400 }, (_, i) => `Accept: WHEN line ${String(i)} is read, THE SYSTEM SHALL keep it`).join('\n');
@@ -892,8 +892,8 @@ describe('the owner’s word above the brief', () => {
     expect(brief.tokens).toBeLessThan(110_000);
   });
 
-  // Task #215, handed over from pool worker key-21 to key-29: the owner's 04:51 card answer kept the cited
-  // IDs in the short merge message, and the next worker took them out to match the brief (2719e1d2).
+  // A task handed over from one pool worker to another: the user's card answer keeps the cited IDs in the short merge
+  // message, and the next worker must not take them out to match the brief.
   it('carries task #215’s 04:51 card answer across a handover, above the task and the handoff, however full the brief', () => {
     const store = seedStore([]);
     const scoped = forRepo(store, '/r');

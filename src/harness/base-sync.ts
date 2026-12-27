@@ -1,12 +1,12 @@
-// **The base, as GitHub has it** (the owner's speed drive, 2026-09-25). Briefy merged PR #1 and PR #2 on GitHub and
-// never brought the owner's `main` back: the checkout sat on its first commit, "ahead 1, behind 5", and
-// what was read against that `main` was read against a base GitHub had left behind. Two moves, both here:
+// **The base, as GitHub has it**. Were a pull request merged on GitHub and the user's `main` never brought back, the
+// checkout would sit on its first commit, "ahead 1, behind 5", and what is read against that `main` would be read
+// against a base GitHub has left behind. Two moves, both here:
 //
 //   1. `remoteBase`: what a PR's diff is read against is `origin/<base>` once it is fetched — the
 //      base the PR is actually opened on, whatever the local branch of that name holds.
 //   2. `syncBase`: after a merge on GitHub the local branch follows, the way `git pull` would: fast-forward where it
 //      can, and a merge where the checkout carries commits of its own (Briefy's `.briefy.json` declaration is one).
-//      Git's own guard stands — a merge that would touch the owner's uncommitted work is refused, never forced.
+//      Git's own guard stands — a merge that would touch the user's uncommitted work is refused, never forced.
 import { err, type Result } from '../core/result.js';
 import { git } from './results.js';
 
@@ -26,7 +26,7 @@ const syncWrite = (cwd: string, args: readonly string[], guard: (() => Result<vo
 
 /** Bring the local `base` up to `origin/<base>` after a merge on GitHub. '' when it followed; else the sentence that
  *  says why not, for the row — a checkout on another branch has its `base` fast-forwarded without being touched.
- *  A merge commit in the owner's own checkout is full-auto's alone (`mayMerge`); every other dial fast-forwards only. */
+ *  A merge commit in the user's own checkout is full-auto's alone (`mayMerge`); every other dial fast-forwards only. */
 export const syncBase = async (cwd: string, base: string, o: { readonly mayMerge: boolean; readonly guard?: () => Result<void, string> }): Promise<string> => {
   const fetched = await syncWrite(cwd, ['fetch', '--quiet', 'origin', base], o.guard);
   if (!fetched.ok) return `${base} was not brought up to date: ${fetched.error}`;

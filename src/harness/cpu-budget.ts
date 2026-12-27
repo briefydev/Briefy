@@ -1,12 +1,12 @@
-// **One worker never takes the machine** (the owner, 2026-10-28: "CPU budget + pause"). Task #2300's worker started a
-// local model server in its checkout at 02:21, and the machine sat at a load of 13 to 48 for hours: every check and the
-// merge queue's runs went red on time, and nothing said why. Once a minute each process's CPU is read (`workers/cpu.ts`);
-// one that spent half a core or more since the last look is weighed to the running task whose checkout it runs in, where
-// it carries this daemon's mark (`owned.ts`), alone or with a worker's leg after it — a process the worker started and
-// let go of included, which a tree from the worker's own process misses. A task over its `workerCores` (a limit: half
-// the cores unless set) at ten looks in a row has that said on it once, with what ran, and goes on: it was paused until
-// 2026-12-15, and a big test suite, a build or a video render is the work, not a fault. `/pause` or `/kill` is the
-// person's. A task you drive yourself is not said: a room, or a worker whose terminal you opened.
+// **One worker never takes the machine**. A worker that leaves a local model server running in its checkout can hold
+// the machine at a load of 13 to 48 for hours: every check and the merge queue's runs go red on time, and nothing says
+// why. Once a minute each process's CPU is read (`workers/cpu.ts`); one that spent half a core or more since the last
+// look is weighed to the running task whose checkout it runs in, where it carries this daemon's mark (`owned.ts`),
+// alone or with a worker's leg after it — a process the worker started and let go of included, which a tree from the
+// worker's own process misses. A task over its `workerCores` (a limit: half the cores unless set) at ten looks in a row
+// has that said on it once, with what ran, and goes on, never paused: a big test suite, a build or a video render is
+// the work, not a fault. `/pause` or `/kill` is the person's. A task you drive yourself is not said: a room, or a
+// worker whose terminal you opened.
 import { realpath } from 'node:fs/promises';
 import { tryCatch, valueOr, type Result } from '../core/result.js';
 import { taskRows, type TaskRow } from '../memory/store.js';

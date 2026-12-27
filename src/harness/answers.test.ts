@@ -13,7 +13,7 @@ import type { Profile } from './modes.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
 
 const QUESTION = 'should the endpoint be versioned?';
-/** What a task's worker hears the moment it asks: it carries on while the owner reads the card. */
+/** What a task's worker hears the moment it asks: it carries on while the user reads the card. */
 const OWNER_ASKED = /^The owner is being asked/u;
 /** The rule's default, said when a card's clock ran out with nobody's answer on it. */
 const CLOCK_DEFAULT = `Nobody answered; briefy decided for you: ${SUPERVISED.text} (nobody answered in ${String(WORKER.askTimeoutMs / 60_000)} min)`;
@@ -92,7 +92,7 @@ const reversed = `#3 briefy is withdrawing the answer it gave you: to “${QUEST
 /** Who answered each question so far, in the one word `task.answered` carries. */
 const sources = (b: ReturnType<typeof boot>): readonly string[] => b.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : []));
 
-/** Task 3's question on the owner's card, and the worker told the owner is being asked. */
+/** Task 3's question on the user's card, and the worker told the user is being asked. */
 const ownerAsked = async (): Promise<{ readonly b: ReturnType<typeof boot>; readonly answerer: ReturnType<typeof createAnswerer> }> => {
   const b = boot();
   const answerer = createAnswerer(b);
@@ -101,7 +101,7 @@ const ownerAsked = async (): Promise<{ readonly b: ReturnType<typeof boot>; read
   return { b, answerer };
 };
 
-/** The owner answers the card “yes, /v2”, and task 3's worker is told it once. */
+/** The user answers the card “yes, /v2”, and task 3's worker is told it once. */
 const answersV2 = async (b: ReturnType<typeof boot>, questionId: string): Promise<void> => {
   b.asker.answer(questionId, 'yes, /v2');
   await tick();
@@ -163,8 +163,8 @@ describe('worker questions', () => {
     expect(b.asker.pending()).toEqual([]);
   });
 
-  // The owner's run of 2026-09-25: two shared words — "vite", "mode" — answered a question about the dial with a note
-  // about CSS, from memory, as if it were the answer.
+  // Two shared words — "vite", "mode" — must not answer a question about the dial with a note about CSS, from memory,
+  // as if it were the answer.
   it('are not answered from memory by a fact that shares two common words and nothing of what was asked', async () => {
     const b = boot();
     b.curator.propose({ text: 'Tailwind v4 via @tailwindcss/vite rather than v3 + PostCSS; dark mode is opt-in through a custom variant', kind: 'project' });
@@ -172,9 +172,9 @@ describe('worker questions', () => {
     await new Promise((r) => setTimeout(r, 5));
     expect(sources(b)).not.toContain('memory');
   });
-  // The owner's store, 2026-11-24: from 25 September memory settled 11 worker questions, none with what was asked: two
+  // Measured on a real store, memory settled 11 worker questions by shared words, none with what was asked: two
   // with another task's dismissed finding, one with a 3,170-character note, eight with a worker's unverified lesson.
-  // So no answer is guessed from memory by shared words (2026-12-13), not even the owner's own kept rule: the rules are
+  // So no answer is guessed from memory by shared words, not even the user's own kept rule: the rules are
   // in the worker's brief already.
   it.each([
     ['the owner’s own kept rule that shares the words', { text: 'never install the eleven CLIs on a host', kind: 'rule', source: 'rule:owner' }],
@@ -262,8 +262,8 @@ describe('a question whose task was stopped under its card', () => {
     await cardUp(b, answerer);
   });
 
-  // The owner, 2026-09-14: full-auto asks nobody, confirmed or not. Shadow used to put this card up with the
-  // supervisor's would-be answer on it and wait for the owner; the dial as asked for is what the answerer reads now.
+  // Full-auto asks nobody, confirmed or not: the answerer reads the dial as asked for, so shadow puts up no card with
+  // the supervisor's would-be answer on it to wait for the user.
   it.each(['full-auto', 'auto-edits'] as const)('goes to the chat first, on %s: its answer is the one the worker reads, with no card and no default', async (dial) => {
     const b = boot();
     const asked: unknown[] = [];
@@ -284,7 +284,7 @@ describe('a question whose task was stopped under its card', () => {
     expect([raised(b), sources(b)]).toEqual([cards, said]);
     // The chat has said it does not know: its news does not ask it again.
     expect(b.seen.flatMap((e) => (e.type === 'task.answered' ? [e.chatAsked] : []))).toEqual(said.map(() => true));
-    // Asked again while its card is up, it is the owner's: the chat takes no second turn.
+    // Asked again while its card is up, it is the user's: the chat takes no second turn.
     if (cards === 1) await answerer.ask(by('3'), QUESTION, ['/v1', '/v2']);
     expect(turns).toBe(1);
   });
@@ -327,7 +327,7 @@ describe('a question the worker stopped waiting on', () => {
     vendor.abort();
     await tick();
     expect([b.asker.pending(), b.asker.answer(card?.questionId ?? '', '/v2'), sources(b), b.told]).toEqual([[], false, [], []]);
-    // The worker was never held: it heard at once that the owner is asked, and carried on.
+    // The worker was never held: it heard at once that the user is asked, and carried on.
     expect(await said).toMatch(OWNER_ASKED);
   });
 
@@ -339,8 +339,8 @@ describe('a question the worker stopped waiting on', () => {
   });
 });
 
-// The owner, 2026-09-16, row 11: a card up when the dial moved to full-auto stayed up — "it should adapt". The dial takes
-// it (`ask.ts unask`), and the supervisor answers as it would have had nobody been asked when the question came.
+// A card that is up when the dial moves to full-auto must not stay up. The dial takes it (`ask.ts unask`), and the
+// supervisor answers as it would have had nobody been asked when the question came.
 describe('a question of a worker that runs open', () => {
   const open = (b: ReturnType<typeof boot>, extra: Extra): ReturnType<typeof createAnswerer> => createAnswerer({ ...b, dial: () => 'full-auto', ...extra });
   const asks = (answerer: ReturnType<typeof createAnswerer>): Promise<AskSaid> => answerer.ask({ ...by('3'), open: true }, QUESTION, ['/v1', '/v2']);
@@ -396,7 +396,7 @@ describe('a question whose card the dial took on its way to full-auto', () => {
     const { answerer } = await midTurnUp(b);
     b.asker.unask();
     await tick();
-    // With no model the safe line stands, and it is a decision, not a late answer of the owner's.
+    // With no model the safe line stands, and it is a decision, not a late answer of the user's.
     expect(b.told).toEqual([expect.stringContaining(`Nobody answered; briefy decided for you: ${SUPERVISED.text}`)]);
     await cardUp(b, answerer);
     expect(sources(b)).toEqual(['supervisor']);
@@ -451,9 +451,9 @@ describe('a question nobody answered in time', () => {
     expect([raised(b), asked(b)]).toEqual([2, [QUESTION]]);
   });
 
-  // The lane's R20 review (M17): the ruling above left the card up for a late answer, and the next time its task
-  // asked the same words — its checkpoint, which the parked line sends the question to — a second card went up
-  // beside it. The owner saw two, answering one ended the checkpoint, and the other stayed in `status.pending`.
+  // The ruling above leaves the card up for a late answer. The next time its task asks the same words — its checkpoint,
+  // which the parked line sends the question to — a second card must not go up beside it: the user would see two,
+  // answering one would end the checkpoint, and the other would stay in `status.pending`.
   it('asked again by its own task, is waited on where it is: one card, and its answer reaches the asking', async () => {
     vi.useFakeTimers();
     const b = boot();
@@ -600,9 +600,8 @@ describe('a question nobody answered in time', () => {
     expect(b.asker.pending().map((q) => q.taskId)).toEqual(['3']);
   });
 
-  // …and the supervisor is another way (the lane's second R20 review, nit): once the dial is at full-auto, the checkpoint
-  // carrying those words is answered by briefy, and the card full-auto will never put to the owner stayed up in front
-  // of them.
+  // …and the supervisor is another way: once the dial is at full-auto, the checkpoint carrying those words is answered
+  // by briefy, and the card full-auto will never put to the user must not stay up in front of them.
   it('comes down when its task is answered those words by the supervisor, once the dial is at full-auto', async () => {
     vi.useFakeTimers();
     const b = boot();
@@ -647,7 +646,7 @@ describe('a checkpoint’s questions', () => {
   });
 });
 
-// S97, S98 (2026-10-15): the owner's own card answers and /tell and /resume words, read off the task's events.
+// The user's own card answers and /tell and /resume words, read off the task's events.
 describe('ownersWord', () => {
   let seq = 0;
   const at = (hour: number, minute: number): number => new Date(2026, 9, 15, hour, minute).getTime();

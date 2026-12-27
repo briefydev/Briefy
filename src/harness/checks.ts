@@ -52,22 +52,22 @@ export { declarationOf, type Declaration, type DeclaredCheck, type DeclaredSlowC
  *  then run every time it is asked.
  *  `full`: an explicit whole-suite command where `run` itself selects nearby tests. Tasks and goals keep their
  *  budgeted selection; the merge queue's full run covers what it leaves. Absent, `run` is the full form. */
-/** `policy` is P16's: how heavy a worker this repo wants (`harness/light.ts`). It is optional and read apart
+/** `policy`: how heavy a worker this repo wants (`harness/light.ts`). It is optional and read apart
  *  from the checks — a repo that declares one and a repo that does not are both fully declared.
  *
- *  `ask` is P11's: the rules the **team** ships with the repo, in words like the owner's own — `"never merge to
+ *  `ask`: the rules the **team** ships with the repo, in words like the user's own — `"never merge to
  *  main"`, `"ask me before deploy to production"`. They are committed, so a second developer inherits them without
  *  being told, and every worker is told them as it is told a rule in memory (`attach-body.ts teamRulesAt`). */
-/** `limits` is P14's: what this repo may run at once and what it may spend, committed beside the checks so a
+/** `limits`: what this repo may run at once and what it may spend, committed beside the checks so a
  *  second developer inherits them. A repo speaks for itself — the daemon-wide `workers` count and the day's
- *  ceiling stay the owner's (`harness/limits.ts`).
+ *  ceiling stay the user's (`harness/limits.ts`).
  *
- *  `merge` and `attribution` are §5's: how a task's branch lands, and whether a worker's commits name the model
- *  that wrote them. Both are the **team's** choice, committed with the repo, because teams differ on both — this
- *  repo's own R19 is this repo's answer to the second one and not anybody else's. Optional and read apart, the
- *  way `policy` and `ask` are: a repo that declares neither is still fully declared, and a word we do not have
- *  falls back to the default rather than refusing the merge (`asMergeWay`, the attribution list). `identity` is whose
- *  name Briefy's co-author line carries (`workers/coauthor.ts`), `Name <address>`: Briefy's own where it names none. */
+ *  `merge` and `attribution`: how a task's branch lands, and whether a worker's commits name the model
+ *  that wrote them. Both are the **team's** choice, committed with the repo, because teams differ on both. Optional and
+ *  read apart, the way `policy` and `ask` are: a repo that declares neither is still fully declared, and a word we do
+ *  not have falls back to the default rather than refusing the merge (`asMergeWay`, the attribution list). `identity`
+ *  is whose name Briefy's co-author line carries (`workers/coauthor.ts`), `Name <address>`: Briefy's own where it names
+ *  none. */
 
 const MS_PER_MINUTE = 60_000;
 /** How long a check may run: its own `minutes`, else the verifier's limit. */
@@ -285,9 +285,9 @@ const declaredAt = async (cwd: string): Promise<Declaration | null> => {
   return shown.ok ? declarationOf(shown.value.stdout) : null;
 };
 
-/** **Whether a commit holds no declaration at all, on git's own word** (the owner, 2026-11-25): its tree listed from
- *  the root, and no such name in it. A git that could not answer is not that: a rule must never fall out of force over
- *  a file nobody read, so only a listing that succeeded and came back empty says the team's file is gone. */
+/** **Whether a commit holds no declaration at all, on git's own word**: its tree listed from the root, and no such name
+ *  in it. A git that could not answer is not that: a rule must never fall out of force over a file nobody read, so only
+ *  a listing that succeeded and came back empty says the team's file is gone. */
 const absentAt = async (cwd: string, ref: string): Promise<boolean> => {
   const listed = await tryCatch(() => run('git', ['-C', cwd, 'ls-tree', '--full-tree', '--name-only', ref, '--', DECLARATION]));
   return listed.ok && listed.value.stdout.trim() === '';
@@ -414,10 +414,10 @@ export const commitOnly = async (cwd: string, paths: readonly string[], message:
   return committed.ok ? ok(committed.value) : err(gitSaid(committed.error.message));
 };
 
-/** **A check GitHub taught** (row 1, step 5): red CI named a check this repo's local gate was missing, and the
- *  fix named the command that reproduces it here. Added to the declaration and committed on its own; every other key
- *  stays as it is, and a name already declared is left as the owner wrote it. A declaration that cannot be read, or
- *  holds changes not yet committed, is the owner's to settle first: nothing is written over it. */
+/** **A check GitHub taught**: red CI named a check this repo's local gate was missing, and the fix named the command
+ *  that reproduces it here. Added to the declaration and committed on its own; every other key stays as it is, and a
+ *  name already declared is left as the user wrote it. A declaration that cannot be read, or holds changes not yet
+ *  committed, is the user's to settle first: nothing is written over it. */
 export const addDeclaredCheck = async (cwd: string, check: DeclaredCheck): Promise<Result<string, string>> => {
   const d = await declaredChecks(cwd, 'HEAD');
   if (d.source === 'malformed') return err(`${d.note} — fix it and commit it`);
@@ -431,7 +431,7 @@ export const addDeclaredCheck = async (cwd: string, check: DeclaredCheck): Promi
   return committed.ok ? ok(`${check.name} (${check.run}) now runs before every PR — ${DECLARATION}`) : committed;
 };
 
-/** The declaration as it stands in the checkout, or an empty one where there is none; one that cannot be read is the owner's to fix. */
+/** The declaration as it stands in the checkout, or an empty one where there is none; one that cannot be read is the user's to fix. */
 const onDisk = (cwd: string): Result<Readonly<Record<string, unknown>>, string> => {
   const path = join(cwd, DECLARATION);
   const had = existsSync(path) ? attempt((): unknown => JSON.parse(readFileSync(path, 'utf8'))) : ok({});

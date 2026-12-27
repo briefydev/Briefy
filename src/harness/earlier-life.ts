@@ -1,9 +1,9 @@
-// **What an earlier life left, given back at boot** (task rows 83 and 86, 2026-10-07). A clean stop takes away what a run
-// made for itself; a killed or crashed daemon, a cut-short film, a test that ended mid-run do not, and nothing else ever
-// would. Measured that day: six throwaway checkouts of ~24 MB and four folder probes in the owner's temp dir, sixteen
-// terminal files from 8 September on, a jailed CLI's launcher from 29 August, two MCP doors' tokens of daemons long
-// gone, eighteen screenshot folders of tasks finished weeks before, a dropped picture from 24 September, and a
-// `client.log` grown to 2 MB in three weeks.
+// **What an earlier life left, given back at boot**. A clean stop takes away what a run made for itself; a killed or
+// crashed daemon, a cut-short film, a test that ended mid-run do not, and nothing else ever would. Measured on one
+// machine: six throwaway checkouts of ~24 MB and four folder probes in the user's temp dir, sixteen terminal files up
+// to a month old, a jailed CLI's launcher older still, two MCP doors' tokens of daemons long gone, eighteen
+// screenshot folders of tasks finished weeks before, a dropped picture two weeks old, and a `client.log` grown to 2
+// MB in three weeks.
 //
 // Two moments. **Before this life makes anything** (`clearRunFiles`, `trimLogs`): the files a run keeps while it lives
 // are an earlier run's — the single-daemon guard has passed, and nothing of this one exists yet. **Behind the boot**

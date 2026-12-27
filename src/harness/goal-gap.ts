@@ -1,6 +1,6 @@
-// A goal's known gap, closed by the goal itself where one task of code can, once (`goal-check.ts goalCompletion`). The
-// owner's decision on the goal judge (wave 7): "a note, at most one extra task for a gap — a goal can finish with a gap
-// listed in its note, not fixed". No model names the gap: only what Briefy reads for itself does.
+// A goal's known gap, closed by the goal itself where one task of code can, once (`goal-check.ts goalCompletion`). A
+// gap is a note, and at most one extra task: a goal can finish with a gap listed in its note, not fixed. No model names
+// the gap: only what Briefy reads for itself does.
 import type { EventBus } from '../core/events.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
 import { isFrom } from '../memory/work-origin.js';
@@ -14,7 +14,7 @@ export type GoalGapOptions = {
   readonly join?: JoinTask;
 };
 
-/** **One task for the gap, once** (the owner's decision): filed on the goal, which runs it and finishes again. A goal that
+/** **One task for the gap, once**: filed on the goal, which runs it and finishes again. A goal that
  *  already filed one, or has no way to file one, files none: it finishes with the gap said. Whether it filed one. */
 export const gapTask = (o: GoalGapOptions, row: Pick<GoalRow, 'id'>, gap: string): boolean => {
   if (o.join === undefined || o.rows.some((r) => isFrom(r, 'goal-gap'))) return false;

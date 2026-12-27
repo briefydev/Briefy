@@ -69,8 +69,8 @@ export type FrontOptions = {
   readonly chooseTheme: (theme: Theme) => Promise<number>;
   /** The code-context servers every worker gets (`/context`). */
   readonly context: ContextDeps;
-  /** The fleet as it stands (P14): how many workers are running, how many wait, and the six limits behind
-   *  those numbers — including the ceiling this machine imposes over whatever the owner asked for. */
+  /** The fleet as it stands: how many workers are running, how many wait, and the six limits behind
+   *  those numbers — including the ceiling this machine imposes over whatever the user asked for. */
   readonly fleet: () => FleetStatus;
   /** The repos this daemon knows besides this one, for the one command that speaks about all of them (§P4):
    *  `store` is scoped to a single repo, so `/repo` cannot reach the gone ones through it. */

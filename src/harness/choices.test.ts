@@ -146,8 +146,8 @@ describe('the word a role is given', () => {
     expect(roleWord('supervisor', 'turbo')).toEqual({ ok: true, value: 'turbo' });
   });
 
-  // The owner, 2026-10-29: the picker's own row of an installed CLI, picked for the worker, was saved as the row's id — an
-  // adapter nothing has — and the worker fell back as "not installed".
+  // The picker's own row of an installed CLI, picked for the worker, must not be saved as the row's id: no adapter has
+  // it, and the worker would fall back as "not installed".
   it('takes an installed CLI’s own row as the worker that CLI runs, on the model the role runs there, and refuses one that runs none', () => {
     const [ONE = 'codex'] = ADAPTER_IDS;
     const [row] = candidates(NOTHING_SIGNED_IN, { prefix: '', cwd: '/tmp', tools: [], dispatch: () => Promise.reject(new Error('not dispatched')), planChat: () => true, planBin: () => '/installed/cli' });

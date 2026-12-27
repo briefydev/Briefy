@@ -724,8 +724,8 @@ describe('a parked task whose card nobody answered', () => {
     expect(cp.done).toEqual(['proof.txt']);
   }, caseMs(3));
 
-  // Words taken for an opening that a stop then ended were dropped: the next start owed nothing, and Briefy's own are in
-  // no owner history to read back.
+  // Words taken for an opening that a stop then ends must not be dropped: the next start would owe nothing, and
+  // Briefy's own are in no history of the user's to read back.
   onHost('hands words told while paused to the start after one stopped before its worker heard them, once', async () => {
     const lives: Life[] = [];
     const r = await runOn(asksOnce(lives, { again: false }), await tempRepo());

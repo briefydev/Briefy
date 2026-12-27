@@ -30,8 +30,8 @@ const legacy = (briefs: readonly string[] = ['Build export', 'Build import'], on
   return { store, bus, id, tasks };
 };
 describe('a goal approved before parts were kept', () => {
-  // Owner, 2026-12-05: Briefy's own bookkeeping never holds work. The goal runner asked a parts card of every such goal,
-  // and its completion waited on the answer; it is judged from its tasks as they are now, and nothing is asked.
+  // Briefy's own bookkeeping never holds work: the goal runner asks no parts card of such a goal, whose completion
+  // would wait on the answer; it is judged from its tasks as they are now, and nothing is asked.
   it('runs on judged from its tasks, done only once they are, and asks nothing', async () => {
     const h = bootHarness(), f = legacy(['Build export'], h);
     const s = goalRunnerOn(h, { plan: null, answer: null });

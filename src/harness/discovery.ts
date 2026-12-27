@@ -1,9 +1,8 @@
-// The discovered catalog around a boot (2026-09-16, the owner: "all the models should be listed for a model which
-// user has in his machine"). Read from the daemon's home before any front is built, so the picker opens from
-// what the last daemon learned (R1: nothing waits on a sign-in); then every sign-in asked again behind the boot,
-// the answer written back for the next daemon and said on the bus so a client already open reads the list
-// again (R29). The daemon's, not a repo's: one machine has one set of logins, and `candidates()` reads the
-// catalog live, so every repo's front lists the new rows the moment they land.
+// The discovered catalog around a boot: every model of a login this machine has is listed. Read from the daemon's home
+// before any front is built, so the picker opens from what the last daemon learned (nothing waits on a sign-in);
+// then every sign-in asked again behind the boot, the answer written back for the next daemon and said on the bus so a
+// client already open reads the list again. The daemon's, not a repo's: one machine has one set of logins, and
+// `candidates()` reads the catalog live, so every repo's front lists the new rows the moment they land.
 import { join } from 'node:path';
 import type { Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
@@ -69,9 +68,8 @@ export const refreshDiscovered = async (o: Refresh): Promise<void> => {
   await land(o, landed, landed.catalog);
 };
 
-/** How old the catalog may be before a look at the list asks the sign-ins again (task row 58, the owner: "these
- *  models should be automatically updated if any providers update or introduce their new models"). A daemon runs for
- *  days, and asked only at its boot, a model a vendor shipped since was no row until a restart. An hour: a look costs
+/** How old the catalog may be before a look at the list asks the sign-ins again. A daemon runs for days, and asked only
+ *  at its boot, a model a vendor shipped since would be no row until a restart. An hour: a look costs
  *  two list calls (0.9 s and 1.5 s, no tokens), and a vendor ships on its own day. */
 export const STALE_MS = 3_600_000;
 
@@ -179,12 +177,12 @@ export const asking = (o: Refresh): Asking =>
 /** The daemon's refresher, once it serves this process (`serveDiscovery`); null in every other process. */
 let serving: Asking | null = null;
 
-/** **The daemon's refresher, as the one this process asks** (2026-11-16), and asked on age alone. A list over an hour
- *  old was asked again only when a client read it (`ifStale` on `front.list`), so a daemon whose clients never read it
- *  kept an old one: the owner's was three days old on 2026-11-16. Here it is asked at most once every `STALE_MS`, on a
- *  timer that never holds the process open and blocks nothing; with nobody reading, a list is under two of them old.
- *  A pick waits on this same refresher (`fitDiscovered`), so the daemon has one ask at a time and one memory of what
- *  it asked about. Returns the stop the daemon calls on close. */
+/** **The daemon's refresher, as the one this process asks**, and asked on age alone. Were a list over an hour old asked
+ *  again only when a client reads it (`ifStale` on `front.list`), a daemon whose clients never read it would keep an
+ *  old one for days. Here it is asked at most once every `STALE_MS`, on a timer that never holds the process open and
+ *  blocks nothing; with nobody reading, a list is under two of them old. A pick waits on this same refresher
+ *  (`fitDiscovered`), so the daemon has one ask at a time and one memory of what it asked about. Returns the stop the
+ *  daemon calls on close. */
 export const serveDiscovery = (models: Asking): (() => void) => {
   serving = models;
   const ageing = setInterval(() => { models.ifStale(); }, STALE_MS);

@@ -75,7 +75,7 @@ describe('disposeGoal', () => {
     expect(disposeGoal({ ...takeable, branch: '' }).why).toContain('nothing was integrated');
   });
 
-  // Owner, 2026-12-05: no declared checks never holds a goal; a held task still holds it.
+  // No declared checks never holds a goal; a held task still holds it.
   it('takes where the project declares no checks, says so in its why, and adds no note', () => {
     const v = disposeGoal({ ...takeable, declaredChecks: 0 });
     expect([v.take, v.note, v.why]).toEqual([true, undefined, expect.stringContaining('no checks declared')]);
@@ -173,8 +173,8 @@ describe('the owner merges a goal held only by completion judgment', () => {
     return h;
   };
 
-  // 2026-10-27, g169: its branch reached main inside g173, so `/merge g169` said "nothing to merge … /drop g169" and the
-  // goal waited for good. On the owner's word an awaiting goal already in main is marked merged, as landed work is.
+  // A goal's branch can reach main inside another goal's: `/merge` must not say "nothing to merge … /drop" and leave
+  // the goal waiting for good. On the user's word an awaiting goal already in main is marked merged, as landed work is.
   it('marks an awaiting goal already in main merged on the owner’s word, never "nothing to merge"', async () => {
     const h = onBranch();
     inMain = true;
@@ -238,7 +238,7 @@ describe('the owner merges a goal held only by completion judgment', () => {
     expect(goalIn(h.store, 'g1')).toMatchObject({ state: 'merged', landed: '' });
   });
 
-  // The owner's own /merge goes ahead while a review runs (wave 1), and its line says so — queued too.
+  // The user's own /merge goes ahead while a review runs, and its line says so — queued too.
   it('goes ahead on the owner’s word past a review in flight, and says so on its line', async () => {
     const h = waiting();
     const merged = await mergeTask({ ...h, reviewing: (id) => id === h.task }, 'stand-in-repo', 'g1');

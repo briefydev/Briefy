@@ -1,12 +1,12 @@
-// **A worker may tighten the repo's declaration, never loosen it on its own** (the owner, 2026-09-25).
+// **A worker may tighten the repo's declaration, never loosen it on its own**.
 //
 // `.briefy.json` is the team's gate (`checks.ts`): the checks every task is held to, the rules the repo ships (`ask`),
 // what it may run at once (`limits`), how heavy a worker it wants, how branches land and whether commits name a
-// model. A task's own gate reads it at the task's base, so a worker's edit is inert for that task — but the merge
-// carried the edit into the developer's branch without a word (`verify.ts changedIn` hides the file), and from then
-// on it governed every task after: a check removed, a rule dropped, a limit raised.
+// model. A task's own gate reads it at the task's base, so a worker's edit is inert for that task — but a plain merge
+// would carry the edit into the developer's branch without a word (`verify.ts changedIn` hides the file), and from then
+// on it would govern every task after: a check removed, a rule dropped, a limit raised.
 //
-// So a merge reads which way the branch moved it since it forked (`ratchetOf`, the one comparison — R7). Tighter — a
+// So a merge reads which way the branch moved it since it forked (`ratchetOf`, the one comparison). Tighter — a
 // check or a rule added, a limit lowered — lands with the merge, and the merge line names it. Anything else still
 // merges the work, because full-auto never blocks on this, but the landing puts the developer's own file back
 // (`putBack`, in `merge-way.ts`) and the worker's version becomes a card (`declared-offer.ts`).

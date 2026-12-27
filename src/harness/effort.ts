@@ -39,7 +39,7 @@ export const levelFor = (wanted: ModelEffort, offered: readonly string[] | null)
 export const legEffort = (chosen: Effort, model: string | null): ModelEffort | null => levelFor(chosen, factsOf(model ?? '')?.efforts ?? null);
 
 /** Fast mode — Opus served at up to 2.5× the output speed, billed to usage credits and never to the plan — is a
- *  `low` thing only, and only after the owner has said yes to its card, which is asked once and remembered. */
+ *  `low` thing only, and only after the user has said yes to its card, which is asked once and remembered. */
 export const FAST_YES = 'yes';
 export const FAST_NO = 'no';
 export const wantsFast = (dial: Effort | null, answer: string): boolean => dial === 'low' && answer === FAST_YES;

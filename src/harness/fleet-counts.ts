@@ -1,6 +1,6 @@
-// The fleet as a phone's Live Activity counts it (the owner, 2026-11-24): four numbers, and whether anything is worth
-// showing. The rules are the phone's own (`FleetSummary.swift`, `RoomReading.swift` in the phone app), so a push says
-// what the open app would. `repos.list`'s counts are not used: they hold rooms and dismissed rows, and no card.
+// The fleet as a phone's Live Activity counts it: four numbers, and whether anything is worth showing. The rules are
+// the phone's own (`FleetSummary.swift`, `RoomReading.swift` in the phone app), so a push says what the open app would.
+// `repos.list`'s counts are not used: they hold rooms and dismissed rows, and no card.
 import { stat } from 'node:fs/promises';
 import { columnOf, type BoardColumn } from '../core/board.js';
 import { pathId } from '../core/same-path.js';

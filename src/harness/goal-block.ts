@@ -190,7 +190,7 @@ type Options = Pick<GoalsOptions, 'store' | 'bus' | 'asker' | 'worker' | 'rules'
   readonly moving?: (goalId: string) => boolean;
 };
 
-/** An empty response is absence of evidence, never a decision or an empty owner card. */
+/** An empty response is absence of evidence, never a decision or an empty card for the user. */
 const readAnswer = (raw: string): Result<Answer, string> => {
   if (raw.trim() === '') return err('the conflict answer was empty');
   const answer = answerSchema.safeParse(objectIn(raw));
@@ -224,7 +224,7 @@ export type GoalConflicts = {
 /** The task whose open conflict card this ends, '' for none: it goes on without it, or is the user's alone to start. */
 const cardOver = (e: Stamped): string => (e.type === 'task.resumed' || e.type === 'task.started' || e.type === 'task.dismissed' || (e.type === 'task.alert' && e.kind === 'cut-off') ? e.taskId : '');
 const cardOf = (goal: Pick<GoalRow, 'id'>, row: Pick<TaskRow, 'id'>): string => `goal-conflict-${goal.id}-${row.id}`;
-/** A stopped goal task gets the planner's reading before it asks its owner. The existing answer worker reads main;
+/** A stopped goal task gets the planner's reading before it asks the user. The existing answer worker reads main;
  *  task resume carries what was settled, and the existing question card carries any remaining choice. */
 export const createGoalConflicts = (o: Options): GoalConflicts => {
   let stopped = false;
@@ -241,7 +241,7 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
     // Paused, failed or dropped: this running conflict decision is no longer current in any interruption outcome.
     else if (e.type === 'goal.dropped') for (const [id, goalId] of cards) if (goalId === e.goalId) o.asker.withdraw(id);
   });
-  // Answers can arrive after an owner resumes, pauses, removes or kills the task or goal.
+  // Answers can arrive after the user resumes, pauses, removes or kills the task or goal.
   const current = (goal: GoalRow, row: TaskRow): boolean => {
     if (stopped) return false;
     const now = taskIn(o.store, row.id);

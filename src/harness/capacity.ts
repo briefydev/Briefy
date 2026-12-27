@@ -1,5 +1,5 @@
 // Capacity belongs to a model on one login; the task keeps its session while it recovers. Whether a task may move to
-// the next model of that login while its own is down is the owner's to say, once, for every repo (`config.modelFallback`).
+// the next model of that login while its own is down is the user's to say, once, for every repo (`config.modelFallback`).
 import { sleep } from '../core/time.js';
 import { tryCatch, type Result } from '../core/result.js';
 import type { Config } from '../core/config.js';
@@ -13,7 +13,7 @@ import type { Leased } from '../workers/pool.js';
 import type { Asker } from './ask.js';
 
 type Going = { readonly taskId: string; readonly lease: { readonly adapter: AdapterId; readonly model: string | null }; readonly effort?: string | undefined };
-/** The owner's answer as the moves read it: '' while never asked, and for a word this build does not know. */
+/** The user's answer as the moves read it: '' while never asked, and for a word this build does not know. */
 type Fallback = '' | 'move' | 'wait';
 type Consent = { readonly word: () => Fallback; readonly ask: (taskId: string, why: string) => void };
 type Deps<P> = {
@@ -73,7 +73,7 @@ export const taskCapacity = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & Kept 
     },
     problem: (p, error) => {
       if (p.lease.worker.problem !== undefined) p.lease.worker.problem(error);
-      // **A line on the task's row, never a card** (the owner, 2026-11-30): its one answer, `I’ll retry`, asked nothing.
+      // **A line on the task's row, never a card**: its one answer, `I’ll retry`, would ask nothing.
       else say(p.taskId, `${error} — when capacity returns, /resume ${p.taskId} tries it again`);
     },
   });
@@ -120,7 +120,7 @@ export const createCapacity = <P extends Going>(d: Deps<P>): {
   readonly model: (adapter: AdapterId, model: string | null, taskId?: string) => string | null;
   readonly forget: (taskId: string) => void;
   readonly run: (p: P, input: string, turn: (p: P, input: string) => Promise<Leg>) => Promise<{ readonly p: P; readonly leg: Leg }>;
-  /** A turn's vendor is retrying or waiting: the model is down for the next spawn, and the owner is asked once. */
+  /** A turn's vendor is retrying or waiting: the model is down for the next spawn, and the user is asked once. */
   readonly down: (p: P, reason: string) => void;
   readonly crowded: (p: P, reason: string) => void;
   /** Where a fresh session goes after its own model went down: the next model, said on the row, or null to stay. */
@@ -131,7 +131,7 @@ export const createCapacity = <P extends Going>(d: Deps<P>): {
   const key = (adapter: AdapterId, model: string | null): string => `${adapter}:${bareModel(model ?? '')}`;
   const hold = (adapter: AdapterId, model: string | null, why: string): void => { holds.set(key(adapter, model), { until: Date.now() + HOLD_MS, why }); };
   const allowed = (taskId: string | undefined, name: string, adapter: AdapterId): boolean => taskId === undefined || d.allowsModel?.(taskId, name, adapter) !== false;
-  /** Only with the owner's `move`, and only to the next model this login lists. */
+  /** Only with the user's `move`, and only to the next model this login lists. */
   const downTo = (adapter: AdapterId, name: string | null, taskId: string | undefined): Down | null => {
     const held = holds.get(key(adapter, name));
     if (d.consent?.word() !== 'move' || held === undefined || held.until <= Date.now()) return null;
@@ -158,7 +158,7 @@ export const createCapacity = <P extends Going>(d: Deps<P>): {
     if (current.lease.model !== s.p.lease.model || current.lease.adapter !== s.p.lease.adapter) { s.retry = 0; s.names = namesOf(current); }
     s.p = current;
   };
-  /** Without the owner's `move` — their word to wait, or no word yet — the task waits for a `/resume` rather than failing. */
+  /** Without the user's `move` — their word to wait, or no word yet — the task waits for a `/resume` rather than failing. */
   const exhausted = (p: P, r: Leg, names: readonly string[], why = ''): { readonly p: P; readonly leg: Leg } => {
     const pause = p.lease.adapter === 'codex-native' || d.consent?.word() !== 'move';
     const error = `${names.join(' and ')} at capacity: ${r.error ?? ''}${why}`;

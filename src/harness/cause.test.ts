@@ -48,8 +48,8 @@ it('never counts a judged failed goal as stuck on later reporting days', () => {
   } finally { store.close(); vi.useRealTimers(); }
 });
 
-/** Every shape of ending the owner's own store held on 2026-10-01 (44 failed or blocked rows, read-only), with the
- *  cause a person reading it would name. */
+/** Every shape of ending a real store held (44 failed or blocked rows), with the cause a person reading it would
+ *  name. */
 const MINED: readonly (readonly [string, ReturnType<typeof causeOf>])[] = [
   ['Codex Exec exited with code 1: Reading prompt from stdin...', 'vendor'],
   ['ERROR codex_models_manager::manager: failed to refresh available models: timeout waiting', 'vendor'],
@@ -120,8 +120,8 @@ describe('failuresText', () => {
   });
 });
 
-// The root-fix plan's daily number (step 0, 2026-10-22): its baseline, rebuilt from the owner's store read-only, was 154
-// of 274 work tasks clean on 10-20..22, 69 stopped by a review, 58 of 82 review fixes merged.
+// The daily number of clean work: its baseline, measured on a real store, was 154 of 274 work tasks clean, 69 stopped
+// by a review, 58 of 82 review fixes merged.
 describe('/failures days', () => {
   const DAY = 86_400_000;
   it('measures the owner’s dependability target from stored days, including steering and work cut by restarts', () => {

@@ -1,9 +1,10 @@
-// A goal's ceiling (§12 phase 2, P12): the one place that decides whether a goal may spend on.
+// A goal's ceiling: the one place that decides whether a goal may spend on.
 //
-// **Money is the one ceiling** (the owner, 2026-12-05: a time guess never stops work). At full-auto there is nobody to
-// ask, so a goal past the **money** floor parks with a default, a deadline and the `/budget` line that lifts it. Two paths, one reading of "how much has this cost" (R7).
+// **Money is the one ceiling**: a time guess never stops work. At full-auto there is nobody to ask, so a goal past the
+// **money** floor parks with a default, a deadline and the `/budget` line that lifts it. Two paths, one reading of "how
+// much has this cost".
 //
-// A goal's **tokens** are not asked here, or anywhere: they are not money (2026-12-15).
+// A goal's **tokens** are not asked here, or anywhere: they are not money.
 import { BUDGET } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import { goalIn, type Store, type TaskRow } from '../memory/store.js';
@@ -22,7 +23,7 @@ export type Dialled = {
   readonly bus: EventBus;
   readonly asker: Asker;
   readonly repo: string;
-  /** The dial as asked for: full-auto asks nobody about a ceiling, in shadow as much as live (the owner, 2026-09-14). */
+  /** The dial as asked for: full-auto asks nobody about a ceiling, in shadow as much as live. */
   readonly dial: () => Profile;
 };
 
@@ -38,9 +39,9 @@ const spending = (deps: Dialled, goalId: string, rows: readonly TaskRow[], liste
     deps.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `paid ${usd(spentUsd)} against a ${usd(ceiling)} budget — /budget raised the ceiling to ${usd(ceiling)} a goal`, outcome: 'allowed', lift: '', until: 0 });
   }
   // **The day is not asked here** —
-  // it is the daemon's rather than this goal's, and P14 moved it to the one place every worker passes through,
-  // which is before the spawn (`harness/gate.ts`, R7). **No window share** (task row 75), and **no time estimate**
-  // (walk 8 item 62: it counted the owner's own waiting as work, and held a goal over a guess).
+  // it is the daemon's rather than this goal's, and it is asked at the one place every worker passes through, before
+  // the spawn (`harness/gate.ts`). **No window share**, and **no time estimate**: it would count the user's own waiting
+  // as work, and hold a goal over a guess.
   return null;
 };
 
@@ -65,7 +66,7 @@ const unattended = (deps: Dialled, goalId: string, o: Reached): boolean => {
 const workSaid = (store: Store, goalId: string): string => workNamed(goalId, goalIn(store, goalId)?.line ?? '');
 
 /** **The card, where somebody is asked.** The dial reaching full-auto never takes it: full-auto parks at a floor, a
- *  park is a refusal, and the owner at the dial can still say `y` to the card they can see. */
+ *  park is a refusal, and the user at the dial can still say `y` to the card they can see. */
 const carryOn = async (deps: Dialled, goalId: string, reached: Reached): Promise<boolean> => {
   const answer = await deps.asker.ask(`${workSaid(deps.store, goalId)} has spent ${reached.over}. Carry on?`, ['y', 'n'], { kind: 'question' });
   if (answer === UNASKED) return unattended(deps, goalId, reached);
@@ -75,7 +76,7 @@ const carryOn = async (deps: Dialled, goalId: string, reached: Reached): Promise
 };
 
 /** What the goal runner remembers between steps: a goal asks — or decides — about its ceiling **once**, and
- *  says once that a rule of the owner's is paying for it. A card per step would be worse than no ceiling. */
+ *  says once that a rule of the user's is paying for it. A card per step would be worse than no ceiling. */
 export type Ceilings = { readonly asked: Set<string>; readonly listed: Set<string> };
 
 /** The ceiling's deps, and the goal's own pause (`goal-pause.ts createOwnerPause`): one way to pause a goal, not a

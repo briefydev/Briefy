@@ -57,7 +57,7 @@ const browseRig = (o: { readonly capability: Partial<Worker['capability']> & Pic
       reply = await tool({ action: 'answer', decision, text: answer });
     }
   });
-  /** Each side worker's end, `task:worker`: the crew drops it on this alone (the owner, 2026-10-28). */
+  /** Each side worker's end, `task:worker`: the crew drops it on this alone. */
   const ended: string[] = [];
   bus.subscribe((e) => { if (e.type === 'worker.ended') ended.push(`${e.taskId}:${e.workerId}`); });
   const worker: Worker = {

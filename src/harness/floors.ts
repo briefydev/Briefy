@@ -1,6 +1,6 @@
-// The two floors (P12): the acts that are neither asked about nor done.
+// The two floors: the acts that are neither asked about nor done.
 //
-// Where nobody is asked, payments and secrets do not come back as questions: money past the budget the owner set, and a
+// Where nobody is asked, payments and secrets do not come back as questions: money past the budget the user set, and a
 // secret on its way out of the jail, are not done; the task parks with a default and a deadline, and the digest says in
 // one line what lifts it — the `/budget` setting for money, a dial below full-auto for the rest.
 import { BUDGET, WORKER } from '../core/budgets.js';
@@ -25,7 +25,7 @@ export const PARK_MS = WORKER.askTimeoutMs;
 const USD_DECIMALS = 2;
 export const usd = (n: number): string => `$${n.toFixed(USD_DECIMALS)}`;
 
-/** The ceiling a goal may spend: the owner's setting (`/budget`), else the default. The day's ceiling is not this one:
+/** The ceiling a goal may spend: the user's setting (`/budget`), else the default. The day's ceiling is not this one:
  *  it bounds a different window. */
 export const goalCeiling = (repo: string): number => settingIn('goalUsd', repo)?.value ?? BUDGET.perGoalUsd;
 

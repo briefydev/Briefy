@@ -183,7 +183,7 @@ describe('holding the machine awake', () => {
     expect(s.f.released()).toBe(2);
   });
 
-  // The owner, 2026-10-01: a line sent from the phone while you are away is a task nobody watches, goal or not.
+  // A line sent from the phone while you are away is a task nobody watches, goal or not.
   it('holds the machine for a task on its own too, from its start to its end', () => {
     const store = freshStore();
     const s = stand(store);
@@ -195,7 +195,7 @@ describe('holding the machine awake', () => {
     s.awake.stop();
   });
 
-  // The owner, 2026-12-04: lid-closed mode's heartbeat (`lid.ts`) is taken and let go with the one hold, never apart.
+  // Lid-closed mode's heartbeat (`lid.ts`) is taken and let go with the one hold, never apart.
   it('takes the lid heartbeat with the hold and lets it go with it', () => {
     const store = freshStore();
     const { bus } = recording();
@@ -254,8 +254,8 @@ describe('holding the machine awake', () => {
     expect(s.f.taken()).toBe(1);
   });
 
-  // …and which repo the work holds (the owner, 2026-10-20): a repo whose work runs keeps its attachment, and only
-  // that repo (`idle.ts idleRepos`) — a task by the folder its start was stamped with, a running goal by its row.
+  // …and which repo the work holds: a repo whose work runs keeps its attachment, and only that repo (`idle.ts
+  // idleRepos`) — a task by the folder its start was stamped with, a running goal by its row.
   it('holds for a goal that was already running when the daemon started, in the repo it runs in', () => {
     const store = freshStore();
     const filed = store.addGoal('a goal the last daemon was running');
@@ -271,8 +271,8 @@ describe('holding the machine awake', () => {
   });
 });
 
-/** g292 read `running` for eight days with two tasks paused and no worker (the owner, 2026-11-23): every daemon took
- *  the hold at its start, and nothing was ever coming to give it back. */
+/** A goal can read `running` for days with its tasks paused and no worker: a daemon that took the hold at its start
+ *  would never have it given back. */
 describe('a goal that reads running while nothing moves', () => {
   it('lets the machine go once the quiet time passes, says so, and holds again when work moves', () => {
     const store = freshStore();

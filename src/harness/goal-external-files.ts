@@ -1,4 +1,4 @@
-// Resolve the owner's words on the host; workers receive copies under their goal's files grant.
+// Resolve the user's words on the host; workers receive copies under their goal's files grant.
 import { createHash } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import { cp, glob, mkdir, readdir, realpath, stat, writeFile } from 'node:fs/promises';
@@ -122,7 +122,7 @@ const spellings = async (folders: readonly string[]): Promise<readonly string[]>
 type Shut = { readonly roots: readonly string[]; readonly open: readonly string[] };
 const DROPS = 'drops';
 
-/** Protect locations, never basenames: an owner's git notes are still inputs. Keep both spellings of every
+/** Protect locations, never basenames: a user's git notes are still inputs. Keep both spellings of every
  *  root so aliases of home, a relocated store, and PATH folders cannot escape the copy filter. */
 const protectedRootsOf = async (home: string): Promise<Shut> => ({
   roots: await spellings(['/bin', '/sbin', '/usr', '/System', '/Library', '/Applications', '/opt/homebrew',
@@ -264,8 +264,8 @@ export const planWithInputs = (plan: Plan, inputs: GoalInputs): Plan => ({
 });
 
 /** Each source has one destination, `stored[i]` for `matches[i]`, which a repeat call (a goal planned again after a
- *  restart) replaces. **An input gone since it was copied is read from that copy** (the owner, 2026-10-29): a path the
- *  goal named and its folder holds a copy of is found as that copy, so a temp folder swept after filing stops nothing. */
+ *  restart) replaces. **An input gone since it was copied is read from that copy**: a path the goal named and its
+ *  folder holds a copy of is found as that copy, so a temp folder swept after filing stops nothing. */
 export const stageExternalGoalReferences = async (
   words: string,
   options: ExternalGoalOptions & { readonly goalFiles: string; readonly onUnreadable?: InputWarning },
