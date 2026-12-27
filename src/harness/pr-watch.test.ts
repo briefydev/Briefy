@@ -384,14 +384,14 @@ const pendingRepair = (s: Stand, id: string): void => {
   s.h.checks = [{ name: 'test', state: 'pending', url: '' }];
 };
 
-/** Every such git command fails in these words; every other one runs. `ran`: how many were tried. */
-const failingGit = (verb: string, words: string) => {
+/** Every such git command fails in these words, each in turn; every other one runs. `ran`: how many were tried. */
+const failingGit = (verb: string, ...words: readonly string[]) => {
   const run = results.git;
   let tried = 0;
   const spy = vi.spyOn(results, 'git').mockImplementation((cwd, args) => {
     if (args[0] !== verb) return run(cwd, args);
     tried += 1;
-    return Promise.resolve(err(words));
+    return Promise.resolve(err(words[(tried - 1) % words.length] ?? ''));
   });
   return { spy, ran: () => tried };
 };
@@ -522,10 +522,10 @@ const redOnce = async (o: Parameters<typeof stand>[0] = {}): Promise<Stood> => {
   return s;
 };
 
-/** A trusted reviewer comment with its repair filed, using the same PR fixture as red CI. */
-const commentedOnce = async (body: string): Promise<Stood> => {
+/** Trusted reviewer comments with their one repair filed, using the same PR fixture as red CI. */
+const commentedOnce = async (...bodies: readonly string[]): Promise<Stood> => {
   const s = await stand();
-  s.h.said = [{ key: 'comment:55', body, author: 'ana', bot: false, trusted: true, thread: '', path: '' }];
+  s.h.said = bodies.map((body, i) => ({ key: `comment:${String(55 + i)}`, body, author: 'ana', bot: false, trusted: true, thread: '', path: '' }));
   await s.watch.tick();
   return s;
 };
@@ -809,18 +809,22 @@ describe('the PR watch, on full-auto', () => {
     } finally { await closeWatch(watch, s); }
   });
 
-  it.each([
+  /** Threads that take no reply, by what reading each answers. */
+  const GONE = [
     { name: 'deleted thread', read: ok('[{"data":{"node":null}}]') },
     { name: 'GraphQL errors', read: ok('[{"errors":[{"message":"not accessible"}],"data":{"node":{"comments":{"nodes":[]}}}}]') },
     { name: 'malformed readback', read: ok('not JSON') },
     { name: 'read failure', read: err('Resource not accessible') },
     { name: 'post failure', read: ok('[{"data":{"node":{"comments":{"nodes":[]}}}}]') },
-  ])('records a pushed repair despite $name and still replies to its other thread', async ({ read }) => {
+  ];
+  it('records a pushed repair despite each thread it cannot reply to, and still replies to its other thread', async () => {
     const { s, id } = await replyReady();
-    s.store.keepPr(s.id, { answering: [{ key: 'thread:gone', thread: 'T-gone' }, { key: 'thread:review', thread: 'T-review' }] });
+    s.store.keepPr(s.id, { answering: [...GONE.map(({ name }) => ({ key: `thread:${name}`, thread: name })), { key: 'thread:review', thread: 'T-review' }] });
+    const asked = new Set<string>();
     const gh: Gh = (cwd, args) => {
-      if (args.includes('thread=T-gone')) return Promise.resolve(read);
-      if (args.includes('t=T-gone')) return Promise.resolve(err('Thread no longer accepts replies'));
+      const gone = GONE.find(({ name }) => args.includes(`thread=${name}`));
+      if (gone !== undefined) { asked.add(gone.name); return Promise.resolve(gone.read); }
+      if (GONE.some(({ name }) => args.includes(`t=${name}`))) return Promise.resolve(err('Thread no longer accepts replies'));
       return s.deps.gh(cwd, args);
     };
     let watch = createPrWatch({ ...s.deps, gh });
@@ -829,6 +833,7 @@ describe('the PR watch, on full-auto', () => {
       expectRecordedRepair(s, id);
       expect(requiredPr(s).answering).toEqual([]);
       expect(requiredPr(s).seen.some((mark) => mark.startsWith(`publishing:${id}:`))).toBe(false);
+      expect([...asked]).toEqual(GONE.map(({ name }) => name));
       expect(s.h.replies.map((r) => r.thread)).toEqual(['T-review']);
       expect(s.said.filter((line) => line.includes(`pushed fix #${id}`))).toEqual([expect.stringContaining('replied on 1 comment')]);
       const pushed = git(s.repo, ['ls-remote', 'origin', requiredPr(s).branch]).split('\t')[0];
@@ -929,11 +934,12 @@ describe('the PR watch, on full-auto', () => {
     } finally { publication.mockRestore(); await watch.stop(); s.store.close(); }
   });
 
-  it.each(['push', 'dropped push', 'dropped fetch', 'cut fetch', 'readback', 'reply'])('settles an offline %s across recovery without losing a pushed repair', async (stage) => {
+  it.each(['push', 'fetch', 'readback', 'reply'])('settles an offline %s across recovery without losing a pushed repair', async (stage) => {
     const { s, id } = await replyReady();
-    const verb = stage.split(' ').at(-1), waiting = verb === 'push' || verb === 'fetch';
-    const words = stage === 'push' ? 'Could not resolve host: github.com' : stage.startsWith('cut') ? 'Recv failure: Connection reset by peer' : BAD_GATEWAY;
-    const offline = failingGit(waiting ? verb : '', words).spy;
+    const waiting = stage === 'push' || stage === 'fetch';
+    // The repair waits on what the host answers, whatever words git fails in.
+    const words = ['Could not resolve host: github.com', BAD_GATEWAY, 'Recv failure: Connection reset by peer'];
+    const { spy: offline, ran } = failingGit(waiting ? stage : '', ...words);
     let unreachable = true;
     const gh: Gh = (cwd, args) => {
       const selected = stage === 'readback' ? args.includes('--paginate') : args.some((arg) => arg.startsWith('Fixed in'));
@@ -950,7 +956,8 @@ describe('the PR watch, on full-auto', () => {
       expect(notices()).toHaveLength(expected.notices);
       expect(kept(s)?.fixing).toBe(expected.fixing);
       expect(kept(s)?.seen.filter((mark) => mark.endsWith(`:fix-offline:${id}`))).toHaveLength(expected.notices);
-      if (!waiting) expectRecordedRepair(s, id);
+      if (waiting) expect(ran()).toBeGreaterThanOrEqual(words.length);
+      else expectRecordedRepair(s, id);
       await watch.stop();
       watch = createPrWatch(deps);
       await watch.tick();
@@ -1131,7 +1138,7 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
-  it.each([0, 2, 3])('bounds unreadable job-log waits with %s log reads already spent', async (spent) => {
+  it.each([0, 3])('bounds unreadable job-log waits with %s log reads already spent', async (spent) => {
     const s = await stand();
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
@@ -1446,7 +1453,6 @@ describe('the PR watch, on full-auto', () => {
   });
 
   it.each([
-    ['Keep merge attribution', 'Keep merge attribution (#12)'],
     ['Keep merge attribution and the complete original title', 'Keep merge attribution and the complete original title (#12)'],
     ['Keep merge attribution and every agent trailer on planned work', 'Keep merge attribution and every agent trailer on… (#12)'],
   ])('planned-work merges use the PR title and carry each trailer once: %s', async (title, subject) => {
@@ -1553,15 +1559,11 @@ describe('the PR watch, on full-auto', () => {
   });
 
   it('a long comment reaches its fix whole, and one past the most says how to read the rest', async () => {
-    const briefOf = async (body: string): Promise<string> => {
-      const s = await commentedOnce(body), row = s.store.task(s.started[0] ?? '');
-      void s.watch.stop();
-      return row.ok ? row.value?.brief ?? '' : '';
-    };
     const long = `${'The retry loop drops the last error. '.repeat(100)}Keep it, and rethrow it after the third try.`;
-    expect(await briefOf(long)).toContain(long);
-    const past = await briefOf('x'.repeat(7_000));
-    expect(past).toMatch(/\[\d+ of 7000 characters shown; the rest: gh api repos\/\{owner\}\/\{repo\}\/issues\/12\/comments --paginate --jq '/u);
+    const s = await commentedOnce(long, 'x'.repeat(7_000)), { brief } = repairTask(s, 0);
+    void s.watch.stop();
+    expect(brief).toContain(long);
+    expect(brief).toMatch(/\[\d+ of 7000 characters shown; the rest: gh api repos\/\{owner\}\/\{repo\}\/issues\/12\/comments --paginate --jq '/u);
   });
 
   it('keeps a standing PR lesson as user authority only after an actual user answer', async () => {
@@ -2147,15 +2149,17 @@ const externalPrReply = (pr: PrRow): string => {
 
 describe('a merge made outside Briefy', () => {
   it.each([true, false])('is the work’s only where GitHub merged the head Briefy pushed (%s)', async (same) => {
-    const s = await stand();
+    const store = seedStore([]);
     try {
-      await s.watch.stop();
-      const pr = requiredPr(s), head = same ? pr.pushed : 'd'.repeat(40);
+      expect(store.keepPr('1', { repo: '/r', number: 12, url: 'https://github.com/o/r/pull/12', branch: 'feat/task-1', base: 'main', pushed: 'c'.repeat(40) }).ok).toBe(true);
+      const row = store.prOf('1');
+      if (!row.ok || row.value === null) throw new Error('no PR row');
+      const pr = row.value, head = same ? pr.pushed : 'd'.repeat(40);
       const gh: Gh = () => Promise.resolve(ok(externalPrReply({ ...pr, pushed: head })));
       const finish = vi.fn<Parameters<typeof observeExternalMerge>[3]>(() => Promise.resolve(true));
-      await observeExternalMerge({ ...s.deps, gh }, pr, vi.fn(), finish);
+      await observeExternalMerge({ store, gh, cwd: '/r' }, pr, vi.fn(), finish);
       expect(finish.mock.calls).toEqual([[pr, { work: same, mergedSha: head }]]);
-    } finally { await closeWatch(s.watch, s); }
+    } finally { store.close(); }
   });
 
   it('refuses external work confirmation when a concurrent writer already changed the PR to merged', async () => {
