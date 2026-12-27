@@ -1,5 +1,6 @@
 // The user's Codex settings as a sandboxed Codex is given them. It runs on the login Briefy gives it, so what signs the
-// user in to a model provider of their own stays out of the copy.
+// user in to a model provider of their own stays out of the copy, but for a provider an administrator imposes. All the rest
+// is as the user set it, an MCP server's credentials with it: the server runs in the same sandbox and needs them there.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse, stringify, TomlError } from 'smol-toml';
