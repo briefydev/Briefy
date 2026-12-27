@@ -1383,15 +1383,6 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
-  // The live demo of 2026-09-26: a fix of the gate's own red check named it as a lesson, `npm ci` and all, and it was
-  // declared — every PR after it ran an install in a jail with no network.
-  it('learns no check from Briefy’s own gate, and none that installs', async () => {
-    const s = await lintRed();
-    await fixLands(s, s.started[0] ?? '', ['check lint (merged with main): npm run lint', 'check lint: npm ci && npm run lint']);
-    expect(s.said.at(-1)).not.toContain('now runs before every PR');
-    void s.watch.stop();
-  });
-
   it('merges the PR of work asked for as separate commits by a merge commit, whatever the setting, and by the repository’s own way where it names one', async () => {
     onTestFinished(() => { holdSettings({}); });
     for (const [declared, way] of [[undefined, '--merge'], ['squash', '--squash']] as const) {
@@ -1934,21 +1925,22 @@ describe('a PR card nobody answers', () => {
     } finally { await closeWatch(c.watch, c.s); }
   });
 
-  /** A finished repair whose landing waits on that card. */
+  /** A finished repair whose landing waits on a card. Only its last lesson may become one: the first names Briefy's own
+   *  check, and the second installs, which a check that runs with no network cannot. */
   const repairCard = async () => {
     const s = await redOnce({ auto: false, answer: 'fix' });
     const id = s.started[0] ?? '';
     await s.watch.stop();
-    fixReady(s, id, ['check lint: `npm run lint`']);
+    fixReady(s, id, ['check lint (merged with main): npm run lint', 'check lint: npm ci && npm run lint', 'check lint: `npm run lint`']);
     s.h.checks = [{ name: 'test', state: 'pending', url: '' }];
     return { s, id, c: await unanswered(s) };
   };
 
-  it('a repair’s lesson card holds up no other PR and no stop', async () => {
+  it('a repair’s lesson card names CI’s own check, never one of Briefy’s or one that installs, and holds up no other PR and no stop', async () => {
     const { s, c } = await repairCard();
     let watch = c.watch;
     try {
-      readBeside(c, 'was missing from the local gate');
+      readBeside(c, 'CI\'s lint was missing from the local gate. Run `npm run lint` before every PR?');
       await watch.stop();
       expect(c.up()).toEqual([]);
       watch = await restartWatch(watch, c.deps);
