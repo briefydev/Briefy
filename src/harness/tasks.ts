@@ -43,7 +43,7 @@ import type { Compiler } from './spec-expand.js';
 import { createKeyAsk } from './key-ask.js'; import { planMoves } from './plan-move.js';
 
 /** `from`: the branch this task's work starts on — its goal's branch when it waited for another task (A2). */
-type RunOptions = Reopen & { readonly taskAt?: number; readonly stopRevision?: number; /** The held row before this resume starts, for its existing probe and handoff. */ readonly recovery?: TaskRow; /** One read-only report; its caller owns validation and retries, without compiling or running checks. */ readonly answer?: true; /** The goal picker's model and reason, retained beside the actual assignment on its start event. */ readonly assignmentReason?: string; readonly checkpoint?: Checkpoint | null; readonly from?: string; /** A slot wait carried across a restart retains the owner's /first — and, given only there, is a wait the queue's bound never refuses. */ readonly rank?: Rank; /** The identity that wrote what this task reads: a review never runs on the model it reviews (A3, A11). */ readonly against?: string; /** What the next worker is told beside the same spec — P16's re-placement hands over the checks that refused the light worker's report. It rides the handoff segment, so the brief keeps one grammar. */ readonly carry?: string };
+type RunOptions = Reopen & { readonly taskAt?: number; readonly stopRevision?: number; /** The held row before this resume starts, for its existing probe and handoff. */ readonly recovery?: TaskRow; /** One read-only report; its caller owns validation and retries, without compiling or running checks. */ readonly answer?: true; /** The goal picker's model and reason, retained beside the actual assignment on its start event. */ readonly assignmentReason?: string; readonly checkpoint?: Checkpoint | null; readonly from?: string; /** A slot wait carried across a restart retains the user's /first — and, given only there, is a wait the queue's bound never refuses. */ readonly rank?: Rank; /** The identity that wrote what this task reads: a review never runs on the model it reviews (A3, A11). */ readonly against?: string; /** What the next worker is told beside the same spec — P16's re-placement hands over the checks that refused the light worker's report. It rides the handoff segment, so the brief keeps one grammar. */ readonly carry?: string };
 
 /** tell: your words reach the session at its next leg (a session mid-leg checkpoints first) · pause: stop after the
  *  next checkpoint, resumable by id · kill: stop now, the worktree stays for /diff and /merge. */
@@ -169,8 +169,8 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     if (halted || p.lease.worker.closesLeg === true) outcome = await completions.closeAfterPublication(p, outcome); finishRetryAttempt(o, p, l.refused, outcome);
     if (p.lease.worker.screen !== undefined) screens.keep(p.taskId, p.lease.worker.screen);
     // A pause is spent with the run it was asked of, however that run ended, never left to pause this id's next run.
-    // A tell is spent with its run too: the owner's words no leg read are on the bus already, so the next run's brief
-    // carries them above the task (S97, S98). Words in no such history, Briefy's own or a leg's input, stay owed.
+    // A tell is spent with its run too: the user's words no leg read are on the bus already, so the next run's brief
+    // carries them above the task. Words in no such history, Briefy's own or a leg's input, stay owed.
     spent(p.taskId, tried); return { outcome, touched: tried.touched };
   };
 
@@ -198,8 +198,8 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
 
   const readReport = async (p: Progress, r: Leg, l: Loop): ReturnType<typeof readied> => readied(o, p, { said: settled(r), cwd: p.lease.worktree.path, base: await taskDiffBase(p.lease, rowOf(p.taskId)), checks: await taskChecks(p.lease, rowOf(p.taskId)) }, l.refused);
 
-  /** A report is accepted only when the worktree verifies; a refused one is the judge's call (`recourse.ts`, fix 3):
-   *  back with a note, accepted, the owner's card, or the task failing on the verifier's word. */
+  /** A report is accepted only when the worktree verifies; a refused one is the judge's call (`recourse.ts`): back with
+   *  a note, accepted, the user's card, or the task failing on the verifier's word. */
   const verify = async (p: Progress, r: Leg, l: Loop): Promise<Judged> => {
     const ready = await readReport(p, r, l); if (!('report' in ready)) return ready;
     const checking = board(o, p.taskId, { state: 'verifying', fromStates: ['running'] }); if (!checking.ok) return { outcome: err(checking.error.message) }; leaving.checking(p.taskId, ready.report, p.request ?? '');
@@ -240,23 +240,23 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const begin = (s: Start, lease: Leased, id: Identity, { base, handed, projection, untested, why }: Beginning): Result<Progress, string> => {
     const stopped = taskStopReason(options.store, s.taskId, s.options.stopRevision); if (stopped !== '') return err(stopped); if (untested.held !== undefined) return err(heldStart(o, s.taskId, untested.held)); const watch = taskWatch(o, s.taskId); if (!watch.ok) return err(heldStart(o, s.taskId, allowanceUnavailable(watch.error))); const saved = projectionAfterMetadata(o.store, s.taskId, { source: projection, update: () => { const stopped = taskStopReason(o.store, s.taskId, s.options.stopRevision); if (stopped !== '') throw new Error(stopped); const written = board({ store: o.store }, s.taskId, runningPatch(s, lease, id, base)); if (!written.ok) throw written.error; } }); if (!rowSaved(o.bus, s.taskId, saved)) return err(saved.error.message); const prepared = saved.value.current; void sayLanding(o, s.taskId, { path: lease.worktree.path, branch: lease.worktree.branch });
     const cp = s.options.checkpoint ?? null;
-    // The checkpoint's handoff, and whatever a re-placement carries over (P16), in the one segment the brief has
+    // The checkpoint's handoff, and whatever a re-placement carries over, in the one segment the brief has
     // for "what the worker before you left" — never a second grammar for the same thing. The carry goes first: the
     // segment's lines rank by position (`handoff.ts`), and below a long checkpoint it is cut.
-    // The branch follows the worker's commits while it works, so the owner's own `git log feat/…` in their own
-    // terminal is current (1.40, `head.ts`). Correctness does not rest on it: `/diff` advances before it reads,
+    // The branch follows the worker's commits while it works, so the user's own `git log feat/…` in their own
+    // terminal is current (`head.ts`). Correctness does not rest on it: `/diff` advances before it reads,
     // and a checkout is never reclaimed before its branch has been. This is what makes the branch *live*.
     const p: Progress = switcher.held({ taskId: s.taskId, stopRevision: taskStopRevision(s.options), lease, line: projectionLine(saved.value, s.line), prepared, preparedLease: lease, mode: s.mode, handoffText: [s.options.carry ?? '', handed].filter((t) => t !== '').join('\n'), prev: cp, rotations: 0, watch: watch.value, progress: NOT_YET, head: headForAnswer(lease, s.options.answer), briefId: id.brief, role: legForMode(s.mode) });
     active.set(s.taskId, lease);
     // `warm prefix` says this repo sent a brief inside the cache window, so the bytes in front of this ask were already paid for.
 
     // The fork point is recorded once, when the branch is made: a resume must not re-attribute a goal branch's
-    // commits to this task (R20 review). `base` is it, where it is this repo's (`diff-base.ts keptBase`), else the lease's.
+    // commits to this task. `base` is it, where it is this repo's (`diff-base.ts keptBase`), else the lease's.
     // The model this spawned on is the assignment a resume and a review read. Only an unnamed assignment learns
     // its model from usage; an older call must never undo a live switch. Clear an earlier session's model when
     // this worker names none, so an older model cannot stand in for it.
-    // …and back in the crew, if the owner had removed its row (row 20): a worker is on it again, and the tree
-    // reads the same off `task.started` — the row and the event say one thing (R29).
+    // …and back in the crew, if the user had removed its row: a worker is on it again, and the tree
+    // reads the same off `task.started` — the row and the event say one thing.
     startedOn(s, lease, id, { base, untested, why });
     if (s.pick.model !== null && lease.model !== s.pick.model) waiting(o, s.taskId, `${s.pick.model} at capacity: on ${lease.model ?? ''}`);
     return ok(p);
@@ -425,13 +425,13 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     const got = await tryCatch(() => gate.slotFor(asked, options.rank, options.stopRevision, { kept: options.recovery !== undefined || options.rank !== undefined || options.answer === true })); await kept;
     if (!got.ok) { announce(o, taskId, err(got.error.message), ''); return err(got.error.message); }
     try { const admission = await refusals.check({ taskId, pick: sessionPlacements(options, o.assign.rank({ ...asked, spec: said }))[0], mode, killed: userKills.has(taskId) }); if (admission !== null) { announce(o, taskId, admission, ''); return admission; }
-      // The line a worker is actually given (M17 E1): compiled into a spec of six parts once, before the first
+      // The line a worker is actually given: compiled into a spec of six parts once, before the first
       // leg, and written back to the row by the compiler — so the brief, the reviewer, a resume and the verifier
       // all read one contract rather than four readings of a sentence. Here rather than at the five filing call
       // sites, one of which is the front, because a task compiled in one of them and not the others is the split
-      // contract this item exists to close (R7). Off the ack's path: the ack was on screen long before this runs.
+      // contract this exists to close. Off the ack's path: the ack was on screen long before this runs.
       // `stopped` is how a kill that lands mid-compile reaches it: no card raised and no spec written for a row
-      // the kill has already closed (the owner's run, 2026-09-16, #2).
+      // the kill has already closed.
       const projection = inputBasis(o.store, taskId), compiled = await compileFor(taskId, said, mode, options);
       // A spec whose own Accept line the developer's answer forbids never becomes a worker's contract (T58 row 2):
       // the row says which line and which answer, and `/resume` puts the card back up. Paused rather than failed —

@@ -1,8 +1,8 @@
 // **A task line, written into its spec by Briefy's code alone.** The deterministic compiler in `core/intent.ts` gives
-// the ack in a millisecond and is never wrong about mode; the floor (`spec.ts floorSpec`) holds the owner's own words,
-// the repo's declared checks and the owner's corrections. No model is asked for clauses of its own: the worker reads the task in its own session, so a spec a model wrote would only redo what it already does.
+// the ack in a millisecond and is never wrong about mode; the floor (`spec.ts floorSpec`) holds the user's own words,
+// the repo's declared checks and the user's corrections. No model is asked for clauses of its own: the worker reads the task in its own session, so a spec a model wrote would only redo what it already does.
 //
-// The spec writes acceptance *lines*, never the command that proves one (`spec.ts`, the owner's #74): a gate a model
+// The spec writes acceptance *lines*, never the command that proves one (`spec.ts`): a gate a model
 // invents is judged by regex, and the repo's own checks are the gate.
 import type { EventBus } from '../core/events.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
@@ -48,8 +48,8 @@ export type CompilerDeps = {
   readonly ownContext?: (id: string) => boolean;
 };
 
-/** What the owner already said, ranked against *this* line — never the whole of memory poured into every task. A
- *  worker's lessons were handed here too until 2026-12-13: the repo's AGENTS.md and the worker CLI's memory hold them. */
+/** What the user already said, ranked against *this* line — never the whole of memory poured into every task. A
+ *  worker's lessons are not handed here: the repo's AGENTS.md and the worker CLI's memory hold them. */
 const recalled = (d: CompilerDeps, o: { readonly line: string; readonly mode: Mode; readonly taskId?: string; readonly goalId?: string }, carried: readonly Acceptance[] = []): { readonly feedback: readonly string[] } => {
   const words = contentWords(o.line);
   const context = taskMemoryContext(d.store, d.repo, o.taskId), id = o.taskId ?? o.goalId, told = id === undefined ? keptHere(d.store, d.repo) : toldFor(d, id);
@@ -108,9 +108,9 @@ export const createCompiler = (d: CompilerDeps): Compiler => {
     const early = ahead.take(o.taskId); writing(d, o.taskId, early);
     const fresh = (): Promise<Draft> => draftSpec(d, { taskId: o.taskId, line: o.line, mode: o.mode, cwd: o.cwd, base: o.base, phase: phased(d, o.taskId, () => o.stopped?.()) });
     const draft = await (early === null ? fresh() : early.draft.catch(fresh));
-    // The compile's awaits are where `/kill` on a queued task lands (the owner's run, 2026-09-16, #2): the kill had
-    // closed the row, and the spec then written over it — `task.compiled` after `task.failed` — left the row's last
-    // word to whichever event landed last. A stopped task keeps the line it was filed with, and nothing is said.
+    // The compile's awaits are where `/kill` on a queued task lands: the kill has closed the row, and a spec then
+    // written over it — `task.compiled` after `task.failed` — would leave the row's last word to whichever event lands
+    // last. A stopped task keeps the line it was filed with, and nothing is said.
     if (o.stopped?.() !== undefined) return { brief: o.line, refused: '' };
     // A draft was written from the planned line; the line it is started on may carry its predecessors' reports since.
     // The row carries the compiled brief from here on: a resume, a review and the verifier all read it off the

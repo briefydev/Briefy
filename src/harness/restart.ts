@@ -62,11 +62,11 @@ const reownMissing = (store: Store, bus: EventBus, row: TaskRow, onPerson: Reado
   repair({ store, bus }, row, { lastAction: detail }, { type: 'task.alert', kind: 'no-start', detail, why: detail });
 };
 
-/** The owner's #67: a base it could not read **and** a park before any worker — the base is empty because HEAD
+/** A row with a base it could not read **and** a park before any worker — the base is empty because HEAD
  *  was, and the line says the contract failed on it. An empty base alone is not that row: the front's `delegate`
- *  tool files with no base (the lease stamps it), so a task it filed and the WIP cap held was failed here with a
- *  sentence about a folder that had always been a project, and the line was dead on the board (R20 review of
- *  repo-identity, row 9). Such a row waits for `/resume` like any other. */
+ *  tool files with no base (the lease stamps it), so a task it filed and the WIP cap held would be failed here with a
+ *  sentence about a folder that has always been a project, and the line be dead on the board. Such a row waits for
+ *  `/resume` like any other. */
 const askedBeforeRepo = (r: TaskRow): boolean => (r.base ?? '') === '' && r.lastAction.startsWith(NOT_STARTED);
 
 /** A room the daemon stopped while it was opening: its row is filed before its checkout and its CLI, so a restart in
@@ -114,7 +114,7 @@ const inheritCheckout = (pool: Pool | undefined, r: TaskRow, repo: string): void
   if (hasCheckout(r)) pool?.inherit(r.id, { path: r.worktree ?? '', branch: r.branch ?? '', repo, base: r.base ?? '' });
 };
 
-/** Positive evidence of a slot wait, or a freshly filed row with everything needed to start. Parks and owner
+/** Positive evidence of a slot wait, or a freshly filed row with everything needed to start. Parks and user
  *  holds are never lifted here. A card closed by this boot still needs its person, not an automatic resume. */
 const standalone = (r: TaskRow): boolean => r.workerId === null && r.goalId === null && r.reviewOf === null && r.room === '';
 const hasStart = (r: TaskRow): boolean => r.brief.trim() !== '' && (r.base ?? '').trim() !== '' && (r.summary === '' || heldForUpdate(r));
@@ -270,9 +270,8 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Po
  *  the gate asks the vendor again. */
 const quotaDue = (store: Store, r: TaskRow): number => (quotaWaiting(r.lastAction) ? windowUntil(store, r.id) : 0);
 
-/** **Crash-only** (the owner, 2026-09-26: "dependable above all"): the work a restart only interrupted goes on by
- *  itself, once, on every dial, as an update's does — a daemon updated or killed mid-goal left every task paused for a
- *  `/resume` nobody was there to type. */
+/** **Crash-only**: the work a restart only interrupted goes on by itself, once, on every dial, as an update's does, or
+ *  a daemon updated or killed mid-goal leaves every task paused for a `/resume` nobody is there to type. */
 type GoOn = { readonly store: Store; readonly bus: EventBus; readonly resume: (taskId: string) => Promise<unknown>; readonly queue?: (taskId: string, rank: Rank | undefined) => Promise<unknown>; readonly updated: readonly string[]; readonly review?: (taskId: string) => unknown; readonly refile?: (taskId: string) => unknown; readonly again?: () => void; readonly restoreHolds?: () => void };
 /** What an update paused goes on by itself, and the reviews the last daemon left unsaid are asked again — a
  *  review is no merge: on any dial, read where one is already on record. So does a command the person had answered as
@@ -323,9 +322,9 @@ export const goOn = (found: Omit<Restarted, 'laidOut'>, o: GoOn, now: number = D
 };
 
 type Kept = AnswerDeps & { readonly runner: Pick<TaskRunner, 'run'>; readonly repo?: string };
-/** **A short job no worker took goes on as it was filed** (the owner, 2026-10-28 22:24): on its own row and id, at its
- *  place in the slot queue, from the start saved when it was filed — a resume starts a goal's job from the goal's branch
- *  (`startsFrom`) — and an answer job on its saved request (`answerAgain`). Its caller, asking again, awaits this row. */
+/** **A short job no worker took goes on as it was filed**: on its own row and id, at its place in the slot queue, from
+ *  the start saved when it was filed — a resume starts a goal's job from the goal's branch (`startsFrom`) — and an
+ *  answer job on its saved request (`answerAgain`). Its caller, asking again, awaits this row. */
 const startKept = (o: Kept, row: TaskRow, rank: Rank | undefined): Promise<unknown> => {
   // A dropped goal's job is not carried on (`goal-waits.ts goalShut`): it ends, saying why.
   const shut = shutFor(o.store, row.goalId);
@@ -348,9 +347,9 @@ export const queueAfterRestart = (workers: (NonNullable<AnswerDeps['reviewer']> 
   },
 };
 
-/** **An update that cut no agent** (task row 128): the tasks the last daemon paused for it, each at its checkpoint, go on
+/** **An update that cut no agent**: the tasks the last daemon paused for it, each at its checkpoint, go on
  *  by themselves on any dial — nobody but Briefy stopped them. What a restart cut short (`goOn`) still waits for the
- *  owner off full-auto. */
+ *  user off full-auto. */
 export const pausedForUpdate = (store: Store): readonly string[] => forUpdate(store).map((r) => r.id);
 
 const forUpdate = (store: Store): readonly TaskRow[] => {

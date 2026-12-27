@@ -135,7 +135,7 @@ export const startLanRelay = async (o: { readonly host: string; readonly port: n
 };
 
 /** The QR a phone scans, of the first link (the Wi-Fi one), with its line: QR first, the `phone:` lines kept for a
- *  paste (owner 2026-10-01). Empty when there is no link or it is too long for a code. */
+ *  paste. Empty when there is no link or it is too long for a code. */
 export const scanText = (link: string | undefined): string => {
   const code = link === undefined ? null : qrLines(link);
   return code ? `scan this with Briefy on your iPhone:\n${code.join('\n')}\n` : '';

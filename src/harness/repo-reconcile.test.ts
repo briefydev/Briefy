@@ -1,5 +1,5 @@
-// One spelling per repo, settled at boot. The owner's `~/Desktop/F_0` became `~/Desktop/f_0` between two days of
-// use; until the daemon spelled them alike the store held two repos and the sidebar drew two rows (2026-09-15).
+// One spelling per repo, settled at boot. A folder's name can change its casing between two days of use: unless the
+// daemon spells both alike, the store holds two repos and the sidebar draws two rows.
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, writeConfig, type Config } from '../core/config.js';
 import { paths } from '../core/paths.js';

@@ -355,8 +355,8 @@ describe('a room', () => {
     await h.close();
   });
 
-  // Task row 66: six of the owner's sixteen agents were titled by a greeting. A one-word prompt names nothing, so the
-  // title waits for the prompt that asks for something.
+  // An agent must not be titled by a greeting. A one-word prompt names nothing, so the title waits for the prompt that
+  // asks for something.
   onHost('is titled by the first prompt that asks for something, not by a greeting', async () => {
     const { h, id } = await askedOnce(BACK);
     expect(h.row(id).brief).toBe(`${CLI} · yours to drive`);
@@ -666,7 +666,7 @@ describe('a room', () => {
     await h.close();
   });
 
-  // The owner, 2026-10-05: "inside the room i can see model gpt 5.6 terra medium but outside i see old gpt 5.6 sol".
+  // The model shown inside a room and the one shown outside it are the same.
   onHost('follows the model you chose inside its CLI: its row says it, and the client is told as a live switch tells it', async () => {
     const h = await roomsOn(BACK);
     const id = await opened(h);

@@ -125,9 +125,9 @@ export const rangeOf = async (repo: string, row: Work & { readonly branch: strin
   return `${await baseOf(repo, row)}..${row.branch}`;
 };
 
-/** A spent checkout given back (A14: 1,481 directories for 22 tasks once built up); the branch stays — it is the work.
- *  **Only committed work is on the branch, so only a clean checkout goes** (R20 pass 7, B3): one holding uncommitted
- *  work is `kept`, the row still pointing at it, whatever the row's state — that space is the owner's to give back. */
+/** A spent checkout given back (1,481 directories for 22 tasks once built up); the branch stays — it is the work.
+ *  **Only committed work is on the branch, so only a clean checkout goes**: one holding uncommitted
+ *  work is `kept`, the row still pointing at it, whatever the row's state — that space is the user's to give back. */
 export type Reclaimed = 'gone' | 'kept' | 'refused';
 
 /** The checkout still holds the worker's own uncommitted work — the one reading the verifier asks too — or a rules
@@ -224,8 +224,8 @@ const clearedToMerge = async (deps: MergeDeps, repo: string, row: Work & { reado
   // merge is into `main`, and the answer must arrive while nothing has happened yet.
   const allowed = mayBriefy(unattendedIf(deps, how), 'merge');
   if (!allowed.ok) return err(allowed.error);
-  // **Hooks the branch changed wait for you on every dial** (the owner, 2026-09-25): the one card the unattended
-  // merge still raises, so it is asked on the asker there is, not on `asker`.
+  // **Hooks the branch changed wait for you on every dial**: the one card the unattended merge still raises, so it is
+  // asked on the asker there is, not on `asker`.
   const hooks = await clearHooks({ asker: deps.asker, id: row.id, label: label(row), paths: await hookPathsIn(git, repo, row.branch) });
   if (!hooks.ok) return hooks;
   // Landing past your checkout (task row 93, `merge-into.ts`) leaves it as it is: nothing in it to clear.
@@ -247,7 +247,7 @@ const writtenBy = async (repo: string, branch: string): Promise<Result<readonly 
 /** `reviewing` is the review loop's (`review.ts`): absent — a test, an eval — nothing is ever in flight. */
 type MergeDeps = OwnDeps & { readonly reviewing?: (taskId: string) => boolean };
 
-/** A take's notes, and what the owner's /merge says of a review still running on the work (`merge-wait.ts reviewingNote`). */
+/** A take's notes, and what the user's /merge says of a review still running on the work (`merge-wait.ts reviewingNote`). */
 const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): string => [by.note ?? '', by.auto === true ? '' : reviewingNote(deps.store, id, deps.reviewing)].filter((n) => n !== '').join(' · ');
 export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: string, id: string, by: MergeBy = {}): Promise<Result<string, string>> =>
   whileMerging(id, () => oneAtATime(repo, () => by.off?.() === CUT_OFF ? Promise.resolve(err(CUT_OFF)) : withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {

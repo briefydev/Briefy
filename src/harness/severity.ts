@@ -26,11 +26,11 @@ export const isBlocking = (severity: string): boolean => {
   return word !== '' && word !== QUIET;
 };
 
-/** The findings that stand in the way, in the order they were reported. One the owner overruled never does (S146). */
+/** The findings that stand in the way, in the order they were reported. One the user overruled never does. */
 export const blockingIn = <T extends { readonly severity: string; readonly superseded?: string }>(findings: readonly T[]): readonly T[] => findings.filter((f) => f.superseded === undefined && isBlocking(f.severity));
 
-/** A verdict as its board row carries it (board data, 2026-10-24): what blocks, and what stands beside it that does
- *  not — one the owner overruled is neither. The v46 step counts a verdict filed before it the same way (`store-tasks.ts`). */
+/** A verdict as its board row carries it: what blocks, and what stands beside it that does not — one the user overruled
+ *  is neither. The v46 step counts a verdict filed before it the same way (`store-tasks.ts`). */
 export const reviewFact = (findings: readonly { readonly severity: string; readonly superseded?: string }[], o: Pick<RowReview, 'confidence' | 'upTo'>): RowReview => {
   const blocking = blockingIn(findings).length;
   return { state: 'reviewed', blocking, other: findings.filter((f) => f.superseded === undefined).length - blocking, ...o };

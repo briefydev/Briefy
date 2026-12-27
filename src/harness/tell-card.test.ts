@@ -449,7 +449,7 @@ describe('whose words the chat’s tell carries', () => {
     expect(calls).toEqual([undefined, { typed: 'tell 4 to use pnpm' }, 'briefy', 'briefy']);
   });
 
-  // S97: only the owner's own /resume words ride above the brief; the chat's paraphrase of them is Briefy's.
+  // Only the user's own /resume words ride above the brief; the chat's paraphrase of them is Briefy's.
   it('marks a resume’s settled words as a tell’s, and passes an empty one through as it was', async () => {
     const calls: (string | undefined)[] = [];
     const authority: (true | undefined)[] = [];
@@ -465,7 +465,7 @@ describe('whose words the chat’s tell carries', () => {
     expect(authority).toEqual([undefined, undefined, undefined, undefined, undefined, true]);
   });
 
-  // Task row 102: the planner looked the owner's words up by time, and a `/plan` after a question planned the question.
+  // The planner must not look the user's words up by time, or a `/plan` after a question plans the question.
   it('hands a goal the model files the line typed this turn as the owner’s words — none on a news turn — unless named', () => {
     const filed: (string | undefined)[] = [];
     let line = 'make snake worth replaying: a high score, p pauses, and it speeds up';

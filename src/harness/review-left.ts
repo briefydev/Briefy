@@ -38,13 +38,13 @@ const roundOut = (store: Store, row: TaskRow): boolean => {
   const last = store.events(row.id, 1, ['task.reviewed']), e = last.ok ? last.value.at(-1) : undefined;
   return e?.type === 'task.reviewed' && e.inSession === true && sentTo(findingsOf(store, row.id), undefined).length > 0;
 };
-/** A goal the owner paused is asked nothing, no token spent on it, until a daemon finds it running again. */
+/** A goal the user paused is asked nothing, no token spent on it, until a daemon finds it running again. */
 const heldByOwner = (store: Store, row: TaskRow): boolean => {
   const goal = row.goalId === null ? null : store.goal(row.goalId);
   return goal !== null && goal.ok && goal.value !== null && pausedByOwner(goal.value);
 };
 
-/** Work finished on a branch of its own, and still the owner's to take. */
+/** Work finished on a branch of its own, and still the user's to take. */
 const builtWork = (r: TaskRow): boolean => r.state === 'done' && r.dismissedAt === 0 && (r.branch ?? '') !== '' && asMode(r.mode) === 'implement';
 
 /** The finished work the last daemon left with its review unsaid, but one whose review already said it read nothing. Past

@@ -1,11 +1,10 @@
 import { expectNoTaskFailures } from './retry-fixture.js';
-// A turn that ends without the worker failing keeps its work (the owner's speed drive, 2026-09-25).
+// A turn that ends without the worker failing keeps its work.
 //
 // Working turns survive the clock. Silent turns go on from their checkout, in their conversation where it can be taken up, without a vendor checkpoint ask.
 //
-// Off the network: a DNS outage ended three workers with "Can't reach the API server" and each task failed for good
-// ("it should work automatically when internet is back"). Now the task waits, says it is offline, and the same
-// session carries on when the vendor's API answers again.
+// Off the network: an outage that ends a worker with "Can't reach the API server" must not fail its task for good. The
+// task waits, says it is offline, and the same session carries on when the vendor's API answers again.
 //
 // The first-event clock is shortened here (`vi.hoisted`), never raced: the mechanism is the product's, the minutes the
 // test's. Every worker below says its first word at once, so only a leg that waits on purpose ever meets it.
@@ -317,10 +316,10 @@ it('stops fallthrough after two silent attempts and retains the charge on owner 
   } finally { done(); }
 });
 
-// Words handed to an adapter that never answered were taken as spent: the adapter that took the task over was not
-// handed them, and its start told a restart nothing was owed. Briefy's own words are in no owner history to read back.
-// Where the next adapter answers, it hears them once, and nothing is left owed for a restart to hand on. One that
-// thought aloud and then failed with nothing done heard them, but its session is let go: they are owed again.
+// Words handed to an adapter that never answered must not be taken as spent: the adapter that takes the task over would
+// not be handed them, and its start would tell a restart nothing is owed. Briefy's own words are in no user history to
+// read back. Where the next adapter answers, it hears them once, and nothing is left owed for a restart to hand on. One
+// that thought aloud and then failed with nothing done heard them, but its session is let go: they are owed again.
 const WORDS = ['use pnpm', 'the answer is yes'];
 it.each([
   { answering: undefined, thinking: undefined, before: [], heard: [], owed: WORDS },
@@ -423,8 +422,8 @@ describe('a turn past its clock', () => {
       expect(paths[1]).toBe(paths[0]);
       expect(inputs).not.toContain(CHECKPOINT_PROMPT);
       expect(s.alerts.some((line) => line.includes('vendor') && line.includes('waiting'))).toBe(true);
-      // The model is unreachable: the owner is asked, once, whether a task may move to the next model while it is down.
-      // With own calls on, the default since 2026-11-16, the worker runs its CLI's own selected model, which is unnamed.
+      // The model is unreachable: the user is asked, once, whether a task may move to the next model while it is down.
+      // With own calls on, the default, the worker runs its CLI's own selected model, which is unnamed.
       expect(s.b.asker.pending().filter((q) => q.questionId === 'model-fallback').map((q) => q.text)).toEqual([expect.stringMatching(/^selected model: can’t connect to the API\n/u)]);
       expect(rowOf(s.b, '7')?.state).toBe('running');
       finish();
@@ -460,8 +459,8 @@ describe('a turn past its clock', () => {
     expect([outcome.ok && outcome.value.summary, local.legs(), local.asked()]).toEqual(['after its turn', 1, 1]);
   }, 60_000);
 
-  // The wait was said as a retry, and once the turn came that news stood: a model slow to its first word was then said
-  // to be down, and the owner asked whether the task might move to the next model. The turn limit is far off, so a slow
+  // A wait said as a retry must not stand once the turn has come: a model slow to its first word would be said to be
+  // down, and the user asked whether the task might move to the next model. The turn limit is far off, so a slow
   // machine cannot end the turn; `silence.test.ts` holds the clock's own look at a wait that ended.
   it('says nothing of the vendor once its turn came, though the model is slow to its first word', async () => {
     const { local, s } = await waitingOnLocalModel(FIRST_EVENT_MS * 3, WAIT_MS);
@@ -521,7 +520,7 @@ describe('a turn past its clock', () => {
   }, 60_000);
 
   // A tell handed to a session that then fell silent is owed again: the fresh session that goes on from the checkout
-  // is handed it once, in `## from the user`, never in its brief's owner history as well.
+  // is handed it once, in `## from the user`, never in its brief's user history as well.
   it('hands the fresh session what its silent predecessor was handed, once', async () => {
     const sessions: string[] = [], inputs: string[] = [];
     const silence = silences();

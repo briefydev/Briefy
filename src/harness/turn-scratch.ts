@@ -1,11 +1,10 @@
-// **Each typed turn's own scratch folder** (the owner, 2026-11-30, the third 17-job matrix: 7 cards where a plain agent
-// CLI asked none). The chat picked fixed names in /tmp — `/tmp/dzpptx-build`, `/tmp/vcap_work` — so a later run reused
-// an earlier run's build script, a folder one line made was "outside this folder" to the next edit, and about twelve
-// folders were left loose in /tmp. Now a turn the person typed has one folder of its own under the system's temp folder,
-// named once per turn, handed to each shell line of the turn as TMPDIR (TMP, TEMP, and LibreOffice's profile in it) and
-// open to those lines (`workers/jail-turn.ts`). What a line or an edit of the turn makes there, or anywhere in temp, is the
-// turn's own (`tools/shell.ts`, `own-door.ts`). The folder goes when the turn ends — kept only where the project holds a
-// link into it — and one left behind by a process that is gone is swept.
+// **Each typed turn's own scratch folder**. Were the chat to pick fixed names in /tmp, a later run would reuse an
+// earlier run's build script, a folder one line made would be "outside this folder" to the next edit and raise a card,
+// and the folders would be left loose in /tmp. So a turn the person typed has one folder of its own under the system's
+// temp folder, named once per turn, handed to each shell line of the turn as TMPDIR (TMP, TEMP, and LibreOffice's
+// profile in it) and open to those lines (`workers/jail-turn.ts`). What a line or an edit of the turn makes there, or
+// anywhere in temp, is the turn's own (`tools/shell.ts`, `own-door.ts`). The folder goes when the turn ends — kept only
+// where the project holds a link into it — and one left behind by a process that is gone is swept.
 import { randomUUID } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { cp, mkdir, readdir, readlink, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';

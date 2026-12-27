@@ -1,5 +1,5 @@
-// Row 59 (the owner, 2026-10-04: "noone likes to wait"): a goal's specs are drafted while its plan card is read, and
-// the task approved under a draft starts on it with nothing said again.
+// A goal's specs are drafted while its plan card is read, and the task approved under a draft starts on it with nothing
+// said again.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { briefOf } from '../core/goal.js';

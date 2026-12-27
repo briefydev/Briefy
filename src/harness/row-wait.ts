@@ -44,7 +44,7 @@ const runningWait = (line: string): Wait | undefined => {
 };
 
 /** What holds this row and what lifts it, or undefined for a row that is not waiting: a card open on it waits on you
- *  whatever else would hold it, a pause on a `/resume` (the day's ceiling is a quota of the owner's), a row a failed
+ *  whatever else would hold it, a pause on a `/resume` (the day's ceiling is a quota of the user's), a row a failed
  *  predecessor blocked on the tasks it depends on, and done work in the merge queue on the queue's full run. */
 export const rowWait = (row: Waiting, cards: OpenCards = new Map()): Wait | undefined => {
   const card = OVER.has(row.state) ? undefined : cards.get(row.id);

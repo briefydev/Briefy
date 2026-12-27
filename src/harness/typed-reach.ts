@@ -1,5 +1,5 @@
-// **What a person's own line reaches past the project**: a line that publishes, which asks, and their tool caches, which
-// are scratch (the owner, 2026-11-30: in the 17-job matrix a pip download and a venv's install were each a card).
+// **What a person's own line reaches past the project**: a line that publishes, which asks, and their tool caches,
+// which are scratch, or a pip download and a venv's install would each be a card.
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { paths } from '../core/paths.js';
@@ -21,11 +21,10 @@ export const sends = (words: readonly string[]): string | undefined => {
   return rest.some((w) => PUBLISH.get(head)?.test(w) === true) ? head : undefined;
 };
 
-/** **The person's scratch past the project** (the owner, 2026-11-30: 14 of 19 cards in the 17-job matrix were a temp
- *  build folder, a pip download or a venv): the package managers' own download caches, beside the system temp folders
+/** **The person's scratch past the project**: the package managers' own download caches, beside the system temp folders
  *  every jail writes (`jail.ts scratchDirs`). Written by a line the dial lets write the project, with no snapshot: what is
- *  there is a cache, rebuilt by the tool that keeps it. Only these (the review of #572): never a cache folder whole, a
- *  tool's installs (pipx, uv's tools and Pythons), a virtualenv home — a venv belongs in the project or in temp — a build
+ *  there is a cache, rebuilt by the tool that keeps it. Only these: never a cache folder whole, a tool's installs
+ *  (pipx, uv's tools and Pythons), a virtualenv home — a venv belongs in the project or in temp — a build
  *  cache, a browser's or the system's. Never a cache that holds Briefy's own home. Only those that are there: bubblewrap
  *  opens the folder above a missing one. */
 const CACHES: readonly string[] = ['Library/Caches/pip', 'Library/Caches/pypoetry/Cache', 'Library/Caches/Yarn', 'Library/Caches/pnpm', '.cache/pip', '.cache/uv', '.npm/_cacache', '.bun/install/cache', '.cargo/registry/cache', '.cargo/registry/index', 'go/pkg/mod/cache/download'];

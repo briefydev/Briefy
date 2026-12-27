@@ -80,7 +80,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base' | 'origi
   return [
     `Review the change task #${row.id} made on this branch: ${asked.task}`,
     ...settledScope(row.id, at.owner),
-    // What the task made leads, beside the owner's words: the reviewer compares the two first (`core/made.ts madeForReview`).
+    // What the task made leads, beside the user's words: the reviewer compares the two first (`core/made.ts madeForReview`).
     ...(at.kept === undefined || at.kept === '' ? [] : [at.kept]),
     ...clausesOf(asked, spec), ...writtenBy(row.origin, asked),
     ...line.split('\n').filter((l) => l.startsWith('Scope:')),
@@ -209,7 +209,7 @@ export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean 
 
 /** **A short job never outlives the daemon that asked it**: one a worker had is ended, never resumed, and its review, plan
  *  or judgement is asked again at boot. A saved job no worker took (`untaken`) keeps its row and queue place, and the caller
- *  asking again (`asked`) waits on it; a quick review the owner paused waits for its `/resume`. */
+ *  asking again (`asked`) waits on it; a quick review the user paused waits for its `/resume`. */
 export const endLeftShortJobs = (store: Pick<Store, 'task' | 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>, asked: readonly string[] = []): void => {
   const read = orThrow(store.tasks());
   const jobs = read.filter((r) => !ownsWork(store, 'task', r.id) && (shortReview(r) || answerJob(r)));
@@ -235,8 +235,9 @@ const inSession = (d: SessionDeps, job: ReviewerJob, brief: string): Promise<Ans
   // ends thrown, never read as a failed call. Waited on, the review loop's drain would never finish.
   const left = (): void => { release(); reject(new Error('the review loop is stopped')); };
   const release = (): void => { off(); job.stopped?.removeEventListener('abort', left); };
-  // Paused for an update: no answer, and the next daemon asks again. Paused for its route, or a quick review by the owner: a
-  // wait, not an answer. A spend refusal cannot clear by waiting: the caller ends this review, with no other session.
+  // Paused for an update: no answer, and the next daemon asks again. Paused for its route, or a quick review by the
+  // user: a wait, not an answer. A spend refusal cannot clear by waiting: the caller ends this review, with no other
+  // session.
   const paused = (e: { readonly why: string; readonly lift: string }): void => {
     const refusal = reviewerRefusal(id, e.why);
     if (refusal !== null) finish(err(refusal));
@@ -293,7 +294,7 @@ const reviewerModel = (d: SessionDeps, wrote: string | undefined): string => d.r
 /** The quick review of a writer whose model it cannot name: the one it still refuses (`sessionAsk`). */
 const unnamedQuick = (job: ReviewerJob, wrote: string | undefined): boolean => job.ownCheck === true && splitIdentity(wrote ?? '').model === '';
 /** The session a bounded job is asked in, with its brief and the job as asked. No other model is no review skipped: where
- *  the owner's roles give this writer its own model as reviewer, the job runs there in a fresh session without the writer
+ *  the user's roles give this writer its own model as reviewer, the job runs there in a fresh session without the writer
  *  exclusion, as the full session does (`review.ts start`), or one model's blockers would stand for good. Another model
  *  keeps every refusal, and a writer whose model it cannot name is still refused: its caller files the full session. */
 const sessionAsk = (job: ReviewerJob, prompt: string, tokens: number): Result<{ readonly d: SessionDeps; readonly brief: string; readonly job: ReviewerJob }, string> => {

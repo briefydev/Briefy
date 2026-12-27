@@ -56,7 +56,7 @@ import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 const ROUND_SPENT = 'its one fix round is spent';
 
 /** A folder that said `off`: the old way, where the reviewer's model is asked directly (one call, batches, a session it
- *  files). These cases were written for it; own calls are on by default since the owner's decision 1 (2026-11-16). */
+ *  files). These cases were written for it; own calls are on by default. */
 
 const SPEC: Spec = {
   size: 'large',
@@ -279,8 +279,8 @@ describe('review decisions', () => {
   /** The round's own sentence for one must-fix on task `id`, its check passing (`fixed` 1) or failing. */
   const NOTED = (id: string, fixed = 0): string => `one fix round done: ${String(fixed)} of 1 must-fix now pass their check · ${fixed === 0 ? 'check failed for 1 · not shown fixed: src/storage.ts:9 shutdown loses an unsaved update · ' : ''}what stands is a note, and the work goes on — /review ${id} reads them`;
 
-  // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. The review
-  // card that waited for "one more round", "accept" or "split" held the work until someone answered: one round, then a note.
+  // Only money, publishing, deleting, secrets and the project's own red check hold work. A review raises no card that
+  // waits for "one more round", "accept" or "split" and holds the work until someone answers: one round, then a note.
   it('one review per task: the round in the writer’s session ends on the check, with no second review', async () => {
     const r = await oneRound();
     try {
@@ -448,7 +448,7 @@ describe('a correction on the default loop goes back into the writer’s session
   };
   const filedFixes = (r: ReturnType<typeof reviewed>): number => fixesOf(r.h.store, r.id).length;
 
-  // A trivial change gets no review of its own; one the owner asked for is owed until the commit on the branch was read.
+  // A trivial change gets no review of its own; one the user asked for is owed until the commit on the branch was read.
   it('a trivial task the owner had reviewed has its repair read too, and is never said unread over that verdict', async () => {
     const h = recordedHarness();
     const runner = sessionRunner(null);
@@ -614,10 +614,9 @@ describe('worker reviews keep depth by size', () => {
     } finally { loop.stop(); }
   });
 
-  // 2026-11-16 decision (the plan: "a fresh session can use the same subscription"): with no other model a fresh session
-  // of the writer's own model reads it, so the review lands instead of standing failed.
-  // 2026-12-03 (the owner's go on the final race: one model, a full session for each of 8 changes, 7 of them small):
-  // only a big change takes the full session; a small one is a short job in a fresh session.
+  // A fresh session can use the same subscription: with no other model a fresh session of the writer's own model reads
+  // it, so the review lands instead of standing failed.
+  // Only a big change takes the full session; a small one is a short job in a fresh session.
   it.each([{ size: 'small', sessions: 1 }, { size: 'large', sessions: 1 }] as const)('$size: one vendor reads it in a fresh session of the writer’s model, discloses independence and lands its verdict', async ({ size, sessions }) => {
     const w = await workerReview(size, false);
     const { r, pending, loop, id, reviewer, finding } = w;
@@ -762,7 +761,7 @@ describe('the reviewer’s request', () => {
     // S171: a task given two fixes did one, and its review passed it without naming the missing half.
     expect(line).toContain(REVIEW_REQUEST);
     expect(line).toContain('a finding the task was given that the diff does not settle is unmet');
-    // Criteria stay in the spec; owner constraints remain canonical clauses even if no Accept restates them.
+    // Criteria stay in the spec; user constraints remain canonical clauses even if no Accept restates them.
     expect(line).toContain('Constraint: do not touch the fixtures');
     expect(line).toContain('File:line citations in prose or findings are evidence, not an allowed-file list.');
     expect(line).not.toContain('It was told:');
@@ -836,8 +835,8 @@ describe('the reviewer’s request', () => {
     expect((await requestedReview(h, red))[0]).toContain('The work was taken with declared checks still red: test, red the same way before the task began. Say whether the task asked for them to pass.');
   });
 
-  // S98: review #220 of task #215 asked again what the owner had settled on #215's cards at 04:51, 05:12, 05:16 and
-  // 05:19 on 2026-10-15. The reviewer now reads those as settled scope, above the spec — and only the owner's own.
+  // A review must not ask again what the user has settled on the task's cards. The reviewer reads those as settled
+  // scope, above the spec — and only the user's own.
   it('carries the owner’s settled card answers above the spec, as decisions not to ask again', async () => {
     const h = bootHarness();
     const id = filedTask(h, BRIEF, { branch: 'briefy/task-215', base: 'abc123' });
@@ -871,7 +870,7 @@ describe('the reviewer’s request', () => {
     expect(line).toContain('2026-10-15 04:51');
     expect(line).toContain('2026-10-15 05:19');
     expect(line).not.toContain('Squash the commits?');
-    // With nothing said by the owner, the line is what it was.
+    // With nothing said by the user, the line is what it was.
     expect(reviewLineOf({ id, brief: BRIEF, base: 'abc123' }, 'git', { owner: '' })).toBe(reviewLineOf({ id, brief: BRIEF, base: 'abc123' }));
     expect(reviewLineOf({ id, brief: BRIEF, base: 'abc123' })).not.toContain('are settled');
   });
@@ -914,7 +913,7 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     return { review, idle: (id) => !review.reviewing(id) };
   };
 
-  /** `before`: what a case writes on the task between its filing and its end — what its checks kept, the owner's words. */
+  /** `before`: what a case writes on the task between its filing and its end — what its checks kept, the user's words. */
   const done = async (h: ReturnType<typeof bootHarness>, brief: string, paths: readonly string[] = ['README.md'], { before, idle, ...patch }: TaskPatch & { readonly before?: (id: string) => void; readonly idle?: (id: string) => boolean } = {}): Promise<string> => {
     const id = filedTask(h, brief, { branch: 'briefy/task-1', base: 'abc123', state: 'done', summary: 'done: added it', report: reportJson(paths), ...patch });
     before?.(id);
@@ -998,8 +997,8 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     } finally { review.stop(); }
   });
 
-  // The walk of 2026-11-29: a new user asked for a 30-second Short and its review passed the 15-second film it kept.
-  // What a task made is opened by a session whatever its size, and its reviewer reads it beside the owner's words first.
+  // A review must not pass a 15-second film where a 30-second Short was asked for. What a task made is opened by a
+  // session whatever its size, and its reviewer reads it beside the user's words first.
   it('a trivial task that kept a film, with own calls on, is read by a session whose brief leads with the film and the owner’s words', async () => {
     const h = bootHarness(), started: string[] = [];
     const review = createReview({ ...h, repo: '', start: (_id, brief) => { started.push(brief); }, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
@@ -1073,9 +1072,8 @@ describe('how much review a finished task is worth: the judge’s call for a tri
  *  nothing was listening for either of these. */
 const unreviewed = (h: ReturnType<typeof bootHarness>): readonly Extract<Stamped, { type: 'task.unreviewed' }>[] => h.seen.filter((e): e is Extract<Stamped, { type: 'task.unreviewed' }> => e.type === 'task.unreviewed');
 
-// Fix 4 (the owner, 2026-09-16): review scaled, not skipped. A small change's review is one call with the diff, a
-// short reviewer job rather than a branch session, and its verdict reaches the room, the fix and the disposition
-// exactly as a session's does.
+// Review is scaled, not skipped. A small change's review is one call with the diff, a short reviewer job rather than a
+// branch session, and its verdict reaches the room, the fix and the disposition exactly as a session's does.
 describe('one call with the diff on the other model (fix 4)', () => {
   afterEach(() => { vi.restoreAllMocks(); });
   /** A repo with a branch one commit past its base, filed as a finished task on that branch. */
@@ -1325,8 +1323,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(printed.ok && printed.value).toContain('set aside src/slugify.js:12 — changed slugify, which the spec put out of scope (by the user: the spec is wrong)');
   });
 
-  // The owner's pick, 2026-12-12: a finding is never reworded or set down for its words. One that says its run is host-only
-  // is a finding like any other: it stands as written, and the fix takes it.
+  // A finding is never reworded or set down for its words. One that says its run is host-only is a finding like any
+  // other: it stands as written, and the fix takes it.
   it('keeps a finding that speaks of a host-only run as written, and files it for the fix like any other', async () => {
     const host = {
       path: 'src/harness/check-lane.test.ts', line: 184, severity: 'must-fix',

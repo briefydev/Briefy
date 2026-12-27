@@ -45,9 +45,8 @@ it('marks what a worker keeps right after a thought, once each, and never keeps 
   expect(seen.filter((e) => e.type === 'worker.thinking')).toHaveLength(2);
 });
 
-// The owner, 2026-10-23 ("everything should look alive"): what streams between a worker's calls — the call it is writing,
-// a running call's output, a thought's running estimate — reaches the bus live, and the pane holds it until what it was
-// about lands.
+// What streams between a worker's calls — the call it is writing, a running call's output, a thought's running estimate
+// — reaches the bus live, and the pane holds it until what it was about lands.
 it('relays the call being written, a running call’s output and a thought’s estimate, live, to the pane', async () => {
   const { b, seen } = await observe(oneStepWorker(async function* streaming() {
     await Promise.resolve();

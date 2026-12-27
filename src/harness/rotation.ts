@@ -65,7 +65,7 @@ export const createRotation = ({ o, active }: Deps): Rotation => {
       }
       unsaved.delete(p.taskId);
       // The checkpoint is saved: a session that stopped answering is replaced from it, as often as it goes silent —
-      // a restart is a recovery, never a reason to pause the task (owner, 2026-12-13).
+      // a restart is a recovery, never a reason to pause the task.
       const next = await switchedLease(o.store, p.taskId, o.pool.rotate(p.lease, to?.adapter ?? null, to?.model, paused), o.pool.park);
       if (!next.ok) return next;
       // Before anything is said of it: whoever hears `worker.rotated` and stops the task stops this worker.

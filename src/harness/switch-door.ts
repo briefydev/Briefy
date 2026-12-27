@@ -74,7 +74,7 @@ export const switchDoor = (workers: Moving, noPool: string): Pick<TaskControls, 
       if (offer === undefined) return err(`no ${to.adapter} here — ${listed(all.map((o) => o.id))}`);
       const refused = refusedBy(offer, to);
       if (refused !== null) return err(refused);
-      // Never onto a CLI with no login to run on: its calls would all be refused (the owner's 403, task row 113).
+      // Never onto a CLI with no login to run on: its calls would all be refused.
       const waits = await gate(taskId, offer.id);
       if (!waits.ok) return waits;
       if (waits.value !== null) return err(waitWords(offer.id, waits.value));

@@ -1,9 +1,8 @@
-// Part E item 3, split 3 — shadow mode: full-auto asked for is not full-auto in force.
+// Shadow mode: full-auto asked for is not full-auto in force.
 //
-// Since 2026-09-14 shadow asks nobody (the owner: "that was the whole point of shadow mode"): no card goes up for the
-// owner to answer, so nothing writes a `shadow.compared` row, and what is left here is what reads the rows already
-// written — the rate, the offer, the switch — and what shadow still holds back. The rows below are written the way the
-// answerer used to write them.
+// Shadow asks nobody: no card goes up for the user to answer, so nothing writes a `shadow.compared` row, and what is
+// left here is what reads the rows already written — the rate, the offer, the switch — and what shadow still holds
+// back. The rows below are written the way an earlier answerer wrote them.
 import { describe, expect, it, vi } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { ok } from '../core/result.js';
@@ -99,8 +98,8 @@ describe('the state machine: full-auto asked for is not full-auto in force', () 
   });
 });
 
-// The owner, 2026-09-14. Shadow raised a card here with the supervisor's would-be answer on it; it raises none now, and
-// the one thing this file owns about that is that no comparison is written for an answer nobody was asked for.
+// Shadow raises no card with the supervisor's would-be answer on it, and the one thing this file owns about that is
+// that no comparison is written for an answer nobody was asked for.
 describe('shadow asks nobody, so nothing is compared', () => {
   it('answers a worker’s question in shadow and writes the decision, never a comparison', async () => {
     const h = bootHarness();
@@ -187,8 +186,8 @@ describe('the offer: one card, and only ever the owner’s (T69)', () => {
     expect([took.ok ? took.value : took.error, kept()]).toEqual(['Full-auto is on for this repo. Finished work that the project’s own checks pass and a fresh review clears merges itself. Work no project check covers yet, and money, secrets and anything outward, still wait for you. /mode auto-edits takes it back.', 1]);
   });
 
-  // 2026-09-14: no countdown, and since T69 nothing to count toward either — what the line says is what shadow
-  // still holds and that the owner may end it.
+  // No countdown, and nothing to count toward either — what the line says is what shadow still holds and that the user
+  // may end it.
   it('says what shadow holds until the switch is taken, and that it may be taken now', () => {
     expect(agreementLine(after(0))).toContain('finished work waits for your /merge');
     expect(agreementLine(after(0))).not.toContain('to compare');
@@ -214,9 +213,8 @@ describe('the offer: one card, and only ever the owner’s (T69)', () => {
     expect(lines).toEqual(['shadow: agreed 199 of 200 (99%)', 'shadow: agreed 12 of 14 (85%)', 'shadow: agreed 29 of 100 (29%)']);
   });
 
-  // It said "every question is still yours" until 2026-09-14 — in front of an owner who was asked nothing on that dial —
-  // and so did the empty digest right under it (R20 review). The sixth walk, 2026-11-29: one state said three ways —
-  // "not yet" answered one sentence, `/status` another — so the dial, the answer and a held row say the one line.
+  // Neither the line nor the empty digest under it may say "every question is still yours" to a user who is asked
+  // nothing on that dial. One state is said one way: the dial, the answer and a held row say the one line.
   it('says what waits on you before there is any rate, in the one line the `not yet` answer says too', () => {
     const said = room('shadow').digest();
     expect([said.startsWith(NOT_ON), said.includes('still yours')]).toEqual([true, false]);
@@ -252,7 +250,7 @@ describe('one number, read everywhere', () => {
     r.compared('differed');
     const said = r.status();
     // The item's own check: one test reading both. The digest's first line **is** the dialog's sentence — not a
-    // second rendering of the same figures, which is how two surfaces come to disagree in front of the owner.
+    // second rendering of the same figures, which is how two surfaces come to disagree in front of the user.
     expect(said.line).toContain('agreed 1 of 2 (50%)');
     expect(r.digest().startsWith(said.line)).toBe(true);
   });
@@ -284,7 +282,7 @@ const bareFolders = async (fullAuto: readonly string[]): Promise<{ readonly repo
   const [repo, bare, other] = [await attachTo(shared.value, await tempRepo(), []), await attachTo(shared.value, bareDir, []), await attachTo(shared.value, await tempDir(), [])];
   for (let i = 0; i < RUN; i += 1) repo.bus.emit({ type: 'shadow.compared', taskId: String(i), question: `q ${String(i)}`, owner: 'a', supervisor: 'a', verdict: 'agreed', rules: '' });
   // Each dial moved by hand, and saved: a folder nobody dialled is on full-auto switched on (`switchedOn`), so these
-  // stand for folders whose owner moved the dial and must take the card again.
+  // stand for folders whose user moved the dial and must take the card again.
   for (const b of [repo, bare, other]) b.tasks.setProfile('auto-edits');
   for (const b of [repo, bare, other]) b.tasks.setProfile('full-auto');
   await vi.waitFor(() => { expect(Object.keys(shared.value.config().dials)).toHaveLength(3); });
@@ -295,10 +293,10 @@ const bareFolders = async (fullAuto: readonly string[]): Promise<{ readonly repo
   return { repo, bare, other, shared: shared.value, bareDir, stop };
 };
 
-// R20 pass 6, filed: `''` is every folder that is not a repo at once, so a bare folder could keep no confirm of its
-// own. The owner's run of 2026-09-25 dialled full-auto on a bare folder, Briefy ran `git init` there, and the repo sat
-// in shadow with no card — every finished task waited in silence for a `/merge`. The confirm is kept by folder now,
-// the key the dial is kept by: a bare folder and the repo `git init` makes of it are one key, and no other folder's.
+// `''` is every folder that is not a repo at once, so by that key a bare folder could keep no confirm of its own:
+// dialled to full-auto and then made a repo by Briefy, it would sit in shadow with no card, every finished task waiting
+// in silence for a `/merge`. The confirm is kept by folder, the key the dial is kept by: a bare folder and the repo
+// `git init` makes of it are one key, and no other folder's.
 describe('a folder that is not a git repo', () => {
   it('counts no other repo’s answers, offers the switch, and keeps a confirm no other bare folder reads', async () => {
     const r = await bareFolders([]);

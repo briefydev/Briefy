@@ -1,8 +1,8 @@
-// **How a turn ended, in facts** (S55, S66). A chat turn whose answer had no words says what it ran and what is left
+// **How a turn ended, in facts**. A chat turn whose answer had no words says what it ran and what is left
 // (`unfinished`); a turn cut under it says how, after how long, and what it had done (`cut`). Neither
 // reads the answer's words: an answer that ends "let me file the fix now" with no call is the answer, as written — the
-// person reads it and says "go on" (the owner's pick, 2026-12-12: Briefy adds facts beside the words, never rewrites them
-// or sends the model back for what they seem to promise).
+// person reads it and says "go on": Briefy adds facts beside the words, never rewrites them or sends the model back for
+// what they seem to promise.
 
 const NAME = /^[\w.:-]{1,64}$/u;
 
@@ -28,7 +28,7 @@ export const answers = (output: unknown, error: string): boolean => typeof outpu
  *  lost, and the turn ended on a bare word. `why` is how it was cut; then how long it had run, the tools it ran — by
  *  name, as `unfinished` says them — and whether the words it had said stand. */
 /** `open`: the calls the cut found still running, said apart: a call waiting on a card ran nothing, and "Ran: delegate"
- *  over one told the chat — and through it the owner — that a task had been filed (the third walk, 2026-11-28). */
+ *  over one would tell the chat — and through it the user — that a task had been filed. */
 export const cut = (o: { readonly why: string; readonly ran: readonly string[]; readonly open?: readonly string[]; /** Reads the stop left running (`dispatch.ts LEFT`). */ readonly left?: readonly string[]; readonly said: boolean; readonly ms: number; /** What its browser goals pressed (`memory/pressed.ts`), '' for nothing. */ readonly pressed?: string }): string => {
   const ran = counted(o.ran), open = counted(o.open ?? []), left = counted(o.left ?? []), pressed = o.pressed ?? '';
   const unfinishedCalls = `${open === '' ? '' : ` Not finished: ${open}${pressed === '' ? ' — nothing came of it' : ''}.`}${left === '' ? '' : ` Still running: ${left} — what it came to is not known.`}`;

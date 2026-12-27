@@ -129,8 +129,8 @@ const onBare = async (prefix: string, how: Turning = {}, over: Pick<BootOptions,
   const turns = { n: 0 };
   const models = vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => onlyModel('scripted:chat', () => delegating(ctx, turns, how)));
   onTestFinished(() => { models.mockRestore(); });
-  // The git card's own cases: a disk that asks, as a USB stick does (the owner, 2026-11-30: a local disk asks nothing),
-  // on a dial that asks — at full-auto, where a new folder starts (2026-12-04), the folder is made a repo unasked.
+  // The git card's own cases: a disk that asks, as a USB stick does (a local disk asks nothing), on a dial that asks —
+  // at full-auto, where a new folder starts, the folder is made a repo unasked.
   const beside = await bareBeside(prefix, { ...over, preferred: 'scripted:chat', disk: () => Promise.resolve('ask'), dial: 'auto-edits' });
   const card = new Promise<string>((asked) => beside.stood.shared.bus.subscribe((e) => { if (e.type === 'question.asked' && e.questionId === initCardId(beside.bare)) asked(e.questionId); }));
   return { ...beside, turns, card };
@@ -371,9 +371,9 @@ describe('createRepos', () => {
     }
   });
 
-  // E7 said adding the path again brings an archived repo back — and every attach did, including the one a
-  // `briefy` started in the folder or a freshen reconnect makes, so "removed" lasted until the next restart
-  // (the owner, 2026-09-15). Only an **adoption** un-archives: `/repo add`, the picker, `^Z`.
+  // Adding the path again brings an archived repo back, but not every attach may: were the one a `briefy` started in
+  // the folder or a freshen reconnect makes to do so, "removed" would last until the next restart. Only an **adoption**
+  // un-archives: `/repo add`, the picker, `^Z`.
   onHost('leaves an archived repo archived through a passive attach, and un-archives it on an adoption', async () => {
     await withTwo(async (stood, other) => {
       await stood.shared.save({ archived: [other] });
@@ -407,8 +407,8 @@ describe('createRepos', () => {
     });
   });
 
-  // S206 (the owner, 2026-10-17 22:01): a card crosses to every client, and one attached to Briefy answering a card
-  // asked in Z_1 was told "that card is closed" while it stood open there. The answer goes to the repo it lives in.
+  // A card crosses to every client, and one attached to another repo that answers it must not be told "that card is
+  // closed" while it stands open. The answer goes to the repo it lives in.
   it('answers a card from another repo’s client in the repo it was asked in, and says why once it is closed', async () => {
     await withTwo(async (stood, other) => {
       const [here, there] = [stood.repos.all()[0], await attachedTo(stood, other)];
@@ -426,9 +426,9 @@ describe('createRepos', () => {
     });
   });
 
-  // The owner deleted a repo and made a new folder at its path while a pane stayed attached: the pane kept the
-  // old repo's pool, board and card, and a task typed into it ran `git config --local` in a folder with no `.git`
-  // (2026-09-15). A cached attachment answers for a folder only while the folder is what it booted in.
+  // A repo can be deleted and a new folder made at its path while a pane stays attached: the pane must not keep the old
+  // repo's pool, board and card, nor a task typed into it run `git config --local` in a folder with no `.git`. A cached
+  // attachment answers for a folder only while the folder is what it booted in.
   it('drops a cached attachment whose folder lost its repo, and boots the bare folder afresh', async () => {
     await withWatched(async (stood, other, { before, stopped }) => {
       rmSync(join(other, '.git'), { recursive: true, force: true });
@@ -487,10 +487,9 @@ describe('createRepos', () => {
     });
   });
 
-  // T32 (the owner, 2026-09-20): `!git init` in the composer made the folder a repo, and every turn after it still
-  // said "not a git repo" — nothing on the bus said the folder had changed, and only the card ever had. The attach
+  // After `!git init` in the composer makes the folder a repo, no turn may still say "not a git repo". The attach
   // is where the daemon reads the folder, so it is where it finds out: the card's own event, marked as by hand —
-  // and the attachment grows into the repo in place (item 17), the same one before and after.
+  // and the attachment grows into the repo in place, the same one before and after.
   it('finds a bare folder that became a repo by hand: says so once, marked by hand, and grows the same attachment', async () => {
     const bare = mkdtempSync(join(tmpdir(), 'briefy-bare-'));
     const stood = await standUp(madeRepo());
@@ -763,8 +762,8 @@ describe('createRepos', () => {
   });
 });
 
-// The owner, 2026-10-20: "the one which isn't working shouldn't consume memory or space". An attachment nothing holds
-// for the wait lets go of its front and its looks, as an editor stops an idle language server; the next attach boots it.
+// An attachment nothing holds for the wait lets go of its front and its looks, as an editor stops an idle language
+// server; the next attach boots it.
 describe('an attachment nobody uses', () => {
   // The daemon's own holds; the slots are read from the stood daemon's, and the schedules from the config file.
   /** The config file's schedules, as another hand or `/every` leaves them. */

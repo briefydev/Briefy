@@ -19,8 +19,9 @@ import { isObject } from '../core/schema.js';
  *  reviewer asked for a reviewer session to read the branch, or named what it could not read (`unread`). */
 export type Called = { readonly findings: readonly Finding[]; readonly by: string; readonly session?: true; readonly unread?: string };
 
-/** What the call is given: the task's own review line (`review.ts reviewLineOf` — the ask, the owner's settled word
- *  on scope above the spec (S98), the spec, what to report), the repo's decisions (`review-state.ts decidedBlock`, '' for none — T27), the diff, and who wrote it. */
+/** What the call is given: the task's own review line (`review.ts reviewLineOf` — the ask, the user's settled word
+ *  on scope above the spec, the spec, what to report), the repo's decisions (`review-state.ts decidedBlock`, '' for
+ *  none), the diff, and who wrote it. */
 export type CallInput = { readonly line: string; readonly decided?: string; readonly diff: string; /** The touched files whole (`review-files.ts`), '' for none. */ readonly files?: string; readonly wrote: string; readonly job?: ReviewerJob };
 
 const PREFIX = 'You are reviewing a change, not fixing it. You are shown the task, its spec, what the repo decided, the diff, and the files it touches as the branch leaves them — nothing else. A claim about code you were not shown is a guess, not a finding: where your worry turns on such code, add "session": true rather than drop it or write "if X does not exist", and a reviewer who can open the branch settles it. Answer with the JSON object asked for and nothing else: no prose, no fences.';
@@ -65,7 +66,7 @@ const within = (diff: string): string => (diff.length <= REVIEW.oneCallChars ? d
 /** The one call's whole prompt: what a reviewer is shown, in the order it reads it. */
 export const oneCallPrompt = (i: CallInput): string => [PREFIX, i.line, ...(i.decided === undefined || i.decided === '' ? [] : [i.decided]), SHAPE, CONFIRM, `The diff:\n${within(i.diff)}`, ...(i.files === undefined || i.files === '' ? [] : [`The files it touches, whole:\n${i.files}`])].join('\n\n');
 
-/** Goal checks prefer their own reviewer and substitute an unused owner-named or same-line model; when none
+/** Goal checks prefer their own reviewer and substitute an unused user-named or same-line model; when none
  *  qualifies, the existing rule below takes the first unused model and the selection says so. The caller supplies
  *  authorized models in its existing fallback order (cheapest first). */
 export type ReviewerOptions = {
@@ -107,7 +108,7 @@ const firstIndependent = (offered: readonly Offered[], wrote: string): Offered |
   return offered.find((r) => writer === '' || !sameModel(splitIdentity(r.name).model, writer)) ?? offered[0] ?? null;
 };
 
-/** The configured reviewer, else an unused model an owner role names or of its line; undefined when none qualifies. */
+/** The configured reviewer, else an unused model a user role names or of its line; undefined when none qualifies. */
 const permittedPick = (independent: readonly Offered[], options: ReviewerOptions, writers: readonly string[]): ReviewerSelection | undefined => {
   if (!knownIdentity(options.preferred)) return undefined;
   const preferred = splitIdentity(options.preferred);
@@ -125,11 +126,10 @@ const permittedPick = (independent: readonly Offered[], options: ReviewerOptions
 const ONLY_MODEL = 'reviewed in a fresh session of the only model set up';
 const WRITERS_MODEL = 'reviewed in a fresh session of a writer’s own model';
 
-/** **No independent route is no review skipped** (the owner's decision 6, 2026-11-16: "Never skip or block review for
- *  want of a second model"; the plan: "A fresh session can use the same subscription. Another model is optional").
- *  Where every offered route is a writer's, the goal takes task review's own last resort (`firstIndependent`): the
- *  writer's model, in a fresh session, and its row says so. It refused here (A11, 2026-11-03), which with own calls on
- *  left every goal on a machine with one coding CLI waiting for good. */
+/** **No independent route is no review skipped**: a fresh session can use the same subscription, and another model is
+ *  optional. Where every offered route is a writer's, the goal takes task review's own last resort
+ *  (`firstIndependent`): the writer's model, in a fresh session, and its row says so. A refusal here would leave every
+ *  goal on a machine with one coding CLI waiting for good. */
 const onlyModel = (offered: readonly Offered[], wrote: string, why: string): Result<ReviewerSelection, string> => {
   const first = firstIndependent(offered, wrote);
   if (first === null) return err(`${why}: no independent reviewer is available`);

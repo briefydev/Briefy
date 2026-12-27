@@ -1,6 +1,5 @@
-// Briefy's own check of a route's controls on a CLI version it was not shipped tested on (`route-proof.ts`; the owner,
-// 2026-11-28). The first-run walk: the plan card's first answer put the dial at full-auto, and both tasks were held
-// before their first turn on a CLI one patch newer than the shipped record.
+// Briefy's own check of a route's controls on a CLI version it was not shipped tested on (`route-proof.ts`). Without it
+// a task on full-auto would be held before its first turn on a CLI one patch newer than the shipped record.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';

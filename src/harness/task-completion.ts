@@ -38,12 +38,13 @@ export const inputBasis = (store: Store, id: string): RequestBasis => {
 };
 
 /** Only the saved close-time pause proves a rewritten tell was queued but never delivered. Other sessions get
- *  the current brief and owner history, not an old session's transient instructions. */
+ *  the current brief and user history, not an old session's transient instructions. */
 const closingCursor = (row: TaskRow): number | null => {
   const kept = keptOn(row.reopen ?? '');
   return kept?.basis?.request && kept.cwd === row.worktree && pausedBy(kept.why) === CLOSING_TELLS ? kept.basis.told : null;
 };
-/** Of the words no leg took as a run ends, Briefy's own (no owner history holds them), owed to its next leg; all if unread. */
+/** Of the words no leg took as a run ends, Briefy's own (no user history holds them), owed to its next leg; all if
+ *  unread. */
 export const unsaid = (store: Pick<Store, 'events'>, taskId: string, words: readonly string[]): readonly string[] => {
   const seen = words.length === 0 ? null : store.events(taskId, OWNERS_READ, ['task.told']);
   if (seen?.ok !== true) return words;
@@ -53,11 +54,11 @@ export const unsaid = (store: Pick<Store, 'events'>, taskId: string, words: read
 const steeringLine = (event: Stamped, input: string, pending: number | null): string => {
   if (event.type !== 'task.told' || event.by !== 'briefy') return steeringAtInput(event, input);
   if (pending === null || event.seq <= pending || input.includes(event.text)) return '';
-  // A queued tell keeps its original bytes, like live delivery. It is not clipped owner history, and its author
+  // A queued tell keeps its original bytes, like live delivery. It is not clipped user history, and its author
   // is never asked to resend Briefy's own words. The spec hand-over instead travels through the current brief.
   return `Briefy passed on:\n${event.text}`;
 };
-/** Read all new tells within the existing owner-history bound, never silently dropping older constraints. */
+/** Read all new tells within the existing user-history bound, never silently dropping older constraints. */
 const steeringSnapshot = (store: Store, row: TaskRow, input: string, since: number): { readonly words: string; readonly told: number } => {
   const history = store.events(row.id, OWNERS_READ + 1, ['task.told']);
   if (!history.ok) throw history.error;

@@ -444,10 +444,10 @@ export const watchLoop = (who: Watched, held: HeldBy = heldBy()): { readonly sto
   return { stop: () => { clearInterval(timer); } };
 };
 
-/** **A slow daemon says so in its own log** (the owner, 2026-09-16: "sometimes it's stopped"). A handler or a
- *  fan-out past its ceiling is one line in `daemon.log` naming it and its time — the daemon's half of the trace
- *  the client keeps in `client.log` (`engine/stalls.ts`), so a stall a person met can be read from both ends.
- *  Under the ceiling nothing is written: the log is for what went wrong, never for the daemon's own rhythm. */
+/** **A slow daemon says so in its own log**. A handler or a fan-out past its ceiling is one line in `daemon.log` naming
+ *  it and its time — the daemon's half of the trace the client keeps in `client.log` (`engine/stalls.ts`), so a stall a
+ *  person met can be read from both ends. Under the ceiling nothing is written: the log is for what went wrong, never
+ *  for the daemon's own rhythm. */
 const slow = (what: string, ms: number, ceiling: number): void => {
   if (ms > ceiling) log(`slow ${what}: ${String(Math.round(ms))}ms, over the ${String(ceiling)}ms ceiling`);
 };

@@ -42,8 +42,8 @@ export type TurnLedger = {
    *  only on what changes before it. */
   readonly ended: (said?: () => string) => Promise<Turn | null>;
   /** Its CLI's last word, heard after its turn's end was kept: the end shows in its reading, or on its title, before
-   *  the hook that carries the word is heard, so no turn of the owner's had kept one (2026-11-30, a phone's agent that
-   *  answered and showed nothing). The end is kept again with the word. A turn still open keeps it at its end, and one
+   *  the hook that carries the word is heard, so without this no turn would keep one, and an agent's answer would show
+   *  nothing on a phone. The end is kept again with the word. A turn still open keeps it at its end, and one
    *  that has its word is left as it is. */
   readonly said: (text: string) => Promise<void>;
   /** Every turn, oldest first. */

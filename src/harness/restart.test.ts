@@ -1,7 +1,7 @@
 import { completedOwner } from './retry-fixture.js';
 import type { Gh } from './gh.js';
-// What a restart says of the rows it found: the owner's #64 sat `queued` for a day on a plan card that died with
-// the daemon that raised it, and #67 was filed before its folder had a repo (2026-09-15).
+// What a restart says of the rows it found: one can sit `queued` on a plan card that died with the daemon that raised
+// it, and one can be filed before its folder has a repo.
 import { fakeCompletion, fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../core/config.js';
@@ -1345,7 +1345,7 @@ describe('the checkouts a restart finds on the board', () => {
   });
 });
 
-// **Crash-only** (the owner, 2026-09-26): a daemon updated or killed mid-goal left every task paused for a `/resume`.
+// **Crash-only**: a daemon updated or killed mid-goal must not leave every task paused for a `/resume`.
 describe('work a restart interrupted', () => {
   it('is handed back as what goes on, on every dial', () => {
     const store = freshStore();
@@ -1440,8 +1440,8 @@ describe('work a restart interrupted', () => {
     } finally { await third.stop(); }
   });
 
-  // The owner, 2026-10-28 22:24: at the take-main restart, review #2707 (4th for a slot) and #2713 (10th) had never started,
-  // and were ended and asked again from the back of the queue. A job no worker took keeps its row, id and place.
+  // A restart must not end a review that never started and ask it again from the back of the queue. A job no worker
+  // took keeps its row, id and place.
   it.each(['queued', 'paused'] as const)('keeps a %s short reviewer job no worker took, in its queue place, and starts it as it was filed', async (hold) => {
     vi.spyOn(branchDiff, 'reviewChanges').mockResolvedValue(ok([{ file: 'README.md', added: 1, removed: 0 }]));
     const store = freshStore();

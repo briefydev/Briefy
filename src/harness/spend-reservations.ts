@@ -177,8 +177,8 @@ export const closedUnknown = (store: Store, identity: SpendIdentity): boolean =>
 
 /** What a call was, in the words its log line says. */
 const WHAT: Readonly<Record<string, string>> = { front: 'a chat answer', event: 'a news line' };
-/** **A start closes every call a process that is gone left open** (`invocation-usage.ts abandonInvocations`; the owner,
- *  2026-11-25): a chat answer or a side call cut off by a crash held every new task for good. Closed, it holds none; what
+/** **A start closes every call a process that is gone left open** (`invocation-usage.ts abandonInvocations`), or a chat
+ *  answer or a side call cut off by a crash holds every new task for good. Closed, it holds none; what
  *  it reserved stays counted as used, on a key in its day's tokens and dollars
  *  (`tokensHeld`, `callsToday`). Each that still holds anything is said once, in the daemon's log, by the start that
  *  closes it, with the tokens held for it: "up to" where they are an older row's conservative size (`mostTokens`). One

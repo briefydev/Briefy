@@ -160,7 +160,7 @@ describe('what a goal and a day spent, in tokens', () => {
 
   it('lets a busy day through, and still stops a runaway one', () => {
     const store = freshStore();
-    // The dearest goal on the owner's ledger: 13.8M tokens counted whole, nearly all of them cache reads.
+    // A dear goal on a real ledger: 13.8M tokens counted whole, nearly all of them cache reads.
     used(store, 'g', { input: 30_000, cacheRead: 12_000_000, cacheWrite: 700_000 });
     used(store, 'loop', { input: 4_000_001, cacheRead: 0 });
     expect(overDay(store, BUDGET.perDayUsd, Date.now())).toBe('');
@@ -337,8 +337,8 @@ describe('what a task and a day used, by kind and model', () => {
   });
 });
 
-// S115, the owner's day of 2026-10-15: every role on a plan, the key's $1.00 in four hours, and the day held each new
-// worker — on $182 of the key's spend from before the move against $50, then on 32252k plan tokens against 32000k.
+// With every role on a plan and the key's spend at $1.00 in four hours, the day must not hold each new worker — on $182
+// of the key's spend from before the move against $50, or on 32252k plan tokens against 32000k.
 describe('worker allowance evidence', () => {
   it('starts no fresh count of a task’s tokens over a ledger it cannot read', () => {
     const store = freshStore(), id = 'ledger-held';

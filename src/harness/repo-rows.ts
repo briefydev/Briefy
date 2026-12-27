@@ -46,15 +46,15 @@ export type Elsewhere = {
    *  file, so putting it back is writing those two fields the other way round — there is nothing else to restore.
    *  Whether the row was out at all: `^Z` brings a chat back only with a row that really left (task row 104). */
   readonly restore: (repo: string) => Promise<boolean>;
-  /** Every attach remembers the repo (17.1) — appended to `repos`, most recent last, so a restart still lists it
+  /** Every attach remembers the repo — appended to `repos`, most recent last, so a restart still lists it
    *  and `/repo <name>` still finds it. **Passive**: a repo you archived stays archived through a boot, a
-   *  reconnect and a click on its old row; only `restore` un-archives. It used to un-archive on every attach, and
-   *  `briefy` started in the folder — the same attach a freshen reconnect makes — brought the row straight back
-   *  (the owner, 2026-09-15). Nothing is written where nothing would change: this runs on every attach. */
+   *  reconnect and a click on its old row; only `restore` un-archives. Were every attach to un-archive, `briefy`
+   *  started in the folder — the same attach a freshen reconnect makes — would bring the row straight back. Nothing is
+   *  written where nothing would change: this runs on every attach. */
   readonly remember: (repo: string) => Promise<void>;
-  /** **The folders the user has chatted in, newest first** (task row 99), still on disk and not archived. A folder with
-   *  no git is never remembered (`remember` keeps repos), and it is where notes like a growth plan live: the owner's
-   *  `cv` was in the sidebar and in no list the chat could read. */
+  /** **The folders the user has chatted in, newest first**, still on disk and not archived. A folder with
+   *  no git is never remembered (`remember` keeps repos), and it is where notes like a growth plan live: without this
+   *  it would be in the sidebar and in no list the chat can read. */
   readonly chatted: () => readonly string[];
   /** Every checkout a row still points at, in any repo: what `/repo remove` reads the unsaved work of. */
   readonly held: () => readonly Held[];
@@ -118,13 +118,13 @@ const gitOf = (folder: string): { readonly git: Git; readonly branch: string } =
 
 const zero = (): Record<BoardColumn, number> => ({ inbox: 0, running: 0, 'needs you': 0, ready: 0, done: 0, failed: 0 });
 
-/** What the daemon knows about repos however the answer is sliced: the ones it remembers from a past boot
- *  (17.1), the ones that have left the sidebar (§P4, E7), and the folders attached right now.
+/** What the daemon knows about repos however the answer is sliced: the ones it remembers from a past boot, the ones
+ *  that have left the sidebar, and the folders attached right now.
  *
  *  `attached` is read live (`Shared.attached`), since the attachments are built after the daemon's own boot and
- *  the front that answers `/repo` is built inside one of them. Leaving it out lost a row: an attached git repo is
- *  remembered in the config by the call that attached it, but a bare folder never is — the owner's `cv` was in
- *  the sidebar and `/repo remove` answered "no repo named" about it (2026-10-08). */
+ *  the front that answers `/repo` is built inside one of them. Leaving it out would lose a row: an attached git repo is
+ *  remembered in the config by the call that attached it, but a bare folder never is, so it would be in the sidebar
+ *  while `/repo remove` answers "no repo named" about it. */
 export type Known = { readonly known: readonly string[]; readonly archived: readonly string[]; readonly attached?: readonly string[] };
 
 /** Every repo this daemon knows, with its columns counted — less the ones `/repo forget` dropped. Whether the
@@ -195,13 +195,12 @@ const named = (store: Store, c: Counted, home: string): GoneRepo => {
 
 const byName = (a: GoneRepo, b: GoneRepo): number => a.name.localeCompare(b.name) || a.repo.localeCompare(b.repo);
 
-/** Every repo this daemon knows **whose folder is still there** — `repos.list` (§0e 13.8), and every row the
- *  sidebar draws. Needs-you first (17.1: the rail lists repos by what waits on the developer), then the name.
+/** Every repo this daemon knows **whose folder is still there** — `repos.list`, and every row the sidebar draws.
+ *  Needs-you first (the rail lists repos by what waits on the developer), then the name.
  *
- *  **Never attached-first.** Attaching is what a click on a row does, so sorting the attached repo to the top
- *  moved the row you had just clicked out from under the pointer — pick the third repo and it jumps to the
- *  first (the owner, 2026-09-17: "it changes its place in the column"). The focused ground already says where
- *  you are; the order stays put. */
+ *  **Never attached-first.** Attaching is what a click on a row does, so sorting the attached repo to the top would
+ *  move the row you have just clicked out from under the pointer — pick the third repo and it jumps to the first. The
+ *  focused ground already says where you are; the order stays put. */
 export const reposSummary = (store: Store, o: Known, home: string = homedir()): Result<readonly RepoSummary[], string> => {
   const attached = new Set((o.attached ?? []).map(pathId));
   const rows = rowsFor(store, o, 'on disk', (c): RepoSummary => ({ repo: c.repo, name: basename(c.repo) || c.repo, attached: attached.has(pathId(c.repo)), tasks: totalOf(c.counts), counts: c.counts, parent: underHome(dirname(c.repo), home), ...gitOf(c.repo) }));

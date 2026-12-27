@@ -24,8 +24,8 @@ describe('task watch', () => {
     w.rotated();
     expect(w.model('m-2')).toBeNull();
   });
-  // Owner, 2026-12-13 and 2026-12-15: only money stops a task's work. Neither the legs it runs nor the tokens it reads are
-  // money: both are counted for its row, a checkpoint ask's tokens beside its leg's and never as one more leg.
+  // Only money stops a task's work. Neither the legs it runs nor the tokens it reads are money: both are counted for
+  // its row, a checkpoint ask's tokens beside its leg's and never as one more leg.
   it('counts a task’s legs and tokens, every run of it, and says nothing to stop it', () => {
     const kept: (readonly [number, number])[] = [];
     const w = createWatch({ legs: 11, weighted: 2_900_000, kept: (now) => kept.push([now.legs, now.weighted]) });

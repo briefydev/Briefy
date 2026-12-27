@@ -1,9 +1,8 @@
-// **What became of a named line** (front-door E1, docs/research/front-door-2026-10-27.md C1 `action.get`/`action.list`):
-// a script that names its line (`briefy say --request-id`) and lost the answer could only send the line again to learn
-// what happened — a filing it no longer had the words of, or a line a stopped Briefy took, it could not ask about at
-// all. Each named line is in the store (`memory/store-requests.ts`); these read it back, never run anything: its
-// words, where it is — still being answered, answered, refused, or cut by a Briefy that stopped — what it answered,
-// and the tasks it filed. A page of them newest first, and an empty page said as one.
+// **What became of a named line**: a script that names its line (`briefy say --request-id`) and lost the answer asks
+// here what became of it, without sending the line again. Each named line is in the store (`memory/store-requests.ts`);
+// these read it back, never run anything: its words, where it is — still being answered, answered, refused, or cut by a
+// Briefy that stopped — what it answered, and the tasks it filed. A page of them newest first, an empty page said as
+// one.
 import { boardPageParams, joinParams, turnResult, type RequestRow } from '../core/rpc.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { RequestPage, RequestStore } from '../memory/store-requests.js';

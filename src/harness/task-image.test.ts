@@ -106,8 +106,8 @@ describe('task.image', () => {
     for (const name of ['Screenshot.png', '12-sent-1.png.png', 'x-sent-1.png', 'deep/5-sent-1.png', '7-sent-1.png']) expect(errorOf(await taskImage(s.deps, { taskId: s.task, path: join(s.drops, name) })), name).toContain("the task's checkout");
   });
 
-  // The owner, 2026-12-02: an agent's screenshots in its stream on the phone. Briefy's browser saves them in the agent's
-  // own home, beside its checkout, and its conversation reads them there by path.
+  // An agent's screenshots in its stream on the phone. Briefy's browser saves them in the agent's own home, beside its
+  // checkout, and its conversation reads them there by path.
   it('sends an agent its own screenshots, and nothing else of its home or of another task', async () => {
     const s = stand();
     const vendor = join(s.outside, 'vendor');

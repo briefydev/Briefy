@@ -64,8 +64,8 @@ const closeSaid = (i: Pick<DialInput, 'id' | 'token' | 'phoneToken' | 'sealKey'>
   return `code ${String(e.code)} · ${reason === '' ? 'no reason given' : JSON.stringify(reason)} · ${upMs === null ? 'never opened' : `up ${took(upMs)}`}`;
 };
 
-/** The conversation's own turn at work, as its status row says it (the owner, 2026-12-02: a phone showed a still
- *  "Thinking" for a whole turn): what it is doing, its thinking, the call it is writing. Each key its newest only. */
+/** The conversation's own turn at work, as its status row says it, or a phone shows a still "Thinking" for a whole
+ *  turn: what it is doing, its thinking, the call it is writing. Each key its newest only. */
 const turnKey = (e: Stamped): string | null => {
   if (e.type === 'turn.doing' || e.type === 'turn.thinking') return JSON.stringify([e.repo, e.turnId, e.type]);
   return e.type === 'turn.calling' ? JSON.stringify([e.repo, e.turnId, e.type, e.callId]) : null;

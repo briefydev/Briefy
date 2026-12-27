@@ -75,7 +75,7 @@ describe('/tell a goal', () => {
     const words = `${kept}\nand the tests say so\ntell g1 the ids stay (passed on as: Preserve row ids)`;
     const keepsWords = (): void => { expect(a.store.goal(mine.value)).toMatchObject({ ok: true, value: { owner: words } }); };
     keepsWords();
-    // Briefy's own words are never the owner's; another project's goal and a missing one take nothing.
+    // Briefy's own words are never the user's; another project's goal and a missing one take nothing.
     const read = vi.spyOn(a.store, 'goal');
     expect(a.tasks.tell(mine.value, 'carried on', 'briefy')).toEqual({ ok: false, error: 'this work keeps only your own words' });
     // Automated comes before blank, and both come before even looking up missing work.

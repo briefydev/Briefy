@@ -211,8 +211,8 @@ describe('/repo remove', () => {
     expect(readdirSync(o.worktrees)).toEqual([]);
   });
 
-  // A folder with no git is a sidebar row only while it is attached, and in no config list (§4b): the owner's `cv`
-  // answered "no repo named" (2026-10-08). Its card promises no `.git` and no branch, and the answer hides its row.
+  // A folder with no git is a sidebar row only while it is attached, and in no config list, and must not answer "no
+  // repo named". Its card promises no `.git` and no branch, and the answer hides its row.
   it('finds a bare folder by its attachment, cards it without git\'s words, and hides its row', async () => {
     const bare = mkdtempSync(join(tmpdir(), 'briefy-bare-rm-'));
     const o = options(bare, store([]), DEFAULT_CONFIG, { attached: [bare] });

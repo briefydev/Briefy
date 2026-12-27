@@ -1,7 +1,6 @@
-// A task's picture, for a client with no disk here (the owner, 2026-11-24: see a task's pictures from the phone). A
-// worker's screenshot, a mock-up in the checkout, the photo a phone sent with a line: the thread names each by its
-// path, and a phone can open none of them. So the Mac reads the one asked for and sends it, made small enough to cross
-// the relay in one sealed message.
+// A task's picture, for a client with no disk here. A worker's screenshot, a mock-up in the checkout, the photo a phone
+// sent with a line: the thread names each by its path, and a phone can open none of them. So the Mac reads the one
+// asked for and sends it, made small enough to cross the relay in one sealed message.
 //
 // What it reads is narrow on purpose (`repo.read` stays off the phone, `core/relay.ts`): a regular file that really is
 // a picture, and only from the task's own checkout — by its real path, so a link pointing out of the checkout is
@@ -173,10 +172,10 @@ const checkoutOf = (store: ImageDeps['store'], taskId: string): Result<{ readonl
   return ok({ checkout: row.worktree === null || row.worktree === '' ? null : row.worktree, agent: row.room !== '' });
 };
 
-/** **An agent's own pictures** (the owner, 2026-12-02, wanting its screenshots in its stream on the phone): the folder
- *  its home keeps beside the checkout, where Briefy's browser saves the screenshots its conversation reads by path
- *  (`room-home.ts`, `browser.ts`). Only that folder, only for an agent, and only a path that names it: by its real
- *  place, so a link out of it is refused as one out of the checkout is. */
+/** **An agent's own pictures**, its screenshots in its stream on the phone: the folder its home keeps beside the
+ *  checkout, where Briefy's browser saves the screenshots its conversation reads by path (`room-home.ts`,
+ *  `browser.ts`). Only that folder, only for an agent, and only a path that names it: by its real place, so a link out
+ *  of it is refused as one out of the checkout is. */
 const agentPicture = async (d: ImageDeps, p: Asked): Promise<Result<string, string> | null> => {
   const own = join(d.vendor ?? join(paths.home, 'vendor'), `room-${p.taskId}`, FACTS_DIR);
   if (!isAbsolute(p.path) || !p.path.startsWith(`${own}/`)) return null;

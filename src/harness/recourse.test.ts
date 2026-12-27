@@ -39,8 +39,8 @@ it('sends all-unrun checks to the judge, which may ask for a retry', async () =>
 });
 
 describe('what the judge’s word does to the task', () => {
-  // The owner's plan, wave 4: no words of the summary are read. An empty branch whose report claims no change ends done
-  // as it said, the summary's first line quoted in the note, whatever that line says.
+  // No words of the summary are read. An empty branch whose report claims no change ends done as it said, the summary's
+  // first line quoted in the note, whatever that line says.
   it.each([
     ['Nothing to do here: a greeting\nasks for no repo change', 'nothing to do here: “Nothing to do here: a greeting” — finished with no change'],
     ['The flag is already on in src/flags.ts; nothing needed changing', 'nothing to do here: “The flag is already on in src/flags.ts; nothing needed changing” — finished with no change'],
@@ -173,7 +173,7 @@ describe('the owner’s card, when the judge says ask', () => {
     const nobody = bootHarness();
     answering(nobody, WITHDRAWN);
     const gone = await afterRefusal({ ...nobody, judge }, TASK, { v: refusedBy('FAIL sum'), report: REPORT }, fresh());
-    // A card nobody answered pauses the task with the reason, never fails it (owner, 2026-12-05).
+    // A card nobody answered pauses the task with the reason, never fails it.
     expect('outcome' in gone && !gone.outcome.ok && gone.outcome.error).toBe(pausedOutcome('verifier: test failed — nobody answered the card — it said last: FAIL sum'));
   });
 });

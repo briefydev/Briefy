@@ -19,8 +19,8 @@ export type DurableRefusals = { identity: RetryIdentity; state: RetryState };
 type Context = { readonly store: Store; readonly diagnosticCause?: RequestCause };
 const COUNTERS = ['known', 'retries', 'refused', 'startup', 'startupRetried', 'disputed', 'rewritten', 'reportRetried', 'status', 'grant'] as const;
 const heldError = (why: string): Error => new Error(pausedOutcome(why));
-/** **Briefy's own bookkeeping, tried once more** (owner, 2026-12-05: one retry with the reason, never a hold on a first
- *  error). A store call on the counters that fails — a locked store — is made again; only a second failure pauses the
+/** **Briefy's own bookkeeping, tried once more**: one retry with the reason, never a hold on a first error. A store
+ *  call on the counters that fails — a locked store — is made again; only a second failure pauses the
  *  task, with the store's own error. The counters stay durable: no correction runs past them on a failed save. */
 const twice = <T>(call: () => Result<T, Error>): Result<T, Error> => { const first = call(); return first.ok ? first : call(); };
 const requiredRetries = (store: Store, taskId: string): DurableRefusals => {
@@ -54,7 +54,7 @@ export const grantRefusal = (o: Context, p: Pick<Progress, 'taskId' | 'request' 
   keepRefusals(o, p, l, { sent: undefined, ...patch, status: 'issued', grant: randomUUID() });
   if (l.durable !== undefined) recordCorrection(o.store, { taskId: p.taskId, taskAt: l.durable.identity.taskAt, state: l.durable.state, cause: o.diagnosticCause ?? 'unknown' });
 };
-/** **A retry the owner asked for always runs**: the count bounds what Briefy sends back by itself, and their word starts
+/** **A retry the user asked for always runs**: the count bounds what Briefy sends back by itself, and their word starts
  *  it over. The failure last seen is kept, so the same one again asks them again. */
 export const renewAttempts = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals): void => {
   if (l.retries < KILL.verifyRetries) return;

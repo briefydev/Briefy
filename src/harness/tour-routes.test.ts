@@ -83,8 +83,8 @@ describe('the welcome card’s line about the model', () => {
     expect(said.filter((line) => line === NO_CHAT_YET)).toHaveLength(1);
   });
 
-  // Own calls on: that login's installed CLI is a chat row of its own wherever it is found (the owner, 2026-11-19).
-  // The card never names the plan-chat switch there, which would change nothing.
+  // Own calls on: that login's installed CLI is a chat row of its own wherever it is found. The card never names the
+  // plan-chat switch there, which would change nothing.
   it('says the first line chooses the installed CLI, or why there is no chat, on a plan login with own calls on', async () => {
     expect((await found(here, { sessionLogin: true, fronts: [cli] }))[0]).toBe(CHAT_UNCHOSEN);
     expect((await found(here, { sessionLogin: true }))[0]).toBe(NO_CHAT_YET);

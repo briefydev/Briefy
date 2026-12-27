@@ -1,5 +1,5 @@
-// An agent's permission dialog as a card (owner 2026-12-02): the card every client answers, your allow or deny alone
-// settling the dialog, and a card taken down settling nothing.
+// An agent's permission dialog as a card: the card every client answers, your allow or deny alone settling the dialog,
+// and a card taken down settling nothing.
 import { describe, expect, it } from 'vitest';
 import { createBus, type Stamped } from '../core/events.js';
 import { createAsker, NO_CLIENT } from './ask.js';

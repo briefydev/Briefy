@@ -1,6 +1,6 @@
-// A phone's Live Activity, kept current while its app is closed (the owner, 2026-11-24: counts and nothing else). iOS
-// draws this push itself, so it cannot be sealed as a card is (`relay-push.ts`): no title, name, project, path or id
-// is ever in it. Nothing goes while a phone watches — the open app draws names itself, and a push would blank them.
+// A phone's Live Activity, kept current while its app is closed: counts and nothing else. iOS draws this push itself,
+// so it cannot be sealed as a card is (`relay-push.ts`): no title, name, project, path or id is ever in it. Nothing
+// goes while a phone watches — the open app draws names itself, and a push would blank them.
 import type { EventBus } from '../core/events.js';
 import type { FleetCounts } from './fleet-counts.js';
 import { awakeTickets, changeRelay, pushTo, withoutPhone, withTicket, type Rests } from './relay-push.js';

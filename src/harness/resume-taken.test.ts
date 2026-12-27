@@ -330,8 +330,8 @@ describe('a resume with what holds now', () => {
     await b.stop();
   });
 
-  // S97, 2026-10-15 16:44: `/resume 279 Take your option (a), I authorise it` authorised a test edit, and its worker (slot 10)
-  // failed again on "a test edit only the owner can authorise" — the words sat below the brief's "never edit a test".
+  // A `/resume 279 Take your option (a), I authorise it` authorises a test edit: were its words to sit below the
+  // brief's "never edit a test", the worker would fail again on an edit only the user can authorise.
   it('puts the owner’s typed /resume words above the brief, saying they win over its line', async () => {
     const { b, seen, told, over } = await pausedOn('fix the hook\nConstraint: never edit a test', 'edited the test as authorised');
     await b.front.run('/resume 1 Take your option (a), I authorise it');
@@ -387,8 +387,8 @@ describe('a resume with what holds now', () => {
   });
 });
 
-// E26 (red since 2026-10-15 18:16): a tell said as the task started sat in its first brief — the brief S97's owner's word
-// is read into was built after it — as well as in `## from the user` at the next leg, so "at the next leg" failed.
+// A tell said as the task starts must not sit in its first brief — the brief the user's word is read into is built
+// after it — as well as in `## from the user` at the next leg.
 describe('a tell to a running task', () => {
   const TOLD = 'use jose, not jsonwebtoken';
   /** A worker recording every input it is handed: a checkpoint on each of its first `checkpoints` legs, after `before`
@@ -447,7 +447,8 @@ describe('a tell to a running task', () => {
     expect(next).not.toContain('## from the user');
   });
 
-  // Briefy's own words are in no owner history, so the run's end dropped them: the next run's first leg is handed them.
+  // Briefy's own words are in no user history, so the run's end must not drop them: the next run's first leg is handed
+  // them.
   it('said by Briefy as its run ended, before any leg read it, reaches the next run’s first leg once, in `## from the user`', async () => {
     const { inputs } = await toldAsItEnds((b) => b.runner?.tell('1', 'the answer is yes', 'briefy'));
     expect(inputs.map((input) => input.split('the answer is yes').length - 1)).toEqual([0, 1]);
@@ -474,8 +475,8 @@ describe('a tell to a running task', () => {
     expect(['keep it short', 'the answer is yes', TOLD].map((words) => next.split(words).length - 1)).toEqual([1, 1, 1]);
   });
 
-  // The words a leg's input carried were said heard as the input was made, or taken to be in its run's brief, and a
-  // daemon stopped before that leg's worker answered lost them: Briefy's own words are in no owner history to read back.
+  // Were the words a leg's input carries said heard as the input is made, or taken to be in its run's brief, a daemon
+  // stopped before that leg's worker answers would lose them: Briefy's own words are in no user history to read back.
   it('told while paused, in a resumed leg its worker never answered when the daemon stops, reach the next daemon’s first leg once', async () => {
     const { repo, db } = await restartable();
     const inputs: string[] = [], leg = Promise.withResolvers<undefined>();
@@ -510,8 +511,9 @@ describe('a tell to a running task', () => {
     expect(later.map((input) => input.split('the answer is yes').length - 1)).toEqual([1]);
   });
 
-  // A line steered into the running turn was said heard as soon as the CLI queued it, and a daemon stop, which ends the
-  // turn before it begins the line, lost it. Briefy's own words are used: they are in no owner history to read back.
+  // Were a line steered into the running turn said heard as soon as the CLI queues it, a daemon stop, which ends the
+  // turn before it begins the line, would lose it. Briefy's own words are used: they are in no user history to read
+  // back.
   it.each([
     ['no turn began it', false, 1],
     ['a turn began it', true, 0],

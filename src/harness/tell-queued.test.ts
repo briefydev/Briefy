@@ -361,7 +361,7 @@ it.each([
   });
   try {
     await b.tasks.setReviewMode('on');
-    // The owner names the reviewer (`/role reviewer`): with none named, the default path reviews on the writer's own
+    // The user names the reviewer (`/role reviewer`): with none named, the default path reviews on the writer's own
     // model, where lean's writer floor picked another.
     await b.front.chooseRole('reviewer', 'codex-native:x-opus-6');
     // The session review the default policy buys at high effort (`effort.ts reviewWay`), as lean always bought one.

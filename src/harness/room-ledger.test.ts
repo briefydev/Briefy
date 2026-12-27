@@ -127,7 +127,7 @@ describe('the turn ledger (rooms P2, task row 6)', () => {
     expect((await readTurns(w))?.map((t) => [t.asked, t.said])).toEqual([['add a.txt', 'wrote a.txt\n\nand a test for it'], ['go on', '']]);
   });
 
-  // The owner's agent answered a phone's `Hi` and its turn kept no word (2026-11-30): the end is heard first, the word after.
+  // An agent's answer to a phone's line must be kept with its turn: the end is heard first, the word after.
   it('keeps a word heard after its turn’s end was kept with that end — once, the turn’s files as they were', async () => {
     const { w } = await workedCheckout();
     const ledger = turnLedger(w);
