@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main]
     paths: [scripts/install.sh, .github/workflows/install.yml]
-  schedule: [{ cron: "40 6 * * *" }]
+  schedule: [{ cron: "40 6 * * 1" }]
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "install-${{ github.ref }}", cancel-in-progress: true }
@@ -13,7 +13,7 @@ jobs:
   published:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-latest, ubuntu-24.04] }
+      matrix: { os: [macos-latest, macos-26-intel, ubuntu-24.04] }
     runs-on: "${{ matrix.os }}"
     timeout-minutes: 5
     defaults: { run: { shell: bash } }
