@@ -92,7 +92,7 @@ describe('the sidebar', () => {
     expect(text(rows, 3)).toContain('↑2');
   });
 
-  it('stacks repos two rows apart with no row between, on the sidebar’s own ground (the owner, 2026-12-13)', () => {
+  it('stacks repos two rows apart with no row between, on the sidebar’s own ground', () => {
     const alpha: Repo = { name: 'alpha', branch: 'main', path: '/alpha', state: 'idle' };
     const beta: Repo = { name: 'beta', branch: 'main', path: '/beta', state: 'idle' };
     const gamma: Repo = { name: 'gamma', branch: 'main', path: '/gamma', state: 'idle' };
@@ -167,7 +167,7 @@ describe('the sidebar', () => {
     }
   });
 
-  it('marks a half only while it is scrolled: lit as it moves, quiet where it is left away, nothing at its top (the owner, 2026-11-11)', () => {
+  it('marks a half only while it is scrolled: lit as it moves, quiet where it is left away, nothing at its top', () => {
     const repos: Repo[] = Array.from({ length: 12 }, (_, i) => ({ name: `r${String(i)}`, branch: 'main', state: 'idle' }));
     const bar = DEFAULT_WIDTH - 2;
     const marked = (over: Partial<Sidebar>): boolean => {

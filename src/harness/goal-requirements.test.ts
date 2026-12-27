@@ -49,7 +49,7 @@ describe('protected goal requirements', () => {
     } finally { f.store.close(); }
   });
 
-  it('keeps owner steering and removal explicit and invalidates the previous completion basis', () => {
+  it('keeps user steering and removal explicit and invalidates the previous completion basis', () => {
     const f = fixture();
     try {
       const before = goalRequest(f.store, f.goal);

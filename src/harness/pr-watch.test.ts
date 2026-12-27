@@ -984,7 +984,7 @@ describe('the PR watch, on full-auto', () => {
     } finally { spy.mockRestore(); await closeWatch(watch, s); }
   });
 
-  it('re-plans an unpushed reservation after the owner advances the remote', async () => {
+  it('re-plans an unpushed reservation after the user advances the remote', async () => {
     const s = await redOnce();
     const id = s.started[0] ?? '';
     const original = requiredPr(s);
@@ -1573,7 +1573,7 @@ describe('the PR watch, on full-auto', () => {
     expect(past).toMatch(/\[\d+ of 7000 characters shown; the rest: gh api repos\/\{owner\}\/\{repo\}\/issues\/12\/comments --paginate --jq '/u);
   });
 
-  it('keeps a standing PR lesson as owner authority only after an actual owner answer', async () => {
+  it('keeps a standing PR lesson as user authority only after an actual user answer', async () => {
     const { s, id } = await lessonReady();
     const fix = s.store.task(id), pr = kept(s);
     if (!fix.ok || fix.value === null || pr === null) throw new Error('missing fix');
@@ -2045,7 +2045,7 @@ const drainMergedSource = async (source: 'goal tasks' | 'base notice'): Promise<
 };
 
 describe('the captured GitHub merge boundary', () => {
-  it('refuses a changed request after the owner approves the earlier request', async () => {
+  it('refuses a changed request after the user approves the earlier request', async () => {
     const s = await stand({ auto: false });
     const answer = vi.spyOn(s.deps.asker, 'ask').mockImplementation(() => {
       expect(s.store.updateTask(s.id, { brief: 'a different request' }).ok).toBe(true);

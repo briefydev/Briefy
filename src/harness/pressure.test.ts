@@ -136,7 +136,7 @@ describe('pressure on a running daemon', () => {
     expect(asked).toBe(1);
   });
 
-  it('holds a start while the plan presses and starts it on the signal that it eased, never the owner’s own numbers', async () => {
+  it('holds a start while the plan presses and starts it on the signal that it eased, never the user’s own numbers', async () => {
     const d = daemon();
     d.bus.emit(quota('allowed', 0.875));
     await heldThenStarted(d, 'plan 88% used', () => {
@@ -146,7 +146,7 @@ describe('pressure on a running daemon', () => {
     });
   });
 
-  it('starts up to the owner’s cap under load, and names no load on the fleet', async () => {
+  it('starts up to the user’s cap under load, and names no load on the fleet', async () => {
     const d = daemon(BUSY);
     for (const id of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']) void d.slots.take(id);
     await Promise.resolve();
@@ -212,7 +212,7 @@ describe('pressure on a running daemon', () => {
     });
   });
 
-  it('answers the owner while every slot is taken and starts are slowed: an answer takes no slot', async () => {
+  it('answers the user while every slot is taken and starts are slowed: an answer takes no slot', async () => {
     const d = daemon(BUSY);
     d.bus.emit(quota('rejected', null));
     await d.slots.take('r1');
@@ -323,7 +323,7 @@ describe('a plan at 90% and work billed to a key', () => {
     return { ask, said: (id) => rows(id).at(-1) ?? '' };
   };
 
-  it('starts a key start up to the owner\'s cap while a plan start behind the same window waits, slowed by the plan', async () => {
+  it('starts a key start up to the user\'s cap while a plan start behind the same window waits, slowed by the plan', async () => {
     const d = daemon();
     planAt90(d);
     const { ask, said } = gated(d);
@@ -351,7 +351,7 @@ describe('a plan at 90% and work billed to a key', () => {
     d.stop();
   });
 
-  it('reads the owner\'s cap in the daemon\'s limit while key work runs, queue or none, and the plan\'s one for plan work alone', async () => {
+  it('reads the user\'s cap in the daemon\'s limit while key work runs, queue or none, and the plan\'s one for plan work alone', async () => {
     const d = daemon();
     planAt90(d);
     for (const id of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']) await d.slots.take(id, '', 'build', () => KEY);

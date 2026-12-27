@@ -68,7 +68,7 @@ describe('request diagnostics observe existing task authority', () => {
     } finally { h.close(); }
   });
 
-  it('records an explicit owner-required decision without claiming semantic completion', () => {
+  it('records an explicit user-required decision without claiming semantic completion', () => {
     const h = world();
     try {
       const id = h.task();

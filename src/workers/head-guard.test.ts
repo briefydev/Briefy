@@ -78,7 +78,7 @@ describe('a worker never moves its HEAD', () => {
     expect(run(line.replace(/\/tmp\/x/gu, join(root, 'src')))).toBe(HEAD_REFUSAL);
   });
 
-  it('reads only a shell call, and the owner’s rule answers first', () => {
+  it('reads only a shell call, and the user’s rule answers first', () => {
     expect(run('git switch main', 'Read')).toBeNull();
     expect(run('git switch main', 'write_file')).toBeNull();
     expect(keepingHead(root, () => 'never touch git')('Bash', { command: 'git switch main' })).toBe('never touch git');

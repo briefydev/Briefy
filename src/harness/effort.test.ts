@@ -9,7 +9,7 @@ import { commandNamed } from '../core/commands.js';
 import { asEffort, EFFORTS, EFFORT_SAID, effortLine, legEffort, levelFor, OWN_SAID, wantsFast } from './effort.js';
 
 describe('the dial', () => {
-  it('fast mode only at low, and only once the owner said yes', () => {
+  it('fast mode only at low, and only once the user said yes', () => {
     expect(wantsFast('low', 'yes')).toBe(true);
     expect(wantsFast('low', '')).toBe(false);
     expect(wantsFast('medium', 'yes')).toBe(false);

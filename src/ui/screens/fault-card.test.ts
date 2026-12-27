@@ -57,7 +57,7 @@ describe('an error on glass (task row 117)', () => {
     }
   });
 
-  it('never runs past a narrow pane, however long a word the error holds (the owner\'s 401, 2026-10-14)', () => {
+  it('never runs past a narrow pane, however long a word the error holds', () => {
     const refused = 'rejected: 418 {"type":"error","error":{"type":"some_error","message":"x"},"request_id":"req_011CfzdzkM6KfgE1234567890"}';
     for (const room of [30, 40, 60]) for (const row of faultCard(refused, room)) expect(wide(row)).toBeLessThanOrEqual(room - 2);
   });

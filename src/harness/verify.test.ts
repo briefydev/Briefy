@@ -476,7 +476,7 @@ describe('a task’s own new checks run beside the project’s', () => {
 
   // A check of the task's own that only ran past its time must not be judged a failure, which the judge could end the
   // task on: a project check in that spot gets the user's card. Timeouts alone are no failure.
-  it('marks a check of the task’s own that only ran past its time as timed out, for the owner’s card, and a red one not', async () => {
+  it('marks a check of the task’s own that only ran past its time as timed out, for the user’s card, and a red one not', async () => {
     const capped = await cappedAt(300);
     try {
       const refusal = async (run: string): Promise<readonly unknown[]> => {
@@ -614,7 +614,7 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
     ['its own word, behind nice', JAIL_REFUSED, true],
     ['its word beside a line that is not the jail’s own', `${JAIL_REFUSED.replace('; exit 71', '')}; echo '1 failing' >&2; exit 71`, false],
     ['its word on an exit seatbelt does not give it', JAIL_REFUSED.replace('exit 71', 'exit 1'), false],
-  ])('takes a check its jail refused to start — %s — as nothing ran, never a red test for the owner', async (_what, run, nothing) => {
+  ])('takes a check its jail refused to start — %s — as nothing ran, never a red test for the user', async (_what, run, nothing) => {
     const v = await gatedBy([{ name: 'test', run }]);
     expect([v.passed, v.ungated]).toEqual(nothing ? [true, true] : [false, undefined]);
   });
@@ -1026,7 +1026,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     await rm(cwd, { recursive: true, force: true });
   });
 
-  it('a verdict refused by full forms timed out after a scoped check passed says so, and is marked for the owner’s card; a scoped pass timed out refuses', async () => {
+  it('a verdict refused by full forms timed out after a scoped check passed says so, and is marked for the user’s card; a scoped pass timed out refuses', async () => {
     const capped = await cappedAt(300);
     const passing = { name: 'test', run: 'true', scoped: 'echo ok {files}' };
     try {

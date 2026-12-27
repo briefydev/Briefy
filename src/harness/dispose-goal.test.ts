@@ -137,7 +137,7 @@ const taskOf = (store: Store, brief: string, goalId: string, origin?: Origin): s
   return added.value;
 };
 
-describe('the owner merges a goal held only by completion judgment', () => {
+describe('the user merges a goal held only by completion judgment', () => {
   let inMain = false;
   const commitsInRange = (range: string | undefined): string => range === 'goal/answer..task/answer' ? '' : 'work-commit';
   const gap = 'No later clear review of the main task.\nThe checks passed.';
@@ -175,7 +175,7 @@ describe('the owner merges a goal held only by completion judgment', () => {
 
   // A goal's branch can reach main inside another goal's: `/merge` must not say "nothing to merge … /drop" and leave
   // the goal waiting for good. On the user's word an awaiting goal already in main is marked merged, as landed work is.
-  it('marks an awaiting goal already in main merged on the owner’s word, never "nothing to merge"', async () => {
+  it('marks an awaiting goal already in main merged on the user’s word, never "nothing to merge"', async () => {
     const h = onBranch();
     inMain = true;
     expect(await mergeTask(h, 'stand-in-repo', 'g1')).toEqual(ok(expect.stringContaining('goal g1 is already in main: it landed outside Briefy, so it is marked merged now')));
@@ -184,7 +184,7 @@ describe('the owner merges a goal held only by completion judgment', () => {
 
   // 2026-10-28, g187: its failed round-2 fix was removed from the crew, and `/merge g187` still said "goal g187 is
   // awaiting; only finished work merges". A failed task in the crew still holds the merge; one removed does not.
-  it('queues on the owner’s word past a failed task removed from the crew, and is held by one still in it', async () => {
+  it('queues on the user’s word past a failed task removed from the crew, and is held by one still in it', async () => {
     const h = onBranch();
     const fix = taskOf(h.store, 'close the round-2 gap', 'g1');
     h.store.updateTask(fix, { state: 'failed' });
@@ -193,7 +193,7 @@ describe('the owner merges a goal held only by completion judgment', () => {
     expect(await mergeTask(h, 'stand-in-repo', 'g1')).toEqual(ok(expect.stringContaining('waits in the merge queue as queue/g1')));
   });
 
-  it('states the gap first, queues on the owner’s word, and marks the goal and its tasks merged when main takes it', async () => {
+  it('states the gap first, queues on the user’s word, and marks the goal and its tasks merged when main takes it', async () => {
     const h = onBranch();
     const merged: string[] = [];
     h.bus.subscribe((e) => { if (e.type === 'goal.merged') merged.push(e.goalId); });
@@ -239,13 +239,13 @@ describe('the owner merges a goal held only by completion judgment', () => {
   });
 
   // The user's own /merge goes ahead while a review runs, and its line says so — queued too.
-  it('goes ahead on the owner’s word past a review in flight, and says so on its line', async () => {
+  it('goes ahead on the user’s word past a review in flight, and says so on its line', async () => {
     const h = waiting();
     const merged = await mergeTask({ ...h, reviewing: (id) => id === h.task }, 'stand-in-repo', 'g1');
     expect([merged.ok, merged.ok && merged.value.includes(`taken while the review of #${h.task} still ran — what it finds comes after`), io.land.mock.calls.length]).toEqual([true, true, 1]);
   });
 
-  it('reports a queue failure to the owner without claiming a merge', async () => {
+  it('reports a queue failure to the user without claiming a merge', async () => {
     const h = waiting();
     io.land.mockResolvedValue(err('goal g1 did not reach the merge queue: remote refused; nothing landed'));
     expect(await mergeTask(h, 'stand-in-repo', 'g1')).toEqual(err('goal g1 did not reach the merge queue: remote refused; nothing landed'));

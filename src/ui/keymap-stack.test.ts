@@ -72,7 +72,7 @@ const ESC = { ...NO_KEYS, escape: true };
 const CTRL = { ...NO_KEYS, ctrl: true };
 const intoRoom = (sent: readonly unknown[]): boolean => sent.some((c) => typeof c === 'object' && c !== null && 'method' in c && c.method === 'task.keys');
 
-describe('a dialog you open over the room you are in (the owner, 2026-10-01: "modal is not getting preference in room")', () => {
+describe('a dialog you open over the room you are in', () => {
   it('the + box takes a letter, and the CLI under it gets none', () => {
     const sent = routeKey(inRoom({ input: 'e' }, { newTask: '' }));
     expect(sent).toMatchObject([{ type: 'patch', patch: { newTask: 'e', newDraft: { text: 'e', cursor: 1 } } }]);
@@ -86,7 +86,7 @@ describe('a dialog you open over the room you are in (the owner, 2026-10-01: "mo
     expect(intoRoom(sent)).toBe(false);
   });
 
-  it('with nothing open over it, Esc is the CLI\'s own, as the owner asked (2026-09-26)', () => {
+  it('with nothing open over it, Esc is the CLI\'s own', () => {
     expect(routeKey(inRoom({ key: ESC, named: 'escape' }))).toContainEqual({ type: 'call', method: 'task.keys', params: keysCall('110', '\u001b') });
   });
 

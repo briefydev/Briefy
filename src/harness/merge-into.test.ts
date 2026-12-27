@@ -90,7 +90,7 @@ it('gives the commit hook a goal’s own line with its tasks’ briefs, and a ta
   expect(evidenceBriefOf({ goalTasks: () => ok([]) }, { ...goal, kind: 'task' })).toBe('Ship it.');
 });
 
-it('lets a goal with an owner-killed task finish, reported as stopped by you, and eligible to merge', async () => {
+it('lets a goal with a user-killed task finish, reported as stopped by you, and eligible to merge', async () => {
   const h = bootHarness();
   fakeCompletionTree();
   const owner = 'Ship the replacement implementation.\nDone when: the replacement works and all branch checks pass.';
@@ -491,7 +491,7 @@ describe('the merge queue (root-fix step 1)', () => {
     }
   });
 
-  it.each(['missing', 'running', 'blockers', 'failed'])('queues the work the owner merged, running no host suite, when review has %s', async (review) => {
+  it.each(['missing', 'running', 'blockers', 'failed'])('queues the work the user merged, running no host suite, when review has %s', async (review) => {
     const r = await queued();
     writeFileSync(join(r.path, 'host.test.ts'), "onHost('must wait for review', f);\n");
     commitAll(r.path, 'host suite');

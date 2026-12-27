@@ -92,7 +92,7 @@ describe('the first publication', () => {
     untouched(h);
   });
 
-  it('refuses evidence recorded before the owner steered the request, and goes through once it is verified again', async () => {
+  it('refuses evidence recorded before the user steered the request, and goes through once it is verified again', async () => {
     const h = await rig();
     expect(h.store.writeRowEvent({ kind: 'task', id: h.id, patch: {} }, { type: 'task.told', taskId: h.id, text: 'also cover the empty case', repo: h.repo, at: Date.now() }, () => undefined).ok).toBe(true);
     const why = await refusal(h);

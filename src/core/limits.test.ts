@@ -19,7 +19,7 @@ describe('where a limit comes from', () => {
     expect(resolveLimits({ global: {}, repo: {}, settings: {}, machine: { totalBytes: 64 * GB, cores: 3 } })).toMatchObject({ workers: 2, here: 2 });
   });
 
-  it('takes the owner’s setting over the config, and the repo’s own declaration over both', () => {
+  it('takes the user’s setting over the config, and the repo’s own declaration over both', () => {
     const folded = resolveLimits({ global: { workers: EIGHT, here: EIGHT }, repo: { here: THREE }, settings: { here: 4 }, machine: ROOMY });
     expect(folded.here).toBe(THREE);
     expect(folded.workers).toBe(EIGHT);
@@ -58,7 +58,7 @@ describe('the ceiling the machine keeps', () => {
     expect(machineHolds({ totalBytes: 0, cores: 1 })).toBe(1);
   });
 
-  it('keeps its own number when the owner asks for more, and says both', () => {
+  it('keeps its own number when the user asks for more, and says both', () => {
     const folded = resolveLimits({ global: { workers: TWENTY }, repo: {}, settings: {}, machine: LAPTOP });
     expect(folded.workers).toBe(EIGHT);
     expect(folded.here).toBe(EIGHT);

@@ -78,7 +78,7 @@ describe('the state machine: full-auto asked for is not full-auto in force', () 
     expect(shadowState({ profile: 'full-auto', confirmed: true })).toBe('live');
   });
 
-  it('runs a worker under the position below while the owner is still deciding', () => {
+  it('runs a worker under the position below while the user is still deciding', () => {
     // The dial still **says** full-auto — that is what was asked for, and a dial that snapped back would lie —
     // but nothing that acts reads the word: it reads this.
     expect(inForce('full-auto', 'shadow')).toBe('auto-edits');
@@ -152,7 +152,7 @@ it('tells the running workers the dial when its switch is taken, whether or not 
 /** A run of the old shadow, n answers long and all of them agreed. */
 const after = (n: number): Agreement => ({ answered: n, agreed: n, differed: 0, unclear: 0, ruleSets: 1 });
 
-describe('the offer: one card, and only ever the owner’s (T69)', () => {
+describe('the offer: one card, and only ever the user’s', () => {
   // T69: the offer used to rest on twenty compared answers. Nothing writes a `shadow.compared` row since shadow
   // stopped raising cards, so a repo that had not already earned its twenty could never earn them — the dial read
   // `full-auto` and the disposition went on holding every finished task. The offer stands on a real repo now.

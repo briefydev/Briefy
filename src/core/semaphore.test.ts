@@ -246,7 +246,7 @@ const drain = async (w: World, from: string): Promise<void> => {
 
 // S58: the load fix every other task waited on read `2nd for a slot` while two new builds took the slots it wanted.
 describe('ranks, best first', () => {
-  it('gives a freed slot to the owner’s pick, then a review, then new build work', async () => {
+  it('gives a freed slot to the user’s pick, then a review, then new build work', async () => {
     // Filed worst first, and every one in the repo that holds the slot, so the cache run alone would take them in this order.
     const w = await queued([['a-build', 'repo-a', 'build'], ['a-review', 'repo-a', 'review'], ['a-mine', 'repo-a', 'build']]);
     expect(w.s.first('a-mine')).toBe(true);
@@ -314,7 +314,7 @@ describe('ranks, best first', () => {
     expect(w.s.rankOf('review39')).toBe('review');
   });
 
-  it('never ages a build past the owner’s /first', async () => {
+  it('never ages a build past the user’s /first', async () => {
     const w = await behindReviews(ROUNDS);
     for (let round = 0; round < ROUNDS && w.s.positionOf('build') !== 1; round += 1) {
       w.s.release();

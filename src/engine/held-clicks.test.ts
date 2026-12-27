@@ -54,7 +54,7 @@ describe('a click while you hold a room’s keys', () => {
     expect(left).toEqual([]);
   });
 
-  it('back on a room’s tab goes into the room; a tab with no room is only shown (the owner, 2026-10-01)', () => {
+  it('back on a room’s tab goes into the room; a tab with no room is only shown', () => {
     const { s, looks, cockpit, entered } = holding(false);
     s.event(asStamped({ type: 'task.created', taskId: ROOM, brief: 'a room', compiled: null, mode: 'implement' }, { seq: 1, repo: '/demo' }));
     s.event(asStamped({ type: 'task.started', taskId: ROOM, workerId: 'w7', adapter: 'vendor-cli', cwd: '', rulesHash: '', cardHash: '', reason: '', light: false, room: true }, { seq: 2, repo: '/demo' }));

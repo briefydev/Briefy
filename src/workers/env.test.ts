@@ -479,7 +479,7 @@ describe('worker environment', () => {
 
   // A check's heap is capped and its pools run few threads; a worker's own environment is left as it was, and a heap
   // cap the user set is theirs.
-  it('runs a check with a capped heap and few threads, alone with neither, and keeps a heap cap the owner set', () => {
+  it('runs a check with a capped heap and few threads, alone with neither, and keeps a heap cap the user set', () => {
     vi.stubEnv('NODE_OPTIONS', '--enable-source-maps');
     try {
       const env = checkEnv();

@@ -40,7 +40,7 @@ describe('a card that takes only words', () => {
     expect(m.fake.calls).not.toContain('turn.run');
   });
 
-  it('takes the line typed straight into it: its bar is already on the field (D2, the owner, 2026-09-16)', () => {
+  it('takes the line typed straight into it: its bar is already on the field', () => {
     // An answer typed under "▸ Type your answer", with the bar on it, must not be filed as a second task while the card
     // stays up. The card's only row is the field and the bar stands on it, so typing there can mean nothing but the
     // answer; the card has to say so before the first key, not after a ⏎ nothing on screen asked for.

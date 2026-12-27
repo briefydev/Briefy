@@ -66,7 +66,7 @@ const goalBeside = async (repo: string, elsewhere?: string): Promise<string> => 
 
 describe('a throwaway checkout', () => {
   // In the jail a write through one link into the user's `node_modules` is refused, and Vite writes its `.vite` there.
-  it('links the repo’s packages one by one: what runs there writes into its own node_modules, never the owner’s', async () => {
+  it('links the repo’s packages one by one: what runs there writes into its own node_modules, never the user’s', async () => {
     const repo = await tempRepo();
     mkdirSync(join(repo, 'node_modules', 'pkg'), { recursive: true });
     mkdirSync(join(repo, 'node_modules', '.vite'));

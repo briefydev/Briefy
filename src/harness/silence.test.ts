@@ -93,7 +93,7 @@ describe('the inactivity clock', () => {
     expect(quiet.detail()).toContain('startup diagnostic failed: diagnostic broke; cause unknown');
   });
 
-  it('holds startup for an owner card, and says when startup diagnostics are unavailable', () => {
+  it('holds startup for a user card, and says when startup diagnostics are unavailable', () => {
     let held = true;
     const quiet = startupWatch({}, BUDGET_MS, () => held);
     vi.advanceTimersByTime(BUDGET_MS);

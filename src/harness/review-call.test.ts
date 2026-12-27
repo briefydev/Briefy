@@ -115,7 +115,7 @@ describe('which model reviews', () => {
     // Every offered model is a writer's: the writer's own model reviews in a fresh session, and the row says so.
     { models: ['gpt-6.1-sol'], reviewer: 'gpt-6.1-sol', picked: 'gpt-6.1-sol', ownerNamed: '', only: true },
     { models: [], reviewer: 'gpt-6.1-sol', picked: 'gpt-6.1-sol', ownerNamed: '', only: true },
-  ].flatMap((at) => [{ ...at, fallback: false }, { ...at, fallback: true }]))('pins the goal judge’s permitted reviewer, else the existing fallback with its reason, and a writer’s own model only where none is unused ($reviewer, $models, fallback $fallback, owner $ownerNamed)', async ({ models, reviewer, picked, fallback, ownerNamed, fellBack, only }) => {
+  ].flatMap((at) => [{ ...at, fallback: false }, { ...at, fallback: true }]))('pins the goal judge’s permitted reviewer, else the existing fallback with its reason, and a writer’s own model only where none is unused ($reviewer, $models, fallback $fallback, named by the user $ownerNamed)', async ({ models, reviewer, picked, fallback, ownerNamed, fellBack, only }) => {
     const answer = '{"verdict":"met","gap":""}';
     const r = reviewerHarness({ answer });
     const offRows = rowNews(r.h.store, r.h.bus, () => true);
@@ -434,7 +434,7 @@ describe('review jobs on the existing worker path', () => {
 });
 
 describe('the reviewer’s existing assignment order', () => {
-  it('recovers a full fallback session on the owner’s reviewer without restoring the writer exclusion', () => {
+  it('recovers a full fallback session on the user’s reviewer without restoring the writer exclusion', () => {
     const r = reviewerHarness({ answer: '{"findings":[]}', reviewer: 'review-cli:model-a', model: 'model-a' });
     const of = filedTask(r.h, 'the change', { adapter: 'writer-cli', model: 'model-a', branch: 'writer-branch' });
     const row = taskIn(r.h.store, of);

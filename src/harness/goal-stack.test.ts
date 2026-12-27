@@ -241,7 +241,7 @@ describe('a goal awaiting a task whose checks refused it', () => {
     }
   });
 
-  it.each(['awaiting', 'dropped'] as const)('does not revive a goal explicitly %s by the owner when a task resumes', async (state) => {
+  it.each(['awaiting', 'dropped'] as const)('does not revive a goal explicitly %s by the user when a task resumes', async (state) => {
     const { h, s, refused } = await waitingGoal();
     const summary = state === 'awaiting' ? ownerPaused('g1') : 'stopped by you';
     h.store.updateGoal('g1', { state, summary });

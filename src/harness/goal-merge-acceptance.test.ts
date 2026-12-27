@@ -59,7 +59,7 @@ describe('g161 merge acceptance', () => {
     }
   });
 
-  it('WHEN joined work has nothing runnable under an owner hold, THE SYSTEM SHALL tell the caller it awaits the owner', async () => {
+  it('WHEN joined work has nothing runnable under a user hold, THE SYSTEM SHALL tell the caller it awaits the user', async () => {
     const summary = ownerPaused('g1');
     const { h, goals, started, original } = awaitingGoal(summary);
     try {

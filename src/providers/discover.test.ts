@@ -176,7 +176,7 @@ describe('each door’s answer as a model list', () => {
   });
 });
 
-describe('discoverAll — the owner’s machine: two plan logins, no key', () => {
+describe('discoverAll — the user’s machine: two plan logins, no key', () => {
   it('asks only the doors that are signed in, and dates what it found', async () => {
     const landed = await discoverAll(auth({ sessionLogin: true, codexLogin: true }), STUBS, EMPTY_CATALOG);
     expect(landed.failed).toEqual([]);
@@ -306,7 +306,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
   });
 });
 
-describe('what each model can do, as its provider said it (2026-09-25: "all models fetched from the providers")', () => {
+describe('what each model can do, as its provider said it', () => {
   /** `supportedModels()` on CLI 2.1.282, on a plan: Opus 5.5 is the default, Haiku takes no effort. */
   const ROWS_282: readonly ModelInfo[] = [
     { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'], supportsFastMode: true },

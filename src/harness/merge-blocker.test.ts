@@ -92,7 +92,7 @@ describe('/merge holds back over a must-fix fix still out (S117)', () => {
     expect(existsSync(join(r.repo, 'WORK.md'))).toBe(true);
   });
 
-  it('lands on the owner’s word while a fix of it is still on its way, and says so; an automatic merge waits for it', async () => {
+  it('lands on the user’s word while a fix of it is still on its way, and says so; an automatic merge waits for it', async () => {
     const r = await readyTask();
     const fix = fixOf(r, r.id, { state: 'running' });
     const open = `task #${r.id} has must-fix fix #${fix} still running against it — /merge ${fix} once it is done (it carries task #${r.id} too)`;
@@ -266,7 +266,7 @@ describe('the decision is read again before the branch moves (S117)', () => {
   });
 
   // Front-door E4: an automatic merge read the dial once, before minutes of checks; turned off meanwhile, it still landed.
-  it('lands no automatic merge whose dial was turned off before the branch moved, and leaves /merge to the owner', async () => {
+  it('lands no automatic merge whose dial was turned off before the branch moved, and leaves /merge to the user', async () => {
     const r = await readyTask();
     const merge = (by: MergeBy): Promise<Result<string, string>> => mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id, by);
     const said = await merge({ auto: true, dial: dialStill(() => 'auto-edits', r.id) });
@@ -276,7 +276,7 @@ describe('the decision is read again before the branch moves (S117)', () => {
     expect([owners.ok, existsSync(join(r.repo, 'WORK.md')), board(r.store, r.id)?.state]).toEqual([true, true, 'merged']);
   });
 
-  it('lands a merge the owner said yes to, whatever fix was filed while its card was up', async () => {
+  it('lands a merge the user said yes to, whatever fix was filed while its card was up', async () => {
     const r = await standing();
     const bus = createBus();
     const asker = createAsker(bus);

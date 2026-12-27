@@ -830,7 +830,7 @@ describe('the warm pool', () => {
     expect(lost.ran).toContain(MODEL);
   });
 
-  it('respawns a spare warmed before /context changed, so the task gets today\'s servers (owner, 2026-10-01)', async () => {
+  it('respawns a spare warmed before /context changed, so the task gets today\'s servers', async () => {
     let servers = [{ name: 'code', command: ['index-server'], url: '' }];
     const { pool, spawned } = await poolOn({ spareModel: () => MODEL, context: () => servers });
     await pool.warm();

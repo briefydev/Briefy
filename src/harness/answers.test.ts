@@ -759,7 +759,7 @@ describe('ownersWord', () => {
     expect(() => ownersWord(store, taskId)).toThrow(error);
   });
 
-  it('carries task #215’s 04:51 card answer, dated — and only the owner’s, never the supervisor’s, memory’s or the clock’s', () => {
+  it('carries task #215’s 04:51 card answer, dated — and only the user’s, never the supervisor’s, memory’s or the clock’s', () => {
     const store = storeOf([
       answered('215', [IDS, 'Yes: keep R7, R14 and M11 in it'], 'user', at(4, 51)),
       answered('215', ['Squash the commits?', 'yes'], 'supervisor', at(5, 0)),
@@ -804,7 +804,7 @@ describe('ownersWord', () => {
   });
 
   // E26: a tell still queued for the worker's next leg reaches it there, as `## from the user` — never in a brief too.
-  it('leaves out a tell still queued for the next leg, and keeps every other word of the owner’s', () => {
+  it('leaves out a tell still queued for the next leg, and keeps every other word of the user’s', () => {
     const store = storeOf([answered('215', [IDS, 'keep them'], 'user', at(4, 51)), told('215', 'use pnpm', at(5, 0)), told('215', 'use jose, not jsonwebtoken', at(5, 1))]);
     expect(ownersWord(store, '215', ['use jose, not jsonwebtoken']).split('\n')).toEqual([`- 2026-10-15 04:51 you answered "${IDS}": keep them`, '- 2026-10-15 05:00 you said: use pnpm']);
     expect(ownersWord(store, '215', [])).toContain('you said: use jose, not jsonwebtoken');

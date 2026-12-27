@@ -222,7 +222,7 @@ describe('what an "always" is keyed on', () => {
   });
 });
 
-describe('a target inside a worktree (the owner\'s worker screen, 2026-09-02)', () => {
+describe('a target inside a worktree', () => {
   it('is shown as the worker means it — from the worktree down, never the home-long prefix', () => {
     const root = `${paths.worktrees}/triage-4bc874/slot-2`;
     expect(targetOf({ file_path: `${root}/src/palindrome.js` })).toBe('src/palindrome.js');

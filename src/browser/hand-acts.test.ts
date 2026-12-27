@@ -62,7 +62,7 @@ it('gives each run its own download name, so two runs at once never take each ot
   expect(a).not.toBe(b);
 });
 
-describe('the browser\'s own hands (2026-09-24: "it should be able to do anything")', () => {
+describe('the browser\'s own hands', () => {
   it('clicks, double-clicks and right-clicks for real at one point, and drags or draws along a path with the button held', async () => {
     const one = recorder();
     await pointerAct(one.debug, [{ x: 10, y: 20 }], { button: 'right', count: 2 });

@@ -103,7 +103,7 @@ describe('who does it', () => {
     expect(choicesOf({ ...PICK, on: 'codex', model: 1 })).toEqual({ models: ['', 'gpt-6-astra'], efforts: ['', 'low', 'medium', 'high'] });
   });
 
-  it('puts the newest of each family first, then the older ones, newest first (the owner, 2026-10-01)', () => {
+  it('puts the newest of each family first, then the older ones, newest first', () => {
     const names = ['opus-5-5', 'opus-5', 'sonnet-5', 'fable-5', 'haiku-4-5', 'fable-5-1', 'opus-4-8', 'opus-4-7', 'opus-4-6', 'sonnet-4-6'];
     const pick: NewPick = { ...PICK, on: 'codex', offers: [{ id: 'codex', models: names.map((model) => ({ model, efforts: [] })) }] };
     expect(choicesOf(pick).models).toEqual(['', 'opus-5-5', 'fable-5-1', 'sonnet-5', 'haiku-4-5', 'opus-5', 'fable-5', 'opus-4-8', 'opus-4-7', 'opus-4-6', 'sonnet-4-6']);

@@ -267,7 +267,7 @@ describe('askingPermits', () => {
       }
     });
 
-    it('lets the news be acted on where the owner took the full-auto switch for this repo', async () => {
+    it('lets the news be acted on where the user took the full-auto switch for this repo', async () => {
       const { ctx, asked } = woken('full-auto', LIVE);
       expect(await askingPermits(on('yours'), {}, ctx)).toBe('allow');
       expect(await askingPermits(on('write'), {}, ctx)).toBe('allow');
@@ -312,7 +312,7 @@ describe('askingPermits', () => {
       expect(await askingPermits(act, resume, { ...silent.ctx, turnKind: 'command' })).toBe('allow');
     });
 
-    it('does not count full-auto in shadow: the dial says it, the owner has not taken it', async () => {
+    it('does not count full-auto in shadow: the dial says it, the user has not taken it', async () => {
       const { ctx, asked } = woken('full-auto', SHADOW);
       for (const p of ['yours', 'write'] as const) await askingPermits(on(p), {}, ctx);
       expect(asked).toEqual(['t-yours', 't-write']);

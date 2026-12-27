@@ -300,7 +300,7 @@ const silentRoutes = (h: ReturnType<typeof bootHarness>, answering?: AdapterId, 
   return { runner, acquire, rotate, sent, done: () => { runner.stop(); h.store.close(); following.mockRestore(); watching.mockRestore(); } };
 };
 
-it('stops fallthrough after two silent attempts and retains the charge on owner resume', async () => {
+it('stops fallthrough after two silent attempts and retains the charge on user resume', async () => {
   const h = bootHarness();
   const { runner, acquire, rotate, sent, done } = silentRoutes(h);
   try {

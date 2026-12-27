@@ -95,7 +95,7 @@ const noCardLeft = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise<void
 };
 
 
-describe('nobody is asked before a task starts, where nobody is asked at all (the owner, 2026-09-14, #62)', () => {
+describe('nobody is asked before a task starts, where nobody is asked at all', () => {
   onHost.each<Dial>(['shadow', 'live'])('%s: a line the repo does not settle starts at once, with no card', async (dial) => {
     const { b, cards, raised } = await boot(dial);
     const { state, run } = await startsWithin(b, '62', 'build a small todo app', raised);
@@ -123,7 +123,7 @@ describe('a worker’s question is answered by Briefy’s rule in full-auto, sha
 // A plan approved in manual, then the dial moved to full-auto: `#70 is asking` must not stay up. Were `nobodyAskedFor`
 // read only when the card is raised, a card already up when the dial gets there would be nobody's to answer until its
 // own clock assumed, ten minutes on.
-describe('a card already up when the dial reaches full-auto is Briefy’s to answer (the owner, 2026-09-16, #70)', () => {
+describe('a card already up when the dial reaches full-auto is Briefy’s to answer', () => {
   const MOVED = 'when you moved to full-auto';
 
   /** Everything the boot says from here on: the digest it adds up to, and the cards it took down. */

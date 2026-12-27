@@ -26,7 +26,7 @@ describe('whoStopped', () => {
     expect(whoStopped('the worker is not signed in', undefined)).toBe('outside');
   });
 
-  it('keeps the owner’s own stops and Briefy’s dropped side jobs apart', () => {
+  it('keeps the user’s own stops and Briefy’s dropped side jobs apart', () => {
     expect(whoStopped('stopped by you', undefined)).toBe('owner');
     expect(whoStopped('stopped by Briefy: its early review no longer wanted', undefined)).toBe('tidy');
     expect(whoStopped('stopped by Briefy: its work landed without it: task #16 is merged, so nothing is left to bring in', undefined)).toBe('tidy');

@@ -684,7 +684,7 @@ describe('interrupted merge stash recovery', () => {
     expect(applications()).toEqual([stash]);
   });
 
-  it('SHALL recover only Briefy’s matching work, leave task Y and owner stashes alone, and never apply X twice', async () => {
+  it('SHALL recover only Briefy’s matching work, leave task Y and user stashes alone, and never apply X twice', async () => {
     const { stash: x, ...r } = await interrupted();
     const other = r.store.addTask('another task in the same repo', 'implement');
     if (!other.ok) throw other.error;
@@ -706,7 +706,7 @@ describe('interrupted merge stash recovery', () => {
     expect(stashHashes(r.repo)).toEqual([legacy, owner, y]);
   });
 
-  it('SHALL say where the owner’s changes remain if recovery cannot apply cleanly', async () => {
+  it('SHALL say where the user’s changes remain if recovery cannot apply cleanly', async () => {
     const { stash, ...r } = await interrupted();
     writeFileSync(join(r.repo, 'MINE.md'), 'a conflicting edit committed while the daemon was down\n');
     git(r.repo, ['commit', '-qam', 'the checkout moved during downtime']);
@@ -748,7 +748,7 @@ describe('interrupted merge stash recovery', () => {
     expect(stashHashes(r.repo)).toEqual([]);
   });
 
-  it('SHALL report a recovery read error to the merge caller and keep the owner’s stash', async () => {
+  it('SHALL report a recovery read error to the merge caller and keep the user’s stash', async () => {
     const { stash, ...r } = await interrupted();
     io.failures.set('stash list', 'acceptance: the stash reflog could not be read');
     const { reply } = await replay(r);
@@ -758,7 +758,7 @@ describe('interrupted merge stash recovery', () => {
     expect(io.land).not.toHaveBeenCalled();
   });
 
-  it('SHALL validate stash provenance and refuse an owner-created stash even when given its valid commit', async () => {
+  it('SHALL validate stash provenance and refuse a user-created stash even when given its valid commit', async () => {
     const r = await editable();
     writeFileSync(join(r.repo, 'MINE.md'), EDIT);
     git(r.repo, ['stash', 'push', '-m', 'owner: this is not Briefy’s stash']);

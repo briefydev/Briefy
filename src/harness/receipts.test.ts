@@ -351,7 +351,7 @@ describe('worker retirement races', () => {
     } finally { await closeRetiringTask(h); }
   });
 
-  it.each([{}, { closesLeg: true }] as const)('lets owner resume during paused close start once without an old-run failure (%j)', async (closing) => {
+  it.each([{}, { closesLeg: true }] as const)('lets the user resume during paused close start once without an old-run failure (%j)', async (closing) => {
     const h = await pausedRetiringTask(closing);
     const resume = h.runner.resume.bind(h.runner);
     let next: ReturnType<TaskRunner['resume']> = Promise.resolve(err('resume was not requested'));
@@ -1033,7 +1033,7 @@ describe('durable task completion evidence', () => {
     } finally { h.store.close(); }
   });
 
-  it('hands over an owner line whole where the input carries only its one-line rendering', async () => {
+  it('hands over a user line whole where the input carries only its one-line rendering', async () => {
     const h = await completionWork();
     try {
       const text = `apply this:\n${'1. required boundary\n'.repeat(12).trim()}`;
@@ -1047,7 +1047,7 @@ describe('durable task completion evidence', () => {
   it.each([
     { kind: 'private', by: undefined }, { kind: 'long', by: undefined },
     { kind: 'private', by: 'briefy' }, { kind: 'long', by: 'briefy' },
-  ] as const)('hands over $kind owner history with secret values hidden, leaving Briefy history marked $by out of a fresh turn', async ({ kind, by }) => {
+  ] as const)('hands over $kind user history with secret values hidden, leaving Briefy history marked $by out of a fresh turn', async ({ kind, by }) => {
     const h = await completionWork();
     const secret = 'sk-never0replay0this0value';
     vi.stubEnv('OPENAI_API_KEY', secret);

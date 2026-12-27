@@ -191,7 +191,7 @@ describe('merging finished work whose branch or request moved after it was verif
     expect([board(r.store, r.id)?.state, landed(r.repo).includes('WORK.md'), landed(r.repo).includes('MORE.md')]).toEqual(['merged', true, false]);
   });
 
-  it('lands work the owner steered after it finished, on their word, and says its checks ran before that; an automatic merge waits', async () => {
+  it('lands work the user steered after it finished, on their word, and says its checks ran before that; an automatic merge waits', async () => {
     const r = await readyTask();
     expect(r.store.writeRowEvent({ kind: 'task', id: r.id, patch: {} }, { type: 'task.told', taskId: r.id, text: 'also cover the empty case', repo: r.repo, at: Date.now() }, () => undefined).ok).toBe(true);
     const auto = await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id, { auto: true });

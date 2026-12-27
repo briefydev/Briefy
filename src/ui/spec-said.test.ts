@@ -9,7 +9,7 @@ describe('a worker’s spec lines, as a person reads them', () => {
     expect(said.split('\n')).toEqual(["Accept: when scripts/soak.sh runs: print 'step N of 12'.", 'Omission: when percent is over 100: throw.', 'Interface: add applyDiscount in discount.js.', "First, I'll read the files."]);
   });
 
-  it('says an owner’s done-when line as its words alone', () => {
+  it('says a user’s done-when line as its words alone', () => {
     expect(specSaid(`Accept: WHEN ${WHEN_DONE}, THE SYSTEM SHALL keep the old routes.`)).toBe('Accept: keep the old routes.');
   });
 

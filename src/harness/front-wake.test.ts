@@ -33,7 +33,7 @@ it.each([['awaiting', 'waits'], ['failed', 'failed'], ['dropped', 'dropped']] as
 });
 
 describe('what the daemon wakes the front with', () => {
-  it('says owner acceptance with its open findings on chat, timeline and board, including reconnects', () => {
+  it('says user acceptance with its open findings on chat, timeline and board, including reconnects', () => {
     const accepted = stamped({ type: 'task.review-accepted', taskId: '7', reviewTaskId: '9', adapter: 'reviewer', upTo: 'tip', followups: '#12', findings: [{ path: 'save.ts', line: 9, severity: 'must-fix', claim: 'shutdown loses updates' }] });
     expect(wakeLine(accepted)).toBe('owner accepted 1 must-fix on #7; follow-up tasks #12 — the review findings remain open there');
     expect(formOf(accepted)).toMatchObject({ verb: 'owner accepted', task: '7', result: '1 must-fix remain open in follow-up tasks #12' });
@@ -225,7 +225,7 @@ describe('what the daemon wakes the front with', () => {
     expect(pushed).toHaveLength(2);
   });
 
-  it('reports every new silent failure, including one after the owner resumes a held task', async () => {
+  it('reports every new silent failure, including one after the user resumes a held task', async () => {
     const { bus, pushed, wake } = woken();
     try {
       for (let attempt = 1; attempt <= 4; attempt += 1) {

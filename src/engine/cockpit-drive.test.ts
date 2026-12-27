@@ -672,7 +672,7 @@ describe.each([{ cols: 80, rows: 24 }, { cols: 120, rows: 40 }])('a worker row�
   });
 });
 
-describe('the tab strip (the owner, 2026-10-04: "I havent initiated any worker yet i see tab 1")', () => {
+describe('the tab strip', () => {
   /** The strip's row: the tabs, `+` and `▸ agents` — Briefy's own two stand at the sidebar's foot (task row 70). */
   const strip = (frame: () => readonly string[]): string => frame()[0] ?? '';
 

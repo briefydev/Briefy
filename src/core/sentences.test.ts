@@ -22,7 +22,7 @@ const toEnd = (deltas: readonly string[]): readonly string[] => {
   return [...r.said, ...(r.rest.trim() === '' ? [] : [r.rest.trim()])];
 };
 
-describe('whole sentences from stream deltas (the owner\'s worker screen, 2026-09-02)', () => {
+describe('whole sentences from stream deltas', () => {
   it('joins the fragments of one sentence and says it once, at its full stop', () => {
     expect(toEnd(['I', "'ll start by loo", 'king at the repo struct', 'ure.'])).toEqual(["I'll start by looking at the repo structure."]);
     expect(toEnd(['Z', 'ero mismatches against a ', 'string-reversal reference over ', '0-200,', '000.'])).toEqual(['Zero mismatches against a string-reversal reference over 0-200,000.']);

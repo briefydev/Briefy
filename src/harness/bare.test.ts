@@ -205,7 +205,7 @@ describe('a folder that is not a repo', () => {
   // A dial set to full-auto in a fresh folder must not read auto-edits, and ask for everything, once the folder is born
   // and the client re-attaches. The dial is the folder's, and the attachment the folder had grows into the repo in
   // place: the same one, the dial where the user left it.
-  it('keeps the dial the owner set through the folder becoming a repo', async () => {
+  it('keeps the dial the user set through the folder becoming a repo', async () => {
     const { s, home } = await withBare('unused');
     const bare = folderIn('bare-dial');
     writeFileSync(join(bare, 'notes.md'), 'x');

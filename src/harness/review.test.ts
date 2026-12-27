@@ -449,7 +449,7 @@ describe('a correction on the default loop goes back into the writer’s session
   const filedFixes = (r: ReturnType<typeof reviewed>): number => fixesOf(r.h.store, r.id).length;
 
   // A trivial change gets no review of its own; one the user asked for is owed until the commit on the branch was read.
-  it('a trivial task the owner had reviewed has its repair read too, and is never said unread over that verdict', async () => {
+  it('a trivial task the user had reviewed has its repair read too, and is never said unread over that verdict', async () => {
     const h = recordedHarness();
     const runner = sessionRunner(null);
     const { judge, asked } = judgeSaying({ depth: 'none' });
@@ -837,7 +837,7 @@ describe('the reviewer’s request', () => {
 
   // A review must not ask again what the user has settled on the task's cards. The reviewer reads those as settled
   // scope, above the spec — and only the user's own.
-  it('carries the owner’s settled card answers above the spec, as decisions not to ask again', async () => {
+  it('carries the user’s settled card answers above the spec, as decisions not to ask again', async () => {
     const h = bootHarness();
     const id = filedTask(h, BRIEF, { branch: 'briefy/task-215', base: 'abc123' });
     const inherited = 'Keep the cited IDs.\n\nThe owner settled it: preserve the existing test and fix the implementation.';
@@ -999,7 +999,7 @@ describe('how much review a finished task is worth: the judge’s call for a tri
 
   // A review must not pass a 15-second film where a 30-second Short was asked for. What a task made is opened by a
   // session whatever its size, and its reviewer reads it beside the user's words first.
-  it('a trivial task that kept a film, with own calls on, is read by a session whose brief leads with the film and the owner’s words', async () => {
+  it('a trivial task that kept a film, with own calls on, is read by a session whose brief leads with the film and the user’s words', async () => {
     const h = bootHarness(), started: string[] = [];
     const review = createReview({ ...h, repo: '', start: (_id, brief) => { started.push(brief); }, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
     const film: KeptFile = { path: 'out/final.mp4', sha256: '1a'.repeat(32), bytes: 4096, facts: { seconds: 15, width: 1080, height: 1920, sound: true } };
@@ -1288,7 +1288,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(r.noted).toEqual([`one fix round done: 1 came with no check Briefy can run · not shown fixed: README.md:2 the line is misspelled · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
   });
 
-  it('no second round: a check still red after the one round reaches the owner as a note with what it printed', async () => {
+  it('no second round: a check still red after the one round reaches the user as a note with what it printed', async () => {
     const check = executedReviewCheck("assert.match(require('node:fs').readFileSync(require.resolve('../README.md'), 'utf8'), /round 2/u);");
     const r = await roundOf(misspelled(check.check));
     expect([r.asked.length, r.verdicts.length, r.started.length, check.ran.mock.calls.length]).toEqual([1, 1, 1, 1]);

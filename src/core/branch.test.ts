@@ -22,7 +22,7 @@ describe('a branch a person recognises', () => {
     expect([typeOf('implement', 'bugfix: the login'), typeOf('implement', 'Fix: the login'), typeOf('implement', 'note the fix: it is in main')]).toEqual(['feat', 'feat', 'feat']);
   });
 
-  it('names a goal’s task from its head clause, every word of it kept (the owner, 2026-09-26: "looks bot created")', () => {
+  it('names a goal’s task from its head clause, every word of it kept', () => {
     expect(branchOf({ mode: 'implement', line: 'Build Orders page with status tabs and a table of mock orders' })).toBe('feat/build-orders-page');
     expect(branchOf({ mode: 'implement', line: 'Build Settings page: an editable profile form (name, email, avatar)' })).toBe('feat/build-settings-page');
     expect(branchOf({ mode: 'implement', line: 'Add retry for failed uploads' })).toBe('feat/add-retry-failed-uploads');

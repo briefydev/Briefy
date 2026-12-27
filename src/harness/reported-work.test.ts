@@ -256,7 +256,7 @@ it('saves the work a worker left without a report, so the rescue has it to judge
   expect(headSha(review.w.path)).toBe(review.w.base);
 });
 
-it('carries only the attribution and identity the owner selected', async () => {
+it('carries only the attribution and identity the user selected', async () => {
   const t = await reportedTask({ attribution: 'model' });
   holdSettings({ [t.repo]: { coauthor: 'on' } });
   onTestFinished(() => { holdSettings({}); });

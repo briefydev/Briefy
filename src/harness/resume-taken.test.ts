@@ -332,7 +332,7 @@ describe('a resume with what holds now', () => {
 
   // A `/resume 279 Take your option (a), I authorise it` authorises a test edit: were its words to sit below the
   // brief's "never edit a test", the worker would fail again on an edit only the user can authorise.
-  it('puts the owner’s typed /resume words above the brief, saying they win over its line', async () => {
+  it('puts the user’s typed /resume words above the brief, saying they win over its line', async () => {
     const { b, seen, told, over } = await pausedOn('fix the hook\nConstraint: never edit a test', 'edited the test as authorised');
     await b.front.run('/resume 1 Take your option (a), I authorise it');
     await over;
@@ -416,7 +416,7 @@ describe('a tell to a running task', () => {
     return seen;
   };
 
-  it('reaches the worker at its next leg in the owner’s words and is on the bus once, never in the brief it started on', async () => {
+  it('reaches the worker at its next leg in the user’s words and is on the bus once, never in the brief it started on', async () => {
     expect((await toldAtStart([])).some((e) => e.type === 'worker.rotated')).toBe(false);
   });
 

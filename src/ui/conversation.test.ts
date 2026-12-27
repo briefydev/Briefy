@@ -2374,7 +2374,7 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
   // `REPLY`'s heading, so the heading and what follows are its long tail.
   const STEPS = Array.from({ length: 23 }, (_, i) => `step ${String(i + 1)}`);
   const LONG = REPLY.replace('\n\n## ', `\n\n${STEPS.join('\n')}\n\n## `);
-  it('shows an answer whole — its heading, its list, its code — with no `why ▸` (the owner, 2026-11-26)', () => {
+  it('shows an answer whole — its heading, its list, its code — with no `why ▸`', () => {
     const rows = text(transcriptRows(settledReply(REPLY), 80, [], { look }).map((r) => paintRow(r, look)));
     expect(rows.slice(0, 8)).toEqual(['❯ why', '', '⏺ Because retry() calls handle() directly.', '', '  ▍What happens', '', '  • upload() wraps the first attempt', expect.stringMatching(/^ {2}• on a 5xx it calls retry\(handle, req\) — .* filed it$/u)]);
     expect(rows.some((r) => r.includes('const r = await fn(req)'))).toBe(true);

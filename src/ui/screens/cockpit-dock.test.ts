@@ -169,7 +169,7 @@ describe('collapsed, zoomed, and how many rows it takes', () => {
     expect(zoomDock(folded).dockZoomed).toBe(true);
   });
 
-  it('holds what the owner dragged it to, and always leaves the panes room', () => {
+  it('holds what the user dragged it to, and always leaves the panes room', () => {
     expect(dockRows({ want: 20, work: 40 })).toBe(20);
     expect(dockRows({ want: 2, work: 40 })).toBe(DOCK_MIN);
     // Dragged past the ceiling it stops short, so a worker's picture never disappears entirely.

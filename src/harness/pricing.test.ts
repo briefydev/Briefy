@@ -56,7 +56,7 @@ describe('the price list behind the daemon', () => {
   });
 
   // 2026-11-27: the daemon fetched about 5 MB from a public list each day, with no word of it and no way to stop it.
-  it('fetches nothing while the owner’s switch is off, and fetches once it is on again', async () => {
+  it('fetches nothing while the user’s switch is off, and fetches once it is on again', async () => {
     const list = held(ok(LIST));
     let on = false;
     const p = pricing({ file: join(await tempDir(), 'prices.json'), log: () => undefined, fetch: list.call, clock: () => NOW, env: DAEMON, on: () => on });
