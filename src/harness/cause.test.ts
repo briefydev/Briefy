@@ -201,7 +201,7 @@ describe('/failures days', () => {
         expect.stringContaining('person steps 0 · work lost 0 · stuck >30m 4 · planned work held 1 · restarts 0 · main red full 0 stored'),
         expect.stringContaining('person steps 6 · work lost 1 · stuck >30m 3 · planned work held 1 · restarts 1 · main red full 1 stored'),
       ]);
-      expect(report).toContain('target (owner 2026-10-28): 0 person steps and 0 work lost for 3 consecutive days');
+      expect(report).toContain('target: 0 person steps and 0 work lost for 3 consecutive days');
       expect(report).toContain('today: 6 person steps, 1 work lost · 0/3 complete days · 3 days left; today is open');
       expect(report).toContain('unrecorded full runs are unknown');
       const empty = freshStore();
