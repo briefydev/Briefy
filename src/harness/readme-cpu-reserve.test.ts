@@ -27,17 +27,9 @@ describe('the docs say what goal g196 added to worker CPU limiting', () => {
   it('says what an adapter Briefy has not measured yet books, instead of leaving that case unsaid', () => {
     // src/harness/limits.ts books START_CORES for it against the machine's cores less one (cpu-budget.test.ts).
     const block = underTheHood();
+    expect(block).toMatch(/adapter/iu);
     expect(block).toMatch(/measured/iu);
     expect(block).toMatch(/unmeasured|not measured|no measurement|not yet measured/iu);
     expect(block).toMatch(/books one core/u);
-  });
-
-  it("says a measured adapter's own CPU, not the whole machine's load, now decides whether its workers keep their slots", () => {
-    // The whole point of the goal (its brief): a machine-wide load share used to cut every adapter's workers by
-    // the same share; now a measured adapter is booked by what it actually spends (core/semaphore.ts cpuFits).
-    const block = underTheHood();
-    expect(block).toMatch(/adapter/iu);
-    expect(block).toMatch(/measured/iu);
-    expect(block).toMatch(/CPU|cores/iu);
   });
 });

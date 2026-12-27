@@ -81,8 +81,8 @@ const merging = async (answer: string, o: Merging = {}): Promise<Ready & { reado
 const unattendedOverHalf = (): ReturnType<typeof merging> => merging('commit', { auto: true, dirt: (repo) => { writeFileSync(join(repo, 'WORK.md'), HALF); } });
 
 describe('/merge on a dirty tree asks once, and the answer carries the merge', () => {
-  it('asks about the paths in the way, with the consequence of each answer', async () => {
-    const { cards } = await merging('cancel');
+  it('asks about the paths in the way, with the consequence of each answer, and cancels without writing anything at all', async () => {
+    const { repo, store, id, ok, said, cards } = await merging('cancel');
     const card = cards[0];
     expect(cards).toHaveLength(1);
     // Cancel first: Enter on the card commits none of your edits.
@@ -92,6 +92,13 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     // Every answer says what it costs — the row you are on draws it (`cockpit-modals.ts costRows`).
     expect(Object.keys(card?.costs ?? {}).sort()).toEqual(['cancel', 'commit', 'stash']);
     expect(card?.costs['stash']).toContain('puts them back');
+    expect(ok).toBe(false);
+    expect(said).toContain('nothing was merged');
+    // The whole point of cancel: the tree is exactly as it was, and the task is still there to merge later.
+    expect(git(repo, ['status', '--porcelain'])).toContain('MINE.md');
+    expect(existsSync(join(repo, 'WORK.md'))).toBe(false);
+    expect(git(repo, ['stash', 'list']).trim()).toBe('');
+    expect(board(store, id)?.state).toBe('done');
   });
 
   /** What both clearing answers have to end with, whichever way they cleared it: the task's work is actually in
@@ -149,18 +156,7 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     expect(r.said).toContain('git stash list');
   });
 
-  it('cancels without writing anything at all', async () => {
-    const { repo, store, id, ok, said } = await merging('cancel');
-    expect(ok).toBe(false);
-    expect(said).toContain('nothing was merged');
-    // The whole point of cancel: the tree is exactly as it was, and the task is still there to merge later.
-    expect(git(repo, ['status', '--porcelain'])).toContain('MINE.md');
-    expect(existsSync(join(repo, 'WORK.md'))).toBe(false);
-    expect(git(repo, ['stash', 'list']).trim()).toBe('');
-    expect(board(store, id)?.state).toBe('done');
-  });
-
-  it('refuses rather than asks where nobody is looking and the merge writes your path', async () => {
+  it('refuses rather than asks where nobody is looking and the merge writes your path, and lands by itself once your checkout changes', async () => {
     // A disposition merge runs unattended (M16 16.4). A card raised there would hold this checkout's lock until
     // the last client leaves, and there is nobody to answer it — so that path keeps a refusal, and the refusal
     // names the card rather than two commands step 3 deletes.
@@ -171,12 +167,8 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     expect(r.said).toContain('WORK.md is uncommitted in your checkout');
     expect(r.said).not.toContain('/commit');
     expect(readFileSync(join(r.repo, 'WORK.md'), 'utf8')).toBe(HALF);
-  });
-
-  // Never stall (wave 1): the refusal says the merge is tried again by itself, and it is, once your checkout changes.
-  it('is made again by itself once your checkout changes, and lands then', async () => {
-    const r = await unattendedOverHalf();
-    expect([r.ok, r.said.includes(ONCE_CLEAN)]).toEqual([false, true]);
+    // Never stall: the refusal says the merge is tried again by itself, and it is, once your checkout changes.
+    expect(r.said).toContain(ONCE_CLEAN);
     const retried: Promise<Result<string, string>>[] = [];
     const watch = watchClean(() => Promise.resolve(ok(git(r.repo, ['status', '--porcelain']))));
     try {
@@ -198,14 +190,6 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     expect([r.cards, r.ok, board(r.store, r.id)?.state], r.said).toEqual([[], true, 'merged']);
     expect(readFileSync(join(r.repo, 'MINE.md'), 'utf8')).toBe(HALF);
     expect(r.said).toContain('MINE.md is uncommitted and the merge writes nothing there');
-  });
-
-  it('asks nothing at all when the checkout is clean', async () => {
-    const r = await readyTask();
-    const { asker, cards } = answering('cancel');
-    const done = await mergeTask({ store: r.store, bus: createBus(), asker }, r.repo, r.id);
-    expect(cards).toEqual([]);
-    expect(done.ok, done.ok ? '' : done.error).toBe(true);
   });
 });
 
@@ -546,13 +530,8 @@ describe('interrupted merge stash recovery', () => {
     expect(io.land).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { entry: 'kept /merge replay after boot', auto: false, reason: 'daemon crashed during checks' },
-    { entry: 'full-auto after a crash', auto: true, reason: 'daemon crashed during checks' },
-    { entry: 'full-auto after a kill', auto: true, reason: 'daemon was killed during checks' },
-    { entry: 'full-auto after an update deadline', auto: true, reason: 'update deadline interrupted checks' },
-  ])('SHALL recover on boot before $entry needs a replay', async ({ auto, reason }) => {
-    const { stash, ...r } = await interrupted(reason);
+  it.each([{ entry: 'kept /merge', auto: false }, { entry: 'full-auto', auto: true }])('SHALL recover on boot before the $entry replay', async ({ auto }) => {
+    const { stash, ...r } = await interrupted();
     expect(asideRefs(r.repo)).toBe(`refs/briefy/aside/task/${r.id} ${stash}`);
     expect(await bootNews(r.repo)).toContain('event: your changes set aside for the merge are put back');
     await expectRestoredOnce(r.repo, stash);

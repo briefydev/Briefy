@@ -55,9 +55,10 @@ it('retains resumable goal scratch through pauses and failures, and removes it o
   } finally { listening.stop(); drop.mockRestore(); h.store.close(); }
 });
 
-/** A ready task, landed: what every case that is about what happens *after* a merge starts from. */
-const mergedTask = async (): Promise<Ready> => {
+/** A ready task, landed: what every case that is about what happens *after* a merge starts from. `first` works on it before. */
+const mergedTask = async (first?: (r: Ready) => void): Promise<Ready> => {
   const r = await readyTask();
+  first?.(r);
   expect((await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id)).ok).toBe(true);
   return r;
 };
@@ -119,15 +120,8 @@ const shape = (repo: string): readonly string[] => git(repo, ['log', '-3', '--fo
 const WAIT = { timeout: 15_000 } as const;
 
 describe('how a branch lands is the repo\u2019s own choice', () => {
-  it('squashes a task by default, and does what the declaration says instead when there is one', async () => {
-    const { repo } = await mergedTask();
-    // One commit, one parent: what GitHub defaults to, and what one task is on the developer's branch.
-    const [landed = ''] = shape(repo);
-    expect(landed.split('|')[0]?.trim().split(' ')).toHaveLength(1);
-    expect(git(repo, ['log', '-1', '--format=%B'])).toContain('Briefy-Task: 1');
-    expect(git(repo, ['diff', '--name-only', 'HEAD~1', 'HEAD'])).toContain('WORK.md');
-
-    // The same work on a repo that asked for `merge`: two parents, the task's own commit kept underneath.
+  it('lands a task as the declaration says instead of a squash, when there is one', async () => {
+    // A repo that asked for `merge`: two parents, the task's own commit kept underneath.
     const second = await readyTask();
     writeFileSync(join(second.repo, DECLARATION), `${JSON.stringify({ checks: [], merge: 'merge' })}\n`);
     git(second.repo, ['add', '-A']);
@@ -252,7 +246,7 @@ describe('a merged task gives its checkout back', () => {
     expect(seen.some((e) => e.type === 'task.alert' && e.detail.includes('could not save work state'))).toBe(true);
   });
 
-  it('removes the worktree on merge, and its branch from your list — the tip kept where Briefy reads it', async () => {
+  it('squashes by default, and removes the worktree and its branch from your list — the tip kept where Briefy reads it', async () => {
     const { repo, store, path, id } = await readyTask();
     expect(existsSync(path)).toBe(true);
     const tip = git(repo, ['rev-parse', `feat/task-${id}`]);
@@ -260,6 +254,11 @@ describe('a merged task gives its checkout back', () => {
     // The work landed in your branch; its own branch leaves `git branch` (task row 107), its tip kept in Briefy's ref.
     expect({ listed: git(repo, ['branch', '--list', 'feat/*']), kept: git(repo, ['rev-parse', `refs/briefy/tasks/${id}`]) }).toEqual({ listed: '', kept: tip });
     expect({ merged: merged.ok, there: existsSync(path), worktree: board(store, id)?.worktree }).toEqual({ merged: true, there: false, worktree: '' });
+    // One commit, one parent: what GitHub defaults to, and what one task is on the developer's branch.
+    const [landed = ''] = shape(repo);
+    expect(landed.split('|')[0]?.trim().split(' ')).toHaveLength(1);
+    expect(git(repo, ['log', '-1', '--format=%B'])).toContain('Briefy-Task: 1');
+    expect(git(repo, ['diff', '--name-only', 'HEAD~1', 'HEAD'])).toContain('WORK.md');
   });
 
   it('gives a checkout back once where a merge and the sweep it starts both ask, and never reads it half removed', async () => {
@@ -289,17 +288,22 @@ describe('a merged task gives its checkout back', () => {
     expect(board(ready.store, ready.id)?.worktree).toBe('');
   });
 
-  it('leaves /diff, /pr and the undo working after the checkout is gone', async () => {
+  it('leaves /diff, /pr and the undo working after the checkout is gone, and the undo takes back the decisions the task made', async () => {
     // The first cut of A14 broke all three: they routed through a guard that demanded a worktree, so the moment
     // the work actually landed they answered "has no work yet" — and revertMerge only runs on a merged task, so
     // it had become unreachable in every case it exists for (R20 review).
-    const { repo, store, id } = await mergedTask();
+    const { repo, store, id } = await mergedTask((r) => {
+      expect(r.store.insertMemory({ text: 'unknown codes are skipped', kind: 'decision', source: `task:${r.id}`, provenance: 'worker', why: 'it ran 3 times' }).ok).toBe(true);
+    });
     const diff = await diffOf(store, repo, id);
     expect(diff.ok).toBe(true);
     // Read through Briefy's ref, and named by the branch it was.
     expect(diff.ok && diff.value).toContain(`branch feat/task-${id}`);
     const undone = await revertMerge({ store, bus: createBus() }, repo, id);
     expect(undone.ok).toBe(true);
+    expect(undone.ok ? undone.value : '').toContain('took back 1 decision it made');
+    const left = store.byKind('decision');
+    expect(left.ok ? left.value.map((m) => m.text) : ['?']).toEqual([]);
     expect(board(store, id)?.state).toBe('done');
     // Mergeable again: the branch is back, and Briefy's ref for it gone.
     expect(git(repo, ['branch', '--list', 'feat/*'])).toContain(`feat/task-${id}`);
@@ -622,17 +626,6 @@ describe('/merge, /drop and /pr say what git actually did', () => {
     expect(left('project')).toEqual(['tmpdir is a symlink on macOS']);
   });
 
-  // Step 1 of the learning plan (2026-10-06): the undo of a merge takes back the credit the task was given at done.
-  it('takes back the decisions of a task whose merge was undone, and says so on the undo', async () => {
-    const { repo, store, id } = await readyTask();
-    store.insertMemory({ text: 'unknown codes are skipped', kind: 'decision', source: `task:${id}`, provenance: 'worker', why: 'it ran 3 times' });
-    expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
-    const undone = await revertMerge({ store, bus: createBus() }, repo, id);
-    expect(undone.ok ? undone.value : '').toContain('took back 1 decision it made');
-    const left = store.byKind('decision');
-    expect(left.ok ? left.value.map((m) => m.text) : ['?']).toEqual([]);
-  });
-
   it('drops a checkout that is already gone from disk, and stops pointing at it', async () => {
     const { store, path, id } = await readyTask();
     await rm(path, { recursive: true, force: true });
@@ -698,28 +691,34 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     return { ...ready, other: { id: added.value, path: w.path }, asker, alerts, attach, nextCard };
   };
 
-  it.each([
-    ['task', '', 'Short abcdefghijabcdefghijabcdefghijabcdefghijabcd…'],
-    ['task', `  Named\n\t ${'abcdefghij'.repeat(8)}`, 'Named abcdefghijabcdefghijabcdefghijabcdefghijabcd…'],
-    ['goal', '', 'Short abcdefghijabcdefghijabcdefghijabcdefghijabcd…'],
-  ] as const)('shows only a short label for a finished %s with name %j', async (kind, name, expected) => {
+  const LONG = 'abcdefghij'.repeat(8), SHOWN = 'abcdefghijabcdefghijabcdefghijabcdefghijabcd…';
+  const BRIEF = ` \tShort\t  ${LONG}\nConstraint: ${'keep this out of the card '.repeat(10)}\nEvidence: ${'also private to the brief '.repeat(10)}`;
+  /** The card's line on this row, with nothing of the brief's later lines anywhere on the card. */
+  const labelOn = (text: string, row: string): string | undefined => {
+    expect(text).not.toContain('Constraint:');
+    expect(text).not.toContain('Evidence:');
+    return text.split('\n').find((line) => line.startsWith(`${row}:`));
+  };
+
+  it('shows only a short label for a finished task, its name where it has one and else the start of its brief', async () => {
     const r = await dirtyPair();
-    const brief = ` \tShort\t  ${'abcdefghij'.repeat(8)}\nConstraint: ${'keep this out of the card '.repeat(10)}\nEvidence: ${'also private to the brief '.repeat(10)}`;
-    r.store.updateTask(r.id, { name, brief });
-    let id = r.id;
-    if (kind === 'goal') {
-      const goal = r.store.addGoal(brief);
-      if (!goal.ok) throw goal.error;
-      id = goal.value;
-      r.store.updateTask(r.id, { worktree: '' });
-      r.store.updateGoal(id, { state: 'merged', repo: r.repo, worktree: r.path, branch: `feat/task-${r.id}` });
-    }
+    r.store.updateTask(r.id, { name: '', brief: BRIEF });
+    r.store.updateTask(r.other.id, { name: `  Named\n\t ${LONG}`, brief: BRIEF });
     r.attach();
-    const card = await r.nextCard();
-    const prefix = `${kind} ${kind === 'task' ? '#' : ''}${id} (${kind === 'task' ? 'done' : 'merged'}):`;
-    expect(card.text.split('\n').find((line) => line.startsWith(prefix))).toBe(`${prefix} ${expected} — 1 file uncommitted: ${UNCOMMITTED} (${r.path})`);
-    expect(card.text).not.toContain('Constraint:');
-    expect(card.text).not.toContain('Evidence:');
+    const { text } = await r.nextCard();
+    expect(labelOn(text, `task #${r.id} (done)`)).toBe(`task #${r.id} (done): Short ${SHOWN} — 1 file uncommitted: ${UNCOMMITTED} (${r.path})`);
+    expect(labelOn(text, `task #${r.other.id} (done)`)).toBe(`task #${r.other.id} (done): Named ${SHOWN} — 1 file uncommitted: ${UNCOMMITTED} (${r.other.path})`);
+  });
+
+  it('shows only a short label for a finished goal', async () => {
+    const r = await dirtyPair();
+    const goal = r.store.addGoal(BRIEF);
+    if (!goal.ok) throw goal.error;
+    r.store.updateTask(r.id, { worktree: '' });
+    r.store.updateGoal(goal.value, { state: 'merged', repo: r.repo, worktree: r.path, branch: `feat/task-${r.id}` });
+    r.attach();
+    const { text } = await r.nextCard();
+    expect(labelOn(text, `goal ${goal.value} (merged)`)).toBe(`goal ${goal.value} (merged): Short ${SHOWN} — 1 file uncommitted: ${UNCOMMITTED} (${r.path})`);
   });
 
   it('says how each task ended: one you stopped is never called finished', async () => {

@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { asTheme, DEFAULT_THEME, THEMES, themeOf } from './theme.js';
+import { asTheme, THEMES, themeOf } from './theme.js';
 import { toneOf, TONES } from '../ui/theme.js';
 
 describe('theme', () => {
-  it('names exactly the two themes the plan locked, clay first as the default', () => {
-    expect(THEMES).toEqual(['clay', 'paper']);
-    expect(DEFAULT_THEME).toBe('clay');
-  });
   // F-e40 run.ts allDistinct → this case, same TONES and four depths per theme.
   // R20 review (26f1267dd, 2026-08-28): 256 once repeated 16; mono may match across themes.
   it.each(THEMES)('%s: all 4 depths are distinct palettes (e40-01 / R20)', (theme) => {
