@@ -1,0 +1,71 @@
+name: Bug
+description: Something in Briefy does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Do not paste API keys, tokens, passwords or private code, and check logs and pictures for them.
+        A security problem goes in private: [report it here](https://github.com/briefydev/Briefy/security/advisories/new).
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. Copy the exact words of an error.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: The steps from opening Briefy, with the lines you typed. Say so if it happens only sometimes.
+      placeholder: |
+        1. Open Briefy in a project with …
+        2. Type …
+        3. See …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Briefy version
+      description: What `briefy --version` prints. For a checkout, also the commit.
+      placeholder: "0.6.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - macOS
+        - Linux
+        - Windows with WSL2
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: System version
+      description: The version of macOS or the Linux distribution, the processor, and the terminal app.
+      placeholder: Ubuntu 24.04, x64, Ghostty
+  - type: input
+    id: agent
+    attributes:
+      label: Agent CLI and its version
+      description: The agent CLI the chat, task or tab ran on. Write "API key", "local model" or "none" where it was no CLI.
+      placeholder: codex 0.177.1
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A picture, a log, or the lines of `briefy doctor` that matter here. Take keys, private paths and names out first.
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Before you send it
+      options:
+        - label: I took out keys, tokens, passwords and private code.
+          required: true

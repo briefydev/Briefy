@@ -199,7 +199,9 @@ briefy from, which wins; `/models` says which is used), a local model on Ollama,
 
 ## Contributing
 
-Pull requests are welcome. On your first one, a bot asks you to sign the
+Pull requests with small fixes are welcome; for a bigger idea, open an issue first. Briefy has one maintainer, so an
+answer can take time, and not every pull request is merged. [The contributing page](.github/CONTRIBUTING.md) says how to
+set up, run and test Briefy, and how to send a change. On your first pull request, a bot asks you to sign the
 [Contributor License Agreement](.github/CLA.md) with one comment. A security problem goes in private, never in an
 issue: see [the security policy](.github/SECURITY.md).
 
