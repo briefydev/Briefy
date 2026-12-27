@@ -79,7 +79,7 @@ describe('afterConflict', () => {
     expect('retry' in next && next.retry).toContain('The owner settled it: this holds — stats.test.js asserts 2');
     expect(l.retries).toBe(1);
   });
-  it('the conflict’s prose is never cut into choices: unnamed sides leave kill, and the owner’s words', async () => {
+  it('the conflict’s prose is never cut into choices: unnamed sides leave kill, and the user’s words', async () => {
     const h = answering(bootHarness(), 'the spec holds');
     const next = await afterConflict(h, TASK, { conflict: 'the spec says X; the test conflicts with it' }, fresh());
     expect(asked(h)).toEqual([['kill']]);
@@ -94,7 +94,7 @@ describe('afterConflict', () => {
     expect(l.retries).toBe(0);
     expectUnchanged(h);
   });
-  it('asks nobody and retains nothing when nobody is there, and asks the owner however often it went back before', async () => {
+  it('asks nobody and retains nothing when nobody is there, and asks the user however often it went back before', async () => {
     const h = onGoal('go on'), spent = (): Refusals => ({ retries: KILL.verifyRetries, refused: '' });
     expect(ending(await afterConflict({ ...h, nobodyAsked: () => true }, h.task, NAMED, spent()))).toBe(`conflict: ${SAID}`);
     expect(asked(h)).toEqual([]);

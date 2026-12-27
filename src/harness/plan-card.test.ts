@@ -160,7 +160,7 @@ describe('the plan card reads its own labels as the answers they are', () => {
     expect(asked).toHaveLength(1);
   });
 
-  it('"Yes, manually approve edits" runs the plan with a card on each edit — the owner pressed 2 and got a new plan', async () => {
+  it('"Yes, manually approve edits" runs the plan with a card on each edit', async () => {
     const { out, asked } = await raised([EACH]);
     expect(asked).toHaveLength(1);
     expect(out).toEqual({ plan: PLAN, profile: 'manual' });
@@ -254,7 +254,7 @@ describe('feedback on a plan', () => {
     store.close();
   });
 
-  it('requires the goal identity and complete owner words on the event boundary', () => {
+  it('requires the goal identity and complete user words on the event boundary', () => {
     expect(stampedSchema.safeParse({ type: 'goal.owner', owner: 'keep tags', seq: 1, at: 1 }).success).toBe(false);
     expect(stampedSchema.safeParse({ type: 'goal.owner', goalId: 'g1', seq: 1, at: 1 }).success).toBe(false);
   });

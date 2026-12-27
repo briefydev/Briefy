@@ -397,7 +397,7 @@ describe('screen reducer', () => {
   });
 });
 
-describe('a restarted thread (Part B of the owner’s 2026-10-17 goal)', () => {
+describe('a restarted thread', () => {
   it('says in one line what it carried: the open ledger by kind and the turns', () => {
     const at = { candidate: 'c', held: 126_117, seq: 1, at: 0, repo: '' } as const;
     const s = reduce(initial('x'), { type: 'front.restarted', ...at, carried: 6, decisions: 7, facts: 0, asks: 2 });

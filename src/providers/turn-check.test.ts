@@ -233,7 +233,7 @@ describe('a turn-end check whose script removes and rebuilds its output folder',
 
 // The chat rewrote the script behind its typecheck so the turn would end green: the turn's end runs the one HEAD has.
 describe('a turn-end check whose own files the checkout changed', () => {
-  onHost('runs with them as HEAD has them, in a throwaway, and leaves the owner’s checkout as it stands', async () => {
+  onHost('runs with them as HEAD has them, in a throwaway, and leaves the user’s checkout as it stands', async () => {
     const cwd = await tempRepo();
     const typecheck = { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**'] };
     await commitFiles(cwd, { 'scripts/tsc.sh': 'grep -q ok types.txt\n', 'types.txt': 'ok\n' }, 'the project');
@@ -264,7 +264,7 @@ describe('a turn-end check whose own files the checkout changed', () => {
   }, 60_000);
 
   // A new file its globs match was laid into the throwaway though HEAD has none, and the check ran on it.
-  onHost('runs without a new file among them, which HEAD has none of, and leaves it in the owner’s checkout', async () => {
+  onHost('runs without a new file among them, which HEAD has none of, and leaves it in the user’s checkout', async () => {
     const cwd = await tempRepo();
     const specs = { name: 'specs', run: 'if test -e spec/new.t; then echo present; else echo absent; fi', own: ['spec/**'] };
     await commitFiles(cwd, { 'spec/a.t': 'a\n' }, 'the project');

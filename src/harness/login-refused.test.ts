@@ -229,7 +229,7 @@ describe('worker admission uses the sign-in doctor', () => {
     expect(next.asker.pending()).toEqual([]);
   });
 
-  it('keeps a restored incident behind its goal pause until the owner resumes the goal', async () => {
+  it('keeps a restored incident behind its goal pause until the user resumes the goal', async () => {
     const h = await heldRestart();
     const goal = h.store.addGoal('inspect the incident');
     if (!goal.ok) throw goal.error;
@@ -364,7 +364,7 @@ describe('worker admission uses the sign-in doctor', () => {
     } finally { await h.close(); }
   });
 
-  it('returns a granted slot when the route lapsed in the queue and preserves a queued owner pause on recovery', async () => {
+  it('returns a granted slot when the route lapsed in the queue and preserves a queued user pause on recovery', async () => {
     const h = await queuedOn({ ready: true });
     const runs = h.start(['1', '2']);
     try {
@@ -509,7 +509,7 @@ describe('worker admission uses the sign-in doctor', () => {
     } finally { diagnostic.resolve({ ready: true, line: 'worker: ready' }); await recovering; h.close(); }
   });
 
-  it('rechecks the card answer, while preserving an owner pause and a changed billing route', async () => {
+  it('rechecks the card answer, while preserving a user pause and a changed billing route', async () => {
     const h = holdsOn();
     try {
       for (const id of ['1', '2', '3']) await h.start(id, { adapter: 'codex', model: null });

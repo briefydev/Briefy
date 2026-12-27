@@ -239,7 +239,7 @@ describe('a PR Briefy did not open', () => {
     } finally { reviews.stop(); }
   });
 
-  it('is reviewed once per head, where the owner turned it on — never one Briefy opened', async () => {
+  it('is reviewed once per head, where the user turned it on — never one Briefy opened', async () => {
     const h = bootHarness();
     const { gh, posted } = fakeGh([PR, { ...PR, number: 8, head: 'def456' }]);
     h.store.keepPr('1', { repo: '/r', number: 8, url: '', base: 'main', branch: 'b', pushed: 'x', state: 'open', seen: [], tries: {}, fixing: '', answering: [] });

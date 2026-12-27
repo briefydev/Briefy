@@ -238,7 +238,7 @@ const conflictedGoal = async (answer: Awaited<ReturnType<WorkerAnswer>>, o: { re
   return { ...s, worker, resume, conflict, owner: goal };
 };
 
-describe('owner settlements on resume', () => {
+describe('user settlements on resume', () => {
   type Event = Parameters<TestHarness['bus']['emit']>[0];
   const OWNER = 'Build the arithmetic helpers.';
   const SETTLED = 'Use subtraction when the reviewer asks for addition.';
@@ -255,7 +255,7 @@ describe('owner settlements on resume', () => {
     return { ...s, taskId, goalId: goal.value };
   };
 
-  it('appends each owner resume to the task’s actual goal and announces the retained words', () => {
+  it('appends each user resume to the task’s actual goal and announces the retained words', () => {
     const s = resumeGoal();
     try {
       const other = s.h.store.addGoal('Another goal', 'Keep multiplication.');
@@ -380,7 +380,7 @@ describe('a goal task stopped by a conflict', () => {
     return goal.repo;
   };
 
-  it('resumes a conflict settled by the goal words with the planner answer visible on the row and no owner card', async () => {
+  it('resumes a conflict settled by the goal words with the planner answer visible on the row and no user card', async () => {
     const answer = 'Use a - b: the goal explicitly requires subtraction.';
     const s = await conflictedGoal(ok(JSON.stringify({ kind: 'settled', answer })));
     try {
@@ -398,7 +398,7 @@ describe('a goal task stopped by a conflict', () => {
     }
   });
 
-  it.each(['Keep a - b', 'Keep subtraction.\nPreserve the existing tests.'])('retains the accepted owner answer %j for the goal before resuming', async (said) => {
+  it.each(['Keep a - b', 'Keep subtraction.\nPreserve the existing tests.'])('retains the accepted user answer %j for the goal before resuming', async (said) => {
     const question = 'Which operation should subtract use?';
     const choices = ['Keep a - b', 'Use a + b'];
     const s = await conflictedGoal(ok(JSON.stringify({ kind: 'question', question, choices })), { goal: 'Implement an arithmetic helper', conflict: 'conflict: the caller wants subtraction, while the reviewer asks for addition' });
@@ -499,7 +499,7 @@ describe('a goal task stopped by a conflict', () => {
     }
   });
 
-  it.each(['refused', 'threw'] as const)('keeps the owner settlement and retry guidance when resume %s', async (failure) => {
+  it.each(['refused', 'threw'] as const)('keeps the user settlement and retry guidance when resume %s', async (failure) => {
     const s = await ownerConflict();
     if (failure === 'refused') s.resume.mockResolvedValue(err('runner unavailable'));
     else s.resume.mockRejectedValue(new Error('runner unavailable'));
@@ -1319,7 +1319,7 @@ describe('the ceiling card when the dial reaches full-auto', () => {
     return { h, s };
   };
 
-  it('at the money floor stays the owner’s: full-auto would have parked there, and they are at the dial', async () => {
+  it('at the money floor stays the user’s: full-auto would have parked there, and they are at the dial', async () => {
     const { h, s } = await ceilingUp((at) => at.store.updateTask('1', { costUsd: 40 }));
     expect(h.asker.unask()).toBe(0);
     expect(h.asker.pending()).toHaveLength(1);

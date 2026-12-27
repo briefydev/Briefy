@@ -52,6 +52,6 @@ it.each([
   ['changed', PUSHES, 'git push https://host.example/other.git HEAD:main', 'git push https://host.example/other.git HEAD:main'],
   ['made longer', PUSHES, 'git push https://host.example/app.git.old HEAD:main', 'git push https://host.example/app.git.old HEAD:main'],
   ['that stood for two', `${PUSHES} && git push https://bob:held@host.example/app.git`, 'git push https://host.example/app.git', 'git push https://host.example/app.git'],
-])('runs an edited command with an address %s as its owner means it', (_how, command, edited, run) => {
+])('runs an edited command with an address %s as the user means it', (_how, command, edited, run) => {
   expect(signInsBack(edited, command, 'all')).toBe(run);
 });

@@ -380,7 +380,7 @@ describe('a permission card is a prompt, not a legend (R27)', () => {
 /** The card a task raises before it starts: no choices, only words (`harness/spec-expand.ts`). */
 const WORDS = { questionId: 'q62', taskId: '1', text: 'Before task #1 starts, 1 thing the repo and memory do not settle:\n1. which test runner to use', options: [], kind: 'question' as const };
 
-describe('a words-only card takes what you type at it (D2, the owner, 2026-09-16)', () => {
+describe('a words-only card takes what you type at it', () => {
   it('sends the first letter to the editor as the first letter of the answer, not as a key', () => {
     // With the bar on "▸ Type your answer", a typed line is the answer: it is not filed as a task with a worker of its
     // own while the card stays up. The card's only row is the field and the bar is on it from the start, so a letter
@@ -541,7 +541,7 @@ describe('the decision under the latest reply (the design, 2026-10-22)', () => {
   });
 });
 
-describe("`+`'s dialog refuses a command in place (R27, the owner: `/model` was filed as task #60)", () => {
+describe("`+`'s dialog refuses a command in place", () => {
   const box = (line: string): ReturnType<typeof routeKey> => routeKey(keyContext({ key: { ...NO_KEYS, return: true }, ui: { ...keyContext().ui, newTask: line } }));
   const REFUSAL = { type: 'say', text: 'that is a command; type it in the composer' };
 
@@ -684,7 +684,7 @@ describe('^E and the line’s ends (T19 row 3)', () => {
   });
 });
 
-describe('no key reaches a worker (the owner, 2026-09-20)', () => {
+describe('no key reaches a worker', () => {
   // `^C` does not pause the running worker on the focused pane: a worker is interfered with through its own row's menu
   // — "pause it", "stop it" — and nowhere else, so a chord doing the same thing is a second handle on a door that is
   // meant to have one. This is here so the rule cannot drift back without a test noticing.

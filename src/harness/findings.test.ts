@@ -97,7 +97,7 @@ describe('the review on record', () => {
 });
 
 // A re-check must not raise again a blocker the user has decided against.
-describe('a blocker the owner overruled', () => {
+describe('a blocker the user overruled', () => {
   it('is kept on the record as set aside, says so, and blocks nothing', () => {
     const { h, id } = reviewed(FOUND);
     expect(dismissFinding({ store: h.store, curator: h.curator }, id, 1, 'the store is meant to reset')).toContain('dismissed: remove(id)');

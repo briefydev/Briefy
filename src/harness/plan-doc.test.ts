@@ -66,7 +66,7 @@ describe('the plan document', () => {
   const carrying = (line: string, finding: string): Plan['tasks'][number] => ({ line, mode: 'implement', depends_on: [], carries: [finding], files: [`src/${finding}.ts`], adapter: null });
 
   // #651 review: a typo fixed through ^G gave the task back bare, filed without the findings it was planned to carry.
-  it('gives a task line the owner edited back what its shown task carried, and the right one when another was deleted or moved', () => {
+  it('gives a task line the user edited back what its shown task carried, and the right one when another was deleted or moved', () => {
     const shown = { tasks: [carrying('fix the pane quote cut off at forty chars', 'S41'), carrying('fix the sidebar count that drops the settled slot', 'S42'), carrying('tidy the pane test names', 'S43')] };
     // Each task line less its number: the user moved the third up, deleted the first and fixed a word in the second.
     const [first, second, third] = planText('x', shown)
@@ -85,7 +85,7 @@ describe('the plan document', () => {
   });
 
   // #666 re-check: shared words matched a new line to a deleted task, which handed it that task's findings and files.
-  it('gives a line the owner typed where a task was deleted nothing of it, however many words they share', () => {
+  it('gives a line the user typed where a task was deleted nothing of it, however many words they share', () => {
     const shown = { tasks: [carrying('fix login validation', 'S41'), carrying('tidy the pane test names', 'S43')] };
     const kept = planText('x', shown).split('\n').find((l) => l.includes('tidy'));
     const back = rejoined(shown, ['# x', '', '1. **implement** · fix logout validation', kept ?? ''].join('\n'));

@@ -63,7 +63,7 @@ const reviewFixed = (h: TestHarness, reviewed = '1', fix = '3'): TestHarness => 
   return h;
 };
 
-describe('the things that mean the owner had to say something again', () => {
+describe('the things that mean the user had to say something again', () => {
   const store = () => delivered(bootHarness()).store;
 
   // What the user told reaches the task it was told to, as written; nothing reads its words into a standing line.
@@ -85,7 +85,7 @@ describe('the things that mean the owner had to say something again', () => {
 
   // The user's own merge of the fix is the acceptance: the fix task files itself for every blocker, so the filing
   // proves nothing — a wrong review would be offered as a rule before anybody read it.
-  it('reads a review gap only once the owner merged the fix it asked for, never on the filing', () => {
+  it('reads a review gap only once the user merged the fix it asked for, never on the filing', () => {
     const h = reviewFixed(delivered(bootHarness()));
     const merged: Stamped = { type: 'task.merged', taskId: '3', branch: 'fix/caret', files: [], auto: false, seq: 3, at: 3 };
     const c = candidateOf(h.store, merged);
@@ -98,7 +98,7 @@ describe('the things that mean the owner had to say something again', () => {
   });
 
   // Developer drive, 2026-12-10: a new feature in the same files came back as "#16: you changed its work after it landed".
-  it('reads a merge the owner undid', () => {
+  it('reads a merge the user undid', () => {
     const c = candidateOf(store(), { type: 'task.reverted', taskId: '1', branch: 'briefy/task-1', summary: 'the composer', seq: 4, at: 4 });
     expect(c).toMatchObject({ source: 'reversal', shall: UNDONE });
   });
@@ -108,7 +108,7 @@ describe('the things that mean the owner had to say something again', () => {
   });
 });
 
-describe('proposed once, and kept only on the owner’s y', () => {
+describe('proposed once, and kept only on the user’s y', () => {
   it('keeps the line on y, tagged with the mode and the paths', async () => {
     const h = await reverted(delivered(looped('y')));
     expect(kept(h)).toEqual([UNDONE]);
@@ -195,7 +195,7 @@ const omissionsOf = async (compile: ReturnType<typeof createCompiler>, taskId: s
   return omissions;
 };
 describe('a correction on one filing reaches the next filing’s brief (the item’s own Evidence)', () => {
-  it('carries the line the owner kept on y into the next task’s omission list', async () => {
+  it('carries the line the user kept on y into the next task’s omission list', async () => {
     const dir = await tempRepo();
     const h = looped('y');
     const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir });
@@ -312,7 +312,7 @@ describe('what the digest shows when it opens', () => {
   });
 });
 
-describe('a merge the owner undid finally says so (R29)', () => {
+describe('a merge the user undid finally says so', () => {
   // Not "the bus emits what it is told to" — **`revertMerge` emits it**, on a real repo with a real merge to undo.
   // Before this the row's summary changed and nothing said so: no client learnt of it, and the loop that learns
   // from a reversed decision had nothing to read. `bus` was already in the function's deps and unused.

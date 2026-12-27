@@ -46,7 +46,7 @@ describe('the folders briefy refuses to make a repo', () => {
     expect(refusedInit(join(home, 'desktop'), ok)).toContain('Desktop');
   });
 
-  it('refuses a folder that syncs in the background, the common sync apps’ folders among them (the owner, 2026-11-30)', () => {
+  it('refuses a folder that syncs in the background, the common sync apps’ folders among them', () => {
     for (const app of ['Dropbox', 'Nextcloud', 'SynologyDrive', 'Box', 'MEGA', 'Resilio Sync', 'Creative Cloud Files']) {
       const synced = join(home, app, 'work');
       mkdirSync(synced, { recursive: true });

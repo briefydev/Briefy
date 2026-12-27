@@ -339,7 +339,7 @@ describe('a freed slot, by rank', () => {
     expect((await released(gate, waits)).indexOf(build)).toBe(4);
   });
 
-  it('puts a task the owner names first ahead of a review, and refuses one that is not waiting', async () => {
+  it('puts a task the user names first ahead of a review, and refuses one that is not waiting', async () => {
     const { gate, store, said } = await held();
     const review = filedTask({ store }, 'review task #3', { reviewOf: '3' });
     const build = filedTask({ store }, 'add a settings screen');

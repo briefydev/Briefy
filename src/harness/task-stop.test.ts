@@ -58,7 +58,7 @@ it('refuses a stale explicit resume after a newer stop and permits the current g
 });
 
 
-it('requires the owner-facing resume and refuses its stale task snapshot', () => {
+it('requires the user-facing resume and refuses its stale task snapshot', () => {
   const s = setup();
   requestTaskStop(s, s.row(), 'first stop');
   const snapshot = s.row();

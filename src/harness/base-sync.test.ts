@@ -40,7 +40,7 @@ describe('the base, as GitHub has it', () => {
     expect(head(repo, 'origin/main')).toBe(head(other, 'HEAD'));
   });
 
-  it('fast-forwards the owner’s main after a merge on GitHub', async () => {
+  it('fast-forwards the user’s main after a merge on GitHub', async () => {
     const { repo, other } = await published();
     expect(await syncBase(repo, 'main', { mayMerge: false })).toBe('');
     expect(head(repo, 'main')).toBe(head(other, 'HEAD'));

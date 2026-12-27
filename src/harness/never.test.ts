@@ -23,7 +23,7 @@ describe('the dial moving decides what becomes of the cards already up', () => {
     };
   };
 
-  it('below full-auto nothing moves: every card is still the owner’s', async () => {
+  it('below full-auto nothing moves: every card is still the user’s', async () => {
     const h = bootHarness();
     const up = cardsUp(h);
     expect([up.moved('manual'), up.moved('auto-edits'), up.moved('plan')]).toEqual([0, 0, 0]);

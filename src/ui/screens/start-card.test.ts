@@ -167,7 +167,7 @@ describe('the start card as the real frame draws it (S205, the review of task #6
     expect([first.at, first.rows.length]).toEqual([card.at, card.rows.length]);
   });
 
-  it('at the owner’s 120x40, fits from its line down, with no bar, accept lines and all', () => {
+  it('at 120x40, fits from its line down, with no bar, accept lines and all', () => {
     const { rows } = drawnPane([CREATED, QUEUED, SLOT, SIZING, WRITING, COMPILED, WARM], { now: 23_000, size: OWNER });
     expect(rows[1]).toBe(`  ${LINE}`);
     expect(rows.join('\n')).not.toContain('│');

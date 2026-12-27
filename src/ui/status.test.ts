@@ -318,7 +318,7 @@ describe('no standing hint and no key: only news', () => {
     expect(overRoom({ attached: true }).text).not.toContain('ctrl+c');
   });
 
-  it('in a CLI you drive, says the way back to Briefy, never the board (task row 78; the owner, 2026-11-28)', () => {
+  it('in a CLI you drive, says the way back to Briefy, never the board', () => {
     expect(overRoom({ attached: true, held: true })).toEqual({ item: 'leave', text: 'ctrl+q to Briefy', short: 'ctrl+q', last: true });
     expect(statusOf(inputOf({ attached: true, held: true })).hint.text).not.toContain('board');
   });

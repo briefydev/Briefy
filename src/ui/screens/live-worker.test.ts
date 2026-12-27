@@ -35,7 +35,7 @@ const rowsOf = (tree: Tree, events: readonly Stamped[]) => callsOf(events, tree)
 /** A call's words as its row says them. */
 const wordsOf = (tool: ToolRow | undefined): string => (tool?.said ?? []).map((ph) => `${ph.doing} ${ph.on}`).join(' · ');
 
-describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)", () => {
+describe("the worker screen's timeline", () => {
   it('shows vendor output it does not model as a plain row, the same kind again straight after counted on it', () => {
     const plain = (text: string, seq: number, kind = 'system/compact_boundary'): Stamped => ({ type: 'worker.unmodeled', taskId: TASK, workerId: WORKER, kind, text, seq, at: at + seq, repo: '' });
     const rows = rowsOf(started(), [plain('{"pre":1}', 3), plain('{"pre":2}', 4), plain('a\n new  kind', 5, 'brand_new')]);
@@ -589,7 +589,7 @@ describe("a worker's plan", () => {
 
 // A settlement kept for a goal is shown on the goal's row and card (one fact, every surface): `goal.owner` carries the
 // whole of its owner words each time, so the screen keeps the last one per goal, live and read back alike.
-describe("a goal's kept owner words", () => {
+describe("a goal's kept user words", () => {
   const owner = (goalId: string, words: string, seq: number): Stamped => ({ type: 'goal.owner', goalId, owner: words, seq, at: at + seq, repo: '' });
   const settled = 'rename the rows\nYou reported a conflict: the tests need the word goal\nThe owner settled it: this holds — the rows drop it';
   const events: readonly Stamped[] = [

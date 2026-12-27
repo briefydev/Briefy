@@ -40,7 +40,7 @@ describe('E68 — a typed constraint survives every hop (M16 16.2a)', () => {
     ['e68-conflict', conflict],
     ['e68-fix-parsed', () => parseBriefLine(fix())],
     ['e68-conflict-parsed', () => parseBriefLine(conflict())],
-  ] as const)('%s — retains the owner’s constraint', (_id, hop) => {
+  ] as const)('%s — retains the user’s constraint', (_id, hop) => {
     const output = hop();
     const text = typeof output === 'string' ? output : JSON.stringify(output);
     expect(text.toLowerCase()).toContain('do not touch the fixtures');
@@ -155,7 +155,7 @@ describe('the code-made floor, kept as the spec', () => {
     { kind: 'legacy', writer: 'Writer: worker', submit: (brief: string) => brief },
     { kind: 'fix', writer: 'Writer: worker 7', submit: (brief: string) => fixLineOf({ id: '7', brief }, [{ path: 'src/todo.ts', line: 1, severity: 'must-fix', claim: 'the list is lost on reload' }]) },
     { kind: 'tailed', writer: 'Writer: worker 7', submit: (brief: string) => `${brief}\na later line` },
-  ])('writes the floor again over a carried $kind spec, keeping the owner’s lines and adding none of its own', async ({ writer, submit }) => {
+  ])('writes the floor again over a carried $kind spec, keeping the user’s lines and adding none of its own', async ({ writer, submit }) => {
     const w = world();
     const correction = 'a todo app keeps its list across a reload';
     w.h.store.insertMemory({ text: correction, kind: 'feedback', source: 'tool:t1', provenance: 'user', repo });
@@ -229,7 +229,7 @@ a later line
 });
 
 describe('the omission list', () => {
-  it('is the owner’s own corrections and nothing else — no template, never a lesson a worker wrote (row 5)', () => {
+  it('is the user’s own corrections and nothing else — no template, never a lesson a worker wrote', () => {
     const feedback = Array.from({ length: SPEC.omissions + 2 }, (_, i) => `never use any ${String(i)}`);
     const lines = floorSpec({ line: 'add a todo page with an empty state', mode: 'implement', size: 'large', doneWhen: [], checks: [], feedback }).omissions;
     expect(lines.map((a) => a.shall)).toEqual(feedback.slice(0, SPEC.omissions));
@@ -251,7 +251,7 @@ describe('the omission list', () => {
 
   // No task may be judged by a dismissal as an Omission. A dismissal is the next review's to read (`dismiss.ts`), never
   // another task's acceptance line.
-  it('never makes a dismissed finding an omission, and still makes the owner’s own correction one', async () => {
+  it('never makes a dismissed finding an omission, and still makes the user’s own correction one', async () => {
     const dir = await fixtureRepo(TODO_APP, 'init');
     const h = bootHarness();
     const curator = createCurator(h.store, h.bus, dir);

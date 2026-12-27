@@ -121,7 +121,7 @@ describe('what the judge is shown', () => {
   });
 });
 
-describe('the owner’s card, when the judge says ask', () => {
+describe('the user’s card, when the judge says ask', () => {
   it('is raised for a worker with no sandbox where the dial that asks nobody was not set at this machine, and says why; for any other, none is', async () => {
     const raised = async (lease: { readonly open?: true }): Promise<readonly unknown[]> => {
       // As the judge answers a task whose retries are spent: it asks only where somebody can be asked.
@@ -148,7 +148,7 @@ describe('the owner’s card, when the judge says ask', () => {
     expect('outcome' in next && next.outcome.ok).toBe(true);
   });
 
-  it('a line typed at the card is the retry’s note — the owner telling the worker what to do, never a kill', async () => {
+  it('a line typed at the card is the retry’s note — the user telling the worker what to do, never a kill', async () => {
     const h = bootHarness();
     answering(h, 'serve on $PORT, not 5000');
     const { judge } = judgeSaying({ recourse: { kind: 'ask' } });
@@ -158,7 +158,7 @@ describe('the owner’s card, when the judge says ask', () => {
     expect(l.retries).toBe(1);
   });
 
-  it('retry sends it back on the owner’s word; kill, or nobody answering, stops it', async () => {
+  it('retry sends it back on the user’s word; kill, or nobody answering, stops it', async () => {
     const back = bootHarness();
     answering(back, 'retry');
     const { judge } = judgeSaying({ recourse: { kind: 'ask' } });
@@ -329,7 +329,7 @@ describe('a check already red before the task began', () => {
     expect(alerts(h)).toEqual(['test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer']);
   });
 
-  it('is asked again once the owner has spoken to the task since, their words shown, and goes back where they asked for it', async () => {
+  it('is asked again once the user has spoken to the task since, their words shown, and goes back where they asked for it', async () => {
     const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(false) }), l = fresh();
     const deps = { ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true }, refused = { v: { passed: false, checks: [RED] }, report: REPORT };
     expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: ok(REPORT) });
@@ -342,7 +342,7 @@ describe('a check already red before the task began', () => {
     expect(l.wanted?.asked).toEqual({ test: true });
   });
 
-  it('shows the judge what the owner has said to the task', async () => {
+  it('shows the judge what the user has said to the task', async () => {
     const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(false) });
     h.bus.emit({ type: 'task.told', taskId: '1', text: 'also make the failing test suite green' });
     await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, fresh());
@@ -376,7 +376,7 @@ describe('an empty branch whose report claims no change, beside what its checks 
   it.each([
     ['accept', { outcome: ok(IDLE) }, [`${NOTE}; test failed the same way before this task began — ${OWNER_ACCEPTED}`]],
     [WITHDRAWN, { outcome: err('held: finished with no change — test failed the same way before this task began — the task was stopped') }, []],
-  ] as const)('is held on the owner’s card where a check is red as before the task, whatever the dial: %s', async (answer, ending, notes) => {
+  ] as const)('is held on the user’s card where a check is red as before the task, whatever the dial: %s', async (answer, ending, notes) => {
     const h = answering(bootHarness(), answer), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } }), l = fresh();
     const next = await afterRefusal({ ...h, judge, nobodyAsked: () => true, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, l);
     expect(next).toEqual(ending);
@@ -386,7 +386,7 @@ describe('an empty branch whose report claims no change, beside what its checks 
     expect(alerts(h)).toEqual(notes);
   });
 
-  it('goes back with both rows where the owner sends it back from that card', async () => {
+  it('goes back with both rows where the user sends it back from that card', async () => {
     const h = answering(bootHarness(), 'retry');
     const next = await afterRefusal({ ...h, judge: judgeSaying({}).judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, fresh());
     expect('retry' in next ? next.retry : '').toContain('- committed: nothing was committed — the branch is exactly its base, so there is nothing to merge\n- test: FAIL sum.test.mjs > adds');

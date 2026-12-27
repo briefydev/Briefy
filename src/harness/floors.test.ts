@@ -22,7 +22,7 @@ describe('the money floor', () => {
     holdSettings({});
   });
 
-  it('fires past the owner’s ceiling, and names the command that raises it', () => {
+  it('fires past the user’s ceiling, and names the command that raises it', () => {
     expect(moneyFloor(BUDGET.perGoalUsd, '')).toBeNull();
     const floor = moneyFloor(39.25, '');
     expect(floor).toMatchObject({ kind: 'money', would: `would have paid $39.25, budget is $${BUDGET.perGoalUsd.toFixed(2)}` });

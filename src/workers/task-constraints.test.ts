@@ -15,7 +15,7 @@ describe('the guarded file of Briefy’s own check', () => {
     for (const [tool, file_path] of [['Write', join(ROOT, 'src/y.ts')], ['Read', join(ROOT, 'src/x.ts')], ['Edit', '/elsewhere/src/x.ts']] as const) expect(forbid(tool, { file_path })).toBeNull();
   });
 
-  it('answers after the owner’s rules, and only for the task it was set for', () => {
+  it('answers after the user’s rules, and only for the task it was set for', () => {
     const held = taskConstraints();
     held.guard('7', 'src/x.ts');
     const call = ['Edit', { file_path: join(ROOT, 'src/x.ts') }] as const;

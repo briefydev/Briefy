@@ -70,7 +70,7 @@ const queuedOnOne = async (worker: WorkerAdapter, ids: readonly string[], heard:
   return { b: { ...b, stop: async () => { await b.stop(); await shared.value.close(); } }, runs: ids.map((id) => runner.run(id, `do thing ${id}`, 'implement')) };
 };
 
-describe('a limit the owner writes', () => {
+describe('a limit the user writes', () => {
   it('is applied on the next spawn, per repo, and read back', async () => {
     const { shared, a, b } = await twoRepos(JSON.stringify({ checks: [], limits: { here: 1 } }));
     const repoA = await attachTo(shared, a, [slowWorker(LEG_MS)]);
@@ -97,7 +97,7 @@ describe('a limit the owner writes', () => {
   });
 });
 
-describe('a limit the owner sets', () => {
+describe('a limit the user sets', () => {
   it('reads the counts and the day’s ceiling the settings keep', () => {
     holdSettings({ '': { workers: 3, dayUsd: 70 }, '/a': { here: 1 } });
     onTestFinished(() => { holdSettings({}); });
@@ -224,7 +224,7 @@ describe('a task that cannot start yet', () => {
 
   // S58 review of #648: `/first` and `task.first` were only ever called on the gate and the semaphore. Through the
   // daemon's own doors — the line typed at the front and the RPC — down boot's controls and the runner to the gate.
-  it('goes ahead of the queue when the owner types /first or calls task.first, and the rows move with it', async () => {
+  it('goes ahead of the queue when the user types /first or calls task.first, and the rows move with it', async () => {
     let free = (): void => undefined;
     const freed = new Promise<void>((resolve) => {
       free = resolve;
@@ -338,7 +338,7 @@ describe('the day’s ceiling', () => {
     await b.stop();
   });
 
-  it('is raised by the owner’s day setting', async () => {
+  it('is raised by the user’s day setting', async () => {
     const { b } = await aDollarSpent();
     liftTheDay();
     expect((await started(b)).ok).toBe(true);
@@ -390,7 +390,7 @@ describe('the day’s ceiling', () => {
 const RESETS_IN_MS = 1000;
 
 describe('a vendor that says not yet', () => {
-  it('holds a refused route for the owner, then runs on that route after its window reopens', async () => {
+  it('holds a refused route for the user, then runs on that route after its window reopens', async () => {
     const { b, seen } = await observe(quietWorker());
     if (!b.runner) throw new Error('no runner');
     // What a 429 looks like on the wire: the vendor's own rate-limit signal, with the moment it reopens.
@@ -512,7 +512,7 @@ describe('what one worker costs, once the machine has weighed one', () => {
 });
 
 // Task row 75: a lift only ever raised the day, so a lower number said in the settings was kept and changed nothing.
-describe('the day the owner sets', () => {
+describe('the day the user sets', () => {
   it('is the day setting, over the config file, lower or higher', () => {
     const dayOf = (): number => {
       const fleet = createFleet({ global: () => ({ dayUsd: 40 }), machine: ROOMY });

@@ -96,7 +96,7 @@ describe('a task an update leaves at its deadline', () => {
     } finally { save.mockRestore(); store.close(); }
   });
 
-  it('keeps an owner pause recorded while shutdown waits for the checkpoint', async () => {
+  it('keeps a user pause recorded while shutdown waits for the checkpoint', async () => {
     const store = freshStore(), { bus, seen } = recording(store);
     const id = filedTask({ store }, 'hold the checkpoint', { state: 'running' });
     const checkpoint = Promise.withResolvers<undefined>();

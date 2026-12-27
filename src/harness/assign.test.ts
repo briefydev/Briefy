@@ -439,7 +439,7 @@ describe('the light placement (P16)', () => {
     expect(assignOf([VENDOR, KEYED], 'balanced', { codex: Number.POSITIVE_INFINITY }, { worker: 'raw-openai' }).rank(taskOf(LARGE))[0]?.adapter).toBe('raw-openai');
   });
 
-  it('keeps a refused subscription on its chosen login until the owner selects another', () => {
+  it('keeps a refused subscription on its chosen login until the user selects another', () => {
     const other = declared('gemini');
     for (const load of [0, Number.POSITIVE_INFINITY]) {
       const assign = assignOf([VENDOR, other, KEYED], 'balanced', { codex: load }, { worker: 'codex' });

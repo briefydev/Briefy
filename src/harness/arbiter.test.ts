@@ -42,7 +42,7 @@ describe('gate (b): a declared check red the same way before the task began', ()
     expect(yes.prompts[0]).not.toContain('its owner has said');
   });
 
-  it('shows its model what the owner has said to the task since it was filed, as the words that win', async () => {
+  it('shows its model what the user has said to the task since it was filed, as the words that win', async () => {
     const { judge, prompts } = saying(ok('{"asked": true}'));
     await judge.wanted({ ...RED, task: 'fix the parser bug', owner: '- 10:02 you said: also make the failing test suite green' });
     expect(prompts[0]).toContain('What its owner has said to it since, which wins over the filed words:\n- 10:02 you said: also make the failing test suite green');

@@ -818,7 +818,7 @@ describe('what one plan sign-in offers (R23: the dated session list, not the pri
   });
 });
 
-describe('what a sign-in says it offers beyond the dated list (2026-09-16: "i see missing astra")', () => {
+describe('what a sign-in says it offers beyond the dated list', () => {
   afterEach(() => {
     setCatalog(EMPTY_CATALOG);
   });

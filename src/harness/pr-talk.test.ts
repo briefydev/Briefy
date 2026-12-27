@@ -109,7 +109,7 @@ describe('a reply in a thread Briefy started', () => {
   });
 
   // One teammate's sentence must not steer every later review of the repo before the user has read it.
-  it('on every other dial, waits on the owner: kept on y, and nothing any review reads on n', async () => {
+  it('on every other dial, waits on the user: kept on y, and nothing any review reads on n', async () => {
     const yes = talking({ auto: false, answer: 'y' });
     await yes.talk.look({ number: 5 });
     await settled();

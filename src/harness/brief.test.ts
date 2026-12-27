@@ -746,7 +746,7 @@ describe('buildBrief', () => {
 });
 
 // What the user said to a task after its brief rides above the brief and says it wins over its line.
-describe('the owner’s word above the brief', () => {
+describe('the user’s word above the brief', () => {
   const at = (hour: number, minute: number): number => new Date(2026, 9, 15, hour, minute).getTime();
   const said = (store: ReturnType<typeof seedStore>, e: Stamped): void => {
     store.appendEvent(e);
@@ -880,7 +880,7 @@ describe('the owner’s word above the brief', () => {
   });
 
   // A pasted log past the hard limit would fail on the vendor's "prompt too long", read as the worker's fault.
-  it('cuts the middle of owner words past the hard limit, saying how much, and keeps both ends', () => {
+  it('cuts the middle of user words past the hard limit, saying how much, and keeps both ends', () => {
     const store = seedStore([]);
     const goal = goalFor(store, '');
     store.updateGoal(goal, { owner: `FIRST LINE\n${'log line\n'.repeat(60_000)}LAST LINE` });

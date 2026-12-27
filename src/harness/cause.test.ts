@@ -124,7 +124,7 @@ describe('failuresText', () => {
 // by a review, 58 of 82 review fixes merged.
 describe('/failures days', () => {
   const DAY = 86_400_000;
-  it('measures the owner’s dependability target from stored days, including steering and work cut by restarts', () => {
+  it('measures the user’s dependability target from stored days, including steering and work cut by restarts', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = freshStore();
     let seq = 0;

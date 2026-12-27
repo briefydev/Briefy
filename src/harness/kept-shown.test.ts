@@ -42,7 +42,7 @@ describe('a reviewer is shown what Briefy kept', () => {
 
   // Were the user's 30 seconds and the 15-second film far apart in the brief, a review could pass it. What the task
   // made leads the brief, right after the user's own words.
-  it('leads the brief with what the task made, right after the owner’s own words and before the clauses and the diff', () => {
+  it('leads the brief with what the task made, right after the user’s own words and before the clauses and the diff', () => {
     const store = reviewed([FILM]);
     store.appendEvent({ type: 'task.told', taskId: '1', text: 'make it 30 seconds, not 15', seq: 2, at: 2 });
     const owner = ownersWord(store, '1'), brief = 'make a 30-second Short\nConstraint: keep the music';

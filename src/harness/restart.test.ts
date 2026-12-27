@@ -1370,7 +1370,7 @@ describe('work a restart interrupted', () => {
     pausedOutcome(FOR_AN_UPDATE), pausedOutcome(BY_A_RESTART),
     pausedOutcome(heldByTheDay('daily budget', 'raise the daily limit')),
     quotaPause(), pausedOutcome('— nobody answered its card, kept to ask again'),
-  ])('ends short jobs with %s, preserves owner holds, and asks the review again', (summary) => {
+  ])('ends short jobs with %s, preserves user holds, and asks the review again', (summary) => {
     const store = freshStore();
     const { bus, seen } = recording();
     const answerOf = (goalId: string | null) => ({ operation: 'answer', originalRequest: 'plan it', goalId, targetId: null, fixId: null, repo: null, evidence: 'plan it', inputState: {} } as const);

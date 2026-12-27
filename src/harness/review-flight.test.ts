@@ -327,7 +327,7 @@ const movedOn = async (q: { readonly repo: string }): Promise<void> => {
   await commitFiles(q.repo, { 'README.md': 'newer\n' }, 'newer work');
 };
 
-describe('a quick review the owner pauses keeps its one reader', () => {
+describe('a quick review the user pauses keeps its one reader', () => {
   it('waits through the pause with nothing started, and the resumed answer is the one verdict', async () => {
     const q = await quick();
     await q.pause();
@@ -407,7 +407,7 @@ describe('a quick review asked again that cannot answer goes to a session', () =
     await q.close();
   });
 
-  it('waits through the owner’s pause of the replay, and its resumed answer is the one verdict', async () => {
+  it('waits through the user’s pause of the replay, and its resumed answer is the one verdict', async () => {
     const q = await left();
     await q.pause(q.replay);
     await q.restart();

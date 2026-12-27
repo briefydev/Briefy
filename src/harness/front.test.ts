@@ -1136,7 +1136,7 @@ describe('local turns', () => {
   });
 });
 
-describe('delegating into a repo with no checks contract (R27, the owner: "it should be taken care by briefy")', () => {
+describe('delegating into a repo with no checks contract', () => {
   /** A repo with no declaration and nothing to detect — the case every test here is about. */
   const undeclared = async (): Promise<{ bare: string; front: Awaited<ReturnType<typeof bootedAt>> }> => {
     const bare = await tempRepo();

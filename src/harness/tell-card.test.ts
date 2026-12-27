@@ -110,7 +110,7 @@ describe('queued steering at the actual dispatch callback', () => {
     expect(heardBy(seen)).toEqual([[text], [text]]);
   });
 
-  it('does not treat incidental matching brief text as delivery of a newly queued owner message', async () => {
+  it('does not treat incidental matching brief text as delivery of a newly queued user message', async () => {
     const queue = new Map([['1', [text]]]), send = answered();
     const incidental = `The old example says: ${text}`;
     await queuedTells({ ...owedTo(), told: queue }, recording().bus, send)(task, incidental);
@@ -466,7 +466,7 @@ describe('whose words the chat’s tell carries', () => {
   });
 
   // The planner must not look the user's words up by time, or a `/plan` after a question plans the question.
-  it('hands a goal the model files the line typed this turn as the owner’s words — none on a news turn — unless named', () => {
+  it('hands a goal the model files the line typed this turn as the user’s words — none on a news turn — unless named', () => {
     const filed: (string | undefined)[] = [];
     let line = 'make snake worth replaying: a high score, p pauses, and it speeds up';
     const tasks = ownedPlans({ plan: (_goal: string, _plan: Plan, owner?: string) => { filed.push(owner); return ok({ goalId: 'g1', ack: '' }); } }, () => line);

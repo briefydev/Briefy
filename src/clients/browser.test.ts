@@ -521,7 +521,7 @@ describe('the host registration (T33, 2026-09-24)', () => {
     expect(hostDirsFor('/usr/bin/firefox', '/h', 'linux')).toEqual([]);
   });
 
-  it('registers the rest of the Chrome family — each in its own folder and Chrome\'s (2026-09-24, "whichever browser")', () => {
+  it('registers the rest of the Chrome family — each in its own folder and Chrome\'s', () => {
     const at = (app: string): readonly string[] => hostDirsFor(`/Applications/${app}.app/Contents/MacOS/${app}`, '/h', 'darwin').map((d) => d.replace('/h/Library/Application Support/', '')).filter((d) => d !== 'Google/Chrome/NativeMessagingHosts');
     expect(at('Arc')).toEqual(['Arc/User Data/NativeMessagingHosts']);
     expect(at('Vivaldi')).toEqual(['Vivaldi/NativeMessagingHosts']);

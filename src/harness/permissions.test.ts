@@ -374,7 +374,7 @@ describe('a card the dial reaching full-auto takes, and one it leaves', () => {
     expect(g.store.grants('/repo')).toEqual({ ok: true, value: [] });
   });
 
-  it('leaves a push outside the sandbox: a card on every dial, answered by the owner', async () => {
+  it('leaves a push outside the sandbox: a card on every dial, answered by the user', async () => {
     const g = gateFor('manual', null);
     const { taken, left, told } = await dialMoved(g, [PUSH, WRITE]);
     expect([taken, left]).toEqual([1, [`w1: ${PUSH.what}`]]);

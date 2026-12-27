@@ -44,7 +44,7 @@ const approve = (f: ReturnType<typeof fixture>): readonly string[] => {
 describe('immutable accepted goal parts', () => {
   // A worker cannot remove a part; the user's own stop of the part's task waives that part, and a resume of the
   // task makes it required again. Only `/kill` and the board's stop record a stop (`task-stop.ts`).
-  it('waives a part only by its owner stopping its task, and requires it again once resumed', () => {
+  it('waives a part only when the user stops its task, and requires it again once resumed', () => {
     const f = fixture();
     try {
       const [first = '', second = ''] = approve(f), owner = { store: f.store, bus: f.bus };
@@ -132,7 +132,7 @@ describe('immutable accepted goal parts', () => {
     } finally { failed.mockRestore(); f.store.close(); }
   });
 
-  it('rejects a stale approval and holds a paused owner without filing work', () => {
+  it('rejects a stale approval and holds a goal the user paused without filing work', () => {
     const f = fixture();
     try {
       expect(f.store.updateGoal(f.id, { owner: 'Import is still required, and must preserve checksums.' }).ok).toBe(true);
@@ -238,7 +238,7 @@ describe('immutable accepted goal parts', () => {
     } finally { f.store.close(); }
   });
 
-  it('refuses model-mapped waivers from generic owner steering while retaining original text', () => {
+  it('refuses model-mapped waivers from generic user steering while retaining original text', () => {
     const f = fixture();
     try {
       const ids = approve(f), history = requireGoalParts(f.store, goal(f.store, f.id)), part = `${history[0]?.key ?? ''}:2`;
@@ -377,7 +377,7 @@ describe('immutable accepted goal parts', () => {
     } finally { f.store.close(); }
   });
 
-  it('keeps an addition made under owner pause waiting for the resume, and binds a later addition to its actual intake', () => {
+  it('keeps an addition made under user pause waiting for the resume, and binds a later addition to its actual intake', () => {
     const f = fixture();
     try {
       approve(f);

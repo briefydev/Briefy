@@ -983,7 +983,7 @@ describe('arriving in a repo', () => {
     s.event(asStamped({ type: 'task.started', taskId: '52', workerId: 'w-52', adapter: 'codex', cwd: '/t', rulesHash: '', cardHash: '', reason: '', light: false }, { seq: 2, repo: '/t' }));
   };
 
-  it('keeps you on the Briefy tab when a worker starts — the board shows it (the owner, 2026-09-25)', () => {
+  it('keeps you on the Briefy tab when a worker starts — the board shows it', () => {
     const { s, fx } = arrived();
     starts(s);
     fx.run();

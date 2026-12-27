@@ -161,7 +161,7 @@ describe('a worker’s question goes to a person before its default', () => {
   it.each([
     ['the owner’s own words as they are', 'use a fixed delay for this endpoint', 'use a fixed delay for this endpoint'],
     ['the whole safest answer for the card’s short first choice', SAFEST, SUPERVISED.text],
-  ])('gives the worker %s, as the owner’s, without making a default decision', async (_, picked, told) => {
+  ])('gives the worker %s, as the user’s, without making a default decision', async (_, picked, told) => {
     const r = room();
     await r.ask();
     expect(r.reply(picked)).toBe(true);

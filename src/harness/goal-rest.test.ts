@@ -199,7 +199,7 @@ describe('a goal with nothing left but paused tasks', () => {
     s.goals.stop();
   });
 
-  it('is never carried on by anything but its owner while the owner pauses it', async () => {
+  it('is never carried on by anything but the user while the user pauses it', async () => {
     const { h, s } = await working(['add the login']);
     pause(h, '1');
     await idle(s);

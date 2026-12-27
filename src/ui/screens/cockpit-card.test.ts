@@ -223,7 +223,7 @@ const shows = (rows: readonly string[], words: readonly string[]): void => {
 /** The smallest window the journey is driven at (E90), and the one herdr's captures are gated at. */
 const SHORT = { cols: 80, rows: 24 };
 
-describe('a card that takes only words (#62, the owner)', () => {
+describe('a card that takes only words', () => {
   const on = (over: Partial<FrameInput> = {}): FrameInput => ({ ...wideFrame(), question: WORDS, ...over });
 
   it('has a row for `↵ take it` to take, with the bar on it', () => {

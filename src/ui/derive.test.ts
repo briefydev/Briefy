@@ -30,7 +30,7 @@ const empty = { fronts: null, selected: null, rows: [], answering: null, choice:
 const ON_FIELD = 3;
 
 describe('where one submitted line goes', () => {
-  it('answers a words-only card with the line typed at it, because its bar is already on the field (D2, the owner, 2026-09-16)', () => {
+  it('answers a words-only card with the line typed at it, because its bar is already on the field', () => {
     // With the bar on "▸ Type your answer", a typed line is the answer, and is not filed as a task with a worker of its
     // own. The card's only row is the field.
     expect(routeLine('vitest, the repo already has it', { ...empty, question: WORDS, attached: null, busy: false })).toEqual({ go: 'answer', id: 'q62' });
