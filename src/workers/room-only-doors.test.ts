@@ -666,6 +666,8 @@ describe('the room-only adapters', () => {
       pi: 'https://platform.claude.com/settings/keys',
       qwen: 'Alibaba Cloud Model Studio → API keys',
     });
+    // Only a CLI that holds the key itself says that its commands can read it.
+    expect(adapters.filter((a) => a.room?.login?.note !== undefined).map((a) => [a.capability.id, a.room?.masks])).toEqual([['cursor', undefined]]);
   });
 
   // The security floor (task row 26; task row 106): a CLI that runs on a key reads none of yours — it signs in no way of its

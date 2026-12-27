@@ -493,6 +493,14 @@ describe('a CLI’s sign-in, on its row', () => {
     expect((built({ ...ON, on: 'gemini' }).capsule?.under ?? []).flat().some((cell) => cell.link !== undefined)).toBe(false);
   });
 
+  // A small window cuts the form from its end: the key's field and its page stay.
+  it('says what to know before the key is made, last, only where its CLI has it', () => {
+    const NOTE = 'Make one for Briefy alone.', MAKE = 'https://example.com/keys';
+    const noted: NewPick = { ...ON, offers: [...SIGNING, { id: 'cursor', models: [], name: 'Cursor', mark: '◇', login: 'key', asks: 'a key', make: MAKE, note: NOTE }], on: 'cursor' };
+    expect(under(built(noted)).slice(-2)).toEqual(['make one: example.com/keys ↗', NOTE]);
+    expect(said(built({ ...noted, on: 'gemini' }))).not.toContain(NOTE);
+  });
+
   it('Enter sends the key with the opening, your words with it; with no key yet, says to paste it', () => {
     const pick: NewPick = { ...ON, on: 'gemini' };
     expect(routeKey(form({ ...pick, key: 'AIzaKEY' }, 'fix the login', { key: { ...NO_KEYS, return: true } }))).toEqual([{ type: 'open-room', cli: 'gemini', prompt: 'fix the login', key: 'AIzaKEY' }]);

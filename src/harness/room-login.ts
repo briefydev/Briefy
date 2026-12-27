@@ -22,7 +22,7 @@ const loginOf = (door: RoomDoor | undefined): RoomDoor['login'] => (door?.readsK
 /** The same, its version read again where that decides it: the CLI may have been updated since. */
 const loginNow = async (door: RoomDoor | undefined): Promise<RoomDoor['login']> => { if (door?.readsKey !== undefined) await tryCatch(() => door.ready()); return loginOf(door); };
 /** The key a room of this CLI opens on: the one given for its agents, else the user's own API key that its CLI reads under the
- *  same variable (`providers/keys.ts sharedKeyFor`). A room holds only a stand-in for it (`login-mask.ts`). */
+ *  same variable (`providers/keys.ts sharedKeyFor`). A room holds only a stand-in for it (`login-mask.ts`), but Cursor's holds the key itself. */
 export const roomKey = (store: Pick<Store, 'doorOf'>, door: RoomDoor | undefined, cli: AdapterId): string | null => door?.readsKey?.() === false ? null : roomToken(store, cli) ?? (door?.login === undefined ? null : sharedKeyFor(door.login.env));
 
 /** What pays for a room of this CLI, by the login it opens on: a key comes before a plan, as in `roomKey`. */
@@ -52,7 +52,7 @@ const roomLogin = async (o: { readonly asker: Pick<Asker, 'ask'>; readonly store
 };
 
 /** What the card asks, with the whole address of the page that makes one, where its vendor has one. */
-const cardAsks = (login: NonNullable<RoomDoor['login']>): string => `Paste ${login.asks.replace(/^an? /u, 'your ')}\n${login.make === undefined ? '' : `From ${login.make} · `}stays on this machine`;
+const cardAsks = (login: NonNullable<RoomDoor['login']>): string => `Paste ${login.asks.replace(/^an? /u, 'your ')}\n${login.make === undefined ? '' : `From ${login.make} · `}stays on this machine${login.note === undefined ? '' : `. ${login.note}`}`;
 
 /** A token for this CLI's rooms, from the card or the `+` form's hidden field: its shape checked, and kept sealed. */
 const keepToken = (o: { readonly store: Pick<Store, 'keepDoor'> }, door: RoomDoor | undefined, cli: AdapterId, typed: string): Result<string, string> => {
@@ -66,9 +66,9 @@ const keepToken = (o: { readonly store: Pick<Store, 'keepDoor'> }, door: RoomDoo
 
 /** Where a CLI's agents stand on a login, for the `+` form and for an opening. `{}`: ready. `signs-in`: its vendor's
  *  sign-in (`signIn`) runs before the room opens. `key`: it runs on a key you make, which the form asks for (`asks`). */
-export type RoomWay = { readonly login?: 'signs-in' | 'key'; readonly signIn?: { readonly command: string; readonly args: readonly string[]; readonly headless?: readonly string[]; /** `RoomSignIn.plan`: the screen asks your OK for it, never says you are signed out (task row 111). */ readonly plan?: string }; readonly asks?: string; readonly make?: string; /** What pays, where it is none that Briefy holds. */ readonly paid?: string };
+export type RoomWay = { readonly login?: 'signs-in' | 'key'; readonly signIn?: { readonly command: string; readonly args: readonly string[]; readonly headless?: readonly string[]; /** `RoomSignIn.plan`: the screen asks your OK for it, never says you are signed out (task row 111). */ readonly plan?: string }; readonly asks?: string; readonly make?: string; readonly note?: string; /** What pays, where it is none that Briefy holds. */ readonly paid?: string };
 
-const keyed = (door: RoomDoor | undefined, login = loginOf(door)): RoomWay => (login === undefined ? {} : { login: 'key', asks: login.asks, ...(login.make === undefined ? {} : { make: login.make }) });
+const keyed = (door: RoomDoor | undefined, login = loginOf(door)): RoomWay => (login === undefined ? {} : { login: 'key', asks: login.asks, ...(login.make === undefined ? {} : { make: login.make }), ...(login.note === undefined ? {} : { note: login.note }) });
 
 // Its login command rides every answer: a room whose CLI shows its login screen anyway signs in on it (`ui/status.ts`).
 const signInOf = (program: RoomDoor['signIn']): RoomWay => (program === undefined ? {} : { signIn: { command: program.command, args: program.args, ...(program.headless === undefined ? {} : { headless: program.headless }), ...(program.plan === undefined ? {} : { plan: program.plan }) } });

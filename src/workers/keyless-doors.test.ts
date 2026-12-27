@@ -1,5 +1,6 @@
 // Keyless rooms (task row 26): a door that masks its login hands the room a placeholder and the daemon's forwarder, and
 // never the key you gave its rooms — in no variable it is started with, and in no file of the room's home.
+// Cursor's masks none: its CLI is started with the key itself, which is still in no file of the home.
 import { describe, expect, it, vi } from 'vitest';
 import { request } from 'node:http';
 import { join } from 'node:path';

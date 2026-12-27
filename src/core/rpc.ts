@@ -227,7 +227,7 @@ export type RoomPick = { /** The conversation of yours it opens on a copy of. */
 const loginProgram = z.object({ command: z.string().min(1), args: z.array(z.string()), headless: z.array(z.string()).optional(), plan: z.string().optional() });
 /** Where a CLI's rooms stand on a login (`room-login.ts RoomWay`): absent is ready; `signs-in` runs `signIn` first; `key`
  *  takes the key `asks` names, in the form. */
-const roomWayFields = { login: exactEnum(['signs-in', 'key']).optional(), signIn: loginProgram.optional(), asks: z.string().optional(), make: z.string().optional() };
+const roomWayFields = { login: exactEnum(['signs-in', 'key']).optional(), signIn: loginProgram.optional(), asks: z.string().optional(), make: z.string().optional(), note: z.string().optional() };
 /** `task.room`'s answer where the room waits on a login (`room-login.ts roomGate`): nothing opened yet — with the CLI's
  *  adapter, as the form's offers name it, and its name as the screen says it. */
 export const roomWaits = z.object({ login: exactEnum(['signs-in', 'key']), signIn: loginProgram.optional(), asks: z.string().optional(), id: z.string(), name: z.string() });
