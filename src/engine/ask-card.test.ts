@@ -1,7 +1,6 @@
-// #62 — the card a task raises before it starts, driven the way the owner drove it: the real client loop on a
-// real terminal, the keys a hand presses. It offers no choices, only words, and `↵ take it` on its footer did
-// nothing at all — no field opened, no answer went, the card stayed, and the task waited behind it with no
-// worker in the crew for as long as the card was up.
+// The card a task raises before it starts, driven as a person drives it: the real client loop on a real terminal, the
+// keys a hand presses. It offers no choices, only words, and `↵ take it` on its footer must open the field: otherwise
+// no answer goes, the card stays, and the task waits behind it with no worker in the crew.
 import { describe, expect, it } from 'vitest';
 import { cardOf, EACH } from '../tools/site-cards.js';
 import { askedOf } from '../tools/weighed.js';
@@ -42,10 +41,9 @@ describe('a card that takes only words', () => {
   });
 
   it('takes the line typed straight into it: its bar is already on the field (D2, the owner, 2026-09-16)', () => {
-    // The owner read "▸ Type your answer" with the bar on it, typed the answer and pressed Enter — and the line
-    // was filed as task #2, the card stayed up, and a second worker was spawned for a sentence. The card's only
-    // row is the field and the bar stands on it, so typing there can mean nothing but the answer; the card
-    // has to say so before the first key, not after a ⏎ nothing on screen asked for.
+    // An answer typed under "▸ Type your answer", with the bar on it, must not be filed as a second task while the card
+    // stays up. The card's only row is the field and the bar stands on it, so typing there can mean nothing but the
+    // answer; the card has to say so before the first key, not after a ⏎ nothing on screen asked for.
     const m = raised();
     expect(m.frame().join('\n')).toContain('❯ 1. Type your answer');
     expect(m.frame().join('\n')).toContain('↵ send');

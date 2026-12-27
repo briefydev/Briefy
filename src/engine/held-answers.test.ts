@@ -1,4 +1,4 @@
-// A card answered while the daemon is away, or answered just as its socket goes, is the owner's word all the same: it
+// A card answered while the daemon is away, or answered just as its socket goes, is the user's word all the same: it
 // is held, never said back as `rejected: disconnected`, and lands once the daemon is back — once, whether the daemon
 // had read it already or not. Driven over the reconnect's own holder, the loop's own call and a daemon's own asker.
 import { describe, expect, it, vi } from 'vitest';
@@ -54,7 +54,7 @@ const cockpit = (first: FakeClient, next: () => FakeClient) => {
   let up = false;
   const r = createReconnect(holder, { session: s, again: () => Promise.resolve(up ? ok(next().client) : err('ECONNREFUSED')), say, settle: () => { sendsHeldAnswers(s, call); }, everyMs: 5 });
   s.dispatch({ type: 'local.restore', questions: [CARD] });
-  /** The owner answers the card; the answer is held, the daemon gone before it could say ok. */
+  /** The user answers the card; the answer is held, the daemon gone before it could say ok. */
   const answerHeld = async (): Promise<void> => {
     call('question.answer', answerParams(CARD, 'allow'), '#7 · allowed once');
     await vi.waitFor(() => { expect(s.state().extra.held).toHaveLength(1); }, POLL);

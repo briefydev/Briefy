@@ -1,7 +1,7 @@
-// Sign in on the fly (the owner, 2026-10-05): "a CLI that isn't signed in must never strand the user in a room". Picking
-// one with no login runs its own login first — the terminal handed to it, as you, with one line of why — and opens the
-// room once it signed in; a login you quit leaves the form as it was, nothing opened. A CLI whose rooms run on a key
-// takes it in the form. A room whose CLI shows its login screen anyway signs in on the same login, then opens again.
+// Sign in on the fly: a CLI that isn't signed in must never strand the user in a room. Picking one with no login runs
+// its own login first — the terminal handed to it, as you, with one line of why — and opens the room once it signed in;
+// a login you quit leaves the form as it was, nothing opened. A CLI whose rooms run on a key takes it in the form. A
+// room whose CLI shows its login screen anyway signs in on the same login, then opens again.
 import { describe, expect, it } from 'vitest';
 import { fakeClient } from '../evals/frame-fixture.js';
 import { ok, type Result } from '../core/result.js';

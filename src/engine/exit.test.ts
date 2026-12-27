@@ -1,6 +1,6 @@
-// `✕ exit` (the owner, 2026-10-05: "clicking on which user force quits entire briefy at once"): one press asks the daemon
-// to stop and quits, and the parting line says nothing runs on. It stands on the sidebar's foot, and back on the strip's
-// right where a folded sidebar has no room for its word (task row 70) — in view either way.
+// `✕ exit`: one press asks the daemon to stop and quits, and the parting line says nothing runs on. It stands on the
+// sidebar's foot, and back on the strip's right where a folded sidebar has no room for its word — in view
+// either way.
 import { describe, expect, it } from 'vitest';
 import { clickOn, mount, settle } from './drive-fixture.js';
 

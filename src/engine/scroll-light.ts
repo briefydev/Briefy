@@ -1,8 +1,7 @@
-// The client's own state patched, and the scroll marks that patch lit (the owner, 2026-11-11). A region's mark is
-// lit only while the region moves under your hand (`screens/scroll.ts GLOW`): the one writer of the state asks
-// `scrolled.ts` what a patch scrolled, and each such region's flash is set beside the row flashes and the pane
-// pulses (`motion.ts`), so the same clock counts it down and stops when it is out. Apart from `session.ts`, which is
-// at its line cap.
+// The client's own state patched, and the scroll marks that patch lit. A region's mark is lit only while the region
+// moves under your hand (`screens/scroll.ts GLOW`): the one writer of the state asks `scrolled.ts` what a patch
+// scrolled, and each such region's flash is set beside the row flashes and the pane pulses (`motion.ts`), so the same
+// clock counts it down and stops when it is out. Apart from `session.ts`, which is at its line cap.
 import { patchedUi } from '../ui/ui-patch.js';
 import { scrolledRegions } from '../ui/scrolled.js';
 import { GLOW, glowKey } from '../ui/screens/scroll.js';

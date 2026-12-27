@@ -1,16 +1,14 @@
-// The stall detector (2026-09-16): always on, nothing on the hot path but a subtraction, and one line in
-// `<home>/client.log` the moment the client stops keeping time. The owner's report was "sometimes it's stopped,
-// not scrolling, it's very difficult to use", and the honest answer was that nobody could say what had stopped —
-// the paint, the loop, or a call to the daemon — because nothing measured any of them while a person was using
-// it (R21: measure, never guess). Three clocks run here, each against a ceiling in `UI`:
+// The stall detector: always on, nothing on the hot path but a subtraction, and one line in `<home>/client.log` the
+// moment the client stops keeping time, so that what stopped — the paint, the loop, or a call to the daemon — is
+// measured while a person is using it, never guessed. Three clocks run here, each against a ceiling in `UI`:
 //
 //  · **lag** — a tick every `SAMPLE_MS`; the distance it lands from where it was due is how long something
 //    ran without yielding. A frame, a parse, a synchronous write to a slow terminal: all of them show here.
 //  · **input → paint** — from an input's bytes arriving to the frame for it going out. Every input schedules a
 //    paint (`loop.ts settle`), so the first paint after an input is that input's answer, and the oldest input
 //    still waiting is the one a person has been waiting on. A paint with nothing to write answers it too: the
-//    screen already says what the input asked (task row 62 — 6,564 of the owner's 6,960 lines were mouse moves
-//    held open for the next unrelated frame, p50 125 ms, which is the living tick and not a wait).
+//    screen already says what the input asked. Held open for the next unrelated frame, a mouse move would read as 125
+//    ms, which is the living tick and not a wait.
 //  · **rpc** — every call to the daemon, from the write to the answer. Nothing on the key path awaits one (R1),
 //    so a slow call never stalls a keystroke — but a pane that waits on `task.hunks` is still a pane that waits,
 //    and the line says which call and how long.

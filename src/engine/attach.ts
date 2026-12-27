@@ -94,8 +94,8 @@ export const sizedAt = (at: Ui['cockpitAt'], kept: Attachment['sizes']): Ui['coc
 export const cockpitKept = (c: Ui['cockpit'], kept: Attachment['sizes'], tree: Tree): Ui['cockpit'] => agentTabsKept(treeKept(c, kept?.tree), kept?.agents, tree);
 
 /** **A project you left, as you left it, for this session**: your draft, its tabs and what was selected. A room stays
- *  with its project (the owner, 2026-10-01), and its tab was lost on every switch: the ui was rebuilt, and coming back
- *  opened on the default layout with nothing selected — no tab showed the room and `^A a` had nothing to take. */
+ *  with its project: with the ui rebuilt on a switch and nothing kept, coming back would open on the default layout
+ *  with nothing selected — no tab showing the room and nothing for `^A a` to take. */
 export type Place = { readonly commandReads?: NonNullable<Ui['commandReads']>; readonly attached_seq: number; readonly editor: Editor; readonly cockpit: Ui['cockpit']; readonly selected: string | null; readonly boardAt: string | null; readonly room: Room; /** What it had fetched (`cacheOf`), drawn again the moment you come back, until the fresh answers land over it. */ readonly cache: Cached; /** Its checkout, as `repo.state` last described it. */ readonly repo: readonly string[] };
 
 /** The identity of a board-pane tab's retained reading. Visibility is deliberately not part of the key. */
@@ -295,10 +295,10 @@ type Begun = { readonly id: string; readonly at: number };
  *  daemon would have emitted had it lived. Nothing is written back: the transcript records what happened, and
  *  it was the reading of it that was wrong. A daemon that did not answer `status` at all is assumed busy —
  *  an ending is only invented where it is certain. */
-/** **A turn begun since this daemon started was not cut short by a stop** (the owner's run, 2026-09-26): the folder
- *  became a repo mid-turn, the client re-attached, and the old attachment's turn — still finishing, its line already
- *  sent again on the new one — read as "the daemon stopped … send the line again". Such a turn ends quietly here;
- *  only one begun before the daemon's own start (`bootAt`, 0 from an older daemon) is said to have been stopped. */
+/** **A turn begun since this daemon started was not cut short by a stop**: when the folder becomes a repo mid-turn and
+ *  the client re-attaches, the old attachment's turn is still finishing, its line already sent again on the new one,
+ *  and nothing has stopped. Such a turn ends quietly here; only one begun before the daemon's own start (`bootAt`, 0
+ *  from an older daemon) is said to have been stopped. */
 export const endings = (open: readonly Begun[], s: Pick<StatusResult, 'busy' | 'bootAt'>, last: { readonly seq: number; readonly at: number; readonly repo?: string | undefined }): readonly Stamped[] => {
   const before = (t: Begun): boolean => s.bootAt > 0 && t.at < s.bootAt;
   // A turn from before the daemon's own start is over whatever it answers now.

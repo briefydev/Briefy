@@ -1,9 +1,9 @@
-// The wheel's rows, owed and paid (T21 step 3, 2026-09-17). The owner's own trace named the cause: a trackpad
-// in Terminal.app lands its reports in chunks of one and then eight, ten to fifty milliseconds apart, and the
-// client painted every chunk the moment it came — so the pane moved one row, then eight, then eleven, then two,
-// at gaps of five to sixty milliseconds. Right arithmetic, wrong feel: the eye reads it as fluctuation.
+// The wheel's rows, owed and paid. As a trace shows, a trackpad in Terminal.app lands its reports in chunks of one and
+// then eight, ten to fifty milliseconds apart. Painted the moment each chunk comes, the pane moves one row, then eight,
+// then eleven, then two, at gaps of five to sixty milliseconds. Right arithmetic, wrong feel: the eye reads it as
+// fluctuation.
 //
-// So a report no longer moves the pane; it **owes** it rows, and the rows are paid a frame at a time on the
+// So a report does not move the pane; it **owes** it rows, and the rows are paid a frame at a time on the
 // motion clock (`loop.ts tick`, `motion.ts`): a notch or less whole, more by halves and never under a notch.
 // A lone notch of a mouse is paid the instant it arrives, as before; a burst pays out evenly over the frames it
 // takes, with a tail that eases to a stop instead of a leap. Nothing is dropped: what was owed is paid, unless
@@ -18,10 +18,10 @@ import { halfMaxes } from '../ui/screens/cockpit-sidebar.js';
 import type { Session } from './session.js';
 import type { Wheel } from './motion.js';
 
-/** Reports that came faster than frames are one stream, and a stream survives a gap this long: the owner's
- *  trackpad lands a chunk every sixteen to sixty milliseconds through one movement of the finger, and reading
- *  the chunk after a fifty-millisecond gap as a fresh notch put two rows more into that frame than the ones
- *  around it. A mouse's notches come one at a time and never inside a frame, so they never start a stream. */
+/** Reports that came faster than frames are one stream, and a stream survives a gap this long: a trackpad lands a chunk
+ *  every sixteen to sixty milliseconds through one movement of the finger, and reading the chunk after a
+ *  fifty-millisecond gap as a fresh notch would put two rows more into that frame than the ones around it. A mouse's
+ *  notches come one at a time and never inside a frame, so they never start a stream. */
 export const STREAM_MS = 100;
 const HALF = 2;
 /** How often a debt is paid: the frame of a 120 Hz display, and half the frame of a 60 Hz one. Paying a debt by halves
@@ -29,8 +29,8 @@ const HALF = 2;
  *  gone within two frames of a 60 Hz display, and each step stays as small as it was. */
 export const WHEEL_MS = 8;
 
-/** What the wheel is set to in this window (`settings-look.ts`; the owner, 2026-11-11): the rows a notch moves,
- *  and whether a long spin gathers pace. Absent, the desktop's own step, and it does. */
+/** What the wheel is set to in this window (`settings-look.ts`): the rows a notch moves, and whether a long spin
+ *  gathers pace. Absent, the desktop's own step, and it does. */
 export type Pace = { readonly rows: number; readonly boost: boolean };
 const PACE: Pace = { rows: UI.wheelLines, boost: true };
 export const paceOf = (ui: { readonly wheelRows?: number | undefined; readonly wheelBoost?: boolean | undefined }): Pace => ({ rows: Math.max(1, ui.wheelRows ?? UI.wheelLines), boost: ui.wheelBoost !== false });
@@ -84,8 +84,8 @@ export const owing = (w: Wheel, debt: { readonly id: string; readonly rows: numb
 };
 
 /** Rows a report owes a region — a pane and a sidebar half alike, by the gesture rule (a half scrolled by whole
- *  entries jumped three rows a report; the owner, 2026-09-23) — and whether it turned the wheel around on the
- *  region the last report was over. */
+ *  entries would jump three rows a report) — and whether it turned the wheel around on the region the last report was
+ *  over. */
 export const owedBy = (g: Gesture, region: { readonly id: string; readonly room: unknown }, spin: { readonly up: boolean; /** The wheel as this window is set; absent, `PACE`. */ readonly pace?: Pace }, now: number): { readonly id: string; readonly rows: number; readonly turned: boolean; readonly gesture: Gesture } => {
   const { up } = spin;
   const turned = g.key === keyOf(region.id, { up: !up });

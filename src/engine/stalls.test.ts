@@ -25,7 +25,7 @@ describe('the lag sampler', () => {
     expect(said).toEqual([]);
   });
 
-  // The owner, 2026-10-23: 106 of 122 lags that day were no frame's time, and nothing said whose they were.
+  // Most lags are no frame's time, so the line says whose they are.
   it("names the code that held the loop, read on the lag's own tick", () => {
     const said: Stall[] = [];
     let clock = 1_000;

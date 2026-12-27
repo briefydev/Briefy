@@ -1,9 +1,10 @@
-// **Sign in on the fly** (the owner, 2026-10-05: "a CLI that isn't signed in must never strand the user in a room").
-// Signing in is the first step of opening: a CLI that is not signed in its vendor's own way runs that sign-in first — as
-// you, outside the jail, on the terminal this client owns (`ui/handover.ts`, the login card's own way in, `ui/sign-in.ts`)
-// — and then the room opens. Where nothing on screen said why before it takes your browser — `/drive`, or a form's Enter
-// after a sign-in you left — one card asks first, yes or not now (`signInAsked`, the first-time walk 2026-11-28). The first CLI's lands in your own CLI, which every room reads after;
-// Codex's is Briefy's own Sign in with ChatGPT, consented once (task row 106). No login is ever copied into a room.
+// **Sign in on the fly**: a CLI that isn't signed in must never strand the user in a room. Signing in is the first step
+// of opening: a CLI that is not signed in its vendor's own way runs that sign-in first — as you, outside the jail, on
+// the terminal this client owns (`ui/handover.ts`, the login card's own way in, `ui/sign-in.ts`) — and then the room
+// opens. Where nothing on screen said why before it takes your browser — `/drive`, or a form's Enter
+// after a sign-in you left — one card asks first, yes or not now (`signInAsked`). The first CLI's lands in your own
+// CLI, which every room reads after; Codex's is Briefy's own Sign in with ChatGPT, consented once. No
+// login is ever copied into a room.
 //
 // The same login, run for a room whose CLI shows its login screen anyway — lapsed while you were away — is the bar's
 // one interruption (`ui/status.ts`): `ctrl+q l` signs in, and the room opens again on its session, on that login.

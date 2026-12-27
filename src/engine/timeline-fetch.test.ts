@@ -1,6 +1,5 @@
-// 2026-09-25 (the owner's #83): a task on screen is read back from the store once per attachment, and what the
-// socket brings while the read is out is neither lost nor drawn twice — whichever side of the answer the frame's
-// batch folds it on.
+// A task on screen is read back from the store once per attachment, and what the socket brings while the read is out is
+// neither lost nor drawn twice — whichever side of the answer the frame's batch folds it on.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -99,9 +98,8 @@ const ignoredReport = async (s: ReturnType<typeof stand>, summary: string): Prom
 };
 
 describe('a pane read back from the store', () => {
-  // 2026-10-24 (the owner: "Load ahead"): a worker opened from the board read its page at ⏎, 93-129 ms the first time.
-  // A lit row's page is read before the ⏎, and the pane opens on it: no second call, and nothing that arrived between
-  // lost.
+  // A worker opened from the board that reads its page at ⏎ takes 93-129 ms the first time. A lit row's page is read
+  // before the ⏎, and the pane opens on it: no second call, and nothing that arrived between lost.
   it.each(['worker', 'peek'] as const)('opens the %s on the page read ahead, with what arrived since, and asks the store once', async (view) => {
     const s = stand();
     s.select(null);

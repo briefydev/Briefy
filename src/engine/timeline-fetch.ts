@@ -1,10 +1,9 @@
-// A worker's pane read back from the store (2026-09-25, the owner's #83). The pane is drawn from the live stream,
-// and the connect's replay leaves the per-second stream out on purpose (`transcript.tail`), so a client that was not
-// there when a worker ran — a restart, a reconnect, a switch back — drew `nothing yet` over every call the store
-// kept. Each task on screen is read back once per attachment. What arrives while a read is out is held here and
-// folded with it by `seq` (`withHistory`): the frame's batch can fold a live event before the answer lands, or after.
-// What was read and heard is kept as the task's window, which a pane scrolled to its top pages back through
-// (`timeline-pages.ts`).
+// A worker's pane read back from the store. The pane is drawn from the live stream, and the connect's replay leaves the
+// per-second stream out on purpose (`transcript.tail`), so a client that was not there when a worker ran — a restart, a
+// reconnect, a switch back — would draw `nothing yet` over every call the store kept. So each task on screen is read
+// back once per attachment. What arrives while a read is out is held here and folded with it by `seq` (`withHistory`):
+// the frame's batch can fold a live event before the answer lands, or after. What was read and heard is kept as the
+// task's window, which a pane scrolled to its top pages back through (`timeline-pages.ts`).
 import { WORKER } from '../core/budgets.js';
 import { type Stamped, readStamped } from '../core/events.js';
 import type { Client } from '../ui/client.js';

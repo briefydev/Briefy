@@ -14,7 +14,7 @@ const ESC = String.fromCharCode(27);
 const SHIFT_TAB = `${ESC}[Z`;
 const REDRAW = String.fromCharCode(12);
 const CSI_FINAL = /[a-zA-Z]/u;
-/** The glyph the owner's terminal drew in two cells while this model counted one. */
+/** A glyph some terminals draw in two cells while this model counts one. */
 const WIDE_TO_IT = '⏸';
 const CONTINUED = '';
 /** The status line is the dock's last inner row, one above its bottom border: the air under it went on 2026-11-26. */

@@ -260,8 +260,8 @@ describe('a secret card', () => {
   });
 });
 
-// The owner, 2026-10-07: "when i am running something with "!" my shell command is vanished with no response". A
-// selected task sent the line to its worktree for the floor's own pane, which the cockpit never drew (5558be01).
+// A `!` line typed with a task selected gets its answer: sent to the task's worktree for a pane the cockpit does not
+// draw, the command would vanish with no response.
 describe('a `!` line', () => {
   it('runs in the conversation whatever is selected: echoed, a turn, never the retired floor pane', () => {
     const { s, fake, calls, echoed, run } = lines();

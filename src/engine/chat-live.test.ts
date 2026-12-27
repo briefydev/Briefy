@@ -1,5 +1,4 @@
-// The chat keeps moving while work runs (the ratified spec C1–C4; the owner 2026-09-14: "the chat is sitting
-// quietly as if nothing happened"). Driven through the real loop: what is asserted is the dock as drawn — one
+// The chat keeps moving while work runs. Driven through the real loop: what is asserted is the dock as drawn — one
 // quiet ticking line per running task, never the worker's own rows, and the same line as the digest at the end.
 import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../core/events.js';
@@ -53,7 +52,7 @@ describe('the chat while a task runs', () => {
     const m = on();
     emitted(m, ...RUNNING, ...CALLED);
     const dock = dockOf(m);
-    // Its own words once, as its title (`ui/work-title.ts`): never `#58` before them (the owner, 2026-10-29).
+    // Its own words once, as its title (`ui/work-title.ts`): never `#58` before them.
     expect(dock).toMatch(/⏺ put the limiter on the retry path/u);
     expect(dock).not.toMatch(/#58/u);
     // The live line breathes (the alive design, 2026-10-23): its star is at whichever step the clock has it.
@@ -122,12 +121,11 @@ describe('the chat while a task runs', () => {
   });
 });
 
-// **The root guard** (the alive design, 2026-10-23; the owner: "Dont fix each senario fix root cause"). Every event the
-// bus can carry is classed here by the work in progress it begins, if any — a new event fails the typecheck until it is
-// — and every phase so begun has a scene, drawn through the real client: the phase must be on the one list the loop's
-// clock reads (`live-fact.ts activitiesOf`), and the screen must carry a part that moves by the clock alone
-// (`paint/moving.ts`) and does move within a second. Three private lists of "running" once left a planning goal off all of
-// them and its screen stood still for 50 s; the worker pane's star alone left it still half a second at a time.
+// **The root guard.** Every event the bus can carry is classed here by the work in progress it begins, if any — a new
+// event fails the typecheck until it is — and every phase so begun has a scene, drawn through the real client: the
+// phase must be on the one list the loop's clock reads (`live-fact.ts activitiesOf`), and the screen must carry a part
+// that moves by the clock alone (`paint/moving.ts`) and does move within a second. Private lists of "running" could
+// each leave a phase out, and its screen would stand still.
 const BEGINS: Record<Stamped['type'], readonly Phase[]> = {
   'turn.started': ['turn'], 'turn.delta': [], 'turn.done': [], 'turn.error': [], 'turn.retry': [], 'turn.doing': [], 'turn.unmodeled': [], 'turn.thinking': [], 'turn.calling': [], 'turn.acted': [], 'task.acted': [], 'turn.picture': [], 'turn.steered': [], 'front.waiting': [],
   'tool.called': [], 'tool.result': [], 'tool.progress': [], 'chat.edited': [], 'chat.unedited': [], 'chat.ran': [], 'chat.unran': [], 'chat.repos': [], 'chat.judged': [], 'line.undone': [], 'chat.cleared': [], 'chat.followed': [], 'chat.restored': [], 'ledger.noted': [], 'ledger.marked': [],
@@ -194,7 +192,7 @@ describe('every work in progress moves (the root guard)', () => {
     const moved = [100, 300, 500, 700, 900].some((ms) => moving.some((cell) => movedCell(cell, now + ms) !== movedCell(cell, now)));
     expect(moved).toBe(true);
     // Every clock drawn for it runs between frames: a row that says `0m22s` of work under way and stands still for the
-    // second is the lag the owner saw, wherever it is drawn — the chat, the board, the bar.
+    // second reads as lag, wherever it is drawn — the chat, the board, the bar.
     const rows = Array.from({ length: grid.rows }, (_, y) => grid.cells.slice(y * grid.cols, (y + 1) * grid.cols));
     const still = rows.filter((cells) => /\b\d+m\d\ds\b/u.test(cells.map((cell) => cell.ch).join('')) && !cells.some((cell) => cell.live?.moving.kind === 'clock'));
     expect(still.map((cells) => cells.map((cell) => cell.ch).join('').replace(/\s+/gu, ' ').trim())).toEqual([]);

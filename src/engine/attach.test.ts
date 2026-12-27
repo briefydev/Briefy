@@ -50,8 +50,8 @@ describe('fetchAll', () => {
     expect(failures(replay)).toEqual([STOPPED]);
   });
 
-  // The owner's run, 2026-09-26: the folder became a repo mid-turn and the client re-attached while the old
-  // attachment was still finishing that turn — its line already sent again — and the room said the daemon had stopped.
+  // The folder becomes a repo mid-turn and the client re-attaches while the old attachment is still finishing that
+  // turn, its line already sent again: the room must not say the daemon has stopped.
   it('ends quietly a turn begun since the daemon started: another attachment is finishing it, nothing stopped', async () => {
     const BOOT = 100;
     const tail = TAIL.map((e) => ({ ...e, at: BOOT + e.seq }));

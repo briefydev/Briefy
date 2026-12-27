@@ -1,10 +1,10 @@
-// Going into a CLI you drive once the daemon has opened it — `/drive <cli>` in the composer, or `+`'s form on a CLI (the
-// owner, 2026-10-01; task row 64) — as one step, so the two ways in cannot come to differ. It opens in a tab of its
-// own, which wears its CLI's mark: `✳ #57`. It stays with its project: an answer that lands after you moved takes no
-// keys here. The CLI you were in is left the `^Q` way. The keys are its own at once and the chat folds, so it has the
-// height — one with no login to use too, where Briefy also says how to sign in (2026-10-05). The form also opens
-// here, on the CLIs the daemon's own checks said one opens on. A CLI with no login of yours signs in first, as part of
-// opening, never in the room (sign in on the fly, `room-sign-in.ts`).
+// Going into a CLI you drive once the daemon has opened it — `/drive <cli>` in the composer, or `+`'s form on a CLI —
+// as one step, so the two ways in cannot come to differ. It opens in a tab of its own, which wears its CLI's mark: `✳
+// #57`. It stays with its project: an answer that lands after you moved takes no keys here. The CLI you were in is left
+// the `^Q` way. The keys are its own at once and the chat folds, so it has the height — one with no login to use too,
+// where Briefy also says how to sign in. The form also opens here, on the CLIs the daemon's own checks
+// said one opens on. A CLI with no login of yours signs in first, as part of opening, never in the room (sign in on the
+// fly, `room-sign-in.ts`).
 import { roomClisResult, roomOpened, roomWaits, type RoomClis, type RoomPick, type RoomWaits } from '../core/rpc.js';
 import type { Result } from '../core/result.js';
 import { ctrlOf } from '../ui/keys.js';
@@ -47,8 +47,8 @@ const enterRoom = (s: Session, d: RoomDeps, opened: { readonly taskId: string; r
   // The CLI you were in is left the `^Q` way — it runs on, and knows when you were last there.
   if (was !== null && was !== taskId) d.call('task.detach', { taskId: was });
   const shown = selectedIn(newTab(st.ui.cockpit, { label }), taskId);
-  // Not signed in: its CLI has the keys all the same, for signing in happens in it (the owner, 2026-10-05: a room's tab
-  // is its CLI, `ui/room-keys.ts`), and Briefy's how-to is said in the chat and the corner — last, so the corner shows it.
+  // Not signed in: its CLI has the keys all the same, for signing in happens in it (a room's tab is its CLI,
+  // `ui/room-keys.ts`), and Briefy's how-to is said in the chat and the corner — last, so the corner shows it.
   // Words you have begun in the composer stay yours: the agent's tab is in front, and its keys are a click away.
   const typing = st.editor.text !== '';
   s.patch({ cockpit: { ...shown, dockCollapsed: !typing }, selected: taskId, attached: typing ? null : taskId, focus: typing ? 'input' : 'pty' });
@@ -358,9 +358,9 @@ export const openFromForm = (s: Session, d: RoomDeps, pick: RoomPick & { readonl
   if (form !== undefined && starting === null) s.patch({ newPick: { ...settled(form), opening: true } });
 };
 
-/** A row that left the crew — here or from another client (row 20) — takes the selection, the keys and its tabs with it:
+/** A row that left the crew — here or from another client — takes the selection, the keys and its tabs with it:
  *  the diff pane follows the selection and must not stand on a row the crew no longer draws, and a removed agent's tab
- *  on the strip was a terminal of nothing (the owner, 2026-10-05). */
+ *  on the strip would be a terminal of nothing. */
 const leftCrew = (s: Session, taskId: string): void => {
   const ui = s.state().ui;
   s.patch({

@@ -121,7 +121,7 @@ describe('createSwitch', () => {
     expect(ui.cockpitAt).toEqual({ width: 44, repos: 0, workers: 0, dock: 0, diff: null });
   });
   it('opens a project you come back to as you left it: its tabs, what was selected, its draft (2026-10-01)', async () => {
-    // Rooms stay with their project (the owner): the room's tab was lost on every switch.
+    // Rooms stay with their project: a switch does not lose the room's tab.
     const { s, switchRepo } = rig();
     const room = selectedIn(newTab(s.state().ui.cockpit), '3');
     s.updateEditor((e) => reduceEditor(e, { type: 'set', text: 'ask the room about the limiter' }));
@@ -148,7 +148,7 @@ describe('createSwitch', () => {
     stayed(d, s);
   });
   // The folder the client stands in is attached with `add` too, once it becomes a repo (`repo-events.ts`): that
-  // re-attach opened a second tab on nothing every time (the owner's `f_1`, 2026-09-16).
+  // re-attach must not open a second tab on nothing.
   it('adopts a folder it was not in, and only that one: re-attaching where it stands is not an adoption', async () => {
     const { s, adopted, switchRepo } = rig();
     await switchRepo('add /a');
@@ -462,9 +462,9 @@ describe('a project you come back to', () => {
   });
 });
 
-// §P4: the owner clicked a `missing` row and read `cannot open /Users/me/Desktop/f2: ~/Desktop/f2 could not
+// A click on a `missing` row must not read `cannot open /Users/me/Desktop/f2: ~/Desktop/f2 could not
 // be read — ENOENT: no such file or directory, scandir '/Users/me/Desktop/f2'` — the path three times, twice
-// in the operating system's words, and nothing at all about what to do next.
+// in the operating system's words, with nothing at all about what to do next.
 describe('a switch that fails says a sentence, never an errno', () => {
   it('names the folder, where it was, and the one thing that clears the row', () => {
     expect(cannotOpen('/Users/dev/Desktop/f2', "~/Desktop/f2 could not be read — ENOENT: no such file or directory, scandir '/Users/dev/Desktop/f2'", '/Users/dev')).toBe('f2 is gone from ~/Desktop — /repo archive f2 removes the row');

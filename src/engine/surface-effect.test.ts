@@ -71,8 +71,8 @@ describe('the surface fetch follows its modal', () => {
     expect(s.ui().screen).toBe(other);
   });
 
-  // The owner, 2026-10-07: `d` forgot a memory and the list went on showing it — the re-ask was the same ask, so
-  // nothing was fetched. The answer lands as a line; the list reads again on it, once the act is done.
+  // `d` forgets a memory, and the list must not go on showing it: the re-ask is the same ask, which alone fetches
+  // nothing. The answer lands as a line; the list reads again on it, once the act is done.
   it('reads an open list again when a line lands, so a forgotten memory goes from it', async () => {
     const s = stand();
     const row = (id: number): unknown => ({ id, kind: 'rule', text: `rule ${String(id)}`, source: 'turn:t1' });

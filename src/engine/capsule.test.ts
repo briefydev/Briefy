@@ -1,6 +1,6 @@
-// `+`'s glass capsule on the real client loop (the owner's design, 2026-10-13, `new-task-capsule-ui.md`): a task started
-// from it runs the very command the old box ran — by keys and by the pointer — the box holds workers and nothing else,
-// Briefy with no key gives the chip to an agent until one is saved, and the panel grows out of the bar on the clock.
+// `+`'s glass capsule on the real client loop: a task started from it runs the very command the old box ran — by keys
+// and by the pointer — the box holds workers and nothing else, Briefy with no key gives the chip to an agent until one
+// is saved, and the panel grows out of the bar on the clock.
 import { describe, expect, it } from 'vitest';
 import { asStamped } from '../core/events.js';
 import type { FrontListResult } from '../core/rpc.js';
@@ -161,7 +161,7 @@ describe('the capsule holds workers, and nothing else', () => {
 });
 
 describe('the panel moves like glass', () => {
-  // The owner, 2026-10-13: "the animation is damn slow" — seven frames, counted, took over a second on a loaded machine.
+  // By the clock and not by frames: seven frames, counted, take over a second on a loaded machine.
   it('grows out of the bar in 150 ms by the clock — a late frame skips ahead — and shrinks back the same way', () => {
     const open = targetsOf(emptyTree(), { overlay: false, lines: [], panel: true });
     const shut = { ...open, panel: false };

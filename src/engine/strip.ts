@@ -1,6 +1,5 @@
-// The tab strip scrolled by hand (the owner, 2026-10-05: "the left and right arrow icon in the tab is not working … i am
-// unable to scroll the tabs"). Its `<` and `>` were drawn and nothing answered them; the wheel over the strip moved
-// nothing. Both move it a tab at a time now, and the scroll holds until another tab comes to the front.
+// The tab strip scrolled by hand: its `<` and `>`, and the wheel over the strip, move it a tab at a time, and the
+// scroll holds until another tab comes to the front.
 import type { Cockpit } from '../ui/cockpit-tree.js';
 import { scrollStrip } from '../ui/tab-strip.js';
 import { cockpitFrom } from '../ui/screens/cockpit-live.js';

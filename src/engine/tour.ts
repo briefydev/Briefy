@@ -37,8 +37,8 @@ export const createTour = (d: Deps): Tour => {
   const start = async (): Promise<void> => {
     // The way back is a switch target: a repo by its path, a folder git has never seen by `add` — it is in no list.
     // Started again from inside the run, it is the one the run already holds: the folder the session stands in is
-    // the run's own, and `tour.start` puts that away first — Esc then took the owner to a folder that was gone, with
-    // no model and no picker (task row 55).
+    // the run's own, and `tour.start` puts that away first — Esc would then lead to a folder that is gone, with no
+    // model and no picker.
     const at = s.state().attached;
     const back = s.state().ui.tour?.back ?? (at.repo === '' ? `add ${at.folder}` : at.folder);
     s.patch({ welcome: null });

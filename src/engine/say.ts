@@ -71,8 +71,8 @@ export const attentionLine = (e: Stamped, from = ''): { readonly text: string; r
   const by = from === '' ? '' : ` in ${from}`;
   if (e.type === 'question.asked' && e.taskId !== undefined) return { text: `#${e.taskId}${by} asks a question`, short: `#${e.taskId}${by} asks`, note: 'info', card: e.questionId };
   if (e.type === 'permission.request') return { text: `#${e.taskId}${by} asks for permission`, short: `#${e.taskId}${by} asks`, note: 'info', card: e.requestId };
-  // A stop you made is no failure (T66 row 2): what you did answers in its own words, and the row says `stopped` — a red
-  // `✕ failed · killed by you` sat over a switch's own answer (the owner's "3 vertical ugly errors", task row 113).
+  // A stop you made is no failure: what you did answers in its own words, and the row says `stopped` — never a red `✕
+  // failed · killed by you` over a switch's own answer.
   return e.type === 'task.failed' && stoppedBy(e.message) === null ? { text: taskFailed(e.taskId, e.message), note: 'fail', fault: e.fault } : null;
 };
 
@@ -97,9 +97,9 @@ export const cornerAnswered = (s: Session, e: Stamped): void => {
 };
 
 /** Calls whose answer is already on screen: a turn's reaches the conversation off the bus, and the dial's is the
- *  bar and the dial dialog themselves — saying `full-auto` again for every step of ⇧⇥ stacked a card in the
- *  corner and a line in the transcript per step (the owner, 2026-09-16). A choice in the settings dialog is the
- *  same: the dialog shows the new value where the old one was, and a refusal is still said. */
+ *  bar and the dial dialog themselves — saying `full-auto` again for every step of ⇧⇥ would stack a card in the corner
+ *  and a line in the transcript per step. A choice in the settings dialog is the same: the dialog shows the new value
+ *  where the old one was, and a refusal is still said. */
 const SHOWN: ReadonlySet<string> = new Set(['turn.run', 'profile.set', 'settings.set']);
 
 /** What the corner says for an ok: `said`, the caller's own line — a card's `allowed, and remembered`, spoken once
@@ -113,10 +113,10 @@ const spoken = (method: string, value: unknown, said: string | undefined): strin
  *  and true when it said its own line instead: an answer the socket took down is held, not rejected. */
 export const createCall = (client: Pick<Client, 'call'>, say: Say, refused?: (method: string, params: unknown, error: string, said?: string) => boolean) => (method: string, params?: unknown, said?: string): void => {
   void client.call(method, params).then((r) => {
-    // A turn's failure reaches the conversation as `turn.error` off the bus; saying it again as `rejected:` was
-    // the two-line error the owner saw. The two turn.run refusals the bus does not carry are still said — and a
-    // socket that died under the line is one (T36): the line was echoed, the daemon may never have read it,
-    // and nothing else on the screen says so.
+    // A turn's failure reaches the conversation as `turn.error` off the bus; saying it again as `rejected:` would make
+    // one error two lines. The two turn.run refusals the bus does not carry are still said — and a socket that died
+    // under the line is one: the line was echoed, the daemon may never have read it, and nothing else on the
+    // screen says so.
     if (!r.ok) {
       if (refused?.(method, params, r.error, said) === true) return;
       // A settings choice refused leaves the value as it was, and says so, as the coding CLIs do: "…, so nothing changed".

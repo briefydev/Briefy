@@ -135,8 +135,8 @@ describe('motion', () => {
     expect(Object.keys(moved(SETTLED, asStamped({ type: 'task.done', taskId: '12', summary: '', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: null }, stamp)).flashes)).toEqual(['12']);
   });
 
-  // The owner, 2026-10-14: a card grows up out of the composer and back into it in about 200 ms, on the 30 fps clock,
-  // and nothing moves at rest.
+  // A card grows up out of the composer and back into it in about 200 ms, on the 30 fps clock, and nothing moves at
+  // rest.
   it('grows the card tray in 200 ms by the clock, shrinks it from as tall as it stood, and then rests', () => {
     const up = { ...still, tray: true };
     let m = trayRows(turned(SETTLED, up, 1000), 12);

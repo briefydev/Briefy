@@ -6,7 +6,7 @@ import { restoreTree } from '../ui/tree.js';
 import { estimateOf } from './readings.js';
 
 describe('the goal’s estimate on the status row', () => {
-  // The owner, 2026-12-16: `est 404k · spent 0k` stood under answers that had nothing to do with a goal paused days before.
+  // `est 404k · spent 0k` never stands under an answer that has nothing to do with a goal paused days before.
   it('is read only while a task of that goal runs', () => {
     const screen = { ...initial('x'), estimate: { goalId: 'g2', tokens: 404_000, costUsd: 3 } };
     const tree = (state: 'running' | 'done', goalId: string) => restoreTree([{ ...boardRow(0, state), goalId }]);

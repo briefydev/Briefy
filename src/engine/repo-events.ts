@@ -1,5 +1,5 @@
 // What this client does when a repo event arrives: the folder it stands in became a repo, a project left briefy
-// or came back, rows were set aside or returned. Out of `loop.ts`, which is at its line cap (R6), and one owner
+// or came back, rows were set aside or returned. Out of `loop.ts`, which is at its line cap, and one owner
 // for the four reactions that share the same three actions.
 import { basename } from 'node:path';
 import type { Stamped } from '../core/events.js';
@@ -51,7 +51,7 @@ const born = (s: Session, a: Actions, e: Extract<Stamped, { type: 'repo.initiali
   else void a.switchRepo(`add ${e.folder}`);
 };
 
-/** **The line this client sent, filed in the project made for it** (the owner, 2026-11-30): the daemon filed it there in the
+/** **The line this client sent, filed in the project made for it**: the daemon filed it there in the
  *  same call, so this window goes there once its turn is over, and sends nothing again. Every other client stays put. */
 const chosen = (s: Session, a: Actions, e: Extract<Stamped, { type: 'repo.chosen' }>): void => {
   if (e.filed !== true || !a.sentHere(e.asked)) return;
@@ -89,9 +89,8 @@ const left = (s: Session, a: Actions, e: Extract<Stamped, { type: 'repo.left' }>
   if (e.repo !== s.state().attached.folder) a.say(leftBriefy(e), e.label === undefined ? `leaving ${e.name}` : `hiding ${e.label}`, { quiet: true });
 };
 
-/** **The chat follows the sidebar** (the owner, 2026-10-13). Two windows were started in a folder that was then removed:
- *  one added another and went to it, the other kept the removed folder's chat while its sidebar listed only the new one,
- *  and a whole design conversation searched the wrong project. So whenever a folder leaves the sidebar or joins it, and
+/** **The chat follows the sidebar**. A window that keeps a removed folder's chat while its sidebar lists only another
+ *  has a conversation that searches the wrong project. So whenever a folder leaves the sidebar or joins it, and
  *  the folder this chat stands in is not listed, the chat moves to one that is — the one that joined, else the first —
  *  and says so. A set-aside is no folder, and nothing moves while the sidebar lists none. */
 type Moved = Extract<Stamped, { type: 'repo.left' | 'repo.joined' }>;

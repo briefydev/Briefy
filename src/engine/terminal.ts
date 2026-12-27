@@ -18,11 +18,11 @@ const ALT_OFF = `${CSI}?1049l`;
 /** The screen wiped and the cursor home: the page a handed program starts on. */
 const WIPED = `${CSI}H${CSI}2J`;
 const CURSOR_SHOW = `${CSI}?25h`;
-/** **No wrap at the right edge while the screen is ours** (the owner, 2026-10-14). The painter places every run at its
- *  own row and column, so it never needs the terminal to wrap; with wrap on, one glyph the terminal draws a cell wider
- *  than we count pushes a row past the edge, and on the last row that scrolls the whole screen up a line under a
- *  painter that writes only what changed — the owner's screen after a stop: the tab strip twice, the row under a row
- *  drawn over it. Off, a row too wide only overwrites the last column. On again before the screen is handed back. */
+/** **No wrap at the right edge while the screen is ours**. The painter places every run at its own row and column, so
+ *  it never needs the terminal to wrap; with wrap on, one glyph the terminal draws a cell wider than we count pushes a
+ *  row past the edge, and on the last row that scrolls the whole screen up a line under a painter that writes only what
+ *  changed: the tab strip twice, a row drawn over the row under it. Off, a row too wide only overwrites the last
+ *  column. On again before the screen is handed back. */
 const WRAP_OFF = `${CSI}?7l`;
 const WRAP_ON = `${CSI}?7h`;
 const PASTE_ON = `${CSI}?2004h`;
@@ -94,8 +94,8 @@ export type TermOptions = {
   /** Push the kitty keyboard protocol where the terminal may speak it; harmless where it does not. */
   readonly kitty: boolean;
   /** The room's ground as `#rrggbb`: the terminal's own background is set to it while Briefy has the screen, so
-   *  the window's padding outside the cell grid wears the same colour (the owner, 2026-09-02), and reset after.
-   *  Terminals that do not take OSC 11 ignore it. */
+   *  the window's padding outside the cell grid wears the same colour, and reset after. Terminals that do not take OSC
+   *  11 ignore it. */
   readonly ground?: string;
 };
 export const OSC = '\u001b]';
@@ -166,9 +166,9 @@ export const openTerminal = (io: TermIo, o: TermOptions): Term => {
   const onExit = (): void => {
     leave();
   };
-  // **A hang-up exits, whatever the gone terminal says** (2026-10-14): on SIGHUP the tty is revoked, the modes written
-  // back to it throw EIO, and `process.exit` after them never ran — the bug survivor kept the client up, drawing to
-  // nobody and asking the daemon for frames: the owner's pids 29345, 44593 and 80406 outlived their windows by days.
+  // **A hang-up exits, whatever the gone terminal says**: on SIGHUP the tty is revoked and the modes written back to it
+  // throw EIO. A `process.exit` after them would never run, and the bug survivor would keep the client up for days,
+  // drawing to nobody and asking the daemon for frames.
   const onSignal = (): void => {
     attempt(leave);
     process.exit(1);

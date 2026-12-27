@@ -194,9 +194,9 @@ describe('session.reattach', () => {
 
 describe('the first-run picker across a re-attach', () => {
   it('stays closed once this client closed it: whether it is open is the client’s, like the layout', () => {
-    // The owner's night (2026-09-16): the picker at boot, Esc, a task line on an empty folder — the folder is born
-    // a repo, the client re-attaches, and the daemon still says no front was chosen. The picker came back under
-    // the card that had just arrived, invisible, and ate every letter typed at the card.
+    // The picker at boot, Esc, a task line on an empty folder — the folder is born a repo, the client re-attaches, and
+    // the daemon still says no front was chosen. The picker must not come back under the card that has just arrived,
+    // invisible, and eat every letter typed at the card.
     const fake = fakeClient(() => null);
     const firstRun = frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: false });
     const s = createSession({ client: fake.client, caps: TEST_CAPS, ...attachment('/tmp/f_new', 'fake:one'), fronts: firstRun }, { cols: 120, rows: 40 });

@@ -1,8 +1,8 @@
-// The wheel's two axes over the diff (2026-09-25, `diff-slide.ts`). The diff is the one region whose code slides
+// The wheel's two axes over the diff (`diff-slide.ts`). The diff is the one region whose code slides
 // sideways, so it is the one region where a report's axis matters — and a trackpad's two-finger scroll is never
-// on one axis alone: a scroll down lands sideways reports among its own (T52, the owner's recording), and a swipe
-// along a line lands downward ones among its own. Paid as they came, reading down a change would nudge its code
-// sideways, and reading along a line would nudge it down.
+// on one axis alone: a scroll down lands sideways reports among its own, and a swipe along a line lands downward ones
+// among its own. Paid as they came, reading down a change would nudge its code sideways, and reading along a line would
+// nudge it down.
 //
 // So a gesture over the diff belongs to **the axis most of its last few reports are on**, and a report on the
 // other axis is drift: consumed, and nothing moves. The first report of a gesture — after a pause of

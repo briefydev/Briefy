@@ -249,11 +249,10 @@ export const splitter = (): ((bytes: string, see: (sequence: string) => void) =>
 };
 
 /** Every frame the client writes, read as a terminal draws it and checked as it lands — mid-animation ones too, so a row
- *  drawn twice for a moment fails where the last frame is right (the owner's rows drawn twice and spilled, 2026-10-24).
- *  A write is broken where the terminal's screen is not the frame the loop planned (a cell spilled, a row the diff left
- *  behind), or where a row the case means `once` is on it twice or above one listed before it — `once` is top to bottom.
- *  Armed before what it watches; what was written before it is read first, write by write, including between-frame
- *  controls whose effects replay does not model. This extends g145's guard with a test-only byte observer. */
+ *  drawn twice for a moment fails where the last frame is right. A write is broken where the terminal's screen is not
+ *  the frame the loop planned (a cell spilled, a row the diff left behind), or where a row the case means `once` is on
+ *  it twice or above one listed before it — `once` is top to bottom. Armed before what it watches; what was written
+ *  before it is read first, write by write, including between-frame controls whose effects replay does not model. */
 export const everyFrame = (m: Mounted, once: readonly string[]): { readonly writes: () => number; readonly broken: () => readonly string[] } => {
   let size = m.term.size();
   const screen = createTerminal(size);

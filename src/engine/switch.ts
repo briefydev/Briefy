@@ -61,10 +61,10 @@ const found = async (client: Client, target: string, here: string, there: There 
   return { path };
 };
 
-/** What a switch that failed says. **Never an errno and never a `scandir` path** (R17, §P4): the owner clicked
- *  a row and read `cannot open /Users/me/Desktop/f2: ~/Desktop/f2 could not be read — ENOENT: no such file or
- *  directory, scandir '/Users/me/Desktop/f2'` — the same path three times, twice in the operating system's
- *  own words, and nothing at all about what to do next.
+/** What a switch that failed says. **Never an errno and never a `scandir` path**: not `cannot open
+ *  /Users/me/Desktop/f2: ~/Desktop/f2 could not be read — ENOENT: no such file or directory, scandir
+ *  '/Users/me/Desktop/f2'` — the same path three times, twice in the operating system's own words, with nothing at all
+ *  about what to do next.
  *
  *  The folder being gone is the case worth its own sentence, because there is something to do about it. Every
  *  other reason keeps the daemon's own sentence, which already names the folder — it is only stripped of the
@@ -74,8 +74,8 @@ export const cannotOpen = (path: string, error: string, home: string = homedir()
   there !== undefined || existsSync(path) ? `${basename(path) || path} did not open${there === undefined ? '' : ` on ${there.target}`} — ${plainly(error, path)}` : goneFrom(path, home);
 
 /** Adopted means new to this session. The folder it already stood in is attached with `add` too — once it is a
- *  repo (`repo-events.ts born`) — and that re-attach opened a second tab on nothing, every time (the owner's
- *  `f_1`, 2026-09-16): a folder you were in is not one you just added. */
+ *  repo (`repo-events.ts born`) — and that re-attach must not open a second tab on nothing: a folder you were in is not
+ *  one you just added. */
 const adopts = (target: string, was: string, a: { readonly repo: string; readonly folder?: string }): boolean => target.startsWith(ADD) && (a.folder ?? a.repo) !== was;
 
 /** A folder this session stood in, named by its path: its room was kept when it was left (`attach.ts Place`), so a

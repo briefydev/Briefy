@@ -1,18 +1,16 @@
-// The input trace (T21, 2026-09-17): sixty seconds of exactly what the terminal sent and how long every frame
-// took, written to `<home>/input.trace` when the client is started with `BRIEFY_TRACE_INPUT=1`. The owner's
-// scroll "fluctuates" on their machine and not on the stand, and a week of fixes was aimed at guesses (R21:
-// measure, never guess). This is the measurement: every input chunk as it arrived, with a microsecond stamp,
-// so the gesture — a wheel's momentum burst, a trackpad's flick, a notch — is kept with its own timing; every
-// frame's three numbers (`stalls.ts`: plan · compose+diff · write) so a slow terminal can be told from a slow
-// frame; and the terminal's own answers (DEC 2026, the pointer protocol) so the first question is answered.
+// The input trace: sixty seconds of exactly what the terminal sent and how long every frame took, written to
+// `<home>/input.trace` when the client is started with `BRIEFY_TRACE_INPUT=1`. A scroll can fluctuate on a person's
+// machine and not on the stand, and this measures it instead of guessing: every input chunk as it arrived, with a
+// microsecond stamp, so the gesture — a wheel's momentum burst, a trackpad's flick, a notch — is kept with its own
+// timing; every frame's three numbers (`stalls.ts`: plan · compose+diff · write) so a slow terminal can be told from a
+// slow frame; and the terminal's own answers (DEC 2026, the pointer protocol) so the first question is answered.
 // E77 replayed the file on its stand until it was retired.
 //
 // Nothing here is on the hot path but a push onto an array: the file is written on a timer, and synchronously
 // then, so a client that dies loses at most a quarter-second of trace. The reader is the tests' (`trace-fixture.ts`), beside the
 // writer so the grammar is read in one place: a line is `i <µs> <bytes as JSON>`, `f <µs> <plan> <paint> <write>` in ms,
-// `r <µs> <reply as JSON>`, or `s <µs> <cols>x<rows>` for a resize — the owner's first trace (2026-09-17) was
-// captured in a window that grew from 120x30 to past 163x41 three seconds in, and without the line the stand
-// replayed it at 120x30, where most of the gesture fell outside the screen and was judged on nothing; the
+// `r <µs> <reply as JSON>`, or `s <µs> <cols>x<rows>` for a resize — without it, a trace from a window that grew would
+// replay at its first size, where most of the gesture falls outside the screen and is judged on nothing; the
 // header and the end line open with `#`.
 import { appendFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';

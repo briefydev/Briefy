@@ -70,10 +70,9 @@ const placed = (out: Cell[], at: number, g: string, o: { readonly span: Span; re
 /** One row of the plan into `cols` cells: the spans left to right, cut at a cell at the edge, the rest of the
  *  row on its ground. */
 /** One column of the row's own surface on each side: text never touches the window's edge, and a raised bar
- *  still runs full-bleed (the owner, 2026-09-02: "the texts are touching the edge"). The planner is given the
- *  width between the gutters; the grid is the terminal's. A row that says `bleed` keeps no gutter at all — the
- *  floor's rows do, so the rail's block is the window's own left edge (the owner, 2026-09-06: "i still see a gap
- *  from left side of the pane item"). The room, where the gutter is what keeps prose off the glass, is unchanged. */
+ *  still runs full-bleed. The planner is given the width between the gutters; the grid is the terminal's. A row that
+ *  says `bleed` keeps no gutter at all — the floor's rows do, so the rail's block is the window's own left edge. The
+ *  room keeps its gutter, which is what keeps prose off the glass. */
 export const GUTTER = 1;
 const SIDES = 2;
 /** Both gutters: what the planner's width is short of the terminal's. */

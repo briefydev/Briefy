@@ -1,7 +1,5 @@
-// A client whose daemon went away says so and comes back (T36, tasks 2026-09-20). The owner's `briefy` screen,
-// open since 14:52, held its last frame for an hour after `dev:restart` had started a second daemon and the
-// first had exited under it: `lsof` showed no socket at all, `client.log` showed every call since pending for
-// ever, and the screen kept drawing "2 awaiting you" — the ghost's state — while "open linkedin.com" was echoed
+// A client whose daemon went away says so and comes back. When its daemon exits under it, a client is left with no
+// socket, every call pending for ever, and a screen that keeps drawing the ghost's state while a typed line is echoed
 // and never sent. Two things here.
 //
 // The **holder**: the `Client` the session is handed is not the socket but a box around one. The listeners are
@@ -12,7 +10,7 @@
 // and queues what is typed (`lines.ts`), the socket is opened again every `CLIENT.reconnectMs`, and on success
 // the session re-attaches its folder and re-runs the attach fetches (`attach.ts fetchAttachment`) — the same
 // rebuild a repo switch lands (`switch.ts landed`) — so the screen is the daemon's state again, never the ghost's.
-// Until they answer the room stays as it was last drawn, and an answer that missed a read never wipes it (S17).
+// Until they answer the room stays as it was last drawn, and an answer that missed a read never wipes it.
 import { CLIENT } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { randomUUID } from 'node:crypto';
@@ -288,9 +286,8 @@ export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () =>
         opened.value.close();
         return;
       }
-      // What the next socket says is held until the room has caught up (2026-10-24, the owner's rows drawn twice and
-      // out of place): fanned at once, a kept event moved the marks past what was kept while away, and the loop drew it
-      // ahead of the read and again from the read.
+      // What the next socket says is held until the room has caught up: fanned at once, a kept event would move the
+      // marks past what was kept while away, and the loop would draw it ahead of the read and again from the read.
       // A daemon answers: Briefy is not stopped, whatever its answer for this folder turns out to be (`stopped.ts`).
       dead = false; holder.swap(opened.value, true); stop.knocked(null);
       await landNext();
@@ -317,10 +314,10 @@ export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () =>
     s.setExtra((x) => ({ ...x, daemonBusy }));
     d.settle();
   };
-  /** **The crew checked against the daemon's board** (S208): the owner's client, connected all along, drew task 693
-   *  working for an hour after the daemon had merged it. Every `checkMs` and on focus the board is read; where the
-   *  tree differs, one line says what and the room is drawn again by the refresh above — never a second path. A
-   *  window on older code than its daemon is the likeliest why, and is said once. */
+  /** **The crew checked against the daemon's board**: a client connected all along can still draw a task working after
+   *  the daemon has merged it. Every `checkMs` and on focus the board is read; where the tree differs, one line says
+   *  what and the room is drawn again by the refresh above — never a second path. A window on older code than its
+   *  daemon is the likeliest why, and is said once. */
   let checking = false;
   let toldOlder = false;
   const occupied = (): boolean => stopped || trying || checking || rereading !== null || s.state().extra.gone || toldOlder;

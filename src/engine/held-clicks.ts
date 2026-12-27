@@ -44,8 +44,8 @@ export const heldClicks = (s: Pick<Session, 'state'>, d: Deps): HeldClicks => {
       if (id === tabOf(c).id) return d.patch(selectTab(c, id));
       lookAway(null);
       d.patch(selectTab(c, id));
-      // **A room's tab, clicked, is the room** (the owner, 2026-10-01: "unable to type inside the room"): the click
-      // that left it the `^Q` way used to bring you back to a CLI whose keys were nobody's, under Briefy's composer.
+      // **A room's tab, clicked, is the room**: with the room left the `^Q` way, a click that did not give the keys
+      // back would leave you on a CLI whose keys are nobody's, under Briefy's composer.
       const room = workerOfTab(s.state().ui.cockpit);
       if (room !== null && s.state().ui.attached === null && openRoom(s.state().tree.tasks[room])) d.enter(room);
       return true;

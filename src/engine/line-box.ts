@@ -1,10 +1,9 @@
-// The rename box, the tell box (task row 113; the owner, 2026-10-09: "rename should also happen through a modal") and the
-// branch box (task row 123): `+`'s box asking one line about a task — your name for it, filled with the one it has or one
-// to take, words to tell it, or the branch it lands on, filled with the one it lands on now — where `^A ,` and the row
-// menu's `rename it` and `tell it something` left a half-written `/rename` or `/tell` in the composer. Enter asks the
-// daemon; the box closes on its answer and says it — and asks again what it was opened from, the merge box — or keeps
-// your line with why not. And the folder box (task row 127): with the daemon on another machine, the path of a folder to
-// add there — where the line was left in the composer to finish — run as the picker runs a folder it was given.
+// The rename box, the tell box and the branch box: `+`'s box asking one line about a task — your name for it, filled
+// with the one it has or one to take, words to tell it, or the branch it lands on, filled with the one it lands on now
+// — so `^A ,` and the row menu's `rename it` and `tell it something` leave no half-written `/rename` or `/tell` in the
+// composer. Enter asks the daemon; the box closes on its answer and says it — and asks again what it was opened from,
+// the merge box — or keeps your line with why not. And the folder box: with the daemon on another machine, the path of
+// a folder to add there, run as the picker runs a folder it was given.
 import { renameFill } from '../core/task-name.js';
 import { confirmOf } from '../ui/confirm.js';
 import { ADD_FOLDER } from '../ui/keymap-cockpit.js';

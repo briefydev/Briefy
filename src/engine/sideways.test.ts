@@ -1,7 +1,6 @@
-// The wheel's other axis over the diff (2026-09-25, the owner: "scroll horizontally only if something is growing
-// horizontally"). A trackpad's sideways swipe — or shift and a mouse's wheel — slides the diff's code where a line
-// in view runs past the pane, and moves nothing where nothing is cut; drift from the other axis never moves
-// anything. Driven through the pointer the client wires, on the clock the pointer reads.
+// The wheel's other axis over the diff. A trackpad's sideways swipe — or shift and a mouse's wheel — slides the diff's
+// code where a line in view runs past the pane, and moves nothing where nothing is cut; drift from the other axis never
+// moves anything. Driven through the pointer the client wires, on the clock the pointer reads.
 import { describe, expect, it } from 'vitest';
 import { pointerStand, rectsIn, sgrReport, taskStarted } from './loop-fixture.js';
 import { axisTakes, NO_AXIS } from './sideways.js';
@@ -31,7 +30,7 @@ const TASK = '7';
 const START = 'banner = ';
 const END = 'THE-END';
 /** One line far wider than the pane, at the top of the change; the rest all fit. Context: a changed line is never
- *  cut, it wraps (the owner, 2026-11-28), so a line that runs past the edge and slides is one that only places it. */
+ *  cut, it wraps, so a line that runs past the edge and slides is one that only places it. */
 const LONG = ` const ${START}'${'x'.repeat(150)}${END}'`;
 const hunks = (o: { readonly long: boolean }): readonly ReviewHunk[] => [
   { index: 0, file: 'src/long.ts', added: 2, removed: 0, at: 1, lines: [o.long ? LONG : '+const banner = 1', '+short'] },

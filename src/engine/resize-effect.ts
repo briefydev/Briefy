@@ -1,13 +1,11 @@
-// The attached worker's terminal follows its pane (17.3; rooms P1a, task row 15 — the reference's R8 and F11). The
-// size went out 200 ms after the pane's last change, so with `stty` and the program's repaint a resized pane drew
-// the old screen, cut at its edge or beside a margin, for about 0.3 s. Now the first change goes at once, a drag's
-// changes at most one a frame, and the size the drag rests on last: the program has its new size by the next frame,
-// and is never left wider than its pane. Its own file because `effects.ts` is at the 300-line rule.
+// The attached worker's terminal follows its pane. Sent only 200 ms after the pane's last change, the size would leave
+// a resized pane on the old screen, cut at its edge or beside a margin, for about 0.3 s. So the first change goes at
+// once, a drag's changes at most one a frame, and the size the drag rests on last: the program has its new size by the
+// next frame, and is never left wider than its pane. Its own file because `effects.ts` is at the 300-line rule.
 //
-// **Told until it is so** (the owner, 2026-10-14: "one never faces any scrolling issue ever"): task 187, switched
-// from Codex to another CLI, ran at the default 78×40 under a 55×35 pane — the new terminal never heard its pane's
-// size, and a full-screen CLI that asked for the mouse holds the wheel, so the header cut off above it could not be
-// scrolled to. A terminal whose own size (its last frame's) is not its pane's is told again, whatever left it so —
+// **Told until it is so**: a task switched to another CLI has a new terminal that has not heard its pane's size, and a
+// full-screen CLI that asked for the mouse holds the wheel, so a header cut off above it could not be scrolled to. A
+// terminal whose own size (its last frame's) is not its pane's is told again, whatever left it so —
 // asked on every pane change and every screen that lands (`effects.ts` hands the fetch this effect).
 import { FRAME_MS } from '../ui/coalesce.js';
 import type { Client } from '../ui/client.js';

@@ -1,8 +1,7 @@
-// `✕ exit` on the tab strip (2026-10-05): Briefy stopped whole, in one press. The owner: "clicking on which user force
-// quits entire briefy at once". `^C ^C` leaves Briefy with its agents running on in the daemon (`parting.ts`); this asks
-// the daemon to go as well — every agent's CLI ends with its session kept, to open again on it with the next `briefy`,
-// and Briefy's own workers pause where they stand, resumable — then the screen is yours. A daemon that does not answer
-// is never waited on.
+// `✕ exit` on the tab strip: Briefy stopped whole, in one press. `^C ^C` leaves Briefy with its agents running on in
+// the daemon (`parting.ts`); this asks the daemon to go as well — every agent's CLI ends with its session kept, to open
+// again on it with the next `briefy`, and Briefy's own workers pause where they stand, resumable — then the screen is
+// yours. A daemon that does not answer is never waited on.
 import { sleep } from '../core/time.js';
 import type { Client } from '../ui/client.js';
 import type { Say } from './say.js';

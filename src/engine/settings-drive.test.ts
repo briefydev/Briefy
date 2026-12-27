@@ -1,6 +1,6 @@
-// The settings dialog driven the way the owner drives it (2026-10-01): the real client loop on a terminal, real SGR
-// reports, and the claim every pointer case here makes (M1) — **a click and the key do the same thing**, asserted as
-// the same call reaching the daemon from two mounts, one driven each way.
+// The settings dialog driven as a person drives it: the real client loop on a terminal, real SGR reports, and the claim
+// every pointer case here makes — **a click and the key do the same thing**, asserted as the same call reaching
+// the daemon from two mounts, one driven each way.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { writeConfig } from '../core/config.js';
 import { paths } from '../core/paths.js';
@@ -113,7 +113,7 @@ describe('the settings dialog, driven', () => {
     expect(screen(m)).not.toContain('fast mode');
   });
 
-  // Task row 127 (the owner, 2026-10-10): "it should show composer inside the modal and not take a user to briefy composer".
+  // A line is typed inside the dialog, never in Briefy's composer.
   /** The rules tab open on a daemon standing as `o` says, and `merge into` typed: its row, ↵, the branch, ↵. */
   const intoTyped = async (o: Parameters<typeof mount>[0], branch: string): Promise<Mounted> => {
     const m = mount(o);

@@ -1,5 +1,5 @@
-// The first run with a plan sign-in (owner, 2026-10-01): no picker, the ticked row kept and said once. What
-// still asks: a default on an api key or on this machine, and a list already chosen is left alone.
+// The first run with a plan sign-in: no picker, the ticked row kept and said once. What still asks: a default on an api
+// key or on this machine, and a list already chosen is left alone.
 import { describe, expect, it } from 'vitest';
 import { keepSignedIn } from './picks.js';
 import { frontList } from '../evals/frame-fixture.js';

@@ -1,10 +1,8 @@
 // A region scrolled back stays on its row while rows arrive under it — in **every frame that is painted**, not
-// only in the frame after the next settle (§2, §8, row 18 of 2026-09-16). The anchor ran at the head of a
-// settle, and a settle follows an input or a batch of events; but a worker's screen lands from the daemon on a
-// promise and paints at once, `say` puts a line in the conversation and paints at once, and neither is a settle.
-// So the frame painted from the landed rows was one the anchor had not seen: the view drifted by what arrived,
-// and the next settle snapped it back. Measured on the fake terminal: four frames painted while rows arrived,
-// all four with the top row moved by two or three. That flicker is what the owner called lagging.
+// only in the frame after the next settle. A settle follows an input or a batch of events; but a worker's screen lands
+// from the daemon on a promise and paints at once, `say` puts a line in the conversation and paints at once, and
+// neither is a settle. An anchor that ran only at the head of a settle would not have seen the frame painted from the
+// landed rows: the view would drift by what arrived, and the next settle snap it back, which reads as lag.
 //
 // Read **without** `flush()`: a flush settles, and a settle is exactly what hid this.
 import { describe, expect, it } from 'vitest';

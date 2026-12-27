@@ -86,11 +86,9 @@ type Attached = { readonly repo: string; /** The folder this session is standing
 
 
 
-// …and **after** it has answered, the daemon's list is the whole truth. The row of the folder this client stands
-// in used to be put back at the top of whatever the daemon sent (§A2) — because a bare folder was in no list.
-// Every attached folder is a row in the daemon's answer now (`repo-rows.ts`), and the one folder the daemon
-// leaves out on purpose is a repo you removed: putting it back kept a removed row on screen for as long as a
-// pane stood in it (the owner, 2026-09-15).
+// …and **after** it has answered, the daemon's list is the whole truth. Every attached folder is a row in the daemon's
+// answer (`repo-rows.ts`), and the one folder the daemon leaves out on purpose is a repo you removed: putting it back
+// would keep a removed row on screen for as long as a pane stands in it.
 
 export type State = {
   readonly attached: Attached;

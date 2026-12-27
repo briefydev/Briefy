@@ -1,11 +1,11 @@
-// **A worker's pane pages back through its whole run** (g120's client half, the owner's #1439). A pane holds a window of
-// the timeline, `WORKER.scrollbackRows` rows of it. Scrolled to the window's top, the window steps half its height up the
-// run: through what the client has already read, then through a page the store reads before the oldest event it holds
-// (`task.timeline` with `before`) — one ask at a time, and none once the store said there is nothing older. Scrolled
-// back down to the window's foot it steps down, and at the live end it follows what arrives again. Each step keeps the
-// row you were reading where it was on the screen, and leaves the anchor that follows rows arriving below a scrolled
-// pane (`anchor.ts`) reading none arriving. Only the pane draws the stretch paged to (`Watched.pages`): the timeline
-// goes on following the worker under it, so the live line and the sidebar still say what it is doing.
+// **A worker's pane pages back through its whole run**. A pane holds a window of the timeline, `WORKER.scrollbackRows`
+// rows of it. Scrolled to the window's top, the window steps half its height up the run: through what the client has
+// already read, then through a page the store reads before the oldest event it holds (`task.timeline` with `before`) —
+// one ask at a time, and none once the store said there is nothing older. Scrolled back down to the window's foot it
+// steps down, and at the live end it follows what arrives again. Each step keeps the row you were reading where it was
+// on the screen, and leaves the anchor that follows rows arriving below a scrolled pane (`anchor.ts`) reading none
+// arriving. Only the pane draws the stretch paged to (`Watched.pages`): the timeline goes on following the worker under
+// it, so the live line and the sidebar still say what it is doing.
 import { WORKER } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import type { Client } from '../ui/client.js';

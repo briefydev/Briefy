@@ -39,7 +39,7 @@ export type FileTask = {
   /** A daemon event, read for a turn's start and end: which turn a line sent here is, and what `afterTurn` waits on. The
    *  tab is bound by its own line's answer, never by an event (row 41). */
   readonly heard: (e: Stamped) => void;
-  /** **Whether a line hashed as `asked` is one this window sent** (`repo.chosen`, the owner 2026-11-30): its turn not yet
+  /** **Whether a line hashed as `asked` is one this window sent** (`repo.chosen`): its turn not yet
    *  over, sent from the folder this window still stands in. True once: the line is used up by its move. The same words
    *  typed here before, or sent now by another window or the phone, are not this window's line. */
   readonly sentHere: (asked: string) => boolean;

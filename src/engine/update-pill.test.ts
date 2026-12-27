@@ -1,5 +1,5 @@
-// The update pill on the whole screen (the owner, 2026-12-11: Ghostty's, "in the bottom right of the terminal"): the
-// daemon's `update.changed` drawn at the status line's right end in a real client, and a press on it sending its line.
+// The update pill on the whole screen: the daemon's `update.changed` drawn at the status line's right end in a real
+// client, and a press on it sending its line.
 import { describe, expect, it, vi } from 'vitest';
 import { UI } from '../core/budgets.js';
 import { emptyExtra, type Extra } from '../ui/live.js';
@@ -43,7 +43,7 @@ describe('the update pill in a running client', () => {
     } finally { m.app.quit(); }
   });
 
-  // The owner, 2026-12-11: "updated pill should be removed after few seconds, but its staying on screen all the time".
+  // The "updated" pill goes after a few seconds, and does not stay on screen.
   it('takes "updated" away a corner card\'s time after it came, and never brings that one back; the rest stand', () => {
     vi.useFakeTimers();
     try {

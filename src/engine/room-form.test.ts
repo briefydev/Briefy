@@ -1,5 +1,5 @@
-// `+`'s form on a room (the owner, 2026-10-01): it opens on what you are in, offers the CLIs the daemon's own checks
-// said a room opens on, and Enter opens the room in a tab of its own with your keys — or says why not, words kept.
+// `+`'s form on a room: it opens on what you are in, offers the CLIs the daemon's own checks said a room opens on, and
+// Enter opens the room in a tab of its own with your keys — or says why not, words kept.
 import { describe, expect, it } from 'vitest';
 import { fakeClient, frontList } from '../evals/frame-fixture.js';
 import { dropTab, newTab, tabOf } from '../ui/cockpit-tree.js';

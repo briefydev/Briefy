@@ -1,7 +1,6 @@
-// **A bug in the client is said and survived** (task row 117, the owner 2026-10-10: "Are we handling every error out
-// of the box"). Any throw nothing caught — in a frame, a key, an event — used to hand the terminal back with a raw stack
-// and end the client: one bad frame and the whole screen was gone. The state is immutable (`session.ts` reduces into a
-// new state), so a throw leaves the last good state as it was and the client can go on from it.
+// **A bug in the client is said and survived**. A throw nothing caught — in a frame, a key, an event — must not hand
+// the terminal back with a raw stack and end the client over one bad frame. The state is immutable (`session.ts`
+// reduces into a new state), so a throw leaves the last good state as it was and the client can go on from it.
 //
 // So a bug is written to `client.log` with its stack, said once as a failure on its glass card, and the client goes
 // on. One that keeps coming — a frame that throws every time it is drawn would say nothing but bugs — closes the

@@ -71,7 +71,7 @@ export const dockRowPressed = (s: Session, hit: RowHit, o: Press): boolean => {
   }
   if (hit.kind !== 'task') return false;
   if (!isGoalId(hit.id)) return openTask(s, o.attach, hit.id);
-  // A goal has no row to select (the owner's pick, 2026-10-22): its id opens what `/report` says of it.
+  // A goal has no row to select: its id opens what `/report` says of it.
   o.run(`/report ${hit.id}`);
   return true;
 };

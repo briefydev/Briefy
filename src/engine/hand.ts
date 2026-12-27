@@ -1,11 +1,8 @@
-// The pointer's shape (task row 71, the owner 2026-10-06: "shouldnt we show cusor pointer for allickable things"):
-// what a press under the pointer would do, said before it is done — a hand over whatever a click acts on, the
-// text beam over the line you type into, the arrow over everything else. Read off the hit test the press reads
-// (`targetAt`) and through the gates the press goes through (R7), so the pointer never promises a click that does
+// The pointer's shape: what a press under the pointer would do, said before it is done — a hand over whatever a click
+// acts on, the text beam over the line you type into, the arrow over everything else. Read off the hit test the press
+// reads (`targetAt`) and through the gates the press goes through, so the pointer never promises a click that does
 // nothing: a row of a pane without the keys wears the arrow, because the first press there only gives the pane
-// the keys. The resize arrows over a grip stay the painter's (T20).
-//
-// The hand existed since 2026-09-05 but read only the old board's painted rows, so on the cockpit it never showed.
+// the keys. The resize arrows over a grip stay the painter's.
 //
 // **When it is asked.** On every move and every release, and on the next frame after anything that changed the
 // cockpit's own state or the terminal's size — a key, a click, a resize — because what lies under a resting

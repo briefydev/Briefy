@@ -1,23 +1,23 @@
-// What a switch must do, in order (plan.md 31.11): clear the address and the keys and **both panes** — no
-// pane may outlive its project, not even for one frame, which is why the wrapped conversation is dropped too
-// (`session.ts moved`); replace the crew, the tab set and the cards; re-read the branch; re-scope search and the
-// spend; and refetch the file list, keyed on the attach count and not on content (25.23 #36). The tab set and the
-// selection it replaces are **the project's own** (`attach.ts Place`): the project you left keeps them, and
-// the one you come back to opens as you left it, its rooms' tabs and all (the owner, 2026-10-01).
+// What a switch must do, in order: clear the address and the keys and **both panes** — no pane may outlive its project,
+// not even for one frame, which is why the wrapped conversation is dropped too (`session.ts moved`); replace the crew,
+// the tab set and the cards; re-read the branch; re-scope search and the spend; and refetch the file list, keyed on the
+// attach count and not on content. The tab set and the selection it replaces are **the project's own**
+// (`attach.ts Place`): the project you left keeps them, and the one you come back to opens as you left it, its rooms'
+// tabs and all.
 //
 // What it must *not* do: clear the composer's text — a half-typed line is not the project's property, so it
 // is kept per repo — or move the layout. The rail and the pane's widths are **yours**: they describe your
-// terminal and not the repo (31.1a), and a layout that jumps under you on a switch is worse than a wrong one.
+// terminal and not the repo, and a layout that jumps under you on a switch is worse than a wrong one.
 //
-// Nor drop the `+` box on a reconnect to the same folder: the words half typed into it are yours (the review).
+// Nor drop the `+` box on a reconnect to the same folder: the words half typed into it are yours.
 //
-// Nor open the picker. Whether it is open is this client's, like the layout: `initialUi` opened the first-run
-// picker again on every re-attach while no front had been chosen — the empty folder born a repo, `/repo`, a
-// daemon restart — under whatever card had just arrived, where it was drawn nowhere and took every letter
-// (the owner's "hanging UI", 2026-09-16). It opens at most once per boot; a switch keeps it as you left it.
+// Nor open the picker. Whether it is open is this client's, like the layout: opened again on every re-attach while no
+// front is chosen — the empty folder born a repo, `/repo`, a daemon restart — it would stand under whatever card had
+// just arrived, drawn nowhere and taking every letter. It opens at most once per boot; a switch keeps it as you left
+// it.
 //
 // The room it moves to is either the daemon's fresh answer (`reattach`) or the one kept when it was left
-// (`restore`, S17): the same move either way, so the two can never disagree about what a switch clears.
+// (`restore`): the same move either way, so the two can never disagree about what a switch clears.
 import { cacheOf, leftPlace, placeUi, sizedAt, type Attachment, type Place, type Room } from './attach.js';
 import { settingsUi } from './settings-fetch.js';
 import type { ClientProps, Session, State } from './session.js';

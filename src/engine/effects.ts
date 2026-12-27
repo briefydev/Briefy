@@ -63,11 +63,10 @@ type Effects = {
  *  none at all: a finished task has no terminal left for the daemon to answer with, so opening on one would open
  *  on a pane that could only say it was waiting for a screen that is never coming.
  *
- *  **After that, a worker that *starts* takes a pane that shows nobody, never one you are looking at** (the owner,
- *  2026-11-27). It took the selection from any worker ("a task line that starts a worker moves you onto that worker",
- *  §7): you opened a finished task to read its result, its review started, and the pane went to the review under
- *  your eyes. The Briefy tab has stayed put since 2026-09-25 for the same reason; the crew list beside the pane shows
- *  the worker that started, and a click on its row goes to it. Nothing else moves a selection you made (R20 review). */
+ *  **After that, a worker that *starts* takes a pane that shows nobody, never one you are looking at**, or a finished
+ *  task you opened to read its result would give way to its review under your eyes as the review starts. The Briefy tab
+ *  stays put for the same reason; the crew list beside the pane shows the worker that started, and a click on its row
+ *  goes to it. Nothing else moves a selection you made. */
 const movedOnto = (o: { readonly first: boolean; readonly selected: string | null; readonly running: ReadonlySet<string>; readonly fresh: readonly string[] }): string | undefined => {
   if (o.selected !== null) return undefined;
   return o.first ? o.running.values().next().value : o.fresh[0];
@@ -177,17 +176,16 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
   /** The repos screen asks once when it opens; the floor's rail asks again whenever this repo's crew moves. */
   const repos = (): void => {
     const st = s.state();
-    // Every attach empties what was fetched (17.1) — including an attach to the repo already open, which is what
-    // left the rail's `repos` heading standing over nothing (the owner, 2026-09-03), so the attach counts in the
-    // key. One key, not one per screen: the cockpit shows the repos all the time, so opening the repos screen
-    // needs no fetch of its own — what it reads is already fresh.
+    // Every attach empties what was fetched — including an attach to the repo already open, or the rail's `repos`
+    // heading would stand over nothing, so the attach counts in the key. One key, not one per screen: the cockpit shows
+    // the repos all the time, so opening the repos screen needs no fetch of its own — what it reads is already fresh.
     const key = `${String(st.attached_seq)}:${st.attached.folder}:${statesKey(st.tree, undefined)}:${String(st.screen.questions.length + st.screen.elsewhere.length)}`;
     if (key === reposFor) return;
     reposFor = key;
     void client.call('repos.list').then((r) => {
       const shaped = reposResult.safeParse(r.ok ? r.value : null);
       // An answer that never came is not an answer given: a call that failed is asked again on the next change,
-      // or the rail's `repos` heading stands over nothing for the rest of the session (the owner, 2026-09-03).
+      // or the rail's `repos` heading stands over nothing for the rest of the session.
       if (!shaped.success) {
         if (retry(key)) reposFor = null;
         return;
@@ -295,10 +293,9 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
   const select = (): void => {
     const st = s.state();
     const running = runningRows(st.tree, undefined);
-    // You land on the front, never on a crew you have not looked at (31.11): a switch clears the selection, and
-    // this used to put it straight back on the new repo's first row — so one click read as none and the second,
-    // which had nothing left to re-open, was the one that worked (the owner, 2026-09-04: "i have to click on
-    // projects twice"). Its rows were already running when you arrived, so none of them is news either.
+    // You land on the front, never on a crew you have not looked at: a switch clears the selection, and put straight
+    // back on the new repo's first row one click would read as none, and only the second would work. Its rows were
+    // already running when you arrived, so none of them is news either.
     if (attachedTo !== '' && st.attached.folder !== attachedTo) {
       attachedTo = st.attached.folder;
       runningSeen = running;
@@ -314,9 +311,9 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
     if (st.ui.focus !== 'input' || st.ui.prompting === true || s.props.caps.reader) return;
     const first = !opened;
     opened = true;
-    // **The Briefy tab stays put** (the owner, 2026-09-25): neither the boot nor a worker that starts moves you off
-    // it. A worker opening its tab under you pulled you out of the conversation with every task you filed there;
-    // the board beside it shows the worker instead, and Enter on its row, a click or `^A 1-9` goes to it.
+    // **The Briefy tab stays put**: neither the boot nor a worker that starts moves you off it. A worker opening its
+    // tab under you would pull you out of the conversation with every task you file there; the board beside it shows
+    // the worker instead, and Enter on its row, a click or `^A 1-9` goes to it.
     if (st.ui.cockpit.front) return;
     const to = movedOnto({ first, selected: st.ui.selected, running, fresh });
     if (to === undefined) return;
@@ -376,10 +373,9 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
     o.changed();
   };
 
-  /** **A room whose CLI closed under your keys** keeps its address and gives the keys back, once (the owner, 2026-10-01:
-   *  "when someone exited the room … what should happen after that"): the composer reads `Message #N`, your words
-   *  and Enter open it again on them (`/tell`), `^A a` opens it and takes the keys, Esc lets it go — and nothing more
-   *  goes into a program that is gone. */
+  /** **A room whose CLI closed under your keys** keeps its address and gives the keys back, once: the composer reads
+   *  `Message #N`, your words and Enter open it again on them (`/tell`), `^A a` opens it and takes the keys, Esc lets
+   *  it go — and nothing more goes into a program that is gone. */
   const closedUnder = (taskId: string): void => {
     s.patch({ focus: 'input' });
     o.say(`#${taskId}'s CLI is closed — type to open it again on your words · ${KEY.attach} opens it · esc lets it go`);

@@ -1,7 +1,7 @@
-// **Read ahead** (the owner, 2026-10-24: "Load ahead"): a worker opened from the board read its page and its diff
-// only at ⏎ — 93-129 ms the first time, for a page of 1,000 events (1.1 MB) and four git calls in a row, against
-// 11-26 ms once read. A board row that stays lit has its worker read before the ⏎ that opens it: a walk down the
-// board passes rows quicker than `AHEAD_MS` and reads nothing, and at most `AHEAD_KEPT` pages read ahead are held.
+// **Read ahead**: a worker opened from the board that reads its page and its diff only at ⏎ takes 93-129 ms the first
+// time, for a page of 1,000 events (1.1 MB) and four git calls in a row, against 11-26 ms once read. A board row that
+// stays lit has its worker read before the ⏎ that opens it: a walk down the board passes rows quicker than `AHEAD_MS`
+// and reads nothing, and at most `AHEAD_KEPT` pages read ahead are held.
 import type { Ui } from '../ui/keymap.js';
 import type { Tree } from '../ui/tree.js';
 

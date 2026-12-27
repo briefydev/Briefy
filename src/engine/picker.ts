@@ -44,10 +44,9 @@ const WINDOWS_SCRIPT = [
  *  it. Anything that is not a window number is no window. */
 const terminalWindow = (env: NodeJS.ProcessEnv): string | null => (/^\d+$/u.test(env['WINDOWID'] ?? '') ? (env['WINDOWID'] ?? null) : null);
 
-/** Every dialog stays in front of the terminal it was opened from (owner, 2026-09-24: "make sure its same for
- *  any os"): macOS by its own panel (`picker-mac.ts`), Windows by a top-most owner, zenity and kdialog as the
- *  terminal's child where it names its window (zenity 4 ignores `--attach` with a warning, and `--modal` still
- *  holds), yad — which takes no parent — on top.
+/** Every dialog stays in front of the terminal it was opened from, on any OS: macOS by its own panel (`picker-mac.ts`),
+ *  Windows by a top-most owner, zenity and kdialog as the terminal's child where it names its window (zenity 4 ignores
+ *  `--attach` with a warning, and `--modal` still holds), yad — which takes no parent — on top.
  *
  *  kdialog wants a directory to open in and answers nothing without one, so `$HOME` is passed as the start —
  *  the same place the other two open in by default. */
@@ -116,7 +115,7 @@ export const pickFolder = async (deps: PickerDeps): Promise<Picked> => {
 };
 
 /** `--tui` on the command line, or `BRIEFY_TUI_PICKER=1` in the environment: the in-TUI browser, on a machine
- *  that has a dialog and an owner who would rather not leave the terminal. The environment is the same switch
+ *  that has a dialog and a user who would rather not leave the terminal. The environment is the same switch
  *  said another way, and it is what lets a gate drive ` new` and `+` without a real dialog opening in front of
  *  whoever is running the suite. */
 export const wantsTui = (argv: readonly string[], env: NodeJS.ProcessEnv = {}): boolean => argv.includes('--tui') || env['BRIEFY_TUI_PICKER'] === '1';

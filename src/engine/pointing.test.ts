@@ -86,7 +86,7 @@ const onWorker = (over: Parameters<ReturnType<typeof pointerStand>['build']>[0] 
   return { s, said, folds, onMouse, frame, rects, paneRect, rowOf, click, pressRow };
 };
 
-// The owner, 2026-11-27: "the pane open should stay put with a close icon like vs code".
+// An open pane stays put, with a close icon.
 describe('a press on a pane’s close mark', () => {
   it('draws `✕` on the worker pane’s top border, and one press there closes the pane and its tab', () => {
     const { s, frame, paneRect, click } = onWorker();
@@ -536,7 +536,7 @@ describe('the timeline’s jump (T18 row 6)', () => {
     // The turn's own line is the first row shown.
     const top = (drawn?.lines.length ?? 0) - (s.rooms()[pane]?.shown ?? 0) - backOf(s, pane);
     expect(drawn?.hits?.[top]).toMatchObject({ kind: 'call', id: 't1' });
-    // Read back through, the pane says where you are in the row of air under its title (the owner, 2026-11-11).
+    // Read back through, the pane says where you are in the row of air under its title.
     expect(hereIn(s, pane)).toMatch(/^0: turn 1 of \d+ · /u);
     jumpTurn(s, ID, 2);
     expect(backOf(s, pane)).toBe(0);
@@ -621,7 +621,7 @@ describe('a press on a row of the dock’s own conversation (T19 rows 6–7)', (
     expect(s.state().ui.selected).toBeNull();
   });
 
-  // A goal has no row to select (the owner's pick, 2026-10-22): its id in the chat opens what `/report` says of it.
+  // A goal has no row to select: its id in the chat opens what `/report` says of it.
   it('a goal id opens its report, as `/report g125` typed would', () => {
     const { s, ran, rowOf, click } = onDock('Repair retry handling');
     s.patch({ callFolds: { 'front:why:t1': true }, selected: null });

@@ -1,7 +1,7 @@
-// This repo's pull requests, for the board beside the Briefy tab (the owner, 2026-09-24). The PR watch keeps them in
-// the daemon and says each change as its task's alert (`sayPr` → `task.alert`). The tree's `prNews` counter also
-// hears a task reaching done or merged, where a PR can open or close. The list is asked once per change and
-// attachment, without scanning tasks or following ordinary worker speech.
+// This repo's pull requests, for the board beside the Briefy tab. The PR watch keeps them in the daemon and says each
+// change as its task's alert (`sayPr` → `task.alert`). The tree's `prNews` counter also hears a task reaching done or
+// merged, where a PR can open or close. The list is asked once per change and attachment, without scanning tasks or
+// following ordinary worker speech.
 import { prsResult } from '../core/rpc.js';
 import type { EffectDeps } from './diff-files.js';
 import { askedFrom, landedKeys, newestWins, routedRead } from './attached-reads.js';

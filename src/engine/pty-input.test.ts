@@ -110,8 +110,8 @@ describe('a paste while a dialog is up (2026-10-01)', () => {
   });
 });
 
-// The owner, 2026-12-16: Enter opened an old task on the board while a pasted text stood in the box. The paste had
-// gone into the draft and left the keys with the board, where a typed letter gives them back.
+// A paste into the draft takes the keys back from the board, as a typed letter does: otherwise Enter would open a task
+// on the board while the pasted text stands in the box.
 describe('a paste while the board holds the keys', () => {
   it('lands in the draft and brings the keys with it, so the next Enter is the draft\'s', () => {
     const { s } = stand();
