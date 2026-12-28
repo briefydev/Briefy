@@ -11,35 +11,36 @@ type Pushed = (tabId: number, fact: Fact) => void;
 /** A tab or a popup window opened by a watched one — a link, `window.open` — watched too, and said on its opener.
  *  `onCreatedNavigationTarget` names the source for a popup window as for a tab, where `tabs.onCreated`'s opener
  *  does not. */
-export const watchOpened = (o: { readonly watched: (tabId: number) => boolean; readonly watch: (tabId: number) => void; readonly pushed: Pushed }): void => {
+export const watchOpened = (o: { readonly worked: (tabId: number) => boolean; readonly opened: (from: number, tabId: number) => void; readonly pushed: Pushed }): void => {
   // A browser that carries no such event (Safari in part) is left without it, never thrown at.
   if (!hasNavigation()) return;
   chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => {
     openedFrom(d.sourceTabId, d.tabId);
-    if (!o.watched(d.sourceTabId)) return;
-    o.watch(d.tabId);
+    if (!o.worked(d.sourceTabId)) return;
+    o.opened(d.sourceTabId, d.tabId);
     o.pushed(d.sourceTabId, { kind: 'opened', data: { tabId: d.tabId, url: d.url } });
   });
 };
 
-/** A download, said on the tab a program last ran in: started, then done with its path, or failed. */
-export const watchDownloads = (o: { readonly last: () => number | null; readonly pushed: Pushed }): void => {
+/** A download of the work's, said on its tab (`working.ts`): started, then done with its path, or failed. */
+export const watchDownloads = (o: { readonly from: (referrer: string) => Promise<number | null>; readonly pushed: Pushed }): void => {
   if (!hasDownloads()) return;
-  const on = new Map<number, number>();
+  const on = new Map<number, Promise<number | null>>();
   const name = (path: string, url: string): string => (path === '' ? url : path).split(/[\\/]/u).at(-1) ?? url;
   chrome.downloads.onCreated.addListener((item) => {
-    const tabId = o.last();
-    if (tabId === null) return;
-    on.set(item.id, tabId);
-    o.pushed(tabId, { kind: 'download', data: { url: item.url, name: name(item.filename, item.url), state: 'started' } });
+    const from = o.from(item.referrer);
+    on.set(item.id, from);
+    void from.then((tabId) => {
+      if (tabId !== null) o.pushed(tabId, { kind: 'download', data: { url: item.url, name: name(item.filename, item.url), state: 'started' } });
+    });
   });
   chrome.downloads.onChanged.addListener((delta) => {
-    const tabId = on.get(delta.id);
+    const from = on.get(delta.id);
     const state = delta.state?.current;
-    if (tabId === undefined || (state !== 'complete' && state !== 'interrupted')) return;
+    if (from === undefined || (state !== 'complete' && state !== 'interrupted')) return;
     on.delete(delta.id);
-    void chrome.downloads.search({ id: delta.id }).then(([item]) => {
-      if (item === undefined) return;
+    void Promise.all([from, chrome.downloads.search({ id: delta.id })]).then(([tabId, [item]]) => {
+      if (tabId === null || item === undefined) return;
       o.pushed(tabId, { kind: 'download', data: { url: item.url, name: name(item.filename, item.url), state: state === 'complete' ? 'done' : 'failed', ...(state === 'complete' ? { path: item.filename } : {}) } });
     });
   });

@@ -14,7 +14,8 @@ import type { Box, Call, Fact, FromExtension, Step, Tab, ToExtension, ToHost } f
 import { agree, agreed, isAgreeing } from './agreed.js';
 import { installContext } from './context.js';
 import { watchDialogs } from './dialogs.js';
-import { handle, isWatched, lastRan, watch, watchCommits, welcomed } from './pages.js';
+import { handle, watchCommits, welcomed } from './pages.js';
+import { isWorked, opened, restAll, savedFrom } from './working.js';
 import { watchDownloads, watchOpened } from './opened.js';
 import { adoptGroups, isMine } from './tabs.js';
 import { browserName } from './can.js';
@@ -240,6 +241,12 @@ const obey = (e: MessageEvent): void => {
   else if (m.type !== 'error') void handle(m).then((a) => { send({ type: 'answer', id: m.id, answer: a }); });
 };
 
+/** Nobody to say a goal is over: the work ends in every tab, and each woken for one sleeps now (`awake.ts`). */
+const linkGone = (): void => {
+  restAll();
+  void sleepAll();
+};
+
 const connect = async (): Promise<void> => {
   if (socket !== null || connecting) return;
   connecting = true;
@@ -275,8 +282,7 @@ const connect = async (): Promise<void> => {
     if (socket !== ws) return;
     socket = null;
     current = null;
-    // Nobody to say a goal is over: every tab woken for one sleeps now (`awake.ts`).
-    void sleepAll();
+    linkGone();
     void said('disconnected', 0);
     schedule();
   };
@@ -298,6 +304,7 @@ const repaired = (changes: Record<string, chrome.storage.StorageChange>): void =
   const old = socket;
   socket = null;
   current = null;
+  if (old !== null) linkGone();
   old?.close();
   backoffMs = BACKOFF_MIN_MS;
   void connect();
@@ -350,8 +357,8 @@ watchCommits((tabId, fact, frame) => {
 });
 // A tab or a popup a watched tab opens, and a file a page saves (`opened.ts`): said, so the hands can follow.
 const factOf = (tabId: number, fact: Fact): void => { send({ type: 'fact', tabId, fact }); };
-watchOpened({ watched: isWatched, watch, pushed: factOf });
-watchDownloads({ last: lastRan, pushed: factOf });
+watchOpened({ worked: isWorked, opened, pushed: factOf });
+watchDownloads({ from: savedFrom, pushed: factOf });
 void chrome.alarms.create(RETRY_ALARM, { periodInMinutes: RETRY_MINUTES });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === RETRY_ALARM) void connect();

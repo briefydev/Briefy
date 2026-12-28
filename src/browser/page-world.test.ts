@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NUMBERS } from './protocol.js';
+import { NUMBERS, type Fact } from './protocol.js';
 import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -125,7 +125,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
   const daemon = panelDaemon(() => onStop());
   let front: Result<Client, string> = ok(daemon.client);
   let tries = 0;
-  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
+  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage, '/work': articlePage, '/again': articlePage, '/own': articlePage, '/later': articlePage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
     ['article', async () => {
       const read = await readPage(s.link(), f.origin);
       expect(read.ok ? read.value.lines : read.error).toEqual(['On engines', 'By Ada', 'The text.', 'Ada | Her page', 'See the notes .', 'A note beside it.', 'Sources']);
@@ -187,6 +187,49 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await untilMs(() => s.link().status().tabs === all, SETTLE_MS)).not.toBeNull();
       await evaluate(chrome, worker, `chrome.tabs.remove(globalThis.opened).then(() => true)`);
       return held([['every open tab is counted, and none is named', true]]);
+    }],
+    ['work over', async () => {
+      const heard: { readonly tabId: number; readonly fact: Fact }[] = [];
+      const off = s.link().onFact((tabId, fact) => { heard.push({ tabId, fact }); });
+      const work = await s.link().ask({ type: 'navigate', url: `${f.origin}/work`, caller: 'work' });
+      if (!work.ok || work.value.of !== 'navigate') throw new Error('no tab to work in');
+      const { tabId } = work.value, theirs = f.origin.replace('127.0.0.1', 'localhost');
+      const worker = await attachWorker(chrome);
+      if (worker === null) throw new Error('the extension has no worker to ask');
+      const own = await evaluate(chrome, worker, pageBeside(`${theirs}/own`));
+      const [inWork, inOwn] = [await attachTab(chrome, `${f.origin}/work`), await attachTab(chrome, `${theirs}/own`)];
+      if (inWork === null || inOwn === null) throw new Error('a page is not there');
+      const saves = (page: typeof inWork, name: string, ms = 0): Promise<unknown> => chrome.cdp.call('Runtime.evaluate', { userGesture: true, expression: `setTimeout(() => { const a = document.createElement('a'); a.href = '/${name}'; a.download = '${name}.txt'; document.body.append(a); a.click(); }, ${String(ms)})` }, page.sessionId);
+      const saved = (name: string): Promise<number | null> => untilMs(async () => (await evaluate(chrome, worker, `chrome.downloads.search({ state: 'complete' }).then((all) => all.some((d) => d.url.endsWith('/${name}')))`)) === true, SETTLE_MS);
+      const downloads = (): readonly string[] => [...new Set(heard.flatMap((h) => (h.fact.kind === 'download' ? [`${String(h.tabId === tabId)} ${new URL(h.fact.data.url).pathname}`] : [])))];
+
+      // While it works: the file its page saves a while after the step, and none that the user saves elsewhere.
+      expect(await s.link().ask({ type: 'run', tabId, steps: [] })).toMatchObject({ ok: true });
+      await saves(inOwn, 'short');
+      expect(await saved('short')).not.toBeNull();
+      await saves(inWork, 'long', 1000);
+      expect(await untilMs(() => heard.some((h) => h.fact.kind === 'download' && h.fact.data.state === 'done'), SETTLE_MS)).not.toBeNull();
+      expect(downloads()).toEqual(['true /long']);
+
+      // Once it is over: nothing of what the user does in that tab, until Briefy works there again.
+      expect(await s.link().ask({ type: 'press', tabId })).toMatchObject({ ok: true });
+      heard.length = 0;
+      await evaluate(chrome, inWork, `(async () => { history.pushState({}, '', '/theirs'); console.error('theirs'); await fetch('/theirs'); })()`);
+      // From a page of its own on the same site: a browser holds back a page's second file until the user acts on it.
+      const later = await evaluate(chrome, worker, pageBeside(`${f.origin}/later`));
+      const inLater = await attachTab(chrome, `${f.origin}/later`);
+      if (inLater === null) throw new Error('a page is not there');
+      await saves(inLater, 'links');
+      expect(await saved('links')).not.toBeNull();
+      expect(await s.link().ask({ type: 'navigate', url: `${f.origin}/again`, caller: 'work' })).toMatchObject({ ok: true });
+      expect(await untilMs(() => heard.some((h) => h.fact.kind === 'route' && h.fact.data.url.endsWith('/again')), SETTLE_MS)).not.toBeNull();
+      expect(JSON.stringify(heard)).not.toContain('theirs');
+      expect(downloads()).toEqual([]);
+      off();
+      await s.link().ask({ type: 'press', tabId });
+      await s.link().ask({ type: 'close', caller: 'work' });
+      await evaluate(chrome, worker, `chrome.tabs.remove([${String(own)}, ${String(later)}]).then(() => true)`);
+      return held([['a tab is watched while Briefy works in it, and only the files of that work are said', true]]);
     }],
     ['icons', async () => {
       const panel = await openPanel(chrome, { width: 320 });
@@ -449,7 +492,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['icons', true], ['panel', true], ['reply', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel', true], ['reply', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

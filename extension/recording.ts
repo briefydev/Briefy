@@ -8,7 +8,8 @@
 // custom events under the tags the daemon reads (`src/browser/rrweb.ts`). Nothing here retypes the wire.
 import type { Answer, Call, Fact, FromExtension, Numbers } from '../src/browser/protocol.js';
 import { installRecord } from './content-record.js';
-import { inject, watch } from './pages.js';
+import { inject } from './pages.js';
+import { recordFacts } from './working.js';
 import { isBriefys } from './tabs.js';
 
 const TOP_FRAME = 0;
@@ -48,7 +49,7 @@ const said = (tabId: number, events: readonly { readonly type: number; readonly 
  *  recorder, then the recorder's own. A page that takes no script is left alone. */
 const start = async (tabId: number): Promise<void> => {
   if (numbers === null) return;
-  watch(tabId);
+  recordFacts(tabId, { on: true });
   try {
     await inject(tabId);
     await chrome.scripting.executeScript({ target: { tabId }, files: [VENDOR], injectImmediately: true });
@@ -58,12 +59,18 @@ const start = async (tabId: number): Promise<void> => {
   }
 };
 
+/** A tab recorded no more, and its facts with it. */
+const letGo = (tabId: number): void => {
+  tabs.delete(tabId);
+  recordFacts(tabId, { on: false });
+};
+
 /** The recorder out of a tab: the page told to stop — it flushes with `end` — or, when the page is gone, the end
  *  said from here. */
 const stop = async (tabId: number): Promise<void> => {
   const got: unknown = await chrome.tabs.sendMessage(tabId, { type: 'stop' }).catch(() => null);
   if (!isRecord(got)) said(tabId, [], { end: true });
-  tabs.delete(tabId);
+  letGo(tabId);
 };
 
 const tabsOn = async (origin: string): Promise<number[]> => (await chrome.tabs.query({})).flatMap((t) => (t.id !== undefined && !isBriefys(t.id) && originOf(t.url ?? '') === origin ? [t.id] : []));
@@ -125,7 +132,7 @@ const committed = (tabId: number, url: string): void => {
     return;
   }
   said(tabId, [], { end: true });
-  tabs.delete(tabId);
+  letGo(tabId);
 };
 
 /** What the recorder in a page says: a batch of events, with `end` when its session is over; `settled` after
@@ -150,7 +157,7 @@ export const installRecording = (o: { readonly send: Send }): { readonly welcome
   chrome.tabs.onRemoved.addListener((tabId) => {
     if (!tabs.has(tabId)) return;
     said(tabId, [], { end: true });
-    tabs.delete(tabId);
+    letGo(tabId);
   });
   return {
     welcomed: (n) => {

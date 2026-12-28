@@ -1,7 +1,7 @@
 // The pages the daemon reads (T4): which tabs are watched, the scripts put into each of them at every commit
 // — the mirror in the isolated world, the facts script in the page's own — the tabs Briefy keeps in a window of
 // its own inside the user's Chrome, one per caller (T42, `tabs.ts`), and the calls: `snapshot` and `get_text`
-// asked of the tab's mirror, `navigate` and `close` done here. A tab is watched from the first call that names it; the user's own tabs are never
+// asked of the tab's mirror, `navigate` and `close` done here. A tab is watched from the first call that names it until its goal or read is over; the user's own tabs are never
 // touched until "this tab" names one. Facts come up from the mirror with the tab they are about and go to the
 // daemon as they are (`background.ts` sends; the daemon parses with the contract). The one script in every
 // page before that is `content-pointed.ts` (T10), which remembers a right-click and reads nothing. `run` (T5) hands a step
@@ -18,20 +18,11 @@ import { attachFor, pressesForReal, pressFor } from './trusted.js';
 import { isWoken, lingers, wakeIfHidden } from './awake.js';
 import { captureTab, hasCaptureTab, hasWebRequest } from './can.js';
 import { debugCall } from './debug.js';
+import { actedIn, isWatched, rest, showed, work } from './working.js';
 
 
-/** The tabs whose facts flow: read or navigated by the daemon, or named as "this tab". */
-const watched = new Set<number>();
 /** The wire's numbers, as the daemon said them on `welcome`; none before it, and no call comes before it. */
 let numbers: Numbers | null = null;
-/** A tab whose facts are wanted from here: a recorded one (T7), one a watched tab opened (`opened.ts`). */
-export const watch = (tabId: number): void => {
-  watched.add(tabId);
-};
-export const isWatched = (tabId: number): boolean => watched.has(tabId);
-/** The tab a program last ran in: where a download is said (`opened.ts`), since Chrome's names no tab. */
-let lastRun: number | null = null;
-export const lastRan = (): number | null => lastRun;
 export const welcomed = (n: Numbers): void => {
   numbers = n;
 };
@@ -69,7 +60,7 @@ const beforeTree = async (tabId: number): Promise<void> => {
   await framesSettled(tabId);
 };
 const askMirror = async (tabId: number, frameId: number, m: { readonly type: 'snapshot'; readonly filter: 'interactive' | 'all'; readonly observations?: Readonly<Record<string, string>> } | { readonly type: 'get_text' }): Promise<Answer> => {
-  watched.add(tabId);
+  work(tabId);
   const top = frameId === TOP_FRAME;
   if (top && m.type === 'snapshot') await beforeTree(tabId);
   const once = async (): Promise<Answer | null> => {
@@ -90,7 +81,7 @@ const askMirror = async (tabId: number, frameId: number, m: { readonly type: 'sn
  *  watch it (`show`), else left behind their window. */
 const navigate = async (tabId: number | undefined, url: string, o: { readonly caller: string | undefined; readonly show: boolean }): Promise<Answer> => {
   const id = tabId ?? (await tabFor(o.caller));
-  watched.add(id);
+  work(id);
   // Shown, or woken before the page loads (`awake.ts`): a tab in Briefy's group is in the background, and a page
   // that loads hidden is a page throttled from its first byte.
   await (o.show ? shown(id) : wakeIfHidden(id));
@@ -177,8 +168,8 @@ const afterSegment = async (o: { readonly tabId: number; readonly at: number; re
  *  once it has loaded. A site that froze on a native box before is attached before its first step (T40); a
  *  program's `dialog` step stands for the segment before it; the act that opens a box ends the batch. */
 const run = async (tabId: number, frameId: number, steps: readonly Step[], observations?: Readonly<Record<string, string>>): Promise<Answer> => {
-  watched.add(tabId);
-  lastRun = tabId;
+  work(tabId);
+  actedIn(tabId);
   const facts: Fact[] = [];
   let done = 0;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
@@ -308,8 +299,10 @@ const onDocument = (call: Extract<Call, { type: 'snapshot' | 'get_text' | 'run' 
 };
 /** A press, or with no box the goal or read over: a woken tab sleeps after the burst (`awake.ts`), and a real
  *  press's attach lets go now. */
-const pressed = (call: Extract<Call, { type: 'press' }>): Promise<Answer> =>
-  call.box === undefined && lingers(call.tabId) ? Promise.resolve({ of: 'press', trusted: false }) : pressFor(call.tabId, call.box, { hover: call.hover ?? false });
+const pressed = (call: Extract<Call, { type: 'press' }>): Promise<Answer> => {
+  if (call.box === undefined) rest(call.tabId);
+  return call.box === undefined && lingers(call.tabId) ? Promise.resolve({ of: 'press', trusted: false }) : pressFor(call.tabId, call.box, { hover: call.hover ?? false });
+};
 /** The calls about one tab: the mirror's two, and the two the eye and a replay need. */
 const onTab = (call: Exclude<Extract<Call, { tabId: number }>, { type: 'cdp' }>): Promise<Answer> => {
   switch (call.type) {
@@ -340,6 +333,7 @@ export const handle = (call: Call): Promise<Answer> => {
   // The recorder's (T7, `recording.ts`); the worker dispatches it there before it comes here.
   if (call.type === 'record') return Promise.resolve({ of: 'error', code: 'not here', text: 'record is the recorder\'s call' });
   // The browser's own hands (2026-09-24): one debugger command, made by the daemon (`debug.ts`).
+  if (call.type === 'cdp') actedIn(call.tabId);
   if (call.type === 'cdp') return debugCall(call.tabId, call.method, call.params ?? {}, call.wait);
   return onTab(call);
 };
@@ -358,11 +352,11 @@ const watchRequests = (pushed: (tabId: number, fact: Fact) => void): void => {
   if (!hasWebRequest()) return;
   const filter = { urls: ['<all_urls>'] };
   chrome.webRequest.onCompleted.addListener((d) => {
-    if (d.frameId !== TOP_FRAME || !watched.has(d.tabId) || !REQUEST_TYPES.has(d.type)) return;
+    if (d.frameId !== TOP_FRAME || !isWatched(d.tabId) || !REQUEST_TYPES.has(d.type)) return;
     pushed(d.tabId, { kind: 'network', data: { url: d.url, status: d.statusCode, method: d.method, type: typeOf(d.responseHeaders) } });
   }, filter, ['responseHeaders']);
   chrome.webRequest.onErrorOccurred.addListener((d) => {
-    if (d.frameId !== TOP_FRAME || !watched.has(d.tabId) || !REQUEST_TYPES.has(d.type)) return;
+    if (d.frameId !== TOP_FRAME || !isWatched(d.tabId) || !REQUEST_TYPES.has(d.type)) return;
     pushed(d.tabId, { kind: 'network', data: { url: d.url, status: FAILED, method: d.method, type: 'other' } });
   }, filter);
 };
@@ -374,13 +368,14 @@ export const watchCommits = (pushed: (tabId: number, fact: Fact, frame?: number)
   watchRequests(pushed);
   const framed = (frameId: number): { readonly frame?: number } => (frameId === TOP_FRAME ? {} : { frame: frameId });
   chrome.webNavigation.onBeforeNavigate.addListener((d) => {
-    if (watched.has(d.tabId)) frameNavigating(d.tabId, d.frameId);
+    if (isWatched(d.tabId)) frameNavigating(d.tabId, d.frameId);
   });
   chrome.webNavigation.onErrorOccurred.addListener((d) => {
-    if (watched.has(d.tabId)) frameNamed(d.tabId, d.frameId);
+    if (isWatched(d.tabId)) frameNamed(d.tabId, d.frameId);
   });
   chrome.webNavigation.onCommitted.addListener((d) => {
-    if (!watched.has(d.tabId)) return;
+    if (!isWatched(d.tabId)) return;
+    showed(d.tabId, d.url);
     frameCommitted(d.tabId, d.frameId);
     pushed(d.tabId, { kind: 'route', data: { url: d.url } }, framed(d.frameId).frame);
     void inject(d.tabId, d.frameId === TOP_FRAME ? { allFrames: true } : { frameIds: [d.frameId] })
@@ -391,17 +386,19 @@ export const watchCommits = (pushed: (tabId: number, fact: Fact, frame?: number)
     if (d.frameId === TOP_FRAME) void wakeIfHidden(d.tabId);
   });
   chrome.webNavigation.onCompleted.addListener((d) => {
-    if (watched.has(d.tabId)) frameCompleted(d.tabId, d.frameId);
+    if (isWatched(d.tabId)) frameCompleted(d.tabId, d.frameId);
   });
   chrome.runtime.onMessage.addListener((m: unknown, sender) => {
     const tabId = sender.tab?.id;
-    if (tabId === undefined || !isRecord(m)) return false;
-    if (m['type'] === 'fact' && isFact(m['fact'])) pushed(tabId, m['fact'], framed(sender.frameId ?? TOP_FRAME).frame);
-    if (m['type'] === 'stepped' && typeof m['done'] === 'number') steppedTo(tabId, sender.frameId ?? TOP_FRAME, m['done']);
+    // A page keeps its scripts until it is left: what they hear after the work is over goes nowhere.
+    if (tabId === undefined || !isWatched(tabId) || !isRecord(m)) return false;
+    const frame = sender.frameId ?? TOP_FRAME;
+    if (m['type'] === 'fact' && isFact(m['fact'])) pushed(tabId, m['fact'], framed(frame).frame);
+    if (m['type'] === 'stepped' && typeof m['done'] === 'number') steppedTo(tabId, frame, m['done']);
     return false;
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
-    watched.delete(tabId);
+    rest(tabId);
     forgetOurs(tabId);
     forgetTab(tabId);
   });
