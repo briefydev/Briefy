@@ -2,7 +2,7 @@
 // `ws://127.0.0.1:<port>/browser`, proved both ways with the token the browser handed it and never sending it
 // (`handshake.ts`; T33: the key asked of the native messaging host the daemon registered, kept in storage as the
 // fallback for a host that answers nothing), says `hello` with the tab list,
-// answers every `ping` with `pong` and the tabs again, and pushes `tabs` when they change between beats. The
+// answers every `ping` with `pong` and the tabs again, and pushes `tabs` when one opens or closes between beats. The
 // beat is what keeps this worker alive: Chrome ≥ 116 extends a service worker while its socket is talking, and
 // idles it out after thirty seconds of silence. Gone, it comes back by itself — a reconnect with backoff from one
 // second to thirty, and an alarm every half minute for the case where Chrome had already put the worker to sleep
@@ -60,7 +60,9 @@ const isStep = (v: unknown): v is Step => isRecord(v) && typeof v['step'] === 's
 /** A box to clip (T6): four numbers, as the contract has them. */
 const isBox = (v: unknown): v is Box => isRecord(v) && typeof v['x'] === 'number' && typeof v['y'] === 'number' && typeof v['w'] === 'number' && typeof v['h'] === 'number';
 
-const tabsNow = async (): Promise<Tab[]> => (await chrome.tabs.query({})).map((t) => ({ id: t.id ?? NO_TAB, url: t.url ?? '', title: t.title ?? '', windowId: t.windowId, briefy: isMine(t.id ?? NO_TAB) }));
+/** The open tabs, to be counted: no address or title goes with them. Briefy asks a tab it works in for those, and they
+ *  are empty here, not absent, for an older Briefy that drops a message without them. */
+const tabsNow = async (): Promise<Tab[]> => (await chrome.tabs.query({})).map((t) => ({ id: t.id ?? NO_TAB, url: '', title: '', windowId: t.windowId, briefy: isMine(t.id ?? NO_TAB) }));
 
 const pairedOf = (got: unknown): Paired | null => {
   if (!isRecord(got)) return null;
@@ -311,9 +313,6 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
   void tabsNow().then((tabs) => { send({ type: 'focused', tabs }); });
 });
 chrome.tabs.onRemoved.addListener(pushTabs);
-chrome.tabs.onUpdated.addListener((_id, info) => {
-  if (info.url !== undefined || info.title !== undefined) pushTabs();
-});
 const recording = installRecording({ send });
 // The side panel's ways in (T10): the toolbar button, the right-click menu, and "this tab" asked from the panel.
 installContext();

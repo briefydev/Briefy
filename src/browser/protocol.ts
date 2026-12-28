@@ -9,7 +9,8 @@ import { attempt } from '../core/result.js';
 import { CHARS_PER_TOKEN } from '../core/tokens.js';
 import { expectShape, foreseen, keyStep, named, typeStep, WAIT_DEFAULT_MS, waitShape } from '../drive/steps.js';
 
-/** One tab of the paired Chrome, as the extension lists it. `briefy` marks a tab the extension opened for a task —
+/** One tab of the paired Chrome, as the extension lists it to be counted: `url` and `title` are empty, and filled only by
+ *  an extension older than this one. `briefy` marks a tab the extension opened for a task —
  *  Briefy works in its own window inside the user's Chrome, and the user's own tabs are only ever "this tab". */
 const tab = z.object({ id: z.number(), url: z.string(), title: z.string(), windowId: z.number(), briefy: z.boolean() });
 export type Tab = z.infer<typeof tab>;

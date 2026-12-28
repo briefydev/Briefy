@@ -132,6 +132,9 @@ const attachTarget = async (chrome: Chrome, type: 'page' | 'service_worker' | 'i
 /** The tab the extension itself opened — the reader tab (T4) — found by where it is. */
 export const attachTab = (chrome: Chrome, urlPrefix: string): Promise<Page | null> => attachTarget(chrome, 'page', urlPrefix);
 
+/** The extension's own worker. */
+export const attachWorker = (chrome: Chrome): Promise<Page | null> => attachTarget(chrome, 'service_worker', `chrome-extension://${chrome.extensionId}/`);
+
 /** A tab opened on a page and read once — the tab and its tree's lines: what a runner case starts from (E115,
  *  E117; R7). */
 export const tabRead = async (s: Eyes, url: string): Promise<Result<{ readonly tab: Driven; readonly lines: string }, string>> => {
