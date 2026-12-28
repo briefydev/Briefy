@@ -116,7 +116,7 @@ describe('the recorder (T7)', () => {
 /** The extension's modules, which are typed by its own project (`extension/tsconfig.json`). */
 type Extension = {
   readonly tabFor: (caller: string) => Promise<number>;
-  readonly watchOpened: (o: { readonly watched: () => boolean; readonly watch: () => void; readonly pushed: () => void }) => void;
+  readonly watchOpened: (o: { readonly worked: () => boolean; readonly opened: () => void; readonly pushed: () => void }) => void;
   readonly installRecording: (o: { readonly send: () => void }) => unknown;
   readonly record: (call: Extract<Asked, { type: 'record' }>) => Promise<Answer>;
 };
@@ -136,7 +136,7 @@ describe('the tabs the extension records by origin', () => {
     });
     const load = (name: string): Promise<Extension> => vi.importActual<Extension>(`../../extension/${name}.ts`);
     const [tabs, opened, recording] = [await load('tabs'), await load('opened'), await load('recording')];
-    opened.watchOpened({ watched: () => false, watch: () => undefined, pushed: () => undefined });
+    opened.watchOpened({ worked: () => false, opened: () => undefined, pushed: () => undefined });
     recording.installRecording({ send: () => undefined });
     expect(await tabs.tabFor('t1')).toBe(ours);
     const opens = (sourceTabId: number, tabId: number): void => {
