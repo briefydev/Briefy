@@ -805,7 +805,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   page that holds a card field or a frame Briefy cannot read. On a phone, apps do not mark
   their card fields where Briefy can read them, so there a payment is held by its declaration alone. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
-  nothing is written there before you ask.
+  nothing is written there before you ask. After an install the extension opens one page that says what it reads and
+  where that goes; until you agree there it does not connect and reads nothing. It then shows whether it found Briefy.
   The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
   shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
   beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to

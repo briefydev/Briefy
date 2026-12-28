@@ -96,8 +96,11 @@ const fromDaemon = { seq: 1, at: 0, repo: '' };
 const AWAY = {
   silent: ['Connecting…', false, '', false],
   closed: ['Reconnecting…', true, 'Start Briefy on this computer', true],
-  unpaired: ['Not paired', true, 'Pair this browser with Briefy', true],
+  unasked: ['Not set up', true, 'One thing first', false],
+  unpaired: ['Not paired', true, 'This extension needs Briefy', false],
 } as const;
+/** What someone with no Briefy is told to type, in order. */
+const GET = ['curl -fsSL https://briefy.sh/install.sh | sh', 'briefy', '/browser pair'];
 /** The composer: its words, whether the button is off, and what it is called. */
 const COMPOSER = `(() => { const send = document.querySelector('#send'); return [document.querySelector('#input').value, send.disabled, send.ariaLabel]; })()`;
 const typedIn = (text: string): string => `(() => { const field = document.querySelector('#input'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input')); return field.getBoundingClientRect().height; })()`;
@@ -147,6 +150,22 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(long?.text.length).toBeLessThanOrEqual(NUMBERS.replayChars);
       expect((long?.text.length ?? 0) + (long?.left ?? 0)).toBe(LONG.length);
       return held([['a cut answer says how much is left, a whole one nothing', true]]);
+    }],
+    ['first run', async () => {
+      expect(s.first).toEqual({ kept: [], shown: ['Before Briefy uses this browser', false] });
+      const page = await openPanel(chrome, { page: 'options', door: 'unpaired', width: 320 });
+      await page.until(`document.querySelector('#needs').checkVisibility()`);
+      expect(await page.read(`[document.querySelector('#ask').checkVisibility(), ...[...document.querySelectorAll('.get code')].map((c) => c.textContent)]`)).toEqual([false, ...GET]);
+      expect(await page.read(SIDEWAYS)).toBe(0);
+      await page.close();
+      // The panel leads to the same page, and gives no page's words away before the user agreed.
+      const panel = await openPanel(chrome, { door: 'unasked', width: 320 });
+      await panel.read(`document.querySelector('#agree').click()`);
+      const options = `chrome-extension://${chrome.extensionId}/options.html`;
+      expect(await untilMs(async () => (await attachTab(chrome, options)) !== null, SETTLE_MS)).not.toBeNull();
+      await panel.read(`chrome.tabs.query({}).then((tabs) => chrome.tabs.remove(tabs.filter((t) => t.url === ${JSON.stringify(options)}).map((t) => t.id))).then(() => true)`);
+      await panel.close();
+      return held([['an install opens one page, keeps nothing before the user agrees, and says how to get Briefy', true]]);
     }],
     ['tab list', async () => {
       const worker = await attachWorker(chrome);
@@ -253,7 +272,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
 
       for (const [door, said] of Object.entries(AWAY)) {
-        const away = await openPanel(chrome, { width: 320, door: door === 'silent' || door === 'closed' ? door : 'unpaired' });
+        const away = await openPanel(chrome, { width: 320, door: door === 'silent' || door === 'closed' || door === 'unasked' ? door : 'unpaired' });
         await away.until(`document.querySelector('#link').textContent === ${JSON.stringify(said[0])}`);
         expect([door, await away.read(AWAY_SHOWN)]).toEqual([door, said]);
         // Enter sends nothing here, and takes nothing away.
@@ -430,7 +449,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['tab list', true], ['icons', true], ['panel', true], ['reply', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['icons', true], ['panel', true], ['reply', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

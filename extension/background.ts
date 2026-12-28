@@ -11,6 +11,7 @@
 // the shapes are `src/browser/protocol.ts`'s. The side panel (T10, `panel.ts`) holds a socket of its own to the
 // daemon's front door; what the worker does for it is find "this tab" (`context.ts`).
 import type { Box, Call, Fact, FromExtension, Step, Tab, ToExtension, ToHost } from '../src/browser/protocol.js';
+import { agree, agreed, isAgreeing } from './agreed.js';
 import { installContext } from './context.js';
 import { watchDialogs } from './dialogs.js';
 import { handle, isWatched, lastRan, watch, watchCommits, welcomed } from './pages.js';
@@ -242,7 +243,10 @@ const obey = (e: MessageEvent): void => {
 const connect = async (): Promise<void> => {
   if (socket !== null || connecting) return;
   connecting = true;
-  const p = await paired().finally(() => { connecting = false; });
+  const yes = await agreed();
+  const p = yes ? await paired().finally(() => { connecting = false; }) : null;
+  connecting = false;
+  if (!yes) return;
   if (p === null) {
     // No key yet — the daemon not up, the host slow on a cold start — is retried on the same backoff as a
     // dropped socket, not left to the half-minute alarm: `briefy` started after Chrome connects in seconds.
@@ -296,13 +300,20 @@ const repaired = (changes: Record<string, chrome.storage.StorageChange>): void =
   void connect();
 };
 
-chrome.runtime.onInstalled.addListener(() => {
-  void connect();
+/** The one page that says what the extension reads, opened after an install. Firefox forgets what a temporary add-on kept
+ *  each time it closes: that one, loaded by hand, is not asked about at every start. */
+const firstRun = async (installed: object): Promise<void> => {
+  if (Reflect.get(installed, 'temporary') === true) await agree();
+  else if (!(await agreed())) await chrome.runtime.openOptionsPage();
+};
+chrome.runtime.onInstalled.addListener((installed) => {
+  void (installed.reason === 'install' ? firstRun(installed) : connect());
 });
 chrome.runtime.onStartup.addListener(() => {
   void connect();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (isAgreeing(changes, area)) void connect();
   if (area === 'local' && ('token' in changes || 'port' in changes)) repaired(changes);
 });
 chrome.tabs.onCreated.addListener(pushTabs);

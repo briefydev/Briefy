@@ -1,14 +1,9 @@
-// The options page (T3, T33): what the link is doing, in a line. Nothing is typed here any more — the browser hands
-// the worker the daemon's key through the native messaging host the daemon registered — so the page shows the
-// link as the worker keeps reporting it, and when the host answered nothing, the host's own word on why: no
-// registration in this browser (`briefy browser pair` writes it), or the daemon not up.
-const status = document.querySelector<HTMLElement>('#status');
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
-
-const show = (text: string): void => {
-  if (status !== null) status.textContent = text;
-};
+// The options page: once, after an install, what the extension reads and where that goes, with the button that agrees; and
+// from then on what the link to Briefy is doing, as the worker keeps reporting it, with what to install where no Briefy
+// was ever found. The browser hands the worker its key, so nothing is typed here.
+import { agree, agreed, isAgreeing } from './agreed.js';
+import { drawSteps, NEEDS_BRIEFY } from './get-briefy.js';
+import { isRecord, must } from './page.js';
 
 type Kept = { readonly state: string; readonly tabs: number; readonly host: string; readonly token: string };
 
@@ -19,25 +14,30 @@ const keptOf = (got: unknown): Kept => {
   return { state: typeof link['state'] === 'string' ? link['state'] : '', tabs: typeof link['tabs'] === 'number' ? link['tabs'] : 0, host: typeof g['host'] === 'string' ? g['host'] : '', token: typeof g['token'] === 'string' ? g['token'] : '' };
 };
 
-/** The line for what is kept: connected and how many tabs; the host's word when it had one; else where it stands. */
+/** Where the link stands, and the browser's own word where it found no Briefy to ask. */
 const lineOf = (k: Kept): string => {
-  if (k.state === 'connected') return `connected, ${String(k.tabs)} tab${k.tabs === 1 ? '' : 's'}`;
-  if (k.host !== '') return `not connected — the host says: ${k.host}\nrun briefy in a terminal; briefy browser pair registers the host in this browser`;
-  if (k.state !== '') return `${k.state} — the worker reconnects on its own`;
-  return k.token === '' ? 'waiting for the background service\'s key…' : 'paired, connecting…';
+  if (k.state === 'connected') return `Connected to Briefy, ${String(k.tabs)} tab${k.tabs === 1 ? '' : 's'} open.\nClick Briefy’s icon in the toolbar to talk to it.`;
+  const why = k.host === '' ? '' : `\nThe browser says: ${k.host}`;
+  if (k.token !== '') return `Not connected. Run briefy in a terminal; this page changes by itself.${why}`;
+  return `Looking for Briefy on this computer. This page changes by itself once it is found.${why}`;
 };
 
-/** The link as the worker last reported it, in a line; and the host's word when there is no link yet. */
-const showLink = async (): Promise<void> => {
-  show(lineOf(keptOf(await chrome.storage.local.get(['link', 'token', 'host']))));
+const show = async (): Promise<void> => {
+  const yes = await agreed();
+  must('ask').hidden = yes;
+  must('link').hidden = !yes;
+  if (!yes) return;
+  const k = keptOf(await chrome.storage.local.get(['link', 'token', 'host']));
+  must('status').textContent = lineOf(k);
+  must('needs').hidden = k.state === 'connected' || k.token !== '';
 };
 
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ('link' in changes || 'host' in changes)) void showLink();
+must('what').textContent = NEEDS_BRIEFY;
+drawSteps(must('get'));
+must('agree').addEventListener('click', () => {
+  void agree().then(show).then(() => { must('link-title').focus(); });
 });
-void showLink();
-
-// A page script loaded as a module (`options.html`), said so: the extension's files are scripts unless they say
-// otherwise (`tsconfig.json moduleDetection`), because the one the manifest puts in every page (T10,
-// `content-pointed.ts`) has to be one — Chrome runs a content script as a classic script.
-export {};
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (isAgreeing(changes, area) || (area === 'local' && ('link' in changes || 'host' in changes))) void show();
+});
+void show();

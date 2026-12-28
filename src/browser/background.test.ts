@@ -41,3 +41,25 @@ describe('the extension worker observation parser', () => {
     }
   });
 });
+
+describe('the extension worker before the user agreed', () => {
+  const agreement = built('agreed.js').replace(/^import .*;\r?$/gmu, '').replace(/^export /gmu, '');
+  /** What the worker does as it tries to connect, on a profile that keeps this. */
+  const connecting = async (kept: Readonly<Record<string, unknown>>): Promise<readonly string[]> => {
+    const did: string[] = [];
+    const chrome = {
+      storage: { local: { get: () => Promise.resolve(kept), set: (v: object) => { did.push(`keeps ${Object.keys(v).join()}`); return Promise.resolve(); } } },
+      runtime: { sendNativeMessage: () => { did.push('asks for the key'); return Promise.resolve({ error: 'none' }); } },
+    };
+    await runInNewContext(`${agreement}\n${definitions}\nconnect()`, { chrome, setTimeout: () => 0 });
+    return did;
+  };
+
+  it('asks Briefy for nothing and keeps nothing', async () => {
+    expect(await connecting({})).toEqual([]);
+  });
+
+  it.each([['agreed on the page', { agreed: true }], ['was here before the page', { link: { state: 'connected', tabs: 1, at: 0 } }]])('connects a profile that %s', async (_how, kept) => {
+    expect(await connecting(kept)).toEqual(['asks for the key', 'keeps host', 'keeps link']);
+  });
+});
