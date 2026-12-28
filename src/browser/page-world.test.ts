@@ -5,7 +5,7 @@ import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Look } from '../drive/hands.js';
-import { attachTab, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
+import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
 import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
 import { serveApp } from '../evals/app-fixture.js';
@@ -147,6 +147,27 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(long?.text.length).toBeLessThanOrEqual(NUMBERS.replayChars);
       expect((long?.text.length ?? 0) + (long?.left ?? 0)).toBe(LONG.length);
       return held([['a cut answer says how much is left, a whole one nothing', true]]);
+    }],
+    ['tab list', async () => {
+      const worker = await attachWorker(chrome);
+      if (worker === null) throw new Error('the extension has no worker to listen to');
+      const listed = `(async () => {
+        const send = WebSocket.prototype.send, open = await chrome.tabs.create({ url: ${JSON.stringify(`${f.origin}/`)}, active: false });
+        while ((await chrome.tabs.get(open.id)).title !== 'An article') await new Promise((r) => setTimeout(r, 50));
+        const lists = [];
+        WebSocket.prototype.send = function (text) { const { tabs } = JSON.parse(text); if (tabs !== undefined) lists.push(tabs); return send.call(this, text); };
+        // Another tab opening has the list sent again, now with the loaded page in it.
+        const next = await chrome.tabs.create({ url: 'about:blank', active: false });
+        while (!lists.some((l) => l.some((t) => t.id === next.id))) await new Promise((r) => setTimeout(r, 50));
+        WebSocket.prototype.send = send;
+        globalThis.opened = [open.id, next.id];
+        return [lists.at(-1).some((t) => t.id === open.id), lists.flat().map((t) => t.url + t.title).join('')];
+      })()`;
+      expect(await evaluate(chrome, worker, listed)).toEqual([true, '']);
+      const all = await evaluate(chrome, worker, `chrome.tabs.query({}).then((tabs) => tabs.length)`);
+      expect(await untilMs(() => s.link().status().tabs === all, SETTLE_MS)).not.toBeNull();
+      await evaluate(chrome, worker, `chrome.tabs.remove(globalThis.opened).then(() => true)`);
+      return held([['every open tab is counted, and none is named', true]]);
     }],
     ['icons', async () => {
       const panel = await openPanel(chrome, { width: 320 });
@@ -393,7 +414,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['icons', true], ['panel', true], ['reply', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['tab list', true], ['icons', true], ['panel', true], ['reply', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>
