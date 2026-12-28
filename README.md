@@ -10,10 +10,11 @@
 
 <br>
 
-<a href="https://briefy.sh/film.mp4"><img alt="A 54-second film of Briefy: one line becomes four tasks, three agents build side by side, an agent CLI is opened by hand in its own tab, another model reviews, the work merges, and the finished app opens" src="docs/readme/film.avif" width="880"></a>
+<a href="https://briefy.sh/film.mp4"><img alt="A short film of Briefy: one line is split into three jobs, three agents write the code at the same time, a review finds a real bug, the same agent fixes it, the work is merged, and every line of a later change is shown" src="docs/readme/film.webp" width="880"></a>
 
 <sub>One real run of Briefy on a small practice project, recorded from the real client and cut for time. Real models did
-the work. Account usage, folder paths and version numbers are taken off the screen. Click the film to open the video.</sub>
+the work, and the code is theirs, set larger to be read. Account usage and folder paths are taken off the screen.
+Click the film to open the whole video, with sound.</sub>
 
 </div>
 
