@@ -20,7 +20,7 @@ export const drawSteps = (into: HTMLElement): void => {
     step.append(made('p', '', text), box);
     list.append(step);
   }
-  const more = made('p', 'quiet', 'For macOS and Linux. On Windows, run Briefy and your browser in WSL2. More at '), site = made('a', '', 'briefy.sh');
+  const more = made('p', 'quiet', 'For macOS, Linux and WSL2. More at '), site = made('a', '', 'briefy.sh');
   site.href = 'https://briefy.sh';
   site.target = '_blank';
   site.rel = 'noreferrer';
