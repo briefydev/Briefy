@@ -25,7 +25,7 @@ const SHARED = ['core/fit', 'core/card-words'];
 /** The side panel's Markdown reader, one file with no import of its own, and its licence. */
 const READER = { from: 'markdown-it/browser', file: join(root, 'node_modules', 'markdown-it', 'dist', 'browser', 'markdown-it.esm.min.mjs'), licence: join(root, 'node_modules', 'markdown-it', 'LICENSE') };
 /** The pages, their styles and the mark, copied as they are. */
-const PAGES = ['options.html', 'options.css', 'panel.html', 'panel.css', 'look.css', 'icon.svg'];
+const PAGES = ['options.html', 'options.css', 'panel.html', 'panel.css', 'look.css', 'icon.svg', ...[16, 32, 48, 128].map((size) => `icon-${size}.png`)];
 /** An emitted file with its imports of `SHARED` and `READER` pointed at the copies beside it. */
 const besideIt = (js) => SHARED.reduce((text, name) => text.replaceAll(`'../src/${name}.js'`, `'./${basename(name)}.js'`), js.replaceAll(`'${READER.from}'`, "'./markdown-it.js'"));
 // Firefox's build (2026-09-24, "any browser"): the same files beside a manifest of Firefox's own — a background page
@@ -108,12 +108,33 @@ export const buildExtension = ({ fallbackDir } = {}) => {
   return { out, firefox, safari, stamp, fresh: false };
 };
 
-// --fallback-dir lets globalSetup reuse a fresh checkout without a write, or build in its private TMPDIR when
+/** The Chrome build as a zip the Chrome Web Store takes: without `key`, which the store sets itself, and under the
+ *  package's version, since every upload needs a higher one than the last. */
+const storePackage = (dist, file) => {
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  if (!/^\d+(?:\.\d+){0,3}$/u.test(version)) throw new Error(`the Chrome Web Store takes a version of one to four numbers, and package.json says ${version}`);
+  const staged = mkdtempSync(join(tmpdir(), 'briefy-store-'));
+  try {
+    cpSync(dist, staged, { recursive: true });
+    const { key: _, ...manifest } = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
+    writeFileSync(join(staged, 'manifest.json'), `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
+    // `zip` adds to an archive that is there already.
+    rmSync(file, { force: true });
+    execFileSync('zip', ['-q', '-r', '-X', file, '.'], { cwd: staged, stdio: ['ignore', 2, 2] });
+  } finally {
+    rmSync(staged, { recursive: true, force: true });
+  }
+  return version;
+};
+
+// --store <file.zip> writes the package to upload to the Chrome Web Store. --fallback-dir lets globalSetup reuse a fresh checkout without a write, or build in its private TMPDIR when
 // checkout writes are denied. In this form stdout is only the selected Chrome directory, for the page-world tests.
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { 'fallback-dir': { type: 'string' } } });
+  const { values } = parseArgs({ options: { 'fallback-dir': { type: 'string' }, store: { type: 'string' } } });
   const result = buildExtension({ fallbackDir: values['fallback-dir'] });
-  process.stdout.write(values['fallback-dir'] !== undefined ? `${result.out}\n` : result.fresh
+  const store = values.store === undefined ? undefined : resolve(values.store);
+  if (store !== undefined) process.stdout.write(`store package → ${store} (version ${storePackage(result.out, store)})\n`);
+  else process.stdout.write(values['fallback-dir'] !== undefined ? `${result.out}\n` : result.fresh
     ? `extension fresh → ${result.out}\n`
     : `extension built → ${result.out} (chrome://extensions → Load unpacked) · Firefox → ${result.firefox} (about:debugging → Load Temporary Add-on)\n`);
 }

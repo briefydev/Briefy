@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Briefy",
   "version": "0.1.0",
-  "description": "Pairs this browser with the Briefy daemon on this machine: your tabs and your logins, driven from the cockpit.",
+  "description": "Connects your browser to Briefy, which runs coding agents on your computer, so they can read and use web pages signed in as you.",
   "browser_specific_settings": {
     "gecko": {
       "id": "briefy@briefy.dev",

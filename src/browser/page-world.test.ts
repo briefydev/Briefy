@@ -86,6 +86,8 @@ const linksPage = fixturePage('Links', `<main><p><a href="data:text/plain,${'x'.
 <pre>Index\n\n${Array.from({ length: FILES }, (_, i) => `<a href="/f${String(i)}">f${String(i)}</a>  ${String(i)} KB`).join('\n')}</pre></main>`);
 const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
+/** How far, of 255 on average, a PNG icon may be from `icon.svg` as the browser draws it. */
+const ICON_EDGES = 6;
 
 /** The daemon's side of a side panel: five finished tasks on the board, what it is made to say, and what it was asked. */
 const panelDaemon = (stops: () => boolean): ScriptedClient => scriptedClient({ 'board.list': Array.from({ length: 5 }, (_, i) => ({ ...boardRow(i, 'done'), brief: `finished ${String(i)}` })), 'question.answer': {}, 'turn.run': {}, get 'turn.cancel'() { return stops(); } });
@@ -145,6 +147,29 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(long?.text.length).toBeLessThanOrEqual(NUMBERS.replayChars);
       expect((long?.text.length ?? 0) + (long?.left ?? 0)).toBe(LONG.length);
       return held([['a cut answer says how much is left, a whole one nothing', true]]);
+    }],
+    ['icons', async () => {
+      const panel = await openPanel(chrome, { width: 320 });
+      const icons = `(async () => {
+        const drawn = async (src, size, pad) => {
+          const image = new Image(); image.src = src; await image.decode();
+          const ctx = new OffscreenCanvas(size, size).getContext('2d');
+          ctx.drawImage(image, pad, pad, size - 2 * pad, size - 2 * pad);
+          return { width: image.naturalWidth, bytes: ctx.getImageData(0, 0, size, size).data };
+        };
+        const off = [];
+        for (const [size, src] of Object.entries(chrome.runtime.getManifest().icons)) {
+          const n = Number(size), png = await drawn(src, n, 0), svg = await drawn('icon.svg', n, n === 128 ? 16 : 0);
+          off.push([n, png.width, png.bytes.reduce((sum, b, i) => sum + Math.abs(b - svg.bytes[i]), 0) / png.bytes.length]);
+        }
+        return off;
+      })()`;
+      const off = await panel.read(icons);
+      // The store wants 16 clear pixels round the mark at 128. Two renderers differ at the edges alone: a mark drawn otherwise differs by more.
+      const sameMark: unknown = expect.toSatisfy((by: number) => by < ICON_EDGES);
+      expect(off).toEqual([16, 32, 48, 128].map((size) => [size, size, sameMark]));
+      await panel.close();
+      return held([['each PNG icon is the mark of icon.svg at its size', true]]);
     }],
     ['panel', async () => {
       const panel = await openPanel(chrome, { width: 320 });
@@ -368,7 +393,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['panel', true], ['reply', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['icons', true], ['panel', true], ['reply', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>
