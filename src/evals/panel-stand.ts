@@ -1,6 +1,6 @@
 // The built side panel open in the stand's Chrome (`browser-stand.ts`), at a width and in a theme, for its test and its
 // pictures. What it draws comes through the daemon's front door from a scripted client; the states with no daemon
-// behind them come from what its page finds as it starts: no key, a socket that closes, a socket that says nothing.
+// behind them come from what its page finds as it starts: no agreement, no key, a socket that closes, a socket that says nothing.
 import { sleep } from '../core/time.js';
 import { evaluate, type Chrome, type Page } from './browser-fixture.js';
 
@@ -10,14 +10,18 @@ const WAIT_MS = 10_000;
 
 /** A socket in place of the page's own: `CLOSED` ends it as nothing listening does, `SILENT` never answers. */
 const socketThat = (does: string): string => `globalThis.WebSocket = class extends EventTarget { static OPEN = 1; readyState = 0; constructor() { super(); ${does} } send() {} close() {} };`;
+/** The extension's storage holding this alone. */
+const storing = (kept: string): string => `if (globalThis.chrome?.storage) Object.defineProperty(chrome.storage.local, 'get', { value: async () => (${kept}) });`;
 const DOORS = {
   daemon: '',
-  unpaired: `Object.defineProperty(chrome.storage.local, 'get', { value: async () => ({}) });`,
+  unasked: storing('{}'),
+  unpaired: storing(`{ agreed: true, host: 'Specified native messaging host not found.' }`),
   closed: socketThat(`setTimeout(() => { this.dispatchEvent(new Event('close')); this.onclose?.(); });`),
   silent: socketThat(''),
 } as const;
 
-export type PanelView = { readonly door?: keyof typeof DOORS; readonly width: number; readonly theme?: 'dark' | 'light' };
+/** `page`: the options page in the panel's place. */
+export type PanelView = { readonly page?: 'panel' | 'options'; readonly door?: keyof typeof DOORS; readonly width: number; readonly theme?: 'dark' | 'light' };
 export type OpenPanel = { readonly read: (expression: string) => Promise<unknown>; /** Waits until the expression is true in the page. */ readonly until: (expression: string) => Promise<void>; readonly png: () => Promise<Buffer>; readonly close: () => Promise<void> };
 
 const text = (v: unknown, what: string): string => {
@@ -32,7 +36,7 @@ const attached = async (chrome: Chrome): Promise<Page> => {
 };
 
 /** A panel with nothing kept from the one before it. */
-export const openPanel = async (chrome: Chrome, { door = 'daemon', width, theme = 'dark' }: PanelView): Promise<OpenPanel> => {
+export const openPanel = async (chrome: Chrome, { page: which = 'panel', door = 'daemon', width, theme = 'dark' }: PanelView): Promise<OpenPanel> => {
   const page = await attached(chrome);
   const ask = (method: string, params: Record<string, unknown> = {}): ReturnType<Chrome['cdp']['call']> => chrome.cdp.call(method, params, page.sessionId);
   const read = (expression: string): Promise<unknown> => evaluate(chrome, page, expression);
@@ -46,8 +50,8 @@ export const openPanel = async (chrome: Chrome, { door = 'daemon', width, theme 
   await ask('Page.enable');
   await ask('Emulation.setDeviceMetricsOverride', { width, height: HEIGHT, deviceScaleFactor: 2, mobile: false });
   await ask('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
-  await ask('Page.addScriptToEvaluateOnNewDocument', { source: `void chrome.storage?.session?.clear(); ${door === 'unpaired' ? `if (globalThis.chrome?.storage) ${DOORS.unpaired}` : DOORS[door]}` });
-  await ask('Page.navigate', { url: `chrome-extension://${chrome.extensionId}/panel.html` });
+  await ask('Page.addScriptToEvaluateOnNewDocument', { source: `void chrome.storage?.session?.clear(); ${DOORS[door]}` });
+  await ask('Page.navigate', { url: `chrome-extension://${chrome.extensionId}/${which}.html` });
   await until(`location.protocol === 'chrome-extension:' && document.readyState === 'complete' && document.querySelector('#link') !== null`);
   return {
     read, until,

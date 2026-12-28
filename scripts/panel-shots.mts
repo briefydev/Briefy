@@ -41,7 +41,7 @@ export const limit = perMinute({ files: 10, by: (request) => request.session.acc
 
 A page's own words stay words: <img src=x onerror=alert(1)> and [this](javascript:alert(1)).`;
 
-type Scene = { readonly door?: PanelView['door']; /** What the daemon says once the panel is up. */ readonly say?: (c: ScriptedClient) => void; /** Holds once the state is drawn. */ readonly until: string; readonly after?: (p: OpenPanel) => Promise<unknown> };
+type Scene = { readonly page?: PanelView['page']; readonly door?: PanelView['door']; /** What the daemon says once the panel is up. */ readonly say?: (c: ScriptedClient) => void; /** Holds once the state is drawn. */ readonly until: string; readonly after?: (p: OpenPanel) => Promise<unknown> };
 
 const said = (c: ScriptedClient, turnId: string, input: string, reply: string): void => {
   c.emit({ type: 'turn.started', turnId, kind: 'chat', input, ...stamp });
@@ -84,6 +84,9 @@ const SCENES: Readonly<Record<string, Scene>> = {
   'steps-opened': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true`, after: (p) => p.read(`document.querySelector('.steps summary').click()`) },
   connecting: { door: 'silent', until: `document.body.dataset.link === 'connecting'` },
   'not-connected': { door: 'closed', until: `document.body.dataset.link === 'away'` },
+  'not-agreed': { door: 'unasked', until: `document.querySelector('#agree').checkVisibility()` },
+  'page-first': { page: 'options', door: 'unasked', until: `document.querySelector('#agree').checkVisibility()` },
+  'page-needs-briefy': { page: 'options', door: 'unpaired', until: `document.querySelector('#needs').checkVisibility()` },
   'not-paired': { door: 'unpaired', until: `document.body.dataset.link === 'unpaired'` },
 };
 
@@ -101,7 +104,7 @@ const daemon = scriptedClient({ 'board.list': board, 'turn.cancel': true });
 const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
   const scene = SCENES[name];
   if (scene === undefined) throw new Error(`no scene ${name}`);
-  const panel = await openPanel(chrome, { ...view, ...(scene.door === undefined ? {} : { door: scene.door }) });
+  const panel = await openPanel(chrome, { ...view, ...(scene.page === undefined ? {} : { page: scene.page }), ...(scene.door === undefined ? {} : { door: scene.door }) });
   if (scene.door === undefined) await panel.until(`document.querySelectorAll('#rows .row').length === ${String(board.length)}`);
   scene.say?.(daemon);
   await panel.until(scene.until);

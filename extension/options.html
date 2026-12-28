@@ -2,15 +2,33 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Briefy — this Chrome</title>
+    <meta name="viewport" content="width=device-width" />
+    <title>Briefy in this browser</title>
     <link rel="stylesheet" href="look.css" />
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
     <img class="mark large" src="icon.svg" alt="" />
-    <h1>Briefy in this Chrome</h1>
-    <p class="quiet">Nothing to type: Briefy’s background service hands this extension its key through the browser. Run <code>briefy</code> in a terminal and the line below says <code>connected</code>.</p>
-    <div id="status" role="status">waiting for the background service's key…</div>
+    <section id="ask" hidden aria-labelledby="ask-title">
+      <h1 id="ask-title">Before Briefy uses this browser</h1>
+      <p>Briefy reads and uses web pages for you, signed in as you. This is what it reads and where that goes.</p>
+      <h2>What it reads</h2>
+      <p>On pages it works on for you: what the page shows and does, with its address, text, links, fields, pictures and requests. If you turn on recording for a site, everything you do on that site until you turn it off. It also counts your open tabs.</p>
+      <h2>Where it goes</h2>
+      <p>To Briefy on this computer, and from there to the AI provider you chose. If you connect Slack or Telegram to Briefy, its answers go there too. If you pair your phone, what goes there is sealed on the way.</p>
+      <h2>What we can see</h2>
+      <p>Nothing. The extension sends nothing to a Briefy server. <a href="https://briefy.sh/privacy" target="_blank" rel="noreferrer">Read the privacy page</a></p>
+      <button id="agree" class="primary" type="button">Agree and continue</button>
+      <p class="quiet">Until you agree, Briefy does not connect and reads nothing.</p>
+    </section>
+    <section id="link" hidden aria-labelledby="link-title">
+      <h1 id="link-title" tabindex="-1">Briefy in this browser</h1>
+      <div id="status" role="status"></div>
+      <div id="needs" hidden>
+        <p id="what"></p>
+        <div id="get"></div>
+      </div>
+    </section>
     <script type="module" src="options.js"></script>
   </body>
 </html>

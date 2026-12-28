@@ -10,6 +10,7 @@
 // "This tab" is the worker's to find (`context.ts`) and the session's storage to keep: the chip draws from
 // there, and the daemon is told whenever it changes.
 import type { FromPanel, ToPanel } from '../src/browser/protocol.js';
+import { agreed, isAgreeing } from './agreed.js';
 import type { Named } from './context.js';
 import { isRecord, must } from './page.js';
 import { drawBoard } from './panel-board.js';
@@ -211,6 +212,10 @@ const paired = async (): Promise<{ readonly port: number; readonly token: string
 
 const connect = async (): Promise<void> => {
   if (socket !== null) return;
+  if (!(await agreed())) {
+    showLink('unasked');
+    return;
+  }
   const p = await paired();
   if (p === null) {
     showLink('unpaired');
@@ -304,6 +309,7 @@ must('drop').addEventListener('click', () => {
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && 'context' in changes) nameTab(changes['context'].newValue);
+  if (isAgreeing(changes, area)) void connect();
   if (area === 'local' && ('token' in changes || 'port' in changes)) {
     const old = socket;
     socket = null;

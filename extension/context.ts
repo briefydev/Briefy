@@ -7,6 +7,7 @@
 // no script — `chrome://`, a blank tab — is context by its URL and the menu's own words. The toolbar button
 // opens the panel too.
 import type { TabContext } from '../src/browser/protocol.js';
+import { agreed } from './agreed.js';
 import { inject } from './pages.js';
 import { hasSidePanel, openSidebar } from './can.js';
 
@@ -59,13 +60,14 @@ export const installContext = (): void => {
     if (info.menuItemId !== MENU || tab === undefined) return;
     // First, inside the gesture: the panel opens only on one.
     void (hasSidePanel() ? chrome.sidePanel.open({ windowId: tab.windowId }) : openSidebar());
-    void contextOf(tab, info).then(keep);
+    void agreed().then((yes) => (yes ? contextOf(tab, info).then(keep) : undefined));
   });
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (r: Named | null) => void) => {
     if (!isRecord(m) || m['type'] !== 'this-tab') return false;
     // A starting line names a page or nothing, and lets go of no tab named before it.
     const pageOnly = m['pageOnly'] === true;
-    void activeTab()
+    void agreed()
+      .then((yes) => (yes ? activeTab() : null))
       .then(async (tab) => (tab === null || (pageOnly && !isPage(tab)) ? null : contextOf(tab)))
       .then(async (named) => {
         if (named !== null || !pageOnly) await keep(named);

@@ -22,7 +22,7 @@ import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { doorsMap } from '../providers/openai-fixture.js';
 import { sleep } from '../core/time.js';
 import { initial, reduce, type Screen } from '../ui/state.js';
-import { launchChrome, type Chrome, type Page } from './browser-fixture.js';
+import { evaluate, launchChrome, type Chrome, type Page } from './browser-fixture.js';
 import { caseGroup, write, type Checks } from './kit.js';
 import type { Group } from './runner.js';
 const POLL_MS = 50;
@@ -40,7 +40,7 @@ export type StandOptions = Pick<BrowserDeps, 'front'> & { readonly args?: readon
 
 /** The extension built, the stand up, and a Chrome up with the extension and the stand's host registered in its
  *  profile — the extension pairs itself from there (T33), and `pairedWithin` says how long it took. */
-const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{ readonly chrome: Chrome; readonly s: Stand }> => {
+const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{ readonly chrome: Chrome; readonly s: Stand & { readonly first: First } }> => {
   execFileSync(process.execPath, ['scripts/extension.mjs'], { stdio: 'ignore' });
   const s = await standUp(evalId, o);
   const chrome = await launchChrome(EXTENSION, write, { isolatedHost: true, prepare: (profile) => s.register(join(profile, HOSTS_DIR)), ...(o.args === undefined ? {} : { args: o.args }) });
@@ -50,7 +50,24 @@ const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{ readon
     throw new Error(chrome.error);
   }
   write(`  browser: ${chrome.value.binary} · extension ${chrome.value.extensionId}`);
-  return { chrome: chrome.value, s };
+  return { chrome: chrome.value, s: { ...s, first: await firstRun(chrome.value) } };
+};
+
+/** What a new install did before the user agreed: what it kept, and what its page showed. */
+type First = { readonly kept: unknown; readonly shown: unknown };
+/** The page an install opens by itself, read, agreed to by its own button, and closed. */
+const firstRun = async (chrome: Chrome): Promise<First> => {
+  const at = `chrome-extension://${chrome.extensionId}/options.html`;
+  if ((await untilMs(async () => (await attachTab(chrome, at)) !== null, CONNECT_WITHIN_MS)) === null) throw new Error('the install opened no page to agree on');
+  const page = await attachTab(chrome, at);
+  if (page === null) throw new Error('the page an install opened is gone');
+  const read = (expression: string): Promise<unknown> => evaluate(chrome, page, expression);
+  if ((await untilMs(async () => (await read(`document.querySelector('#agree')?.checkVisibility()`)) === true, CONNECT_WITHIN_MS)) === null) throw new Error('the first page asks for no agreement');
+  const first = { kept: await read('chrome.storage.local.get(null).then(Object.keys)'), shown: await read(`[document.querySelector('h1').textContent, document.querySelector('#link').checkVisibility()]`) };
+  await read(`document.querySelector('#agree').click()`);
+  if ((await untilMs(async () => (await read(`document.querySelector('#link').checkVisibility()`)) === true, CONNECT_WITHIN_MS)) === null) throw new Error('the first page did not take the agreement');
+  await chrome.cdp.call('Target.closeTarget', { targetId: page.targetId });
+  return first;
 };
 
 /** What a case's calls go out on: the link to the extension, or the daemon's own Chrome (E104) — a `Backend`
@@ -152,7 +169,7 @@ export type Cases<S, F> = (s: S, chrome: Chrome, f: F) => readonly (readonly [st
 
 /** An eval on the stand (E97, E98): the extension built and Chrome up, paired by itself, the fixture app served,
  *  the cases run in order, then everything closed. */
-export const onStand = async <F extends { readonly close: () => Promise<void> }>(evalId: string, served: () => Promise<F>, cases: Cases<Stand, F>, o: StandOptions = {}): Promise<Group<Checks>[]> => {
+export const onStand = async <F extends { readonly close: () => Promise<void> }>(evalId: string, served: () => Promise<F>, cases: Cases<Stand & { readonly first: First }, F>, o: StandOptions = {}): Promise<Group<Checks>[]> => {
   const { chrome, s } = await browserUp(evalId, o);
   write(`  paired: connected ${String(await pairedWithin(s))} ms after Chrome opened`);
   const f = await served();

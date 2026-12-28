@@ -1,4 +1,7 @@
 /* The options page's layout; every colour and size is a variable of `look.css`. */
-body { max-width: 560px; padding: var(--space-5) var(--space-4); }
-h1 { margin-bottom: var(--space-2); }
-#status { margin-top: var(--space-4); padding: var(--space-3); background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius); color: var(--strong); white-space: pre-wrap; }
+body { max-width: 560px; margin: 0 auto; padding: var(--space-5) var(--space-4); }
+h1 { margin: var(--space-3) 0 var(--space-2); font-size: var(--size-title); line-height: 1.2; }
+h2 { margin: var(--space-4) 0 var(--space-1); font-size: var(--size); }
+#agree { margin: var(--space-5) 0 var(--space-2); }
+#status { padding: var(--space-3); background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius); color: var(--strong); white-space: pre-wrap; }
+#what { margin: var(--space-4) 0; }
