@@ -100,15 +100,6 @@ const byOrigin = async (origin: string, o: { readonly on: boolean; readonly shot
   }
 };
 
-/** The daemon gone: it names what it records again when it is back, and until then nothing is recorded. */
-export const recordNothing = (): void => {
-  origins.clear();
-  for (const tabId of [...tabs.keys()]) {
-    letGo(tabId);
-    void chrome.tabs.sendMessage(tabId, { type: 'stop' }).catch(() => null);
-  }
-};
-
 /** `record`: on or off, by origin or by tab. */
 export const record = async (call: Extract<Call, { type: 'record' }>): Promise<Answer> => {
   if (call.tabId !== undefined) await byTab(call.tabId, call);

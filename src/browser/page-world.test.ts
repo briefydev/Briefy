@@ -125,7 +125,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
   const daemon = panelDaemon(() => onStop());
   let front: Result<Client, string> = ok(daemon.client);
   let tries = 0;
-  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage, '/work': articlePage, '/again': articlePage, '/own': articlePage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
+  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage, '/work': articlePage, '/again': articlePage, '/own': articlePage, '/later': articlePage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
     ['article', async () => {
       const read = await readPage(s.link(), f.origin);
       expect(read.ok ? read.value.lines : read.error).toEqual(['On engines', 'By Ada', 'The text.', 'Ada | Her page', 'See the notes .', 'A note beside it.', 'Sources']);
@@ -215,7 +215,11 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await s.link().ask({ type: 'press', tabId })).toMatchObject({ ok: true });
       heard.length = 0;
       await evaluate(chrome, inWork, `(async () => { history.pushState({}, '', '/theirs'); console.error('theirs'); await fetch('/theirs'); })()`);
-      await saves(inWork, 'links');
+      // From a page of its own on the same site: a browser holds back a page's second file until the user acts on it.
+      const later = await evaluate(chrome, worker, pageBeside(`${f.origin}/later`));
+      const inLater = await attachTab(chrome, `${f.origin}/later`);
+      if (inLater === null) throw new Error('a page is not there');
+      await saves(inLater, 'links');
       expect(await saved('links')).not.toBeNull();
       expect(await s.link().ask({ type: 'navigate', url: `${f.origin}/again`, caller: 'work' })).toMatchObject({ ok: true });
       expect(await untilMs(() => heard.some((h) => h.fact.kind === 'route' && h.fact.data.url.endsWith('/again')), SETTLE_MS)).not.toBeNull();
@@ -224,7 +228,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       off();
       await s.link().ask({ type: 'press', tabId });
       await s.link().ask({ type: 'close', caller: 'work' });
-      await evaluate(chrome, worker, `chrome.tabs.remove(${String(own)}).then(() => true)`);
+      await evaluate(chrome, worker, `chrome.tabs.remove([${String(own)}, ${String(later)}]).then(() => true)`);
       return held([['a tab is watched while Briefy works in it, and only the files of that work are said', true]]);
     }],
     ['icons', async () => {

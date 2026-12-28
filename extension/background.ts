@@ -19,7 +19,7 @@ import { isWorked, opened, restAll, savedFrom } from './working.js';
 import { watchDownloads, watchOpened } from './opened.js';
 import { adoptGroups, isMine } from './tabs.js';
 import { browserName } from './can.js';
-import { installRecording, record, recordNothing } from './recording.js';
+import { installRecording, record } from './recording.js';
 import { watchTrusted } from './trusted.js';
 import { sleepAll, watchAwake } from './awake.js';
 import { openDoor } from './handshake.js';
@@ -241,10 +241,9 @@ const obey = (e: MessageEvent): void => {
   else if (m.type !== 'error') void handle(m).then((a) => { send({ type: 'answer', id: m.id, answer: a }); });
 };
 
-/** Nobody to say a goal or a recording is over: both end, and every tab woken for one sleeps now (`awake.ts`). */
+/** Nobody to say a goal is over: the work ends in every tab, and each woken for one sleeps now (`awake.ts`). */
 const linkGone = (): void => {
   restAll();
-  recordNothing();
   void sleepAll();
 };
 
