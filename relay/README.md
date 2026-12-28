@@ -11,9 +11,9 @@ npx wrangler deploy
 ```
 
 Then, on the Mac: `briefy pair https://briefy-relay.<you>.workers.dev` (plain `briefy pair` uses the relay Briefy
-hosts). It makes this Mac's keys once — its id, its bearer, the phone's key and the seal key, in
-`~/.briefy/config.json`, which only you can read — and shows the QR the phone scans. A running daemon dials within
-seconds.
+hosts). It makes this Mac's id and keys once and shows the QR the phone scans. The relay's address and the
+id are in `~/.briefy/config.json`; the bearer, the phone's key and the seal key are kept sealed in Briefy's store
+(`src/core/sealed-tokens.ts`). A running daemon dials within seconds.
 
 **What the relay sees.** Who dials, when, and how much: never what. Every event, call and answer crosses as an
 AES-256-GCM box (`src/core/seal.ts`) under a key that rides in the pairing link's fragment, which no browser or app
