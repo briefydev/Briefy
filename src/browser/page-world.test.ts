@@ -264,6 +264,22 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await refused.read(`document.querySelector('#send').click()`);
       await untilMs(() => daemon.calls.some((c) => c.method === 'turn.run'), SETTLE_MS);
       expect(daemon.calls.filter((c) => c.method === 'turn.run').map((c) => c.params)).toMatchObject([{ input: 'keep this' }]);
+      // Briefy goes and comes back under an open panel: what was said stays, and the next line is sent.
+      const link = `document.querySelector('#link').textContent`, spoken = `document.querySelector('#lines').textContent`;
+      daemon.emit({ type: 'turn.started', turnId: 'r1', kind: 'chat', input: 'keep this', ...fromDaemon });
+      daemon.emit(turnDone('r1'));
+      await refused.until(`${spoken}.includes('keep this')`);
+      const before = await refused.read(spoken);
+      await s.link().stop();
+      await refused.until(`${link} === 'Reconnecting…'`);
+      await refused.read(typedIn('and now?'));
+      expect(await refused.read(COMPOSER)).toEqual(['and now?', true, 'Send: Briefy is not connected']);
+      await s.restart();
+      await refused.until(`document.body.dataset.link === 'connected'`);
+      expect([await refused.read(spoken), await refused.read(COMPOSER)]).toEqual([before, ['and now?', false, 'Send']]);
+      await refused.read(`document.querySelector('#send').click()`);
+      expect(await untilMs(() => daemon.calls.filter((c) => c.method === 'turn.run').length === 2, SETTLE_MS)).not.toBeNull();
+      expect(await untilMs(() => s.link().status().state === 'connected', SETTLE_MS)).not.toBeNull();
       await refused.close();
       return held([['the panel lists, folds, welcomes, asks, and says why it is not connected', true]]);
     }],
