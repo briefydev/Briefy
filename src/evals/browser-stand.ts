@@ -56,7 +56,7 @@ const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{ readon
 /** What a new install did before the user agreed: what it kept, and what its page showed. */
 type First = { readonly kept: unknown; readonly shown: unknown };
 /** The page an install opens by itself, read, agreed to by its own button, and closed. */
-const firstRun = async (chrome: Chrome): Promise<First> => {
+export const firstRun = async (chrome: Chrome): Promise<First> => {
   const at = `chrome-extension://${chrome.extensionId}/options.html`;
   if ((await untilMs(async () => (await attachTab(chrome, at)) !== null, CONNECT_WITHIN_MS)) === null) throw new Error('the install opened no page to agree on');
   const page = await attachTab(chrome, at);
