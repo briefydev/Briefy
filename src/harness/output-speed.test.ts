@@ -79,7 +79,7 @@ const READERS: Readonly<Record<string, readonly [Read, Shapes]>> = {
   'act.namedBy (a publish the owner asked for)': [(line) => act.namedBy?.({ verb: 'publish', id: '', text: 'repo' }, line), { 'a run of stops in a word': (n) => `a${fill('.', n)}b` }],
   'noSuchCommand (a command line)': [noSuchCommand, { 'blanks, a break': (n) => `/x${fill(' ', n)}\nx\ny` }],
   'nameFrom (what the eye said)': [nameFrom, { 'a run of stops': (n) => `a${fill('.', n)}b` }],
-  'loadStep (where a browser loaded the extension)': [(path) => loadStep('', { browser: 'Chrome', path, off: false }), { 'a run of slashes': (n) => `${fill('/', n)}a` }],
+  'loadStep (where a browser loaded the extension)': [(path) => loadStep('', { browser: 'Chrome', path, off: false, from: 'folder' }), { 'a run of slashes': (n) => `${fill('/', n)}a` }],
   'given (an address a page or planner gave)': [(url) => given(url, { goal: '', been: [], text: '' }), { 'a run of slashes in its path': (n) => `https://a.in${fill('/', n)}x` }],
   'filesUnasked (the person words a step is held to)': [(goal) => filesUnasked({ goal }, { step: 'upload', ref: 'e1', files: ['/x/cv.pdf'] }, []), { 'a run of stops in a word': (n) => `a${fill('.', n)}b` }],
   'nodesOfXml (a screen an app drew)': [nodesOfXml, { 'a long attribute name': (n) => `<node ${fill('a', n)}/>` }],

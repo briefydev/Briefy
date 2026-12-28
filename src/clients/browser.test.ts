@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { BROWSER_TOKEN } from '../core/sealed-tokens.js';
@@ -13,7 +13,7 @@ import { doorsMap } from '../providers/openai-fixture.js';
 import { bodyOf } from '../browser/channel.js';
 import { NO_PAY, PAYMENT_FIELD } from '../browser/protocol.js';
 import { createBrowserLink, type BrowserDeps, type BrowserLink } from './browser.js';
-import { firefoxStep, loadStep, otherStep, safariStep } from './browser-steps.js';
+import { firefoxStep, loadStep, otherStep, safariStep, twiceStep } from './browser-steps.js';
 import { browserOf } from '../browser/default-browser.js';
 import { ASKED_FILE, EXTENSION_DIR, hostDirsFor, hostScript, hostVerb, KEY_FILE, readFrame, registerForThisMachine, registerHost, unregisteredAtStart } from './browser-host.js';
 import { installedIn } from '../browser/chrome-find.js';
@@ -537,8 +537,11 @@ describe('the host registration (T33, 2026-09-24)', () => {
     const home = mkdtempSync(join('/tmp', 'briefy-ffhost-'));
     try {
       const firefox = join(home, 'Mozilla', 'NativeMessagingHosts');
-      const wrote = await registerHost({ home, dirs: [], id: 'abc', firefox: [firefox] });
+      const chrome = join(home, 'Chrome', 'NativeMessagingHosts');
+      const wrote = await registerHost({ home, dirs: [chrome], ids: ['abc', 'def'], firefox: [firefox] });
       expect(wrote.ok).toBe(true);
+      // The copy loaded from a folder and the store's, each by its own id.
+      expect(JSON.parse(readFileSync(join(chrome, 'com.briefy.daemon.json'), 'utf8'))).toMatchObject({ allowed_origins: ['chrome-extension://abc/', 'chrome-extension://def/'] });
       const manifest: unknown = JSON.parse(readFileSync(join(firefox, 'com.briefy.daemon.json'), 'utf8'));
       expect(manifest).toEqual(expect.objectContaining({ allowed_extensions: ['briefy@briefy.dev'], type: 'stdio', path: join(home, 'native-host') }));
       expect(manifest).not.toHaveProperty('allowed_origins');
@@ -583,7 +586,7 @@ describe('the host registration (T33, 2026-09-24)', () => {
       expect(said.join('\n')).toContain(`the host is not registered from ${home}`);
       expect(existsSync(join(home, 'native-host'))).toBe(false);
       writeFileSync(join(home, KEY_FILE), JSON.stringify({ port: 58326, token: 'f'.repeat(TOKEN_HEX) }));
-      expect((await registerHost({ home, dirs: [], id: 'x' })).ok).toBe(true);
+      expect((await registerHost({ home, dirs: [], ids: ['x'] })).ok).toBe(true);
       const ran = spawnSync('/bin/sh', [join(home, 'native-host'), 'chrome-extension://x/'], { input: framed({ type: 'key' }), timeout: 5000 });
       expect(ran.status).toBe(0);
       expect(ran.stdout.readUInt32LE(0)).toBe(ran.stdout.length - 4);
@@ -596,25 +599,54 @@ describe('the host registration (T33, 2026-09-24)', () => {
 });
 
 describe('an extension loaded but not on the socket (2026-09-24)', () => {
+  it('and one that is on it in two copies says which to remove', async () => {
+    const home = mkdtempSync(join('/tmp', 'briefy-twice-'));
+    let from: 'folder' | 'both' = 'folder';
+    const link = await createBrowserLink({ ...kept(home, DEFAULT_CONFIG).deps, installed: () => ({ browser: 'Chrome', path: '/x/dist', off: false, from }) });
+    try {
+      const key = await link.key();
+      if (!key.ok) throw new Error(key.error);
+      await extension(key.value.port, key.value.token, 1);
+      await vi.waitFor(() => { expect(link.status().state).toBe('connected'); });
+      const line = link.pair();
+      expect(line).toMatch(/^browser: connected · 1 tab · port \d+$/u);
+      from = 'both';
+      expect(link.pair()).toBe(`${line}\n${twiceStep({ browser: 'Chrome', path: '/x/dist' })}`);
+    } finally {
+      await link.stop();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('is found in the person\'s browser profile, and the step says what is wrong with it instead of "load it"', () => {
     // It is loaded: the card must not say it is not in Brave yet.
     const root = mkdtempSync(join('/tmp', 'briefy-prefs-'));
     try {
-      const id = 'opljgchoclgefamhbeomgchddldgibmn';
-      const prefs = (dir: string, entry: Record<string, unknown>): void => {
+      const ids = { folder: 'opljgchoclgefamhbeomgchddldgibmn', store: 'b'.repeat(32) };
+      const prefs = (dir: string, entry: Record<string, unknown>, id = ids.folder, more: Record<string, unknown> = {}): void => {
         mkdirSync(join(root, dir), { recursive: true });
-        writeFileSync(join(root, dir, 'Secure Preferences'), JSON.stringify({ extensions: { settings: { [id]: entry } } }));
+        writeFileSync(join(root, dir, 'Secure Preferences'), JSON.stringify({ extensions: { settings: { ...more, [id]: entry } } }));
       };
       const brave = [{ browser: 'Brave Browser', profile: root }];
-      expect(installedIn(id, brave)).toBeNull();
+      expect(installedIn(ids, brave)).toBeNull();
       prefs('Profile 2', { path: EXTENSION_DIR, location: 4 });
-      const loaded = installedIn(id, brave);
-      expect(loaded).toEqual({ browser: 'Brave Browser', path: EXTENSION_DIR, off: false });
+      const loaded = installedIn(ids, brave);
+      expect(loaded).toEqual({ browser: 'Brave Browser', path: EXTENSION_DIR, off: false, from: 'folder' });
       expect(loadStep('', loaded)).toBe('Briefy\'s extension is in Brave Browser but has not reached Briefy. Reload it once at chrome://extensions — the ↻ on Briefy\'s card — or quit and reopen Brave Browser; it connects on its own, nothing to type.');
       prefs('Default', { path: EXTENSION_DIR, disable_reasons: [1] });
-      expect(loadStep('', installedIn(id, brave))).toContain('but switched off');
+      expect(loadStep('', installedIn(ids, brave))).toContain('but switched off');
       prefs('Default', { path: '/elsewhere/extension/dist' });
-      expect(loadStep('', installedIn(id, brave))).toContain('loaded from /elsewhere/extension/dist — another Briefy\'s folder');
+      expect(loadStep('', installedIn(ids, brave))).toContain('loaded from /elsewhere/extension/dist — another Briefy\'s folder');
+      // The store's copy has an id and a folder of its own, and is nobody else's.
+      const inStore = { path: `${ids.store}/0.7.0_0`, location: 1 };
+      prefs('Default', inStore, ids.store);
+      expect(installedIn(ids, brave)).toEqual({ browser: 'Brave Browser', path: inStore.path, off: false, from: 'store' });
+      expect(loadStep('', installedIn(ids, brave))).toContain('but has not reached Briefy');
+      // Two copies: said, with the one to remove, unless one of them is off.
+      prefs('Default', inStore, ids.store, { [ids.folder]: { path: EXTENSION_DIR } });
+      expect(loadStep('', installedIn(ids, brave))).toBe(`Briefy's extension is in Brave Browser twice: from the Chrome Web Store, and loaded from the folder ${EXTENSION_DIR}. At chrome://extensions remove the one loaded from the folder; the store's copy stays connected and updates itself.`);
+      prefs('Default', inStore, ids.store, { [ids.folder]: { path: EXTENSION_DIR, disable_reasons: [1] } });
+      expect(installedIn(ids, brave)?.from).toBe('store');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -635,7 +667,7 @@ describe('the host program, with no key file yet (2026-09-24)', () => {
     });
     await new Promise<void>((resolve) => { daemon.listen(join(home, 'briefy.sock'), resolve); });
     try {
-      const wrote = await registerHost({ home, dirs: [], id: 'x' });
+      const wrote = await registerHost({ home, dirs: [], ids: ['x'] });
       expect(wrote.ok).toBe(true);
       const child = spawn('/bin/sh', [join(home, 'native-host'), 'chrome-extension://x/'], { stdio: ['pipe', 'pipe', 'inherit'] });
       const out: Buffer[] = [];

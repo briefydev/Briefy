@@ -32,7 +32,7 @@ import { browserBackends } from '../browser/backend.js';
 import { browserLine } from './browser-line.js';
 import type { Client } from '../ui/client.js';
 import { ASKED_FILE, KEY_FILE } from './browser-host.js';
-import { stepFor } from './browser-steps.js';
+import { stepFor, twiceStep } from './browser-steps.js';
 import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
 import { panelDoor } from './panel.js';
@@ -337,7 +337,10 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   const coming = (): boolean => live.peer === null && Date.now() - Math.max(live.asked, scriptAsked()) < ASKED_RECENTLY_MS;
   const pair = (o: { readonly open?: boolean } = {}): string => {
     const s = status();
-    if (s.state === 'connected') return browserLine(s, browserBackends()?.kept() ?? '');
+    if (s.state === 'connected') {
+      const line = browserLine(s, browserBackends()?.kept() ?? ''), found = d.installed?.() ?? null;
+      return found?.from === 'both' ? `${line}\n${twiceStep(found)}` : line;
+    }
     if (coming()) return `browser: the extension asked for the key ${String(Math.round((Date.now() - Math.max(live.asked, scriptAsked())) / MS_PER_S))} s ago and is not on the socket yet — it connects on its own; if it never does, its options page says why`;
     return step({ open: o.open === true });
   };
