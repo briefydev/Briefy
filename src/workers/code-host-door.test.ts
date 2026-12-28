@@ -5,7 +5,7 @@ import { createServer as netServer, type AddressInfo } from 'node:net';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { codeHostDoor, codeHostTrust, sweepBundles, writeOf } from './code-host-door.js';
+import { codeHostDoor, codeHostReady, codeHostTrust, sweepBundles, writeOf } from './code-host-door.js';
 import { createEgress } from './egress.js';
 import { tempDir, tempRepo, until } from './fixture.js';
 import { onHost } from './jail-fixture.js';
@@ -129,8 +129,10 @@ describe('the code-host door, end to end', () => {
   });
 });
 
-it('adds what a JVM trusts to the proxy it was told, and loses neither', () => {
+it('adds what a JVM trusts to the proxy it was told, and loses neither', async () => {
   const told = codeHostTrust({ JAVA_TOOL_OPTIONS: '-Dhttps.proxyPort=1' });
+  // The write it starts takes its names from TMPDIR, which the next test changes.
+  await codeHostReady();
   expect(told['JAVA_TOOL_OPTIONS']).toBe(`-Dhttps.proxyPort=1 -Djavax.net.ssl.trustStore=${(told['SSL_CERT_FILE'] ?? '').replace(/pem$/u, 'jks')} -Djavax.net.ssl.trustStoreType=JKS`);
 });
 
