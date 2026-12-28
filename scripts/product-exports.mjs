@@ -135,6 +135,7 @@ const TEST_ONLY = {
   'src/drive/fixture.ts': 'the model door as the driver\'s tests script it — one Once that says a fixed text and keeps its prompts; the product\'s doors are the front\'s',
   'src/device/fixture.ts': 'the fixture app\'s screens as trees and a phone by script (T22); the product reads a simulator, never a script',
   'src/browser/recording-fixture.ts': 'a recording by hand in rrweb\'s shape (T7), for the tests of what reads one; the product\'s recordings come from the extension',
+  'src/providers/cli-program-fixture.ts': 'an installed CLI as a program that calls no model, for the test whose daemon runs in a process of its own; the product runs the user\'s CLI',
   'src/engine/trace-fixture.ts': 'the input trace written and read back in one call (T62), so a test drives the client with the bytes a terminal really sent; the product writes a trace and never reads one',
   'src/test-home.ts': 'vitest globalSetup — `vitest.config.ts` names it, and no product path may import it',
   'src/test-own-home.ts': 'vitest setupFiles — gives each test file a home of its own; no product path may import it',
