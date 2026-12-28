@@ -6,7 +6,7 @@
   "description": "Connects your browser to Briefy, which runs coding agents on your computer, so they can read and use web pages signed in as you.",
   "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
   "minimum_chrome_version": "116",
-  "permissions": ["tabs", "scripting", "storage", "sidePanel", "alarms", "webNavigation", "webRequest", "contextMenus", "debugger", "nativeMessaging", "tabGroups", "downloads"],
+  "permissions": ["scripting", "storage", "sidePanel", "alarms", "webNavigation", "webRequest", "contextMenus", "debugger", "nativeMessaging", "tabGroups", "downloads"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
   "options_ui": { "page": "options.html", "open_in_tab": true },

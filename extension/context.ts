@@ -9,7 +9,7 @@
 import type { TabContext } from '../src/browser/protocol.js';
 import { agreed } from './agreed.js';
 import { inject } from './pages.js';
-import { hasSidePanel, openSidebar } from './can.js';
+import { hasNavigation, hasSidePanel, openSidebar } from './can.js';
 
 /** The pointed script's answer, read only by the context receiver. */
 type Pointed = { readonly of: 'pointed'; readonly selection: string; readonly ref: TabContext['ref'] };
@@ -34,19 +34,38 @@ const pointedIn = async (tabId: number): Promise<Pointed> => {
   return isPointed(got) ? got : none;
 };
 
+const TOP_FRAME = 0;
+/** The tab's address. Chrome names it on the tab only for a site the extension has access to: a local file and the
+ *  browser's own pages have theirs from the document they show. */
+const addressOf = async (tab: chrome.tabs.Tab): Promise<string> => {
+  if (tab.url !== undefined || tab.id === undefined || !hasNavigation()) return tab.url ?? '';
+  return (await chrome.webNavigation.getFrame({ tabId: tab.id, frameId: TOP_FRAME }).catch(() => null))?.url ?? '';
+};
+/** A file with no title to read is called by its name. */
+const fileName = (url: string): string => {
+  if (!url.startsWith('file:')) return '';
+  const last = url.split(/[?#]/u)[0]?.split('/').at(-1) ?? '';
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+};
+
 /** A tab as context: what the mirror found on it, and what the menu itself knew — the words under the
  *  right-click when the page could not be asked. */
 const contextOf = async (tab: chrome.tabs.Tab, info?: chrome.contextMenus.OnClickData): Promise<Named> => {
   const tabId = tab.id ?? NO_TAB;
-  const p = await pointedIn(tabId);
-  return { tabId, context: { url: tab.url ?? info?.pageUrl ?? '', title: tab.title ?? '', selection: p.selection === '' ? (info?.selectionText ?? '') : p.selection, ref: p.ref } };
+  const [p, address] = await Promise.all([pointedIn(tabId), addressOf(tab)]);
+  const url = address === '' ? (info?.pageUrl ?? '') : address;
+  return { tabId, context: { url, title: tab.title ?? fileName(url), selection: p.selection === '' ? (info?.selectionText ?? '') : p.selection, ref: p.ref } };
 };
 
 /** The tab beside the panel: the active one of the window last focused, which is the panel's own. */
 const activeTab = async (): Promise<chrome.tabs.Tab | null> => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0] ?? null;
 
 /** Whether a tab shows a page, and not the browser's own screens or an empty tab. */
-const isPage = (tab: chrome.tabs.Tab): boolean => /^(?:https?|file):/u.test(tab.url ?? '');
+const isPage = async (tab: chrome.tabs.Tab): Promise<boolean> => /^(?:https?|file):/u.test(await addressOf(tab));
 
 const keep = (named: Named | null): Promise<void> => chrome.storage.session.set({ context: named });
 
@@ -68,7 +87,7 @@ export const installContext = (): void => {
     const pageOnly = m['pageOnly'] === true;
     void agreed()
       .then((yes) => (yes ? activeTab() : null))
-      .then(async (tab) => (tab === null || (pageOnly && !isPage(tab)) ? null : contextOf(tab)))
+      .then(async (tab) => (tab === null || (pageOnly && !(await isPage(tab))) ? null : contextOf(tab)))
       .then(async (named) => {
         if (named !== null || !pageOnly) await keep(named);
         sendResponse(named);
