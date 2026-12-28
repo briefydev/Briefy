@@ -35,10 +35,15 @@ export const firefoxStep = (opened: string): string => {
  *  first slash: tried from each, a path of 20k cost the square of them (row 41). */
 const samePlace = (a: string, b: string): boolean => a.replace(/(?<!\/)\/+$/u, '') === b.replace(/(?<!\/)\/+$/u, '');
 
+/** Which of two copies in one browser goes: the store keeps its own up to date. */
+export const twiceStep = (i: Pick<Installed, 'browser' | 'path'>): string =>
+  `Briefy's extension is in ${i.browser} twice: from the Chrome Web Store, and loaded from the folder ${i.path}. At chrome://extensions remove the one loaded from the folder; the store's copy stays connected and updates itself.`;
+
 /** The step for an extension that is loaded and not on the socket: what is wrong with it, and the one click. Loading it
  *  again is no answer to somebody who has loaded it. */
 const fixStep = (i: Installed): string => {
-  if (!samePlace(i.path, EXTENSION_DIR)) return `Briefy's extension is in ${i.browser}, but loaded from ${i.path} — another Briefy's folder, not this one's. At chrome://extensions remove it, then “Load unpacked” ${EXTENSION_DIR}; it pairs itself from there.`;
+  if (i.from === 'both') return twiceStep(i);
+  if (i.from === 'folder' && !samePlace(i.path, EXTENSION_DIR)) return `Briefy's extension is in ${i.browser}, but loaded from ${i.path} — another Briefy's folder, not this one's. At chrome://extensions remove it, then “Load unpacked” ${EXTENSION_DIR}; it pairs itself from there.`;
   if (i.off) return `Briefy's extension is in ${i.browser} but switched off. Switch it on at chrome://extensions (the toggle on Briefy's card); it pairs itself from there.`;
   return `Briefy's extension is in ${i.browser} but has not reached Briefy. Reload it once at chrome://extensions — the ↻ on Briefy's card — or quit and reopen ${i.browser}; it connects on its own, nothing to type.`;
 };

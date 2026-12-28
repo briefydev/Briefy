@@ -10,8 +10,8 @@
 // and exits. It never
 // starts the daemon — a browser opening is not a reason to boot Briefy; the extension asks again on its own
 // beat (`extension/background.ts`) and finds the daemon once it is up. The extension's id is fixed by the `key`
-// in its manifest, so it is the same in every browser on every machine, and computed here from that key the
-// way the browser computes it (the SHA-256 of the public key, its first 32 hex digits spelled a–p).
+// in its manifest, and the store's copy has one of its own (`STORE_ID`), so each is the same in every browser on
+// every machine; the folder's is computed here from that key the way the browser computes it (the SHA-256 of the public key, its first 32 hex digits spelled a–p).
 import { shellQuoted } from '../core/shell-word.js';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -82,7 +82,10 @@ const BRANDS: readonly Brand[] = [
   { word: /brave/iu, mac: 'BraveSoftware/Brave-Browser', linux: 'BraveSoftware/Brave-Browser', also: CHROME_DIR },
 ];
 
-/** The extension's id, from the `key` in its manifest — null where the build is not there to read. */
+/** The id the Chrome Web Store gave the extension: its copy there has a key of the store's own. */
+export const STORE_ID = 'gohllfincikeoncfaakapmbbkcnollfg';
+
+/** The id of the build a person loads from a folder, from the `key` in its manifest — null where the build is not there to read. */
 export const extensionId = async (dir: string = EXTENSION_DIR): Promise<string | null> => {
   const read = await tryCatch(() => readFile(join(dir, 'manifest.json'), 'utf8'));
   const manifest = read.ok ? attempt((): unknown => JSON.parse(read.value)) : null;
@@ -117,9 +120,9 @@ export const hostScript = (home: string): string => {
 
 /** The registration written: the script under the home, and the manifest in each folder given. The folders are
  *  the installed browsers' (`daemon.ts`) or the stand's throwaway one (`evals/browser-stand.ts`). */
-export const registerHost = async (o: { readonly home: string; readonly dirs: readonly string[]; readonly id: string; readonly firefox?: readonly string[] }): Promise<Result<string, string>> => {
+export const registerHost = async (o: { readonly home: string; readonly dirs: readonly string[]; readonly ids: readonly string[]; readonly firefox?: readonly string[] }): Promise<Result<string, string>> => {
   const file = join(o.home, HOST_FILE);
-  const manifest = { name: HOST_NAME, description: 'Briefy: hands its extension the daemon\'s port and token', path: file, type: 'stdio', allowed_origins: [`chrome-extension://${o.id}/`] };
+  const manifest = { name: HOST_NAME, description: 'Briefy: hands its extension the daemon\'s port and token', path: file, type: 'stdio', allowed_origins: o.ids.map((id) => `chrome-extension://${id}/`) };
   // Firefox names the add-on that may call the host by its id, not by an origin (2026-09-24, "any browser").
   const forFirefox = { name: HOST_NAME, description: manifest.description, path: file, type: 'stdio', allowed_extensions: [FIREFOX_ADDON] };
   const wrote = await tryCatch(async () => {
@@ -183,9 +186,9 @@ export const registerForThisMachine = async (home: string, log: (line: string) =
   }
   const dirs = usersBrowsers().flatMap((b) => hostDirsFor(b));
   const firefox = firefoxHostDirs();
-  const wrote = await registerHost({ home, dirs, id, firefox });
+  const wrote = await registerHost({ home, dirs, ids: [id, STORE_ID], firefox });
   const all = dirs.length + firefox.length;
-  log(wrote.ok ? `browser: host registered in ${String(all)} folder${all === 1 ? '' : 's'} · extension ${id}${firefox.length === 0 ? '' : ` · Firefox add-on ${FIREFOX_ADDON}`}` : wrote.error);
+  log(wrote.ok ? `browser: host registered in ${String(all)} folder${all === 1 ? '' : 's'} · extension ${id}, store copy ${STORE_ID}${firefox.length === 0 ? '' : ` · Firefox add-on ${FIREFOX_ADDON}`}` : wrote.error);
 };
 
 /** A page of the browser's own opened in the first browser of the user's — by the app on macOS, so a closed one
