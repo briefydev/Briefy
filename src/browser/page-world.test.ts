@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NUMBERS, type Fact } from './protocol.js';
@@ -15,6 +17,7 @@ import { held } from '../evals/kit.js';
 import { e97Cases } from '../evals/shared/page-read/cases.js';
 import { serveFixture } from '../evals/shared/page-read/pages.js';
 import type { Client } from '../ui/client.js';
+import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { readPage } from './read.js';
 import { ORDINARY_PAGES } from './payment-fixture.js';
@@ -163,11 +166,29 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.read(`document.querySelector('#agree').click()`);
       const options = `chrome-extension://${chrome.extensionId}/options.html`;
       expect(await untilMs(async () => (await attachTab(chrome, options)) !== null, SETTLE_MS)).not.toBeNull();
-      await panel.read(`chrome.tabs.query({}).then((tabs) => chrome.tabs.remove(tabs.filter((t) => t.url === ${JSON.stringify(options)}).map((t) => t.id))).then(() => true)`);
+      await chrome.cdp.call('Target.closeTarget', { targetId: (await attachTab(chrome, options))?.targetId });
       await panel.close();
       return held([['an install opens one page, keeps nothing before the user agrees, and says how to get Briefy', true]]);
     }],
     ['tab list', async () => {
+      // The tab the user names: a local file by its name, a page of the browser's own by its address.
+      const panel = await openPanel(chrome, { width: 320 });
+      const note = pathToFileURL(join(await tempDir(), 'two words.txt'));
+      writeFileSync(note, 'a note');
+      for (const [url, title] of [[note.href, 'two words.txt'], ['chrome://version/', '']] as const) {
+        const tab = await panel.read(pageBeside(url));
+        const at = `chrome.webNavigation.getFrame({ tabId: ${String(tab)}, frameId: 0 }).then((d) => d?.url ?? '')`;
+        expect(await untilMs(async () => (await panel.read(at)) === url, SETTLE_MS)).not.toBeNull();
+        const named = await panel.read(`chrome.runtime.sendMessage({ type: 'this-tab' }).then((n) => [n.tabId, n.context.url, n.context.title])`);
+        expect(named).toEqual([tab, url, title]);
+        await panel.until(`document.querySelector('#chip .what').textContent === ${JSON.stringify(`This tab: ${title === '' ? url : title}`)}`);
+        // Chrome itself says nothing of a page of its own.
+        if (title === '') expect(await panel.read(`chrome.tabs.get(${String(tab)}).then((t) => t.url ?? 'unsaid')`)).toBe('unsaid');
+        await panel.read(`chrome.tabs.remove(${String(tab)}).then(() => true)`);
+      }
+      await panel.read(`document.querySelector('#drop').click()`);
+      await panel.close();
+
       const worker = await attachWorker(chrome);
       if (worker === null) throw new Error('the extension has no worker to listen to');
       const listed = `(async () => {
