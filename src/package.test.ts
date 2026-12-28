@@ -3,9 +3,9 @@
 // exited 128 and took `npm ci` and `npm pack` down with it — and inside another repository it would have pointed
 // THAT repository's hooks at a folder it does not have.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { afterAll, describe, expect } from 'vitest';
 import { onHost } from './workers/jail-fixture.js';
 
@@ -74,5 +74,25 @@ describe('the package scripts', () => {
     git(clone, 'init', '-q', '-b', 'main');
     expect(npm(clone, 'run', 'prepare').code).toBe(0);
     expect(hooksPath(clone)).toBe('.githooks');
+  });
+});
+
+describe('the package for the Chrome Web Store', () => {
+  onHost('is the Chrome build with no key, under the version of the package', () => {
+    const dir = fresh(), zip = join(dir, 'store.zip'), out = join(dir, 'out');
+    // An archive already there is replaced, not added to.
+    writeFileSync(zip, 'an older file');
+    execFileSync(process.execPath, [join(root, 'scripts', 'extension.mjs'), '--fallback-dir', join(dir, 'build'), '--store', zip]);
+    execFileSync('unzip', ['-q', zip, '-d', out]);
+    const dist = process.env['BRIEFY_TEST_EXTENSION_DIST'] ?? '';
+    const files = (at: string): readonly string[] => readdirSync(at, { recursive: true, encoding: 'utf8' }).sort();
+    expect(files(out)).toEqual(files(dist));
+    const manifest = (file: string): Readonly<Record<string, unknown>> => {
+      const read: unknown = JSON.parse(readFileSync(file, 'utf8'));
+      return { ...(typeof read === 'object' ? read : {}) };
+    };
+    const { key, ...rest } = manifest(join(dist, 'manifest.json'));
+    expect(typeof key).toBe('string');
+    expect(manifest(join(out, 'manifest.json'))).toEqual({ ...rest, version: manifest(join(root, 'package.json'))['version'] });
   });
 });

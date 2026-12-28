@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,9 +14,10 @@ vi.mock('../core/build-info.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../core/build-info.js')>();
   const { readFileSync } = await import('node:fs');
   const carried = {
-    'dist/manifest.json': readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'utf8'),
-    'dist/content-look.js': 'export const installLook = () => "looked";\n',
-    'dist-firefox/manifest.json': '{}\n',
+    'dist/manifest.json': readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'base64'),
+    'dist/icon-16.png': readFileSync(new URL('../../extension/icon-16.png', import.meta.url), 'base64'),
+    'dist/content-look.js': Buffer.from('export const installLook = () => "looked";\n').toString('base64'),
+    'dist-firefox/manifest.json': Buffer.from('{}\n').toString('base64'),
   };
   return { ...actual, built: { ...actual.built, extension: JSON.stringify(carried) } };
 });
@@ -30,7 +31,8 @@ describe('the extension a compiled binary carries', () => {
     rmSync(root, { recursive: true, force: true });
     expect(DIST.href).toBe(pathToFileURL(join(root, 'dist/')).href);
     expect([EXTENSION_DIR, FIREFOX_DIR]).toEqual([join(root, 'dist/'), join(root, 'dist-firefox')]);
-    expect(unpackExtension()).toEqual(ok(3));
+    expect(unpackExtension()).toEqual(ok(4));
+    expect(readFileSync(join(root, 'dist', 'icon-16.png')).equals(readFileSync(join(import.meta.dirname, '..', '..', 'extension', 'icon-16.png')))).toBe(true);
     const id = await extensionId();
     expect(id).not.toBeNull();
     expect(id).toBe(await extensionId(join(import.meta.dirname, '..', '..', 'extension')));

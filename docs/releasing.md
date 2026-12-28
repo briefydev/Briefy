@@ -73,6 +73,13 @@ GitHub asks for the approval once for each job that names the environment, so a 
 Real projects are built in the sandbox beside this (`builds` in the run). Their downloads come from other servers, so the
 release does not wait for them: look at their result before you approve.
 
+### The browser extension's store package
+
+`node scripts/extension.mjs --store briefy-extension.zip` writes the Chrome build as a zip to upload to the Chrome Web
+Store. It holds the files of `extension/dist`, with two changes to its manifest: `key` is left out, and the version is
+the one `package.json` says. The store takes an upload only under a higher version than the last, so there is one
+upload for each release, and none for a pre-release.
+
 ## Going back from a bad release
 
 Make an older release the newest again. Start the release workflow by hand, on the tag of a release that has this

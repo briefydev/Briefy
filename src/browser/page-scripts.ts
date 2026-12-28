@@ -25,19 +25,20 @@ const EXTENSION = compiled ? pathToFileURL(join(paths.home, 'extension/')) : new
 /** Where the extension's build is: the folder a person loads, and where the page scripts come from. */
 export const DIST = new URL('dist/', EXTENSION);
 
-/** The binary's two builds written under the home, before anything reads them (`daemon.ts`, at boot). A file whose
- *  text is there already is left alone, so a browser that loaded the folder sees a change only when a new binary
+/** The binary's two builds written under the home, before anything reads them (`daemon.ts`, at boot). A file that
+ *  is there already as carried is left alone, so a browser that loaded the folder sees a change only when a new binary
  *  brought one. How many files were written — none off the binary, where the checkout's build is read as it is. */
 export const unpackExtension = (): Result<number, string> => {
   const carried = built.extension;
   if (carried === null) return ok(0);
   let wrote = 0;
   const done = attempt(() => {
-    for (const [path, text] of Object.entries(z.record(z.string(), z.string()).parse(JSON.parse(carried)))) {
+    for (const [path, base64] of Object.entries(z.record(z.string(), z.string()).parse(JSON.parse(carried)))) {
       const file = fileURLToPath(new URL(path, EXTENSION));
-      if (existsSync(file) && readFileSync(file, 'utf8') === text) continue;
+      const bytes = Buffer.from(base64, 'base64');
+      if (existsSync(file) && readFileSync(file).equals(bytes)) continue;
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, text);
+      writeFileSync(file, bytes);
       wrote += 1;
     }
   });

@@ -25,12 +25,12 @@ const CORE_BUNDLE = /playwright-core\/lib\/coreBundle\.js$/;
 const JSON_READ = /require\(import_path\d*\.default\.join\(packageRoot, "([^"]+\.json)"\)\)/g;
 
 const EXTENSION = join(root, 'extension');
-/** Every file of the extension's two builds (`scripts/extension.mjs`, run first by `binary.sh`), by its path under `extension/`. */
+/** Every file of the extension's two builds (`scripts/extension.mjs`, run first by `binary.sh`), in base64 for its pictures, by its path under `extension/`. */
 const carried = Object.fromEntries(
   ['dist', 'dist-firefox'].flatMap((build) =>
     readdirSync(join(EXTENSION, build), { recursive: true, withFileTypes: true })
       .filter((f) => f.isFile())
-      .map((f) => [relative(EXTENSION, join(f.parentPath, f.name)), readFileSync(join(f.parentPath, f.name), 'utf8')]),
+      .map((f) => [relative(EXTENSION, join(f.parentPath, f.name)), readFileSync(join(f.parentPath, f.name), 'base64')]),
   ),
 );
 if (!('dist/manifest.json' in carried)) throw new Error(`no extension build under ${EXTENSION} — \`npm run build:extension\` first`);
