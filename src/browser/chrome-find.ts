@@ -108,8 +108,9 @@ export const toggleOn = (profile: string): boolean => {
  *  the folder it was loaded from, and whether it is switched off. Chromium keeps an unpacked extension's folder in
  *  each profile's `Secure Preferences` (or `Preferences`) under `extensions.settings.<id>`, and a `disable_reasons`
  *  only while it is off (measured on Brave 1.95). So an extension that is loaded and cannot reach Briefy is never said
- *  to be missing. */
-export type Installed = { readonly browser: string; readonly path: string; readonly off: boolean };
+ *  to be missing. `from`: a folder, the Chrome Web Store, whose copy has an id of its own, or `both`, two copies on in one
+ *  profile; `path` is the folder's then. */
+export type Installed = { readonly browser: string; readonly path: string; readonly off: boolean; readonly from: 'folder' | 'store' | 'both' };
 
 const extensionEntries = z.object({ extensions: z.object({ settings: z.record(z.string(), z.object({ path: z.string().optional(), disable_reasons: z.unknown().optional() }).loose()) }) });
 const PREFERENCE_FILES = ['Secure Preferences', 'Preferences'];
@@ -133,12 +134,20 @@ const entryIn = (file: string, id: string): { readonly path: string; readonly of
   return entry?.path === undefined ? null : { path: entry.path, off: saysOff(entry.disable_reasons) };
 };
 
-/** The first browser profile of the person's with the extension `id` loaded in it, or null. */
-export const installedIn = (id: string, profiles: readonly LiveProfile[] = liveProfiles()): Installed | null => {
+/** One profile's copies as one answer: two that are on are `both`, else the one that is on, else whichever is there. */
+const copyIn = (dir: string, ids: { readonly folder: string; readonly store: string }): Omit<Installed, 'browser'> | null => {
+  const entryOf = (id: string): ReturnType<typeof entryIn> => PREFERENCE_FILES.reduce<ReturnType<typeof entryIn>>((found, name) => found ?? entryIn(join(dir, name), id), null);
+  const folder = entryOf(ids.folder), store = entryOf(ids.store);
+  if (folder === null || store === null) return folder === null ? store && { ...store, from: 'store' } : { ...folder, from: 'folder' };
+  if (folder.off === store.off) return { ...folder, from: 'both' };
+  return folder.off ? { ...store, from: 'store' } : { ...folder, from: 'folder' };
+};
+
+/** The first browser profile of the person's with the extension in it, under either of its ids, or null. */
+export const installedIn = (ids: { readonly folder: string; readonly store: string }, profiles: readonly LiveProfile[] = liveProfiles()): Installed | null => {
   for (const p of profiles) {
-    const files = profileDirs(p.profile).flatMap((dir) => PREFERENCE_FILES.map((name) => join(p.profile, dir, name)));
-    for (const file of files) {
-      const found = entryIn(file, id);
+    for (const dir of profileDirs(p.profile)) {
+      const found = copyIn(join(p.profile, dir), ids);
       if (found !== null) return { browser: p.browser, ...found };
     }
   }

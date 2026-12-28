@@ -107,7 +107,7 @@ const standUp = async (evalId: string, o: StandOptions = {}): Promise<Stand> => 
   if (id === null) throw new Error(`no key in ${EXTENSION}/manifest.json`);
   const registered: string[] = [];
   const register = async (dir: string): Promise<void> => {
-    const wrote = await registerHost({ home, dirs: [dir], id });
+    const wrote = await registerHost({ home, dirs: [dir], ids: [id] });
     if (!wrote.ok) throw new Error(wrote.error);
     registered.push(dir);
   };
