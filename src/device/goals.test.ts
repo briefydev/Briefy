@@ -22,22 +22,28 @@ const ANSWERS: readonly (readonly [part: string, answer: string])[] = [
 ];
 const LOOK = 'look at the page before doing any of them again';
 
+type Asked = Omit<Parameters<typeof deviceGoalsOn>[0], 'tools' | 'helper' | 'mode' | 'workflows' | 'choose' | 'profile' | 'memory' | 'card' | 'question' | 'spent' | 'log'>;
+/** The goals on a scripted emulator whose user allows everything. */
+const goalsWith = (o: Asked): ReturnType<typeof deviceGoalsOn> => deviceGoalsOn({
+  tools: { adb: 'adb', idb: 'idb' }, helper: 'never', mode: 'browse', workflows: null, choose: () => Promise.resolve(''),
+  profile: () => 'full-auto', memory: () => [], card: () => Promise.resolve('allowed'), question: () => Promise.resolve(''), spent: () => 0, log: () => undefined, ...o,
+});
+/** The emulator's answers, each line heard first; `heard` may answer in their place. */
+const emulator = (heard: (line: string) => string | undefined): Shell => (_file, args) => {
+  const line = args.join(' ');
+  return Promise.resolve(ok(heard(line) ?? ANSWERS.find(([part]) => line.includes(part))?.[1] ?? ''));
+};
+
 describe('a phone goal’s presses', () => {
   /** A goal of two presses on a scripted emulator, stopped as its first press lands where `stops`. */
   const goalOn = async ({ stops }: { readonly stops: boolean }): Promise<{ readonly ended: Result<Outcome, string>; readonly taps: () => number; readonly kept: readonly (readonly [taps: number, said: string])[] }> => {
     const stop = new AbortController(), kept: (readonly [number, string])[] = [];
     let taps = 0;
-    const sh: Shell = (_file, args) => {
-      const line = args.join(' ');
-      if (line.includes('input tap')) { taps += 1; if (stops) stop.abort(); }
-      return Promise.resolve(ok(ANSWERS.find(([part]) => line.includes(part))?.[1] ?? ''));
-    };
+    const sh = emulator((line) => { if (line.includes('input tap')) { taps += 1; if (stops) stop.abort(); } return undefined; });
     const plan = JSON.stringify({ steps: [{ step: 'tap', name: 'Send', does: 'changes' }, { step: 'tap', name: 'Add', does: 'changes' }] });
-    const goals = deviceGoalsOn({
-      sh, tools: { adb: 'adb', idb: 'idb' }, helper: 'never', mode: 'browse', signal: stop.signal, pressed: (said) => { kept.push([taps, said]); },
-      flows: createFlows(), workflows: null, choose: () => Promise.resolve(''),
+    const goals = goalsWith({
+      sh, signal: stop.signal, pressed: (said) => { kept.push([taps, said]); }, flows: createFlows(),
       once: () => Promise.resolve(stop.signal.aborted ? err('stopped') : ok(plan)), cheap: () => Promise.resolve(stop.signal.aborted ? err('stopped') : ok('{"pass": true}')),
-      profile: () => 'full-auto', memory: () => [], card: () => Promise.resolve('allowed'), question: () => Promise.resolve(''), spent: () => 0, log: () => undefined,
     });
     return { ended: await goals.do('send it', APP), taps: () => taps, kept };
   };
@@ -61,20 +67,17 @@ describe('a phone goal held as one conversation', () => {
   const talked = async (moves: readonly unknown[], o: { readonly flows: Flows }) => {
     const said: string[] = [], left = [...moves];
     let taps = 0;
-    const sh: Shell = (_file, args) => {
-      const line = args.join(' ');
+    const sh = emulator((line) => {
       if (line.includes('input tap')) taps += 1;
-      if (taps > 0 && line.includes('cat /sdcard/briefy-tree.xml')) return Promise.resolve(ok(SCREEN.replace('</node></hierarchy>', `${button('Sent to Ann', 600)}</node></hierarchy>`)));
-      return Promise.resolve(ok(ANSWERS.find(([part]) => line.includes(part))?.[1] ?? ''));
-    };
+      return taps > 0 && line.includes('cat /sdcard/briefy-tree.xml') ? SCREEN.replace('</node></hierarchy>', `${button('Sent to Ann', 600)}</node></hierarchy>`) : undefined;
+    });
     const planned = (): Promise<Result<string, string>> => Promise.resolve(err('nothing is planned here'));
-    const goals = deviceGoalsOn({
-      sh, tools: { adb: 'adb', idb: 'idb' }, helper: 'never', mode: 'browse', flows: o.flows, workflows: null, choose: () => Promise.resolve(''), once: planned, cheap: planned,
+    const goals = goalsWith({
+      sh, flows: o.flows, once: planned, cheap: planned,
       converse: (tool) => Promise.resolve(ok({
         signal: () => new AbortController().signal, close: () => Promise.resolve(),
         say: ({ text }) => { said.push(text); const move = left.shift(); return Promise.resolve(move === undefined ? err({ why: 'no more', over: true }) : ok({ move: tool.shape.parse(move) })); },
       })),
-      profile: () => 'full-auto', memory: () => [], card: () => Promise.resolve('allowed'), question: () => Promise.resolve(''), spent: () => 0, log: () => undefined,
     });
     const ended = await goals.do('send it to Ann', APP);
     return { done: ended.ok && ended.value.done, line: ended.ok ? ended.value.line : ended.error, taps, said };
