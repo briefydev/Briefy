@@ -187,6 +187,16 @@ describe('the browser\'s own hands', () => {
     expect(undo.sent[0]?.params).toMatchObject({ type: 'rawKeyDown', modifiers: 4 });
   });
 
+  it('sends the editing command with a chord on a Mac, where the key alone edits nothing', async () => {
+    const commands = async (text: string, o: { readonly mac: boolean }): Promise<readonly unknown[]> => {
+      const r = recorder();
+      await keysAct(r.debug, text, { times: 1, ...o });
+      return r.sent.map((s) => s.params['commands']);
+    };
+    expect(await Promise.all(['mod+a', 'mod+z', 'mod+shift+z', 'ctrl+a', 'mod+k', 'a'].map((text) => commands(text, { mac: true })))).toEqual([[['selectAll'], undefined], [['undo'], undefined], [['redo'], undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined]]);
+    expect(await commands('mod+a', { mac: false })).toEqual([undefined, undefined]);
+  });
+
   it('finds a point on an element\'s box as it is now — scrolled into view first — and checks the files are on disk', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'briefy-hands-'));
     const cv = join(dir, 'cv.pdf');
