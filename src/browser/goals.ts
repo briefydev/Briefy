@@ -24,7 +24,7 @@ import { openTab, type Secrets } from './execute.js';
 import { keptPicture } from './pixels.js';
 import { forgetScreenshot, inTurn, keepScreenshot, landed, landedAt, readable, readPage, TURN_STOPPED, type Page } from './read.js';
 import { replayOn } from './record-net.js';
-import { BROWSER_WORDS } from './words.js';
+import { BROWSER_GOAL, BROWSER_WORDS } from './words.js';
 
 /** `show`: the person asked to watch it happen — the goal's tab comes to the front of their screen. `said`: the
  *  line they typed, which rules over the goal a model wrote from it (`drive.ts Ask`). */
@@ -188,7 +188,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
       keep = keepScreenshot(caller);
       const deps = { ...d, ...(acted === undefined ? {} : { acted }), open, words: BROWSER_WORDS };
       const ask = { goal, start: start.value, kind, mode: d.mode, ...toldOf(o) };
-      const driven = d.converse === undefined ? driveGoal({ ...deps, replay: replayOn(link, start.value) }, ask) : talkGoal({ ...deps, converse: d.converse, image: keptPicture }, ask);
+      const driven = d.converse === undefined ? driveGoal({ ...deps, replay: replayOn(link, start.value) }, ask) : talkGoal({ ...deps, converse: d.converse, tool: BROWSER_GOAL, image: keptPicture }, ask);
       return driven.then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
     }, d.signal);
   };

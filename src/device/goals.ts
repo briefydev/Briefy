@@ -7,8 +7,11 @@
 // the same rungs, budgets, stoppers and cards, on other hands.
 import { oneAtATime } from '../core/serialize.js';
 import { err, ok, type Result } from '../core/result.js';
+import { keptPicture } from '../browser/pixels.js';
 import { actedOn } from '../drive/acted.js';
 import { driveGoal, type DriveDeps, type Outcome } from '../drive/drive.js';
+import { talkGoal, type Conversing } from '../drive/goal.js';
+import type { Took } from '../drive/took.js';
 import { androidOn, clearCrashes } from './android.js';
 import { pickTarget, rememberScreen, shell, targets, tools, type Shell, type Tools } from './channel.js';
 import { noEye, type Eye } from './eye.js';
@@ -19,7 +22,7 @@ import { iosOn } from './ios.js';
 import type { Platform } from './platform.js';
 import type { Device } from './protocol.js';
 import { readScreen, type ScreenRead } from './read.js';
-import { DEVICE_WORDS } from './words.js';
+import { DEVICE_GOAL, DEVICE_WORDS } from './words.js';
 
 export type DeviceGoals = {
   readonly do: (goal: string, app?: string) => Promise<Result<Outcome, string>>;
@@ -39,6 +42,10 @@ export type DeviceGoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay' | 'site
   readonly signal?: AbortSignal;
   /** Hears the goal's presses in words before each run that makes them, and '' once the goal is done (`drive/acted.ts`). */
   readonly pressed?: (said: string) => void;
+  /** Opens the conversation a goal is held in; absent, the goal is planned as before. */
+  readonly converse?: Conversing['converse'] | undefined;
+  /** What earlier goals of the same request did on the phone. */
+  readonly earlier?: () => readonly Took[];
   readonly sh?: Shell;
   readonly tools?: Tools;
   readonly eye?: Eye;
@@ -84,7 +91,9 @@ export const deviceGoalsOn = (d: DeviceGoalDeps): DeviceGoals => {
       if (!start.ok) return start;
       const { device, platform } = a.value;
       const acted = actedOn(d.pressed);
-      const ended = await driveGoal({ ...d, acted, open: (id) => openApp({ device, platform, app: id, eye, pictures: d.pictures, signal: d.signal, log: d.log }), words: DEVICE_WORDS, replay: null, sites: null }, { goal, start: start.value, kind, mode: d.mode });
+      const deps = { ...d, acted, open: (id: string) => openApp({ device, platform, app: id, eye, pictures: d.pictures, signal: d.signal, log: d.log }), words: DEVICE_WORDS };
+      const ask = { goal, start: start.value, kind, mode: d.mode, earlier: d.earlier?.() ?? [] };
+      const ended = await (d.converse === undefined ? driveGoal({ ...deps, replay: null, sites: null }, ask) : talkGoal({ ...deps, converse: d.converse, tool: DEVICE_GOAL, image: keptPicture }, ask));
       // The answer of a stopped call reaches nobody, so its presses stay to be told.
       if (ended.ok && ended.value.done && d.signal?.aborted !== true) acted.over();
       return ended;

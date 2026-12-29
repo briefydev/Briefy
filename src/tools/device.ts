@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { err, type Result } from '../core/result.js';
 import { deviceGoalsOn, type DeviceGoals } from '../device/goals.js';
 import { workerEye } from '../device/eye.js';
+import { tookInTurn } from '../drive/turn-took.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { ScreenRead } from '../device/read.js';
 import type { Outcome } from '../drive/drive.js';
@@ -18,7 +19,10 @@ import { defineTool, type ToolContext } from './types.js';
 const ONE_OF = 'device takes one of read, do or check';
 
 /** The goals, on the front's own hands (`hands.ts`), on the one booted target. */
-const phoneFor = (ctx: ToolContext, worker?: WorkerDrive): DeviceGoals => deviceGoalsOn({ ...handsSeed(ctx, worker), pictures: chatPictures(), ...(worker === undefined ? {} : { eye: workerEye(worker.zoom) }) });
+const phoneFor = (ctx: ToolContext, worker?: WorkerDrive): DeviceGoals => {
+  const turn = tookInTurn({ run: `${ctx.run ?? ''} phone`, turnId: ctx.turnId });
+  return deviceGoalsOn({ ...handsSeed(ctx, worker), pictures: chatPictures(), took: turn.add, earlier: turn.all, converse: worker?.converse, ...(worker === undefined || worker.converse !== undefined ? {} : { eye: workerEye(worker.zoom) }) });
+};
 
 export const device = defineTool({
   name: 'device',
@@ -36,6 +40,6 @@ export const device = defineTool({
     return chatHands(ctx, (worker) => {
       const driven = phoneFor(ctx, worker);
       return input.do === undefined ? driven.check(input.check ?? '', input.app) : driven.do(input.do, input.app);
-    });
+    }, true);
   },
 });

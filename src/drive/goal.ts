@@ -11,15 +11,16 @@ import type { ActingHands } from './hands.js';
 import { runLoop, type Ended, type LoopDeps } from './loop.js';
 import type { Move } from './move.js';
 import { lateStart, personWait } from './person-wait.js';
-import type { GoalTalk } from './talk.js';
+import type { GoalTalk, GoalTool } from './talk.js';
 
 type Talked = GoalTalk<Move> & { readonly close: () => Promise<void> };
 export type Conversing = {
   /** The hands on where the goal starts. */
   readonly open: (start: string) => Promise<Result<ActingHands, string>>;
-  /** The conversation this goal is held in, opened as its page is there. */
-  readonly converse: () => Promise<Result<Talked, string>>;
+  /** The conversation this goal is held in with these hands' tool, opened as its page is there. */
+  readonly converse: (tool: GoalTool<Move>) => Promise<Result<Talked, string>>;
   readonly image: LoopDeps['image'];
+  readonly tool: GoalTool<Move>;
 };
 export type TalkDeps = Conversing & Omit<LoopDeps, 'talk' | 'image'> & Pick<DriveDeps, 'flows' | 'spent' | 'stepping' | 'acted' | 'calledAt'>;
 
@@ -69,7 +70,7 @@ const held = async (d: TalkDeps, ask: Ask, opened: ActingHands, talked: Talked):
 export const talkGoal = async (d: TalkDeps, ask: Ask): Promise<Result<Outcome, string>> => {
   const late = lateStart(d);
   if (late !== null) return err(late);
-  const [opened, talked] = await Promise.all([d.open(ask.start), d.converse()]);
+  const [opened, talked] = await Promise.all([d.open(ask.start), d.converse(d.tool)]);
   try {
     if (!opened.ok) return opened;
     return talked.ok ? await held(d, ask, opened.value, talked.value) : talked;

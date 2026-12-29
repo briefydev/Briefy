@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { createFlows } from '../drive/fixture.js';
+import type { Flows } from '../drive/flows.js';
 import type { Outcome } from '../drive/drive.js';
 import type { Result } from '../core/result.js';
 import type { Shell } from './channel.js';
@@ -52,5 +53,39 @@ describe('a phone goal’s presses', () => {
   it('are no news once the goal is done', async () => {
     const g = await goalOn({ stops: false });
     expect([g.taps(), g.ended.ok && g.ended.value.done, g.kept.at(-1)]).toEqual([2, true, [2, '']]);
+  });
+});
+
+describe('a phone goal held as one conversation', () => {
+  /** One goal on a phone that shows "Sent to Ann" once Send was tapped; `moves` is what the model answers. */
+  const talked = async (moves: readonly unknown[], o: { readonly flows: Flows }) => {
+    const said: string[] = [], left = [...moves];
+    let taps = 0;
+    const sh: Shell = (_file, args) => {
+      const line = args.join(' ');
+      if (line.includes('input tap')) taps += 1;
+      if (taps > 0 && line.includes('cat /sdcard/briefy-tree.xml')) return Promise.resolve(ok(SCREEN.replace('</node></hierarchy>', `${button('Sent to Ann', 600)}</node></hierarchy>`)));
+      return Promise.resolve(ok(ANSWERS.find(([part]) => line.includes(part))?.[1] ?? ''));
+    };
+    const planned = (): Promise<Result<string, string>> => Promise.resolve(err('nothing is planned here'));
+    const goals = deviceGoalsOn({
+      sh, tools: { adb: 'adb', idb: 'idb' }, helper: 'never', mode: 'browse', flows: o.flows, workflows: null, choose: () => Promise.resolve(''), once: planned, cheap: planned,
+      converse: (tool) => Promise.resolve(ok({
+        signal: () => new AbortController().signal, close: () => Promise.resolve(),
+        say: ({ text }) => { said.push(text); const move = left.shift(); return Promise.resolve(move === undefined ? err({ why: 'no more', over: true }) : ok({ move: tool.shape.parse(move) })); },
+      })),
+      profile: () => 'full-auto', memory: () => [], card: () => Promise.resolve('allowed'), question: () => Promise.resolve(''), spent: () => 0, log: () => undefined,
+    });
+    const ended = await goals.do('send it to Ann', APP);
+    return { done: ended.ok && ended.value.done, line: ended.ok ? ended.value.line : ended.error, taps, said };
+  };
+
+  it('taps, is proven by the screen, and is made again without the model the next time', async () => {
+    const flows = createFlows(), ref = 'e1';
+    const first = await talked([{ steps: [{ step: 'tap', ref, does: 'changes', outcome: 'sends it' }], done: { answer: 'Sent.', shows: ['Sent to Ann'] } }], { flows });
+    expect(first.said[0]).toContain(`button "Send" [${ref}]`);
+    expect([first.done, first.taps], first.line).toEqual([true, 1]);
+    const again = await talked([], { flows });
+    expect([again.done, again.taps, again.said], again.line).toEqual([true, 1, []]);
   });
 });

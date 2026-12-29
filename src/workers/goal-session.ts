@@ -108,11 +108,11 @@ export const goalSessions = (d: Deps): GoalSessions => {
         const saved = d.store.addUsage({ taskId: null, workerId: 'browser-goal', path: `chat-browse:${turnId}`, role: 'chat', ...usedBy(end), askedModel: model });
         if (!saved.ok) unbooked.push(`cannot count chat browse usage: ${saved.error.message}`);
       };
-      const converse: Conversing['converse'] = async () => {
+      const converse: Conversing['converse'] = async (tool) => {
         const binary = d.binary();
         if (binary === null) return err('the CLI that drives a browser goal is not installed any more');
         const place = { model, effort, binary, cwd: d.cwd };
-        const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool: BROWSER_GOAL, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, o) })));
+        const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => (tool === BROWSER_GOAL ? sessionAt(place, o) : open({ ...o, ...place })) })));
         return opened.ok ? opened : err(opened.error.message);
       };
       const result = await work({ ...workerDrive(), converse });

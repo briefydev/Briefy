@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { BROWSER_GOAL } from '../browser/words.js';
 import { channel } from '../core/channel.js';
 import { err, ok } from '../core/result.js';
 import { seedStore } from '../memory/fixture.js';
@@ -27,7 +28,7 @@ const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; 
 };
 /** One goal from its first message to its end. */
 const goalOn = (sessions: GoalSessions, model = 'chosen') => sessions.hold({ turnId: 't1', model, effort: 'low' }, async (drive) => {
-  const talk = await drive.converse?.();
+  const talk = await drive.converse?.(BROWSER_GOAL);
   if (talk?.ok !== true) return err('no conversation');
   const said = await talk.value.say({ text: 'the page' });
   await talk.value.close();

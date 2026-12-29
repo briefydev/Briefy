@@ -52,7 +52,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     if (now.ok) saw(now.value);
     return now;
   };
-  const held = holdsOf(d, { ask, person: o.person, been, downloaded: () => hands.downloaded?.() ?? [], relook });
+  const held = holdsOf(d, { ask, where: hands.where, person: o.person, been, downloaded: () => hands.downloaded?.() ?? [], relook });
   const run = programOf({ d, hands, s, holds: held, proof, notes, allowed, saw, relook });
 
   /** The goal's end where the page proves it. A claim not proven is told once; made again with nothing done since, the

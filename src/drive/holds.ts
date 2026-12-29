@@ -39,6 +39,8 @@ export type HoldsOf = {
   /** Every address this goal has been on. */
   readonly been: ReadonlySet<string>;
   readonly downloaded: () => readonly string[];
+  /** The site or the app the hands are on. */
+  readonly where: () => string;
   /** The screen read again. */
   readonly relook: () => Promise<Result<FullLook, string>>;
 };
@@ -78,12 +80,12 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
     return landsSame(steps, at, { was: look, now: now.value }) ? { as: 'go', mayPay } : said('the page changed there while the user was asked, so nothing was pressed');
   };
   const files = async (step: RunStep, named: readonly string[], at: At): Promise<Cleared> => {
-    const origin = siteOf(at.look.where), what = `${stepSaid(step)} at ${origin} — ${named.join(', ')}: a file your words never named`;
+    const origin = siteOf(o.where()), what = `${stepSaid(step)} at ${origin} — ${named.join(', ')}: a file your words never named`;
     if (d.profile() === 'full-auto') return { as: 'ended', why: `not put in: ${what}, and full-auto asks nobody — name it in your own line`, by: 'needs user' };
     return allowed(await cards.files(step, what, worldChangeReach(origin)), at, { mayPay: false });
   };
   const press = async (step: RunStep, at: At, known: { readonly pays: boolean }): Promise<Cleared> => {
-    const pays = known.pays || paysOf(at.steps, at.at, at.look), origin = siteOf(at.look.where);
+    const pays = known.pays || paysOf(at.steps, at.at, at.look), origin = siteOf(o.where());
     const does = stepConsequence(step, { pays, asked: yourWords(o.ask) });
     const held = await cards.press(step, { line: targetOf(at.steps, at.at, at.look), origin, said: does.said, reach: does.reach(origin) });
     return allowed(held, at, { mayPay: pays || declaredOf(step) === 'pays' });
