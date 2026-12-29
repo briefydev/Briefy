@@ -14,7 +14,7 @@ import { isRecord, type Debug, type Params } from './hand-acts.js';
 const HOLD_MS = 30_000;
 /** Between two questions to the page. */
 const ROUND_MS = 300;
-/** An end nobody asked for is kept in the page this long. */
+/** What became of a program is kept in its page this long after it ended: an answer may still be asked for. */
 const KEPT_MS = 120_000;
 const CUT = 'the stop came before its answer';
 export const RUNNING = 'the code in the page has not ended';
@@ -73,7 +73,6 @@ const asked = async (p: Program): Promise<End> => {
   if (!isRecord(end)) return { is: 'unheard', why: 'no answer of its own came back' };
   return end['is'] === 'ended' ? ended(answerOf(null, end['value'])) : { is: end['is'] === 'running' ? 'running' : 'gone' };
 };
-const forget = async (p: Program): Promise<void> => { await p.debug('Runtime.evaluate', { expression: `delete globalThis[${JSON.stringify(p.name)}]`, returnByValue: true }); };
 
 const isOver = (end: End): boolean => end.is === 'ended' || end.is === 'gone';
 const NAMED: Record<Asker, string> = { goal: 'code that an earlier goal ran in this page', act: 'the code that still ran in the page' };
@@ -106,7 +105,6 @@ export const pageCode = (o: { readonly tab: () => number; readonly debug: (tabId
       await sleep(Math.min(ROUND_MS, by - Date.now()));
       end = await asked(p);
     }
-    if (end.is === 'ended') await forget(p);
     if (isOver(end)) drop(p.tabId, p.name);
     return end;
   };
@@ -123,7 +121,6 @@ export const pageCode = (o: { readonly tab: () => number; readonly debug: (tabId
       const ran = await p.debug('Runtime.evaluate', { expression: started(p.name, js), awaitPromise: true, returnByValue: true, userGesture: true });
       if (ran.ok) {
         drop(tabId, p.name);
-        await forget(p);
         return answerOf(thrownIn(ran.value.result), valueIn(ran.value.result));
       }
       if (isThawed(ran.error)) {

@@ -14,7 +14,7 @@ import { dropTrusted } from './trusted.js';
 import { within } from '../src/core/time.js';
 
 const BLANK = 'about:blank';
-/** How long Chrome gets to close a tab before its debugger is taken off. */
+/** How long Chrome gets to close a tab, with its debugger on and then without. */
 const REMOVED_MS = 2000;
 export const NO_TAB = -1;
 /** The one tab a `navigate` with no caller lands in: a test's, a hand's from the panel. */
@@ -174,7 +174,7 @@ export const closeTab = async (o: { readonly tabId?: number | undefined; readonl
   // ever for a page that answers nothing.
   if ((await within(removed().then(() => true), REMOVED_MS)) === null) {
     await dropTrusted(tabId);
-    await removed();
+    await within(removed(), REMOVED_MS);
   }
   forgetOurs(tabId);
   return tabId;

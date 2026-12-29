@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createContext, runInContext } from 'node:vm';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { isRecord, type Debug } from './hand-acts.js';
 import { pageCode, RUNNING, STILL, type PageCode } from './page-code.js';
 
@@ -32,15 +32,19 @@ const pageOf = ({ loses = 0, leaves = false }: { readonly loses?: number; /** Th
   return { code, debug, told, added: () => read('added'), kept: () => read('Object.getOwnPropertyNames(globalThis).filter((n) => n.startsWith("__briefy")).length'), moves: () => { page = fresh(); } };
 };
 const adds = (ms: number, answer = 'added'): string => `await new Promise((r) => setTimeout(r, ${String(ms)})); added += 1; return ${JSON.stringify(answer)};`;
-const ANSWERS_MS = 5000, SHORT_MS = 20, PROGRAM_MS = 200;
+const PAST_MS = 121_000, ANSWERS_MS = 5000, SHORT_MS = 20, PROGRAM_MS = 200;
 const said = (r: Result<string, string>): string => (r.ok ? r.value : r.error);
 
 describe('code run in the page', () => {
-  it('reads back what it returned and what it threw, and leaves nothing of it in the page', async () => {
+  it('reads back what it returned and what it threw, and the page keeps nothing of it past two minutes', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
     const page = pageOf(), code = page.code(ANSWERS_MS);
     expect(await code.run('return {n: 3}')).toEqual(ok('the code returned: {"n":3}'));
     expect(await code.run('throw new Error("no list")')).toEqual(err('the code threw: Error: no list'));
-    expect([page.kept(), page.told, await code.since('act')]).toEqual([0, [], null]);
+    expect([page.kept(), page.told, await code.since('act')]).toEqual([2, [], null]);
+    vi.advanceTimersByTime(PAST_MS);
+    expect(page.kept()).toBe(0);
   });
 
   it('gives a long answer whole, and says of a longer one what is missing and how to get it', async () => {
@@ -58,7 +62,7 @@ describe('code run in the page', () => {
   it('asks the page for the end of a program whose answer was lost, and never runs it again', async () => {
     const page = pageOf({ loses: 1 }), code = page.code(ANSWERS_MS);
     expect(await code.run(adds(PROGRAM_MS))).toEqual(ok('the code returned: added'));
-    expect([page.added(), page.told, page.kept(), await code.since('act')]).toEqual([1, [RUNNING], 0, null]);
+    expect([page.added(), page.told, await code.since('act')]).toEqual([1, [RUNNING], null]);
     const throws = pageOf({ loses: 1 });
     expect(await throws.code(ANSWERS_MS).run('throw new Error("no list")')).toEqual(err('the code threw: Error: no list'));
   });
@@ -69,7 +73,7 @@ describe('code run in the page', () => {
     expect([await code.since('act'), await code.since('act'), page.added()]).toEqual([STILL, null, 0]);
     await sleep(PROGRAM_MS * 2);
     expect(await code.since('act')).toBe('the code that still ran in the page has ended since: the code returned: added');
-    expect([page.added(), page.kept(), await code.since('act')]).toEqual([1, 0, null]);
+    expect([page.added(), await code.since('act')]).toEqual([1, null]);
   });
 
   it('knows nothing of a program whose page has moved on', async () => {
@@ -104,7 +108,7 @@ describe('code run in the page', () => {
     expect(before.runs()).toBe(true);
     const next = page.code(ANSWERS_MS);
     expect(await next.since('goal')).toBe('code that an earlier goal ran in this page has ended since: the code returned: added');
-    expect([page.added(), page.kept(), next.runs(), before.runs(), await next.since('act')]).toEqual([1, 0, false, false, null]);
+    expect([page.added(), next.runs(), before.runs(), await next.since('act')]).toEqual([1, false, false, null]);
   });
 
   it('lets go of the answer at a stop, and the next goal waits for the end', async () => {
