@@ -209,6 +209,34 @@ describe('the debugger the extension holds a tab with', () => {
   });
 });
 
+/** The extension's hands, typed by its own project. */
+type Hands = { readonly debugCall: (tabId: number, method: string, params: Record<string, unknown>, wait: undefined) => Promise<Answer> };
+describe('code sent to a tab before any read of it', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('wakes a hidden tab of Briefy’s once, after the attach, and leaves the user’s as it is', async () => {
+    const [ours, theirs] = [3, 4], sent: string[] = [];
+    const tab = (id: number): { readonly id: number; readonly active: boolean } => ({ id, active: false });
+    vi.resetModules();
+    vi.stubGlobal('chrome', {
+      storage: { session: { get: () => Promise.resolve({ ours: [ours] }), set: () => Promise.resolve() } },
+      tabs: { get: (id: number) => Promise.resolve(tab(id)) },
+      debugger: {
+        attach: ({ tabId }: { readonly tabId: number }) => { sent.push(`${String(tabId)} attach`); return Promise.resolve(); },
+        sendCommand: ({ tabId }: { readonly tabId: number }, method: string) => { sent.push(`${String(tabId)} ${method}`); return Promise.resolve({}); },
+      },
+    });
+    await (await vi.importActual<Tabs>('../../extension/tabs.ts')).adoptTabs();
+    const { debugCall } = await vi.importActual<Hands>('../../extension/debug.ts');
+    for (const tabId of [ours, ours, theirs]) await debugCall(tabId, 'Runtime.evaluate', {}, undefined);
+    // Where the emulation alone draws no frame, a screencast goes with it.
+    expect(sent.filter((s) => !s.endsWith('Page.startScreencast'))).toEqual([
+      '3 attach', '3 Page.enable', '3 Emulation.setFocusEmulationEnabled', '3 Runtime.evaluate', '3 Runtime.evaluate',
+      '4 attach', '4 Page.enable', '4 Runtime.evaluate',
+    ]);
+  });
+});
+
 /** How long an act takes that the worker goes under, and how long Chrome is given to be rid of it. */
 const ACT_MS = 2000, GONE_MS = 10_000;
 type Shop = Fixture & { readonly made: () => number };
