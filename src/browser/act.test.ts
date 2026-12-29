@@ -28,19 +28,20 @@ const press = (name: string, o: Pick<ActStep, 'expect' | 'gone' | 'mayPay'> = {}
  *  is after each wait. */
 const acted = async (first: Page, steps: readonly ActStep[], o: { readonly does?: readonly (readonly [Page | null, RunAnswer | string])[]; readonly waits?: readonly Page[]; readonly basis?: Page; readonly code?: string } = {}): Promise<{ readonly did: Acted; readonly sent: readonly (readonly RunStep[])[]; readonly waits: number }> => {
   let page: Page | null = first, waited = 0;
-  const sent: (readonly RunStep[])[] = [], does = [...(o.does ?? [])], waits = [...(o.waits ?? [])];
+  const said: string[] = [], sent: (readonly RunStep[])[] = [], does = [...(o.does ?? [])], waits = [...(o.waits ?? [])];
   const deps: ActDeps = {
     read: () => Promise.resolve(page === null ? err('the browser went') : ok(readingOf(page))),
     worded: (l) => Promise.resolve(l),
     send: (program) => {
       sent.push(program);
+      if (program[0]?.step === 'code') said.push(`answer ${String(sent.length)}`);
       const [next, answer] = does.shift() ?? [page, RAN];
       page = next;
       return Promise.resolve(typeof answer === 'string' ? err(answer) : ok(answer));
     },
     wait: () => { waited += 1; page = page === null ? null : waits.shift() ?? page; return Promise.resolve(ok(RAN)); },
     navigate: () => Promise.resolve(ok(true)),
-    heard: () => 0, since: () => [], said: [], pictures: [], scripted: () => false, code: () => Promise.resolve(o.code ?? null),
+    heard: () => 0, since: () => [], said, pictures: [], scripted: () => false, code: () => Promise.resolve(o.code ?? null),
   };
   const did = await tabActs(deps)(steps, readingOf(o.basis ?? first).look);
   if (!did.ok) throw new Error(did.error);
@@ -57,6 +58,12 @@ describe('a batch of acts', () => {
   it('goes on after a key that only selects or moves, which leaves the page as it was', async () => {
     const { did } = await acted(START, [{ step: 'keys', text: 'mod+a' }, { step: 'keys', text: 'ArrowRight' }, { step: 'keys', text: 'Enter' }, press('Delete')]);
     expect(did.receipts.map((r) => r.step.step === 'keys' && r.step.text)).toEqual(['mod+a', 'ArrowRight', 'Enter']);
+  });
+
+  it('goes on after code that only reads, with the answer of each, and stops at code that was to change something', async () => {
+    const code = (n: number, does: 'reads' | 'changes'): ActStep => ({ step: 'code', js: `return at(${String(n)})`, does });
+    const { did } = await acted(START, [...[1, 2, 3, 4, 5].map((n) => code(n, 'reads')), code(6, 'changes'), press('Save')]);
+    expect(did.receipts.map((r) => r.said)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `answer ${String(n)}`));
   });
 
   it('sends no act before what became of code that ran on is told, and gives the page as it is then', async () => {

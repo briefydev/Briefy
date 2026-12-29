@@ -78,10 +78,11 @@ export type Receipt = Outcome & { readonly step: ActStep; readonly events: reado
 export type FullLook = Look & { readonly all: readonly string[]; readonly fields: readonly Field[]; /** The browser's error page, or one nothing can be read of: the lines are Briefy's word on it. */ readonly unread?: true };
 
 /** A batch's answer. It stops at a `failed`, a `held`, an `unknown` that broke off, a `not as expected`, a press with
- *  `nothing changed`, another document or tab, and a dialog: the steps after the last receipt were not run. `page` is
- *  for the reader, every line after a new document or tab and else only what changed; `look` is the same screen for
- *  code. `pictures` are kept files, whose x and y are the CSS pixels a pointer step takes. `lost` says why the hands
- *  went during the batch: the receipts still stand, and `look` is the last one read. */
+ *  `nothing changed` (`gate.ts mayChangeNothing` says which may), another document or tab, and a dialog: the steps after
+ *  the last receipt were not run. `page` is for the reader, every line after a new document or tab and else only what
+ *  changed; `look` is the same screen for code. `pictures` are kept files, whose x and y are the CSS pixels a pointer
+ *  step takes. `lost` says why the hands went during the batch: the receipts still stand, and `look` is the last one
+ *  read. */
 export type Acted = {
   readonly receipts: readonly Receipt[];
   readonly page: { readonly full: boolean; readonly lines: readonly string[]; /** How many more lines changed among those the caps left out of `lines`. */ readonly past?: number | undefined };

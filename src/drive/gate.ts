@@ -101,6 +101,9 @@ const onlyMoves = (s: PlanStep): boolean => MOVES.test(keyOf(s) ?? '');
 const SELECTS_ALL: ReadonlySet<string> = new Set(['mod+a', 'ctrl+a', 'control+a', 'cmd+a', 'meta+a']);
 /** Whether a step is a key that only moves or selects: the page it leaves as it was is what it is for. */
 export const leavesAll = (s: PlanStep): boolean => onlyMoves(s) || SELECTS_ALL.has(keyOf(s)?.toLowerCase() ?? '');
+/** Whether a step that changed nothing may have done what it was for, so the steps after it still go out: code that
+ *  only reads is there for its answer. Any other press that changed nothing did not work. */
+export const mayChangeNothing = (s: PlanStep): boolean => !isPress(s) || leavesAll(s) || (s.step === 'code' && declaredOf(s) === 'reads');
 
 /** The lines a step will hit, as the tree lists them. */
 const targetLines = (steps: readonly PlanStep[], at: number, look: Look): readonly string[] => {

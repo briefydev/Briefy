@@ -200,6 +200,17 @@ describe('one goal as one conversation', () => {
     const press = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }] };
     const { ended, sent } = await played({ moves: [press, press, press, press] });
     expect([ended.by, sent.length]).toEqual(['stuck', 3]);
+    // Code is the same act only where all of it is, and where it answers the same.
+    const reads = (n: number): object => ({ step: 'code', js: `return at(${String(n)})`, does: 'reads' }), enough = { steps: [], stuck: 'enough' };
+    const read = async (steps: readonly object[], answers: (nth: number) => string): Promise<string> => {
+      let nth = 0;
+      return (await played({ moves: [{ steps }, enough], on: () => ({ outcome: 'nothing changed', said: answers(nth += 1) }) })).ended.said;
+    };
+    expect(await read([1, 2, 3, 4].map(reads), () => 'empty')).toBe('enough');
+    expect(await read([1, 1, 1, 1].map(reads), String)).toBe('enough');
+    // A step that waits for the user still goes out after it.
+    expect((await played({ moves: [{ steps: [reads(1), ADD] }, enough] })).sent).toHaveLength(2);
+    expect(await read([1, 1, 1].map(reads), () => 'empty')).toContain('the same act had no effect 3 times');
   });
 });
 
