@@ -17,7 +17,7 @@ import { watchDialogs } from './dialogs.js';
 import { handle, watchCommits, welcomed } from './pages.js';
 import { isWorked, opened, restAll, savedFrom } from './working.js';
 import { watchDownloads, watchOpened } from './opened.js';
-import { adoptTabs, isMine, keepFor } from './tabs.js';
+import { adoptTabs, answersTabs, isMine, keepFor } from './tabs.js';
 import { browserName, hasDownloads } from './can.js';
 import { installRecording, record } from './recording.js';
 import { dropEarlier, watchTrusted } from './trusted.js';
@@ -360,6 +360,7 @@ chrome.tabs.onRemoved.addListener(pushTabs);
 const recording = installRecording({ send });
 // The side panel's ways in (T10): the toolbar button, the right-click menu, and "this tab" asked from the panel.
 installContext();
+answersTabs();
 // A debugger attached for a real press (T6 row 3) never outlives the tab it is on.
 watchTrusted();
 // A tab woken while Briefy works in it (`awake.ts`) is asleep once its attach goes.

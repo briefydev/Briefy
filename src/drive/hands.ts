@@ -101,19 +101,3 @@ export type ActingHands = Omit<Hands, 'look'> & {
   /** What became of code an earlier goal left running on this screen, for the first message. */
   readonly left?: string;
 };
-
-/** The hands, telling `stepping` each batch before it runs. */
-export const told = (h: Hands, tell: ((steps: readonly PlanStep[]) => void) | undefined): Hands =>
-  tell === undefined
-    ? h
-    : {
-        ...h,
-        navigate: (url) => {
-          tell([{ step: 'navigate', url }]);
-          return h.navigate(url);
-        },
-        run: (steps, basis) => {
-          tell(steps);
-          return h.run(steps, basis);
-        },
-      };

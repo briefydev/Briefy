@@ -93,7 +93,7 @@ const effortUnder = (e: PanelEffort, onPick: (word: string) => void): HTMLElemen
 };
 
 type Chosen = { readonly onUse: (id: string) => void; readonly onEffort: (word: string) => void };
-export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m: Said) => void; /** Nothing is known of the models: the connection is gone. */ readonly clear: () => void } => {
+export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m: Said) => void; /** The agent that answers the next line, or the model's own name where no agent holds it. */ readonly agent: () => string | undefined; /** Nothing is known of the models: the connection is gone. */ readonly clear: () => void } => {
   const button = must('model'), list = must('models'), next = must('next');
   let now: Said = { models: [] };
   /** The agent whose models show, and whether all of them do. */
@@ -233,5 +233,9 @@ export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m:
     if (next.textContent !== line) next.textContent = line;
     fill();
   };
-  return { draw, clear: () => { draw({ models: [] }); } };
+  const agent = (): string | undefined => {
+    const on = now.models.find((m) => m.on === true);
+    return on === undefined ? undefined : now.models.find((m) => m.id === holderOf(on))?.name ?? on.name;
+  };
+  return { draw, agent, clear: () => { draw({ models: [] }); } };
 };

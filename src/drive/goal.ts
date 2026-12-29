@@ -22,10 +22,7 @@ export type Conversing = {
   readonly converse: () => Promise<Result<Talked, string>>;
   readonly image: LoopDeps['image'];
 };
-export type TalkDeps = Conversing & Omit<LoopDeps, 'talk' | 'image'> & Pick<DriveDeps, 'flows' | 'spent' | 'stepping' | 'acted' | 'calledAt'>;
-
-/** The hands, telling `stepping` each batch before it goes out. */
-const telling = (h: ActingHands, tell: DriveDeps['stepping']): ActingHands => (tell === undefined ? h : { ...h, act: (steps, basis) => { tell(steps); return h.act(steps, basis); } });
+export type TalkDeps = Conversing & Omit<LoopDeps, 'talk' | 'image'> & Pick<DriveDeps, 'flows' | 'spent' | 'acted' | 'calledAt'>;
 
 const lineOf = (e: Ended, ask: Ask, o: { readonly ms: number; readonly clock: Clock; readonly hands: string }): string => {
   const done = e.by === 'done' && e.holds !== false;
@@ -60,7 +57,7 @@ const held = async (d: TalkDeps, ask: Ask, opened: ActingHands, talked: Talked):
   const began = Date.now(), spentBefore = d.spent(), first = await opened.look();
   if (!first.ok) return first;
   const clock = goalClock(), asked = personWait(d), person = { ...asked, ms: () => asked.ms() + (opened.awayMs?.() ?? 0) }, acted = actedIn(d.acted);
-  const hands = acted.acting(telling(clock.acting(opened), d.stepping));
+  const hands = acted.acting(clock.acting(opened));
   const key = { hands: talkedBy(d.words.hands), origin: siteOf(ask.start), goal: ask.goal }, kept = mayRepeat(d, ask) ? d.flows.get(key) : null;
   const e = await runLoop({ ...d, card: person.card, question: person.question, talk: clock.talk(talked) }, ask, hands, { first: first.value, person, kept });
   keeping(d, ask, e, { key, kept });

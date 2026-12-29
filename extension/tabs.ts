@@ -10,6 +10,7 @@
 // answers (`awake.ts`): a hidden tab of Briefy's draws like a shown one while a caller works in it. With no normal
 // window to put it in, a tab still gets a window of its own.
 import { hasGroups } from './can.js';
+import { isRecord } from './page.js';
 import { dropTrusted } from './trusted.js';
 import { within } from '../src/core/time.js';
 
@@ -162,6 +163,17 @@ export const shown = async (tabId: number): Promise<void> => {
   const tab = await chrome.tabs.update(tabId, { active: true }).catch(() => null);
   if (hasGroups() && tab?.groupId !== undefined && tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) await chrome.tabGroups.update(tab.groupId, { collapsed: false }).catch(() => null);
   if (tab?.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => null);
+};
+
+/** The panel's "Show tab": whether a tab is Briefy's, and with `show` that tab brought in front. */
+export const answersTabs = (): void => {
+  chrome.runtime.onMessage.addListener((m: unknown, _sender, answer: (yes: boolean) => void) => {
+    if (!isRecord(m) || m['type'] !== 'briefys-tab' || typeof m['tabId'] !== 'number') return false;
+    const tabId = m['tabId'], ours = isBriefys(tabId);
+    if (ours && m['show'] === true) void shown(tabId);
+    answer(ours);
+    return false;
+  });
 };
 
 /** A tab of Briefy's closed when its caller is done — named by the tab or by the caller; a tab of the user's is

@@ -823,8 +823,13 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   the project stands beside the model's name. The line of levels under the model that answers changes it, as `/effort`
   does, for the chat's next line and the next step of this project's tasks. It offers the levels that model takes, and
   **Auto** leaves it to the CLI. A CLI that offers no effort shows no levels once it has answered a line. **Low** here
-  asks nothing about fast mode; `/effort low` in the terminal does. Where a CLI decides itself, the line under it says so. While a turn runs, its steps stand under the reply and fold into
-  one line when it ends; press that line to open them again. **Stop** ends the turn it names, and stands in the send
+  asks nothing about fast mode; `/effort low` in the terminal does. Where a CLI decides itself, the line under it says so. A line you send stands in the chat at once, with who is
+  starting or waited for and for how long, and **Stop** works from there on. An answered question folds to one line, which
+  opens it again. While a turn runs, its steps stand over the reply and fold into
+  one line when it ends; press that line to open them again. Work in the browser shows there its site, how long it has
+  gone on, each step once its result is known, why one failed, and what comes now. **Show tab** brings the tab Briefy works
+  in to the front, where this browser holds it. What was typed is shown only where the page itself shows it, and a kept
+  password never. **Stop** ends the turn it names, and stands in the send
   button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
   to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
   or light setting.
@@ -868,8 +873,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   that same act (the same control on the same page, with the same text) until the page is read again.
   A browser with an older Briefy extension still reaches its goals the earlier way, and the answer says so once: the
   store updates the extension by itself, and one loaded by hand is loaded again with `/browser reload`. It does so only
-  while nothing runs in the browser. An extension from before that command needs Reload on the browser's extensions page
-  once.
+  while nothing runs in the browser. The browser closes the side panel with it, which the answer says; Briefy's icon opens it
+  again. An extension from before that command needs Reload on the browser's extensions page once.
   When the extension restarts under a goal, the goal waits up to 35 seconds for that browser and goes on in the same
   tab. An act under way at that moment is not made again: the page is read to see what came of it.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end

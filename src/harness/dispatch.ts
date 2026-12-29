@@ -161,7 +161,7 @@ const orLeft = (signal: AbortSignal, answer: Promise<Result<unknown, string>>): 
 /** **The turn's context for one call**: its cards name the call, so its row says it waits on you, and its own step goes
  *  under its row — a browser goal's planning, steps and checks as they go. */
 export const forCall = (turn: ToolContext, callId: string): ToolContext => {
-  const progress = (text: string): void => { turn.bus.emit({ type: 'tool.progress', turnId: turn.turnId, callId, text }); };
+  const progress: ToolContext['progress'] = (text, job) => { turn.bus.emit({ type: 'tool.progress', turnId: turn.turnId, callId, text, ...(job === undefined ? {} : { job }) }); };
   return {
     ...turn,
     callId,

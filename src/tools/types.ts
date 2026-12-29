@@ -5,6 +5,7 @@ import type { JoinTask } from '../harness/goal-stack.js';
 import type { Off } from '../core/cut-off.js';
 import type { AsPerson, ByPhone, PlanFrom } from '../memory/work-origin.js';
 import type { Mode } from '../core/intent.js';
+import type { Job } from '../core/job.js';
 import type { Plan } from '../core/goal.js';
 import type { Meter } from '../core/meter.js';
 import type { HeldHere } from '../harness/held-work.js';
@@ -247,7 +248,7 @@ export type ToolContext = {
   readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** More than one option may be picked. */ readonly several?: true; /** Its answer is typed as dots, and the bus and the transcript hold the mask. */ readonly secret?: true; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Only the terminal at this machine answers it (`harness/ask.ts`). */ readonly here?: true; /** What the call was given, uncut: a registered phone may answer the card (`clients/phone-card.ts`). */ readonly whole?: () => unknown; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal; /** The sites the card asks about. */ readonly sites?: SitesAsked }) => Promise<string>;
   /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
    *  the dispatcher for the call in hand; absent outside one. */
-  readonly progress?: (text: string) => void;
+  readonly progress?: (text: string, job?: Job) => void;
   /** Said by a tool that decides its call itself, where the answer was no: its error is a refusal, not a failed run. */
   readonly notRun?: () => void;
   /** The call this is (`dispatch.ts forCall`). */

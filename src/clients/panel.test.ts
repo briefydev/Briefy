@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Peer, PeerEnd } from '../browser/channel.js';
 import { boardRow } from '../core/board-row.js';
 import type { Stamped } from '../core/events.js';
+import type { Job } from '../core/job.js';
 import { err, ok, type Result } from '../core/result.js';
 import { boardResult, encode } from '../core/rpc.js';
 import { fetchAll } from '../engine/attach.js';
@@ -377,6 +378,64 @@ describe('panelDoor', () => {
       { type: 'done', turnId: 't1' },
       { type: 'line', text: 'stopped — you interrupted it' },
     ]);
+  });
+
+  it('passes a goal’s list on with its step, takes up one already under way, and after its turn says only how it ended', async () => {
+    const { c, p } = await onDaemon();
+    const list = (over: Partial<Job> = {}): Job => ({ site: 'app.example', sites: ['app.example'], ms: 5, steps: [], ...over });
+    const told = (turnId: string, job?: Job): void => { c.emit({ type: 'tool.progress', turnId, callId: 'b', text: 'reading the page', ...(job === undefined ? {} : { job }), ...stamp }); };
+    const step = (turnId: string, o: object): Said => ({ type: 'step', turnId, callId: 'b', state: 'running', text: 'Working in your browser', ...o });
+    const now = 'reading the page', before = p.said.length;
+    // Both turns began before this panel listened; only a goal says enough of itself to be taken up.
+    told('t7');
+    told('t8', list());
+    c.emit({ type: 'tool.result', turnId: 't8', callId: 'b', name: 'browser', output: 'ok', ms: 1, ...stamp });
+    expect(p.said.slice(before)).toEqual([step('t8', { now, job: list(), joined: true }), step('t8', { state: 'done', text: 'Worked in your browser', job: list(), joined: true })]);
+
+    const rest = p.said.length;
+    c.emit({ type: 'tool.called', turnId: 't9', callId: 'b', name: 'browser', input: { do: 'find it' }, ...stamp });
+    told('t9', list());
+    c.emit({ type: 'turn.error', turnId: 't9', message: 'stopped — you interrupted it', stopped: true, ...stamp });
+    told('t9', list({ ms: 6 }));
+    told('t9', list({ ms: 7, end: 'stopped' }));
+    const steps = p.said.slice(rest).filter((m) => m['type'] === 'step');
+    expect(steps.map((m) => [m['state'], m['job']])).toEqual([['running', undefined], ['running', list()], ['running', list({ ms: 7, end: 'stopped' })]]);
+  });
+
+  it('names a line by the ref the panel gave it, from its turn’s first event on, and says when it is over or was not taken', async () => {
+    let end: (r: unknown) => void = () => undefined;
+    const { c, p } = await onDaemon({ get 'turn.run'() { return new Promise((r) => { end = r; }); } });
+    const before = p.said.length, since = (): readonly Said[] => p.said.slice(before);
+    p.speak({ type: 'turn', input: 'joo', ref: 'r1' });
+    await tick();
+    expect(c.calls.findLast((x) => x.method === 'turn.run')?.params).toMatchObject({ input: 'joo', ref: 'r1' });
+    c.emit({ type: 'turn.doing', turnId: 't1', text: '', before: true, ref: 'r1', ...stamp });
+    // A line of another client's is no line of this panel's.
+    c.emit({ type: 'turn.doing', turnId: 't2', text: '', before: true, ref: 'theirs', ...stamp });
+    c.emit({ type: 'question.asked', questionId: 'q7', text: 'reach it?', options: ['y', 'n'], taskId: '4', ...stamp });
+    c.emit({ type: 'question.answered', questionId: 'q7', answer: 'withdrawn: nothing is waiting on an answer', ...stamp });
+    c.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'joo', ...stamp });
+    end({ text: 'ok' });
+    await tick();
+    expect(since()).toEqual([
+      { type: 'begins', ref: 'r1', turnId: 't1' },
+      { type: 'line', text: 'reach it?', options: ['y', 'n'], questionId: 'q7', task: true },
+      { type: 'answered', questionId: 'q7', answer: 'withdrawn: nothing is waiting on an answer', closed: true },
+      { type: 'turn', turnId: 't1', kind: 'chat', input: 'joo', stops: true, ref: 'r1' },
+      { type: 'settled', ref: 'r1' },
+    ]);
+    const full = 'a turn is already running and 20 lines wait behind it', refusing = fakeClient({ status: STATUS, 'board.list': [] });
+    const q = await seated(() => Promise.resolve(ok({ ...refusing.client, call: (method, params) => (method === 'turn.run' ? Promise.resolve(err(full)) : refusing.client.call(method, params)) })));
+    q.speak({ type: 'turn', input: 'more', ref: 'r2' });
+    await tick();
+    expect(q.said.at(-1)).toEqual({ type: 'settled', ref: 'r2', why: full });
+  });
+
+  it('says that the model thinks as it begins and as it ends', async () => {
+    const { c, p } = await onDaemon();
+    const before = p.said.length;
+    for (const [tokens, ended] of [[0, false], [40, false], [40, true]] as const) c.emit({ type: 'turn.thinking', turnId: 't1', tokens, ended, ...stamp });
+    expect(p.said.slice(before)).toEqual([{ type: 'doing', turnId: 't1', text: 'Thinking' }, { type: 'doing', turnId: 't1', text: '' }]);
   });
 
   it('"this tab" rides every turn until let go, and one said before the seat was taken is heard', async () => {

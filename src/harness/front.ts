@@ -254,8 +254,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     } finally { offActed(); uncut(); telling.ended({ ok: answered }); if (toolStop === stop) finish(); }
   };
   /** A new turn: its id, whose it is, the line it answers and where it was typed — set together (row 1). */
-  const begin = (kind: TurnKind, line: string, door: Door, by: { readonly owner?: string | undefined; readonly from?: string | undefined; readonly here?: boolean | undefined; readonly terminal?: TerminalEnvironment | undefined; /** A phone's line began it, or the work it is about. */ readonly phone?: boolean | undefined; /** Its phone's pairing. */ readonly cut?: AbortSignal | undefined; /** Why a turn of the chat's own is not the person's (`ownWork why`). */ readonly why?: string | undefined } = {}): void => {
-    turnId = `t${String(n += 1)}`;
+  const begin = (kind: TurnKind, line: string, door: Door, by: { /** The sender's name for the line. */ readonly ref?: string | undefined; readonly owner?: string | undefined; readonly from?: string | undefined; readonly here?: boolean | undefined; readonly terminal?: TerminalEnvironment | undefined; /** A phone's line began it, or the work it is about. */ readonly phone?: boolean | undefined; /** Its phone's pairing. */ readonly cut?: AbortSignal | undefined; /** Why a turn of the chat's own is not the person's (`ownWork why`). */ readonly why?: string | undefined } = {}): void => {
+    turnId = `t${String(n += 1)}`; if (by.ref !== undefined) o.bus.emit({ type: 'turn.doing', turnId, text: '', before: true, ref: by.ref });
     [turnKind, turnLine, turnDoor, toolOwner, turnFrom, turnHere, turnTerminal, turnWhy, turnPhone, turnCut] = [kind, line, door, by.owner ?? randomUUID(), by.from === undefined ? {} : { from: by.from }, by.here === true, by.here === true ? by.terminal : undefined, by.why, by.phone === true, by.cut];
   };
   const wake = createWake({ bus: o.bus, push: (input, routine, news, each) => front.wake(input, { routine, news, each }), by: told.by, taskOf: (id) => taskIn(o.store, id) ?? null, stands: (id) => { const rows = rowsNamed(o.store, id); return standsOf(rows.at(-1), { takes: fullAutoOn(o.tasks), shut: goalShut(rows[0]) !== null }); } });
@@ -318,7 +318,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       }
       return answered((turn) => lane.line(opts.signal, turn, { input, from: opts.from }), async () => {
         if (cut?.aborted === true) return err(CUT_OFF);
-        begin(kind, input, doorOf(opts), { owner: opts.toolOwner, from: opts.from, here: opts.here, terminal: opts.terminal, phone: opts.sender === 'phone', cut });
+        begin(kind, input, doorOf(opts), { ref: opts.ref, owner: opts.toolOwner, from: opts.from, here: opts.here, terminal: opts.terminal, phone: opts.sender === 'phone', cut });
         if (input.startsWith('!')) return shells.run({ turnId, input, door: turnDoor, ...turnFrom });
         if (kind === 'command') return local(o, turnId, { kind, input, ...turnFrom, answer: () => commandOn(raisedBy(owned(o, undefined, caller.request), { turnId }), input, turnDoor, { here: turnHere, terminal: turnTerminal, sender: opts.sender, turn: turnId }) });
         return shells.carried((lead) => onModel(kind, input, { tab: opts.context, lead, cut, ...(caller.request === undefined ? {} : { parent: caller.request }) }));

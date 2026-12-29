@@ -16,7 +16,9 @@ import { isRecord, must } from './page.js';
 import { drawBoard } from './panel-board.js';
 import { installLines, type Line } from './panel-lines.js';
 import { showLink } from './panel-link.js';
-import { installModels, modelsIn } from './panel-model.js';
+import { installModels } from './panel-model.js';
+import { messageOf } from './panel-read.js';
+import { installSents } from './panel-sent.js';
 import type { Step } from './panel-steps.js';
 import { installStop } from './panel-stop.js';
 import { openDoor } from './handshake.js';
@@ -60,60 +62,32 @@ const stop = installStop({ onStop: (turnId) => { send({ type: 'stop', turnId });
 
 const models = installModels({ onUse: (id) => { send({ type: 'use', id }); }, onEffort: (word) => { send({ type: 'effort', word }); } });
 
-const str = (p: Record<string, unknown>, key: string): string => (typeof p[key] === 'string' ? p[key] : '');
-const isRow = (v: unknown): v is { id: string; state: string; brief: string } => isRecord(v) && typeof v['id'] === 'string' && typeof v['state'] === 'string' && typeof v['brief'] === 'string';
-const isShare = (v: unknown): v is { shown: number; total: number } => isRecord(v) && typeof v['shown'] === 'number' && typeof v['total'] === 'number';
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-
-/** Each message off the wire read field by field: the shapes are the contract's, but the panel cannot import a
- *  parser (zod has no place in an extension page), so it reads what it needs and takes nothing else. */
-const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | null>> = {
-  line: (p) => ({ type: 'line', text: str(p, 'text'), ...(Array.isArray(p['options']) ? { options: strings(p['options']) } : {}), ...(p['several'] === true ? { several: true } : {}), ...(typeof p['questionId'] === 'string' ? { questionId: p['questionId'] } : {}) }),
-  answered: (p) => (typeof p['questionId'] === 'string' && typeof p['answer'] === 'string' ? { type: 'answered', questionId: p['questionId'], answer: p['answer'] } : null),
-  turn: (p) => (typeof p['input'] === 'string' ? { type: 'turn', turnId: str(p, 'turnId'), kind: str(p, 'kind'), input: p['input'], ...(p['stops'] === true ? { stops: true } : {}) } : null),
-  delta: (p) => ({ type: 'delta', turnId: str(p, 'turnId'), text: str(p, 'text') }),
-  done: (p) => ({ type: 'done', turnId: str(p, 'turnId') }),
-  step: (p) => ({ type: 'step', turnId: str(p, 'turnId'), callId: str(p, 'callId'), state: str(p, 'state'), text: str(p, 'text'), ...(typeof p['now'] === 'string' ? { now: p['now'] } : {}) }),
-  doing: (p) => ({ type: 'doing', turnId: str(p, 'turnId'), text: str(p, 'text') }),
-  unstopped: (p) => ({ type: 'unstopped', turnId: str(p, 'turnId') }),
-  rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow), ...(isShare(p['finished']) ? { finished: p['finished'] } : {}) } : null),
-  models: modelsIn,
-  error: (p) => ({ type: 'error', code: str(p, 'code'), text: str(p, 'text') }),
-};
-
-const messageOf = (raw: unknown): ToPanel | null => {
-  if (typeof raw !== 'string') return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed) || typeof parsed['type'] !== 'string') return null;
-  const read = Object.hasOwn(READ, parsed['type']) ? READ[parsed['type']] : undefined;
-  return read === undefined ? null : read(parsed);
-};
-
 /** A card asked again — the daemon says what waits on every hello — is the card already drawn. */
 const card = (m: Extract<ToPanel, { type: 'line' }>): void => {
-  if (m.questionId === undefined && endsReplies(m.text)) lines.closeAll();
+  if (m.questionId === undefined && endsReplies(m.text)) {
+    lines.closeAll();
+    sents.refused();
+  }
   const known = m.questionId === undefined ? null : lines.card(m.questionId);
   if (known !== null && known.taken === undefined) return;
-  const line: Line = { who: 'daemon', text: m.text, ...(m.questionId === undefined ? {} : { questionId: m.questionId, options: m.options ?? [], ...(m.several === true ? { several: true } : {}) }) };
-  lines.push(line);
+  if (m.questionId === undefined) lines.push({ who: 'daemon', text: m.text });
+  else lines.push({ who: 'daemon', text: m.text, questionId: m.questionId, options: m.options ?? [], ...(m.several === true ? { several: true } : {}) }, m.task === true ? undefined : sents.holds(m.questionId));
 };
 
-/** A card taken — here or anywhere — keeps its buttons off and says what was taken. */
-const taken = (questionId: string, answer: string): void => {
+/** A card taken — here or anywhere — says what was taken in place of its buttons. */
+const taken = ({ questionId, answer, closed }: Extract<ToPanel, { type: 'answered' }>): void => {
+  sents.answered(questionId);
   const c = lines.card(questionId);
   if (c === null) return;
   c.taken = answer;
+  if (closed === true) c.closed = true;
   lines.redraw(c);
 };
 /** A turn begun on this connection, for as long as its reply is kept: whether the daemon stops it and says its end by id,
  *  and whether it said so. */
 type Turn = { readonly input: string; readonly reply: Line; readonly stops: boolean; over: boolean };
 const turns = new Map<string, Turn>();
+const sents = installSents({ lines, stop, agent: models.agent, busy: () => [...turns.values()].some((t) => t.reply.open === true) });
 /** How an older daemon opens the line of a turn that failed (`src/clients/outbound.ts`): it sends no `done` for one and
  *  names no turn. The same words can open the line of an answer that did not go through, while a turn runs. */
 const FAILED = 'error: ';
@@ -138,22 +112,35 @@ const ended = (turnId: string): void => {
   if (turn.reply.open !== true) return;
   turn.reply.open = false;
   lines.redraw(turn.reply);
+  sents.redraw();
 };
 /** A turn begun: its line, whoever's it is, and its reply. */
 const begun = (m: Extract<ToPanel, { type: 'turn' }>): void => {
   lines.closeAll();
-  if (m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
-  const reply: Line = { who: 'briefy', text: '', turnId: m.turnId, open: true };
+  const mine = sents.takes(m), by = m.kind === 'chat' ? models.agent() : undefined;
+  if (mine === null && m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
+  const reply: Line = mine ?? { who: 'briefy', text: '', open: true, since: Date.now() };
+  reply.turnId = m.turnId;
+  if (by !== undefined) reply.by = by;
   const stops = m.stops === true && m.turnId !== '';
   turns.set(m.turnId, { input: m.input, reply, stops, over: false });
-  lines.push(reply);
+  if (mine === null) lines.push(reply);
+  else lines.redraw(reply);
+  sents.redraw();
   if (stops) stop.runs(m.turnId, m.input);
 };
+/** A turn that began before this connection: its reply goes on where an earlier one left it, or is a new one. */
+const joined = (turnId: string, callId: string): void => {
+  const reply = lines.holding(callId);
+  if (reply === null) begun({ type: 'turn', turnId, kind: 'event', input: '', stops: true });
+  else turns.set(turnId, { input: '', reply, stops: true, over: false });
+};
 /** A call of the turn, new or changed. */
-const stepped = ({ turnId, callId, state, text, now }: Extract<ToPanel, { type: 'step' }>): void => {
+const stepped = ({ turnId, callId, state, text, now, job, joined: late }: Extract<ToPanel, { type: 'step' }>): void => {
+  if (late === true && !turns.has(turnId)) joined(turnId, callId);
   goesOn(turnId, (reply) => {
     const steps = reply.steps ?? [];
-    const step: Step = { callId, state, text, ...(now === undefined ? {} : { now }) };
+    const step: Step = { callId, state, text, ...(now === undefined ? {} : { now }), ...(job === undefined ? {} : { job, at: Date.now() }) };
     reply.steps = steps.some((s) => s.callId === callId) ? steps.map((s) => (s.callId === callId ? step : s)) : [...steps, step];
   });
 };
@@ -184,14 +171,17 @@ const hear = (m: ToPanel): void => {
   }
   accept();
   if (m.type === 'line') card(m);
-  else if (m.type === 'answered') taken(m.questionId, m.answer);
+  else if (m.type === 'answered') taken(m);
   else if (m.type === 'rows') drawBoard(m, (rows) => { send({ type: 'finished', rows }); });
   else if (m.type === 'models') models.draw(m);
+  else if (m.type === 'begins') sents.begins(m.ref, m.turnId);
+  else if (m.type === 'settled') sents.settled(m.ref, m.why);
   else hearTurn(m);
 };
 
 /** The connection is gone: what is said while it is down is not sent again, so no turn goes on past it. */
 const cutOff = (): void => {
+  sents.cutOff();
   lines.closeAll();
   turns.clear();
   stop.clear();
@@ -281,7 +271,7 @@ input.addEventListener('input', fitField);
 const submit = (): void => {
   const text = typed();
   if (text === '' || refused !== null || !ready()) return;
-  send({ type: 'turn', input: text });
+  send({ type: 'turn', input: text, ref: sents.send(text) });
   if (input instanceof HTMLTextAreaElement) input.value = '';
   fitField();
 };
@@ -329,6 +319,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 void lines
   .restore()
+  .then((kept) => { sents.adopt(kept); })
   .then(async () => chrome.storage.session.get('context'))
   .then((got: unknown) => {
     named = isRecord(got) && isNamed(got['context']) ? got['context'] : null;

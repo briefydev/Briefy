@@ -7,12 +7,13 @@
 // the sealed door and the validator through the cheapest rung — the two doors every tool holds (`types.ts`).
 import { z } from 'zod';
 import { goalsFor as goalsOnBackend, type GoalDeps, type Goals } from '../browser/goals.js';
-import type { Once } from '../harness/answerer.js';
 import { olderSaid, type Connection } from '../browser/older.js';
 import type { Page } from '../browser/read.js';
+import { jobLine, type Job } from '../core/job.js';
 import { err, ok, type Result } from '../core/result.js';
+import { knownSaidHidden } from '../core/secrets.js';
+import { secretsKnown } from '../providers/keys.js';
 import type { Outcome } from '../drive/drive.js';
-import { captionOf } from '../drive/plan.js';
 import { chatHands, handsSeed } from './hands.js';
 import { saidOwnBrowser } from './own-browser.js';
 import { tookInTurn, type TurnTook } from '../drive/turn-took.js';
@@ -21,22 +22,16 @@ import { chatPictures } from '../workers/scratch.js';
 import { defineTool, type ToolContext } from './types.js';
 import { GOAL_REPLY, passOn, replyOf, WHOLE_GOAL } from './whole-answer.js';
 
-/** The words under a goal's row while its model plans or checks: those turns are most of a goal's time (25.1 of 28.1 s
- *  in one measured search), and its steps are said as they run (`drive/plan.ts captionOf`). */
-const PLANNING = 'planning the next steps';
-const CHECKING = 'checking the page';
-const saying = (o: Once, said: string, tell: (text: string) => void): Once => (prompt, max, ms) => {
-  tell(said);
-  return o(prompt, max, ms);
-};
-
-/** A goal that says what it is doing as it goes, where its call has a row to say it under. */
-const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void) | undefined): ReturnType<typeof handsSeed> & Pick<GoalDeps, 'stepping' | 'waiting'> => {
+/** A goal that says how it goes, where its call has a row to say it under. */
+const told = (seed: ReturnType<typeof handsSeed>, tell: ToolContext['progress']): ReturnType<typeof handsSeed> & Pick<GoalDeps, 'job' | 'waiting'> => {
   if (tell === undefined) return seed;
-  return { ...seed, once: saying(seed.once, PLANNING, tell), cheap: saying(seed.cheap, CHECKING, tell), waiting: tell, stepping: (steps) => {
-    const said = captionOf(steps);
-    if (said !== '') tell(said);
-  } };
+  let last: { readonly job: Job; readonly at: number } | null = null;
+  return {
+    ...seed,
+    job: { hide: (text) => knownSaidHidden(text, secretsKnown()), tell: (job) => { last = { job, at: Date.now() }; tell(jobLine(job), job); } },
+    // The wait for a browser that went away is none of the goal's steps, and leaves them standing.
+    waiting: (said) => { if (last === null) tell(said); else tell(said, { ...last.job, ms: last.job.ms + Date.now() - last.at, now: { text: said } }); },
+  };
 };
 
 /** The goals, on the front's own hands (`hands.ts`) and the backend the daemon picks for them (T11). */

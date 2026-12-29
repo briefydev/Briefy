@@ -3,13 +3,13 @@
 // three voices — what you typed, what the front replied (open while it streams), what the daemon said (a task
 // done, a card) — and a card is a line with the answers under it as buttons, until one is taken anywhere. The
 // buttons speak through `onAnswer`, to the socket the panel holds. A reply is drawn from its Markdown (`reply.ts`);
-// its turn's steps stand under it (`panel-steps.ts`); every other line is its text.
+// its turn's steps stand over it (`panel-steps.ts`); every other line is its text.
 import { answerLabel } from '../src/core/card-words.js';
 import { isRecord, made, must } from './page.js';
 import { stepsBox, type Step, type Steps } from './panel-steps.js';
 import { replyIn, type Reply } from './reply.js';
 
-export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; readonly turnId?: string; open?: boolean; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
+export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; turnId?: string; open?: boolean; /** The line sent whose turn has not begun, and its name; `behind`: another is before it; `asks`: a card holds it up. */ sent?: { readonly ref: string; readonly input: string }; behind?: boolean; asks?: true; /** Who answers it, and since when it is waited for. */ by?: string; since?: number; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; /** Taken down with nobody's answer. */ closed?: true; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
 
 /** How much a session keeps: a day's chat, not a log. */
 const SCROLLBACK_LINES = 400;
@@ -23,14 +23,17 @@ const isLine = (v: unknown): v is Line => isRecord(v) && (v['who'] === 'you' || 
 type Said = { /** A card's button pressed, or its ticked options sent. */ readonly onAnswer: (questionId: string, answer: string, picked?: readonly string[]) => void; /** A line let go at the limit. */ readonly onGone: (line: Line) => void };
 
 export type Lines = {
-  readonly push: (line: Line) => void;
+  /** At the end, or over the reply `before`. */
+  readonly push: (line: Line, before?: Line) => void;
   /** The card that asked this question, taken or not. */
   readonly card: (questionId: string) => Line | null;
+  /** The reply whose steps hold a call. */
+  readonly holding: (callId: string) => Line | null;
   readonly redraw: (line: Line) => void;
-  /** Every reply still open is closed. */
+  /** Every reply still open is closed, but for those whose turn has not begun. */
   readonly closeAll: () => void;
-  /** What the session kept, drawn again. */
-  readonly restore: () => Promise<void>;
+  /** What the session kept, drawn again; gives the lines. */
+  readonly restore: () => Promise<readonly Line[]>;
 };
 
 /** A line's place on the page; a reply is drawn on from where it was. */
@@ -42,6 +45,8 @@ const newlyDrawn = (line: Line): Drawn => {
   node.ariaLabel = line.questionId === undefined ? VOICE[line.who] : 'Briefy asks';
   return line.who === 'briefy' ? { node, reply: replyIn(node), steps: stepsBox() } : { node };
 };
+
+const courseOf = (line: Line): Parameters<Steps['draw']>[0] => ({ steps: line.steps ?? [], now: line.now ?? '', open: line.open === true, worded: line.text !== '', sent: line.sent !== undefined, behind: line.behind === true, asks: line.asks === true, by: line.by, since: line.since });
 
 export const installLines = ({ onAnswer, onGone }: Said): Lines => {
   const main = must('lines');
@@ -73,7 +78,6 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     for (const option of line.options ?? []) {
       const b = made('button', '', answerLabel(option));
       b.type = 'button';
-      b.disabled = line.taken !== undefined;
       b.addEventListener('click', () => {
         if (line.questionId !== undefined) onAnswer(line.questionId, option);
       });
@@ -85,9 +89,8 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
   const ticks = (line: Line): HTMLElement => {
     const box = made('div', 'answers'), send = made('button', 'primary', 'Send the ticked answers');
     const picked = (): readonly string[] => (line.options ?? []).filter((o) => line.ticked?.includes(o) === true);
-    const off = line.taken !== undefined;
     send.type = 'button';
-    send.disabled = off || picked().length === 0;
+    send.disabled = picked().length === 0;
     send.addEventListener('click', () => {
       if (line.questionId !== undefined) onAnswer(line.questionId, picked().join(', '), picked());
     });
@@ -98,7 +101,6 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
         b.ariaPressed = String(on);
       };
       b.type = 'button';
-      b.disabled = off;
       b.addEventListener('click', () => {
         line.ticked = picked().includes(option) ? picked().filter((o) => o !== option) : [...picked(), option];
         show();
@@ -111,14 +113,19 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     box.append(send);
     return box;
   };
-  /** A card's question over what its answers cost, then the answers, all alike: the daemon names none as the main one. */
+  /** A card's question over what its answers cost, then the answers, all alike: the daemon names none as the main one. Once
+   *  answered it is one line, which opens the question. */
   const cardIn = (line: Line): readonly HTMLElement[] => {
     const [asked = '', ...more] = line.text.split('\n');
+    const said = [made('div', 'asked', asked), ...(more.length === 0 ? [] : [made('div', 'more', more.join('\n'))])];
+    if (line.taken !== undefined) {
+      const fold = made('details');
+      fold.append(made('summary', 'took', line.closed === true ? 'Closed without an answer' : `You chose: ${answerLabel(line.taken)}`), ...said);
+      return [fold];
+    }
     return [
-      made('div', 'asked', asked),
-      ...(more.length === 0 ? [] : [made('div', 'more', more.join('\n'))]),
+      ...said,
       line.several === true ? ticks(line) : answers(line),
-      ...(line.taken === undefined ? [] : [made('div', 'took', `→ ${answerLabel(line.taken)}`)]),
     ];
   };
   const draw = (line: Line, { node, reply, steps }: Drawn): void => {
@@ -127,16 +134,22 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     if (reply !== undefined) reply.draw(line.text, { open: line.open === true });
     else if (isCard) node.replaceChildren(...cardIn(line));
     else node.textContent = line.text;
-    steps?.draw({ steps: line.steps ?? [], now: line.now ?? '', open: line.open === true });
+    steps?.draw(courseOf(line));
   };
   const atBottom = (): boolean => main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
-  const add = (line: Line): HTMLElement => {
+  /** Puts a line in its place among the lines and on the page. */
+  const put = (line: Line, drawn: Drawn, before: Line | undefined): void => {
+    const at = before === undefined ? -1 : lines.indexOf(before), under = before === undefined ? undefined : nodes.get(before);
+    lines.splice(at < 0 ? lines.length : at, 0, line);
+    main.insertBefore(drawn.node, under?.steps?.box ?? under?.node ?? null);
+    if (drawn.steps !== undefined) main.insertBefore(drawn.steps.box, drawn.node);
+  };
+  const add = (line: Line, before?: Line): HTMLElement => {
     const follow = atBottom();
-    lines.push(line);
     const drawn = newlyDrawn(line);
     nodes.set(line, drawn);
     draw(line, drawn);
-    main.append(drawn.node, ...(drawn.steps === undefined ? [] : [drawn.steps.box]));
+    put(line, drawn, before);
     document.body.classList.add('said');
     while (lines.length > SCROLLBACK_LINES) {
       const gone = lines.shift();
@@ -160,17 +173,19 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     if (atBottom()) main.scrollTop = main.scrollHeight;
     keep(line);
   };
-  const restore = async (): Promise<void> => {
+  const restore = async (): Promise<readonly Line[]> => {
     const got: unknown = await chrome.storage.session.get(KEEP);
     const kept = isRecord(got) ? got[KEEP] : null;
     for (const line of Array.isArray(kept) ? kept.filter(isLine) : []) add({ ...line, open: false });
+    return [...lines];
   };
   return {
-    push: (line) => { announce(line, add(line)); },
+    push: (line, before) => { announce(line, add(line, before)); },
     card: (questionId) => lines.findLast((l) => l.questionId === questionId) ?? null,
+    holding: (callId) => lines.findLast((l) => l.steps?.some((s) => s.callId === callId) === true) ?? null,
     redraw,
     closeAll: () => {
-      for (const l of lines.filter((one) => one.open === true)) {
+      for (const l of lines.filter((one) => one.open === true && one.sent === undefined)) {
         l.open = false;
         redraw(l);
       }

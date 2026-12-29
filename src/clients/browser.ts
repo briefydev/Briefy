@@ -36,7 +36,7 @@ import { ASKED_FILE, KEY_FILE } from './browser-host.js';
 import { inPlace, stepFor, withTwice, type Registered } from './browser-steps.js';
 import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
-import { panelDoor } from './panel.js';
+import { countedIn, panelDoor } from './panel.js';
 import { handshake } from '../browser/handshake.js';
 import { newLink, workedIn } from '../browser/link-version.js';
 import { ACTS, DOWNLOADS, type Connection } from '../browser/older.js';
@@ -236,7 +236,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   const standby = new Set<Peer>();
   /** Each browser as its hello described it: its name is what the log calls it whenever it is driven, and a reconnect
    *  from a worker just started is a reload. */
-  const known = new WeakMap<Peer, Connection>();
+  const known = new WeakMap<Peer, Connection>(), panels = new Set<Peer>();
   /** The browser the person chose to drive, while it is connected; '' for the one in front. */
   let kept = '';
   const nameOf = (p: Peer): string => [known.get(p)?.browser ?? '', p.origin].find((x) => x !== '') ?? 'a browser';
@@ -259,7 +259,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
   const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
-    known.set(peer, { browser: hello.browser ?? '', started: hello.started, woke: hello.woke, acts: hello.can?.includes(ACTS) === true, downloads: hello.can?.includes(DOWNLOADS) === true, origin: peer.origin, build: hello.build, reload: () => { tell(peer, { type: 'reload' }); }, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
+    known.set(peer, { browser: hello.browser ?? '', started: hello.started, woke: hello.woke, acts: hello.can?.includes(ACTS) === true, downloads: hello.can?.includes(DOWNLOADS) === true, origin: peer.origin, panels: () => [...panels].filter((p) => p.origin === peer.origin).length, build: hello.build, reload: () => { tell(peer, { type: 'reload' }); }, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
     if (live.peer !== null && hello.focused !== true) {
       bench(peer);
       d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);
@@ -302,7 +302,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   const greet = (peer: Peer): void => {
     handshake(peer, { token: token(), port: live.channel?.port ?? 0 }, (text) => {
       if (peer.path === DOORS.front) {
-        panelDoor({ front: d.front ?? (() => Promise.resolve(err('no front door in this process'))), log: d.log }, peer);
+        panelDoor({ front: d.front ?? (() => Promise.resolve(err('no front door in this process'))), log: d.log }, countedIn(panels, peer));
         return true;
       }
       const m = parsed(text);

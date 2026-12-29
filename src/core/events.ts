@@ -9,7 +9,7 @@ import { keptWhen, MEMORY_KINDS, memoryKind as knownKind, provenance } from '../
 const memoryKind = wireEnum(MEMORY_KINDS);
 import { browserState } from '../browser/protocol.js';
 import { updateShown } from './update-check.js';
-import { attempt } from './result.js';
+import { attempt } from './result.js'; import { job } from './job.js';
 import { faultSchema } from './fault.js';
 import { begin } from './drift.js';
 import { heardWindowSchema, meterSchema } from './meter.js';
@@ -137,7 +137,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** What the front's model says it is doing, which is not its answer (task row 81): its vendor's preamble ("I'll check
    *  the board first"). The status row's words while the turn runs; gone with the turn, so never persisted, replayed
    *  or relayed (`LIVE_EVENTS`). */
-  z.object({ type: z.literal('turn.doing'), turnId: z.string(), text: z.string(), /** What the line waits for before its turn starts: Briefy's words, not the model's; '' once that is over. */ before: z.literal(true).optional() }),
+  z.object({ type: z.literal('turn.doing'), turnId: z.string(), text: z.string(), /** What the line waits for before its turn starts: Briefy's words, not the model's; '' where nothing holds it. */ before: z.literal(true).optional(), /** The name its sender gave the line, as its turn comes (`turn.run`). */ ref: z.string().optional() }),
   /** The front's, a plain row of the conversation. */
   z.object({ type: z.literal('turn.unmodeled'), turnId: z.string(), ...plain }),
   /** A picture sent with a chat line, or given back by the call `callId`, as a PNG; without `png`, `undrawn` says why a terminal is not given it. Turn ids
@@ -161,9 +161,9 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn.acted'), turnId: z.string(), goal: z.string(), said: z.string() }), z.object({ type: z.literal('task.acted'), taskId: z.string(), goal: z.string(), said: z.string() }),
   z.object({ type: z.literal('tool.called'), turnId: z.string(), callId: z.string(), name: z.string(), input: z.unknown(), /** A turn's own bookkeeping call (the old ledger and next-line guess, on rows stored before 2026-12-13): the chat draws no row for it (`ui/said-once.ts`). */ record: z.literal(true).optional() }),
   z.object({ type: z.literal('tool.result'), turnId: z.string(), callId: z.string(), name: z.string(), output: z.unknown(), ms: z.number(), /** As its call's. */ record: z.literal(true).optional() }),
-  /** **A long call's own step, as it goes** (task row 100): a browser goal's — `open /search · type "evals"` — said under
-   *  the call's row until its result takes that place. Live only, like the status row's words. */
-  z.object({ type: z.literal('tool.progress'), turnId: z.string(), callId: z.string(), text: z.string() }),
+  /** **A long call's own step, as it goes**: `text` stands under the call's row until its result takes that place, and
+   *  `job` is the whole of a browser goal so far, for a reader that lists its steps. Live only, like the status row's words. */
+  z.object({ type: z.literal('tool.progress'), turnId: z.string(), callId: z.string(), text: z.string(), job: job.optional() }),
   /** **The chat changed a file itself** (task row 99): its model's own edit tool, on the dial. `path` absolute; `kept`
    *  the copy of the file as it was before this turn first changed it, under Briefy's home, or null where there was no
    *  file — what `^Z` puts back (`core/undo.ts`). `id` names the copy, so putting it back once is said once. `run` is

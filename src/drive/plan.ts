@@ -175,9 +175,3 @@ const restSaid = (s: Exclude<PlanStep, Act | HandStep>): string => {
 
 /** One step as the never-repeat set and the why line say it: `click e7`, `type e4 "Ada"`, `wait idle`. */
 export const stepSaid = (s: PlanStep): string => `${s.step} ${isHand(s) ? handSaid(s) : isAct(s) ? actSaid(s) : restSaid(s)}`.trim();
-
-const ORIGIN = /^https?:\/\/[^/?#]+/u;
-/** A batch of steps as a chat's row says it while it runs: its steps but its waits — the page's time, not a step
- *  anyone takes — an address by its path, and '' for a batch of waits alone, the driver's own settles between steps. */
-export const captionOf = (steps: readonly PlanStep[]): string =>
-  steps.filter((x) => x.step !== 'wait').map((x) => (x.step === 'navigate' ? `open ${x.url.replace(ORIGIN, '') || '/'}` : stepSaid(x))).join(' · ');

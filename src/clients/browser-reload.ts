@@ -12,6 +12,9 @@ const MS_PER_S = 1000;
 const CHROMES = 'chrome-extension://';
 const PRESS = 'press ↻ on the Briefy card at chrome://extensions';
 
+/** A browser closes an extension's side panel as it loads the extension anew, and opens none by itself. */
+const PANEL_WENT = 'the side panel closed with it: press Briefy’s icon to open it again';
+
 export type ReloadOn = {
   readonly link: Pick<BrowserLink, 'connection' | 'browsers' | 'status'>;
   /** The line is the user's own, typed in Briefy on this computer. */
@@ -50,6 +53,12 @@ const cameBack = (was: Connection, now: Connection | 'waiting' | null, { folder,
   return `browser: ${was.browser} loaded its extension again, but from another folder than this Briefy's, which is ${EXTENSION_DIR}`;
 };
 
+/** What to say of a side panel open now that is gone once this is asked. */
+const panelsGone = (was: Connection): (() => string) => {
+  const open = was.panels();
+  return () => (was.panels() < open ? ` · ${PANEL_WENT}` : '');
+};
+
 export const reloadSaid = async ({ link, typed, idle = idleNow, build = () => buildIn(EXTENSION_DIR), backMs = BACK_MS }: ReloadOn): Promise<string> => {
   if (!typed) return 'browser: /browser reload is yours to type, in Briefy on this computer';
   const folder = await build(), was = link.connection();
@@ -58,6 +67,8 @@ export const reloadSaid = async ({ link, typed, idle = idleNow, build = () => bu
   if (no !== null) return no;
   if (folder === was.build) return `browser: ${was.browser} already runs the newest extension`;
   if (!idle() || link.status().recording !== '') return 'browser: something runs in the browser now, and a reload would cut it off — type it again once that has ended';
+  const panelWent = panelsGone(was);
   was.reload();
-  return cameBack(was, await back(link, was, backMs), { folder, ms: backMs });
+  const said = cameBack(was, await back(link, was, backMs), { folder, ms: backMs });
+  return `${said}${panelWent()}`;
 };

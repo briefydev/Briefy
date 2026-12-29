@@ -1424,7 +1424,7 @@ describe('driveGoal', () => {
     expect(alone.asked.some((c) => c.type === 'navigate' && c.url.includes('evil'))).toBe(false);
   });
 
-  it('keeps the original observation through clock and stepping wrappers when later batches read the page again', async () => {
+  it('keeps the original observation through the wrapped hands when later batches read the page again', async () => {
     const plans = [{ steps: [{ step: 'click', ref: 'e1', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] }];
     const r = rig({ page: page(), plans, run: (steps, shown) => { shown.text = 'List\nmilk'; return allDone(steps); } });
     let reads = 0;
@@ -1434,12 +1434,10 @@ describe('driveGoal', () => {
       reads += 1;
       return ok({ ...answer.value, refs: answer.value.refs.map((ref) => ({ ...ref, observation: `read-${String(reads)}` })) });
     } };
-    const stepping = vi.fn();
-    const done = await outcomeOf({ ...r, deps: { ...r.deps, open: (url) => openTab(link, url), stepping } });
+    const done = await outcomeOf({ ...r, deps: { ...r.deps, open: (url) => openTab(link, url) } });
     expect(done.done).toBe(true);
     expect(reads).toBe(3);
     expect(r.prompts).toHaveLength(1);
-    expect(stepping).toHaveBeenCalledTimes(2);
     expect(r.asked.flatMap((call) => call.type === 'run' ? [call.observations] : [])).toEqual([{ e1: 'read-1' }, { e2: 'read-1' }]);
   });
 
@@ -1821,15 +1819,6 @@ describe('driveGoal', () => {
     expect(stopped.done).toBe(false);
     expect(dead.logged.at(-1)).toMatch(/^browser: the kept flow for “add milk to the list” is retired — it stopped: /u);
     expect(flows.get({ hands: 'browser', origin: 'https://app.example', goal: 'add milk to the list' })).toBeNull();
-  });
-
-  it('tells `stepping` each batch of the plan\'s steps as it starts — the plan\'s words, a kept secret by its key — for a chat\'s row (2026-10-06)', async () => {
-    const told: string[][] = [];
-    const plan = { steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
-    const r = rig({ page: page(), plans: [plan] });
-    await outcomeOf({ ...r, deps: { ...r.deps, stepping: (steps) => told.push(steps.map((x) => x.step === 'type' ? `type ${x.secret ?? x.text}` : x.step)) } });
-    // One batch to the settle point, the check right behind it included (`driver.ts batchFrom`).
-    expect(told[0]).toEqual(['type password', 'click', 'wait', 'expect']);
   });
 
   it('asks the workflows for the goal by the hands\' name and puts what they offer in front of the planner (T9)', async () => {
