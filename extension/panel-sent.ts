@@ -59,6 +59,8 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
     lines.redraw(s.reply);
     redraw();
   };
+  /** One that no turn's name was heard for, by its words: a line of this connection first, then one cut off before its name came. */
+  const unnamed = (of: readonly Sent[], input: string): Sent | undefined => of.find((s) => s.reply.turnId === undefined && s.input === input);
   /** One whose turn came on a connection before this. */
   const byTurn = (m: Extract<ToPanel, { type: 'turn' }>): Sent | undefined => sents.find((s) => s.reply.turnId === m.turnId && s.input === m.input);
   const byRef = (ref: string | undefined): Sent | undefined => sents.find((s) => s.ref === ref);
@@ -81,7 +83,7 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
       redraw();
     },
     takes: (m) => {
-      const s = m.kind === 'event' ? undefined : byRef(m.ref) ?? byTurn(m) ?? (m.ref === undefined ? waiting().find((x) => x.reply.turnId === undefined && x.input === m.input) : undefined);
+      const s = m.kind === 'event' ? undefined : byRef(m.ref) ?? byTurn(m) ?? (m.ref === undefined ? unnamed(waiting(), m.input) ?? unnamed(sents, m.input) : undefined);
       if (s === undefined) return null;
       drop(s);
       s.reply.open = true;
