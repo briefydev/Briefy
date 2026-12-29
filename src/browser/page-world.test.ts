@@ -2,11 +2,11 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NUMBERS, type Fact } from './protocol.js';
+import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
 import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { Look } from '../drive/hands.js';
+import type { Acted, ActStep, FullLook, Look } from '../drive/hands.js';
 import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
 import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
@@ -696,7 +696,7 @@ const mirrorAlone = async (chrome: Parameters<typeof attachTab>[0], url: string,
   };
   const shim = 'const asked = []; globalThis.chrome = { runtime: { onMessage: { addListener: (l) => { asked.push(l); } }, sendMessage: () => Promise.resolve() } };';
   const payment = o.payment ? `(${await source('content-payment.js', 'installPayment')})(${JSON.stringify(NUMBERS.paymentField)}, ${JSON.stringify(NUMBERS.noPay)});` : '';
-  const scripts = `(${await source('content-tree.js', 'installTree')})(); (${await source('content-guards.js', 'installGuards')})(); ${payment} (${await source('content-mirror.js', 'installMirror')})(${String(NUMBERS.snapshotRefs)}, ${String(NUMBERS.snapshotChars)});`;
+  const scripts = `(${await source('content-tree.js', 'installTree')})(); (${await source('content-guards.js', 'installGuards')})(); ${payment} (${await source('content-plain.js', 'installPlain')})(); (${await source('content-mirror.js', 'installMirror')})(${String(NUMBERS.snapshotRefs)}, ${String(NUMBERS.snapshotChars)});`;
   const read = "let said = null; for (const l of asked) l({ type: 'snapshot' }, {}, (a) => { said = a; }); return { payment: said.payment === true, presses: said.refs.filter((r) => r.role === 'button').map((r) => [r.name, r.pays === true]) };";
   const tree = await chrome.cdp.call('Page.getFrameTree', {}, page.sessionId);
   const frameId: unknown = Reflect.get(Object(Reflect.get(Object(tree['frameTree']), 'frame')), 'id');
@@ -758,6 +758,123 @@ onHost('a press pays where its form or the frames inside it hold a payment field
     }],
   ]);
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['payment', true], ['no payment script', true]]);
+}, 120_000);
+
+// What a page shows and calls no control is a row too, once, with a ref a step can press; a control that only its pointer
+// or its handler gives away is one of the controls.
+const shownPage = fixturePage('Shown', `<main><h2>Groceries</h2><p>Read <a href="/more">the rules</a> before you order.</p>
+<ul><li><a href="/home">Home</a> · <a href="/help">Help</a></li></ul>
+<div id="ana" style="cursor:pointer"><span>Ana</span> <b>Reis</b></div><div onclick="window.heard.push('bruno')">Bruno</div>
+<div style="cursor:pointer"><button>Save</button></div><label>Your name <input></label>
+<table><tr><td>SKU-1</td><td id="count">42</td></tr></table>
+<p aria-hidden="true">Never</p><p hidden>Gone</p><p style="visibility:hidden">Unseen</p><p>Row [e1]</p>
+<img alt="A lamp" width="20" height="20"><x-note></x-note><iframe src="/inside" title="Inside"></iframe></main>`, `window.heard = [];
+for (const id of ['ana', 'count']) document.querySelector('#' + id).addEventListener('click', () => { window.heard.push(id); });
+customElements.define('x-note', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<p>In a component</p>'; } });`);
+const SHOWN = [
+  ['h2', 'Groceries'], ['text', 'Read the rules before you order.'], ['link', 'the rules'], ['link', 'Home'], ['link', 'Help'], ['clickable', 'Ana Reis'], ['clickable', 'Bruno'], ['button', 'Save'],
+  ['textbox', 'Your name'], ['text', 'SKU-1'], ['text', '42'], ['text', 'Row (e1]'], ['img', 'A lamp'], ['text', 'In a component'], ['iframe', 'Inside'], ['text', 'In a frame'],
+];
+// A word is pressed with the control it stands in, though that control has no box of its own to be a row by.
+const paidWords = fixturePage('Paid words', `<main><form id="card"><input autocomplete="cc-number" aria-label="Card"><p>Total 30</p></form>
+<form><input autocomplete="email" aria-label="Email"><p>We write once</p><button form="card" style="display:contents"><span style="display:block">Order now</span></button></form>
+<p>Beside it</p><p><a href="/home">Home</a> is here</p></main>`);
+const PLAIN_ROWS = 320, BUTTONS = 20;
+const wordyPage = fixturePage('Wordy', `<main>${Array.from({ length: PLAIN_ROWS }, (_, i) => `<p>Line ${String(i)}</p>`).join('')}${Array.from({ length: BUTTONS }, (_, i) => `<button>Act ${String(i)}</button>`).join('')}</main>`);
+const latePage = fixturePage('Late', '<main><button id="late">Choose</button> <button>Silent</button><div id="menu" role="button" tabindex="0">Export</div><ul></ul><p id="end" style="margin-top:3000px">End</p></main>', `document.querySelector('#menu').addEventListener('mouseover', () => { setTimeout(() => { document.querySelector('#end').textContent = 'As PNG'; }, 200); }, { once: true });
+document.querySelector('#late').addEventListener('click', () => { setTimeout(() => { document.querySelector('ul').innerHTML = '<li>Lisbon</li>'; }, 700); });`);
+
+onHost('everything a page shows has a ref, what a press on it pays with is said, and a late answer is waited for', async () => {
+  const routes = { '/': shownPage, '/inside': fixturePage('Inside', '<p>In a frame</p>'), '/paid': paidWords, '/wordy': wordyPage, '/late': latePage };
+  const groups = await onStand('page-shown', () => serveApp({ routes }), (s, chrome, f) => {
+    const on = async (path: string, does: (o: Awaited<ReturnType<typeof openedFixture>>) => Promise<void>): Promise<ReturnType<typeof held>> => {
+      const opened = await openedFixture(s, chrome, `${f.origin}${path}`, path);
+      try { await does(opened); } finally { opened.tab.close(); }
+      return held([[path, true]]);
+    };
+    const refsOf = (o: Awaited<ReturnType<typeof openedFixture>>) => o.initial.value.kept.refs;
+    return [
+      ['paid', () => on('/paid', (o) => {
+        expect(refsOf(o).filter((r) => r.plain === true).map((r) => [r.name, r.pays === true])).toEqual([['Total 30', true], ['We write once', false], ['Order now', true], ['Beside it', true], ['Home is here', true]]);
+        return Promise.resolve();
+      })],
+      ['shown', () => on('/', async (o) => {
+        expect(refsOf(o).map((r) => [r.role, r.name])).toEqual(SHOWN);
+        const press = async (name: string): Promise<string> => ranError(await o.tab.run([{ step: 'click', ref: refsOf(o).find((r) => r.name === name)?.ref ?? '' }]));
+        expect([await press('42'), await press('Ana Reis')]).toEqual(['', '']);
+        expect(await evaluate(chrome, o.page, 'window.heard')).toEqual(['count', 'ana']);
+      })],
+      ['wordy', () => on('/wordy', (o) => {
+        const { refs, lines } = o.initial.value.kept;
+        expect([refs.length, refs.filter((r) => r.role === 'button').length, refs[0]?.name, lines.at(-1)]).toEqual([NUMBERS.snapshotRefs, BUTTONS, 'Line 0', `+${String(PLAIN_ROWS + BUTTONS - NUMBERS.snapshotRefs)} more`]);
+        return Promise.resolve();
+      })],
+      ['late', () => on('/late', async (o) => {
+        const idle = { step: 'wait', signal: 'idle' } as const;
+        expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Choose' }, idle]))).toBe('');
+        const after = await o.tab.look();
+        expect(after.ok ? after.value.diff.map((l) => l.replace(/ \[.*/u, '')) : after.error).toEqual(['+ text "Lisbon"']);
+        // A menu that opens a little after the pointer comes is waited for too; a scroll needs no answer.
+        expect(ranError(await o.tab.run([{ step: 'hover', role: 'button', name: 'Export' }, idle]))).toBe('');
+        const hovered = await o.tab.look();
+        expect(hovered.ok ? hovered.value.diff.filter((l) => l.includes('As PNG')).length : hovered.error).toBe(1);
+        await evaluate(chrome, o.page, `scrollTo(0, 0); window.overdue = false`);
+        await evaluate(chrome, o.page, `requestAnimationFrame(() => { addEventListener('scroll', () => { setTimeout(() => { window.overdue = true; }, ${String(ANSWER_MS)}); }, { once: true }); }); void 0`);
+        expect(ranError(await o.tab.run([{ step: 'scroll', dir: 'down' }, idle]))).toBe('');
+        expect(await evaluate(chrome, o.page, 'window.overdue')).toBe(false);
+        // A page that never answers is no failure, whatever the wait allows it.
+        expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Silent' }, { ...idle, timeoutMs: 400 }]))).toBe('');
+      })],
+    ];
+  });
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['paid', true], ['shown', true], ['wordy', true], ['late', true]]);
+}, 120_000);
+
+const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <p id="count">0 items</p>
+<label>City <input id="city"></label><button id="ask">Remove</button> <a href="/next">Next</a>
+<div id="track" style="position:relative;width:400px;height:20px;background:#ddd"><div id="thumb" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10" style="position:absolute;left:32px;width:16px;height:20px;background:#333"></div></div></main>`, `window.added = 0;
+document.querySelector('#add').addEventListener('click', () => { window.added += 1; setTimeout(() => { document.querySelector('#count').textContent = window.added + ' items'; }, 300); });
+document.querySelector('#ask').addEventListener('click', () => { document.querySelector('#count').textContent = confirm('Remove all?') ? 'none left' : 'kept'; });
+const thumb = document.querySelector('#thumb'), track = document.querySelector('#track');
+thumb.addEventListener('pointerdown', (e) => { thumb.setPointerCapture(e.pointerId); });
+thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.pointerId)) return; const v = Math.round((e.clientX - track.getBoundingClientRect().left) / 4); thumb.setAttribute('aria-valuenow', String(v)); thumb.style.left = (v * 4 - 8) + 'px'; });`);
+
+onHost('each act of a batch is answered with what the page did, and made once', async () => {
+  const groups = await onStand('page-acts', () => serveApp({ routes: { '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } }), (s, chrome, f) => [['acts', async () => {
+    const { tab, page } = await openedFixture(s, chrome, f.origin, 'acts');
+    try {
+      const seen = async (): Promise<FullLook> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value; };
+      const made = async (does: (ref: (name: string) => string, look: FullLook) => readonly ActStep[]): Promise<Acted> => {
+        const basis = await seen(), did = await tab.act(does((name) => basis.kept.refs.find((r) => r.name === name)?.ref ?? '', basis), basis);
+        if (!did.ok) throw new Error(did.error);
+        return did.value;
+      };
+      const first = await made((ref) => [{ step: 'type', ref: ref('City'), text: 'Lisbon' }, { step: 'click', ref: ref('Add'), expect: '1 items' }, { step: 'click', ref: ref('Dead') }, { step: 'click', ref: ref('Add') }]);
+      expect(first.receipts.map((r) => r.outcome)).toEqual(['changed', 'expected', 'nothing changed']);
+      expect(first.receipts[0]?.note).toContain('its value is "Lisbon" now');
+      expect(await evaluate(chrome, page, 'window.added')).toBe(1);
+      expect(first.look.fields).toContainEqual(expect.objectContaining({ name: 'City', value: 'Lisbon' }));
+
+      const slid = await made((ref, look) => {
+        const box = look.kept.refs.find((r) => r.name === 'Volume')?.box ?? { x: 0, y: 0, w: 0, h: 0 };
+        return [{ step: 'drag', ref: ref('Volume'), to: { x: box.x + box.w / 2 + 120, y: box.y + box.h / 2 } }];
+      });
+      expect(slid.receipts[0]?.note).toMatch(/^its value is "40" now, and it stands at x \d+, y \d+/u);
+
+      const boxed = await made((ref) => [{ step: 'click', ref: ref('Remove') }, { step: 'dialog', answer: 'accept' }, { step: 'click', ref: ref('Add') }]);
+      expect([boxed.receipts.map((r) => r.outcome), boxed.receipts[0]?.events]).toEqual([['changed', 'changed'], [{ kind: 'dialog', type: 'confirm', text: 'Remove all?' }]]);
+      expect(boxed.look.all.some((l) => l.includes('none left'))).toBe(true);
+
+      const found = await tab.look({ find: 'dead' });
+      expect(found.ok ? found.value.kept.refs.map((r) => r.name) : found.error).toEqual(['Dead']);
+
+      const left = await made((ref) => [{ step: 'click', ref: ref('Next') }, { step: 'click', ref: ref('Add') }]);
+      expect([left.receipts.map((r) => r.outcome), left.receipts[0]?.events, left.page.full]).toEqual([['changed'], [{ kind: 'page', url: `${f.origin}/next` }], true]);
+      expect(left.page.lines.join()).toContain('Arrived');
+      return held([['acts', true]]);
+    } finally { tab.close(); }
+  }]]);
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['acts', true]]);
 }, 120_000);
 
 const savePage = fixturePage('Save', `<main>

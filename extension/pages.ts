@@ -59,7 +59,7 @@ const beforeTree = async (tabId: number): Promise<void> => {
   await wakeIfHidden(tabId);
   await framesSettled(tabId);
 };
-const askMirror = async (tabId: number, frameId: number, m: { readonly type: 'snapshot'; readonly filter: 'interactive' | 'all'; readonly observations?: Readonly<Record<string, string>> } | { readonly type: 'get_text' }): Promise<Answer> => {
+const askMirror = async (tabId: number, frameId: number, m: Extract<Call, { type: 'snapshot' }> | { readonly type: 'get_text' }): Promise<Answer> => {
   work(tabId);
   const top = frameId === TOP_FRAME;
   if (top && m.type === 'snapshot') await beforeTree(tabId);
@@ -120,7 +120,7 @@ const thawed = async (tabId: number, o: { readonly at: number; readonly step: St
   await rememberDialogs(tabId);
   await chrome.tabs.reload(tabId).catch(() => undefined);
   await loaded(tabId, TOP_FRAME, o.began);
-  return { of: 'run', done: o.at, error: `step ${String(o.at + 1)} ${o.step?.step ?? ''}: ${FROZEN}`, facts: [...o.facts] };
+  return { of: 'run', done: o.at, error: `step ${String(o.at + 1)} ${o.step?.step ?? ''}: ${FROZEN}`, facts: [...o.facts], sent: true };
 };
 
 /** One segment of a program — the steps up to its first `dialog` step, that step standing (T40) — run in the
@@ -145,11 +145,11 @@ const segment = async (tabId: number, frameId: number, steps: readonly Step[], o
 type Cut = ReturnType<typeof splitAtDialog>;
 /** What travels with a refused click: the step, re-based to the program; and on a door where every press is the
  *  browser's own (T44), that word and the box to press. */
-const refusal = (got: RunAnswer, at: number): Pick<RunAnswer, 'untrusted' | 'real' | 'box' | 'needsObservation'> => ({
+const refusal = (got: RunAnswer, at: number): Pick<RunAnswer, 'untrusted' | 'real' | 'box' | 'needsObservation' | 'sent'> => ({
   ...(got.untrusted === undefined ? {} : { untrusted: at + got.untrusted }),
   ...(got.real === true ? { real: true } : {}),
   ...(got.box === undefined ? {} : { box: got.box }),
-  ...(got.needsObservation === true ? { needsObservation: true } : {}),
+  ...(got.needsObservation === true ? { needsObservation: true } : {}), ...(got.sent === true ? { sent: true } : {}),
 });
 const afterSegment = async (o: { readonly tabId: number; readonly at: number; readonly cut: Cut; readonly ran: Segment; readonly facts: Fact[]; readonly boxes: number; readonly steps: readonly Step[] }): Promise<Answer | number> => {
   const { ran, facts } = o;
@@ -158,10 +158,12 @@ const afterSegment = async (o: { readonly tabId: number; readonly at: number; re
   const done = o.at + ran.done;
   // The refusal travels (T6 row 3): the daemon presses for real off this one word.
   if (ran.got !== null && ran.got.error !== '') return { of: 'run', done, error: ran.got.error, facts, ...refusal(ran.got, o.at) };
-  if (ran.left) return { of: 'run', done, error: `step ${String(done)}: the page left and nothing loaded within ${String(LOAD_WAIT_MS)} ms`, facts };
+  if (ran.left) return { of: 'run', done, error: `step ${String(done)}: the page left and nothing loaded within ${String(LOAD_WAIT_MS)} ms`, facts, sent: true };
   const taken = done + (o.cut.dialog !== null && ran.done === o.cut.before.length ? 1 : 0);
   return boxesOn(o.tabId) > o.boxes ? { of: 'run', done: taken, error: '', facts } : taken;
 };
+
+const isPressOwed = (ran: Segment | Answer): boolean => !('of' in ran) && isRun(ran.got) && ran.got.real === true;
 
 /** A step program in one frame of a tab (T38: the daemon runs a program frame by frame). The step under way
  *  when the document left is taken as done — it is what left — and the rest runs in the document that came,
@@ -176,12 +178,13 @@ const run = async (tabId: number, frameId: number, steps: readonly Step[], obser
   if (await hearsDialogs(tab?.url ?? '')) await attachFor(tabId);
   while (done < steps.length) {
     const cut = splitAtDialog(steps.slice(done));
-    // A dialog step with nothing before it stands for no act: nothing to answer, and taken as done.
-    if (cut.before.length === 0) { done += 1; continue; }
+    // A dialog step with nothing before it stands for the act to come, which is the browser's own hands'.
     await standFor(tabId, cut.dialog);
+    if (cut.before.length === 0) { done += 1; continue; }
     const boxes = boxesOn(tabId);
     const ran = await segment(tabId, frameId, cut.before, observations);
-    await standFor(tabId, null);
+    // The press the daemon makes next is the one the step stands for.
+    if (!isPressOwed(ran)) await standFor(tabId, null);
     if ('of' in ran) return ran;
     const next = await afterSegment({ tabId, at: done, cut, ran, facts, boxes, steps });
     if (typeof next !== 'number') return next;
@@ -294,7 +297,7 @@ const capture = async (tabId: number, clips: readonly Box[]): Promise<Answer> =>
 /** The three calls about one document of a tab (T38): its frame's mirror or runner, the top's when none is named. */
 const onDocument = (call: Extract<Call, { type: 'snapshot' | 'get_text' | 'run' }>): Promise<Answer> => {
   const frame = call.frame ?? TOP_FRAME;
-  if (call.type === 'snapshot') return askMirror(call.tabId, frame, { type: 'snapshot', filter: call.filter, ...(call.observations === undefined ? {} : { observations: call.observations }) });
+  if (call.type === 'snapshot') return askMirror(call.tabId, frame, call);
   return call.type === 'get_text' ? askMirror(call.tabId, frame, { type: 'get_text' }) : run(call.tabId, frame, call.steps, call.observations);
 };
 /** A press, or with no box the goal or read over: a woken tab sleeps after the burst (`awake.ts`), and a real

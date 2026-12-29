@@ -5,7 +5,7 @@
 import type { Result } from '../core/result.js';
 import type { Request } from './flows.js';
 import type { PlanStep, RunStep } from './plan.js';
-import type { DialogKind } from '../browser/protocol.js';
+import type { DialogKind, Field } from '../browser/protocol.js';
 import type { Trees } from './tree.js';
 
 /** A screen as the driver sees it after a look: the tree kept under its route, the diff from the look before,
@@ -72,8 +72,8 @@ export type Receipt = Outcome & { readonly step: ActStep; readonly events: reado
 
 /** A look with every visible text and control value on the screen in `all`, uncut, its frames and open shadow roots
  *  among them and never what a password field holds: what code checks a claim against. `kept.lines` is what the reader
- *  is shown. */
-export type FullLook = Look & { readonly all: readonly string[] };
+ *  is shown. `fields` is every one of them that holds a value or is typed into, none left out. */
+export type FullLook = Look & { readonly all: readonly string[]; readonly fields: readonly Field[] };
 
 /** A batch's answer. It stops at a `failed`, a `held`, an `unknown` that broke off, a `not as expected`, a press with
  *  `nothing changed`, another document or tab, and a dialog: the steps after the last receipt were not run. `page` is

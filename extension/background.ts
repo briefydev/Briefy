@@ -122,13 +122,16 @@ const observationFields = (p: Record<string, unknown>): Pick<Extract<Call, { typ
   return observations === undefined ? {} : isObservations(observations) ? { observations } : null;
 };
 
+/** What a snapshot is asked for besides the controls. */
+const wordsOf = (p: Record<string, unknown>): Pick<Extract<Call, { type: 'snapshot' }>, 'plain' | 'whole' | 'find'> => ({ ...(p['plain'] === true ? { plain: true } : {}), ...(p['whole'] === true ? { whole: true } : {}), ...(typeof p['find'] === 'string' ? { find: p['find'] } : {}) });
+
 /** The calls on a tab: `snapshot`, `get_text`, `run` (T5) — each needs the tab it is about. */
 const onTab = (p: Record<string, unknown>, id: number, tabId: number): Call | null => {
   // Which frame's mirror or runner (T38): the top document's when the call names none.
   const frame = typeof p['frame'] === 'number' ? { frame: p['frame'] } : {};
   const observations = observationFields(p);
   if (observations === null) return null;
-  if (p['type'] === 'snapshot' && (p['filter'] === 'interactive' || p['filter'] === 'all')) return { type: 'snapshot', id, tabId, filter: p['filter'], ...frame, ...observations };
+  if (p['type'] === 'snapshot' && (p['filter'] === 'interactive' || p['filter'] === 'all')) return { type: 'snapshot', id, tabId, filter: p['filter'], ...wordsOf(p), ...frame, ...observations };
   if (p['type'] === 'get_text') return { type: 'get_text', id, tabId, ...frame };
   if (p['type'] === 'run' && Array.isArray(p['steps'])) return { type: 'run', id, tabId, steps: p['steps'].filter(isStep), ...frame, ...observations };
   return onPicture(p, id, tabId);
@@ -169,9 +172,10 @@ const welcomeOf = (p: Record<string, unknown>): ToExtension | null => {
     read[k] = v;
   }
   const n = (k: (typeof NUMBERS)[number]): number => read[k] ?? 0;
-  const { paymentField, noPay } = p;
-  if (typeof paymentField !== 'string' || typeof noPay !== 'string') return null;
-  return { type: 'welcome', paymentField, noPay, idleMs: n('idleMs'), snapshotRefs: n('snapshotRefs'), snapshotChars: n('snapshotChars'), waitMs: n('waitMs'), replayChars: n('replayChars'), recordBatchMs: n('recordBatchMs'), recordSplitMs: n('recordSplitMs'), trustMs: n('trustMs'), settleFrames: n('settleFrames'), settleMs: n('settleMs'), optionsMs: n('optionsMs') };
+  // A Briefy from before this number says none, and its waits stay as they were.
+  const { paymentField, noPay, answerMs = 0 } = p;
+  if (typeof paymentField !== 'string' || typeof noPay !== 'string' || typeof answerMs !== 'number') return null;
+  return { type: 'welcome', paymentField, noPay, idleMs: n('idleMs'), snapshotRefs: n('snapshotRefs'), snapshotChars: n('snapshotChars'), waitMs: n('waitMs'), replayChars: n('replayChars'), recordBatchMs: n('recordBatchMs'), recordSplitMs: n('recordSplitMs'), trustMs: n('trustMs'), settleFrames: n('settleFrames'), settleMs: n('settleMs'), optionsMs: n('optionsMs'), answerMs };
 };
 
 const parsedOf = (raw: unknown): Record<string, unknown> | null => {

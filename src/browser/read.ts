@@ -10,7 +10,7 @@ import { packed } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Image } from '../providers/types.js';
 import type { Backend } from './backend.js';
-import type { Answer, Fact } from './protocol.js';
+import type { Answer, Box, Fact } from './protocol.js';
 
 /** What a read answers: one part of the page's lines under its title and where it ended up — line `from` on, of
  *  `total`, and `next`, the line the following part starts at, absent on the last. `where` (T33 reopened): said when
@@ -214,13 +214,23 @@ export const landed = (caller: string, url: string, screen: Screen | undefined =
   if (url !== '') lastAt.set(caller, { url, ...(screen === undefined ? {} : { screen }) });
 };
 
-/** The existing capture act, without navigating or waiting for the drive's lane (it may be awaiting this worker). */
-export const captureScreen = async (link: Backend, tabId: number): Promise<Result<Image, string>> => {
-  const shot = await link.ask({ type: 'capture', tabId });
+/** `view`: the picture in the viewport's own pixels, so a point read off it is one a hand can take. The existing capture act, without navigating or waiting for the drive's lane (it may be awaiting this worker). */
+export const captureScreen = async (link: Backend, tabId: number, view = { w: 0, h: 0 }): Promise<Result<Image, string>> => {
+  const shot = await link.ask({ type: 'capture', tabId, ...(view.w === 0 ? {} : { clips: [{ x: 0, y: 0, ...view }] }) });
   if (!shot.ok) return shot;
   if (shot.value.of !== 'capture') return err(shot.value.of === 'error' ? shot.value.text : 'the browser did not return a screenshot');
-  return shot.value.image.trim() === '' ? err('the browser returned an empty screenshot') : ok({ mediaType: 'image/jpeg', data: shot.value.image });
+  const data = shot.value.crops?.find((crop) => crop !== '') ?? shot.value.image;
+  return data.trim() === '' ? err('the browser returned an empty screenshot') : ok({ mediaType: 'image/jpeg', data });
 };
+
+/** One picture of the tab cut into the crops asked for (T6): the backend takes it once and cuts it as many
+ *  times, so six looks at one screen cost one capture. A capture that fails is no crop, which is no look. */
+export const cropsOn =
+  (link: Backend, tabId: number) =>
+  async (clips: readonly Box[]): Promise<readonly string[]> => {
+    const shot = await link.ask({ type: 'capture', tabId, clips: [...clips] });
+    return shot.ok && shot.value.of === 'capture' ? (shot.value.crops ?? []) : clips.map(() => '');
+  };
 
 /** Only a page this caller opened with worker-owned tools can be photographed; never another task's tab. */
 export const screenshotOf = (caller: string): Promise<Result<Image, string>> =>

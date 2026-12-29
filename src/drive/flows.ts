@@ -68,7 +68,7 @@ const declares = (row: FlowRow): boolean => row.pays !== null;
 
 const found = (refs: readonly Ref[], role: string, name: string): Ref | undefined => {
   const want = name.toLowerCase();
-  const among = refs.filter((r) => role === '' || r.role === role);
+  const among = refs.filter((r) => (role === '' ? r.plain !== true : r.role === role));
   return among.find((r) => r.name.toLowerCase() === want) ?? among.find((r) => r.name.toLowerCase().includes(want));
 };
 
