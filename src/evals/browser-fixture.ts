@@ -112,7 +112,7 @@ const launchOne = async (binary: string, extension: string, o: LaunchOptions): P
   // store startup and every network request, including the extension's authenticated loopback connection.
   const keychain = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
   // Headless picks a size of its own for each system: on macOS a page under the debugging bar is some 350 px high, and a
-  // press further down reaches nothing.
+  // press further down misses the element there.
   const up = await launchCdp(binary, profile, { headless: process.env['BRIEFY_EVAL_HEADED'] !== '1', args: [WINDOW, `--load-extension=${extension}`, `--disable-extensions-except=${extension}`, ...keychain, ...(o.args ?? [])] });
   if (!up.ok) {
     await rm(profile, { recursive: true, force: true });
