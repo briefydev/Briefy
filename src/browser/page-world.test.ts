@@ -306,6 +306,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       const uses = (): readonly unknown[] => chat.calls.filter((c) => c.method === 'front.select').map((c) => c.params);
       front = ok(chat.client);
       const panel = await onModels(chrome);
+      // The browser gives the field the keyboard as it draws a frame, which can be after the page has loaded.
+      await panel.until(`document.activeElement.id === 'input'`);
       expect(await panel.read(MODEL)).toEqual(['Choose a model', false, '', 'input']);
       on = 'acp:cursor:a-model-with-a-very-long-name';
       chat.emit({ type: 'front.selected', candidate: on, reason: 'chosen by the user', ...fromDaemon });
