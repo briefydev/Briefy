@@ -15,7 +15,7 @@ import { allowance, type Allowance } from './allowance.js';
 import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
-import { failedKind, forgetUnrun, heal, repeated, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
+import { forgetUnrun, heal, kindOf, repeated, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
 import { filesUnasked, gated, landsSame, paysOf, targetOf, unreading } from './gate.js';
 import type { PersonWait } from './person-wait.js';
 import { earlierSaid } from './tells.js';
@@ -335,7 +335,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
       d.log(`${d.words.hands}: after the last step, ${ran.error.replace(/^step \d+ /u, '')}`);
       return null;
     }
-    if (ran.error !== '') return obstacle(ran.error.replace(/^step \d+/u, `step ${String(s.at + 1)}`), before, { kind: ran.needsObservation === true ? 'changed' : failedKind(ran.error), needsObservation: ran.needsObservation });
+    if (ran.error !== '') return obstacle(ran.error.replace(/^step \d+/u, `step ${String(s.at + 1)}`), before, { kind: kindOf(ran), needsObservation: ran.needsObservation });
     s.stuck = done.some(isWrite) && s.look.kept.fingerprint === before.kept.fingerprint ? s.stuck + 1 : 0;
     // Stuck is a loop's word (D8), and a plan that just ran its last step has nothing left to loop on: the
     // validator judges that screen, words and all — the tree alone never saw a "Saved" appear (T45).

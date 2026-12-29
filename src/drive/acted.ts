@@ -41,7 +41,7 @@ const withMeaning = ({ said, meant }: Press): string => (meant === '' ? said : `
 /** For words kept past the goal: a plan's own sentence can quote what was typed. */
 const alone = ({ said }: Press): string => said;
 /** Whether the step that failed was refused before anything was sent to the page. */
-const refused = (ran: Ran): boolean => ran.needsObservation === true || failedKind(ran.error) !== 'failed';
+const refused = (ran: Ran): boolean => ran.needsObservation === true || (ran.sent !== true && failedKind(ran.error) !== 'failed');
 
 const answered = (receipts: readonly Receipt[], basis: Look): readonly Press[] =>
   receipts.flatMap(({ step, outcome }) => (mayChange(step) && outcome !== 'failed' && outcome !== 'held' ? [{ ...pressOf(step, basis), ran: outcome !== 'unknown' }] : []));
