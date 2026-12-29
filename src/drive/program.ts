@@ -25,7 +25,7 @@ export type End = { readonly by: EndedBy; readonly said: string; readonly proof?
 /** An act as it went out, by the words the page had for it, and whether it may have left something changed. */
 type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean; readonly before: FullLook };
 /** What the goal has done so far. */
-export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** A picture was taken since the last act. */ pictured: boolean; /** The user answered something: what they said is kept nowhere. */ asked: boolean };
+export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** What was sent last may have changed something. */ changing: boolean; /** A picture was taken since the last act. */ pictured: boolean; /** The user answered something: what they said is kept nowhere. */ asked: boolean };
 
 /** The same act this often with no effect, and the goal is going nowhere. */
 const SAME_ACT = 3;
@@ -102,6 +102,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     if (steps.some((x) => mayChange(x) || x.mayPay === true)) proof.changing();
     const before = s.look, from = s.made.length, out = steps.map(own);
     s.flying = out.filter(changesOn(before)).map((x) => byWords(x, before) ?? x);
+    s.changing = s.flying.length > 0;
     const got = await hands.act(out, before);
     s.flying = [];
     if (!got.ok) return lost(got.error);

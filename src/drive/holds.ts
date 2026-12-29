@@ -29,6 +29,8 @@ export type Holds = {
   /** Whether a step is read before it goes out, and so goes out alone. */
   readonly stops: (at: At) => boolean;
   /** `pays`: the page was found to take a payment as the press was made. */
+  /** An address first reached by an act that may have changed something: opened again only as such an act is. */
+  readonly led: (where: string) => void;
   readonly clear: (at: At, o: { readonly pays: boolean }) => Promise<Cleared>;
 };
 
@@ -50,7 +52,7 @@ const GO: Cleared = { as: 'go', mayPay: false };
 
 export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
   let last: CardSaid = 'allowed', paid = false;
-  /** The addresses opened to change something. */
+  /** The addresses opened to change something, or first reached by an act that may have. */
   const changing = new Set<string>();
   const cards = goalCards({ ...d, card: async (req) => { last = await d.card(req); return last; } }, o.ask.goal);
   const scope = scopeOf({ goal: o.ask.goal, start: o.ask.start, mode: o.ask.mode });
@@ -128,6 +130,7 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
       return held === null ? null : ended(held);
     },
     stops: ({ steps, at, look }) => steps[at]?.step === 'navigate' || nowhere({ steps, at, look }) || unreading(o.ask, steps, at, look) !== null || gated(steps, at, look, { own: isLoopbackUrl(look.where) }) || unasked({ steps, at }).length > 0,
+    led: (where) => { changing.add(where); },
     clear: async (at, found) => {
       const step = at.steps[at.at];
       if (step === undefined || step.step === 'ask') return GO;

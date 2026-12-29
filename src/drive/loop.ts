@@ -44,9 +44,13 @@ const NO_VERDICT = 'the goal is a claim to check, and "holds" does not say wheth
 const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
-  const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], pictured: false, asked: false };
+  const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], changing: false, pictured: false, asked: false };
   const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf();
-  const saw = (look: FullLook): void => { s.look = look; been.add(hands.where()); proof.saw(look); };
+  const saw = (look: FullLook): void => {
+    const where = hands.where();
+    if (s.changing && !been.has(where)) held.led(where);
+    s.look = look; been.add(where); proof.saw(look);
+  };
   const relook = async (): Promise<Result<FullLook, string>> => {
     const now = await hands.look();
     if (now.ok) saw(now.value);

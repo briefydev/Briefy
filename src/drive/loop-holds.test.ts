@@ -275,4 +275,12 @@ describe('an address the goal is to open', () => {
     expect(said[2]).toContain('say in "does"');
     expect(took.mock.calls).toEqual([[[{ what: `navigate ${OUT} (changes)`, seen: 'changed' }]]]);
   });
+
+  it('first reached by a press that changes something is not opened again undeclared, and one reached by a link is', async () => {
+    const leads: OnAct = (s, page) => { if (s.step === 'click') page.url = OUT; if (s.step === 'navigate') page.url = s.url; return undefined; };
+    for (const [does, times] of [['changes', 2], ['reads', 3]] as const) {
+      const { sent } = await run({ steps: [], on: leads, moves: [{ steps: [click('e2', does)] }, { steps: [open(SITE)] }, { steps: [open(OUT)] }, STUCK] });
+      expect(sent, does).toHaveLength(times);
+    }
+  });
 });
