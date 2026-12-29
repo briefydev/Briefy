@@ -11,6 +11,7 @@ import { BROWSER_WORDS } from '../browser/words.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
 import type { Flows, Kept } from './flows.js';
+import type { Took } from './took.js';
 import { TOO_LATE } from './person-wait.js';
 import { GOAL_PAYS } from './simulate.js';
 import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
@@ -944,6 +945,14 @@ describe('driveGoal', () => {
     const kept = rig({ page: page(), plans: [{ steps: [{ step: 'ask', what: 'the sign-in', for: 'login' }] }, add], question: 'never asked' });
     expect((await outcomeOf({ ...kept, deps: { ...kept.deps, login: () => true } })).done).toBe(true);
     expect([kept.prompts[1]?.includes('the login for this site is kept by the user'), kept.prompts[1]?.includes('never asked')]).toEqual([true, false]);
+  });
+
+  it('tells the planner what earlier goals did, and reports what this one did', async () => {
+    const took: (readonly Took[])[] = [], r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'changes' }, { step: 'wait', signal: 'idle' }] }] });
+    await driveGoal({ ...r.deps, took: (made) => { took.push(made); } }, ask({ earlier: [{ what: 'click button "Send"', seen: 'expected' }] }));
+    expect(r.prompts[0]).toContain('already did this, even where the page no longer shows it. Never do it again unless this goal says so: click button "Send"');
+    expect(took[0]?.[0]?.what).toContain('"Add"');
+    expect(took[0]?.[0]?.seen).toBe('changed');
   });
 
   it('a press declared to remove something is the person\'s on every dial and every page, their own words on its card (2026-09-24, LinkedIn)', async () => {

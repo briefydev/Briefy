@@ -6,6 +6,7 @@ import { byWords, failedKind } from './heal.js';
 import { stepSaid, type PlanStep, type RunStep } from './plan.js';
 import { isPress, outcomeOf } from './simulate.js';
 import { declaredOf } from './steps.js';
+import type { Took } from './took.js';
 
 /** `meant`: what its plan meant it to do, '' where it gave none. */
 type Press = { readonly said: string; readonly meant: string; readonly ran: boolean };
@@ -15,6 +16,8 @@ export type Acted = {
   readonly on: (h: Hands) => Hands;
   /** The same of hands that answer each act. */
   readonly acting: (h: ActingHands) => ActingHands;
+  /** The presses for a later goal of the same request. */
+  readonly took: () => readonly Took[];
   /** The presses in words, '' for none. */
   readonly said: () => string;
   /** An unfinished ending with the presses in its line; a finished one as it is. */
@@ -99,6 +102,7 @@ export const actedOn = (keep: (said: string) => void = () => undefined): Acted =
         return did;
       },
     }),
+    took: () => presses.map((p) => ({ what: p.said, seen: p.ran ? 'changed' : 'unknown' })),
     said,
     ending: (o) => (o.done || presses.length === 0 ? o : { ...o, line: `${o.line} · ${said()}` }),
     over: () => { presses.length = 0; tell(); },

@@ -22,6 +22,11 @@ export type Allowance = {
   readonly spent: () => string | null;
 };
 
+const spentOf = (steps: Allowance['steps'], time: Allowance['time']): Allowance['spent'] => () => {
+  const count = steps(), clock = time();
+  return count.left <= 0 ? `${count.said} is spent` : Date.now() >= clock.by ? `${clock.said} is spent` : null;
+};
+
 /** The whole goal's limits alone: how often its page moved is no part of them. */
 export const wholeLimits = (s: { readonly executed: number }, person: Pick<PersonWait, 'ms' | 'ends'>): Allowance => {
   const began = Date.now();
@@ -30,11 +35,7 @@ export const wholeLimits = (s: { readonly executed: number }, person: Pick<Perso
     const by = began + GOAL.mostMs + person.ms();
     return by < person.ends ? { by, said: `the most time a goal may take (${String(GOAL.mostMs / MS_PER_S)} s)` } : { by: person.ends, said: `the longest a goal may take from its call, every wait included (${String(GOAL.callMs / MS_PER_S)} s)` };
   };
-  const spent = (): string | null => {
-    const count = steps(), clock = time();
-    return count.left <= 0 ? `${count.said} is spent` : Date.now() >= clock.by ? `${clock.said} is spent` : null;
-  };
-  return { steps, time, spent };
+  return { steps, time, spent: spentOf(steps, time) };
 };
 
 export const allowance = (s: Moved & { readonly ran: readonly PlanStep[]; readonly executed: number }, person: Pick<PersonWait, 'ms' | 'ends'>): Allowance => {
@@ -53,9 +54,5 @@ export const allowance = (s: Moved & { readonly ran: readonly PlanStep[]; readon
     const call = { by: person.ends, said: `the longest a goal may take from its call, every wait included (${String(GOAL.callMs / MS_PER_S)} s)` };
     return [whole, call].reduce((first, x) => (x.by < first.by ? x : first), stretch);
   };
-  const spent = (): string | null => {
-    const { left, said } = steps(), clock = time();
-    return left <= 0 ? `${said} is spent` : Date.now() >= clock.by ? `${clock.said} is spent` : null;
-  };
-  return { steps, time, spent };
+  return { steps, time, spent: spentOf(steps, time) };
 };

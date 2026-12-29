@@ -17,13 +17,13 @@ import { receiptSaid, type Notes } from './tells.js';
 
 /** `refused`: the user said no. `lost`: the hands or the conversation went. `unconfirmed`: the acts ran, and the page
  *  did not prove the result. */
-export type EndedBy = 'done' | 'limit' | 'stuck' | 'refused' | 'needs user' | 'stopped' | 'lost' | 'unconfirmed' | 'planned';
+type EndedBy = 'done' | 'limit' | 'stuck' | 'refused' | 'needs user' | 'stopped' | 'lost' | 'unconfirmed' | 'planned';
 /** `said`: what the user is told of a goal that is done, else what is missing. `proof`: a picture where the page is
  *  drawn and holds no text to check. */
 export type End = { readonly by: EndedBy; readonly said: string; readonly proof?: 'page' | 'picture' | undefined };
 
 /** An act as it went out, by the words the page had for it, and whether it may have left something changed. */
-export type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean };
+type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean };
 /** What the goal has done so far. */
 export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** A picture was taken since the last act. */ pictured: boolean };
 
@@ -128,9 +128,12 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
   };
   /** A step held for the user, sent once cleared. `pays`: the page was found to take a payment as it was made. */
   const alone = async (steps: readonly MoveStep[], at: number, found: { readonly pays: boolean }): Promise<Sent> => {
-    const step = steps[at], c = await holds.clear({ steps, at, look: s.look }, found);
+    const step = steps[at], was = s.look, c = await holds.clear({ steps, at, look: s.look }, found);
     if (c.as === 'ended') return { end: { by: c.by, said: c.why } };
-    if (c.as === 'told') notes.say(c.why);
+    if (c.as === 'told') {
+      notes.say(c.why);
+      if (s.look !== was) notes.page({ full: true, lines: s.look.kept.lines });
+    }
     if (c.as === 'told' || step === undefined || step.step === 'ask') return told(0);
     // The answer to a box goes out with the press that opens it.
     const next = steps[at + 1];
