@@ -215,6 +215,18 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
     const a = answer.safeParse(got.value);
     return a.success ? a.data : noAnswer(n);
   };
+  /** A question that changes nothing: one the document took with it as it left is asked of the document that came, once
+   *  that has loaded, for as long as a page is given to load. Whether it left is read off the frame's world, which every
+   *  document has its own of. */
+  const read = async (m: Asking, n: number = TOP): Promise<Answer> => {
+    const until = Date.now() + LOAD_WAIT_MS;
+    for (;;) {
+      const was = await world(n), got = await asked(m, n);
+      const isUnanswered = got.of === 'error' && (got.code === 'no tab' || got.code === 'no frame');
+      if (!isUnanswered || was === null || Date.now() >= until || !(await held(() => f.worldOf(n) !== was, LEFT_GRACE_MS)) || (await world(n)) === null) return got;
+      await held(() => f.loadedAt(n) >= f.committedAt(n), LOAD_WAIT_MS);
+    }
+  };
   /** The frame's next document, loaded: a commit after `since`, then its load — or false when none came. */
   const loaded = (n: number, since: number): Promise<boolean> => held(() => f.committedAt(n) > since && f.loadedAt(n) > since, LOAD_WAIT_MS);
   /** Whether the frame's document left under the runner: a commit since `began`, given a beat to arrive. */
@@ -314,7 +326,7 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
       stop();
       return went.ok ? { of: 'navigate', tabId: d.tabId, url } : errorOf(went.error, 'no tab');
     },
-    askMirror: asked,
+    askMirror: read,
     run,
     capture,
     press,
