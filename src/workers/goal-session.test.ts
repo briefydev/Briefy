@@ -139,6 +139,7 @@ describe('the small session of a browser goal', () => {
       await goalOn(r.sessions);
       expect([r.opened.length, r.ended.length]).toEqual([4, 3]);
       vi.runOnlyPendingTimers();
+      await settled();
       expect(r.ended).toHaveLength(4);
     } finally { vi.useRealTimers(); }
   });
