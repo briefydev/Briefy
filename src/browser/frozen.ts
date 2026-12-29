@@ -20,8 +20,10 @@ type Said = Result<Answer, string>;
 /** `slow`: the page answers after all, or nothing is known of it. `unboxed`: a native dialog stood in it, and was dismissed. */
 type State = 'slow' | 'unboxed' | 'ended' | 'closed' | 'stuck';
 const WORDS: Partial<Record<State, string>> = { ended: ENDED, closed: CLOSED, stuck: STUCK };
-/** The tab whose page a call waits on; none for one that leaves the page or shuts it. */
-const waitedOn = (call: Asked): number | undefined => ('tabId' in call && call.type !== 'close' ? call.tabId : undefined);
+/** A tab let go of at a goal's end: the browser answers it, not the page. The next goal may start before it did. */
+const letsGo = (call: Asked): boolean => call.type === 'press' && call.box === undefined;
+/** The tab whose page a call waits on; none for one that leaves the page, lets go of it or shuts it. */
+const waitedOn = (call: Asked): number | undefined => ('tabId' in call && call.type !== 'close' && !letsGo(call) ? call.tabId : undefined);
 /** Nothing came in time, from the browser or from a page it could not take hold of. */
 const isSilent = (got: Said): boolean => (got.ok ? got.value.of === 'error' && got.value.code === 'no answer' : isUnanswered(got.error));
 /** What a question says of the page. `nothing`: it was turned down before it got there, by another tool on the tab for one. */
