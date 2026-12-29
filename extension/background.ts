@@ -17,7 +17,7 @@ import { watchDialogs } from './dialogs.js';
 import { handle, watchCommits, welcomed } from './pages.js';
 import { isWorked, opened, restAll, savedFrom } from './working.js';
 import { watchDownloads, watchOpened } from './opened.js';
-import { adoptGroups, isMine, keepFor } from './tabs.js';
+import { adoptTabs, isMine, keepFor } from './tabs.js';
 import { browserName } from './can.js';
 import { installRecording, record } from './recording.js';
 import { watchTrusted } from './trusted.js';
@@ -350,8 +350,8 @@ installContext();
 watchTrusted();
 // A tab woken while Briefy works in it (`awake.ts`) is asleep once its attach goes.
 watchAwake();
-// Briefy's group from before this worker started (a Chrome restart, a reload): its tabs are Briefy's, and spare.
-const adopted = adoptGroups();
+// Briefy's tabs from before this worker started (a Chrome restart, a reload).
+const adopted = adoptTabs();
 // A native box on an attached tab (T40) is answered as it opens, and said as two facts of the tab's.
 watchDialogs((tabId, fact) => {
   send({ type: 'fact', tabId, fact });

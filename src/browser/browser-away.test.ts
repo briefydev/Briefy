@@ -6,6 +6,7 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { ActStep } from '../drive/hands.js';
 import { serveApp, type Fixture } from '../evals/app-fixture.js';
+import { evaluate } from '../evals/browser-fixture.js';
 import { attachWorker, onStand, untilMs, type Cases, type Eyes } from '../evals/browser-stand.js';
 import { held } from '../evals/kit.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -125,20 +126,40 @@ describe('a browser that goes away under a goal', () => {
 });
 
 /** The extension's tabs, typed by its own project (`extension/tsconfig.json`). */
-type Tabs = { readonly tabFor: (caller: string) => Promise<number>; readonly adoptGroups: () => Promise<void>; readonly keepFor: (inUse: readonly { readonly tabId: number; readonly caller: string }[]) => void };
+type Tabs = { readonly isMine: (tabId: number) => boolean; readonly tabFor: (caller: string) => Promise<number>; readonly adoptTabs: () => Promise<void>; readonly keepFor: (inUse: readonly { readonly tabId: number; readonly caller: string }[]) => void };
 describe('the extension after its worker started anew', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('gives a tab that a goal is in to nobody else, and keeps it for that goal’s caller', async () => {
-    const [worked, free] = [3, 4], open = [{ id: worked }, { id: free }];
+  /** A browser with these tabs open: some in Briefy's group, and what was kept of an earlier worker's. */
+  const started = async (o: { readonly open: readonly number[]; readonly grouped: readonly number[]; readonly kept: readonly number[] }): Promise<Tabs> => {
+    const tabs = (ids: readonly number[]): readonly { readonly id: number }[] => ids.map((id) => ({ id }));
+    vi.resetModules();
     vi.stubGlobal('chrome', {
+      storage: { session: { get: () => Promise.resolve({ ours: o.kept }), set: () => Promise.resolve() } },
       tabGroups: { query: () => Promise.resolve([{ id: 1 }]) },
-      tabs: { query: () => Promise.resolve(open), get: (id: number) => Promise.resolve(open.find((t) => t.id === id)), group: () => Promise.resolve(1) },
+      tabs: { query: () => Promise.resolve(tabs(o.grouped)), get: (id: number) => (o.open.includes(id) ? Promise.resolve({ id }) : Promise.reject(new Error('no tab'))) },
     });
-    const tabs = await vi.importActual<Tabs>('../../extension/tabs.ts');
-    await tabs.adoptGroups();
+    const started = await vi.importActual<Tabs>('../../extension/tabs.ts');
+    await started.adoptTabs();
+    return started;
+  };
+
+  it('gives a tab that a goal is in to nobody else, and keeps it for that goal’s caller', async () => {
+    const [worked, free] = [3, 4], tabs = await started({ open: [worked, free], grouped: [worked, free], kept: [] });
     tabs.keepFor([{ tabId: worked, caller: 't1' }]);
     expect([await tabs.tabFor('t2'), await tabs.tabFor('t1')]).toEqual([free, worked]);
+  });
+
+  it('knows its tab in a window of its own again, and none that is gone or is the user’s', async () => {
+    const [alone, gone, theirs] = [3, 4, 5], tabs = await started({ open: [alone, theirs], grouped: [], kept: [alone, gone] });
+    expect([alone, gone, theirs].map((id) => tabs.isMine(id))).toEqual([true, false, false]);
+    tabs.keepFor([{ tabId: alone, caller: 't1' }, { tabId: theirs, caller: 't2' }]);
+    expect(await tabs.tabFor('t1')).toBe(alone);
+  });
+
+  it('gives a tab that was taken out of its group to no new caller', async () => {
+    const [taken, free] = [3, 4], tabs = await started({ open: [taken, free], grouped: [free], kept: [taken, free] });
+    expect(await tabs.tabFor('t2')).toBe(free);
   });
 });
 
@@ -159,28 +180,31 @@ const eyes = (): Eyes => {
 
 const cases: Cases<unknown, Shop> = (_s, chrome, f) => {
   /** An order is made once while `ends` takes the extension's worker away under it; the goal's hands go on in its tab. */
-  const ordered = async (ends: (worker: NonNullable<Awaited<ReturnType<typeof attachWorker>>>) => Promise<unknown>): Promise<ReturnType<typeof held>> => {
-    const tab = await openTab(eyes().link(), `${f.origin}/`, { caller: 't1' }), before = f.made();
+  const ordered = async (where: 'grouped' | 'alone', ends: (worker: NonNullable<Awaited<ReturnType<typeof attachWorker>>>) => Promise<unknown>): Promise<ReturnType<typeof held>> => {
+    const url = `${f.origin}/?${where}`, tab = await openTab(eyes().link(), url, { caller: where }), before = f.made();
     if (!tab.ok) throw new Error(tab.error);
     const look = await tab.value.look(), worker = await attachWorker(chrome);
     if (!look.ok || worker === null) throw new Error('no page or no worker');
+    expect(await evaluate(chrome, worker, `chrome.tabs.query({}).then((tabs) => tabs.filter((t) => t.url === ${JSON.stringify(url)}).map((t) => t.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE ? 'alone' : 'grouped'))`)).toEqual([where]);
     const acting = tab.value.act([ORDER], look.value);
     expect(await untilMs(() => f.made() > before, GONE_MS)).not.toBeNull();
     await ends(worker);
     const did = await acting;
     expect(did).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }] } });
-    expect(did.ok && [did.value.lost, did.value.look.where, did.value.look.all.join().includes('one order')]).toEqual([undefined, `${f.origin}/`, true]);
+    expect(did.ok && [did.value.lost, did.value.look.where, did.value.look.all.join().includes('one order')]).toEqual([undefined, url, true]);
     expect(f.made() - before).toBe(1);
     tab.value.close();
     return held([['the act was made once', true]]);
   };
   return [
-    ['a worker that is stopped', () => ordered(async ({ targetId }) => {
+    // With no normal window open, the tab is in one of its own.
+    ['a worker that is stopped', () => ordered('alone', async ({ targetId }) => {
       await chrome.cdp.call('Target.closeTarget', { targetId });
       // Any news of a tab starts it again, well before its own alarm does.
       await chrome.cdp.call('Target.createTarget', { url: 'about:blank', background: true });
     })],
-    ['an extension that is loaded again', () => ordered(({ sessionId }) => chrome.cdp.call('Runtime.evaluate', { expression: 'chrome.runtime.reload()' }, sessionId).catch(() => undefined))],
+    // Beside the window the case before left open, it is in the group.
+    ['an extension that is loaded again', () => ordered('grouped', ({ sessionId }) => chrome.cdp.call('Runtime.evaluate', { expression: 'chrome.runtime.reload()' }, sessionId).catch(() => undefined))],
   ];
 };
 

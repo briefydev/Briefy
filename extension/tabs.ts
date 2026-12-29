@@ -27,6 +27,15 @@ const readers = new Map<string, number>();
  *  no caller: the next caller takes one before a tab is made, so the group never fills with orphans. */
 const spare: number[] = [];
 
+/** Where the browser keeps which tabs are Briefy's while it is open: a tab in a window of its own is in no group to be
+ *  found by when the worker is started anew. An extension reload clears it, and the group is what is left. */
+const KEPT = 'ours';
+const keep = (): void => { void chrome.storage.session.set({ [KEPT]: [...mine] }).catch(() => undefined); };
+const claim = (tabId: number): void => {
+  mine.add(tabId);
+  keep();
+};
+
 export const isMine = (tabId: number): boolean => mine.has(tabId);
 
 /** The tabs and popups opened from one of Briefy's, however many steps from it. */
@@ -44,7 +53,7 @@ const alive = async (tabId: number | null | undefined): Promise<boolean> => tabI
 const aWindow = async (): Promise<number | null> => {
   const w = await chrome.windows.create({ url: BLANK, focused: false });
   const first = w?.tabs?.[0]?.id ?? null;
-  if (first !== null) mine.add(first);
+  if (first !== null) claim(first);
   return first;
 };
 
@@ -72,7 +81,7 @@ const aGroupedTab = async (windowId: number): Promise<number | null> => {
   const index = group === null ? undefined : await endOf(group);
   const tab = await chrome.tabs.create({ windowId, url: BLANK, active: false, ...(index === undefined ? {} : { index }) }).catch(() => null);
   if (tab?.id === undefined) return null;
-  mine.add(tab.id);
+  claim(tab.id);
   const into = await chrome.tabs.group(group === null ? { tabIds: tab.id, createProperties: { windowId } } : { tabIds: tab.id, groupId: group }).catch(() => null);
   if (into !== null && group === null) await chrome.tabGroups.update(into, { title: GROUP_TITLE, color: GROUP_COLOR, collapsed: true }).catch(() => null);
   return tab.id;
@@ -102,26 +111,34 @@ export const tabFor = async (caller: string | undefined): Promise<number> => {
   return fresh;
 };
 
-/** The tabs in Briefy's groups when this worker starts are Briefy's: never the user's, and there for the next
- *  caller to take. */
-export const adoptGroups = async (): Promise<void> => {
-  if (!hasGroups()) return;
+/** The tabs in Briefy's groups. */
+const grouped = async (): Promise<number[]> => {
+  if (!hasGroups()) return [];
   const groups = await chrome.tabGroups.query({ title: GROUP_TITLE }).catch(() => []);
-  for (const g of groups) {
-    for (const t of await chrome.tabs.query({ groupId: g.id }).catch(() => [])) {
-      if (t.id === undefined || mine.has(t.id)) continue;
-      mine.add(t.id);
-      spare.push(t.id);
-    }
+  const tabs = await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id }).catch(() => [])));
+  return tabs.flat().flatMap((t) => (t.id === undefined ? [] : [t.id]));
+};
+
+/** The tabs in Briefy's groups when this worker starts are Briefy's: never the user's, and there for the next caller to
+ *  take. One kept as Briefy's outside them is no spare: the user may have taken it out of the group for themselves. */
+export const adoptTabs = async (): Promise<void> => {
+  // Read before anything else: a tab gone meanwhile writes the list anew.
+  const got: unknown = (await chrome.storage.session.get(KEPT).catch(() => null))?.[KEPT];
+  const found = await grouped();
+  for (const id of new Set([...found, ...(Array.isArray(got) ? got.filter((kept) => typeof kept === 'number') : [])])) {
+    if (mine.has(id) || !(await alive(id))) continue;
+    mine.add(id);
+    if (found.includes(id)) spare.push(id);
   }
+  keep();
 };
 
 /** Tabs work was under way in when this worker started stay with their callers: none is given to another. */
 export const keepFor = (inUse: readonly { readonly tabId: number; readonly caller: string }[]): void => {
   for (const { tabId, caller } of inUse) {
+    if (!mine.has(tabId)) continue;
     const at = spare.indexOf(tabId);
-    if (at < 0) continue;
-    spare.splice(at, 1);
+    if (at >= 0) spare.splice(at, 1);
     if (caller !== '') readers.set(caller, tabId);
   }
 };
@@ -155,7 +172,7 @@ export const closeTab = async (o: { readonly tabId?: number | undefined; readonl
 
 /** A tab gone — closed by us or by the user: no caller holds it any more. */
 export const forgetOurs = (tabId: number): void => {
-  mine.delete(tabId);
+  if (mine.delete(tabId)) keep();
   led.delete(tabId);
   for (const [who, id] of readers) if (id === tabId) readers.delete(who);
 };
