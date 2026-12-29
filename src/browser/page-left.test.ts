@@ -37,6 +37,14 @@ const made = async (tab: Driven, does: (look: FullLook) => ActStep): Promise<Act
   return did.value;
 };
 
+/** A press after which the page leaves during the read that follows: the document that came is what is read, served once. */
+const leftUnder = async (tab: Driven, name: string, served: () => number, shows: (served: number) => string): Promise<void> => {
+  const look = await seen(tab), before = served(), ran = await tab.run([{ step: 'click', ref: refOf(look, name) }], look);
+  expect(ran).toMatchObject({ ok: true, value: { error: '' } });
+  expect(linesOf(await seen(tab))).toContain(shows(before + 1));
+  expect(served() - before).toBe(1);
+};
+
 const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
   const opened = async (does: (tab: Driven) => Promise<void>): Promise<ReturnType<typeof held>> => {
     const tab = await openTab(s.link(), `${f.origin}/`);
@@ -56,23 +64,11 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
     })],
     ['a click that goes to another page', () => opened(async (tab) => {
       const before = f.arrivals(), did = await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Next') }));
-      expect(did.receipts).toMatchObject([{ outcome: 'changed', events: [arrival] }]);
-      expect(did.lost).toBeUndefined();
-      expect(did.page.lines.join('\n')).toContain('Arrived');
-      expect(f.arrivals() - before).toBe(1);
+      expect([did.receipts.map((r) => [r.outcome, r.events]), did.lost]).toEqual([[['changed', [arrival]]], undefined]);
+      expect([did.page.lines.join().includes('Arrived'), f.arrivals() - before]).toEqual([true, 1]);
     })],
-    ['a page that leaves as it is read after a click', () => opened(async (tab) => {
-      const before = f.arrivals(), look = await seen(tab), ran = await tab.run([{ step: 'click', ref: refOf(look, 'Later') }], look);
-      expect(ran).toMatchObject({ ok: true, value: { error: '' } });
-      expect(linesOf(await seen(tab))).toContain('Arrived');
-      expect(f.arrivals() - before).toBe(1);
-    })],
-    ['a page that loads itself again as it is read', () => opened(async (tab) => {
-      const look = await seen(tab), before = f.visits(), ran = await tab.run([{ step: 'click', ref: refOf(look, 'Reload') }], look);
-      expect(ran).toMatchObject({ ok: true, value: { error: '' } });
-      expect(linesOf(await seen(tab))).toContain(`Visit ${String(before + 1)}`);
-      expect(f.visits() - before).toBe(1);
-    })],
+    ['a page that leaves as it is read after a click', () => opened((tab) => leftUnder(tab, 'Later', f.arrivals, () => 'Arrived'))],
+    ['a page that loads itself again as it is read', () => opened((tab) => leftUnder(tab, 'Reload', f.visits, (visits) => `Visit ${String(visits)}`))],
     ['a tab that is closed', () => opened(async (tab) => {
       await seen(tab);
       expect(await s.link().ask({ type: 'close', tabId: tab.tabId })).toMatchObject({ ok: true, value: { of: 'closed' } });
