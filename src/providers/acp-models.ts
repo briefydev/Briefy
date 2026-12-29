@@ -3,9 +3,10 @@
 // person's own chat opens, never from one opened to ask, and kept for the picker (`catalog.ts learned`).
 import { z } from 'zod';
 import type { Wire } from './acp-wire.js';
-import { discovered, learned, type Family } from './catalog.js';
+import { namedModels, type Named } from './acp-names.js';
+import { discovered, learned, namesIn, type Family } from './catalog.js';
 
-const value = z.object({ value: z.string().min(1) });
+const value = z.object({ value: z.string().min(1), name: z.string().optional().catch(undefined) });
 const option = z.object({
   id: z.string(), category: z.string(), currentValue: z.string(),
   // Flat, or in named groups.
@@ -13,18 +14,21 @@ const option = z.object({
 });
 /** Whether a setting a session offers is its model. */
 export const isModel = (o: unknown): boolean => option.safeParse(o).data?.category === 'model';
-type Offer = { readonly option: string; readonly on: string; readonly models: readonly string[] };
+type Offer = { readonly option: string; readonly on: string; readonly models: readonly string[]; /** What the CLI calls each, by its value. */ readonly names: Readonly<Record<string, string>> };
 
 /** What a session's own answer says of its models, or of the values of another setting; null where it says none. */
 export const offerIn = (answer: Readonly<Record<string, unknown>>, category = 'model'): Offer | null => {
   const options = z.array(z.unknown()).safeParse(answer['configOptions']).data ?? [];
   const at = options.map((o) => option.safeParse(o).data).find((o) => o?.category === category);
-  return at === undefined ? null : { option: at.id, on: at.currentValue, models: [...new Set(at.options.flatMap((o) => ('value' in o ? [o.value] : o.options.map((x) => x.value))))] };
+  if (at === undefined) return null;
+  const all = at.options.flatMap((o) => ('value' in o ? [o] : o.options));
+  const names = all.map((o) => [o.value, (o.name ?? '').replace(/\s+/gu, ' ').trim()] as const).filter(([, name]) => name !== '');
+  return { option: at.id, on: at.currentValue, models: [...new Set(all.map((o) => o.value))], names: Object.fromEntries(names) };
 };
 
 const familyOf = (front: string): Family => `acp:${front}`;
-/** The models this CLI's last session offered. */
-export const modelsOf = (front: string): readonly string[] => discovered(familyOf(front));
+/** The models this CLI's last session offered, each with what it is called. */
+export const modelsOf = (front: string): ReadonlyMap<string, Named> => namedModels(discovered(familyOf(front)), namesIn(familyOf(front)));
 
 type Answer = Readonly<Record<string, unknown>>;
 /** The session put on `pick`, or refused in words where it will not stand there: another model never answers in its
@@ -40,6 +44,6 @@ const putOn = async (wire: Wire, made: Answer, offer: Offer | null, pick: string
 /** Keeps what a new session offers, and puts it on the model you chose, if you chose one: its answer, as it stands then. */
 export const onModel = async (wire: Wire, made: Answer, o: { readonly front?: string | undefined; readonly pick?: string | undefined }): Promise<Answer> => {
   const offer = offerIn(made);
-  if (offer !== null && o.front !== undefined) learned(familyOf(o.front), offer.models);
+  if (offer !== null && o.front !== undefined) learned(familyOf(o.front), offer.models, offer.names);
   return o.pick === undefined ? made : putOn(wire, made, offer, o.pick);
 };

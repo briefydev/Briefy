@@ -1,5 +1,6 @@
 // A client of the daemon by script, for the panel's tests and its pictures: every call kept, answered from `answers`, a
 // promise there once it settles; events on a bus of the test's own.
+import { namedModels } from '../providers/acp-names.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { err, tryCatch, type Result } from '../core/result.js';
 import type { FrontListResult } from '../core/rpc.js';
@@ -45,23 +46,35 @@ export const modelList = (on: string): FrontListResult => ({
 });
 
 const NAMES = ['opus-5-6', 'fable-5-2', 'sonnet-5-6', 'haiku-5-5', 'opus-5-5', 'fable-5-1', 'sonnet-5-5', 'opus-5', 'fable-5', 'sonnet-5', 'haiku-5', 'opus-4-8', 'sonnet-4-8', 'opus-4-6'];
-/** The list of a machine in use: an agent with many models, one that has told none where it is `on`, one with a few, one
- *  signed out, and a model of the machine's own. */
-export const fullList = (on: string): FrontListResult => {
+const LONG = 'a-model-with-a-very-long-name-that-goes-on';
+/** Models by the ids a CLI gives them, with their settings in them. */
+export const BY_ID = ['grok-4.7[context=256k,reasoning_effort=medium,fast=false]', 'grok-4.6[effort=medium,fast=false]', 'composer-2.5[fast=false]', 'grok-4.5[effort=medium,fast=false]'];
+/** The same with rows of one name among them. */
+export const TWINS = ['grok-4.7[context=256k,reasoning_effort=medium,fast=false]', 'grok-4.7[context=1m,reasoning_effort=high,fast=true]', 'composer-2.5[fast=false]', 'composer-2.5[fast=true]', `${LONG}[fast=false]`, `${LONG}[fast=true]`];
+/** Models beyond those: one with a long name. */
+export const LONG_NAMED = [...BY_ID, LONG];
+/** An agent that is signed out, and models a key pays for. */
+const OTHERS: FrontListResult['fronts'] = [
+  { ...row('acp:copilot', 'Copilot · installed CLI'), model: 'default', login: { signedIn: false, billing: null, plan: null } },
+  { ...row('openai:gpt-6-luna', 'gpt-6-luna'), quota: 'api' }, { ...row('openai:gpt-5.6-luna', 'gpt-5.6-luna'), quota: 'api', priced: false },
+];
+/** The list of a machine in use: an agent with many models, one that has told none where it is `on`, one with a few, a
+ *  model of the machine's own, and with `others` an agent signed out and a key. */
+export const fullList = (on: string, { ids = BY_ID, others = false }: { readonly ids?: readonly string[]; readonly others?: boolean } = {}): FrontListResult => {
   const ready = (plan: string) => ({ login: { signedIn: true, billing: 'plan' as const, plan } }), own = { login: { signedIn: null, billing: null, plan: null } };
   const held = (agent: string, names: readonly string[]) => names.map((name) => row(`${agent}:${name}`, name));
   return {
     chosen: true, roles: [],
     fronts: [
-      { ...row('acme:cli', 'Acme · installed CLI'), model: 'default', ...ready('Max') },
+      { ...row('acme:cli', 'Acme Code · installed CLI'), model: 'default', ...ready('Max') },
       { ...row('codex-native-thread:cli', 'Codex · installed CLI'), model: 'default', ...ready('ChatGPT') },
       { ...row('acp:cursor', 'Cursor · installed CLI'), model: 'default', ...own },
-      { ...row('acp:copilot', 'Copilot · installed CLI'), model: 'default', login: { signedIn: false, billing: null, plan: null } },
       ...held('acme', NAMES),
       // Known only once it has answered.
-      ...(on === 'codex-native-thread:cli' ? [] : held('codex-native-thread', ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-luna', 'gpt-5.6-luna', 'gpt-5.5'])),
-      ...held('acp:cursor', ['auto', 'composer-3', 'opus-5-6', 'gpt-6.1-sol', 'a-model-with-a-very-long-name-that-goes-on']),
+      ...(on === 'codex-native-thread:cli' ? [] : held('codex-native-thread', ['gpt-6-luna', 'gpt-5.6-luna'])),
+      ...[...namedModels(ids, {})].map(([id, { name, apart }]) => ({ ...row(`acp:cursor:${id}`, name), model: id, ...(apart === '' ? {} : { apart }) })),
       { ...row('ollama:qwen3:8b', 'qwen3:8b'), quota: 'local' as const },
+      ...(others ? OTHERS : []),
     ].map((f) => ({ ...f, selected: f.id === on })),
   };
 };

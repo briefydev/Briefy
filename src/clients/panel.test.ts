@@ -14,6 +14,7 @@ import { boardRow as fixtureRow } from '../evals/board-fixture.js';
 import { freshen } from '../freshen.js';
 import { readLine, type Client } from '../ui/client.js';
 import { emptyTree, reduceTree, restoreTree } from '../ui/tree.js';
+import * as listed from '../providers/acp-effort.js';
 import { served } from './mcp.js';
 import { panelDoor, panelOf, rowsOf } from './panel.js';
 import { modelList, scriptedClient as fakeClient } from './panel-fixture.js';
@@ -202,8 +203,21 @@ describe('modelsOf', () => {
       { id: 'acp:copilot', name: 'Copilot', group: 'installed CLIs', said: 'sign in from the terminal', agent: 'acp:copilot', off: true },
       { id: 'acme:big-1', name: 'big-1', group: 'Acme models', said: '', agent: 'acme:cli' },
       { id: 'acp:cursor:a-model-with-a-very-long-name', name: 'a-model-with-a-very-long-name-that-goes-on', group: 'Cursor models', said: '', agent: 'acp:cursor' },
-      { id: 'openai:gpt-b', name: 'gpt-b', group: 'API keys', said: '', agent: 'api' },
+      { id: 'openai:gpt-b', name: 'gpt-b', group: 'API keys', said: '', agent: 'api', billed: true },
     ]);
+  });
+
+  it('says beside a name that two rows have what tells them apart', () => {
+    const { fronts } = modelList('acme:cli'), twins = fronts.filter((f) => f.id === 'acme:big-1').flatMap((f) => [{ ...f, apart: 'fast' }, { ...f, id: 'acme:big-1b', apart: 'fast off' }]);
+    expect(modelsOf({ fronts: twins }).map((m) => [m.name, m.apart])).toEqual([['big-1', 'fast'], ['big-1', 'fast off']]);
+  });
+
+  it('marks what is paid by use, an installed CLI on a key among it, and a CLI that offers no effort', () => {
+    vi.spyOn(listed, 'listedOn').mockImplementation((id) => (id === 'acp:cursor' ? [] : undefined));
+    const fronts = modelList('acme:cli').fronts.map((f) => (f.id === 'acme:cli' ? { ...f, login: { signedIn: true, billing: 'api' as const, plan: null } } : f)), models = modelsOf({ fronts });
+    expect(models.filter((m) => m.billed === true).map((m) => m.id)).toEqual(['acme:cli', 'openai:gpt-b']);
+    expect(models.filter((m) => m.ownEffort === true).map((m) => m.id)).toEqual(['acp:cursor']);
+    vi.restoreAllMocks();
   });
 });
 

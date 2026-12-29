@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
-import { fullList, modelList, scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
+import { BY_ID, fullList, LONG_NAMED, modelList, scriptedClient, TWINS, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Acted, ActingHands, ActStep, FullLook, Look } from '../drive/hands.js';
@@ -18,6 +18,8 @@ import { fixturePage } from '../evals/list-app.js';
 import { held } from '../evals/kit.js';
 import { e97Cases } from '../evals/shared/page-read/cases.js';
 import { serveFixture } from '../evals/shared/page-read/pages.js';
+import * as efforts from '../providers/acp-effort.js';
+import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import type { Client } from '../ui/client.js';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -127,8 +129,9 @@ const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(
 const JOB = `(() => { const job = [...document.querySelectorAll('.job')].at(-1), more = job?.querySelector('.earlier'); return [job?.querySelector('.jobhead b')?.textContent, more?.checkVisibility() ? more.textContent : null, [...job?.querySelectorAll('.step') ?? []].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
 /** The model's button: its name and whether its list is open; the line under it; and what has the keyboard, a row by its id. */
 const MODEL = `[document.querySelector('#model-name').textContent, document.querySelector('#models').checkVisibility(), document.querySelector('#next').textContent, document.activeElement.dataset.id ?? document.activeElement.dataset.agent ?? document.activeElement.id]`;
-/** The agents of the model list, each with whether it is unfolded, null where it has nothing to. */
+/** The agents of the model list, each with whether its models are the ones shown; and those models. */
 const AGENTS = `[...document.querySelectorAll('#models .agent')].map((b) => [b.textContent, b.ariaExpanded])`;
+const LISTED = `[...document.querySelectorAll('#models .shown button')].map((b) => b.textContent)`;
 /** A panel that shows the model's button: the daemon said what the chat can be on. */
 const onModels = async (chrome: Parameters<typeof openPanel>[0]): ReturnType<typeof openPanel> => {
   const panel = await openPanel(chrome, { width: 320 });
@@ -143,7 +146,7 @@ const keyed = (...keys: readonly string[]): string => `(() => { for (const key o
 /** The panel's own tab in front, as a browser with no page beside it; and a page's, once it is loaded, by its id. */
 const NO_PAGE = `chrome.tabs.getCurrent().then((t) => chrome.tabs.update(t.id, { active: true })).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => true)`;
 const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(async (t) => { await chrome.windows.update(t.windowId, { focused: true }); while ((await chrome.tabs.get(t.id)).status !== 'complete') await new Promise((r) => setTimeout(r, 50)); return t.id; })`;
-const AWAY_SHOWN = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
+const AWAY_LISTED = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
 onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
   let onStop = (): boolean => true;
@@ -314,19 +317,21 @@ onHost('the extension reads an article whole, says what a replay left out, and d
 
       await panel.read(`document.querySelector('#model').click()`);
       expect(await panel.read(MODEL)).toEqual([long, true, '', on]);
-      expect(await panel.read(AGENTS)).toEqual([['Acme Max plan', 'false'], ['Cursor uses its own sign-in', 'true'], ['Copilot sign in from the terminal', null], ['API keys 1 model', 'false']]);
+      expect(await panel.read(AGENTS)).toEqual([['Acme', 'false'], ['Cursor', 'true'], ['Copilot', 'false'], ['API keys', 'false']]);
+      expect(await panel.read(`document.querySelector('[data-agent="acme:cli"]').title`)).toBe('Acme · Max plan');
       expect(await panel.read(`[...document.querySelectorAll('#models button')].filter((b) => b.ariaChecked === 'true').map((b) => b.dataset.id)`)).toEqual([on]);
-      expect(await panel.read(`(() => { const box = document.querySelector('#models').getBoundingClientRect(); return [box.top >= 0, box.left >= 0, box.right <= innerWidth, ...[...document.querySelectorAll('#models button')].map((b) => b.getBoundingClientRect().height >= 36)]; })()`)).toEqual(Array.from({ length: 9 }, () => true));
+      expect(await panel.read(`(() => { const box = document.querySelector('#models').getBoundingClientRect(); return [box.top >= 0, box.left >= 0, box.right <= innerWidth, ...[...document.querySelectorAll('#models button')].filter((b) => b.dataset.word === undefined).map((b) => b.getBoundingClientRect().height === 34)]; })()`)).toEqual(Array.from({ length: 9 }, () => true));
       expect(await panel.read(SIDEWAYS)).toBe(0);
       expect(await panel.read(keyed('Escape'))).toEqual([long, false, '', 'model']);
-      expect(await panel.read(keyed('ArrowDown', 'Home'))).toEqual([long, true, '', 'acme:cli']);
-      // Right unfolds an agent in place of the one before and left folds it, from inside it too; neither chooses.
-      expect(await panel.read(keyed('End', 'ArrowRight', 'ArrowDown'))).toEqual([long, true, '', 'openai:gpt-b']);
-      expect(await panel.read(`${AGENTS}.map(([, open]) => open)`)).toEqual(['false', 'false', null, 'true']);
-      expect(await panel.read(keyed('ArrowLeft'))).toEqual([long, true, '', 'api']);
-      expect(await panel.read(`${AGENTS}.map(([, open]) => open)`)).toEqual(['false', 'false', null, 'false']);
-      // A signed-out agent can be reached and read; pressed, it chooses nothing.
-      expect(await panel.read(keyed('ArrowUp'))).toEqual([long, true, '', 'acp:copilot']);
+      // Left goes to the agents, where up and down show each one's models, and right goes in to them; none of it chooses.
+      expect(await panel.read(keyed('ArrowDown', 'ArrowLeft'))).toEqual([long, true, '', 'acp:cursor']);
+      expect(await panel.read(keyed('End'))).toEqual([long, true, '', 'api']);
+      const note = `document.querySelector('#models .note')?.textContent ?? ''`;
+      expect(await panel.read(`[${AGENTS}.map(([, open]) => open), ${LISTED}, ${note}]`)).toEqual([['false', 'false', 'false', 'true'], ['gpt-b'], 'Your key, billed']);
+      expect(await panel.read(keyed('Enter'))).toEqual([long, true, '', 'openai:gpt-b']);
+      // A signed-out agent says what to do in place of its models.
+      expect(await panel.read(keyed('ArrowLeft', 'ArrowUp'))).toEqual([long, true, '', 'acp:copilot']);
+      expect(await panel.read(`[${LISTED}, ${note}]`)).toEqual([[], 'Sign in to Copilot from the terminal, then choose it here.']);
       await panel.read(`document.activeElement.click()`);
       expect([await panel.read(MODEL), uses()]).toEqual([[long, true, '', 'acp:copilot'], []]);
       await panel.read(`document.querySelector('#lines').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
@@ -335,7 +340,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       // Chosen while an answer runs, it stands as next, and the name changes once the chat has moved.
       const choose = `(() => { document.querySelector('#models [data-id="acme:cli"]').click(); return document.querySelector('#models').hidden; })()`;
       await panel.read(`document.querySelector('#model').click()`);
-      await panel.read(keyed('Home', 'ArrowRight'));
+      await panel.read(keyed('ArrowLeft', 'Home', 'ArrowRight'));
       // The list stays open, for the effort of what was chosen.
       expect(await panel.read(choose)).toBe(false);
       await panel.until(`document.querySelector('#next').textContent === 'Acme answers from your next line'`);
@@ -354,43 +359,73 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['the panel shows the chat\'s model and chooses another', true]]);
     }],
     ['panel agents', async () => {
-      let on = 'acme:opus-4-6';
-      const chat = scriptedClient({ 'board.list': [], get 'front.list'() { return fullList(on); }, 'settings.get': { effort: 'high' } });
+      let on = 'acme:opus-4-6', ids: readonly string[] = BY_ID, others = false;
+      const chat = scriptedClient({ 'board.list': [], get 'front.list'() { return fullList(on, { ids, others }); }, 'settings.get': { effort: 'high' } });
       const move = async (to: string, name: string): Promise<void> => {
         on = to;
         chat.emit({ type: 'front.selected', candidate: to, reason: 'chosen by the user', ...fromDaemon });
         await panel.until(`document.querySelector('#model-name').textContent === ${JSON.stringify(name)}`);
       };
-      const models = `[[...document.querySelectorAll('#models .held [data-id]')].length, document.querySelector('#models .more')?.textContent ?? '', document.querySelector('.effort')?.previousElementSibling.dataset.id]`;
+      const height = `document.querySelector('#models').offsetHeight`, cut = (part: string): string => `[...document.querySelectorAll('#models .shown ${part}')].map((x) => x.scrollWidth > x.clientWidth)`;
       front = ok(chat.client);
       const panel = await onModels(chrome);
       await panel.read(`document.querySelector('#model').click()`);
-      // The CLI's own choice, its first four and the one that answers, wherever that stands; the effort is under that one.
-      expect(await panel.read(models)).toEqual([6, '9 more models', on]);
+      // Six rows: the CLI's own choice, its first models with the one that answers among them, and the rest on asking.
+      expect(await panel.read(LISTED)).toEqual(['Default', 'opus-5-6', 'fable-5-2', 'sonnet-5-6', 'opus-4-6', '10 more']);
+      const high = await panel.read(height);
       await panel.read(`document.querySelector('#models .more').click()`);
-      expect(await panel.read(models)).toEqual([15, '', on]);
-      expect(await panel.read(SIDEWAYS)).toBe(0);
-      // An agent that has told no models is chosen by its own row, and its models show once it told them.
-      await move('acme:sonnet-5-6', 'sonnet-5-6');
-      expect(await panel.read(`(() => { const name = document.querySelector('#model-name'); return name.scrollWidth <= name.clientWidth; })()`)).toBe(true);
+      expect(await panel.read(`[${LISTED}.length, ${height}, ${SIDEWAYS}]`)).toEqual([15, high, 0]);
+      // Nothing of the greeting looks out from under the open list.
+      expect(await panel.read(`[document.querySelector('#welcome h2').checkVisibility(), document.querySelector('#welcome h2').checkVisibility({ visibilityProperty: true })]`)).toEqual([true, false]);
+      // An agent pressed shows its models in the same box, chooses none, and its effort is not said to be in force.
+      const cursor = `document.querySelector('[data-agent="acp:cursor"]').click()`;
+      await panel.read(cursor);
+      expect(await panel.read(`[${LISTED}, ${height}, document.querySelector('#effort-said').textContent, document.querySelectorAll('[data-word]').length]`)).toEqual([['Default', 'grok-4.7', 'grok-4.6', 'composer-2.5', 'grok-4.5'], high, 'Choose a model here to set its effort', 0]);
+      expect(chat.calls.filter((c) => c.method === 'front.select')).toEqual([]);
+      // What stands there in place of the levels is never cut; the rest of it is the line's title.
+      const line = `(() => { const said = document.querySelector('.effort .said'); return [said.textContent, said.scrollWidth > said.clientWidth, said.parentElement.title]; })()`;
+      expect(await panel.read(`${line}.slice(0, 2)`)).toEqual(['Choose a model here to set its effort', false]);
+      setCatalog({ ...EMPTY_CATALOG, facts: { 'haiku-5-5': { efforts: [], fast: false } } });
+      await move('acme:haiku-5-5', 'haiku-5-5');
+      await panel.read(`document.querySelector('[data-agent="acme:cli"]').click()`);
+      expect(await panel.read(line)).toEqual(['This model takes no effort', false, 'This model takes no effort · this project’s tasks are asked at high · Counts for this project’s tasks too']);
+      setCatalog(EMPTY_CATALOG);
+      const lists = vi.spyOn(efforts, 'listedOn').mockReturnValue([]);
+      await move('acp:cursor', 'Cursor');
+      expect(await panel.read(`${line}.slice(0, 2)`)).toEqual(['Cursor sets the effort itself', false]);
+      lists.mockRestore();
+      // The chat moved: the list goes along.
       await move('codex-native-thread:cli', 'Codex');
-      expect(await panel.read(`[document.querySelectorAll('#models .held').length, document.querySelector('.effort').previousElementSibling.dataset.id]`)).toEqual([0, 'codex-native-thread:cli']);
+      expect(await panel.read(`[${LISTED}, document.querySelector('#models .note').textContent]`)).toEqual([['Default'], 'If it offers a list of models, they show here after its first answer.']);
       await move('codex-native-thread:gpt-6-luna', 'gpt-6-luna');
-      expect(await panel.read(models)).toEqual([5, '1 more model', 'codex-native-thread:gpt-6-luna']);
+      expect(await panel.read(LISTED)).toEqual(['Default', 'gpt-6-luna', 'gpt-5.6-luna']);
+      // Every row is one line. A long name is cut, and its row's title has it whole; what tells two of one name apart is cut after it.
+      [ids, others] = [LONG_NAMED, true];
+      await move('codex-native-thread:gpt-5.6-luna', 'gpt-5.6-luna');
+      await panel.read(cursor);
+      expect(await panel.read(`[${cut('.name')}.at(-1), document.querySelector('#models .shown button:last-child').title]`)).toEqual([true, LONG_NAMED.at(-1)]);
+      await panel.read(`document.querySelector('[data-agent="acp:copilot"]').click()`);
+      expect(await panel.read(`${line}.slice(0, 2)`)).toEqual(['Its effort can be set after the sign-in', false]);
+      ids = TWINS;
+      await move('codex-native-thread:gpt-6-luna', 'gpt-6-luna');
+      await panel.read(cursor);
+      await panel.read(`document.querySelector('#models .more').click()`);
+      expect(await panel.read(`${LISTED}.slice(1, 5)`)).toEqual(['grok-4.7 256k, medium, fast off', 'grok-4.7 1m, high, fast', 'composer-2.5 fast off', 'composer-2.5 fast']);
+      expect(await panel.read(`[${cut('.name')}.slice(-2), ${cut('.apart')}.slice(-2), [...new Set([...document.querySelectorAll('#models .shown button')].map((b) => b.offsetHeight))]]`)).toEqual([[true, true], [false, false], [34]]);
       await panel.close();
       front = ok(daemon.client);
-      return held([['the panel folds each agent\'s models under it, and cuts none silently', true]]);
+      return held([['the panel shows each agent\'s models beside it, and cuts none silently', true]]);
     }],
     ['panel effort', async () => {
       let word = 'own';
       const chat = scriptedClient({ 'board.list': [], 'settings.set': '', 'front.list': modelList('acp:cursor'), get 'settings.get'() { return { effort: word }; } });
       front = ok(chat.client);
       const panel = await onModels(chrome);
-      const own = 'None chosen · each CLI keeps the level its own settings give';
+      const tasks = 'Counts for this project’s tasks too', own = `None chosen · each CLI keeps the level its own settings give · ${tasks}`;
       expect(await panel.read(EFFORT)).toEqual(['', '[Auto] Low Medium High Xhigh Max', own]);
       await panel.press('#model');
       // All levels on one line of a narrow panel, each whole.
-      expect(await panel.read(`(() => { const at = [...document.querySelectorAll('#models [data-word]')].map((b) => b.getBoundingClientRect()); return [new Set(at.map((b) => b.top)).size, at.every((b) => b.height >= 32 && b.right <= innerWidth), [...document.querySelectorAll('#models [data-word]')].every((b) => b.scrollWidth <= b.clientWidth)]; })()`)).toEqual([1, true, true]);
+      expect(await panel.read(`(() => { const at = [...document.querySelectorAll('#models [data-word]')].map((b) => b.getBoundingClientRect()); return [new Set(at.map((b) => b.top)).size, at.every((b) => b.height === 28 && b.right <= innerWidth), [...document.querySelectorAll('#models [data-word]')].every((b) => b.scrollWidth <= b.clientWidth)]; })()`)).toEqual([1, true, true]);
       expect(await panel.read(SIDEWAYS)).toBe(0);
       expect(await panel.read(RING)).toBe(false);
       const focused = `document.activeElement.dataset.word ?? document.activeElement.dataset.id ?? document.activeElement.id`;
@@ -398,8 +433,9 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(`(() => { const at = (id) => document.getElementById(id).getBoundingClientRect(); return [at('models').left === at('ask').left, at('models').right === at('ask').right, document.querySelector('#tab').textContent]; })()`)).toEqual([true, true, 'This tab']);
       // The levels are one stop on the way up and down, and left and right go through them.
       await panel.arrow('Down');
-      expect(await panel.read(`[${focused}, ${RING}]`)).toEqual(['own', true]);
-      expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('acp:cursor:a-model-with-a-very-long-name');
+      expect(await panel.read(`[${focused}, ${RING}]`)).toEqual(['acp:cursor:a-model-with-a-very-long-name', true]);
+      expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('own');
+      expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('acp:cursor');
       expect(await panel.read(`(${keyed('ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowRight')}, ${focused})`)).toBe('high');
       await panel.press('#models [data-word="high"]');
       // Only the keyboard draws a ring: not the press, nor the list drawn anew after it.
@@ -411,7 +447,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       chat.emit({ type: 'settings.changed', what: '/effort', ...fromDaemon });
       await panel.until(`document.querySelector('#model-effort').textContent === 'High'`);
       expect([await panel.read(focused), await panel.read(RING)]).toEqual(['high', false]);
-      expect(await panel.read(EFFORT)).toEqual(['High', 'Auto Low Medium [High] Xhigh Max', 'This CLI decides which of these its model takes']);
+      expect(await panel.read(EFFORT)).toEqual(['High', 'Auto Low Medium [High] Xhigh Max', `This CLI decides which of these its model takes · ${tasks}`]);
       expect(await panel.read(`document.querySelector('#model').ariaLabel`)).toBe('Cursor answers at effort High. Choose another model or effort');
       expect(chat.calls.filter((c) => c.method === 'settings.set').map((c) => c.params)).toEqual([{ effort: 'high' }]);
       await panel.close();
@@ -487,7 +523,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       for (const [door, said] of Object.entries(AWAY)) {
         const away = await openPanel(chrome, { width: 320, door: door === 'silent' || door === 'closed' || door === 'unasked' ? door : 'unpaired' });
         await away.until(`document.querySelector('#link').textContent === ${JSON.stringify(said[0])}`);
-        expect([door, await away.read(AWAY_SHOWN)]).toEqual([door, said]);
+        expect([door, await away.read(AWAY_LISTED)]).toEqual([door, said]);
         // Enter sends nothing here, and takes nothing away.
         await away.read(typedIn('wait for me'));
         await away.read(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);

@@ -33,6 +33,10 @@ export type Candidate = {
   readonly mark: string;
   /** The model with its family prefix dropped — what a row and the status bar print. */
   readonly short: string;
+  /** `short` is its CLI's own name for the model, which an answer says too, in place of the id. */
+  readonly named?: true;
+  /** What tells it from another row of the same name. */
+  readonly apart?: string;
   readonly effort: Effort;
   /** From the R23 table; null when the path hides the model's cache semantics (plan sessions). */
   readonly cacheMinTokens: number | null;
