@@ -22,6 +22,21 @@ export type Allowance = {
   readonly spent: () => string | null;
 };
 
+/** The whole goal's limits alone: how often its page moved is no part of them. */
+export const wholeLimits = (s: { readonly executed: number }, person: Pick<PersonWait, 'ms' | 'ends'>): Allowance => {
+  const began = Date.now();
+  const steps: Allowance['steps'] = () => ({ left: GOAL.mostSteps - s.executed, said: `the most steps a goal may take (${String(GOAL.mostSteps)})` });
+  const time: Allowance['time'] = () => {
+    const by = began + GOAL.mostMs + person.ms();
+    return by < person.ends ? { by, said: `the most time a goal may take (${String(GOAL.mostMs / MS_PER_S)} s)` } : { by: person.ends, said: `the longest a goal may take from its call, every wait included (${String(GOAL.callMs / MS_PER_S)} s)` };
+  };
+  const spent = (): string | null => {
+    const count = steps(), clock = time();
+    return count.left <= 0 ? `${count.said} is spent` : Date.now() >= clock.by ? `${clock.said} is spent` : null;
+  };
+  return { steps, time, spent };
+};
+
 export const allowance = (s: Moved & { readonly ran: readonly PlanStep[]; readonly executed: number }, person: Pick<PersonWait, 'ms' | 'ends'>): Allowance => {
   const began = Date.now(), from = { executed: 0, ran: 0, at: began, waited: 0 };
   const renewed = (): void => { if (progressed(s, s.ran.slice(from.ran))) Object.assign(from, { executed: s.executed, ran: s.ran.length, at: Date.now(), waited: person.ms() }); };

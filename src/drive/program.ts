@@ -1,0 +1,172 @@
+// The steps of one move, sent to the page: together as far as they go, a held one alone once it is cleared. It ends
+// where a step did not do what the ones after it count on, and what was not sent is said.
+import { isLoopbackUrl } from '../core/hosts.js';
+import type { Result } from '../core/result.js';
+import type { Allowance } from './allowance.js';
+import { answered } from './ask.js';
+import type { DriveDeps } from './drive.js';
+import type { ActingHands, ActStep, FullLook, Receipt } from './hands.js';
+import { byWords } from './heal.js';
+import type { Holds } from './holds.js';
+import type { MoveStep } from './move.js';
+import { stepSaid, type PlanStep } from './plan.js';
+import type { Proof } from './proof.js';
+import { isPress } from './simulate.js';
+import { declaredOf } from './steps.js';
+import { receiptSaid, type Notes } from './tells.js';
+
+/** `refused`: the user said no. `lost`: the hands or the conversation went. `unconfirmed`: the acts ran, and the page
+ *  did not prove the result. */
+export type EndedBy = 'done' | 'limit' | 'stuck' | 'refused' | 'needs user' | 'stopped' | 'lost' | 'unconfirmed' | 'planned';
+/** `said`: what the user is told of a goal that is done, else what is missing. `proof`: a picture where the page is
+ *  drawn and holds no text to check. */
+export type End = { readonly by: EndedBy; readonly said: string; readonly proof?: 'page' | 'picture' | undefined };
+
+/** An act as it went out, by the words the page had for it, and whether it may have left something changed. */
+export type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean };
+/** What the goal has done so far. */
+export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** A picture was taken since the last act. */ pictured: boolean };
+
+/** The same act this often with no effect, and the goal is going nowhere. */
+const SAME_ACT = 3;
+const LOOKS: ReadonlySet<PlanStep['step']> = new Set(['wait', 'expect', 'picture', 'ask']);
+const NO_EFFECT: ReadonlySet<Receipt['outcome']> = new Set(['failed', 'held', 'nothing changed', 'not as expected']);
+export const noEffect = (r: Receipt): boolean => NO_EFFECT.has(r.outcome);
+/** Whether an act may leave something changed: a press not declared to read, and a value chosen, which a page may save. */
+const mayChange = (s: PlanStep): boolean => (isPress(s) || s.step === 'select') && declaredOf(s) !== 'reads';
+
+const opened = (r: Receipt, kinds: readonly string[]): boolean => r.events.some((e) => kinds.includes(e.kind));
+/** Whether the steps after this one were written for a page that is not there. A box the model foresaw is answered by
+ *  the step after it. */
+const halts = (r: Receipt, next: PlanStep): boolean => {
+  if (opened(r, ['dialog'])) return next.step !== 'dialog';
+  if (opened(r, ['page', 'tab']) || r.outcome === 'unknown') return true;
+  return noEffect(r) && (r.outcome !== 'nothing changed' || isPress(r.step));
+};
+
+export type ProgramOf = {
+  readonly d: Pick<DriveDeps, 'login' | 'profile' | 'question'>;
+  readonly hands: ActingHands;
+  readonly s: Tally;
+  readonly holds: Holds;
+  readonly proof: Pick<Proof, 'changing'>;
+  readonly notes: Notes;
+  readonly allowed: Pick<Allowance, 'steps'>;
+  /** The screen as an answer brought it. */
+  readonly saw: (look: FullLook) => void;
+  readonly relook: () => Promise<Result<FullLook, string>>;
+};
+/** `made`: how many of the move's steps this was. `last`: null where the model has to be told before anything else. */
+type Sent = { readonly end: End } | { readonly end: null; readonly last: Receipt | null; readonly made: number };
+/** `whole`: every step went out. */
+type Ran = { readonly end: End } | { readonly end: null; readonly whole: boolean };
+
+const lost = (said: string): { readonly end: End } => ({ end: { by: 'lost', said } });
+const told = (made: number): Sent => ({ end: null, last: null, made });
+
+export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relook }: ProgramOf): ((steps: readonly MoveStep[]) => Promise<Ran>) => {
+  const idle = new Map<string, number>();
+  /** How often the same act did nothing here; the goal's end at the third. */
+  const fruitless = (r: Receipt, same: string): End | null => {
+    if (LOOKS.has(r.step.step) || r.outcome === 'held') return null;
+    if (!noEffect(r)) { idle.delete(same); return null; }
+    const times = (idle.get(same) ?? 0) + 1;
+    idle.set(same, times);
+    return times < SAME_ACT ? null : { by: 'stuck', said: `the same act had no effect ${String(SAME_ACT)} times: ${stepSaid(r.step)}` };
+  };
+  const counted = (r: Receipt, before: FullLook): End | null => {
+    const named = byWords(r.step, before) ?? r.step;
+    // A press cleared to pay changes something, whatever it was declared to do; this machine's own app is cleared as a whole.
+    s.made.push({ r, named, changes: mayChange(r.step) || (r.step.mayPay === true && !isLoopbackUrl(before.where)) });
+    s.executed += 1;
+    if (r.outcome !== 'failed' && r.outcome !== 'held') s.ran.push(r.step);
+    s.pictured = r.step.step === 'picture' || (s.pictured && LOOKS.has(r.step.step));
+    notes.say(receiptSaid(r));
+    return fruitless(r, `${before.where} ${stepSaid(named)}`);
+  };
+  /** An act whose effect nobody knows is looked for before the model hears of it. */
+  const lookedFor = async (): Promise<Sent | null> => {
+    const now = await relook();
+    if (!now.ok) return lost(now.error);
+    notes.page({ full: false, lines: now.value.diff });
+    return null;
+  };
+  /** On the user's own app on this machine nothing is held. */
+  const own = (step: ActStep): ActStep => (isLoopbackUrl(s.look.where) ? { ...step, mayPay: true } : step);
+
+  const send = async (steps: readonly ActStep[]): Promise<Sent> => {
+    if (steps.some((x) => mayChange(x) || x.mayPay === true)) proof.changing();
+    const before = s.look, got = await hands.act(steps.map(own), before);
+    if (!got.ok) return lost(got.error);
+    const { receipts, look, page, pictures, lost: gone } = got.value;
+    saw(look);
+    notes.page(page);
+    notes.pictures(pictures);
+    const ends = receipts.map((r) => counted(r, before)).find((e) => e !== null);
+    if (gone !== undefined) return lost(gone);
+    if (ends !== undefined) return { end: ends };
+    const last = receipts.at(-1) ?? null;
+    return (last?.outcome === 'unknown' ? await lookedFor() : null) ?? { end: null, last, made: receipts.length };
+  };
+
+  const asked = async (step: Extract<PlanStep, { step: 'ask' }>): Promise<Sent> => {
+    const answer = await answered(d, step, hands.where());
+    if (answer === null) return { end: { by: 'needs user', said: step.what } };
+    notes.say(`you asked: ${step.what}; ${answer.told}`);
+    const now = await relook();
+    if (!now.ok) return lost(now.error);
+    notes.page({ full: true, lines: now.value.kept.lines });
+    return told(1);
+  };
+  /** A step held for the user, sent once cleared. `pays`: the page was found to take a payment as it was made. */
+  const alone = async (steps: readonly MoveStep[], at: number, found: { readonly pays: boolean }): Promise<Sent> => {
+    const step = steps[at], c = await holds.clear({ steps, at, look: s.look }, found);
+    if (c.as === 'ended') return { end: { by: c.by, said: c.why } };
+    if (c.as === 'told') notes.say(c.why);
+    if (c.as === 'told' || step === undefined || step.step === 'ask') return told(0);
+    return send([c.mayPay ? { ...step, mayPay: true } : step]);
+  };
+
+  /** The steps from here that go out together: up to an ask, and up to one read before it goes out. */
+  const together = (steps: readonly MoveStep[], from: number): readonly ActStep[] => {
+    const out: ActStep[] = [];
+    for (const [at, step] of steps.entries()) {
+      if (at < from) continue;
+      if (step.step === 'ask' || holds.stops({ steps, at, look: s.look })) break;
+      out.push(step);
+    }
+    return out;
+  };
+  const stretch = async (steps: readonly MoveStep[], at: number): Promise<Sent> => {
+    const head = steps[at], batch = together(steps, at);
+    if (head?.step === 'ask') return asked(head);
+    const sent = await (batch.length === 0 ? alone(steps, at, { pays: false }) : send(batch));
+    if (sent.end !== null || sent.last?.outcome !== 'held') return sent;
+    // Nothing of the held one was sent: it is asked about as the payment it is.
+    const before = sent.made - 1, again = await alone(steps, at + before, { pays: true });
+    return again.end === null ? { ...again, made: before + again.made } : again;
+  };
+
+  /** Whether the next steps still stand on what this stretch did. */
+  const goesOn = (last: Receipt | null, next: PlanStep): boolean => last !== null && !halts(last, next);
+
+  return async (steps) => {
+    const { left, said } = allowed.steps();
+    if (steps.length > left) {
+      notes.say(`none of your steps were made: ${String(steps.length)} do not fit, ${String(left)} remain of ${said}`);
+      return { end: null, whole: false };
+    }
+    let at = 0;
+    while (at < steps.length) {
+      const sent = await stretch(steps, at);
+      if (sent.end !== null) return sent;
+      at += sent.made;
+      const next = steps[at];
+      if (next === undefined) return { end: null, whole: sent.last !== null };
+      if (goesOn(sent.last, next)) continue;
+      notes.say(`stopped here: ${String(steps.length - at)} of your steps were not made`);
+      return { end: null, whole: false };
+    }
+    return { end: null, whole: true };
+  };
+};
