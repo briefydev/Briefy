@@ -15,6 +15,7 @@ const onPage = (tabId: number, paintsAt: number): { readonly run: (...steps: rea
     onFact: () => () => undefined,
     ask: (call) => {
       if (call.type !== 'cdp') throw new Error(`${call.type} is not asked for`);
+      if (String(call.params?.['expression']).includes('innerWidth')) return Promise.resolve(ok({ of: 'cdp', result: { result: { value: [100, 100] } }, event: null }));
       const looks = call.method === 'Runtime.evaluate';
       asked += looks ? 1 : 0;
       const painted = asked >= paintsAt;
