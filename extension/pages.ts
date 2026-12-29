@@ -11,7 +11,7 @@
 // are for; the daemon walks the frames and merges what they answer.
 import type { Answer, Box, Call, Fact, Numbers, Step } from '../src/browser/protocol.js';
 import { boxesOn, boxStands, hearsDialogs, rememberDialogs, splitAtDialog, standFor } from './dialogs.js';
-import { forgetTab, frameCommitted, frameCompleted, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, readOf, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
+import { forgetTab, frameCommitted, frameCompleted, frameFailed, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, readOf, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
 import { replay } from './replay.js';
 import { closeTab, forgetOurs, NO_TAB, ownWindow, shown, tabFor } from './tabs.js';
 import { attachFor, pressesForReal, pressFor } from './trusted.js';
@@ -298,7 +298,7 @@ const capture = async (tabId: number, clips: readonly Box[]): Promise<Answer> =>
 const onDocument = (call: Extract<Call, { type: 'snapshot' | 'get_text' | 'run' }>): Promise<Answer> => {
   const frame = call.frame ?? TOP_FRAME;
   if (call.type === 'run') return run(call.tabId, frame, call.steps, call.observations);
-  return readOf(call.tabId, frame, () => askMirror(call.tabId, frame, call.type === 'snapshot' ? call : { type: 'get_text' }));
+  return readOf(call, () => askMirror(call.tabId, frame, call.type === 'snapshot' ? call : { type: 'get_text' }));
 };
 /** A press, or with no box the goal or read over: a woken tab sleeps after the burst (`awake.ts`), and a real
  *  press's attach lets go now. */
@@ -374,7 +374,7 @@ export const watchCommits = (pushed: (tabId: number, fact: Fact, frame?: number)
     if (isWatched(d.tabId)) frameNavigating(d.tabId, d.frameId);
   });
   chrome.webNavigation.onErrorOccurred.addListener((d) => {
-    if (isWatched(d.tabId)) frameNamed(d.tabId, d.frameId);
+    if (isWatched(d.tabId)) void frameFailed(d).then((facts) => { for (const fact of facts) pushed(d.tabId, fact); });
   });
   chrome.webNavigation.onCommitted.addListener((d) => {
     if (!isWatched(d.tabId)) return;

@@ -3,7 +3,7 @@
 // learns which `<iframe>` holds which; and what each frame did is kept by frame: when it last committed a
 // document and finished loading one, and which step its runner was on. The daemon asks by number
 // (`protocol.ts`: `frame` on `snapshot`, `get_text`, `run`); `pages.ts` answers from the frame named.
-import type { Answer, Numbers } from '../src/browser/protocol.js';
+import type { Answer, Fact, Numbers } from '../src/browser/protocol.js';
 import { installCode } from './content-code.js';
 import { installFacts } from './content-facts.js';
 import { installGuards } from './content-guards.js';
@@ -25,6 +25,8 @@ export const TOP_FRAME = 0;
 const committed = new Map<string, number>();
 const completed = new Map<string, number>();
 const stepped = new Map<string, number>();
+/** When a frame's navigation last failed, and the browser's own word for why. */
+const failed = new Map<string, { readonly at: number; readonly why: string }>();
 /** Frames below the top document that are between the start of a navigation and its commit or its error: a
  *  frame on its way, whose new document has no scripts yet — a tree read now would list an empty box for it. */
 const navigating = new Set<string>();
@@ -46,7 +48,7 @@ export const frameCompleted = (tabId: number, frameId: number): void => { comple
 export const steppedTo = (tabId: number, frameId: number, done: number): void => { stepped.set(key(tabId, frameId), done); };
 export const steppedAt = (tabId: number, frameId: number): number => stepped.get(key(tabId, frameId)) ?? 0;
 export const forgetTab = (tabId: number): void => {
-  for (const m of [committed, completed, stepped, navigating]) for (const k of m.keys()) if (k.startsWith(`${String(tabId)}:`)) m.delete(k);
+  for (const m of [committed, completed, stepped, navigating, failed]) for (const k of m.keys()) if (k.startsWith(`${String(tabId)}:`)) m.delete(k);
 };
 
 /** How long a document that a step left is given to commit its next one and load it: a link to a slow site. */
@@ -60,7 +62,8 @@ export const loaded = async (tabId: number, frameId: number, since: number): Pro
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     if (tab === null) return false;
     const done = frameId === TOP_FRAME ? tab.status === 'complete' : (completed.get(key(tabId, frameId)) ?? 0) > since;
-    if ((committed.get(key(tabId, frameId)) ?? 0) > since && done) return true;
+    // An error page is no commit of its own: the failure that brought it says it came.
+    if (Math.max(committed.get(key(tabId, frameId)) ?? 0, failed.get(key(tabId, frameId))?.at ?? 0) > since && done) return true;
     await new Promise((r) => setTimeout(r, LOAD_POLL_MS));
   }
   return false;
@@ -118,13 +121,31 @@ const replaced = async (tabId: number, frameId: number, since: number): Promise<
     await new Promise((r) => setTimeout(r, FRAMES_POLL_MS));
   }
 };
+/** What the browser says it shows where no script of ours answers: its error page, or a page that takes none. The failure
+ *  stands where the tab is gone. */
+const unread = async (tabId: number, failure: Answer): Promise<Answer> => {
+  const top = (await chrome.webNavigation.getAllFrames({ tabId }).catch(() => null))?.find((f) => f.frameId === TOP_FRAME);
+  if (top === undefined) return failure;
+  return { of: 'snapshot', refs: [], text: '', more: 0, url: top.url, document: `unread ${top.documentId}`, unread: top.errorOccurred ? (failed.get(key(tabId, TOP_FRAME))?.why ?? 'no reason given') : '' };
+};
 /** A question to a frame's document that changes nothing: one the document took with it as it left is asked of the
  *  document that came, once that has loaded, for as long as a page is given to load. */
-export const readOf = async (tabId: number, frameId: number, ask: () => Promise<Answer>): Promise<Answer> => {
-  const until = Date.now() + LOAD_WAIT_MS;
+export const readOf = async (call: { readonly type: 'snapshot' | 'get_text'; readonly tabId: number; readonly frame?: number | undefined }, ask: () => Promise<Answer>): Promise<Answer> => {
+  const until = Date.now() + LOAD_WAIT_MS, { tabId, frame = TOP_FRAME } = call;
   for (;;) {
     const since = Date.now(), got = await ask();
-    if (got.of !== 'error' || (got.code !== 'no tab' && got.code !== 'no frame') || Date.now() >= until || !(await replaced(tabId, frameId, since))) return got;
-    await loaded(tabId, frameId, since - 1);
+    if (got.of !== 'error' || (got.code !== 'no tab' && got.code !== 'no frame')) return got;
+    if (Date.now() >= until || !(await replaced(tabId, frame, since))) return frame === TOP_FRAME && call.type === 'snapshot' ? unread(tabId, got) : got;
+    await loaded(tabId, frame, since - 1);
   }
+};
+/** A frame's navigation that failed. Where the browser's error page came of it, and not a page that stayed, the facts it
+ *  has no script to say: that one takes none, though the page before it did. */
+export const frameFailed = async (d: { readonly tabId: number; readonly frameId: number; readonly url: string; readonly error: string }): Promise<readonly Fact[]> => {
+  frameNamed(d.tabId, d.frameId);
+  if (d.frameId !== TOP_FRAME) return [];
+  const isStanding = await chrome.scripting.executeScript({ target: { tabId: d.tabId }, func: () => true, injectImmediately: true }).then(() => true, () => false);
+  if (isStanding) return [];
+  failed.set(key(d.tabId, TOP_FRAME), { at: Date.now(), why: d.error });
+  return [{ kind: 'route', data: { url: d.url } }, { kind: 'loaded', data: { url: d.url } }];
 };
