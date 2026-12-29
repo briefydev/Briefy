@@ -743,6 +743,15 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.until(`document.querySelector('#model').checkVisibility()`);
       late.emit({ type: 'turn.started', turnId: 'l5', kind: 'chat', input: 'two', ...fromDaemon });
       await shows(['two', 'Waiting for Cursor']);
+      late.emit(turnDone('l5'));
+      // A line that Briefy changes before it sends it is shown once, as it was sent.
+      await say('three as typed');
+      await untilMs(() => refs().length === 6, SETTLE_MS);
+      begins('l6', 5);
+      await panel.until(`document.querySelector('#stop').title.includes('as typed')`);
+      late.emit({ type: 'turn.started', turnId: 'l6', kind: 'command', input: 'three as sent', ...fromDaemon });
+      await panel.until(`JSON.stringify([...document.querySelectorAll('.line.you')].map((l) => l.textContent)) === ${JSON.stringify(JSON.stringify(['two', 'three as sent']))}`);
+      await panel.until(`chrome.storage.session.get(null).then((all) => { const kept = JSON.stringify(all) + document.documentElement.outerHTML; return kept.includes('three as sent') && !kept.includes('as typed'); })`);
       await panel.close();
       front = ok(daemon.client);
       return held([['a line sent stands at once, says what it waits for, and is its turn’s own line', true]]);

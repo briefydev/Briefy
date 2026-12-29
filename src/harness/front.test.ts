@@ -227,7 +227,10 @@ describe('the repo’s explicit CLI chat choice', () => {
     const take = vi.spyOn(h.store, 'takeRequest');
     const ask = vi.spyOn(h.asker, 'ask').mockResolvedValueOnce('Don’t send it').mockResolvedValueOnce('Send the line anyway');
     expect(turnText(await front.run(`use ${key} for the tests`))).toContain('Not sent');
-    expect(turnText(await front.run(key, { door: 'remote' }))).toContain('Keys are kept at the terminal');
+    expect(turnText(await front.run(key, { door: 'remote', ref: 'r1' }))).toContain('Keys are kept at the terminal');
+    // The turn of a line that is not as typed says which line it is.
+    const named = h.seen.find((e) => e.type === 'turn.doing' && e.ref === 'r1');
+    expect(h.seen.filter((e) => e.type === 'turn.started' && named?.type === 'turn.doing' && e.turnId === named.turnId)).toHaveLength(1);
     expect(await front.steer(key)).toEqual({ ok: true, value: false });
     expect([requests.length, take.mock.calls.length, ask.mock.calls.length]).toEqual([0, 0, 1]);
     expect(JSON.stringify(h.seen)).not.toContain(key);
