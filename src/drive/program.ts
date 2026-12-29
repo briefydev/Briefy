@@ -38,6 +38,9 @@ export const hadEffect = (r: Receipt): boolean => !LOOKS.has(r.step.step) && !no
 /** A press cleared to pay changes something, whatever it was declared to do; this machine's own app is cleared as a whole. */
 const changesOn = (look: FullLook) => (s: ActStep): boolean => mayChange(s) || (s.mayPay === true && !isLoopbackUrl(look.where));
 
+/** An act by all that it does, such as the whole of its code: `stepSaid` shortens it. What the model says about it is left out. */
+const actOf = (s: PlanStep): string => JSON.stringify({ ...s, does: undefined, outcome: undefined, expect: undefined, gone: undefined });
+
 const opened = (r: Receipt, kinds: readonly string[]): boolean => r.events.some((e) => kinds.includes(e.kind));
 /** Whether the steps after these acts were written for a page that is not there. */
 const halts = (acts: readonly Receipt[]): boolean => {
@@ -68,13 +71,13 @@ const lost = (said: string): { readonly end: End } => ({ end: { by: 'lost', said
 const told = (made: number): Sent => ({ end: null, acts: [], made });
 
 export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relook }: ProgramOf): ((steps: readonly MoveStep[]) => Promise<Ran>) => {
-  const idle = new Map<string, number>();
-  /** How often the same act did nothing here; the goal's end at the third. */
+  const idle = new Map<string, { readonly times: number; readonly said: string | undefined }>();
+  /** How often the same act did nothing here and answered nothing new; the goal's end at the third. */
   const fruitless = (r: Receipt, same: string): End | null => {
     if (LOOKS.has(r.step.step) || r.outcome === 'held' || (r.outcome === 'nothing changed' && leavesAll(r.step))) return null;
     if (!noEffect(r)) { idle.delete(same); return null; }
-    const times = (idle.get(same) ?? 0) + 1;
-    idle.set(same, times);
+    const was = idle.get(same), times = was !== undefined && was.said === r.said ? was.times + 1 : 1;
+    idle.set(same, { times, said: r.said });
     return times < SAME_ACT ? null : { by: 'stuck', said: `the same act had no effect ${String(SAME_ACT)} times: ${stepSaid(r.step)}` };
   };
   const counted = (r: Receipt, before: FullLook): End | null => {
@@ -86,7 +89,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     notes.say(receiptSaid(r));
     if (r.slow !== undefined) d.log(`${d.words.hands}: ${r.step.step}${'ref' in r.step && r.step.ref !== undefined ? ` ${r.step.ref}` : ''}: ${r.outcome} after ${r.slow}`);
     if (r.step.step === 'navigate') d.log(`${d.words.hands}: ${stepSaid(r.step)}: ${r.outcome}, now at ${s.look.where}`);
-    return fruitless(r, `${before.where} ${stepSaid(named)}`);
+    return fruitless(r, `${before.where} ${actOf(named)}`);
   };
   /** An act whose effect nobody knows is looked for before the model hears of it. */
   const lookedFor = async (): Promise<Sent | null> => {
