@@ -16,7 +16,7 @@ import { noEffect, programOf, type End, type Tally } from './program.js';
 import { proofOf } from './proof.js';
 import { siteOf } from './scope.js';
 import { goalSaid, notesOf } from './tells.js';
-import { tookOf, type Took } from './took.js';
+import { tookOf, triedOf, type Took } from './took.js';
 
 /** `holds`: of a claim to check, what the page showed. `text`: the page's words where the goal ended. */
 export type Ended = End & { readonly holds?: boolean | undefined; readonly text: string; readonly turns: number; readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[] };
@@ -108,14 +108,16 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
 
   const site = siteOf(hands.where());
   let say: GoalSaid = { text: goalSaid({ ask, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: o.first.kept.lines, hands: d.words.where }) };
+  let reached = false;
   const took = (): readonly Took[] => tookOf(s.made.filter(({ changes }) => changes), s.flying);
   try {
     for (;;) {
       const move = await next(say), end = move.ok ? await taken(move.value) : move.error;
+      reached = end?.by === 'done';
       if (end !== null) return { ...end, holds, text: s.look.text, turns, took: took(), at: hands.where(), steps: s.ran };
       say = await message();
     }
   } finally {
-    d.took?.(took());
+    d.took?.([...took(), ...(reached ? [] : triedOf(s.made))]);
   }
 };
