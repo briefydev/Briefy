@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { err } from '../core/result.js';
+import { err, ok } from '../core/result.js';
+import { goalClock } from '../drive/clock.js';
+import { outcomeOf } from '../drive/drive.js';
 import { device } from './device.js';
 import { NO_CLIENT, UNASKED, WITHDRAWN } from '../harness/ask.js';
 import { handsSeed, noHands } from './hands.js';
@@ -14,6 +16,10 @@ import { forOwner } from '../memory/curator.js';
 import { keptHere } from '../memory/store-repo.js';
 import { recall } from './recall.js';
 import { remember } from './remember.js';
+import { passedOn } from './whole-answer.js';
+
+/** A browser whose goals do just this. */
+const doing = (run: browserGoals.Goals['do']): browserGoals.Goals => ({ do: run, check: () => Promise.resolve(err('')), read: () => Promise.resolve(err('')) });
 
 describe('browser tool', () => {
   it('takes one of read, do or check — a read runs silently, a goal is a write behind the dial', async () => {
@@ -62,18 +68,27 @@ describe('browser tool', () => {
   });
 
   it('tells a goal what the goals before it in its turn did, those of no other turn, and that it only looks', async () => {
-    type Asked = Parameters<browserGoals.Goals['do']>[2];
     const told: unknown[] = [], did = { what: 'click "Add to basket"', seen: 'expected' as const };
-    const onPage = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => ({
-      do: (goal: string, _url?: string, o?: Asked) => { told.push([goal, o?.reads, o?.earlier?.()]); seed.took?.([did]); return Promise.resolve(err('stopped')); },
-      check: () => Promise.resolve(err('')), read: () => Promise.resolve(err('')),
-    }));
+    const onPage = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => doing((goal, _url, o) => { told.push([goal, o?.reads, o?.earlier?.()]); seed.took?.([did]); return Promise.resolve(err('stopped')); }));
     try {
       const drive: DriveRoute = (work) => work(workerDrive()), first = { ...toolCtx(), run: 'two-goals', drive }, url = 'https://app.example/';
       await browser.invoke({ do: 'add it', url }, first);
       await browser.invoke({ do: 'say what the basket holds', reads: true, url }, { ...first });
       await browser.invoke({ do: 'add another', url }, { ...first, turnId: 't2' });
       expect(told).toEqual([['add it', undefined, []], ['say what the basket holds', true, [did]], ['add another', undefined, []]]);
+    } finally { onPage.mockRestore(); }
+  });
+
+  it('passes a goal’s answer on only where the call says it is the whole request, pictures of the page or none', async () => {
+    const saved = { ...outcomeOf({ done: true, line: 'done: save it', findings: [], turns: 1, usd: 0, ms: 1, why: '', clock: goalClock().read() }), note: 'It is saved.', pictures: ['/p/1.png'] };
+    const onPage = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => doing(() => { seed.took?.([{ what: 'click "Save"', seen: 'expected' }]); return Promise.resolve(ok(saved)); }));
+    try {
+      const drive: DriveRoute = (work) => work(workerDrive()), ctx = { ...toolCtx(), run: 'whole-goal', drive }, said: (string | null)[] = [];
+      for (const how of [{ whole: true }, {}, { whole: true, reads: true }]) {
+        expect(await browser.invoke({ do: 'save it', url: 'https://app.example/', ...how }, ctx)).toEqual(ok(saved));
+        said.push(passedOn(ctx));
+      }
+      expect(said).toEqual(['It is saved.', null, null]);
     } finally { onPage.mockRestore(); }
   });
 

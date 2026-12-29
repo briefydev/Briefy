@@ -11,6 +11,7 @@ const did = (...seen: readonly Took['seen'][]): readonly Took[] => seen.map((s) 
 describe('a goal’s answer as the reply', () => {
   it('is given for a reached goal that changed something, with the file it saved', () => {
     expect(replyOf(saved, did('expected'))).toBe(NOTE);
+    expect(replyOf({ ...saved, pictures: ['/p/1.png'] }, did('expected'))).toBe(NOTE);
     expect(replyOf({ ...saved, files: 'the browser reported no saved file' }, did('changed'))).toBe(NOTE);
     expect(replyOf({ ...saved, files: 'saved: /d/a.svg' }, did('changed'))).toBe(`${NOTE}\n\nsaved: /d/a.svg`);
   });
@@ -20,7 +21,6 @@ describe('a goal’s answer as the reply', () => {
     ['an act may not have happened', saved, did('expected', 'unknown')],
     ['the goal was not reached', { ...saved, done: false }, did('expected')],
     ['it has no words of its own', { ...saved, note: ' ' }, did('expected')],
-    ['it took pictures', { ...saved, pictures: ['/p/1.png'] }, did('expected')],
   ])('is left to the chat’s model where %s', (_why, outcome, took) => {
     expect(replyOf(outcome, took)).toBeNull();
   });

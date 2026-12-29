@@ -12,10 +12,10 @@ type Turn = Pick<ToolContext, 'run' | 'turnId'>;
 const waiting = new Map<string, { readonly turnId: string; readonly text: string }>();
 
 /** The reply a goal's outcome makes, or null where the chat's model has something to add: nothing was changed, an act may or
- *  may not have happened, the goal was not reached, or it took pictures. */
+ *  may not have happened, or the goal was not reached. Pictures it took were for its own eyes. */
 export const replyOf = (o: Outcome, took: readonly Took[]): string | null => {
   const changed = took.some(({ seen }) => seen === 'expected' || seen === 'changed') && !took.some(({ seen }) => seen === 'unknown');
-  if (!o.done || !changed || o.pictures !== undefined || (o.note ?? '').trim() === '') return null;
+  if (!o.done || !changed || (o.note ?? '').trim() === '') return null;
   return [o.note, o.files?.startsWith(SAVED) === true ? o.files : ''].filter((part) => part !== '').join('\n\n');
 };
 /** How `Outcome.files` begins where there are any (`drive/unfinished.ts`). */
