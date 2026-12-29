@@ -35,7 +35,7 @@ const aboutUsd = (model: string): string => {
 
 /** A key's yes, as it stands: `given` is read afresh each time, so a yes taken back is asked for again. */
 export type Yes = { readonly name: string; readonly word: string; /** Whether the key is still the one the goal was opened on. */ readonly stands: () => boolean; readonly given: () => boolean; readonly give: () => void };
-/** Asked before a goal's first request on a key whose user has not said yes to goals. */
+/** Asked before each message of a goal: whether its key still stands, and for the user's yes where that key has none. */
 export const yesAsk = (yes: Yes, model: string) => async (card: DriveDeps['card']): Promise<End | null> => {
   const gone: End = { by: 'needs user', said: `your ${yes.name} was changed or switched off, so this goal stopped. Send it again to go on` };
   if (!yes.stands()) return gone;

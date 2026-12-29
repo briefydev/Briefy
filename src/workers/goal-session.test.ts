@@ -45,6 +45,12 @@ const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL, a
   await talk.value.close();
   return said.ok ? ok(said.value.move.done?.answer) : err(said.error.why);
 });
+/** The user's API keys, each of them the one in `kept`. */
+const keyRing = (kept: { key: string }) => {
+  for (const name of ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'ANTHROPIC_API_KEY']) vi.stubEnv(name, '');
+  useKeyRing({ sealed: () => kept.key, off: () => false, plan: () => false });
+  onTestFinished(() => { useKeyRing(null); vi.unstubAllEnvs(); });
+};
 /** What a goal leaves behind its result has had its moment. */
 const settled = (): Promise<void> => new Promise((done) => { setImmediate(done); });
 /** The same, with what a goal leaves behind its result done as well. */
@@ -81,7 +87,7 @@ describe('the small session of a browser goal', () => {
     expect(rows.ok ? rows.value.map((u) => u.costUsd > 0) : rows).toEqual([true]);
   });
 
-  it('holds a goal on a key whose model was named: booked to the key, its cost said, ended at the user’s own limit and asked about once at the default', async () => {
+  it('holds a goal on a key whose model was named: booked to the key, its cost said, ended at the user’s own limit or on another key, and asked about once at the default', async () => {
     const [model = ''] = pricedIds(), store = seedStore([]), day = { over: '', own: false }, cards: string[] = [];
     onTestFinished(() => { store.close(); });
     let n = 0;
@@ -96,6 +102,8 @@ describe('the small session of a browser goal', () => {
     const sessions = goalSessions({ day: () => day, onKey: () => path, store, cwd: '/repo', binary: () => null, roomy: () => false });
     expect([sessions.takes('claude-code-key', model), sessions.takes('claude-code-key', null)]).toEqual([true, false]);
     const card = (req: { readonly what: string }) => { cards.push(req.what); return Promise.resolve('allowed' as const); };
+    const kept = { key: 'the first key' };
+    keyRing(kept);
     await sessions.hold({ adapter: 'claude-code-key', turnId: 't1', model, effort: 'low' }, async (drive) => {
       const talk = await drive.converse?.(BROWSER_GOAL);
       if (talk?.ok !== true) return err('no conversation');
@@ -106,6 +114,10 @@ describe('the small session of a browser goal', () => {
       expect([await may?.(card), await may?.(card), cards]).toEqual([null, null, [expect.stringContaining(day.over)]]);
       day.own = true;
       expect(await may?.(card)).toEqual({ by: 'needs user', said: `raise the day’s limit with “/budget day <usd>”, or wait: ${day.over}` });
+      Object.assign(day, { over: '', own: false });
+      kept.key = 'the second key';
+      keysChanged();
+      expect(JSON.stringify(await may?.(card))).toMatch(/"needs user".*was changed or switched off/u);
       await close();
       return ok('');
     });
@@ -118,10 +130,8 @@ describe('the small session of a browser goal', () => {
     /** Goals on that key: the cards put up, and the requests sent. */
     const asked = (answers: readonly ('allowed' | 'refused')[], kept: { key: string; during?: () => void }) => {
       const [model = ''] = pricedIds(), store = seedStore([]), cards: string[] = [], sent: string[] = [], left = [...answers];
-      vi.stubEnv('OPENAI_API_KEY', '');
-      vi.stubEnv('OPENAI_BASE_URL', '');
-      useKeyRing({ sealed: (door) => (door === 'api-key:openai' ? kept.key : null), off: () => false, plan: () => false });
-      onTestFinished(() => { store.close(); useKeyRing(null); vi.unstubAllEnvs(); });
+      keyRing(kept);
+      onTestFinished(() => { store.close(); });
       const path: Provider = {
         id: 'openai', toolMode: 'dispatch', keepsHistory: false, close: () => Promise.resolve(),
         stream: async function* () { sent.push('request'); await Promise.resolve(); yield { type: 'tool_call', call: { id: 'c1', name: 'next', input: { message: 1, answer: { done: { answer: 'it is there' } } } } }; yield USED; },

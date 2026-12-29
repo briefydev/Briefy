@@ -151,10 +151,10 @@ const apiOf = (adapter: string): Provider | null => {
   const on = ON_A_KEY.get(adapter), key = on?.key() ?? null;
   return on === undefined || key === null ? null : on.open(key);
 };
-/** Asks for the yes this key needs before a goal, where it needs one: for the key the goal was opened on, as long as it stands. */
+/** Holds a goal to the key it was opened on, and asks for the yes that key needs, where it needs one. */
 const yesOf = ({ vendor, key, asks }: OnKey, model: string): ReturnType<typeof yesAsk> => {
-  const { name, words: [word = vendor] } = specOf(vendor), opened = key() ?? '';
-  return asks !== true ? () => Promise.resolve(null) : yesAsk({ name, word, stands: () => key() === opened, given: () => goalYes.given(vendor, opened), give: () => { goalYes.give(vendor, opened); } }, model);
+  const { name, words: [word = vendor] } = specOf(vendor), opened = key(), mine = opened ?? '';
+  return yesAsk({ name, word, stands: () => key() === opened, given: () => asks !== true || goalYes.given(vendor, mine), give: () => { goalYes.give(vendor, mine); } }, model);
 };
 
 export const goalSessions = (d: Deps): GoalSessions => {
