@@ -63,6 +63,7 @@ describe('a phone goal’s presses', () => {
 });
 
 describe('a phone goal held as one conversation', () => {
+  const SEND = { steps: [{ step: 'tap', ref: 'e1', does: 'changes', outcome: 'sends it' }], done: { answer: 'Sent.', shows: ['Sent to Ann'] } };
   /** One goal on a phone that shows "Sent to Ann" once Send was tapped; `moves` is what the model answers. */
   const talked = async (moves: readonly unknown[], o: { readonly flows: Flows }) => {
     const said: string[] = [], left = [...moves];
@@ -84,11 +85,20 @@ describe('a phone goal held as one conversation', () => {
   };
 
   it('taps, is proven by the screen, and is made again without the model the next time', async () => {
-    const flows = createFlows(), ref = 'e1';
-    const first = await talked([{ steps: [{ step: 'tap', ref, does: 'changes', outcome: 'sends it' }], done: { answer: 'Sent.', shows: ['Sent to Ann'] } }], { flows });
-    expect(first.said[0]).toContain(`button "Send" [${ref}]`);
+    const flows = createFlows(), first = await talked([SEND], { flows });
+    expect(first.said[0]).toContain('button "Send" [e1]');
     expect([first.done, first.taps], first.line).toEqual([true, 1]);
     const again = await talked([], { flows });
     expect([again.done, again.taps, again.said], again.line).toEqual([true, 1, []]);
+  });
+
+  it('and the planner find none of each other’s kept acts', async () => {
+    const flows = createFlows(), key = { hands: 'device', origin: APP, goal: 'send it to Ann' };
+    await talked([SEND], { flows });
+    expect([flows.get(key), flows.get({ ...key, hands: 'device acts' })?.steps.length]).toEqual([null, 2]);
+    const planned = createFlows();
+    planned.put(key, { start: APP, steps: [{ step: 'tap', name: 'Send', role: 'button', does: 'changes' }], prints: [null], requests: [] });
+    const asked = await talked([SEND], { flows: planned });
+    expect([asked.said.length, asked.taps, planned.get(key)?.steps.length], asked.line).toEqual([1, 1, 1]);
   });
 });

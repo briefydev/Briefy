@@ -23,6 +23,9 @@ export type Print = { readonly text: string; readonly path: string; readonly row
 /** A request the page made while the goal ran: what rung B replays (`browser/record-net.ts`). */
 export type Request = { readonly method: string; readonly url: string; readonly type: string };
 export type FlowKey = { readonly hands: string; readonly origin: string; readonly goal: string };
+/** Whose flows a goal held as one conversation keeps and finds. The planner's are kept under the hands alone: it makes a kept
+ *  step again without the row and the declaration that a conversation's step rests on, so neither may find the other's. */
+export const talkedBy = (hands: string): string => `${hands} acts`;
 /** A flow as it is kept: the row's id, its steps by their words, their prints, the requests, its module. */
 export type Kept = { readonly id: number; readonly steps: readonly PlanStep[]; readonly prints: readonly Print[]; readonly requests: readonly Request[]; readonly module: string | null; readonly okRuns: number; /** Where the goal ended: '' when not known. */ readonly ended: string; /** The goal's plan declared that reaching it pays. */ readonly pays?: true };
 /** A flow as it ran to done. */

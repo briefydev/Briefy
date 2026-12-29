@@ -4,7 +4,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { actedIn } from './acted.js';
 import { clockSaid, goalClock, type Clock } from './clock.js';
 import { counted, HEAD, outcomeOf, saidOf, type Ask, type DriveDeps, type Outcome } from './drive.js';
-import type { FlowKey, Kept } from './flows.js';
+import { talkedBy, type FlowKey, type Kept } from './flows.js';
 import { keepFlow } from './keep.js';
 import { siteOf } from './scope.js';
 import type { ActingHands } from './hands.js';
@@ -60,7 +60,7 @@ const held = async (d: TalkDeps, ask: Ask, opened: ActingHands, talked: Talked):
   if (!first.ok) return first;
   const clock = goalClock(), person = personWait(d), acted = actedIn(d.acted);
   const hands = acted.acting(telling(clock.acting(opened), d.stepping));
-  const key = { hands: d.words.hands, origin: siteOf(ask.start), goal: ask.goal }, kept = mayRepeat(d, ask) ? d.flows.get(key) : null;
+  const key = { hands: talkedBy(d.words.hands), origin: siteOf(ask.start), goal: ask.goal }, kept = mayRepeat(d, ask) ? d.flows.get(key) : null;
   const e = await runLoop({ ...d, card: person.card, question: person.question, talk: clock.talk(talked) }, ask, hands, { first: first.value, person, kept });
   keeping(d, ask, e, { key, kept });
   return ok(acted.ending(answerOf(d, ask, e, { ms: Date.now() - began, usd: d.spent() - spentBefore, clock: clock.read(), pictures: hands.pictures?.() ?? [] })));
