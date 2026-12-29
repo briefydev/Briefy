@@ -14,7 +14,7 @@ const pageOf = ({ loses = 0, leaves = false }: { readonly loses?: number; /** Th
   let page = fresh(), left = loses;
   const told: string[] = [];
   const debug: Debug = async (_method, params = {}) => {
-    const ran = Promise.resolve(runInContext(String(params['expression']), page)).then(
+    const at = page, ran = Promise.resolve().then((): unknown => runInContext(String(params['expression']), at)).then(
       (value: unknown) => ({ result: { value } }),
       (e: unknown) => ({ exceptionDetails: { exception: { description: `Error: ${isRecord(e) ? String(e['message']) : ''}\n    at …` } } }),
     );
@@ -83,7 +83,7 @@ describe('code run in the page', () => {
       const left = [...errors];
       tabs += 1;
       const tabId = tabs;
-      return pageCode({ tab: () => tabId, debug: () => (_method, params) => Promise.resolve(params?.['awaitPromise'] === true ? err(left.shift() ?? LOST) : ok({ result: {}, event: null })), waiting: () => undefined });
+      return pageCode({ tab: () => tabId, debug: () => (_method, params) => Promise.resolve(params?.['expression'] === '0' ? ok({ result: {}, event: null }) : err(left.shift() ?? LOST)), waiting: () => undefined });
     };
     expect(await answers([LOST, 'no debugger']).run('return 1')).toEqual(err(`${LOST}, and the page could not be asked what became of it: no debugger`));
     expect(await answers([]).run('return 1')).toEqual(err(LOST));
