@@ -16,7 +16,7 @@ const HELLO = { type: 'hello', version: '0.1.0', tabs: [] };
 /** A daemon's link, paired as the host pairs it: the door bound and the token minted. */
 const daemon = async (): Promise<{ readonly link: BrowserLink; readonly key: Key }> => {
   let cfg: Config = DEFAULT_CONFIG;
-  const link = await createBrowserLink({ config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus: createBus(), log: () => undefined, register: () => Promise.resolve(ok('')) });
+  const link = await createBrowserLink({ config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus: createBus(), log: () => undefined, register: () => Promise.resolve(ok({ browsers: ['Google Chrome'], opens: true })) });
   const key = await link.key();
   if (!key.ok) throw new Error(key.error);
   return { link, key: key.value };
