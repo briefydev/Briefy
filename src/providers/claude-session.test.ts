@@ -1722,7 +1722,7 @@ describe('a goal as one conversation on the installed CLI', () => {
   const MOVE = { prompt: 'Drive the page.', description: 'The next steps.', shape: z.object({ steps: z.array(z.string()) }) };
   const talking = () => {
     const fixture = binaryFixture(), booked: (StreamEvent | null)[] = [];
-    const talk = goalTalk({ tool: MOVE, model: 'm', book: (end) => { booked.push(end); }, open: (o) => claudeChatProvider({ ...o, cwd: ctx.cwd, model: 'm', effort: 'low', binary: '/installed/claude', guesses: false }, fixture.transport) });
+    const talk = goalTalk({ tool: MOVE, model: 'm', book: (end) => { booked.push(end); }, open: (o) => claudeChatProvider({ ...o, cwd: ctx.cwd, model: 'm', effort: 'low', binary: '/installed/claude', waits: true }, fixture.transport) });
     const moved = (run: BinaryRun, id: number, message: number, step: string): void => {
       run.emit({ type: 'control_request', request_id: `call-${String(id)}`, request: { subtype: 'mcp_message', server_name: 'briefy', message: { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'next', arguments: { message, answer: { steps: [step] } } } } } });
     };
@@ -1737,6 +1737,7 @@ describe('a goal as one conversation on the installed CLI', () => {
     expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('');
     expect(run.args).toContain('--strict-mcp-config');
     expect(run.args).not.toContain('--prompt-suggestions');
+    expect(JSON.parse(run.args[run.args.indexOf('--settings') + 1] ?? '')).toMatchObject({ env: { CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0', DISABLE_AUTO_COMPACT: '1' } });
     moved(run, 1, 1, 'click');
     expect(await first).toEqual(ok({ move: { steps: ['click'] } }));
     const second = talk.say({ text: 'it changed', pictures: [{ mediaType: 'image/png', data: 'aGVsbG8=' }] });
