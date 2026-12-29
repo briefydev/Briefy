@@ -7,6 +7,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Debug } from './hand-acts.js';
 import { runHand } from './hand-run.js';
 import { isHand, type HandStep } from './hand-steps.js';
+import type { PageCode } from './page-code.js';
 import { pictureInto } from './pixels.js';
 import { captureScreen } from './read.js';
 import type { Backend } from './backend.js';
@@ -23,8 +24,8 @@ export type TabHands = {
 };
 
 /** The tab's debugger as the acts call it: one `cdp` call, its answer read. */
-const debugOn = (link: Backend, tabId: () => number): Debug => async (method, params = {}, wait) => {
-  const got = await link.ask({ type: 'cdp', tabId: tabId(), method, params, ...(wait === undefined ? {} : { wait }) }, { extraMs: wait?.ms ?? 0 });
+export const debugOn = (link: Backend, tabId: () => number): Debug => async (method, params = {}, wait, o) => {
+  const got = await link.ask({ type: 'cdp', tabId: tabId(), method, params, ...(wait === undefined ? {} : { wait }) }, { extraMs: wait?.ms ?? 0, ...o });
   if (!got.ok) return got;
   if (got.value.of === 'cdp') return ok({ result: got.value.result, event: got.value.event });
   return err(got.value.of === 'error' ? `browser: ${got.value.text}` : 'browser: the wrong answer came back');
@@ -40,7 +41,7 @@ const rebased = (r: RunAnswer, base: number): RunAnswer => ({
 
 /** `tabId`: the tab the hands are on now (`follow.ts`); `say`: what an act left to read, kept as the tab's words;
  *  `pictures`: the folder a picture is kept in; `keep`: one taken, by its path. */
-export const handsOn = (o: { readonly link: Backend; readonly tabId: () => number; readonly say: (line: string) => void; readonly pictures: string | undefined; /** The viewport, whose pixels a point read off a picture is in. */ readonly view: () => { readonly w: number; readonly h: number }; readonly keep: (path: string) => void; readonly tree: (ref: string) => Promise<Result<Tree, string>>; readonly onPage: (steps: readonly Step[]) => Promise<Result<RunAnswer, string>> }): TabHands => {
+export const handsOn = (o: { readonly link: Backend; readonly tabId: () => number; readonly code: PageCode['run']; readonly say: (line: string) => void; readonly pictures: string | undefined; /** The viewport, whose pixels a point read off a picture is in. */ readonly view: () => { readonly w: number; readonly h: number }; readonly keep: (path: string) => void; readonly tree: (ref: string) => Promise<Result<Tree, string>>; readonly onPage: (steps: readonly Step[]) => Promise<Result<RunAnswer, string>> }): TabHands => {
   /** Whether the hand step under way has sent anything to the browser. */
   let sent = false;
   const wasSent = (): boolean => sent;
@@ -55,6 +56,7 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
       await o.onPage([{ step: 'scroll', ref }]);
     },
     mac: MAC,
+    code: (js: string) => { sent = true; return o.code(js); },
     picture: async (): Promise<Result<string, string>> => {
       const kept = await pictureInto(o.pictures, () => captureScreen(o.link, o.tabId(), o.view()));
       if (kept.ok) o.keep(kept.value);

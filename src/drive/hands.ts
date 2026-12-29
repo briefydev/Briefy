@@ -98,4 +98,6 @@ export type ActingHands = Omit<Hands, 'look'> & {
   readonly look: (o?: { readonly find?: string | undefined }) => Promise<Result<FullLook, string>>;
   /** How long they waited so far for a browser that went away, which is no time of the goal's. */
   readonly awayMs?: () => number;
+  /** What became of code an earlier goal left running on this screen, for the first message. */
+  readonly left?: string;
 };

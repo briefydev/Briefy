@@ -2,21 +2,20 @@
 // hands would be — `Input.dispatchMouseEvent` along a path with the button held, `Input.dispatchKeyEvent`, the
 // wheel, `Input.dispatchDragEvent` carrying files, the file picker intercepted and given its files by the node it
 // opened for (`DOM.setFileInputFiles` by `backendNodeId`: the one way an extension's debugger may set a file —
-// crbug 928255 refuses it by selector), a paste event carrying text or files, and code run in the page. Made once,
+// crbug 928255 refuses it by selector), and a paste event carrying text or files (code run in the page: `page-code.ts`). Made once,
 // on one `debug` call that either backend answers (`protocol.ts` `cdp`), so the extension and the own Chrome hold
 // no copy. Every event is the browser's own, `isTrusted` and all. Points are resolved already: viewport CSS pixels.
-import { GOAL } from '../core/budgets.js';
-import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 
-type Params = Record<string, unknown>;
+export type Params = Record<string, unknown>;
 export type At = { readonly x: number; readonly y: number };
-/** One debugger command on the tab, and the event waited for with it. */
-export type Debug = (method: string, params?: Params, wait?: { readonly event: string; readonly ms: number }) => Promise<Result<{ readonly result: Params; readonly event: Params | null }, string>>;
+/** One debugger command on the tab, and the event waited for with it. `looks`: it changes nothing, so it may wait for a
+ *  browser that went away and be asked again (`tied.ts`). */
+export type Debug = (method: string, params?: Params, wait?: { readonly event: string; readonly ms: number }, o?: { readonly looks: true }) => Promise<Result<{ readonly result: Params; readonly event: Params | null }, string>>;
 /** A file read off disk for a paste: its name, its type, its bytes. */
 export type FileData = { readonly name: string; readonly type: string; readonly base64: string };
 
-const isRecord = (v: unknown): v is Params => typeof v === 'object' && v !== null;
+export const isRecord = (v: unknown): v is Params => typeof v === 'object' && v !== null;
 /** A drag moves in steps this far apart at most, as a hand does: a page that follows the pointer sees it travel. */
 const STEP_PX = 12;
 const MAX_MOVES = 40;
@@ -164,20 +163,3 @@ export const pasteAct = async (debug: Debug, o: { readonly text: string; readonl
 
 /** The wheel over a point. */
 export const wheelAct = (debug: Debug, at: At, delta: At): Promise<Result<unknown, string>> => debug('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: delta.x, deltaY: delta.y });
-
-/** How the rest of a long answer is had: only the code can give it. */
-const restOf = (next: number): string => `the rest was not read: return it in parts, the next from character ${String(next)}, or return a shorter list`;
-/** Code in the page, the body of an async function, with a person's gesture: what it returns, as words, as much as one
- *  part of a page's text. */
-export const codeAct = async (debug: Debug, js: string): Promise<Result<string, string>> => {
-  const ran = await debug('Runtime.evaluate', { expression: `(async () => {\n${js}\n})()`, awaitPromise: true, returnByValue: true, userGesture: true });
-  if (!ran.ok) return ran;
-  const thrown = ran.value.result['exceptionDetails'];
-  if (isRecord(thrown)) {
-    const ex = thrown['exception'];
-    return err(`the code threw: ${isRecord(ex) && typeof ex['description'] === 'string' ? ex['description'].split('\n')[0] ?? '' : String(thrown['text'])}`);
-  }
-  const value = isRecord(ran.value.result['result']) ? ran.value.result['result']['value'] : undefined;
-  const said = value === undefined ? 'nothing' : typeof value === 'string' ? value : JSON.stringify(value);
-  return ok(`the code returned: ${fitted(said, GOAL.textChars, restOf)}`);
-};

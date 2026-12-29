@@ -11,8 +11,12 @@
 // window to put it in, a tab still gets a window of its own.
 import { hasGroups } from './can.js';
 import { isRecord } from './page.js';
+import { dropTrusted } from './trusted.js';
+import { within } from '../src/core/time.js';
 
 const BLANK = 'about:blank';
+/** How long Chrome gets to close a tab, with its debugger on and then without. */
+const REMOVED_MS = 2000;
 export const NO_TAB = -1;
 /** The one tab a `navigate` with no caller lands in: a test's, a hand's from the panel. */
 const NOBODY = '';
@@ -177,7 +181,13 @@ export const answersTabs = (): void => {
 export const closeTab = async (o: { readonly tabId?: number | undefined; readonly caller?: string | undefined }): Promise<number | null> => {
   const tabId = o.tabId ?? readers.get(o.caller ?? NOBODY);
   if (tabId === undefined || !mine.has(tabId)) return null;
-  await chrome.tabs.remove(tabId).catch(() => undefined);
+  const removed = (): Promise<unknown> => chrome.tabs.remove(tabId).catch(() => undefined);
+  // The debugger answers a page that asks whether to leave it, so it stays on for that. With it on, Chrome waits for
+  // ever for a page that answers nothing.
+  if ((await within(removed().then(() => true), REMOVED_MS)) === null) {
+    await dropTrusted(tabId);
+    await within(removed(), REMOVED_MS);
+  }
   forgetOurs(tabId);
   return tabId;
 };

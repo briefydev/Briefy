@@ -25,7 +25,7 @@ const actedAs = (receipts: readonly Receipt[], look = lookAt()): Result<Acted, s
 
 type Act = (steps: readonly ActStep[]) => Result<Acted, string>;
 const handsOn = (act: Act, look = lookAt()): Driven => ({
-  tabId: 7, screenshot: () => Promise.resolve(err('none')), where: () => look.where, navigate: () => Promise.resolve(ok(true)), look: () => Promise.resolve(ok(look)),
+  tabId: 7, screenshot: () => Promise.resolve(err('none')), code: { runs: () => false, since: () => Promise.resolve(null) }, where: () => look.where, navigate: () => Promise.resolve(ok(true)), look: () => Promise.resolve(ok(look)),
   run: (steps) => Promise.resolve(ok({ done: steps.length, error: '' })), facts: () => [], close: () => undefined, act: (steps) => Promise.resolve(act(steps)),
 });
 /** A goal under way on scripted hands, and all it told. */

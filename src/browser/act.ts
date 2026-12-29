@@ -20,10 +20,13 @@ export type ActDeps = Pick<Acting, 'read' | 'worded' | 'navigate' | 'heard'> & {
   readonly pictures: readonly string[];
   /** Whether the last press was made by the page's script and not by the browser. */
   readonly scripted: () => boolean;
+  /** What became of code that still ran in the page (`page-code.ts`), asked before a batch. */
+  readonly code: () => Promise<string | null>;
 };
 
 const TOP = 0;
 export const UNREAD = 'Briefy cannot read this page, so nothing was sent to it: go to another address';
+const UNMADE = 'This step was not made: go by the page as it is now';
 const frameOfStep = (s: ActStep): number => { const ref = aimsOf(s)[0]?.ref; return ref === undefined ? TOP : frameOf(ref); };
 
 /** Whether an act landed on a canvas, or keys went to a page that has one. */
@@ -59,7 +62,9 @@ export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
   /** The page as last read named its document. One that names none came from an extension that cannot say what an act
    *  changed: an act that worked would read as one that did not, and be made again. */
   let named = false;
-  return actsOn({
+  /** What code that ran on came to, not told yet: the batch was decided without it, and the page may have changed. */
+  let since: string | null = null;
+  const acts = actsOn({
     ...d,
     read: async () => {
       const now = await d.read();
@@ -68,6 +73,11 @@ export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
     },
     send: async (steps, basis, now) => {
       if (!named) return ok({ error: UNSENT, sent: false });
+      if (since !== null) {
+        const error = `${since}. ${UNMADE}`;
+        since = null;
+        return ok({ error, sent: false });
+      }
       // What stands on it is not known, a payment field too: only a look at it goes there.
       if (now.unread === true && steps.some((s) => s.step !== 'picture')) return ok({ error: UNREAD, sent: false });
       // The browser's own hands act between the page's steps: the answer to their dialog stands before they do.
@@ -81,4 +91,9 @@ export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
     drawn: drawnOn,
     otherWay: (s) => (s.step === 'click' && s.ref !== undefined && d.scripted() ? [`the page's own script made this press; a pointer step on ${s.ref} is one the browser makes`] : []),
   });
+  return async (steps, basis) => {
+    // Another address ends what runs in this page.
+    since = steps[0]?.step === 'navigate' ? null : await d.code();
+    return acts(steps, basis);
+  };
 };

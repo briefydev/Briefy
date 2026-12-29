@@ -166,7 +166,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     arrived();
     const made = notes.take(hands.where()).text;
     hearsFiles = hands.reportsFiles?.() === true;
-    return { text: goalSaid({ ask, reportsFiles: hearsFiles, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, ...(s.made.length === 0 ? {} : { made }) }) };
+    return { text: goalSaid({ ask, reportsFiles: hearsFiles, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, left: hands.left, ...(s.made.length === 0 ? {} : { made }) }) };
   };
   const goal = { reached: false };
   const took = (): readonly Took[] => [...tookOf(s.made.filter(({ changes }) => changes), s.flying), ...(goal.reached ? [] : triedOf(s.made))];
@@ -176,7 +176,8 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     return { ...end, holds, text: s.look.text, turns, took: took(), at: hands.where(), steps: s.ran, untold: unknown().length > 0, left: { flow, askedFor: s.asked, pays, differed } };
   };
   try {
-    const repeated = o.kept === undefined || o.kept === null ? null : await again(o.kept);
+    // Code an earlier goal left here may have made these very acts: the model goes by the page instead.
+    const kept = hands.left === undefined ? o.kept ?? null : null, repeated = kept === null ? null : await again(kept);
     if (repeated !== null) return ended(repeated);
     let say = firstSaid();
     for (;;) {

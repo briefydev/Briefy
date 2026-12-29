@@ -19,6 +19,7 @@ import { statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createCalls, type Calls } from '../browser/calls.js';
+import { thawing } from '../browser/frozen.js';
 import { CLOSE, listenChannel, type Channel, type Peer } from '../browser/channel.js';
 import { CALL_TIMEOUT_MS, DOORS, HEARTBEAT_MS, MISSED_BEATS, NUMBERS, toExtension, type Answer, type Asked, type BrowserState, type FromExtension, type Key, type Tab, type ToExtension } from '../browser/protocol.js';
 import { fromExtensionPage, newToken, onRequest, parsed, seconds } from './browser-wire.js';
@@ -368,11 +369,11 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     key,
     pair,
     coming,
-    ask: (call, o = {}) => {
+    ask: thawing((call, o = {}) => {
       const peer = live.peer;
       if (peer === null) return Promise.resolve(err(status().state === 'not paired' ? 'browser: not paired — /browser pair says the one step that loads the extension' : 'browser: disconnected — the extension is not on its socket; is its browser open?'));
       return calls.ask((m) => { tell(peer, m); }, call, CALL_TIMEOUT_MS + (o.extraMs ?? 0));
-    },
+    }),
     onFact: calls.onFact,
     onRecorded: calls.onRecorded,
     recording: (word) => {

@@ -21,6 +21,7 @@
 import { mkdirSync } from 'node:fs';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { createCalls } from './calls.js';
+import { thawing } from './frozen.js';
 import { adoptDoor, doorOf, exited, isRecord, launchCdp, listening, retirePort, text, type Cdp, type Launched } from './cdp.js';
 import { attachTab, type Asking, type CdpTab } from './cdp-tab.js';
 import { allowDownloads, watchOpened } from './cdp-opened.js';
@@ -358,7 +359,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     return call.type === 'navigate' ? reader.value.navigate(call.url) : replayOnCdp({ cdp: l.up.cdp, tab: reader.value, words: l.words }, call.requests, NUMBERS.replayChars);
   };
   return {
-    ask: async (call, o = {}) => {
+    ask: thawing(async (call, o = {}) => {
       // Closing a tab needs the Chrome that holds it, never a new one: every task's end sends a close.
       if (call.type === 'close' && live === null && starting === null) return ok(noneToClose(call, 'a browser that is not up'));
       calling += 1;
@@ -370,7 +371,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
         calling -= 1;
         useEnded();
       }
-    },
+    }),
     onFact: calls.onFact,
     up: async (o = {}) => {
       const l = await ensure(o);
