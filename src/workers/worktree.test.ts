@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { bentCheckout, commitFiles, decoyGit, diskClones, gitSync as git, NO_RULES, refStoreOf, tempDir, tempRepo } from './fixture.js';
 import { heldNames } from './branch-names.js';
 import { seedStore } from '../memory/fixture.js';
-import { daemonGit, pinCheckout, pinFromRepo, pinnedGitdir } from './daemon-git.js';
+import { cutClosed, daemonGit, pinCheckout, pinFromRepo, pinnedGitdir, uncut } from './daemon-git.js';
 import { createWorktree, ensureCommitIdentity, freshenInstalls, gitDirsOf, gitIn, inGitTurn, pruneWorktreeRoots, rebaseWorktree, removeWorktree, renameBranch, uncommittedWork, type Worktree } from './worktree.js';
 import { bornWithConsent, ensureBorn } from './born.js';
 import { gitWritableOf } from './checkout-common.js';
@@ -17,6 +17,7 @@ import { installsWith } from './kept-install.js';
 import { pruneSlots } from './slots.js';
 import * as logging from '../core/log.js';
 import { createCancellation } from '../core/abort.js';
+import * as spawnOff from './spawn-off.js';
 import { execOff } from './spawn-off.js';
 import { onHost, ended } from './jail-fixture.js';
 import { DIRTY_AT_CUT } from './cut.js';
@@ -69,6 +70,32 @@ describe('worktree', () => {
       expect((await removeWorktree(w)).ok).toBe(true);
       expect(existsSync(w.path)).toBe(false);
     } finally { release(); await held; }
+  });
+
+  it('removes the checkouts of one repository one after another, beside another repository’s', async () => {
+    const [dir, other] = [await tempRepo(), await tempRepo()], check = join(await tempDir(), 'app');
+    const mine = [await cutIn(dir, 'first'), await cutIn(dir, 'second'), await cutIn(dir, 'third')], theirs = await cutIn(other, 'beside');
+    expect((await cutClosed(gitIn, dir, check, 'HEAD')).ok).toBe(true);
+    const run = spawnOff.execOff, begun = Promise.withResolvers<undefined>(), gone = Promise.withResolvers<undefined>(), most = new Map<string, number>(), going = new Map<string, number>();
+    const spy = vi.spyOn(spawnOff, 'execOff').mockImplementation(async (file, args, o) => {
+      const repo = args[1] ?? '';
+      if (args[args.indexOf('worktree') + 1] !== 'remove') return run(file, args, o);
+      const now = (going.get(repo) ?? 0) + 1;
+      going.set(repo, now);
+      most.set(repo, Math.max(now, most.get(repo) ?? 0));
+      // The first in the one repository lasts until the other's, begun after it, is gone: what could overlap does.
+      if (repo === dir) { begun.resolve(undefined); await gone.promise; }
+      try { return await run(file, args, o); } finally {
+        going.set(repo, (going.get(repo) ?? 0) - 1);
+        if (repo === other) gone.resolve(undefined);
+      }
+    });
+    try {
+      const ended = await Promise.all([...mine.map((w) => removeWorktree(w)), uncut(daemonGit, dir, check), begun.promise.then(() => removeWorktree(theirs))]);
+      expect(ended.map((r) => r.ok)).toEqual([true, true, true, true, true]);
+    } finally { begun.resolve(undefined); gone.resolve(undefined); spy.mockRestore(); }
+    expect([most.get(dir), most.get(other)]).toEqual([1, 1]);
+    expect([...mine.map((w) => w.path), check, theirs.path].filter((path) => existsSync(path))).toEqual([]);
   });
 
   it('refuses a checkout that is not clean before any work, naming what differs, and takes it back', async () => {

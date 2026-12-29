@@ -8,7 +8,7 @@ import { shellTyped } from '../core/shell-word.js';
 import { execOff } from './spawn-off.js';
 import { settle, unfaithfulForgetter } from './unfaithful.js';
 import { keptThrough, notKept, toLog, type Said } from './ignored-aside.js';
-import { daemonGit } from './daemon-git.js';
+import { daemonGit, removalTurn } from './daemon-git.js';
 import { gitIn } from './worktree.js';
 import { repoKey } from '../core/same-path.js';
 
@@ -60,7 +60,7 @@ export const added = async (repo: string, path: string, at: string, { how, cores
   const left = filled.ok ? await settle(path, (args, input) => inNew(path, args, input)) : filled;
   const refused = left.ok ? dirtyAtCut(left.value) : left.error;
   if (refused === null) return listed;
-  await gitIn(repo, ['worktree', 'remove', '--force', path]);
+  await removalTurn(repo, () => gitIn(repo, ['worktree', 'remove', '--force', path]));
   if (how[0] === '-b' && how[1] !== undefined) await gitIn(repo, ['branch', '-D', how[1]]);
   takenBackFor.add(refused);
   return err(refused);
@@ -103,14 +103,15 @@ const staysFor = (path: string, said: Said): Error => {
  *  could not hold goes with it (`unfaithful.ts`), and so does its record of what git ignored at its cut. **What git
  *  ignores that its task made is set aside first**, said to `said`, whether or not `how` holds `--force`: git deletes it
  *  either way without a word. Where it cannot be set aside, or git refuses, the checkout stays with it
- *  (`ignored-aside.ts keptThrough`). */
+ *  (`ignored-aside.ts keptThrough`). The turn holds that step too, so nothing is made between it and the removal
+ *  while another checkout goes. */
 export const removed = (repo: string, path: string, how: readonly string[], said: Said = toLog): Promise<Result<string, Error>> => {
   const run = unfaithfulForgetter(path).then(async (forget) => {
     if (!how.includes('--force') && (await holdsSubmodules(path))) return err(staysFor(path, said));
-    const gone = await keptThrough([path], said, async () => {
+    const gone = await removalTurn(repo, () => keptThrough([path], said, async () => {
       const r = await withAbort(tryCatch(() => execOff('git', ['-C', repo, 'worktree', 'remove', ...how, path], { maxBuffer: BUFFER_BYTES })), cancellationSignal());
       return r.ok ? ok(r.value.stdout.trim()) : err(r.error);
-    });
+    }));
     // Git's refusal is its caller's to say; what could not be kept is said here, where its task is known.
     if (!gone.ok && notKept(gone.error)) said(gone.error.message);
     if (gone.ok) await forget();

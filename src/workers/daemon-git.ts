@@ -43,7 +43,8 @@ import { paths, writeOwnerOnly } from '../core/paths.js';
 import { commonDirOf } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { writtenText } from './jail-written.js';
-import { spelledInside } from '../core/same-path.js';
+import { repoKey, spelledInside } from '../core/same-path.js';
+import { oneAtATime } from '../core/serialize.js';
 import { real, realBeside } from './jail.js';
 import { besideItself, foundOnDisk } from './jail-paths.js';
 import { execOff } from './spawn-off.js';
@@ -190,9 +191,17 @@ export const cutOwn = async (git: Run<string>, repo: string, dir: string, ref: s
   return laid.ok ? ok(pin) : err(laid.error.message);
 };
 
+/** **One removal at a time in a repository, however its path is spelled**: `git worktree remove` first reads the record of
+ *  every checkout, and dies where another removal deletes one as it reads. Never asked for inside another's turn, nor from
+ *  inside the repo's line at git, which a removal may wait for. */
+export const removalTurn = <T>(repo: string, work: () => Promise<T>): Promise<T> => {
+  const common = commonDirOf(repo);
+  return oneAtATime(`worktree remove:${repoKey(common.ok ? common.value : repo)}`, work);
+};
+
 /** That checkout removed, and its pin with it. */
 export const uncut = async <E>(git: Run<E>, repo: string, dir: string): Promise<Result<string, E>> => {
-  const gone = await git(repo, ['worktree', 'remove', '--force', dir]);
+  const gone = await removalTurn(repo, () => git(repo, ['worktree', 'remove', '--force', dir]));
   pins.delete(await besideItself(resolve(dir)));
   return gone;
 };

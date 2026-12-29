@@ -12,7 +12,7 @@ import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { isOurDaemon, living } from '../pid.js';
 import { log } from '../core/log.js';
-import { daemonGit, movePin, slotPin, takenInBeforeRemoval, worktreesPruned } from './daemon-git.js';
+import { daemonGit, movePin, removalTurn, slotPin, takenInBeforeRemoval, worktreesPruned } from './daemon-git.js';
 import { layOut } from './checkout-common.js';
 import { LOCKS, vacateInstalled } from './deps.js';
 import { lastMove } from './head.js';
@@ -173,7 +173,7 @@ export const checkoutsIn = (porcelain: string): readonly { readonly path: string
 /** A slot's checkout removed, its own objects taken into your store first. */
 const dropSlot = async (repo: string, path: string): Promise<void> => {
   await takenInBeforeRemoval(path, repo);
-  await gitIn(repo, ['worktree', 'remove', '--force', path]);
+  await removalTurn(repo, () => gitIn(repo, ['worktree', 'remove', '--force', path]));
 };
 
 /** Slots from earlier processes are noise: remove their checkouts — a detached one only once its daemon is gone — then

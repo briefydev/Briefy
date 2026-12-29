@@ -5,7 +5,7 @@ import { readdir, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { sleep } from '../core/time.js';
-import { daemonGit } from './daemon-git.js';
+import { daemonGit, removalTurn } from './daemon-git.js';
 import { notLink } from './jail-paths.js';
 import { ownerOf, THIS_FENCE, type Fence } from './owned.js';
 import { dropNoted, notedRepo } from './shared-checks.js';
@@ -50,7 +50,7 @@ const unusedSoon = async (copy: Copy, m: Fence): Promise<boolean> => {
  *  that holds a change or a file no commit has. */
 const dropped = async (copy: Copy): Promise<boolean> => {
   const repo = await notedRepo(copy.at);
-  if (!repo.ok || !(await daemonGit(repo.value, ['worktree', 'remove', join(copy.at, 'app')])).ok) return false;
+  if (!repo.ok || !(await removalTurn(repo.value, () => daemonGit(repo.value, ['worktree', 'remove', join(copy.at, 'app')]))).ok) return false;
   return (await tryCatch(() => dropNoted(copy.at))).ok;
 };
 
