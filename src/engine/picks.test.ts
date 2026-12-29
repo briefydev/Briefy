@@ -58,6 +58,7 @@ describe('picking the chat’s model while it answers', () => {
     const { fake, term, app, screen } = await driven((method) => (method === 'front.list' ? now() : method === 'front.select' ? made.promise : null));
     const reads = (): number => fake.calls.filter((m) => m === 'front.list').length;
     fake.emit(asStamped({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'why is it red' }, { seq: 1, repo: HERE }));
+    await until(() => app.state().screen.busy);
     const before = reads();
     term.feed('2');
     await until(() => fake.calls.includes('front.select'));
