@@ -4,6 +4,7 @@
 // validator and the next plan.
 import { isBlank } from './protocol.js';
 import { landedOn, settled, type Ears } from './read.js';
+import { isUnknownTab } from './tied.js';
 
 type Place = { readonly tabId: number; readonly url: string };
 
@@ -29,6 +30,10 @@ export const arrived = async (ears: Ears, to: Place, o: { readonly ms: number; r
   }
   return isBlank(url) ? null : url;
 };
+
+/** Why the hands are back on the tab behind the one they were on. */
+export const cameBack = (error: string, to: Place): string =>
+  `${isUnknownTab(error) ? 'the browser\'s extension was started anew and no longer knows the tab the page opened, which may still be open' : 'the tab closed'} — back on ${to.url}`;
 
 export const createFollow = (ears: Ears, first: number): Follow => {
   const visited = new Set([first]);
