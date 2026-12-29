@@ -1558,7 +1558,10 @@ When you open a CLI yourself, more of it is yours:
   second, as settings, and a task a limit holds names the command that lifts it. The board's details show a task's
   tokens over every run it has had, once a leg has spent: `Tokens 1.2M`. A browser goal the chat holds in a session
   on your API key checks the day before each request: a limit you set ends the goal, and at the default one a card asks once for
-  that goal. The request under way still ends, so a goal can pass the limit by one request.
+  that goal. The request under way still ends, so a goal can pass the limit by one request. A chat on the installed Codex
+  asks it before each turn what it is signed in with: on an API key the turn is booked at its model's price, or by its
+  tokens where the price is not known, and counts toward the day; where Codex does not say, it is booked without a price
+  and counts toward nothing.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
   `/resume`, or the open card, that lifts it. Until then it does not finish, its spending
