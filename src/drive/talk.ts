@@ -44,8 +44,16 @@ const numbered = ({ n, said }: Pick<Waiting<unknown>, 'n' | 'said'>): string => 
 const failureOf = (last: StreamEvent | null): string | null => last === null ? 'the model’s session ended without an answer' : last.type === 'error' ? last.message : null;
 const saysUsage = (e: StreamEvent): boolean => e.type === 'done' || (e.type === 'error' && e.usageObservation !== undefined && e.usageObservation.usage !== null);
 
+type Input<A> = z.ZodObject<{ message: z.ZodNumber; answer: z.ZodType<A> }>;
+const inputOf = <A>(tool: GoalTool<A>): Input<A> => z.object({ message: z.number().int(), answer: tool.shape });
+/** What a session of this tool is opened on. It is the same for every goal, so a session can be open before there is one. */
+export const openingOf = <A>(tool: GoalTool<A>): { readonly prefix: string; readonly tools: readonly ManagedTool[] } => {
+  const input = inputOf(tool);
+  return { prefix: `${tool.prompt}\n\n${RULE}`, tools: [{ name: MOVE_TOOL, description: tool.description, inputSchema: toJsonSchema(input), shape: input.shape, alwaysLoaded: true }] };
+};
+
 export const goalTalk = <A>(d: TalkDeps<A>): GoalTalk<A> & { readonly close: () => Promise<void> } => {
-  const input = z.object({ message: z.number().int(), answer: d.tool.shape }), prefix = `${d.tool.prompt}\n\n${RULE}`;
+  const input = inputOf(d.tool), { prefix, tools } = openingOf(d.tool);
   const stop = new AbortController(), late = new AbortController();
   let serial = 0, wordy = 0, over: string | null = null, closing: Promise<void> | null = null;
   let waiting: Waiting<A> | null = null, running: Promise<void> | null = null;
@@ -102,8 +110,7 @@ export const goalTalk = <A>(d: TalkDeps<A>): GoalTalk<A> & { readonly close: () 
     settle(ok({ move: answer.data.answer }));
     return hold(signal);
   };
-  const tool: ManagedTool = { name: MOVE_TOOL, description: d.tool.description, inputSchema: toJsonSchema(input), shape: input.shape, alwaysLoaded: true };
-  const session = d.open({ prefix, tools: [tool], dispatch });
+  const session = d.open({ prefix, tools, dispatch });
   let shut: Promise<void> | null = null;
   const shutSession = (): Promise<void> => shut ??= session.close();
 

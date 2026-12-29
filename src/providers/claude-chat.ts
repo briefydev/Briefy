@@ -56,6 +56,8 @@ const flagSettings = (o: ChatOptions, shell: Shell): readonly string[] => {
   const flags = { ...(Object.keys(env).length === 0 ? {} : { env }), ...(o.harness === undefined ? {} : windowGiven()) };
   return Object.keys(flags).length === 0 ? [] : ['--settings', JSON.stringify(flags)];
 };
+/** A session whose call waits has nobody to ask: each of its own tools passes the CLI's check by its full name, no other does. */
+const waitingTools = ({ waits, tools }: ChatOptions): readonly string[] => (waits === true ? ['--allowedTools', tools.map((t) => `mcp__briefy__${t.name}`).join(',')] : []);
 /** The person's own launch: the dial's mode, and Briefy's own tools past the CLI's check, since each asks by itself. */
 const modeArguments = ({ mode }: Shell): readonly string[] => (mode === undefined ? [] : ['--permission-mode', mode, '--allowedTools', 'mcp__briefy']);
 const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; readonly shell: Shell; readonly session: string | null }): readonly string[] => [
@@ -64,7 +66,7 @@ const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; rea
   ...(o.on === undefined ? ['--no-session-persistence'] : []), ...(project.session === null ? [] : ['--resume', project.session]),
   '--setting-sources', [...(o.harness?.options.settingSources ?? []), ...(project.trusted ? ['project', 'local'] : [])].join(','),
   ...toolArguments(o),
-  ...modeArguments(project.shell),
+  ...modeArguments(project.shell), ...waitingTools(o),
   '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
   ...harnessArguments(o, project.shell.said),
   ...flagSettings(o, project.shell),

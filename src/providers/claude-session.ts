@@ -397,7 +397,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     // Everything sent, cached or not, and the answer that joins it.
     heldTokens: (u) => u.input + u.cacheRead + u.cacheWrite + u.output,
     stream: (req, signal) => turn(t, req, signal),
-    ...steersInto(t, session), finish: async () => { await session.interrupt(); },
+    ...steersInto(t, session), finish: async () => { await session.interrupt(); }, gone: () => session.ended?.() === true,
     ...(session.commands === undefined ? {} : { commands: session.commands }),
     hears: (listener) => { t.hear = listener; },
     ...(opts.on === undefined ? {} : { saved: { named: (listener: NonNullable<Turn['named']>) => { t.named = listener; }, /** Failed once it takes no line again: whoever holds it opens another on what it saved. */ kept: () => Promise.resolve(t.poisoned || session.ended?.() === true ? 'failed' as const : 'new' as const) } }),
