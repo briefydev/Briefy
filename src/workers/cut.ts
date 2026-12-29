@@ -96,9 +96,9 @@ const staysFor = (path: string, said: Said): Error => {
   return new Error(why);
 };
 
-/** **`git worktree remove`, outside the repo's line at git.** It deletes every file of one checkout and that
- *  checkout's own entry in the store, nothing another command reads; on 1,000,000 files it took 61 to 95 s
- *  (2026-11-12, this machine), and every other git command for the repo waited behind it. Git's own refusal of a
+/** **`git worktree remove`, outside the repo's line at git.** It deletes every file of one checkout, which can
+ *  take minutes, and every other git command for the repo would wait behind it. It also deletes that checkout's record
+ *  in the store, which another removal reads, so removals take turns among themselves (`removalTurn`). Git's own refusal of a
  *  checkout holding uncommitted work is unchanged where `how` holds no `--force`. Its record of the paths it
  *  could not hold goes with it (`unfaithful.ts`), and so does its record of what git ignored at its cut. **What git
  *  ignores that its task made is set aside first**, said to `said`, whether or not `how` holds `--force`: git deletes it
