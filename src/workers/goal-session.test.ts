@@ -9,7 +9,7 @@ import { goalSessions, spareSession, type GoalSessions } from './goal-session.js
 
 const USED: StreamEvent = { type: 'done', usage: { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 1 };
 /** The session of a goal, whose model answers every message with the same end; `last`: what its stopped turn says. */
-const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly account?: () => string | null } = {}) => {
+const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly account?: () => string | null; readonly ends?: Promise<void> } = {}) => {
   const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], gone = { now: false };
   onTestFinished(() => { store.close(); });
   const sessions = goalSessions({ store, cwd: '/repo', spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
@@ -21,20 +21,33 @@ const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; 
       stream: () => { void answer('next', { message: 1, answer: { done: { answer: 'it is there' } } }); return events; },
       finish: () => { if (o.last !== undefined) events.push(o.last); events.close(); return Promise.resolve(); },
       gone: () => gone.now,
-      close: () => { ended.push('closed'); return Promise.resolve(); },
+      close: async () => { await o.ends; ended.push('closed'); },
     };
   } });
   const booked = () => { const rows = store.usage({ path: 'chat-browse:t1' }); return rows.ok ? rows.value.map((u) => [u.input, u.output, u.cacheKnown ?? true]) : rows; };
   return { sessions, opened, ended, booked, gone };
 };
+/** Sessions whose programs end only once `end` is called. */
+const slowToEnd = () => {
+  const ends = Promise.withResolvers<undefined>();
+  return { r: rig({ last: USED, roomy: () => true, ends: ends.promise }), end: () => { ends.resolve(undefined); } };
+};
 /** One goal from its first message to its end. */
-const goalOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL) => sessions.hold({ turnId: 't1', model, effort: 'low' }, async (drive) => {
+const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL) => sessions.hold({ turnId: 't1', model, effort: 'low' }, async (drive) => {
   const talk = await drive.converse?.(tool);
   if (talk?.ok !== true) return err('no conversation');
   const said = await talk.value.say({ text: 'the page' });
   await talk.value.close();
   return said.ok ? ok(said.value.move.done?.answer) : err(said.error.why);
 });
+/** What a goal leaves behind its result has had its moment. */
+const settled = (): Promise<void> => new Promise((done) => { setImmediate(done); });
+/** The same, with what a goal leaves behind its result done as well. */
+const goalOn = async (...on: Parameters<typeof heldOn>): ReturnType<typeof heldOn> => {
+  const result = await heldOn(...on);
+  await settled();
+  return result;
+};
 
 describe('the small session of a browser goal', () => {
   it('takes the CLI on the user’s own sign-in alone, and only where it is installed', () => {
@@ -95,6 +108,28 @@ describe('the small session of a browser goal', () => {
     expect(ended.length).toBe(opened.length);
   });
 
+  it('gives the result with its usage booked before the program has ended, and stops only once it has', async () => {
+    const { r, end } = slowToEnd();
+    expect(await goalOn(r.sessions)).toEqual(ok('it is there'));
+    expect([r.booked(), r.opened.length, r.ended.length]).toEqual([[[31, 7, true]], 1, 0]);
+    let stopped = false;
+    const stop = r.sessions.stop().then(() => { stopped = true; });
+    await settled();
+    expect(stopped).toBe(false);
+    end();
+    await stop;
+    // None is opened for a next goal once it is told to stop.
+    expect([r.opened.length, r.ended.length, r.booked()]).toEqual([1, 1, [[31, 7, true]]]);
+  });
+
+  it('opens a session of its own for a goal that comes while the last one’s program still ends, and leaves none over', async () => {
+    const { r, end } = slowToEnd(), said = [await goalOn(r.sessions), await goalOn(r.sessions)];
+    expect({ said, opened: r.opened.length, ended: r.ended, booked: r.booked() }).toEqual({ said: [ok('it is there'), ok('it is there')], opened: 2, ended: [], booked: [[31, 7, true], [31, 7, true]] });
+    end();
+    await r.sessions.stop();
+    expect(r.ended).toHaveLength(r.opened.length);
+  });
+
   it('gives a session back that no goal came for, and never uses one that ended by itself', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -104,6 +139,7 @@ describe('the small session of a browser goal', () => {
       await goalOn(r.sessions);
       expect([r.opened.length, r.ended.length]).toEqual([4, 3]);
       vi.runOnlyPendingTimers();
+      await settled();
       expect(r.ended).toHaveLength(4);
     } finally { vi.useRealTimers(); }
   });

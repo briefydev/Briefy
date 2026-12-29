@@ -66,6 +66,8 @@ export type OwnChrome = {
   readonly wire: () => Cdp | null;
   /** Which browser this is while it is up — the own Chrome's binary, the person's browser by name — else ''. */
   readonly browser: () => string;
+  /** Whether it reports the files its pages save. */
+  readonly reportsFiles: () => boolean;
   readonly stop: () => Promise<void>;
 };
 
@@ -177,7 +179,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   /** The last browser on its way out: the next one waits, as the two share a profile. */
   let leaving: Promise<unknown> = Promise.resolve();
   /** The calls under way, and whether the person opened it themselves (`/browser open`): it stays until they close it. */
-  let calling = 0, opened = false;
+  let calling = 0, opened = false, reportsFiles = false;
   /** Tab numbers go on from one browser to the next, so a number from before never names another caller's tab. */
   let numbered = 0;
   /** The sign-ins that would go with a browser let go unasked, for the next one. */
@@ -295,6 +297,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     if (tab.ok) l.readers.set(caller, tab.value);
     await signedInAgain(l);
     const refused = await allowDownloads(l.up.cdp);
+    reportsFiles = refused === '';
     if (refused !== '') d.log(`browser: ${l.browser} will not save or report downloads — ${refused}`);
     return tab;
   };
@@ -377,6 +380,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     tabs: () => live?.tabs.size ?? 0,
     wire: () => live?.up.cdp ?? null,
     browser: () => live?.browser ?? '',
+    reportsFiles: () => reportsFiles,
     stop: async () => {
       carried = [];
       await (live === null ? leaving : letGo(live));

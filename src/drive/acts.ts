@@ -74,7 +74,9 @@ const wentOf = (text: string, seen: Pick<Seen, 'before' | 'after'>): Expected =>
   if (places(seen.before.look, text) === 0) return { proves: `"${text}" was not on the page before the act` };
   return places(seen.after.look, text) === 0 ? 'met' : 'not';
 };
-const expectedOf = (s: ActStep, seen: Pick<Seen, 'before' | 'after'>): readonly Expected[] => [...(s.expect === undefined ? [] : [cameOf(s.expect, seen)]), ...(s.gone === undefined ? [] : [wentOf(s.gone, seen)])];
+/** On a page that cannot be read every text is missing, and the lines are not the site's. */
+const UNREAD_AFTER: Expected = { proves: 'the page after it could not be read' };
+const expectedOf = (s: ActStep, seen: Pick<Seen, 'before' | 'after'>): readonly Expected[] => seen.after.look.unread === true && (s.expect ?? s.gone) !== undefined ? [UNREAD_AFTER] : [...(s.expect === undefined ? [] : [cameOf(s.expect, seen)]), ...(s.gone === undefined ? [] : [wentOf(s.gone, seen)])];
 
 /** Every ref a step puts input on, and every point of the view it names by itself. */
 type Aim = { readonly ref?: string | undefined; readonly x?: number | undefined; readonly y?: number | undefined };

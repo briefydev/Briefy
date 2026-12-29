@@ -32,6 +32,25 @@ describe('the tests nearest a change', () => {
     expect(graph.has('vitest')).toBe(false);
   });
 
+  it('reads vi.importActual, a template as every file that fits it, and the extension’s build as all it is built from', () => {
+    const build = ['extension', 'dist'].join('/');
+    const files: Readonly<Record<string, string>> = {
+      'extension/one.ts': '', 'extension/shown.css': '', 'extension/safari/app.html': '', 'src/core/hub.ts': '',
+      'src/browser/loaded.test.ts': 'const load = (name: string) => vi.importActual<Extension>(`../../extension/${name}.ts`);',
+      'src/core/hub.test.ts': `await vi.importActual('./hub.js');`,
+      'src/core/any.test.ts': 'await import(`./${name}.js`);',
+      'src/evals/stand.ts': `const EXTENSION = resolve('${build}');`,
+      'src/browser/page.test.ts': `import { onStand } from '../evals/stand.js';`,
+      'src/clients/look.test.ts': `readFileSync('extension/shown.css', 'utf8');`,
+    };
+    const g = importersOf(Object.keys(files), (f) => files[f] ?? '');
+    const near = (f: string): readonly string[] => nearTests([f], g, (k) => k in files, { max: 10, ms: Infinity, durations: new Map(), estimate: 1 }).picked;
+    expect(near('extension/one.ts')).toEqual(['src/browser/loaded.test.ts', 'src/browser/page.test.ts']);
+    expect(near('extension/shown.css')).toEqual(['src/clients/look.test.ts', 'src/browser/page.test.ts']);
+    expect(near('extension/safari/app.html')).toEqual([]);
+    expect([...near('src/core/hub.ts')].sort()).toEqual(['src/core/any.test.ts', 'src/core/hub.test.ts']);
+  });
+
   it('puts a changed test first, then the changed file’s twin, then its importers, then theirs', () => {
     const { picked, left } = nearTests(['src/alone.test.ts', 'src/ui/leaf.ts'], graph, known, { max: 10, ms: Infinity, durations: new Map(), estimate: 1 });
     expect(picked).toEqual(['src/alone.test.ts', 'src/ui/leaf.test.ts', 'src/ui/panel.test.ts']);

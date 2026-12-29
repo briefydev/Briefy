@@ -71,7 +71,7 @@ const driven = async (name: string, play: Play, link: () => Backend) => {
 onHost('drives each practice page to what was asked, done once', async () => {
   const plays = Object.entries(PLAYS).filter(([name]) => process.env['PRACTICE_PAGES']?.split(',').includes(name) ?? true);
   const ended: { readonly page: string; readonly done: boolean; readonly took: readonly unknown[] }[] = [];
-  const again: Again[] = [], said: string[] = [], looked: (readonly unknown[])[] = [];
+  const again: Again[] = [], said: string[] = [], looked: (readonly unknown[])[] = [], late: string[] = [];
   await onStand('practice', servePractice, (s, _chrome, f) => [...plays.map(([name, play]) => [name, async () => {
     const { goals, log, model } = await driven(name, play, () => s.link());
     const visit = () => goals.do(play.line, `${f.origin}/${name}`);
@@ -93,10 +93,15 @@ onHost('drives each practice page to what was asked, done once', async () => {
     looked.push(await takenSince(f.took, name, before, LOOKING_ACTS));
     said.push(`a second goal that only looks:\n${log.join('\n')}`);
     return held([['the page took the act', looked[0]?.length !== 0]]);
-  }] as const)]);
+  }] as const), ['nothing came late', () => {
+    const counted = (name: string): number => [...ended, ...again].reduce((n, e) => n + (e.page === name ? e.took.length : 0), 0) + (name === LOOKED_AGAIN.page ? looked.flat().length : 0);
+    late.push(...plays.flatMap(([name]) => (f.took(name).length === counted(name) ? [] : [name])));
+    return Promise.resolve(held([['no page took an act after its goals were judged', late.length === 0]]));
+  }] as const]);
   const drivable = plays.filter(([name]) => !UNFINISHED.has(name)), all = said.join('\n\n');
   expect.soft(ended.filter((e) => !UNFINISHED.has(e.page)), all).toEqual(drivable.map(([name, play]) => ({ page: name, done: true, took: [play.want] })));
   expect.soft(again.filter((e) => !TAKES_ANOTHER.has(e.page)), all).toEqual(drivable.filter(([name]) => !TAKES_ANOTHER.has(name)).map(([name, play]) => ({ page: name, kept: !NOT_KEPT.has(name), calls: NOT_KEPT.get(name) ?? HEALED.get(name) ?? 0, done: true, took: [play.want] })));
+  expect.soft(late, all).toEqual([]);
   // Those below fail once a page works: its entry above then goes.
   expect.soft(looked, all).toEqual(plays.flatMap(([name, play]) => (name === LOOKED_AGAIN.page ? [Array.from({ length: LOOKING_ACTS }, () => play.want)] : [])));
   expect.soft(again.filter((e) => TAKES_ANOTHER.has(e.page)).map((e) => [e.page, e.took]), all).toEqual([...TAKES_ANOTHER].filter(([name]) => plays.some(([played]) => played === name)));

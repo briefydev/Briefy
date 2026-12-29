@@ -17,6 +17,7 @@ import { ownLaunch } from '../tools/own-launch.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
 import { heldInPlan, plannedTurn } from '../tools/planning.js';
 import { saidAsYou } from '../tools/as-you.js';
+import { passedOn } from '../tools/whole-answer.js';
 import { ownCommands } from '../tools/own-shell.js';
 import { asksFirst, skippedRead } from '../tools/weighed.js';
 import { sessionSandbox } from '../tools/sandbox.js';
@@ -52,10 +53,8 @@ export const keepNow = (path: string): Copy | undefined => {
 const onTypedLine = (ctx: ToolContext): boolean => personTyped(ctx) && (ctx.turnLine ?? '') !== '';
 /** Whose turn a call is on. The line is spent as its turn ends: a turn the CLI starts itself after it is nobody's, but in
  *  the person's own session, which takes no turn of anyone else's. */
-const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] => {
-  const remote = ctx.turnDoor === 'remote';
-  return { remote, theirs: (ctx.asYou === true && !remote) || onTypedLine(ctx) };
-};
+const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] =>
+  ({ remote: ctx.turnDoor === 'remote', theirs: (ctx.asYou === true && ctx.turnDoor !== 'remote') || onTypedLine(ctx) });
 
 export const createOwnDoor = (o: { readonly permits: Permits; readonly context: () => ToolContext; readonly turn?: () => string }): OwnDoor => {
   const open = new Map<string, Open>();
@@ -109,7 +108,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     question: (text, options, signal, several) => askPerson(text, options, { ctx: o.context(), signal, several }),
     held: (tool, input) => heldInPlan(tool, input, o.context()),
     plan: (plan, file) => askPlan(plan, file, o.context()), secret: (text) => askPerson(text, [], { ctx: o.context(), secret: true }), theirs: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal, theirs: true }),
-    waited: cards.waited, over: cards.over, left: cards.left,
+    waited: cards.waited, over: cards.over, left: cards.left, answered: () => passedOn(o.context()),
     sandbox: (also) => sessionSandbox(o.context, cards, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, onTurn(o.context()))),
     seen: (id, call, shown) => {
