@@ -2,6 +2,7 @@
 // that came, a read is made again there, and nothing that was sent is sent twice.
 import { expect } from 'vitest';
 import { err } from '../core/result.js';
+import { sleep } from '../core/time.js';
 import type { Acted, ActStep, FullLook } from '../drive/hands.js';
 import { serveApp, type Fixture } from '../evals/app-fixture.js';
 import { onStand, type Cases, type Eyes } from '../evals/browser-stand.js';
@@ -15,8 +16,9 @@ import { stopped, TURN_STOPPED } from './read.js';
 
 /** A frame whose document is long in coming holds a read of the page up for up to a second: the page leaves in it. */
 const HELD_MS = 3000, LEAVES_MS = 400;
-const page = (visit: number, dead: string): string => `<!doctype html><title>Shop</title><main><h1>Visit ${String(visit)}</h1><button id="next">Next</button> <button id="later">Later</button> <button id="reload">Reload</button> <button id="drop">Drop</button> <a href="${dead}">Dead</a><iframe id="inner" src="/inner" title="Inner"></iframe></main><script>
+const page = (visit: number, dead: string): string => `<!doctype html><title>Shop</title><main><h1>Visit ${String(visit)}</h1><button id="next">Next</button> <button id="later">Later</button> <button id="ask">Ask</button> <button id="reload">Reload</button> <button id="drop">Drop</button> <a href="${dead}">Dead</a><iframe id="inner" src="/inner" title="Inner"></iframe></main><script>
 const leave = (how) => { const f = document.createElement('iframe'); f.src = '/held'; document.body.append(f); setTimeout(how, ${String(LEAVES_MS)}); };
+document.querySelector('#ask').addEventListener('click', () => { setTimeout(() => { if (!confirm('Delete it?')) document.querySelector('h1').textContent = 'Kept'; }, ${String(LEAVES_MS)}); });
 document.querySelector('#next').addEventListener('click', () => { location.href = '/next'; });
 document.querySelector('#later').addEventListener('click', () => { leave(() => { location.href = '/next'; }); });
 document.querySelector('#reload').addEventListener('click', () => { leave(() => { location.reload(); }); });
@@ -55,7 +57,14 @@ const leftUnder = async (tab: Driven, name: string, { served, shows, times = 1 }
 const adding = (ms: number): string => `await new Promise((r) => setTimeout(r, ${String(ms)})); document.querySelector("h1").after(Object.assign(document.createElement("button"), { textContent: "Added" })); return document.querySelectorAll("button").length;`;
 const addedIn = (look: FullLook): number => look.all.filter((l) => l.includes('"Added"')).length;
 
-const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
+/** `ends`: whether the browser lets Briefy end what runs in a page; elsewhere the tab of a frozen one is closed. */
+/** Chrome can go on with a program after its tab is closed, and put a later page of the site into the same process: these have a browser of their own. */
+const FROZEN = ['code that never lets go of the page', 'code that keeps the page after a wait', 'code of a stopped goal that never lets go'];
+const LEAVING = [
+  'code that goes to another page', 'code whose answer was lost', 'code of a stopped goal, for the next goal in its tab', 'a dialog in a tab the user looks at', 'a click that goes to another page',
+  'a page that leaves as it is read after a click', 'a page that loads itself again as it is read', 'a frame that is removed as the page is read', 'an address that cannot be reached', 'a tab that is closed',
+];
+const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: readonly string[] }): Cases<Eyes, Shop> => (s, _chrome, f) => {
   const opened = async (does: (tab: Driven) => Promise<void>): Promise<ReturnType<typeof held>> => {
     const tab = await openTab(s.link(), `${f.origin}/`);
     if (!tab.ok) throw new Error(tab.error);
@@ -63,10 +72,10 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
     return held([['the page left', true]]);
   };
   /** Tabs of one caller whose next answer from code is lost once `loses` was called, the program itself gone out. */
-  const cutOff = async (does: (o: { readonly open: (path: string, signal: AbortSignal) => Promise<Driven>; readonly loses: (then?: () => void) => void; readonly waited: readonly string[] }) => Promise<void>): Promise<ReturnType<typeof held>> => {
+  const cutOff = async (does: (o: { readonly open: (path: string, signal: AbortSignal, show?: boolean) => Promise<Driven>; readonly loses: (then?: () => void) => void; readonly waited: readonly string[] }) => Promise<void>): Promise<ReturnType<typeof held>> => {
     const link = s.link(), tabs: Driven[] = [], waited: string[] = [];
     let losing: (() => void) | null = null;
-    const open = async (path: string, signal: AbortSignal): Promise<Driven> => {
+    const open = async (path: string, signal: AbortSignal, show = false): Promise<Driven> => {
       const tab = await openTab({ ...link, ask: (call, o) => {
         const got = link.ask(call, o), then = losing;
         if (then === null || call.type !== 'cdp' || call.params?.['awaitPromise'] !== true) return got;
@@ -74,18 +83,28 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
         then();
         // A stop lets go of an answer that is still to come.
         return stopped(signal) ? got : Promise.resolve(err('the answer was lost'));
-      } }, `${f.origin}${path}`, { caller: 'cut-off', signal, waiting: (said) => { waited.push(said); } });
+      } }, `${f.origin}${path}`, { caller: 'cut-off', signal, show, waiting: (said) => { waited.push(said); } });
       if (!tab.ok) throw new Error(tab.error);
       tabs.push(tab.value);
       return tab.value;
     };
     // The debugger is on the tab before an answer is lost.
-    const first = async (path: string, signal: AbortSignal): Promise<Driven> => { const tab = await open(path, signal); if (tabs.length === 1) await made(tab, () => ({ step: 'code', js: 'return 1' })); return tab; };
+    const first = async (path: string, signal: AbortSignal, show = false): Promise<Driven> => { const tab = await open(path, signal, show); if (tabs.length === 1 && !show) await made(tab, () => ({ step: 'code', js: 'return 1' })); return tab; };
     try { await does({ open: first, waited, loses: (then = () => undefined) => { losing = then; } }); } finally { for (const tab of tabs) tab.close(); }
     return held([['the code ran once', true]]);
   };
+  /** The goal goes on in the page where that can be freed, and the next goal has one that works. */
+  const frozenBy = (js: string): ReturnType<typeof cutOff> => cutOff(async ({ open }) => {
+    const signal = new AbortController().signal, tab = await open('/', signal), did = await made(tab, () => ({ step: 'code', js }));
+    const [code] = did.receipts;
+    // What it did before it was ended is not known: it is never told as nothing.
+    expect(code?.outcome).toBe('unknown');
+    expect(ends && code !== undefined && 'why' in code ? code.why : did.lost).toContain(ends ? 'what ran in it was ended' : 'its tab was closed');
+    expect([did.lost === undefined, did.look.where, tab.code.runs()]).toEqual([ends, `${f.origin}/`, false]);
+    expect(linesOf(await seen(await open('/next', signal)))).toContain('Arrived');
+  });
   const arrival = { kind: 'page', url: `${f.origin}/next` };
-  return [
+  const all: ReturnType<Cases<Eyes, Shop>> = [
     ['code that goes to another page', () => opened(async (tab) => {
       const before = f.arrivals(), did = await made(tab, () => ({ step: 'code', js: 'location.href = "/next"; await new Promise(() => undefined);' }));
       expect(did.receipts).toMatchObject([{ outcome: 'unknown', events: [arrival] }]);
@@ -112,6 +131,20 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
       expect(addedIn(await seen(next))).toBe(addedIn(basis) + 1);
       const other = await open('/next', new AbortController().signal);
       expect(other.left).toBeUndefined();
+    })],
+    ['code that never lets go of the page', () => frozenBy('for (;;) {}')],
+    ['code that keeps the page after a wait', () => frozenBy('await new Promise((r) => setTimeout(r, 100)); for (;;) {}')],
+    ['code of a stopped goal that never lets go', () => cutOff(async ({ open }) => {
+      const stop = new AbortController(), tab = await open('/', stop.signal), basis = await seen(tab);
+      setTimeout(() => { stop.abort(); }, LEAVES_MS);
+      await tab.act([{ step: 'code', js: 'for (;;) {}' }], basis);
+      expect(linesOf(await seen(await open('/next', new AbortController().signal)))).toContain('Arrived');
+    })],
+    ['a dialog in a tab the user looks at', () => cutOff(async ({ open }) => {
+      const tab = await open('/', new AbortController().signal, true), look = await seen(tab);
+      expect(await tab.run([{ step: 'click', ref: refOf(look, 'Ask') }], look)).toMatchObject({ ok: true, value: { error: '' } });
+      await sleep(LEAVES_MS * 2);
+      expect([linesOf(await seen(tab)).includes('Kept'), tab.tabId]).toEqual([true, look.kept.tabId]);
     })],
     ['a click that goes to another page', () => opened(async (tab) => {
       const before = f.arrivals(), did = await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Next') }));
@@ -141,16 +174,16 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
       expect((await tab.look()).ok).toBe(false);
     })],
   ];
+  return all.filter(([name]) => names.includes(name));
 };
 
 onHost.each([
-  { backend: 'the extension', run: () => onStand('page-left', served, cases) },
-  { backend: 'Briefy\'s own window', run: () => onOwnChrome('page-left', served, cases) },
-])('a page that leaves while it is worked in or read is gone on with in the one that came, in $backend', async ({ run }) => {
+  { what: 'a page that leaves while it is worked in or read is gone on with in the one that came', names: LEAVING },
+  { what: 'a page that code keeps busy does not hold up the goal or the next one', names: FROZEN },
+].flatMap((group) => [
+  { ...group, backend: 'the extension', run: () => onStand('page-left', served, casesWhere({ ends: false, names: group.names })) },
+  { ...group, backend: 'Briefy\'s own window', run: () => onOwnChrome('page-left', served, casesWhere({ ends: true, names: group.names })) },
+]))('$what, in $backend', async ({ names, run }) => {
   const groups = await run();
-  expect(groups.flatMap((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual([
-    ['code that goes to another page', true], ['code whose answer was lost', true], ['code of a stopped goal, for the next goal in its tab', true], ['a click that goes to another page', true], ['a page that leaves as it is read after a click', true],
-    ['a page that loads itself again as it is read', true], ['a frame that is removed as the page is read', true],
-    ['an address that cannot be reached', true], ['a tab that is closed', true],
-  ]);
-}, 180_000);
+  expect(groups.flatMap((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual(names.map((name) => [name, true]));
+}, 600_000);

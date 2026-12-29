@@ -7,6 +7,7 @@ import { GOAL } from '../core/budgets.js';
 import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
+import { isThawed } from './frozen.js';
 import { isRecord, type Debug, type Params } from './hand-acts.js';
 
 /** How long a program that still runs is waited for once its answer did not come, and again before the next act. */
@@ -66,7 +67,7 @@ type End = { readonly is: 'ended'; readonly said: Result<string, string> } | { r
 const ended = (said: Result<string, string>): End => ({ is: 'ended', said });
 const asked = async (p: Program): Promise<End> => {
   const got = await p.debug('Runtime.evaluate', { expression: askedFor(p.name), returnByValue: true }, undefined, { looks: true });
-  if (!got.ok) return { is: 'unheard', why: got.error };
+  if (!got.ok) return isThawed(got.error) ? ended(err(got.error)) : { is: 'unheard', why: got.error };
   const threw = thrownIn(got.value.result), end = valueIn(got.value.result);
   if (threw !== null) return ended(err(threw));
   if (!isRecord(end)) return { is: 'unheard', why: 'no answer of its own came back' };
@@ -124,6 +125,10 @@ export const pageCode = (o: { readonly tab: () => number; readonly debug: (tabId
         drop(tabId, p.name);
         await forget(p);
         return answerOf(thrownIn(ran.value.result), valueIn(ran.value.result));
+      }
+      if (isThawed(ran.error)) {
+        drop(tabId, p.name);
+        return ran;
       }
       const end = await endOf(p, holdMs);
       if (end.is === 'ended') return end.said;
