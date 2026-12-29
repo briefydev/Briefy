@@ -7,7 +7,8 @@ import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Acted, ActStep, FullLook, Look } from '../drive/hands.js';
-import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
+import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs, type Cases } from '../evals/browser-stand.js';
+import { onOwnChrome } from '../evals/own-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
 import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
 import { serveApp } from '../evals/app-fixture.js';
@@ -615,6 +616,9 @@ onHost('descendant names preserve content order, composed children and stale-cli
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(3);
         expect(await pressOwn()).toMatchObject({ ok: true, value: { done: 1 } });
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
+        // The control goes by the old one's ref from then on, and is still not the one the user's word was for.
+        for (const does of ['pays', 'removes'] as const) expect(ranError(await pressOwn({ does }))).toContain('original target is no longer in this document');
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
         await drawnAgain("const twin = next.cloneNode(true); twin.id = 'twin'; next.after(twin);");
         expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
         await drawnAgain("document.querySelector('#twin').remove(); next.setAttribute('aria-label', 'Another label');");
@@ -625,7 +629,7 @@ onHost('descendant names preserve content order, composed children and stale-cli
         expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
         // Expiry is bounded and safe, even when the original target's words have not changed.
-        for (let read = 0; read < 32; read += 1) expect((await tab.look()).ok).toBe(true);
+        for (let read = 0; read < 128; read += 1) expect((await tab.look()).ok).toBe(true);
         const expired = await tab.run([{ step: 'click', ref: named('ordered').ref }], initial.value);
         expect(expired).toMatchObject({ ok: true, value: { done: 0 } });
         expect(ranError(expired)).toContain('original observation is missing, expired, or belongs to another document');
@@ -830,7 +834,7 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['paid', true], ['shown', true], ['wordy', true], ['late', true]]);
 }, 120_000);
 
-const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <p id="count">0 items</p>
+const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <button id="again">Again</button> <p id="count">0 items</p>
 <label>City <input id="city"></label><button id="ask">Remove</button> <a href="/next">Next</a>
 <div id="track" style="position:relative;width:400px;height:20px;background:#ddd"><div id="thumb" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10" style="position:absolute;left:32px;width:16px;height:20px;background:#333"></div></div></main>`, `window.added = 0;
 document.querySelector('#add').addEventListener('click', () => { window.added += 1; setTimeout(() => { document.querySelector('#count').textContent = window.added + ' items'; }, 300); });
@@ -839,8 +843,8 @@ const thumb = document.querySelector('#thumb'), track = document.querySelector('
 thumb.addEventListener('pointerdown', (e) => { thumb.setPointerCapture(e.pointerId); });
 thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.pointerId)) return; const v = Math.round((e.clientX - track.getBoundingClientRect().left) / 4); thumb.setAttribute('aria-valuenow', String(v)); thumb.style.left = (v * 4 - 8) + 'px'; });`);
 
-onHost('each act of a batch is answered with what the page did, and made once', async () => {
-  const groups = await onStand('page-acts', () => serveApp({ routes: { '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } }), (s, chrome, f) => [['acts', async () => {
+const serveActs = () => serveApp({ routes: { '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
+const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof serveActs>>> = (s, chrome, f) => [['acts', async () => {
     const { tab, page } = await openedFixture(s, chrome, f.origin, 'acts');
     try {
       const seen = async (): Promise<FullLook> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value; };
@@ -861,6 +865,13 @@ onHost('each act of a batch is answered with what the page did, and made once', 
       });
       expect(slid.receipts[0]?.note).toMatch(/^its value is "40" now, and it stands at x \d+, y \d+/u);
 
+      // A page that draws a control again while the act is thought over leaves the one it drew, however often it was read since.
+      const before = await seen(), again = before.kept.refs.find((r) => r.name === 'Again')?.ref ?? '';
+      for (let read = 0; read < 40; read += 1) await seen();
+      await evaluate(chrome, page, `(() => { const old = document.querySelector('#again'), next = old.cloneNode(true); next.onclick = () => { window.again = (window.again ?? 0) + 1; next.textContent = 'Again, done'; }; old.replaceWith(next); })()`);
+      const redrawn = await tab.act([{ step: 'click', ref: again }], before);
+      expect([redrawn.ok ? redrawn.value.receipts.map((r) => [r.outcome, 'why' in r ? r.why : '']) : redrawn.error, await evaluate(chrome, page, 'window.again')]).toEqual([[['changed', '']], 1]);
+
       const boxed = await made((ref) => [{ step: 'click', ref: ref('Remove') }, { step: 'dialog', answer: 'accept' }, { step: 'click', ref: ref('Add') }]);
       expect([boxed.receipts.map((r) => r.outcome), boxed.receipts[0]?.events]).toEqual([['changed', 'changed'], [{ kind: 'dialog', type: 'confirm', text: 'Remove all?' }]]);
       expect(boxed.look.all.some((l) => l.includes('none left'))).toBe(true);
@@ -873,7 +884,12 @@ onHost('each act of a batch is answered with what the page did, and made once', 
       expect(left.page.lines.join()).toContain('Arrived');
       return held([['acts', true]]);
     } finally { tab.close(); }
-  }]]);
+  }]];
+onHost.each([
+  { backend: 'the extension', run: () => onStand('page-acts', serveActs, actsCases) },
+  { backend: 'Briefy\'s own window', run: () => onOwnChrome('page-acts', serveActs, actsCases) },
+])('each act of a batch is answered with what the page did, and made once, in $backend', async ({ run }) => {
+  const groups = await run();
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['acts', true]]);
 }, 120_000);
 

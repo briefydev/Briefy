@@ -66,7 +66,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const mirror = (): Mirror | null => {
     const call = markOf(MIRROR, ['elementOf', 'find', 'coverOf', 'changed']);
     const guard = (v: unknown): Guard | null => isRecord(v) && Object.values(v).every((x) => typeof x === 'string') ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) : null;
-    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), heirOf: (n) => (n.observation === undefined || KEPT.has(n.does ?? '') ? null : asElement(call('heirOf', [n.ref, n.observation]))), find: (role, name) => { const v = call('find', [role, name]); return asElement(v) ?? { same: isRecord(v) && v['same'] === true, said: isRecord(v) ? asLine(v['said']) ?? '' : '' }; }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])) };
+    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), heirOf: (n) => (n.observation === undefined || KEPT.has(n.does ?? '') ? null : asElement(call('heirOf', [n.ref, n.observation]))), replaced: (n) => n.observation !== undefined && KEPT.has(n.does ?? '') && call('tookOver', [n.ref, n.observation]) === true, find: (role, name) => { const v = call('find', [role, name]); return asElement(v) ?? { same: isRecord(v) && v['same'] === true, said: isRecord(v) ? asLine(v['said']) ?? '' : '' }; }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])) };
   };
   const settle = (): Settle | null => {
     const call = markOf(SETTLE, ['acting', 'acted', 'placed', 'scrolled', 'settled', 'quiet']);
@@ -84,7 +84,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   /** The element a step's ref names, while the page still has it — and, for an act on it, while it still means
    *  what the snapshot listed (T46): one that means something else now is nobody's, and the error says what moved. */
   const byRef = (ref: string, m: Mirror, o: { readonly guarded: boolean }, { observation, ...n }: Named): Found | null => {
-    const el = m.elementOf(ref) ?? m.heirOf({ ...n, ref, observation });
+    const el = m.replaced({ ...n, ref, observation }) ? null : m.elementOf(ref) ?? m.heirOf({ ...n, ref, observation });
     if (el === null && observation !== undefined) return { el: null, error: `${ref}${CHANGED}the original target is no longer in this document` };
     const moved = el === null || (!o.guarded && observation === undefined) ? null : m.changed(ref, el, observation);
     if (moved !== null) return { el: null, error: `${ref}${CHANGED}${moved}` };

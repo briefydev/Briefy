@@ -371,7 +371,9 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     const why = callOn(GUARDS, 'changed', [ref, currentGuard(el), observation]);
     return why === null || typeof why === 'string' ? why : 'the original observations are not available in this document';
   };
-  Reflect.set(globalThis, MARK, { elementOf, entryOf, find, coverOf, changed, nameOf: accessibleName, currentGuard, heirOf: (ref: string, observation: string): unknown => callOn(GUARDS, 'heir', [ref, observation, listed('interactive', { words: true }).map((el) => ({ el, guard: currentGuard(el), paid: paidOf(el) }))]) });
+  /** The control that took a gone one's place takes its ref too: whatever acts on it next finds it by that. */
+  const heirOf = (ref: string, observation: string): Element | null => { const el = asElement(callOn(GUARDS, 'heir', [ref, observation, listed('interactive', { words: true }).map((x) => ({ el: x, guard: currentGuard(x), paid: paidOf(x) }))])); if (el !== null) refs.set(el, ref); return el; };
+  Reflect.set(globalThis, MARK, { elementOf, entryOf, find, coverOf, changed, nameOf: accessibleName, currentGuard, heirOf, tookOver: (ref: string, observation: string): unknown => callOn(GUARDS, 'tookOver', [ref, observation]) });
 
   /** A geometry read may validate a planned target, but cannot replace the meaning it was chosen for. */
   const observedSnapshot = (filter: 'interactive' | 'all', o: Omit<Asked, 'bound'>, bindings: unknown): Answer => {
