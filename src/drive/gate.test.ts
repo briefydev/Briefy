@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Ref } from '../browser/protocol.js';
-import { filesUnasked, gated, targetOf } from './gate.js';
+import { filesUnasked, gated, paysOf, targetOf } from './gate.js';
 import type { Look } from './hands.js';
 import type { PlanStep } from './plan.js';
 import type { Does } from './steps.js';
@@ -22,6 +22,15 @@ describe('what a step will hit, read before it runs', () => {
     const icon = look();
     const drawn: Look = { ...icon, kept: { ...icon.kept, lines: [...icon.kept.lines, 'button "Delete" [e7] red icon, header top-right'] } };
     expect(targetOf([{ step: 'click', name: 'red icon top-right' }], 0, drawn)).toBe('button "Delete" [e7] red icon, header top-right');
+  });
+
+  it('a row the list had no room for is read by its line too, and pays by the page\'s own fact', () => {
+    const { kept } = look(), cut: Look = { ...look(), kept: { ...kept, payment: true }, all: [...kept.lines, 'button "Order" [e9]'] };
+    // Its words also match a listed row, and a point by pixels may land on it unseen.
+    const steps: readonly PlanStep[] = [{ step: 'click', ref: 'e9' }, { step: 'click', name: 'order' }, { step: 'pointer', path: [{ x: 50, y: 120 }] }];
+    expect(steps.map((s) => targetOf([s], 0, cut))).toEqual(['button "Order" [e9]', 'button "Place order" [e3] · button "Order" [e9]', 'button "Place order" [e3]']);
+    expect(steps.map((s) => paysOf([s], 0, cut))).toEqual([true, true, true]);
+    expect(paysOf([{ step: 'click', ref: 'e3' }], 0, cut)).toBe(false);
   });
 
   it('a hand\'s pointer is read at every point: an element\'s line, or the smallest box a pixel lands in', () => {

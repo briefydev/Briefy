@@ -30,7 +30,7 @@ const recorder = (o: { readonly results?: Record<string, Record<string, unknown>
   return { debug, sent };
 };
 /** Hands no act here may use. */
-const UNASKED: Pick<HandDeps, 'code' | 'picture'> = { code: () => Promise.reject(new Error('no code is run')), picture: () => Promise.reject(new Error('no picture is asked for')) };
+const UNASKED: Pick<HandDeps, 'code' | 'find' | 'picture'> = { find: () => Promise.reject(new Error('nothing is looked for')), code: () => Promise.reject(new Error('no code is run')), picture: () => Promise.reject(new Error('no picture is asked for')) };
 /** Every command of a pointer carried from one of the page's own draggables, the browser handing its drag over (`events`) or not. */
 const fromDraggable = async (events: Record<string, Record<string, unknown> | null>): Promise<readonly Sent[]> => {
   const r = recorder({ results: { 'Runtime.evaluate': { result: { value: true } } }, events });

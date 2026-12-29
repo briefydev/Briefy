@@ -29,7 +29,7 @@ export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number
 
 /** The same act this often with no effect, and the goal is going nowhere. */
 const SAME_ACT = 3;
-const LOOKS: ReadonlySet<PlanStep['step']> = new Set(['wait', 'expect', 'picture', 'ask']);
+const LOOKS: ReadonlySet<PlanStep['step']> = new Set(['wait', 'expect', 'find', 'picture', 'ask']);
 const NO_EFFECT: ReadonlySet<Receipt['outcome']> = new Set(['failed', 'held', 'nothing changed', 'not as expected']);
 export const noEffect = (r: Receipt): boolean => NO_EFFECT.has(r.outcome);
 

@@ -1,13 +1,15 @@
 // A tab's side of a batch of acts (`drive/acts.ts`): whether a step's input went out, what the browser's facts came to,
 // and what a page only draws. The tab's own hands (`execute.ts`) make the act, whichever browser it is in.
+import { GOAL } from '../core/budgets.js';
 import { ok, type Result } from '../core/result.js';
 import { actsOn, aimsOf, type Acting, type Reading } from '../drive/acts.js';
 import type { ActEvent, ActStep, FullLook } from '../drive/hands.js';
+import { linesOf } from '../drive/tree.js';
 import type { RunStep } from '../drive/plan.js';
 import { namedLines } from './eye.js';
-import { frameOf } from './frames.js';
+import { capped, frameOf, refOfLine, type Snapshot } from './frames.js';
 import { isHand } from './hand-steps.js';
-import type { Answer, Fact, Ref, Step } from './protocol.js';
+import { NUMBERS, type Answer, type Fact, type Ref, type Step } from './protocol.js';
 import { UNSENT } from './older.js';
 
 export type { Reading };
@@ -51,6 +53,22 @@ const fileNotes = (facts: readonly Fact[]): readonly string[] => {
 export const refsFor = (known: ReadonlyMap<string, Ref>, basis: FullLook, now: FullLook): readonly Ref[] => {
   const paying = new Set(now.kept.refs.filter((r) => r.pays === true).map((r) => r.ref));
   return [...new Map([...known, ...basis.kept.refs.map((r) => [r.ref, r] as const)]).values()].map((r) => (paying.has(r.ref) ? { ...r, pays: true } : r));
+};
+/** The lines a search listed, without the frames that hold nothing it found. */
+const heldLines = (found: Snapshot, text: string): readonly string[] => {
+  const deep = (line: string): number => line.length - line.trimStart().length;
+  const frames = new Set(found.refs.filter((r) => r.role === 'iframe').map((r) => r.ref)), rows: string[] = [];
+  const within = (line: string): boolean => deep(rows.at(-1) ?? '') > deep(line);
+  for (const line of linesOf(found.text).toReversed()) if (!frames.has(refOfLine(line) ?? '') || line.toLowerCase().includes(text.toLowerCase()) || within(line)) rows.push(line);
+  return rows.toReversed();
+};
+/** The rows that hold some words, for a step that asks for them; from here a step may name them by their refs. */
+export const foundIn = (got: Result<Snapshot, string>, text: string, known: Map<string, Ref>): Result<string, string> => {
+  if (!got.ok) return got;
+  const found = capped(got.value, { refs: NUMBERS.snapshotRefs, chars: GOAL.textChars }), rows = heldLines(found, text);
+  if (rows.length === 0) return ok(`no row of the page holds ${JSON.stringify(text)}`);
+  for (const r of found.refs) known.set(r.ref, r);
+  return ok(`${rows.join('\n')}${found.more > 0 ? '\nNot every row that holds it is listed here: find a longer text' : ''}`);
 };
 /** Every row and field as code reads them; an extension from before that says what it listed. */
 export const wholeOf = (page: Extract<Answer, { of: 'snapshot' }>, kept: FullLook['kept']): Pick<FullLook, 'all' | 'fields'> => ({

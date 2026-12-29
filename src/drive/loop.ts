@@ -45,7 +45,7 @@ const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
   const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], changing: false, pictured: false, asked: false };
-  const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf();
+  const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf(d.words.rest);
   const saw = (look: FullLook): void => {
     const where = hands.where();
     if (s.changing && !been.has(where)) held.led(where);
@@ -166,7 +166,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     arrived();
     const made = notes.take(hands.where()).text;
     hearsFiles = hands.reportsFiles?.() === true;
-    return { text: goalSaid({ ask, reportsFiles: hearsFiles, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, left: hands.left, ...(s.made.length === 0 ? {} : { made }) }) };
+    return { text: goalSaid({ ask, rest: d.words.rest, reportsFiles: hearsFiles, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, left: hands.left, ...(s.made.length === 0 ? {} : { made }) }) };
   };
   const goal = { reached: false };
   const took = (): readonly Took[] => [...tookOf(s.made.filter(({ changes }) => changes), s.flying), ...(goal.reached ? [] : triedOf(s.made))];

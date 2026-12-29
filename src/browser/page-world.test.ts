@@ -1147,13 +1147,15 @@ const SHOWN = [
 const paidWords = fixturePage('Paid words', `<main><form id="card"><input autocomplete="cc-number" aria-label="Card"><p>Total 30</p></form>
 <form><input autocomplete="email" aria-label="Email"><p>We write once</p><button form="card" style="display:contents"><span style="display:block">Order now</span></button></form>
 <p>Beside it</p><p><a href="/home">Home</a> is here</p></main>`);
-const PLAIN_ROWS = 320, BUTTONS = 20;
-const wordyPage = fixturePage('Wordy', `<main>${Array.from({ length: PLAIN_ROWS }, (_, i) => `<p>Line ${String(i)}</p>`).join('')}${Array.from({ length: BUTTONS }, (_, i) => `<button>Act ${String(i)}</button>`).join('')}</main>`);
+const WORDY = 1200;
+const wordyPage = fixturePage('Wordy', `<nav style="visibility:hidden"><button>Not shown</button></nav><main><button aria-expanded="false" aria-haspopup="menu" aria-controls="sorts">Sort</button>${Array.from({ length: WORDY }, (_, i) => `<p>Line ${String(i)}</p>`).join('')}<button>Last</button>
+<iframe src="/pay" title="Provider" style="visibility:hidden"></iframe></main><div id="sorts" role="menu" hidden><button role="menuitem">By price</button></div>`, `document.querySelector('[aria-haspopup]').addEventListener('click', (e) => {
+document.querySelector('#sorts').hidden = false; e.target.setAttribute('aria-expanded', 'true'); });`);
 const latePage = fixturePage('Late', '<main><button id="late">Choose</button> <button>Silent</button><div id="menu" role="button" tabindex="0">Export</div><ul></ul><p id="end" style="margin-top:3000px">End</p></main>', `document.querySelector('#menu').addEventListener('mouseover', () => { setTimeout(() => { document.querySelector('#end').textContent = 'As PNG'; }, 200); }, { once: true });
 document.querySelector('#late').addEventListener('click', () => { setTimeout(() => { document.querySelector('ul').innerHTML = '<li>Lisbon</li>'; }, 700); });`);
 
 onHost('everything a page shows has a ref, what a press on it pays with is said, and a late answer is waited for', async () => {
-  const routes = { '/': shownPage, '/inside': fixturePage('Inside', '<p>In a frame</p>'), '/paid': paidWords, '/wordy': wordyPage, '/late': latePage };
+  const routes = { '/': shownPage, '/inside': fixturePage('Inside', '<p>In a frame</p>'), '/paid': paidWords, '/wordy': wordyPage, '/pay': fixturePage('Pay', '<form><input autocomplete="cc-number" aria-label="Card" value="1"></form>'), '/late': latePage };
   const groups = await onStand('page-shown', () => serveApp({ routes }), (s, chrome, f) => {
     const on = async (path: string, does: (o: Awaited<ReturnType<typeof openedFixture>>) => Promise<void>): Promise<ReturnType<typeof held>> => {
       const opened = await openedFixture(s, chrome, `${f.origin}${path}`, path);
@@ -1172,10 +1174,16 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
         expect([await press('42'), await press('Ana Reis')]).toEqual(['', '']);
         expect(await evaluate(chrome, o.page, 'window.heard')).toEqual(['count', 'ana']);
       })],
-      ['wordy', () => on('/wordy', (o) => {
-        const { refs, lines } = o.initial.value.kept;
-        expect([refs.length, refs.filter((r) => r.role === 'button').length, refs[0]?.name, lines.at(-1)]).toEqual([NUMBERS.snapshotRefs, BUTTONS, 'Line 0', `+${String(PLAIN_ROWS + BUTTONS - NUMBERS.snapshotRefs)} more`]);
-        return Promise.resolve();
+      ['wordy', () => on('/wordy', async (o) => {
+        const { kept, all, fields } = o.initial.value;
+        const last = (look: { readonly kept: { readonly lines: readonly string[] } }, n: number): readonly string[] => look.kept.lines.slice(-n).map((l) => l.trim().replace(/ \[.*/u, '').replace(/^\+\d+/u, '+n'));
+        const names = (refs: typeof kept.refs): readonly string[] => refs.map((r) => r.name);
+        expect([kept.refs.length <= NUMBERS.snapshotRefs, names(kept.refs).slice(0, 2), names(kept.refs).includes('Last')]).toEqual([true, ['Sort', 'Line 0'], false]);
+        // A frame past the cut is read as any other, and what it holds is known.
+        expect([last(o.initial.value, 3), kept.payment, all.some((l) => l.includes('Last')), fields.map((l) => l.name)]).toEqual([['+n more', 'iframe "Provider"', '+n more'], true, true, ['Card']]);
+        expect(ranError(await o.tab.run([{ step: 'click', ref: kept.refs[0]?.ref ?? '' }]))).toBe('');
+        const opened = await o.tab.look();
+        expect(opened.ok ? last(opened.value, 5) : opened.error).toEqual(['+n more', 'iframe "Provider"', '+n more', 'menu "By price"', 'menuitem "By price"']);
       })],
       ['late', () => on('/late', async (o) => {
         const idle = { step: 'wait', signal: 'idle' } as const;
@@ -1267,7 +1275,9 @@ thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.po
 const faresPage = (src: string): string => fixturePage('Fares', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="tablist" aria-label="Sort"><div role="tab" tabindex="0" aria-selected="false">Cheapest from 12,345 rupees</div></div><p>Best fares</p></main>`, `window.presses = [];
 for (const type of ['pointerdown', 'click']) document.addEventListener(type, (e) => { window.presses.push(type + ' on ' + e.target.tagName + ' ' + e.target.getAttribute('role')); }, true);
 document.querySelector('[role=tab]').addEventListener('click', (e) => { e.currentTarget.setAttribute('aria-selected', 'true'); document.querySelector('p').textContent = 'Cheapest fares'; });`);
-const serveActs = () => serveApp({ routes: { '/fares': faresPage('/widget'), '/fares-card': faresPage('/card'), '/widget': fixturePage('Widget', '<p>Unseen words</p>'), '/card': fixturePage('Card', '<form><input autocomplete="cc-number" aria-label="Card"></form>'), '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
+const LONG_ROWS = 1200;
+const longPage = fixturePage('Long', `<main>${Array.from({ length: LONG_ROWS }, (_, i) => `<p>Row ${String(i)}</p>`).join('')}<button id="deep">Deep one</button><iframe src="/widget" title="Widget"></iframe></main>`, `document.querySelector('#deep').addEventListener('click', (e) => { e.target.textContent = 'Deep one, done'; });`);
+const serveActs = () => serveApp({ routes: { '/long': longPage, '/fares': faresPage('/widget'), '/fares-card': faresPage('/card'), '/widget': fixturePage('Widget', '<p>Unseen words</p>'), '/card': fixturePage('Card', '<form><input autocomplete="cc-number" aria-label="Card"></form>'), '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
 const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof serveActs>>> = (s, chrome, f) => [['acts', async () => {
     const { tab, page } = await openedFixture(s, chrome, f.origin, 'acts');
     try {
@@ -1317,6 +1327,15 @@ const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof 
       expect(shown).toEqual([[expect.objectContaining({ outcome: 'changed' })], 'pointerdown on DIV tab,click on DIV tab', false, expect.arrayContaining([expect.stringContaining('Cheapest fares')])]);
       expect(JSON.stringify(shown)).not.toContain('Unseen words');
       expect(await fares('/fares-card')).toEqual([[expect.objectContaining({ outcome: 'held' })], '', true, expect.not.arrayContaining([expect.stringContaining('Cheapest fares')])]);
+      // What a long page has no room for is found by its words, and pressed by the ref it was found with.
+      await made(() => [{ step: 'navigate', url: `${f.origin}/long` }]);
+      const search = await made(() => [{ step: 'find', text: 'deep ONE' }, { step: 'find', text: 'unseen' }, { step: 'find', text: 'nowhere' }]), [deep, unseen, none] = search.receipts.map((r) => r.said ?? '');
+      expect(deep).toMatch(/^button "Deep one" \[e\d+\]$/u);
+      expect(unseen).toMatch(/^iframe "Widget" \[e\d+\]\n {2}text "Unseen words" \[f\d+\.e\d+\]$/u);
+      expect([none, search.look.kept.lines.some((l) => l.includes('Deep one'))]).toEqual(['no row of the page holds "nowhere"', false]);
+      const pressed = await made(() => [{ step: 'click', ref: /\[(e\d+)\]/u.exec(deep ?? '')?.[1] ?? '' }]);
+      expect([pressed.receipts.map((r) => r.outcome), pressed.page.lines, pressed.page.past]).toEqual([['changed'], [], 1]);
+
       // A document that has just come has no root element yet, and a wait in it is answered all the same.
       await evaluate(chrome, page, 'document.documentElement.remove()');
       expect(await tab.run([{ step: 'wait', signal: 'idle', timeoutMs: 2000 }])).toMatchObject({ ok: true, value: { done: 1, error: '' } });

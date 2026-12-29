@@ -41,7 +41,7 @@ const rebased = (r: RunAnswer, base: number): RunAnswer => ({
 
 /** `tabId`: the tab the hands are on now (`follow.ts`); `say`: what an act left to read, kept as the tab's words;
  *  `pictures`: the folder a picture is kept in; `keep`: one taken, by its path. */
-export const handsOn = (o: { readonly link: Backend; readonly tabId: () => number; readonly code: PageCode['run']; readonly say: (line: string) => void; readonly pictures: string | undefined; /** The viewport, whose pixels a point read off a picture is in. */ readonly view: () => { readonly w: number; readonly h: number }; readonly keep: (path: string) => void; readonly tree: (ref: string) => Promise<Result<Tree, string>>; readonly onPage: (steps: readonly Step[]) => Promise<Result<RunAnswer, string>> }): TabHands => {
+export const handsOn = (o: { readonly link: Backend; readonly tabId: () => number; readonly code: PageCode['run']; readonly find: (text: string) => Promise<Result<string, string>>; readonly say: (line: string) => void; readonly pictures: string | undefined; /** The viewport, whose pixels a point read off a picture is in. */ readonly view: () => { readonly w: number; readonly h: number }; readonly keep: (path: string) => void; readonly tree: (ref: string) => Promise<Result<Tree, string>>; readonly onPage: (steps: readonly Step[]) => Promise<Result<RunAnswer, string>> }): TabHands => {
   /** Whether the hand step under way has sent anything to the browser. */
   let sent = false;
   const wasSent = (): boolean => sent;
@@ -57,6 +57,7 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
     },
     mac: MAC,
     code: (js: string) => { sent = true; return o.code(js); },
+    find: o.find,
     picture: async (): Promise<Result<string, string>> => {
       const kept = await pictureInto(o.pictures, () => captureScreen(o.link, o.tabId(), o.view()));
       if (kept.ok) o.keep(kept.value);

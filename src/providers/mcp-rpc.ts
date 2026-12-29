@@ -151,7 +151,14 @@ const called = async (s: Served, params: unknown): Promise<Record<string, unknow
 
 /** What Claude Code reads on a listed tool to keep it out of its tool search. */
 const ALWAYS_LOADED = 'anthropic/alwaysLoad';
-const listed = (s: Served): Record<string, unknown> => ({ tools: s.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, ...(t.alwaysLoaded === true ? { _meta: { [ALWAYS_LOADED]: true } } : {}) })) });
+/** What it reads there of the longest answer it hands on whole, and the most it takes: past its own 50,000 characters it
+ *  puts an answer into a file, which a session with no tool to read files cannot open. */
+const MAX_ANSWER = 'anthropic/maxResultSizeChars', MAX_ANSWER_CHARS = 500_000;
+export const toolMeta = (t: Pick<ToolSpec, 'alwaysLoaded' | 'longAnswers'>): { readonly _meta?: Record<string, unknown> } => {
+  const meta = { ...(t.alwaysLoaded === true ? { [ALWAYS_LOADED]: true } : {}), ...(t.longAnswers === true ? { [MAX_ANSWER]: MAX_ANSWER_CHARS } : {}) };
+  return Object.keys(meta).length === 0 ? {} : { _meta: meta };
+};
+const listed = (s: Served): Record<string, unknown> => ({ tools: s.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, ...toolMeta(t) })) });
 const said = (s: Served): Record<string, unknown> => (s.instructions === undefined ? {} : { instructions: s.instructions });
 const initialized = (s: Served, asked: string): Record<string, unknown> => ({ protocolVersion: LEGACY.includes(asked) ? asked : LATEST_LEGACY, capabilities: { tools: { listChanged: false } }, serverInfo: { name: s.name, version: SERVER_VERSION }, ...said(s) });
 

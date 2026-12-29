@@ -57,7 +57,7 @@ export type LookWords = z.infer<typeof look>;
  *  were read and hold a payment field. A document's mirror says what it can
  *  see, and an element it could not read pays; the daemon adds what its frames hold (`frames.ts merged`), and a frame
  *  nothing could read counts as one that pays, unless it is a browser extension's own page. */
-const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional(), plain: z.literal(true).optional() });
+const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional(), plain: z.literal(true).optional(), /** It stands in what is open over the page. */ onTop: z.literal(true).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;
 
@@ -413,10 +413,9 @@ export const HEARTBEAT_MS = 20_000;
 export const MISSED_BEATS = 2;
 /** The token's bytes: this machine's own secret, minted once and kept in `config.json`. */
 export const TOKEN_BYTES = 32;
-/** A snapshot lists this many refs at most and says `+N more` of the rest (T4): three hundred lines is what a
- *  planner turn can read; a page with more has a virtual list or a table the text already summarises. Its text
- *  stops at two thousand tokens by the same count `core/tokens.ts` makes. */
-export const SNAPSHOT_REFS = 300;
+/** A snapshot lists this many refs at most and says `+N more` of the rest (T4), and its text stops at
+ *  `SNAPSHOT_CHARS`, whichever comes first. A step can search the rows left out. */
+export const SNAPSHOT_REFS = 900;
 /** The fields of a payment, by the autofill names the HTML standard gives them, each matched as a whole token: what
  *  both browsers read a press's payment fact from (`content-mirror.ts`, `workers/browser.ts`). */
 export const PAYMENT_FIELD = ['cc-name', 'cc-given-name', 'cc-additional-name', 'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-type', 'transaction-currency', 'transaction-amount']
@@ -428,7 +427,7 @@ export const NO_PAY = [
   'input:not([type="submit" i], [type="image" i], [type="button" i], [type="reset" i])', 'select', 'textarea',
   ...['tab', 'checkbox', 'radio', 'switch', 'textbox', 'searchbox', 'combobox', 'option', 'slider', 'spinbutton'].map((role) => `[role="${role}" i]`),
 ].join(', ');
-const SNAPSHOT_TOKENS = 2000;
+const SNAPSHOT_TOKENS = 6000;
 const SNAPSHOT_CHARS = SNAPSHOT_TOKENS * CHARS_PER_TOKEN;
 /** A page is idle after this long with no mutation and no request in flight (T4): what `quiet` waits on, and the
  *  ceiling of `idle` (T45) — never a sleep, and since T45 never the floor. */

@@ -10,6 +10,8 @@
 
 /** What the mirror asks for: which elements it lists by itself, what it calls one, and whether plain rows are wanted. */
 type Wanted = { readonly listed: (el: Element) => boolean; readonly nameOf: (el: Element) => string; readonly plain: boolean };
+/** A row to find room for: `always` whatever the room, `onTop` before the page under it. */
+type Fitted = { readonly cost: number; readonly always: boolean; readonly onTop: boolean };
 export type PlainMark = {
   /** Every row's element in composed order, those the mirror lists by itself among them. */
   readonly rows: (o: Wanted) => readonly Element[];
@@ -19,6 +21,11 @@ export type PlainMark = {
   readonly controlOf: (el: Element) => Element | null;
   /** A plain row's words, uncut. */
   readonly wordsOf: (el: Element) => string;
+  /** The places of the rows there is room for (`frames.ts` `capped` does the same over a page with its frames). */
+  readonly fit: (rows: readonly Fitted[], room: number) => readonly number[];
+  /** Between the two, while nothing else on the page runs, the words of a block are put together once. */
+  readonly keep: () => void;
+  readonly forget: () => void;
 };
 
 export const installPlain = (): void => {
@@ -52,7 +59,14 @@ export const installPlain = (): void => {
    *  a button or a field in the line says its own. */
   const PART = 'a, label';
   const isPart = (c: Element, o: { readonly links: boolean }): boolean => !c.matches(NOISE) && inLine(c) && (!c.matches(PRESS) || (o.links && c.matches(PART))) && (displayOf(c) === 'contents' || seen(c));
-  const wordsOf = (el: Element, o = { links: true }): string => collapse(children(el).map((c) => (c instanceof Text ? c.nodeValue ?? '' : c instanceof Element && isPart(c, o) ? wordsOf(c, o) : ' ')).join(''));
+  type Words = { readonly all: Map<Element, string>; readonly bare: Map<Element, string> };
+  let kept: Words | null = null;
+  const wordsNow = (el: Element, o: { readonly links: boolean }): string => collapse(children(el).map((c) => (c instanceof Text ? c.nodeValue ?? '' : c instanceof Element && isPart(c, o) ? wordsOf(c, o) : ' ')).join(''));
+  const wordsOf = (el: Element, o = { links: true }): string => {
+    const known = o.links ? kept?.all : kept?.bare, words = known?.get(el) ?? wordsNow(el, o);
+    known?.set(el, words);
+    return words;
+  };
   /** Whether a block is nothing but links, with or without marks between them: each of them is a row, and it is none. */
   const isLinks = (el: Element): boolean => children(el).length > 0 && wordsOf(el) !== '' && wordsOf(el) !== wordsOf(el, { links: false }) && !/[\p{L}\p{N}]/u.test(wordsOf(el, { links: false }));
   const isPicture = (el: Element): boolean => el instanceof HTMLCanvasElement || (el instanceof HTMLImageElement && el.alt.trim() !== '');
@@ -109,8 +123,31 @@ export const installPlain = (): void => {
     visit(document.body, { control: null, row: null, pointer: false, hidden: false, taken: false });
     return out;
   };
+  /** What stands on top has up to half the room, then the page from its start to the first row that does not fit. */
+  const HALF = 0.5;
+  const fit = (rows: readonly Fitted[], room: number): readonly number[] => {
+    const kept = new Set(rows.flatMap((r, n) => (r.always ? [n] : [])));
+    let left = rows.reduce((sum, r) => (r.always ? sum - r.cost : sum), room);
+    const fill = (share: number, o: { readonly onTop: boolean }): void => {
+      let own = share;
+      for (const [n, r] of rows.entries()) {
+        if (kept.has(n) || (o.onTop && !r.onTop)) continue;
+        own -= r.cost;
+        if (own < 0) return;
+        kept.add(n);
+        left -= r.cost;
+      }
+    };
+    fill(Math.min(left, room * HALF), { onTop: true });
+    fill(left, { onTop: false });
+    return [...kept];
+  };
+
   const mark: PlainMark = {
     rows,
+    fit,
+    keep: () => { kept = { all: new Map(), bare: new Map() }; },
+    forget: () => { kept = null; },
     said: (el) => { const role = kinds.get(el); return role === undefined ? null : role === CLICKABLE ? { role } : { role, words: plainWords(el) }; },
     controlOf: (el) => controls.get(el) ?? null,
     wordsOf: allWords,
