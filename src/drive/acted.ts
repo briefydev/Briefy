@@ -72,14 +72,19 @@ export const actedOn = (keep: (said: string) => void = () => undefined): Acted =
     last = now;
     keep(now);
   };
+  /** Kept as unknown until the run says how it ended, so a goal cut off in the middle of one still names them. Gives where
+   *  they stand. */
+  const sent = (steps: readonly PlanStep[], basis: Look | undefined): number => {
+    const from = presses.length;
+    presses.push(...steps.filter(mayChange).map((s) => ({ ...pressOf(s, basis), ran: false })));
+    tell();
+    return from;
+  };
   return {
     on: (h) => ({
       ...h,
       run: async (steps, basis) => {
-        const from = presses.length;
-        // Kept as unknown until the run says how it ended, so a goal cut off in the middle of one still names them.
-        presses.push(...steps.filter(mayChange).map((s) => ({ ...pressOf(s, basis), ran: false })));
-        tell();
+        const from = sent(steps, basis);
         const ran = await h.run(steps, basis);
         if (ran.ok) presses.splice(from, presses.length, ...kept(steps, ran.value, basis));
         tell();
@@ -89,9 +94,7 @@ export const actedOn = (keep: (said: string) => void = () => undefined): Acted =
     acting: (h) => ({
       ...h,
       act: async (steps, basis) => {
-        const from = presses.length;
-        presses.push(...steps.filter(mayChange).map((s) => ({ ...pressOf(s, basis), ran: false })));
-        tell();
+        const from = sent(steps, basis);
         const did = await h.act(steps, basis);
         presses.splice(from, presses.length, ...(did.ok ? answered(did.value.receipts, basis) : []));
         tell();
