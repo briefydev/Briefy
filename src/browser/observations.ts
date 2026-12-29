@@ -61,12 +61,14 @@ export const observationsOn = (link: Pick<Backend, 'ask'>, tabId: () => number):
   };
   const withFrames = async (snap: Snapshot, observations: Observations, seen: ReadonlySet<number>, o: Reading): Promise<Result<Snapshot, string>> => {
     const under = new Map<number, Snapshot | null>();
-    for (const r of snap.refs) {
+    // A frame a press goes with is asked too where the tree lists no row for it: hidden, it is judged by what it holds.
+    const numbers = new Set(snap.refs.flatMap((r) => [...(r.role === 'iframe' && r.holds !== undefined ? [r.holds] : []), ...(r.form ?? [])]));
+    for (const n of numbers) {
       // A frame is walked once: a backend that answered a frame with its parent's tree would loop for ever.
-      if (r.role !== 'iframe' || r.holds === undefined || seen.has(r.holds)) continue;
-      const child = await childTree(r.holds, observations, seen, o);
+      if (seen.has(n)) continue;
+      const child = await childTree(n, observations, seen, o);
       if (!child.ok) return child;
-      under.set(r.holds, child.value);
+      under.set(n, child.value);
     }
     // A press whose form holds a frame is read against that frame, even one the tree cut before its iframe's row.
     return ok(under.size === 0 && !snap.refs.some(framed) ? snap : merged(snap, under));
