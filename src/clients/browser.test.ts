@@ -24,6 +24,7 @@ import { browserSaid as changes } from '../evals/kit.js';
 import { openDoor } from '../../extension/handshake.js';
 import { DOORS } from '../browser/protocol.js';
 import { ownPort } from '../workers/env.js';
+import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { linkVersion } from '../browser/link-version.js';
 import { reach } from '../browser/read.js';
@@ -219,7 +220,7 @@ describe('createBrowserLink', () => {
   });
 
   it('`/browser pair` typed in the chat registers the host before it says the steps, or says why it could not', async () => {
-    const home = mkdtempSync(join('/tmp', 'briefy-pair-'));
+    const home = await tempDir();
     const folder = join(home, 'NativeMessagingHosts');
     const hostThere = (): boolean => existsSync(join(home, 'native-host')) && existsSync(join(folder, 'com.briefy.daemon.json'));
     const opened: boolean[] = [];
@@ -243,7 +244,6 @@ describe('createBrowserLink', () => {
       expect(opened).toHaveLength(1);
     } finally {
       await link.stop();
-      rmSync(home, { recursive: true, force: true });
     }
   });
 
