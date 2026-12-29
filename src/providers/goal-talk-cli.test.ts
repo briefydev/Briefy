@@ -43,7 +43,9 @@ onHost('reaches the goal’s one tool on the real CLI, call after call, with nob
   await once(server.listen(0, '127.0.0.1'), 'listening');
   const at = z.object({ port: z.number() }).parse(server.address()), home = mkdtempSync(join(tmpdir(), 'goal-talk-')), booked: (StreamEvent | null)[] = [];
   const env = { ANTHROPIC_BASE_URL: `http://127.0.0.1:${String(at.port)}`, ANTHROPIC_API_KEY: 'stand-in', CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
-  const talk = goalTalk({ tool: TOOL, model: 'claude-sonnet-5-6', book: (end) => { booked.push(end); }, open: (o) => claudeChatProvider({ ...o, cwd: home, model: 'claude-sonnet-5-6', effort: 'low', planChat: () => true, binary: claudeExecutable().pathToClaudeCodeExecutable ?? 'missing', waits: true }, installedWith(() => env)) });
+  // The one that ships with the SDK, whatever the PATH holds.
+  const binary = claudeExecutable().pathToClaudeCodeExecutable ?? 'missing', transport = { ...installedWith(() => env), installed: () => Promise.resolve(binary) };
+  const talk = goalTalk({ tool: TOOL, model: 'claude-sonnet-5-6', book: (end) => { booked.push(end); }, open: (o) => claudeChatProvider({ ...o, cwd: home, model: 'claude-sonnet-5-6', effort: 'low', planChat: () => true, binary, waits: true }, transport) });
   try {
     expect(await talk.say({ text: 'the page' })).toEqual(ok({ move: { go: 'step 1' } }));
     expect(await talk.say({ text: 'it changed' })).toEqual(ok({ move: { go: 'step 2' } }));
