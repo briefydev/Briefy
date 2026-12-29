@@ -30,7 +30,7 @@ onHost('reaches the goal’s one tool on the real CLI, call after call, with nob
     expect(asked[0]?.tools.map((t) => t.name).filter((name) => name !== RESERVED)).toEqual(['mcp__briefy__next']);
     expect(JSON.stringify(asked[1]?.messages)).toContain('Message 2.\\nit changed');
   } finally {
-    await talk.close();
+    await talk.gone();
     close();
   }
   expect(asked).toHaveLength(2);

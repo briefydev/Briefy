@@ -52,7 +52,10 @@ export const openingOf = <A>(tool: GoalTool<A>): { readonly prefix: string; read
   return { prefix: `${tool.prompt}\n\n${RULE}`, tools: [{ name: MOVE_TOOL, description: tool.description, inputSchema: toJsonSchema(input), shape: input.shape, alwaysLoaded: true }] };
 };
 
-export const goalTalk = <A>(d: TalkDeps<A>): GoalTalk<A> & { readonly close: () => Promise<void> } => {
+/** `close`: settles once the model has stopped and its usage is booked. `gone`: once its program has ended too, which a
+ *  goal's result does not wait for. */
+export type Closing = { readonly close: () => Promise<void>; readonly gone: () => Promise<void> };
+export const goalTalk = <A>(d: TalkDeps<A>): GoalTalk<A> & Closing => {
   const input = inputOf(d.tool), { prefix, tools } = openingOf(d.tool);
   const stop = new AbortController(), late = new AbortController();
   let serial = 0, wordy = 0, over: string | null = null, closing: Promise<void> | null = null;
@@ -112,7 +115,7 @@ export const goalTalk = <A>(d: TalkDeps<A>): GoalTalk<A> & { readonly close: () 
   };
   const session = d.open({ prefix, tools, dispatch });
   let shut: Promise<void> | null = null;
-  const shutSession = (): Promise<void> => shut ??= session.close();
+  const shutSession = (): Promise<void> => shut ??= tryCatch(() => session.close()).then(() => undefined);
 
   const turn = async (w: Waiting<A>): Promise<void> => {
     w.given = true;
@@ -152,12 +155,12 @@ export const goalTalk = <A>(d: TalkDeps<A>): GoalTalk<A> & { readonly close: () 
       await running;
       clearTimeout(timer);
     }
-    await shutSession();
+    void shutSession();
   })();
   if (d.signal !== undefined) onAbort(d.signal, () => { void close(); });
 
   return {
-    signal: () => stop.signal, close,
+    signal: () => stop.signal, close, gone: async () => { await close(); await shutSession(); },
     say: (said, ms) => new Promise((resolve) => {
       if (over !== null) { resolve(err({ why: over, over: true })); return; }
       serial += 1;
