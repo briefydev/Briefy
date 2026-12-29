@@ -305,5 +305,6 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
   );
   const doorsNow = { asked: new Set(asking.map((d) => d.family)), answered: new Set(answered) };
   const withBins = binsAs(keptWith({ ...doorsNow, fresh: picks, last: previous.bins }), keptWith({ ...doorsNow, fresh: stamps, last: previous.stamps }));
-  return { catalog: { at: new Date().toISOString(), families: { ...agentLists(), ...families }, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...(Object.keys(outputs).length === 0 ? {} : { outputs }), ...withBins }, failed, noes, answered };
+  const told = agentLists();
+  return { catalog: { at: new Date().toISOString(), ...told, families: { ...told.families, ...families }, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...(Object.keys(outputs).length === 0 ? {} : { outputs }), ...withBins }, failed, noes, answered };
 };

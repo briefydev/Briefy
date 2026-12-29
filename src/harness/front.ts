@@ -380,7 +380,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     }),
     candidates: () => available().map((c) => c.id),
     aside: (taskId) => asideFor(session, taskId),
-    list: () => listCandidates(available()).map((c) => ({ id: c.id, model: c.model, mark: c.mark, short: c.short, quota: c.quota, priced: c.priced, selected: c.id === session.candidate.id })),
+    list: () => listCandidates(available()).map((c) => ({ id: c.id, model: c.model, mark: c.mark, short: c.short, ...(c.apart === undefined ? {} : { apart: c.apart }), quota: c.quota, priced: c.priced, selected: c.id === session.candidate.id })),
     keeps: () => { const c = chooseFront(legacy(), preferred())?.candidate; return c === undefined ? null : { model: c.model, quota: c.quota }; },
     loginStatus: async () => {
       await ready();

@@ -205,6 +205,11 @@ describe('modelsOf', () => {
       { id: 'openai:gpt-b', name: 'gpt-b', group: 'API keys', said: '', agent: 'api' },
     ]);
   });
+
+  it('says beside a name that two rows have what tells them apart', () => {
+    const { fronts } = modelList('acme:cli'), twins = fronts.filter((f) => f.id === 'acme:big-1').flatMap((f) => [{ ...f, apart: 'fast' }, { ...f, id: 'acme:big-1b', apart: 'fast off' }]);
+    expect(modelsOf({ fronts: twins }).map((m) => [m.name, m.said])).toEqual([['big-1', 'fast'], ['big-1', 'fast off']]);
+  });
 });
 
 describe('panelDoor', () => {

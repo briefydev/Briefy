@@ -684,7 +684,8 @@ of Briefy, `/resume` puts the question up again. An installed CLI that only answ
 is named in one line on those tabs.
 `/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. A
 choice for the chat made while it answers, in the picker or by its command, takes effect after that answer. In each,
-type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
+type the name the picker shows, also one with a space in it, or the id `/models` lists. An agent CLI's models stand under the names
+that CLI gives them, and two of one name say beside it what tells them apart. Where several rows share a
 name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
 says so.
 
