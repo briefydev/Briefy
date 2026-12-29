@@ -15,7 +15,7 @@ import type { GoalTalk } from './talk.js';
 import { filesSaid } from './unfinished.js';
 
 /** `on`: the CLI, the model and the effort it was asked for, for the log. */
-type Talked = GoalTalk<Move> & { readonly close: () => Promise<void>; readonly on?: string };
+type Talked = GoalTalk<Move> & { readonly close: () => Promise<void>; readonly on?: string; /** Asked before each message: '' to go on, else why the goal ends. */ readonly may?: (card: DriveDeps['card']) => Promise<string>; /** What it cost so far, where a key pays. */ readonly cost?: () => string };
 export type Conversing = {
   /** The hands on where the goal starts. */
   readonly open: (start: string) => Promise<Result<ActingHands, string>>;
@@ -25,20 +25,20 @@ export type Conversing = {
 };
 export type TalkDeps = Conversing & Omit<LoopDeps, 'talk' | 'image'> & Pick<DriveDeps, 'flows' | 'spent' | 'acted' | 'calledAt'>;
 
-const lineOf = (e: Ended, ask: Ask, o: { readonly ms: number; readonly clock: Clock; readonly hands: string }): string => {
+const lineOf = (e: Ended, ask: Ask, o: { readonly ms: number; readonly clock: Clock; readonly hands: string; readonly cost: string }): string => {
   const done = e.by === 'done' && e.holds !== false;
   const cost = counted({ steps: e.steps.length, turns: e.turns, ms: o.ms, clock: o.clock, hands: o.hands });
   if (e.by === 'planned') return `plan: nothing run, the dial is on plan — ${e.said}`;
-  if (e.by !== 'done') return `${HEAD.do.not}: ${e.said}`;
-  return `${done ? HEAD[ask.kind].done : HEAD[ask.kind].not}: ${ask.goal} · ${cost}${e.proof === 'picture' ? ' · judged from a picture, the page lists no text for it' : ''}`;
+  if (e.by !== 'done') return `${HEAD.do.not}: ${e.said}${o.cost}`;
+  return `${done ? HEAD[ask.kind].done : HEAD[ask.kind].not}: ${ask.goal} · ${cost}${o.cost}${e.proof === 'picture' ? ' · judged from a picture, the page lists no text for it' : ''}`;
 };
 
 /** The ending as the goal's caller reads it. */
-const answerOf = (d: TalkDeps, ask: Ask, e: Ended, o: { readonly ms: number; readonly usd: number; readonly clock: Clock; readonly pictures: readonly string[] }): Outcome => {
+const answerOf = (d: TalkDeps, ask: Ask, e: Ended, o: { readonly ms: number; readonly usd: number; readonly cost: string; readonly clock: Clock; readonly pictures: readonly string[] }): Outcome => {
   const done = e.by === 'done' && e.holds !== false, why = done ? '' : e.said, hands = d.words.hands;
   d.log(`${hands}: the goal ended as ${e.by} · ${clockSaid(o.ms, o.clock, hands)}`);
   return {
-    ...outcomeOf({ done, line: lineOf(e, ask, { ms: o.ms, clock: o.clock, hands }), findings: [{ check: ask.goal, ok: done, ...(done ? {} : { why }) }], turns: e.turns, usd: o.usd, ms: o.ms, why, clock: o.clock }),
+    ...outcomeOf({ done, line: lineOf(e, ask, { ms: o.ms, clock: o.clock, hands, cost: o.cost }), findings: [{ check: ask.goal, ok: done, ...(done ? {} : { why }) }], turns: e.turns, usd: o.usd, ms: o.ms, why, clock: o.clock }),
     said: saidOf(e.text), at: e.at, ended: { by: e.by, said: e.said, took: e.took },
     ...(e.by === 'done' && e.said !== '' ? { note: e.said } : {}), ...(o.pictures.length === 0 ? {} : { pictures: o.pictures }),
   };
@@ -60,9 +60,12 @@ const held = async (d: TalkDeps, ask: Ask, opened: ActingHands, talked: Talked):
   const clock = goalClock(), asked = personWait(d), person = { ...asked, ms: () => asked.ms() + (opened.awayMs?.() ?? 0) }, acted = actedIn(d.acted);
   const hands = acted.acting(clock.acting(opened));
   const key = { hands: talkedBy(d.words.hands), origin: siteOf(ask.start), goal: ask.goal }, kept = mayRepeat(d, ask) ? d.flows.get(key) : null;
-  const e = await runLoop({ ...d, card: person.card, question: person.question, talk: clock.talk(talked) }, ask, hands, { first: first.value, person, kept });
+  const { may, cost } = talked;
+  const e = await runLoop({ ...d, card: person.card, question: person.question, talk: clock.talk(talked), ...(may === undefined ? {} : { may: () => may(person.card) }) }, ask, hands, { first: first.value, person, kept });
   keeping(d, ask, e, { key, kept });
-  return ok(acted.ending({ ...answerOf(d, ask, e, { ms: Date.now() - began, usd: d.spent() - spentBefore, clock: clock.read(), pictures: hands.pictures?.() ?? [] }), ...filesSaid({ ...opened, untold: e.untold }) }));
+  // A request that was stopped is booked as the conversation closes.
+  if (cost !== undefined) await talked.close();
+  return ok(acted.ending({ ...answerOf(d, ask, e, { ms: Date.now() - began, usd: d.spent() - spentBefore, cost: cost === undefined ? '' : ` · ${cost()}`, clock: clock.read(), pictures: hands.pictures?.() ?? [] }), ...filesSaid({ ...opened, untold: e.untold }) }));
 };
 
 export const talkGoal = async (d: TalkDeps, ask: Ask): Promise<Result<Outcome, string>> => {

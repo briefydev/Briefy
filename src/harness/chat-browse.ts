@@ -143,7 +143,7 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
   }
 };
 
-/** Held in a small session of its own where the worker's model has one: its effort is the user's choice, else low. */ const chatOnWorker = <T>(job: ChatJob<T>, talks: true | undefined): Promise<Result<T, string>> => job.pick.adapter === 'codex-native' ? ownedChatBrowse({ ...job.d, bus: job.o.bus }, job.id, job.turn, () => chatOnLease(job)) : talks !== true || job.o.sessions?.takes(job.pick.adapter) !== true ? chatOnLease(job) : job.o.sessions.hold({ ...job.turn, adapter: job.pick.adapter, model: job.pick.model, effort: legEffort(job.d.effort?.() ?? 'low', job.pick.model) }, job.work);
+/** Held in a small session of its own where the worker's model has one: its effort is the user's choice, else low. */ const chatOnWorker = <T>(job: ChatJob<T>, talks: true | undefined): Promise<Result<T, string>> => job.pick.adapter === 'codex-native' ? ownedChatBrowse({ ...job.d, bus: job.o.bus }, job.id, job.turn, () => chatOnLease(job)) : talks !== true || job.o.sessions?.takes(job.pick.adapter, job.pick.model) !== true ? chatOnLease(job) : job.o.sessions.hold({ ...job.turn, adapter: job.pick.adapter, model: job.pick.model, effort: legEffort(job.d.effort?.() ?? 'low', job.pick.model) }, job.work);
 /** The chat's own Codex, where it holds the goal: at the effort chosen, else its own. */
 const ownChat = (d: ChatDeps, o: BrowseWorkers, talks: true | undefined) => { const own = talks === true ? o.sessions?.chats?.() ?? null : null, chosen = d.effort?.() ?? null; return own === null ? null : { ...own, effort: chosen === null ? null : legEffort(chosen, own.model) }; };
 
