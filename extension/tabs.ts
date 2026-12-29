@@ -26,6 +26,8 @@ const GROUP_COLOR = 'orange';
 
 /** The tabs this extension opened for Briefy. */
 const mine = new Set<number>();
+/** The tabs and popups a page of Briefy's opened while a goal worked in it: the goal may be in one. */
+const ledAtWork = new Set<number>();
 /** Each caller's tab. */
 const readers = new Map<string, number>();
 /** Tabs of Briefy's found in its group when this worker started (a Chrome restart, an extension reload) and held by
@@ -34,8 +36,8 @@ const spare: number[] = [];
 
 /** Where the browser keeps which tabs are Briefy's while it is open: a tab in a window of its own is in no group to be
  *  found by when the worker is started anew. An extension reload clears it, and the group is what is left. */
-const KEPT = 'ours';
-const keep = (): void => { void chrome.storage.session.set({ [KEPT]: [...mine] }).catch(() => undefined); };
+const KEPT = 'ours', KEPT_LED = 'led';
+const keep = (): void => { void chrome.storage.session.set({ [KEPT]: [...mine], [KEPT_LED]: [...ledAtWork] }).catch(() => undefined); };
 const claim = (tabId: number): void => {
   mine.add(tabId);
   keep();
@@ -47,9 +49,14 @@ export const isMine = (tabId: number): boolean => mine.has(tabId);
 const led = new Set<number>();
 /** Whether what happens in a tab is Briefy's doing: its own tabs, and those opened from them. */
 export const isBriefys = (tabId: number): boolean => mine.has(tabId) || led.has(tabId);
-export const openedFrom = (sourceTabId: number, tabId: number): void => {
-  if (isBriefys(sourceTabId)) led.add(tabId);
+export const openedFrom = (sourceTabId: number, tabId: number, o: { readonly worked: boolean }): void => {
+  if (!isBriefys(sourceTabId)) return;
+  led.add(tabId);
+  if (!o.worked) return;
+  ledAtWork.add(tabId);
+  keep();
 };
+export const isLedAtWork = (tabId: number): boolean => ledAtWork.has(tabId);
 
 const alive = async (tabId: number | null | undefined): Promise<boolean> => tabId !== null && tabId !== undefined && (await chrome.tabs.get(tabId).catch(() => null)) !== null;
 
@@ -128,9 +135,15 @@ const grouped = async (): Promise<number[]> => {
  *  take. One kept as Briefy's outside them is no spare: the user may have taken it out of the group for themselves. */
 export const adoptTabs = async (): Promise<void> => {
   // Read before anything else: a tab gone meanwhile writes the list anew.
-  const got: unknown = (await chrome.storage.session.get(KEPT).catch(() => null))?.[KEPT];
+  const got = await chrome.storage.session.get([KEPT, KEPT_LED]).catch(() => null);
+  const ids = (key: string): readonly number[] => { const list: unknown = got?.[key]; return Array.isArray(list) ? list.filter((kept) => typeof kept === 'number') : []; };
+  for (const id of ids(KEPT_LED)) {
+    if (!(await alive(id))) continue;
+    led.add(id);
+    ledAtWork.add(id);
+  }
   const found = await grouped();
-  for (const id of new Set([...found, ...(Array.isArray(got) ? got.filter((kept) => typeof kept === 'number') : [])])) {
+  for (const id of new Set([...found, ...ids(KEPT)])) {
     if (mine.has(id) || !(await alive(id))) continue;
     mine.add(id);
     if (found.includes(id)) spare.push(id);
@@ -194,7 +207,8 @@ export const closeTab = async (o: { readonly tabId?: number | undefined; readonl
 
 /** A tab gone — closed by us or by the user: no caller holds it any more. */
 export const forgetOurs = (tabId: number): void => {
-  if (mine.delete(tabId)) keep();
+  const wasMine = mine.delete(tabId), wasLed = ledAtWork.delete(tabId);
+  if (wasMine || wasLed) keep();
   led.delete(tabId);
   for (const [who, id] of readers) if (id === tabId) readers.delete(who);
 };
