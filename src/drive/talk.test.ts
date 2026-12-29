@@ -29,9 +29,10 @@ const played = (o: { readonly signal?: AbortSignal; readonly finishes?: false } 
 const move = (step: string) => ok({ move: { steps: [step] } });
 
 /** The call that waits is given the second message, and the model answers it. */
-const goesOn = async (p: ReturnType<typeof played>, waits: Promise<ToolAnswer>): Promise<void> => {
+const goesOn = async (p: ReturnType<typeof played>, waits: Promise<ToolAnswer>, first: () => Promise<void> = () => Promise.resolve()): Promise<void> => {
   const second = p.talk.say({ text: 'it changed' });
   expect(await waits).toEqual(ok('Message 2.\nit changed'));
+  await first();
   void p.call(2, { steps: ['b'] });
   expect(await second).toEqual(move('b'));
 };
@@ -48,11 +49,7 @@ describe('one goal as one conversation', () => {
     const p = played(), first = p.talk.say({ text: 'the page' }), one = p.call(1, { steps: ['a'] });
     await first;
     expect(await p.call(1, { steps: ['beside it'] })).toMatchObject({ ok: false });
-    const second = p.talk.say({ text: 'it changed' });
-    await one;
-    expect(await p.call(1, { steps: ['after it'] })).toMatchObject({ ok: false });
-    void p.call(2, { steps: ['b'] });
-    expect(await second).toEqual(move('b'));
+    await goesOn(p, one, async () => { expect(await p.call(1, { steps: ['after it'] })).toMatchObject({ ok: false }); });
   });
 
   it('gives the model the next message, and uses no move again, where its call was given up on while it waited', async () => {
