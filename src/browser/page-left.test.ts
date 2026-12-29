@@ -62,7 +62,7 @@ const addedIn = (look: FullLook): number => look.all.filter((l) => l.includes('"
 const FROZEN = ['code that never lets go of the page', 'code that keeps the page after a wait', 'code of a stopped goal that never lets go'];
 const LEAVING = [
   'code that goes to another page', 'code whose answer was lost', 'code of a stopped goal, for the next goal in its tab', 'a dialog in a tab the user looks at', 'a click that goes to another page',
-  'a page that leaves as it is read after a click', 'a page that loads itself again as it is read', 'a frame that is removed as the page is read', 'an address that cannot be reached', 'a tab that is closed',
+  'a page that leaves as it is read after a click', 'a page that loads itself again as it is read', 'a frame that is removed as the page is read', 'an address that cannot be reached', 'a tab that is closed', 'a tab whose page asks before it is left',
 ];
 const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: readonly string[] }): Cases<Eyes, Shop> => (s, _chrome, f) => {
   const opened = async (does: (tab: Driven) => Promise<void>): Promise<ReturnType<typeof held>> => {
@@ -103,6 +103,10 @@ const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: r
     expect([did.lost === undefined, did.look.where, tab.code.runs()]).toEqual([ends, `${f.origin}/`, false]);
     expect(linesOf(await seen(await open('/next', signal)))).toContain('Arrived');
   });
+  const shut = async (tab: Driven): Promise<void> => {
+    expect(await s.link().ask({ type: 'close', tabId: tab.tabId })).toMatchObject({ ok: true, value: { of: 'closed' } });
+    expect((await tab.look()).ok).toBe(false);
+  };
   const arrival = { kind: 'page', url: `${f.origin}/next` };
   const all: ReturnType<Cases<Eyes, Shop>> = [
     ['code that goes to another page', () => opened(async (tab) => {
@@ -170,8 +174,15 @@ const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: r
     })],
     ['a tab that is closed', () => opened(async (tab) => {
       await seen(tab);
-      expect(await s.link().ask({ type: 'close', tabId: tab.tabId })).toMatchObject({ ok: true, value: { of: 'closed' } });
-      expect((await tab.look()).ok).toBe(false);
+      await shut(tab);
+    })],
+    ['a tab whose page asks before it is left', () => opened(async (tab) => {
+      await made(tab, () => ({ step: 'code', js: `addEventListener('beforeunload', (e) => { e.preventDefault(); }); ${adding(0)}` }));
+      await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Added') }));
+      // A browser asks only where the page was really used.
+      const used = await made(tab, () => ({ step: 'code', js: 'return navigator.userActivation.hasBeenActive' }));
+      expect(used.receipts).toMatchObject([{ said: 'the code returned: true' }]);
+      await shut(tab);
     })],
   ];
   return all.filter(([name]) => names.includes(name));
