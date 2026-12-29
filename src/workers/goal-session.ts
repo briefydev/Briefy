@@ -1,6 +1,6 @@
 // The small session a goal of the chat is held in, on a page or a phone: the user's installed CLI on its own sign-in and the model they
 // chose, with the goal's prompt and its one tool. It has no checkout, no commands and none of the user's CLI set-up.
-import { err, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { goalTalk, openingOf, type Closing, type GoalTool, type TalkDeps } from '../drive/talk.js';
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
 import type { Move } from '../drive/move.js';
@@ -59,6 +59,9 @@ type Deps = {
 };
 type Held = { readonly tool: GoalTool<Move>; readonly gone: Closing['gone'] };
 type Place = GoalOn & { /** Null where the session finds its own. */ readonly binary: string | null; readonly cwd: string };
+
+/** Where a conversation is held, for the log: what was asked for, which is all Briefy knows. */
+const onSaid = ({ adapter, model, effort }: GoalOn): string => `${adapter} · ${model ?? 'its own default model'} · effort ${effort ?? 'not set'}`;
 
 /** How long a session waits for the next goal before it is given back. */
 const IDLE_MS = 300_000;
@@ -154,7 +157,7 @@ export const goalSessions = (d: Deps): GoalSessions => {
         const waited = binary === null ? null : await spare.take(keyOf(place, tool), () => account(binary));
         const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, waited, o) })));
         if (opened.ok) held.push({ tool, gone: opened.value.gone });
-        return opened.ok ? opened : err(opened.error.message);
+        return opened.ok ? ok({ ...opened.value, on: onSaid(place) }) : err(opened.error.message);
       };
       if (own) running += 1;
       const result = await work({ ...workerDrive(), converse }).finally(() => { if (own) running -= 1; });

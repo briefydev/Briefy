@@ -14,7 +14,8 @@ import { lateStart, personWait } from './person-wait.js';
 import type { GoalTalk } from './talk.js';
 import { filesSaid } from './unfinished.js';
 
-type Talked = GoalTalk<Move> & { readonly close: () => Promise<void> };
+/** `on`: the CLI, the model and the effort it was asked for, for the log. */
+type Talked = GoalTalk<Move> & { readonly close: () => Promise<void>; readonly on?: string };
 export type Conversing = {
   /** The hands on where the goal starts. */
   readonly open: (start: string) => Promise<Result<ActingHands, string>>;
@@ -68,6 +69,7 @@ export const talkGoal = async (d: TalkDeps, ask: Ask): Promise<Result<Outcome, s
   const late = lateStart(d);
   if (late !== null) return err(late);
   const [opened, talked] = await Promise.all([d.open(ask.start), d.converse()]);
+  if (talked.ok && talked.value.on !== undefined) d.log(`${d.words.hands}: held on ${talked.value.on}`);
   try {
     if (!opened.ok) return opened;
     return talked.ok ? await held(d, ask, opened.value, talked.value) : talked;

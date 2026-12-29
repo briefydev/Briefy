@@ -77,6 +77,20 @@ describe('the small session of a browser goal', () => {
     expect(rows.ok ? rows.value.map((u) => u.costUsd > 0) : rows).toEqual([true]);
   });
 
+  it('names the CLI, the model and the effort asked for', async () => {
+    const named = async (adapter: string, model: string | null, effort: 'low' | null): Promise<unknown> => {
+      const on: unknown[] = [];
+      await rig({ codexOnPlan: () => true }).sessions.hold({ adapter, turnId: 't1', model, effort }, async (drive) => {
+        const talk = await drive.converse?.(BROWSER_GOAL);
+        if (talk?.ok === true) { on.push(talk.value.on); await talk.value.close(); }
+        return ok('');
+      });
+      return on;
+    };
+    expect(await named('claude-code', 'chosen', 'low')).toEqual(['claude-code · chosen · effort low']);
+    expect(await named('codex', null, null)).toEqual(['codex · its own default model · effort not set']);
+  });
+
   it.each([['what its last turn used', USED, [[31, 7, true]]], ['a turn that said nothing as unknown', undefined, [[0, 0, false]]]] as const)('opens on the user’s model with one tool, and books %s', async (_what, last, rows) => {
     const r = rig(last === undefined ? {} : { last });
     expect(await goalOn(r.sessions)).toEqual(ok('it is there'));
