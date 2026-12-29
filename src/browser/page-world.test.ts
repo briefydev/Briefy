@@ -596,8 +596,12 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       daemon.emit(turnDone('r1'));
       await refused.until(`${spoken}.includes('keep this')`);
       const before = await refused.read(spoken);
+      const portWas = s.cfg().browser.port;
       await s.link().stop();
-      await refused.until(`${link} === 'Reconnecting…'`);
+      await refused.until(`${link} === 'Reconnecting…'`).catch(async (e: unknown) => {
+        const held = await refused.read(`chrome.storage.local.get('port').then((got) => got.port)`);
+        throw new Error(`the stopped link's port ${String(portWas)}, kept now ${String(s.cfg().browser.port)}, the panel's ${String(held)}\n${s.logged.join('\n')}`, { cause: e });
+      });
       await refused.read(typedIn('and now?'));
       expect(await refused.read(COMPOSER)).toEqual(['and now?', true, 'Send: Briefy is not connected']);
       await s.restart();
