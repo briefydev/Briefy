@@ -25,6 +25,7 @@ import { fromModelsDev, NO_PRICES, setPrices } from './prices.js';
 import { collectText } from './stream.js';
 import type { AsYou, ChatRequest, ManagedTool, OwnCall, OwnDoor, OwnSandbox, SandboxAlso, StreamEvent, ToolSpec } from './types.js';
 import { folderOf } from './codex-folder.js';
+import { goalTalk } from '../drive/talk.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { standIn, tempDir } from '../workers/fixture.js';
 import type { Way } from '../workers/worker-git.js';
@@ -1301,6 +1302,40 @@ describe('a sealed codex thread is the aside the planner is put to (2026-09-24)'
     // S147: on a process of its own that reads the catalog with code mode taken back — a thread's config naming it
     // changed nothing (CLI 0.160.0) — and a front's process never does.
     expect(processes).toEqual([{ model_catalog_json: '/tmp/briefy-sealed-x/models.json' }]);
+  });
+
+  it('holds the tools it is given and nothing else, answers their calls with words and pictures, and is stopped without its caller leaving', async () => {
+    fresh();
+    const next = { name: 'next', description: 'the next move', inputSchema: { type: 'object' }, shape: { message: z.number() } };
+    const p = codexThreadProvider({ model: 'gpt-x', prefix: 'p', cwd: '/tmp', effort: 'low', sealed: true, holds: true, tools: [next], dispatch: () => Promise.resolve({ ...ok('the page'), pictures: [{ mediaType: 'image/png', data: 'AAAA' }] }) });
+    const { turn } = await answering(p);
+    expect(sent('thread/start')[0]).toMatchObject({ ephemeral: true, environments: [], dynamicTools: [{ name: 'next' }], config: { model_reasoning_effort: 'low', features: { shell_tool: false } } });
+    expect(processes).toEqual([{ model_catalog_json: '/tmp/briefy-sealed-x/models.json' }]);
+    expect(await answerers.get('th1')?.('item/tool/call', { tool: 'next', arguments: { message: 1 } })).toEqual({ success: true, contentItems: [{ type: 'inputText', text: 'the page' }, { type: 'inputImage', imageUrl: 'data:image/png;base64,AAAA' }] });
+    await p.finish?.();
+    expect((await turn).at(-1)).toMatchObject({ type: 'error', message: 'interrupted' });
+    expect(sent('turn/interrupt')).toEqual([{ threadId: 'th1', turnId: 'tu1' }]);
+    await p.close();
+  });
+
+  it('at the user’s stop while a goal’s call is open, ends the goal first, then its turn, and uses nothing the model says after', async () => {
+    fresh();
+    const user = new AbortController(), booked: unknown[] = [], before: number[] = [];
+    const talk = goalTalk({ tool: { prompt: 'p', description: 'the next move', shape: z.string() }, model: 'gpt-x', signal: user.signal, book: (end) => { booked.push(end); }, open: (o) => codexThreadProvider({ ...o, model: 'gpt-x', cwd: '/tmp', sealed: true, holds: true }) });
+    const call = (message: number) => answerers.get('th1')?.('item/tool/call', { tool: 'next', arguments: { message, answer: 'press' } });
+    const first = talk.say({ text: 'ESC the page' });
+    await vi.waitFor(() => { expect(answerers.has('th1')).toBe(true); expect(sent('turn/start')).toHaveLength(1); });
+    await new Promise((r) => setTimeout(r, 5));
+    const open = call(1);
+    expect(await first).toEqual(ok({ move: 'press' }));
+    // An act on the page hears of the stop here, before Codex does.
+    talk.signal().addEventListener('abort', () => { before.push(sent('turn/interrupt').length); });
+    user.abort();
+    await talk.close();
+    expect(before).toEqual([0]);
+    expect([sent('turn/interrupt').length, sent('turn/start').length, booked]).toEqual([1, 1, [null]]);
+    expect(await open).toMatchObject({ success: false });
+    await talk.gone();
   });
 
   it('still refuses a turn that brings tools', async () => {
