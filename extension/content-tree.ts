@@ -25,12 +25,18 @@ export type TreeMark = {
   readonly parentOf: (el: Element) => Element | null;
   /** The element at a viewport point, the deepest open shadow root's — never a host standing for what is in it. */
   readonly at: (x: number, y: number) => Element | null;
+  /** What is over an element's centre (T37): the dialog the point hit into, else the whole of the thing over it — or
+   *  null when the point hits the element itself, something within it, or something around it, which is a press a
+   *  person could make. */
+  readonly cover: (el: Element) => Element | null;
   /** Whether `b` is `a` or within it, shadow roots crossed: what `Node.contains` cannot say across one. */
   readonly holds: (a: Element, b: Element) => boolean;
   /** The page's rendered words: the light tree's (`innerText`), and each open shadow root's, host by host. */
   readonly text: () => string;
   /** What the page looks like that no element's line says: `page: dark · aside 64px`. */
   readonly page: () => string;
+  /** Where an element stands in the document, as a selector a hop (`x-form::shadow>…` through a root). */
+  readonly path: (el: Element) => string;
 };
 
 export const installTree = (): void => {
@@ -99,6 +105,39 @@ export const installTree = (): void => {
     return ['page:', luma < DARK_BELOW ? 'dark' : 'light', ...sides].join(' · ').replace(': ·', ':');
   };
 
-  const mark: TreeMark = { children: under, each, texts, parentOf, at, holds, text, page };
+  /** Where the element stands (T8, D15): from the nearest ancestor with an id — or the body — down to it, a tag a
+   *  hop, numbered among its same-tag siblings only when it has any, `PATH_HOPS` at most; a host is passed as
+   *  `x-form::shadow` (T39). Words that match on a different path are an element that moved; the print says so,
+   *  the flow stands. */
+  const PATH_HOPS = 8;
+  const hop = (el: Element): string => {
+    const tag = el.tagName.toLowerCase();
+    const alike = [...(el.parentNode?.children ?? [])].filter((c) => c.tagName === el.tagName);
+    return alike.length > 1 ? `${tag}:nth-of-type(${String(alike.indexOf(el) + 1)})` : tag;
+  };
+  const hopsOf = (el: Element): string => {
+    const hops: string[] = [];
+    let below = '';
+    for (let at: Element | null = el; at !== null && at !== document.body && hops.length < PATH_HOPS; at = parentOf(at)) {
+      const named = at !== el && at.id !== '';
+      hops.unshift(`${named ? `#${at.id}` : hop(at)}${below}`);
+      if (named) return hops.join('>');
+      below = at.parentNode instanceof ShadowRoot ? '::shadow' : '';
+    }
+    return hops.join('>');
+  };
+
+  const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]', MIDDLE = 2;
+  const cover = (el: Element): Element | null => {
+    const r = el.getBoundingClientRect(), hit = at(r.x + r.width / MIDDLE, r.y + r.height / MIDDLE);
+    if (hit === null || holds(el, hit) || holds(hit, el)) return null;
+    const dialog = hit.closest(DIALOGS);
+    if (dialog !== null && !holds(dialog, el)) return dialog;
+    let over = hit;
+    for (let up = parentOf(over); up !== null && !holds(up, el); up = parentOf(up)) over = up;
+    return over;
+  };
+
+  const mark: TreeMark = { cover, children: under, each, texts, parentOf, at, holds, text, page, path: hopsOf };
   Reflect.set(globalThis, MARK, mark);
 };

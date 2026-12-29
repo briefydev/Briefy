@@ -37,6 +37,17 @@ const bodyLines = (s: Snapshot): readonly string[] => {
 const paying = (s: Snapshot | null | undefined): boolean => s === null || s === undefined || s.payment === true;
 const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true || r.beside?.some((n) => frames.get(n)?.payment === true) === true ? { ...r, pays: true } : r);
 
+const movedOf = (all: readonly Snapshot[]): Pick<Snapshot, 'moved'> => {
+  const moved = all.map((f) => f.moved), most = moved.includes('place') ? 'place' : moved.find((m) => m !== undefined);
+  return most === undefined ? {} : { moved: most };
+};
+/** What code reads besides, of the top and of its frames. */
+const wholeOf = (top: Snapshot, frames: readonly Snapshot[]): Pick<Snapshot, 'all' | 'fields' | 'moved'> => (top.all === undefined ? {} : {
+  all: [top, ...frames].flatMap((f) => f.all ?? []),
+  fields: [top, ...frames].flatMap((f) => f.fields ?? []),
+  ...movedOf([top, ...frames]),
+});
+
 /** The top's rows with each frame's under its iframe's line: the frames' refs moved by the iframe's box, their
  *  lines indented one step deeper; an iframe with no frame under it — none named, or one that did not answer —
  *  says `(closed)`. `frames` holds each frame's tree already merged, by the number the iframe row `holds`. */
@@ -61,29 +72,29 @@ export const merged = (top: Snapshot, frames: ReadonlyMap<number, Snapshot | nul
     }
   }
   const payment = top.payment === true || [...frames.values()].some(paying);
-  return withFoot({ ...top, ...(payment ? { payment } : {}) }, refs, lines, more);
+  // A frame read only for its payment fact shows the user nothing, so none of its words are the page's.
+  const listed = top.refs.flatMap((r) => (under(r) ?? []));
+  return withFoot({ ...top, ...wholeOf(top, listed), ...(payment ? { payment } : {}) }, refs, lines, more);
 };
 
 /** The page's caps, once, over the merged tree (T38: `SNAPSHOT_REFS` and `SNAPSHOT_CHARS` are the page's, not a
- *  frame's): rows past either are counted into `more`, refs and lines alike. */
+ *  frame's): rows past either are counted into `more`, refs and lines alike. The plain rows get what the page's
+ *  controls leave of both. */
 export const capped = (s: Snapshot, caps: { readonly refs: number; readonly chars: number }): Snapshot => {
-  const refs: Ref[] = [];
-  const lines: string[] = [];
+  const byRef = new Map(s.refs.map((r) => [r.ref, r] as const));
+  const rows = bodyLines(s).map((line) => { const ref = refOfLine(line); return { line, ref, row: ref === null ? undefined : byRef.get(ref) }; });
+  const isPlain = (r: (typeof rows)[number]): boolean => r.row?.plain === true;
+  const kept = new Set<(typeof rows)[number]>();
+  let refs = 0;
   let chars = 0;
-  let more = s.more;
-  for (const line of bodyLines(s)) {
-    const ref = refOfLine(line);
-    const tooMany = (ref !== null && refs.length >= caps.refs) || chars + line.length > caps.chars;
-    if (tooMany) {
-      more += 1;
-      continue;
-    }
-    const row = s.refs.find((r) => r.ref === ref);
-    if (row !== undefined) refs.push(row);
-    lines.push(line);
-    chars += line.length + 1;
+  for (const r of [...rows.filter((x) => !isPlain(x)), ...rows.filter(isPlain)]) {
+    if ((r.ref !== null && refs >= caps.refs) || chars + r.line.length > caps.chars) continue;
+    kept.add(r);
+    if (r.row !== undefined) refs += 1;
+    chars += r.line.length + 1;
   }
-  return withFoot(s, refs, lines, more);
+  const out = rows.filter((r) => kept.has(r));
+  return withFoot(s, out.flatMap((r) => (r.row === undefined ? [] : [r.row])), out.map((r) => r.line), s.more + rows.length - out.length);
 };
 
 /** The page's words with each frame's after them, under the iframe's name — the top's title and table stay

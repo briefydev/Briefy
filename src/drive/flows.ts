@@ -17,10 +17,15 @@ import { askStep, navigateStep } from './steps.js';
 
 /** One step's print: the words its element was found under and where in the document it stood — null for a
  *  step that names no element (a wait, a check, a key, a navigate). */
-export type Print = { readonly text: string; readonly path: string } | null;
+/** `row`: what told it from another element of its role and name. `expect`, `gone`: the text the step was to bring or take
+ *  away. */
+export type Print = { readonly text: string; readonly path: string; readonly row?: string | undefined; readonly expect?: string | undefined; readonly gone?: string | undefined } | null;
 /** A request the page made while the goal ran: what rung B replays (`browser/record-net.ts`). */
 export type Request = { readonly method: string; readonly url: string; readonly type: string };
 export type FlowKey = { readonly hands: string; readonly origin: string; readonly goal: string };
+/** Whose flows a goal held as one conversation keeps and finds. The planner's are kept under the hands alone: it makes a kept
+ *  step again without the row and the declaration that a conversation's step rests on, so neither may find the other's. */
+export const talkedBy = (hands: string): string => `${hands} acts`;
 /** A flow as it is kept: the row's id, its steps by their words, their prints, the requests, its module. */
 export type Kept = { readonly id: number; readonly steps: readonly PlanStep[]; readonly prints: readonly Print[]; readonly requests: readonly Request[]; readonly module: string | null; readonly okRuns: number; /** Where the goal ended: '' when not known. */ readonly ended: string; /** The goal's plan declared that reaching it pays. */ readonly pays?: true };
 /** A flow as it ran to done. */
@@ -47,7 +52,7 @@ export type Flows = {
 /** The one place a kept flow's JSON becomes steps again: the two hands' grammars and the daemon's two (B7). */
 const planStep = z.union([browserStep, deviceStep, navigateStep, askStep]);
 const steps = z.array(planStep);
-const print = z.object({ text: z.string(), path: z.string() }).nullable();
+const print = z.object({ text: z.string(), path: z.string(), row: z.string().optional(), expect: z.string().optional(), gone: z.string().optional() }).nullable();
 const prints = z.array(print);
 const request = z.object({ method: z.string(), url: z.string(), type: z.string() });
 const requests = z.array(request);
@@ -68,7 +73,7 @@ const declares = (row: FlowRow): boolean => row.pays !== null;
 
 const found = (refs: readonly Ref[], role: string, name: string): Ref | undefined => {
   const want = name.toLowerCase();
-  const among = refs.filter((r) => role === '' || r.role === role);
+  const among = refs.filter((r) => (role === '' ? r.plain !== true : r.role === role));
   return among.find((r) => r.name.toLowerCase() === want) ?? among.find((r) => r.name.toLowerCase().includes(want));
 };
 

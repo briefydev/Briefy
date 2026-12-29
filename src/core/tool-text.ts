@@ -13,6 +13,10 @@ export const toolText = (value: unknown): string => {
 /** The same as an MCP answer: what the chat's own servers say (`providers/mcp-rpc.ts Served.result`). */
 export const textResult = (value: unknown): Record<string, unknown> => ({ content: [{ type: 'text', text: toolText(value) }], isError: false });
 
+/** Pictures of an answer, as an MCP answer carries them. */
+export const shownIn = (r: { readonly pictures?: readonly { readonly mediaType: string; readonly data: string }[] }): readonly { readonly type: 'image'; readonly data: string; readonly mimeType: string }[] =>
+  (r.pictures ?? []).map((p) => ({ type: 'image', data: p.data, mimeType: p.mediaType }));
+
 /** **Briefy's news beside a tool's answer**, a text of its own after it: the answer's own words stay as the tool gave them. */
 export const beside = (r: { readonly news?: () => string | undefined }): readonly string[] => {
   const news = r.news?.();

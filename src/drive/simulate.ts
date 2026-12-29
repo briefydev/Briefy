@@ -26,6 +26,10 @@ export const isPress = (s: PlanStep): boolean => PRESSES.has(s.step);
 /** Whether a step presses something that changes the site. */
 export const pressChanges = (s: PlanStep, at: Omit<Press, 'does'>): boolean => isPress(s) && changesTheSite({ ...at, does: declaredOf(s) });
 
+/** Whether a step may leave something changed: a press not declared to read, a value chosen, which a page may save, and an
+ *  address declared to do more than read when it opens. */
+export const mayChange = (s: PlanStep): boolean => (s.step === 'navigate' ? s.does !== undefined : isPress(s) || s.step === 'select') && declaredOf(s) !== 'reads';
+
 /** What such a press does, as its card says it and as the gate reads it from the reach: money as money, anything else
  *  as a decision that is yours. */
 export type Consequence = { readonly said: string; readonly reach: (origin: string) => string };

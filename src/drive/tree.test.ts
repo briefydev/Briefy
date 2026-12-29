@@ -30,6 +30,13 @@ describe('fingerprint', () => {
     expect(a).not.toBe(moved);
     expect(a).toMatch(/^[0-9a-f]{16}$/u);
   });
+  it('is the same state while only plain words move, which the diff still says', () => {
+    const t = createTrees();
+    const price = (words: string): Snapshot => { const s = snap([`text "${words}" [e1]`, 'button "Save" [e2]'], ['e1', 'e2']); return { ...s, refs: s.refs.map((r) => (r.ref === 'e1' ? { ...r, plain: true } : r)) }; };
+    const before = t.took(1, price('418')).kept, after = t.took(1, price('419'));
+    expect(after.kept.fingerprint).toBe(before.fingerprint);
+    expect(after.diff).toEqual(['~ text "419" [e1]']);
+  });
 });
 
 describe('what the page looks like', () => {

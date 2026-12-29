@@ -63,7 +63,7 @@ export const keepFlow = (d: KeepDeps, key: FlowKey, done: Done, o: { readonly ke
   }
   const flow: Flow = { start: o.start, steps: done.flow.map((x) => x.step), prints: done.flow.map((x) => x.print), requests: o.requests, ...(o.ended === undefined ? {} : { ended: o.ended }), ...(done.pays === true ? { pays: true } : {}) };
   settled(d, key, flow, o.kept);
-  const learned = d.workflows?.learn(key, d.flows.everywhere(key)) ?? null;
+  const learned = d.workflows?.learn({ ...key, hands: d.hands }, d.flows.everywhere(key)) ?? null;
   if (learned !== null) d.log(`${d.hands}: ${learned}`);
 };
 

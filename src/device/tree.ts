@@ -5,6 +5,7 @@
 // resource id, in the same ordinal among its like — keeps the same `e<n>` from read to read, a new element gets
 // a new number, and every ref is stale after a `screen` fact (`facts.ts`), never guessed at. The lines are the
 // mirror's: `role "name" [ref]` for what can be acted on, `role "name"` for what is only said.
+import { createHash } from 'node:crypto';
 import type { Ref } from '../browser/protocol.js';
 import type { Snapshot } from '../drive/tree.js';
 import { TREELESS_BELOW } from './protocol.js';
@@ -30,6 +31,16 @@ const refLine = (r: Ref): string => `${r.role} "${r.name}" [${r.ref}]${r.value =
  *  `box` is where the screen put it, and neither makes a new element. */
 const identity = (n: Node): string => `${n.role}|${n.name}|${n.id ?? ''}`;
 
+const near = (a: Node, b: Node): boolean => a.box.y < b.box.y + b.box.h && b.box.y < a.box.y + a.box.h;
+/** What tells an element from another of its role and name: its own state, the words beside it and the nearest ones above
+ *  and below. */
+const guardOf = (n: Node, among: readonly Node[]): string => {
+  const others = among.filter((x) => x !== n && x.name !== ''), beside = others.filter((x) => near(x, n));
+  const above = others.filter((x) => x.box.y + x.box.h <= n.box.y).sort((a, b) => b.box.y + b.box.h - a.box.y - a.box.h)[0];
+  const below = others.filter((x) => x.box.y >= n.box.y + n.box.h).sort((a, b) => a.box.y - b.box.y)[0];
+  return createHash('sha256').update(JSON.stringify([n.role, n.name, n.value, n.checked, n.disabled, beside.map((x) => x.name), above?.name, below?.name])).digest('base64url');
+};
+
 export type Refs = {
   /** The nodes of one read as a snapshot: refs for what can be acted on, lines for the rest, stable numbers. */
   readonly snapshot: (nodes: readonly Node[]) => Snapshot;
@@ -51,7 +62,8 @@ export const createRefs = (): Refs => {
       const seen = new Map<string, string>();
       const refs: Ref[] = [];
       const lines: string[] = [];
-      for (const n of nodes.filter(listed)) {
+      const shown = nodes.filter(listed);
+      for (const n of shown) {
         if (!canAct(n)) {
           lines.push(`${n.role} "${n.name}"`);
           continue;
@@ -66,7 +78,7 @@ export const createRefs = (): Refs => {
           ref = `e${String(next)}`;
         }
         seen.set(keyed, ref);
-        const r: Ref = { ref, role: n.role, name: n.name, box: n.box, ...(n.value === undefined ? {} : { value: n.value }), ...(n.checked === undefined ? {} : { checked: n.checked }), ...(n.disabled === undefined ? {} : { disabled: n.disabled }) };
+        const r: Ref = { ref, role: n.role, name: n.name, box: n.box, guard: guardOf(n, shown), ...(n.value === undefined ? {} : { value: n.value }), ...(n.checked === undefined ? {} : { checked: n.checked }), ...(n.disabled === undefined ? {} : { disabled: n.disabled }) };
         refs.push(r);
         lines.push(refLine(r));
       }

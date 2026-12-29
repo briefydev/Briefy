@@ -326,11 +326,14 @@ describe('createBrowserLink', () => {
     const pong = (n: number): Answers => (said) => (said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(n) } : null);
     const brave = await extension(s.port, token, 2, { answer: pong(2), hello: { focused: true, browser: 'Brave' } });
     await NEXT();
-    const chrome = await extension(s.port, token, 5, { answer: pong(5), hello: { focused: false, browser: 'Google Chrome' } });
+    const chrome = await extension(s.port, token, 5, { answer: pong(5), hello: { focused: false, browser: 'Google Chrome', can: ['acts', 'more'] } });
     await NEXT();
     // Brave is in front and stays driven; Chrome waits with its socket open — neither throws the other off.
     expect(s.link.status().tabs).toBe(2);
     expect(s.logged).toContain('browser: Google Chrome paired too — waiting until it is the one in front');
+    // What an extension can do is each browser's own: Brave's, from before it was said, says nothing.
+    const inFront = s.link.connection();
+    expect(inFront).toMatchObject({ browser: 'Brave', acts: false });
     // The person switches to Chrome: it is driven from now, and Brave waits, still open.
     const front = async (b: typeof chrome): Promise<void> => {
       b.ws.send(JSON.stringify({ type: 'focused', tabs: tabs(5) }));
@@ -339,9 +342,11 @@ describe('createBrowserLink', () => {
     await front(chrome);
     expect(s.link.status().tabs).toBe(5);
     expect(s.logged.at(-1)).toBe('browser: connected from Google Chrome · 5 tabs');
+    expect(s.link.connection()).toMatchObject({ browser: 'Google Chrome', acts: true });
     // The person picks Brave (asked which, 2026-09-24): it is driven, and Chrome in front no longer takes it back.
     expect(s.link.browsers()).toEqual(['Google Chrome', 'Brave']);
     expect(s.link.drive('Brave')).toBe(true);
+    expect(s.link.connection()).toBe(inFront);
     await expect.poll(() => s.link.status().tabs).toBe(2);
     await front(chrome);
     expect(s.link.status().tabs).toBe(2);
@@ -422,7 +427,7 @@ describe('createBrowserLink', () => {
     // It answers the beats as the extension does: a stub that let them pass was dropped mid-case.
     const ext = await extension(s.port, s.token(), 1, (said) => (said['type'] === 'snapshot' ? { type: 'answer', id: said['id'], answer: { of: 'snapshot', refs: [], text: '', more: 0 } } : said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(1) } : null));
     await NEXT();
-    expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 300, snapshotChars: 8000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200, paymentField: PAYMENT_FIELD, noPay: NO_PAY });
+    expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 300, snapshotChars: 8000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200, answerMs: 1300, paymentField: PAYMENT_FIELD, noPay: NO_PAY });
     const snap = await s.link.ask({ type: 'snapshot', tabId: 7, filter: 'all' });
     expect(snap).toEqual({ ok: true, value: { of: 'snapshot', refs: [], text: '', more: 0 } });
     expect(ext.heard).toContainEqual({ type: 'snapshot', id: 1, tabId: 7, filter: 'all' });

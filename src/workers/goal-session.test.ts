@@ -1,0 +1,110 @@
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { channel } from '../core/channel.js';
+import { BROWSER_GOAL } from '../browser/words.js';
+import { err, ok } from '../core/result.js';
+import { DEVICE_GOAL } from '../device/words.js';
+import { seedStore } from '../memory/fixture.js';
+import type { Dispatch, Provider, StreamEvent } from '../providers/types.js';
+import { goalSessions, spareSession, type GoalSessions } from './goal-session.js';
+
+const USED: StreamEvent = { type: 'done', usage: { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 1 };
+/** The session of a goal, whose model answers every message with the same end; `last`: what its stopped turn says. */
+const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly account?: () => string | null } = {}) => {
+  const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], gone = { now: false };
+  onTestFinished(() => { store.close(); });
+  const sessions = goalSessions({ store, cwd: '/repo', spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
+    opened.push({ model, effort, binary, cwd, tools: tools.map((t) => t.name) });
+    const events = channel<StreamEvent>();
+    const answer: Dispatch = dispatch;
+    return {
+      id: 'claude-session', toolMode: 'managed', keepsHistory: true,
+      stream: () => { void answer('next', { message: 1, answer: { done: { answer: 'it is there' } } }); return events; },
+      finish: () => { if (o.last !== undefined) events.push(o.last); events.close(); return Promise.resolve(); },
+      gone: () => gone.now,
+      close: () => { ended.push('closed'); return Promise.resolve(); },
+    };
+  } });
+  const booked = () => { const rows = store.usage({ path: 'chat-browse:t1' }); return rows.ok ? rows.value.map((u) => [u.input, u.output, u.cacheKnown ?? true]) : rows; };
+  return { sessions, opened, ended, booked, gone };
+};
+/** One goal from its first message to its end. */
+const goalOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL) => sessions.hold({ turnId: 't1', model, effort: 'low' }, async (drive) => {
+  const talk = await drive.converse?.(tool);
+  if (talk?.ok !== true) return err('no conversation');
+  const said = await talk.value.say({ text: 'the page' });
+  await talk.value.close();
+  return said.ok ? ok(said.value.move.done?.answer) : err(said.error.why);
+});
+
+describe('the small session of a browser goal', () => {
+  it('takes the CLI on the user’s own sign-in alone, and only where it is installed', () => {
+    expect(['claude-code', 'claude-code-key', 'codex'].map(rig().sessions.takes)).toEqual([true, false, false]);
+    expect(rig({ binary: null }).sessions.takes('claude-code')).toBe(false);
+  });
+
+  it.each([['what its last turn used', USED, [[31, 7, true]]], ['a turn that said nothing as unknown', undefined, [[0, 0, false]]]] as const)('opens on the user’s model with one tool, and books %s', async (_what, last, rows) => {
+    const r = rig(last === undefined ? {} : { last });
+    expect(await goalOn(r.sessions)).toEqual(ok('it is there'));
+    expect(r.opened).toEqual([{ model: 'chosen', effort: 'low', binary: '/installed/cli', cwd: '/repo', tools: ['next'] }]);
+    expect(r.booked()).toEqual(rows);
+    expect(r.ended).toEqual(['closed']);
+  });
+
+  it('has one session ready for the next goal, on the same model, where the machine has room', async () => {
+    let room = true;
+    const r = rig({ roomy: () => room });
+    await goalOn(r.sessions);
+    expect(r.opened).toHaveLength(2);
+    // The one that waited answers this goal, and the next one is opened behind it.
+    expect(await goalOn(r.sessions)).toEqual(ok('it is there'));
+    expect([r.opened.length, r.ended.length]).toEqual([3, 2]);
+    // Another model takes a session of its own, and the one that waited is given back.
+    room = false;
+    await goalOn(r.sessions, 'another');
+    expect([r.opened.length, r.ended.length]).toEqual([4, 4]);
+    expect(r.opened.at(-1)).toMatchObject({ model: 'another' });
+  });
+
+  it('keeps a page’s session from a phone’s goal, and opens none behind work that held no conversation', async () => {
+    const r = rig({ roomy: () => true });
+    await r.sessions.hold({ turnId: 't1', model: 'chosen', effort: 'low' }, () => Promise.resolve(ok('')));
+    expect(r.opened).toHaveLength(0);
+    await goalOn(r.sessions);
+    // The one ready for a page is given back; the phone's goal and the next one on a phone open their own.
+    await goalOn(r.sessions, 'chosen', DEVICE_GOAL);
+    expect([r.opened.length, r.ended.length]).toEqual([4, 3]);
+  });
+
+  it('uses no session that waited since before the user changed their sign-in, or whose sign-in the CLI does not say', async () => {
+    let now: string | null = 'one';
+    const r = rig({ roomy: () => true, account: () => now }), counts: number[][] = [];
+    // Each goal but the first finds one waiting, gives it back unused, opens its own and leaves one for the next.
+    for (const by of ['one', 'another', null, null]) {
+      now = by;
+      await goalOn(r.sessions);
+      counts.push([r.opened.length, r.ended.length]);
+    }
+    expect(counts).toEqual([[2, 1], [4, 3], [6, 5], [8, 7]]);
+  });
+
+  it('leaves none behind once it is told to stop', async () => {
+    const { sessions, opened, ended } = rig({ roomy: () => true });
+    expect(await goalOn(sessions)).toEqual(ok('it is there'));
+    expect(ended.length).toBe(opened.length - 1);
+    await sessions.stop();
+    expect(ended.length).toBe(opened.length);
+  });
+
+  it('gives a session back that no goal came for, and never uses one that ended by itself', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const r = rig({ roomy: () => true });
+      await goalOn(r.sessions);
+      r.gone.now = true;
+      await goalOn(r.sessions);
+      expect([r.opened.length, r.ended.length]).toEqual([4, 3]);
+      vi.runOnlyPendingTimers();
+      expect(r.ended).toHaveLength(4);
+    } finally { vi.useRealTimers(); }
+  });
+});

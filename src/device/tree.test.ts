@@ -47,4 +47,15 @@ describe('treeless · wordsOf · findNamed · centre', () => {
     expect(findNamed(refs.last(), 'aler', undefined)?.ref).toBe('e1');
     expect(centre({ x: 24, y: 156, w: 354, h: 48 })).toEqual({ x: 201, y: 180 });
   });
+
+  it('tells two controls of one name apart by the words beside them and around them', () => {
+    const at = (name: string, y: number, role = 'text') => ({ role, name, box: { x: 0, y, w: 100, h: 20 } });
+    const guards = (nodes: Parameters<ReturnType<typeof createRefs>['snapshot']>[0]) => createRefs().snapshot(nodes).refs.map((r) => r.guard);
+    const [ann, bob] = guards([at('Ann', 0), at('Archive', 5, 'button'), at('Bob', 100), at('Archive', 105, 'button')]);
+    expect(ann).not.toBe(bob);
+    // The only one left still says whose it is, with its words beside it or above it.
+    expect(guards([at('Eve', 0), at('Archive', 5, 'button')])).not.toEqual(guards([at('Bob', 0), at('Archive', 5, 'button')]));
+    expect(guards([at('Eve', 0), at('Archive', 40, 'button')])).not.toEqual(guards([at('Bob', 0), at('Archive', 40, 'button')]));
+    expect(guards([at('Bob', 0), at('Archive', 5, 'button')])).toEqual(guards([at('Bob', 300), at('Archive', 305, 'button')]));
+  });
 });

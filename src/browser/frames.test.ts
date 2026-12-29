@@ -26,6 +26,13 @@ describe('merged (T38): the frames\' rows under their iframes\' lines', () => {
     expect(m.refs[2]?.box).toEqual({ x: 5, y: 106, w: 50, h: 10 });
     expect(m.more).toBe(2);
   });
+  it('takes the words, fields and movement of a frame that is listed, and only the payment fact of one that is not', () => {
+    const read = (word: string): Snapshot => ({ ...snap([], []), all: [word], fields: [], moved: 'content' });
+    const page = { ...snap([ref('e1', 'button', 'Go', { form: [3, 5] }), ref('e2', 'iframe', 'Shown', { holds: 3 })], ['button "Go" [e1]', 'iframe "Shown" [e2]']), all: ['Go'], fields: [] };
+    expect(merged(page, new Map([[3, read('seen')], [5, read('unseen')]]))).toMatchObject({ all: ['Go', 'seen'], moved: 'content' });
+    const quiet = merged(page, new Map([[3, { ...read('seen'), moved: undefined }], [5, { ...read('unseen'), payment: true }]]));
+    expect([quiet.moved, quiet.payment, quiet.refs[0]?.pays]).toEqual([undefined, true, true]);
+  });
   it('a frame merged already nests: its own frames stay under their lines, moved twice', () => {
     const inner = snap([ref('f5.e1', 'button', 'Deep', { box: { x: 1, y: 1, w: 9, h: 9 } })], ['button "Deep" [f5.e1]']);
     const mid = merged(snap([ref('f3.e1', 'iframe', 'Inner', { box: { x: 10, y: 10, w: 100, h: 100 }, holds: 5 })], ['iframe "Inner" [f3.e1]']), new Map([[5, inner]]));
@@ -71,6 +78,12 @@ describe('capped (T38): the page\'s caps over the merged tree', () => {
     const tight = capped(s, { refs: 300, chars: 20 });
     expect(tight.text.split('\n')).toEqual(['button "A" [e1]', '+3 more']);
     expect(capped(s, { refs: 300, chars: 1000 })).toEqual(s);
+  });
+  it('gives the controls their room first and the plain rows what is left, in the order of the page', () => {
+    const plain = { plain: true } as const;
+    const s = snap([ref('e1', 'text', 'One', plain), ref('e2', 'text', 'Two', plain), ref('e3', 'button', 'A'), ref('e4', 'button', 'B')], ['text "One" [e1]', 'text "Two" [e2]', 'button "A" [e3]', 'button "B" [e4]']);
+    expect(capped(s, { refs: 3, chars: 1000 }).text.split('\n')).toEqual(['text "One" [e1]', 'button "A" [e3]', 'button "B" [e4]', '+1 more']);
+    expect(capped(s, { refs: 300, chars: 32 }).refs.map((r) => r.ref)).toEqual(['e3', 'e4']);
   });
 });
 

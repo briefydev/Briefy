@@ -70,6 +70,9 @@ export const dropTrusted = async (tabId: number): Promise<void> => {
   await chrome.debugger.detach({ tabId }).catch(() => undefined);
 };
 
+/** Every attach dropped: nobody is left to say that a goal is over. */
+export const dropEvery = async (): Promise<void> => { await Promise.all([...attached].map(dropTrusted)); };
+
 /** The browser's own debugger on the tab, if it is not already: '' or why not. The `Page` domain is on from
  *  the attach, so a native dialog (T40) is heard from the first step after it. */
 export const attachFor = async (tabId: number): Promise<string> => {
@@ -108,7 +111,8 @@ export const pressFor = async (tabId: number, box: Box | undefined, o: { readonl
   if (failed !== '') return { of: 'press', trusted: false };
   const sent = o.hover ? mouse(tabId, 'mouseMoved', box) : mouse(tabId, 'mousePressed', box).then(() => mouse(tabId, 'mouseReleased', box));
   const pressed = await sent.then(() => true).catch(() => false);
-  if (pressed) await remember(tabId);
+  // Styles alone open a menu under the pointer on many sites: that says nothing of how the site takes a click.
+  if (pressed && !o.hover) await remember(tabId);
   return { of: 'press', trusted: pressed };
 };
 

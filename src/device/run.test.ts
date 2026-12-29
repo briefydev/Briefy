@@ -1,10 +1,9 @@
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { err, ok, type Result } from '../core/result.js';
-import type { RunStep } from '../drive/plan.js';
-import { NO_EYE, workerEye, type Eye } from './eye.js';
-import { ADD, app, CANVAS, HOME, scripted, type Scripted } from './fixture.js';
+import { err, ok } from '../core/result.js';
+import { NO_EYE, workerEye } from './eye.js';
+import { ADD, app, CANVAS, device, HOME, opened, scripted } from './fixture.js';
 import { openApp } from './hands.js';
 import { DEVICE_WORDS } from './words.js';
 import { driveGoal, type Outcome } from '../drive/drive.js';
@@ -12,13 +11,6 @@ import { createFlows } from '../drive/fixture.js';
 import { tempDir } from '../workers/fixture.js';
 import { workerDrive } from '../drive/worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
-
-const device = { platform: 'ios' as const, udid: 'U', name: 'iPhone', screen: { w: 402, h: 874, scale: 3 } };
-const opened = async (s: Scripted, eye: Eye = () => Promise.resolve(null)): Promise<{ readonly run: (steps: readonly RunStep[]) => Promise<Result<{ readonly done: number; readonly error: string }, string>>; readonly look: () => Promise<Result<{ readonly kept: { readonly lines: readonly string[] }; readonly where: string }, string>>; readonly facts: () => readonly string[] }> => {
-  const hands = await openApp({ device, platform: s.platform, app: 'dev.fixture', eye, log: () => undefined });
-  if (!hands.ok) throw new Error(hands.error);
-  return hands.value;
-};
 
 describe('the device hands', () => {
   it('launches, settles on a still screen, reads the tree as refs and words, and runs a tap by ref and a type that replaces what the field holds', async () => {

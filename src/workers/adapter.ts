@@ -222,7 +222,7 @@ export type Capability = {
   /** This adapter can host a tool of Briefy's inside the daemon's own process — the SDK worker's in-process MCP
    *  server — so the daemon's browser reaches its worker (tasks 2026-09-17 row 2). A CLI on a socket cannot, and
    *  its tasks are filed without a page. Absent means no. */
-  readonly hostsTools?: boolean;
+  readonly hostsTools?: boolean; /** A turn `interrupt` ends still says its usage; absent, that turn's spend is lost. */ readonly interruptedUsage?: true;
   /** How this vendor wants a brief said (A12). Structure travels to here; the phrasing is the adapter's. Absent
    *  means markdown, which is what every worker that reads a `.md` rules file already expects. On the capability
    *  rather than the adapter because it is the *spawned worker* that is handed a brief. */

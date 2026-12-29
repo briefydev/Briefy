@@ -6,7 +6,7 @@
 // (`trusted.ts`); the daemon drops it when the goal or the read is over, and the link going drops them all. A tab of
 // the user's is never woken.
 import { isMine } from './tabs.js';
-import { attachFor, dropTrusted } from './trusted.js';
+import { attachFor, dropEvery, dropTrusted } from './trusted.js';
 import { hasDebugger, onLinux, warmup } from './can.js';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -59,12 +59,12 @@ const KEEP_DRAWING = { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16, 
 /** Whether the tab is woken now: it draws, so a screenshot of it has a frame to take. */
 export const isWoken = (tabId: number): boolean => woken.has(tabId);
 
-/** Every woken tab let sleep: the daemon is gone, and a bar left across the user's browser would be Briefy's. */
+/** Every woken tab let sleep, and every attach dropped: the daemon is gone, and a bar left across the user's browser would be Briefy's. */
 export const sleepAll = async (): Promise<void> => {
   const all = [...woken];
   woken.clear();
   for (const tabId of all) stopSleep(tabId);
-  await Promise.all(all.map((tabId) => dropTrusted(tabId)));
+  await dropEvery();
 };
 
 /** A tab whose attach went — dropped by the daemon, cancelled on the bar, or the tab closed — is asleep. */
