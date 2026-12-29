@@ -154,7 +154,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
    *  moved, how many facts had arrived. What a *later* failure is read against — a click is never judged on
    *  its own, because a page that answers a press in three hundred milliseconds looks exactly like a page
    *  that refused it in one, and pressing again for real would be a second press nobody asked for. */
-  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number } | null = null;
+  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number; /** Nothing pressed: made for real with no failure after it. */ readonly over?: true } | null = null;
   /** The facts that are a page's answer to something: an `idle` or a `loaded` says only that nothing is. */
   const answered = (): number => facts.filter((f) => f.kind !== 'idle' && f.kind !== 'loaded').length;
   /** Everything the page has changed since the runner was installed: one observer, counted, so a click can be
@@ -195,6 +195,9 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     return el !== null && editable(el) && (typing()?.inDialog(el) ?? null) !== null ? null : first;
   };
 
+  /** The click or hover right before the end or the failure. With no failure only a hover is asked about: a second one
+   *  presses nothing twice. A covered element explains its own failure, so the click before it is not made again. */
+  const pressBefore = (error: string, done: number): typeof lastPress => (lastPress?.index === done - 1 && !error.includes(COVERED) && (error !== '' || lastPress.over === true) ? lastPress : null);
   /** The click this program made that the page never answered, when the failure points straight at it (T6
    *  row 3): the step that failed is the one right after the click, and between them the page changed nothing
    *  and fetched nothing — after one last `trustMs` of grace, which is paid only by a program already
@@ -202,8 +205,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
    *  made for. */
   const ignored = async (error: string, done: number): Promise<{ readonly untrusted?: number; readonly real?: boolean; readonly box?: NonNullable<typeof realBox> }> => {
     if (error === REAL) return { untrusted: done, real: true, ...(realBox === null ? {} : { box: realBox }) };
-    // A covered element explains its own failure: the click before it is not the one to press again.
-    const p = lastPress?.index === done - 1 && !error.includes(COVERED) ? lastPress : null;
+    const p = pressBefore(error, done);
     if (p === null) return {};
     await sleep(trust.ms);
     return movedNow() === p.moved && answered() === p.facts ? { untrusted: p.index } : {};
@@ -243,7 +245,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     if (found.el === null) return found.error;
     const off = unmade(n, found);
     if (off !== null) return off;
-    lastPress = { index: at, moved: movedNow(), facts: answered() };
+    lastPress = { index: at, moved: movedNow(), facts: answered(), over: true };
     for (const type of HOVER) mouse(found.el, type);
     return null;
   };
@@ -340,8 +342,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
    *  named route the page is on already holds too (T44): the press that took it there was the daemon's, between
    *  programs — the browser's own click on a door where every press is — so its route fact predates this one. */
   const wait = (w: Extract<Step, { step: 'wait' }>, since: number): Promise<string | null> => {
-    const ms = w.timeoutMs ?? waitMs;
-    const value = w.value ?? '';
+    const ms = w.timeoutMs ?? waitMs, value = w.value ?? '';
     switch (w.signal) {
       case 'route':
         return until(() => (value !== '' && location.href.includes(value)) || facts.slice(since).some((f) => f.kind === 'route' && f.data.url.includes(value)), ms, `a route${value === '' ? '' : ` to ${value}`}`);
@@ -387,7 +388,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const run = async (steps: readonly Step[], observations: unknown): Promise<Answer> => {
     const from = facts.length;
     let since = from, done = 0;
-    boxed();
+    lastPress = null; boxed();
     for (const s of steps) {
       const { step, changed } = preflight(s, observations);
       if (changed !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${changed}`, facts: facts.slice(from), needsObservation: true };
@@ -401,7 +402,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
       // A native box opened during the step (T40 row 4): the program ends here, and the batch with it.
       if (boxed()) break;
     }
-    return { of: 'run', done, error: '', facts: facts.slice(from) };
+    return { of: 'run', done, error: '', facts: facts.slice(from), ...(await ignored('', done)) };
   };
 
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (a: Answer) => void) => {

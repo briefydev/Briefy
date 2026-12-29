@@ -210,14 +210,14 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     const now = await snapshot();
     return now.ok ? tryIn(framesIn(now.value.refs)) : null;
   };
+  const isThrough = (ran: RunAnswer): boolean => ran.error === '' && ran.untrusted === undefined;
   /** A program run frame by frame (T38), as one: the steps cut into runs by the frame their refs name, each
    *  run's count and facts added up, a stop at the first failure — unless the step is one another frame may
    *  have, and one does. `from` is the frame a first step with no ref runs in. A native box (T40) ends the
    *  batch: a run the backend answered short of its steps with nothing wrong is the act that opened one, and
    *  the rest waits for the screen to be read again. */
   const runFrom = async (steps: readonly Step[], from: number, observations: Observations): Promise<Result<RunAnswer, string>> => {
-    let done = 0;
-    let frame = from;
+    let done = 0, frame = from;
     const facts: Fact[] = [];
     while (done < steps.length) {
       const seg = segments(steps.slice(done), frame)[0];
@@ -229,7 +229,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
       facts.push(...ran.value.facts);
       done += ran.value.done;
       if (boxed(ran.value, seg.steps.length, before)) return ok({ of: 'run', done, error: '', facts });
-      if (ran.value.error === '') continue;
+      if (isThrough(ran.value)) continue;
       const failed = seg.steps[ran.value.done];
       const moved = failed !== undefined && elsewhere(failed, ran.value.error) ? await elsewhereIn(failed, frame, observations) : null;
       if (moved === null) return ok({ ...ran.value, done, facts, error: ran.value.error.replace(/^step \d+/u, `step ${String(done + 1)}`), ...(ran.value.untrusted === undefined ? {} : { untrusted: done - ran.value.done + ran.value.untrusted }) });
