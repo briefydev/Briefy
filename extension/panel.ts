@@ -14,6 +14,7 @@ import { agreed, isAgreeing } from './agreed.js';
 import type { Named } from './context.js';
 import { isRecord, must } from './page.js';
 import { drawBoard } from './panel-board.js';
+import { installClear, isOfChat } from './panel-clear.js';
 import { installLines, type Line } from './panel-lines.js';
 import { showLink } from './panel-link.js';
 import { installModels } from './panel-model.js';
@@ -114,14 +115,18 @@ const ended = (turnId: string): void => {
   lines.redraw(turn.reply);
   sents.redraw();
 };
+/** What a reply takes from its turn: its name, its place in the conversation and who answers. */
+const turnOf = (m: Extract<ToPanel, { type: 'turn' }>): Pick<Line, 'turnId' | 'seq' | 'by'> => {
+  const by = m.kind === 'chat' ? models.agent() : undefined;
+  return { turnId: m.turnId, ...(m.seq === undefined ? {} : { seq: m.seq }), ...(by === undefined ? {} : { by }) };
+};
 /** A turn begun: its line, whoever's it is, and its reply. */
 const begun = (m: Extract<ToPanel, { type: 'turn' }>): void => {
   lines.closeAll();
-  const mine = sents.takes(m), by = m.kind === 'chat' ? models.agent() : undefined;
+  const mine = sents.takes(m);
   if (mine === null && m.input !== '') lines.push({ who: m.kind === 'event' ? 'daemon' : 'you', text: m.input });
   const reply: Line = mine ?? { who: 'briefy', text: '', open: true, since: Date.now() };
-  reply.turnId = m.turnId;
-  if (by !== undefined) reply.by = by;
+  Object.assign(reply, turnOf(m));
   const stops = m.stops === true && m.turnId !== '';
   turns.set(m.turnId, { input: m.input, reply, stops, over: false });
   if (mine === null) lines.push(reply);
@@ -144,6 +149,16 @@ const stepped = ({ turnId, callId, state, text, now, job, joined: late }: Extrac
     reply.steps = steps.some((s) => s.callId === callId) ? steps.map((s) => (s.callId === callId ? step : s)) : [...steps, step];
   });
 };
+
+const clear = installClear({
+  onClear: (stops) => { send({ type: 'clear', ...(stops ? { stops: true } : {}) }); },
+  onCleared: () => {
+    sents.forget(lines.letGo());
+    turns.clear();
+    stop.clear();
+    sents.redraw();
+  },
+});
 
 const refuse = (why: string): void => {
   refused = why;
@@ -176,6 +191,7 @@ const hear = (m: ToPanel): void => {
   else if (m.type === 'models') models.draw(m);
   else if (m.type === 'begins') sents.begins(m.ref, m.turnId);
   else if (m.type === 'settled') sents.settled(m.ref, m.why);
+  else if (isOfChat(m)) clear.hear(m);
   else hearTurn(m);
 };
 
@@ -186,6 +202,7 @@ const cutOff = (): void => {
   turns.clear();
   stop.clear();
   models.clear();
+  clear.away();
 };
 
 const schedule = (): void => {
@@ -228,6 +245,7 @@ const connect = async (): Promise<void> => {
       if (m !== null) hear(m);
     };
     send({ type: 'hello', proof: mine });
+    send({ type: 'held', seq: lines.newest() });
     if (named !== null) send({ type: 'context', tabId: named.tabId, context: named.context });
     if (refused === null) showLink('connected');
   });
@@ -285,6 +303,11 @@ input.addEventListener('keydown', (e) => {
     e.preventDefault();
     submit();
   }
+  const last = e.key === 'ArrowUp' && input instanceof HTMLTextAreaElement && input.value === '' ? lines.lastTyped() : null;
+  if (last === null || !(input instanceof HTMLTextAreaElement)) return;
+  e.preventDefault();
+  input.value = last;
+  fitField();
 });
 /** A starting line goes into the composer, under what is written there already, and is sent by nobody but the user. It is
  *  about the page beside the panel, so pressing it names that page. */

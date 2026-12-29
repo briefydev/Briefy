@@ -4,6 +4,10 @@ body { display: flex; flex-direction: column; min-width: 0; }
 
 header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
 header h1 { flex: 1; }
+#clear { margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)); padding: 0 var(--space-2); border: 0; font-size: var(--size-small); font-weight: 400; }
+#clear-ask { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--raise); border-bottom: 1px solid var(--line); }
+#clear-ask p { flex: 1 0 100%; color: var(--strong); }
+#clear-ask button { flex: 1 1 auto; }
 #link { font-size: var(--size-small); color: var(--quiet); }
 /* What works is not shown, and still read aloud when it comes back. */
 [data-link="connected"] header .dot { display: none; }
@@ -53,6 +57,8 @@ header h1 { flex: 1; }
 /* Until a reply has words its steps say that it goes on. */
 .line.briefy:empty { display: none; }
 .line.briefy.open > p:last-child::after { content: "▍"; color: var(--accent); }
+.line .copy { display: flex; align-items: center; justify-content: center; margin-left: calc(-1 * var(--space-3)); padding: 0; border: 0; color: var(--quiet); }
+.line .copy:hover { color: var(--strong); }
 .line strong, .line .head { color: var(--strong); font-weight: var(--weight); }
 .line ul, .line ol { padding-left: var(--space-5); }
 .line li > * { margin: 0 0 var(--space-1); }

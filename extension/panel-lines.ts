@@ -5,11 +5,11 @@
 // buttons speak through `onAnswer`, to the socket the panel holds. A reply is drawn from its Markdown (`reply.ts`);
 // its turn's steps stand over it (`panel-steps.ts`); every other line is its text.
 import { answerLabel } from '../src/core/card-words.js';
-import { isRecord, made, must } from './page.js';
+import { glyph, isRecord, made, must, TICK } from './page.js';
 import { stepsBox, type Step, type Steps } from './panel-steps.js';
 import { replyIn, type Reply } from './reply.js';
 
-export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; turnId?: string; open?: boolean; /** The line sent whose turn has not begun, and its name; `behind`: another is before it; `asks`: a card holds it up. */ sent?: { readonly ref: string; readonly input: string }; behind?: boolean; asks?: true; /** Who answers it, and since when it is waited for. */ by?: string; since?: number; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; /** Taken down with nobody's answer. */ closed?: true; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
+export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; turnId?: string; open?: boolean; /** The line sent whose turn has not begun, and its name; `behind`: another is before it; `asks`: a card holds it up. */ sent?: { readonly ref: string; readonly input: string }; behind?: boolean; asks?: true; /** Who answers it, and since when it is waited for. */ by?: string; since?: number; /** Not taken: its words say why, and are no answer. */ unsent?: true; /** Its turn's place in the conversation. */ seq?: number; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; /** Taken down with nobody's answer. */ closed?: true; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
 
 /** How much a session keeps: a day's chat, not a log. */
 const SCROLLBACK_LINES = 400;
@@ -34,16 +34,47 @@ export type Lines = {
   readonly closeAll: () => void;
   /** What the session kept, drawn again; gives the lines. */
   readonly restore: () => Promise<readonly Line[]>;
+  /** The chat began anew: every line goes but a card that still waits for its answer and a line sent whose turn has not
+   *  begun, which is the new chat's. Gives those that went. */
+  readonly letGo: () => readonly Line[];
+  /** The place of the newest turn drawn, 0 with none. */
+  readonly newest: () => number;
+  /** The last line the user sent, null with none. */
+  readonly lastTyped: () => string | null;
 };
 
-/** A line's place on the page; a reply is drawn on from where it was. */
-type Drawn = { readonly node: HTMLElement; readonly reply?: Reply; readonly steps?: Steps };
+/** A line's place on the page; a reply is drawn on from where it was, and `copy` stands in it once it is whole. */
+type Drawn = { readonly node: HTMLElement; readonly reply?: Reply; readonly copy?: HTMLElement; readonly steps?: Steps };
+
+const COPY_GLYPH = 'M9 9h10v10H9zM5 15V5h10';
+/** Copies the answer's own Markdown; where the browser keeps the clipboard shut, the answer is selected instead. */
+const copyOf = (node: HTMLElement, text: () => string): HTMLElement => {
+  const b = made('button', 'copy'), draw = (name: string, d: string): void => {
+    b.title = name;
+    b.ariaLabel = name;
+    b.replaceChildren(glyph(d));
+  };
+  const offer = (): void => { draw('Copy the answer', COPY_GLYPH); };
+  b.type = 'button';
+  offer();
+  b.addEventListener('blur', offer);
+  b.addEventListener('click', () => {
+    navigator.clipboard.writeText(text()).then(
+      () => {
+        draw('Copied', TICK);
+        must('heard').textContent = 'Copied';
+      },
+      () => { getSelection()?.selectAllChildren(node); },
+    );
+  });
+  return b;
+};
 
 const newlyDrawn = (line: Line): Drawn => {
   const node = made('div');
   node.role = 'group';
   node.ariaLabel = line.questionId === undefined ? VOICE[line.who] : 'Briefy asks';
-  return line.who === 'briefy' ? { node, reply: replyIn(node), steps: stepsBox() } : { node };
+  return line.who === 'briefy' ? { node, reply: replyIn(node), copy: copyOf(node, () => line.text), steps: stepsBox() } : { node };
 };
 
 const courseOf = (line: Line): Parameters<Steps['draw']>[0] => ({ steps: line.steps ?? [], now: line.now ?? '', open: line.open === true, worded: line.text !== '', sent: line.sent !== undefined, behind: line.behind === true, asks: line.asks === true, by: line.by, since: line.since });
@@ -128,15 +159,45 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
       line.several === true ? ticks(line) : answers(line),
     ];
   };
-  const draw = (line: Line, { node, reply, steps }: Drawn): void => {
+  /** The reply's own children are what it drew: the button stands aside while it draws. */
+  const drawReply = (line: Line, { node, reply, copy }: Drawn): void => {
+    copy?.remove();
+    reply?.draw(line.text, { open: line.open === true });
+    if (copy !== undefined && line.open !== true && line.unsent !== true && line.text.trim() !== '') node.append(copy);
+  };
+  const draw = (line: Line, drawn: Drawn): void => {
+    const { node, reply, steps } = drawn;
     const isCard = line.questionId !== undefined;
     node.className = `line ${line.who}${line.open === true ? ' open' : ''}${isCard ? ' card' : ''}${line.taken === undefined ? '' : ' taken'}`;
-    if (reply !== undefined) reply.draw(line.text, { open: line.open === true });
+    if (reply !== undefined) drawReply(line, drawn);
     else if (isCard) node.replaceChildren(...cardIn(line));
     else node.textContent = line.text;
     steps?.draw(courseOf(line));
   };
   const atBottom = (): boolean => main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
+  const drop = (gone: Line): void => {
+    nodes.get(gone)?.node.remove();
+    nodes.get(gone)?.steps?.box.remove();
+    nodes.delete(gone);
+    onGone(gone);
+  };
+  const letGo = (): readonly Line[] => {
+    const stays = new Set(lines.filter((l) => l.questionId !== undefined && l.taken === undefined));
+    // Its own line is the nearest one above it: a card can stand between the two.
+    for (const [at, l] of lines.entries()) {
+      if (l.sent === undefined || l.open !== true || l.turnId !== undefined) continue;
+      const typed = lines.slice(0, at).findLast((one) => one.who === 'you');
+      stays.add(l);
+      if (typed !== undefined) stays.add(typed);
+    }
+    const gone = lines.filter((l) => !stays.has(l));
+    for (const l of gone) drop(l);
+    lines.splice(0, lines.length, ...lines.filter((l) => stays.has(l)));
+    document.body.classList.toggle('said', lines.length > 0);
+    heard.textContent = 'New chat';
+    keepNow();
+    return gone;
+  };
   /** Puts a line in its place among the lines and on the page. */
   const put = (line: Line, drawn: Drawn, before: Line | undefined): void => {
     const at = before === undefined ? -1 : lines.indexOf(before), under = before === undefined ? undefined : nodes.get(before);
@@ -153,12 +214,7 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     document.body.classList.add('said');
     while (lines.length > SCROLLBACK_LINES) {
       const gone = lines.shift();
-      if (gone !== undefined) {
-        nodes.get(gone)?.node.remove();
-        nodes.get(gone)?.steps?.box.remove();
-        nodes.delete(gone);
-        onGone(gone);
-      }
+      if (gone !== undefined) drop(gone);
     }
     if (follow) main.scrollTop = main.scrollHeight;
     keep(line);
@@ -191,5 +247,8 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
       }
     },
     restore,
+    letGo,
+    newest: () => Math.max(0, ...lines.map((l) => l.seq ?? 0)),
+    lastTyped: () => lines.findLast((l) => l.who === 'you')?.text ?? null,
   };
 };

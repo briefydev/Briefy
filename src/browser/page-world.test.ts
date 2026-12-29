@@ -454,6 +454,43 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       front = ok(daemon.client);
       return held([['the panel shows the project\'s effort and chooses another', true]]);
     }],
+    ['panel new chat', async () => {
+      const chat = scriptedClient({ 'board.list': [], 'chat.clear': '', status: { candidate: 'c', prefixHash: 'h', busy: true, pending: [] } });
+      const clears = (): number => chat.calls.filter((c) => c.method === 'chat.clear').length;
+      const asks = `document.querySelector('#clear-ask').checkVisibility()`, lines = `[...document.querySelectorAll('.line')].map((l) => l.className)`;
+      front = ok(chat.client);
+      const panel = await openPanel(chrome, { width: 320 });
+      await panel.until(`document.querySelector('#clear').checkVisibility()`);
+      chat.emit({ type: 'turn.started', turnId: 'n1', kind: 'chat', input: 'first line', ...fromDaemon });
+      chat.emit({ type: 'turn.delta', turnId: 'n1', text: 'It is **done**.', ...fromDaemon });
+      chat.emit(turnDone('n1'));
+      await panel.until(`document.querySelector('.line.briefy .copy') !== null`);
+      await panel.read(`navigator.clipboard.writeText = (text) => { globalThis.copied = text; return Promise.resolve(); }`);
+      await panel.press('.line.briefy .copy');
+      await panel.until(`globalThis.copied === 'It is **done**.'`);
+      // The arrow up brings back the last line, never over what is being written.
+      const up = `(() => { const field = document.querySelector('#input'); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })); return field.value; })()`;
+      expect(await panel.read(up)).toBe('first line');
+      await panel.read(typedIn('mine'));
+      expect(await panel.read(up)).toBe('mine');
+      // An answer that runs is stopped only after a yes.
+      await panel.press('#clear');
+      await panel.until(asks);
+      await panel.press('#clear-keep');
+      expect([await panel.read(asks), await panel.read(`${lines}.length`), clears()]).toEqual([false, 2, 0]);
+      await panel.press('#clear');
+      await panel.until(asks);
+      await panel.press('#clear-stop');
+      expect(await untilMs(() => clears() === 1, SETTLE_MS)).not.toBeNull();
+      // The new chat starts empty, but for a card that still waits.
+      chat.emit({ type: 'question.asked', questionId: 'n', text: 'merge?', options: ['yes', 'no'], ...fromDaemon });
+      await panel.until(`document.querySelector('.line.card') !== null`);
+      chat.emit({ type: 'chat.cleared', ...fromDaemon });
+      await panel.until(`${lines}.length === 1 && document.querySelector('.line.card') !== null`);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['the panel begins the chat anew, copies an answer and brings back the last line', true]]);
+    }],
     ['panel', async () => {
       const panel = await openPanel(chrome, { width: 320 });
       const drawn = (rows: number): Promise<unknown> => panel.until(`document.querySelectorAll('#rows .row').length === ${String(rows)}`).then(() => panel.read(`[...document.querySelectorAll('#rows .row')].map((r) => r.classList.contains('older') ? r.querySelector('.state').textContent : r.querySelector('.brief').textContent)`));
@@ -603,7 +640,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       // The fence is never closed: its last line is code all the same, and is there when the reply ends.
       await shows('``', code('const a = "**";\n'));
       daemon.emit(turnDone('t1'));
-      await panel.until(`${HTML} === ${JSON.stringify(code('const a = "**";\n``'))}`);
+      await panel.until(`(() => { const reply = document.querySelector('.line.briefy').cloneNode(true); const copy = reply.querySelector('.copy'); copy?.remove(); return copy !== null && reply.innerHTML === ${JSON.stringify(code('const a = "**";\n``'))}; })()`);
       expect(await panel.read(`[document.querySelector('.line.briefy').firstChild.kept, document.querySelector('.line.open'), document.querySelector('#heard').textContent.includes('const a')]`)).toEqual([true, null, true]);
 
       // A turn that failed ends its reply, and so does the next turn.
@@ -683,6 +720,15 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       answer();
       await shows(['joo', 'You chose: Use it', 'Hi.', 'joo', 'more']);
       expect(await panel.read(`document.querySelector('#send').checkVisibility()`)).toBe(true);
+      // A line sent while a new chat begins is the new chat's, and is not lost with the old one.
+      await say('one');
+      await untilMs(() => refs().length === 4, SETTLE_MS);
+      begins('l4', 3);
+      await panel.until(`document.querySelector('#stop').checkVisibility()`);
+      await say('two');
+      await untilMs(() => refs().length === 5, SETTLE_MS);
+      late.emit({ type: 'chat.cleared', ...fromDaemon });
+      await shows(['two', 'Starting Cursor']);
       await panel.close();
       front = ok(daemon.client);
       return held([['a line sent stands at once, says what it waits for, and is its turn’s own line', true]]);
@@ -822,7 +868,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel new chat', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

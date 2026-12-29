@@ -22,6 +22,8 @@ export type Sents = {
   /** The line a card of the chat holds up, if any: the card goes over what stands under it. */
   readonly holds: (questionId: string) => Line | undefined;
   readonly answered: (questionId: string) => void;
+  /** Lines no longer in the chat: a turn that names one is drawn anew. */
+  readonly forget: (gone: readonly Line[]) => void;
   /** The turns under way changed. */
   readonly redraw: () => void;
   readonly cutOff: () => void;
@@ -50,7 +52,10 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
     drop(s);
     if (s.reply.turnId !== undefined) stop.ended(s.reply.turnId);
     s.reply.open = false;
-    if (why !== undefined) s.reply.text = `Not sent: ${why}`;
+    if (why !== undefined) {
+      s.reply.text = `Not sent: ${why}`;
+      s.reply.unsent = true;
+    }
     lines.redraw(s.reply);
     redraw();
   };
@@ -108,6 +113,7 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
       delete s.reply.asks;
       lines.redraw(s.reply);
     },
+    forget: (gone) => { sents = sents.filter((s) => !gone.includes(s.reply)); },
     redraw,
     cutOff: () => {
       for (const s of waiting()) {

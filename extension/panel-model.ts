@@ -2,7 +2,7 @@
 // word alone: a choice changes them once the daemon says so. The list has the agents on the left, the models of the one
 // shown on the right, and the effort under both.
 import type { PanelEffort, PanelModel, ToPanel } from '../src/browser/protocol.js';
-import { made, must } from './page.js';
+import { glyph, made, must, TICK } from './page.js';
 import { agentsOf, firstOf, holderOf, type Agent } from './panel-agents.js';
 
 type Said = Omit<Extract<ToPanel, { type: 'models' }>, 'type'>;
@@ -10,17 +10,6 @@ type Said = Omit<Extract<ToPanel, { type: 'models' }>, 'type'>;
 /** What stands in place of the levels, each short enough for the narrowest panel; the line's title says the rest. */
 const NO_EFFORT = 'This model takes no effort', CHOOSE_FIRST = 'Choose a model here to set its effort', SIGN_IN_FIRST = 'Its effort can be set after the sign-in';
 const TASKS_TOO = 'Counts for this project’s tasks too';
-const TICK = 'M5 12l5 5 9-10';
-const SVG = 'http://www.w3.org/2000/svg';
-const tick = (): SVGElement => {
-  const svg = document.createElementNS(SVG, 'svg'), path = document.createElementNS(SVG, 'path');
-  svg.setAttribute('class', 'glyph tick');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.ariaHidden = 'true';
-  path.setAttribute('d', TICK);
-  svg.append(path);
-  return svg;
-};
 /** A row of the list; `key` finds it again when the list is drawn anew. */
 const rowIn = (key: string, o: { readonly role: string; readonly className?: string; readonly text: string; readonly title?: string; readonly onPress: () => void }): HTMLButtonElement => {
   const b = made('button', o.className ?? '');
@@ -41,7 +30,7 @@ const modelRow = (m: PanelModel, onPick: (m: PanelModel) => void): HTMLElement =
   // Not `disabled`: the arrows still reach it, and its reason is read aloud.
   if (m.off === true) row.ariaDisabled = 'true';
   if (m.apart !== undefined) row.append(' ', made('span', 'apart', m.apart));
-  if (m.on === true) row.append(tick());
+  if (m.on === true) row.append(glyph(TICK, 'tick'));
   return row;
 };
 /** The levels of the model that answers, on one line; what holds beyond the marked one is the line's title. */

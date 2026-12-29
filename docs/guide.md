@@ -834,7 +834,10 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   one line when it ends; press that line to open them again. Work in the browser shows there its site, how long it has
   gone on, each step once its result is known, why one failed, and what comes now. **Show tab** brings the tab Briefy works
   in to the front, where this browser holds it. What was typed is shown only where the page itself shows it, and a kept
-  password never. **Stop** ends the turn it names, and stands in the send
+  password never. **New chat** at the top begins the conversation anew, here and in the terminal, as
+  `/clear` does; your tasks go on, and a line you send while it begins is the new chat's first. Where an answer is
+  running it asks once, since a new chat stops it. The button under a finished answer copies its Markdown, and the up arrow
+  in an empty field brings back your last line. **Stop** ends the turn it names, and stands in the send
   button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
   to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
   or light setting.
