@@ -4,7 +4,7 @@
 // (`src/evals/panel-stand.ts`). It exits 1 where a state never came up or the page scrolls sideways.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { scriptedClient, type ScriptedClient } from '../src/clients/panel-fixture.js';
+import { modelList, scriptedClient, type ScriptedClient } from '../src/clients/panel-fixture.js';
 import { ok } from '../src/core/result.js';
 import { boardRow } from '../src/evals/board-fixture.js';
 import { onStand } from '../src/evals/browser-stand.js';
@@ -66,6 +66,7 @@ const stepping = (c: ScriptedClient): void => {
   call('c3', 'browser', { task: 'upload eleven files' });
   c.emit({ type: 'tool.progress', turnId: 't1', callId: 'c3', text: 'open /upload', ...stamp });
 };
+const MODELS_UP = `document.querySelector('#model').checkVisibility()`;
 const STEPS_UP = `document.querySelectorAll('.steps.running .step').length === 3`;
 
 const SCENES: Readonly<Record<string, Scene>> = {
@@ -82,6 +83,8 @@ const SCENES: Readonly<Record<string, Scene>> = {
   stopping: { say: stepping, until: STEPS_UP, after: (p) => p.read(`document.querySelector('#stop').click()`) },
   'steps-folded': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true` },
   'steps-opened': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true`, after: (p) => p.read(`document.querySelector('.steps summary').click()`) },
+  models: { until: MODELS_UP, after: (p) => p.read(`document.querySelector('#model').click()`) },
+  'models-next': { say: stepping, until: `${MODELS_UP} && ${STEPS_UP}`, after: async (p) => { await p.read(`document.querySelector('[data-id="acme:big-1"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },
   connecting: { door: 'silent', until: `document.body.dataset.link === 'connecting'` },
   'not-connected': { door: 'closed', until: `document.body.dataset.link === 'away'` },
   'not-agreed': { door: 'unasked', until: `document.querySelector('#agree').checkVisibility()` },
@@ -99,7 +102,7 @@ const out = resolve(folder);
 mkdirSync(out, { recursive: true });
 
 const board = [boardRow(0, 'done'), boardRow(1, 'running'), { ...boardRow(2, 'done'), state: 'failed' }];
-const daemon = scriptedClient({ 'board.list': board, 'turn.cancel': true });
+const daemon = scriptedClient({ 'board.list': board, 'turn.cancel': true, 'front.list': modelList('acme:cli'), /** Never answered: a choice stays the next one. */ 'turn.run': Promise.withResolvers().promise });
 
 const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
   const scene = SCENES[name];
