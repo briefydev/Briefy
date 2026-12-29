@@ -6,8 +6,8 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { ActStep } from '../drive/hands.js';
 import { serveApp, type Fixture } from '../evals/app-fixture.js';
-import { evaluate } from '../evals/browser-fixture.js';
-import { attachWorker, onStand, untilMs, type Cases, type Eyes } from '../evals/browser-stand.js';
+import { evaluate, type Chrome, type Page } from '../evals/browser-fixture.js';
+import { attachTab, attachWorker, onStand, untilMs, type Eyes } from '../evals/browser-stand.js';
 import { held } from '../evals/kit.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { backendFor, startBackends, type Backend, type Caller } from './backend.js';
@@ -178,37 +178,60 @@ const eyes = (): Eyes => {
   return { link: () => backend };
 };
 
-const cases: Cases<unknown, Shop> = (_s, chrome, f) => {
-  /** An order is made once while `ends` takes the extension's worker away under it; the goal's hands go on in its tab. */
-  const ordered = async (where: 'grouped' | 'alone', ends: (worker: NonNullable<Awaited<ReturnType<typeof attachWorker>>>) => Promise<unknown>): Promise<ReturnType<typeof held>> => {
-    const url = `${f.origin}/?${where}`, tab = await openTab(eyes().link(), url, { caller: where }), before = f.made();
-    if (!tab.ok) throw new Error(tab.error);
-    const look = await tab.value.look(), worker = await attachWorker(chrome);
-    if (!look.ok || worker === null) throw new Error('no page or no worker');
-    expect(await evaluate(chrome, worker, `chrome.tabs.query({}).then((tabs) => tabs.filter((t) => t.url === ${JSON.stringify(url)}).map((t) => t.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE ? 'alone' : 'grouped'))`)).toEqual([where]);
-    const acting = tab.value.act([ORDER], look.value);
-    expect(await untilMs(() => f.made() > before, GONE_MS)).not.toBeNull();
-    await ends(worker);
-    const did = await acting;
-    expect(did).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }] } });
-    expect(did.ok && [did.value.lost, did.value.look.where, did.value.look.all.join().includes('one order')]).toEqual([undefined, url, true]);
-    expect(f.made() - before).toBe(1);
-    tab.value.close();
-    return held([['the act was made once', true]]);
-  };
-  return [
-    // With no normal window open, the tab is in one of its own.
-    ['a worker that is stopped', () => ordered('alone', async ({ targetId }) => {
-      await chrome.cdp.call('Target.closeTarget', { targetId });
-      // Any news of a tab starts it again, well before its own alarm does.
-      await chrome.cdp.call('Target.createTarget', { url: 'about:blank', background: true });
-    })],
-    // Beside the window the case before left open, it is in the group.
-    ['an extension that is loaded again', () => ordered('grouped', ({ sessionId }) => chrome.cdp.call('Runtime.evaluate', { expression: 'chrome.runtime.reload()' }, sessionId).catch(() => undefined))],
-  ];
+type OnStand = Parameters<Parameters<typeof onStand<Shop>>[2]>;
+/** What the browser and the link say of an extension that did not come back. */
+const unreturned = async (s: OnStand[0], chrome: Chrome): Promise<string> => {
+  const targets = await chrome.cdp.call('Target.getTargets'), listed = 'chrome://extensions/';
+  await chrome.cdp.call('Target.createTarget', { url: listed });
+  await untilMs(async () => (await attachTab(chrome, listed)) !== null, GONE_MS);
+  const page = await attachTab(chrome, listed);
+  const extensions = page === null ? 'no page of extensions' : await chrome.cdp.call('Runtime.evaluate', {
+    expression: `new Promise((done) => { chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true }, done); })
+      .then((all) => all.map(({ id, state, disableReasons, manifestErrors, runtimeErrors, views }) => ({ id, state, disableReasons, manifestErrors, runtimeErrors, views })))`,
+    awaitPromise: true, returnByValue: true,
+  }, page.sessionId);
+  return JSON.stringify({ targets, extensions, logged: s.logged }, null, 1);
 };
 
-onHost('a goal goes on in its tab when the extension starts anew under an act, which is made once', async () => {
-  const groups = await onStand('browser-away', served, cases);
-  expect(groups.flatMap((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual([['a worker that is stopped', true], ['an extension that is loaded again', true]]);
-}, 180_000);
+/** An order is made once while `ends` starts the extension anew under it; the goal's hands go on in its tab. */
+const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends: (page: Page) => Promise<unknown>, from: () => Promise<Page | null>): Promise<ReturnType<typeof held>> => {
+  const page = await from(), url = `${f.origin}/`, tab = await openTab(eyes().link(), url, { caller: 't1' });
+  const look = tab.ok ? await tab.value.look() : tab;
+  if (!tab.ok || !look.ok || page === null) throw new Error(`no page or no extension: ${look.ok ? '' : look.error}`);
+  expect(await evaluate(chrome, page, `chrome.tabs.query({}).then((tabs) => tabs.filter((t) => t.url === ${JSON.stringify(url)}).map((t) => t.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE ? 'alone' : 'grouped'))`)).toEqual([where]);
+  const acting = tab.value.act([ORDER], look.value);
+  expect(await untilMs(() => f.made() > 0, GONE_MS)).not.toBeNull();
+  await ends(page);
+  const did = await acting;
+  if (did.ok && did.value.lost !== undefined) throw new Error(`${did.value.lost}\n${await unreturned(s, chrome)}`);
+  expect(did).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }] } });
+  expect(did.ok && [did.value.look.where, did.value.look.all.join().includes('one order')]).toEqual([url, true]);
+  expect(f.made()).toBe(1);
+  tab.value.close();
+  return held([['the act was made once', true]]);
+};
+
+/** The extension's own page in a normal window, which is then where Briefy's group is. */
+const ownPage = async (chrome: Chrome): Promise<Page | null> => {
+  const url = `chrome-extension://${chrome.extensionId}/options.html`;
+  await chrome.cdp.call('Target.createTarget', { url });
+  await untilMs(async () => (await attachTab(chrome, url)) !== null, GONE_MS);
+  return attachTab(chrome, url);
+};
+
+describe('a goal goes on in its tab, and its act is made once', () => {
+  const goesOn = async (named: string, one: (at: OnStand) => ReturnType<typeof ordered>): Promise<void> => {
+    const groups = await onStand('browser-away', served, (...at) => [[named, () => one(at)]]);
+    expect(groups.flatMap((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual([[named, true]]);
+  };
+
+  // With no normal window open, the tab is in one of its own.
+  onHost('when the browser stops the extension’s worker under it', () => goesOn('a worker that is stopped', (at) => ordered(at, 'alone', async ({ targetId }) => {
+    await at[1].cdp.call('Target.closeTarget', { targetId });
+    // Any news of a tab starts it again, well before its own alarm does.
+    await at[1].cdp.call('Target.createTarget', { url: 'about:blank', background: true });
+  }, () => attachWorker(at[1]))), 180_000);
+
+  onHost('when the extension is loaded again under it', () => goesOn('an extension that is loaded again', (at) => ordered(at, 'grouped',
+    (page) => evaluate(at[1], page, 'setTimeout(() => { chrome.runtime.reload(); }, 0)'), () => ownPage(at[1]))), 180_000);
+});
