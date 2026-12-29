@@ -35,6 +35,10 @@ const CHANGED = ' changed since it was read: ';
 /** What a failed step's own word says it was: a covered element, a changed one, else a failure like any other. */
 export const failedKind = (error: string): ObstacleKind => (error.includes(COVERED) ? 'covered' : error.includes(CHANGED) ? 'changed' : 'failed');
 
+/** What a run's failed step was. One that may have reached the page is planned anew from what the page shows now, whatever
+ *  its error says: no rung makes it again. */
+export const kindOf = (ran: Ran): ObstacleKind => (ran.needsObservation === true || ran.sent === true ? 'changed' : failedKind(ran.error));
+
 export type Obstacle = {
   readonly step: PlanStep;
   readonly error: string;

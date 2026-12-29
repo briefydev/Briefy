@@ -1527,6 +1527,22 @@ describe('driveGoal', () => {
     if (recovery === 'changed again') expect(done.why).toContain('tried re-plan');
   });
 
+  it.each([
+    { left: 'changed', error: 'the script broke off' }, { left: 'as it was', error: 'the script broke off' }, { left: 'changed', error: 'it is covered by dialog "Saved" [e9]' },
+  ])('makes a press that may have reached the page once, and tells the next plan of it: the page $left, "$error"', async ({ left, error }) => {
+    const p = page(), press = { steps: [{ step: 'click', ref: 'e2', does: 'changes', outcome: 'adds milk' }, { step: 'wait', signal: 'idle' }] };
+    p.lines = ['button "Add" [e2]', 'button "Use milk" [e10]'];
+    const r: Rig = rig({ page: p, plans: [press, SELECT_MILK], run: (steps, shown) => {
+      if (r.runs.length > 1) return allDone(steps);
+      if (left === 'changed') shown.lines = ['button "Archive" [e2]', 'button "Use milk" [e10]'];
+      return { of: 'run', done: 0, error: `step 1 click: ${error}`, facts: [], sent: true };
+    } });
+    await expectCompletion(r, { done: true });
+    expect(r.runs).toEqual([press.steps, SELECT_MILK.steps]);
+    expect(r.prompts[1]).toContain('these may have run: click');
+    expect(r.prompts[1]).toContain('look at the page before doing any of them again');
+  });
+
   it('tries the same press again on the same screen where it was refused before any input', async () => {
     const r: Rig = rig({ page: page(), plans: [CLICK_WAIT, CLICK_WAIT], run: (steps) => (r.runs.length === 1 ? { of: 'run', done: 0, error: 'step 1 click: the original target changed', facts: [], needsObservation: true } : allDone(steps)) });
     await expectCompletion(r, { done: true });

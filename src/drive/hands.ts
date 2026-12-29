@@ -13,7 +13,7 @@ import type { Trees } from './tree.js';
 export type Look = { readonly kept: ReturnType<Trees['took']>['kept']; readonly diff: readonly string[]; readonly text: string; readonly title: string; readonly where: string };
 /** How a run ended: how many steps completed — every one, or the count before the one that failed — and why it
  *  stopped (`''` when it did not). */
-export type Ran = { readonly done: number; readonly error: string; /** The failed step's original target was refused before input. */ readonly needsObservation?: true | undefined };
+export type Ran = { readonly done: number; readonly error: string; /** The failed step's original target was refused before input. */ readonly needsObservation?: true | undefined; /** The failed step had begun, so its input may have reached the page. */ readonly sent?: true | undefined };
 
 export type Hands = {
   readonly where: () => string;
