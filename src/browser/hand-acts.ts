@@ -5,6 +5,8 @@
 // crbug 928255 refuses it by selector), a paste event carrying text or files, and code run in the page. Made once,
 // on one `debug` call that either backend answers (`protocol.ts` `cdp`), so the extension and the own Chrome hold
 // no copy. Every event is the browser's own, `isTrusted` and all. Points are resolved already: viewport CSS pixels.
+import { GOAL } from '../core/budgets.js';
+import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 
 type Params = Record<string, unknown>;
@@ -27,8 +29,6 @@ const DRAG_BEGUN = 'Input.dragIntercepted';
 const DRAG_LATE = 'the browser began the drag too late, so it was cancelled and nothing was dropped';
 /** No drag of the browser's own: whether the page took the pointer's path as one is only on its screen. */
 const DRAG_NONE = 'the browser began no drag of its own there: the pointer was carried along with the button held and let go, which moves something only where the page follows the pointer';
-/** What code in the page answers, at most: a value to read, not a dump. */
-const SAID_CHARS = 2000;
 const BUTTONS: Readonly<Record<string, number>> = { left: 1, right: 2, middle: 4 };
 
 const mouse = (debug: Debug, type: string, at: At, o: { readonly button: string; readonly held: boolean; readonly count?: number; readonly wait?: Parameters<Debug>[2] }): ReturnType<Debug> =>
@@ -165,7 +165,10 @@ export const pasteAct = async (debug: Debug, o: { readonly text: string; readonl
 /** The wheel over a point. */
 export const wheelAct = (debug: Debug, at: At, delta: At): Promise<Result<unknown, string>> => debug('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: delta.x, deltaY: delta.y });
 
-/** Code in the page, the body of an async function, with a person's gesture: what it returns, as words. */
+/** How the rest of a long answer is had: only the code can give it. */
+const restOf = (next: number): string => `the rest was not read: return it in parts, the next from character ${String(next)}, or return a shorter list`;
+/** Code in the page, the body of an async function, with a person's gesture: what it returns, as words, as much as one
+ *  part of a page's text. */
 export const codeAct = async (debug: Debug, js: string): Promise<Result<string, string>> => {
   const ran = await debug('Runtime.evaluate', { expression: `(async () => {\n${js}\n})()`, awaitPromise: true, returnByValue: true, userGesture: true });
   if (!ran.ok) return ran;
@@ -176,5 +179,5 @@ export const codeAct = async (debug: Debug, js: string): Promise<Result<string, 
   }
   const value = isRecord(ran.value.result['result']) ? ran.value.result['result']['value'] : undefined;
   const said = value === undefined ? 'nothing' : typeof value === 'string' ? value : JSON.stringify(value);
-  return ok(`the code returned: ${said.length > SAID_CHARS ? `${said.slice(0, SAID_CHARS)}…` : said}`);
+  return ok(`the code returned: ${fitted(said, GOAL.textChars, restOf)}`);
 };
