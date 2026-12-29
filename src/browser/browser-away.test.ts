@@ -188,25 +188,21 @@ const opened = async (chrome: Chrome, url: string): Promise<Page | null> => {
 /** The extension's own page in a normal window, which is then where Briefy's group is. */
 const ownPage = (chrome: Chrome): Promise<Page | null> => opened(chrome, `chrome-extension://${chrome.extensionId}/options.html`);
 
-/** What the browser and the link say of an extension that did not come back: whether it is on, whether its worker is
- *  registered, and whether a page of its own starts it. */
-const unreturned = async (s: OnStand[0], chrome: Chrome): Promise<string> => {
-  const targets = async (): Promise<unknown> => (await chrome.cdp.call('Target.getTargets'))['targetInfos'];
-  const said = async (page: Page | null, ready: string, expression: string): Promise<unknown> => {
-    if (page === null) return 'no such page';
-    // A page just opened is listed by its address before its document is there.
-    if ((await untilMs(async () => (await evaluate(chrome, page, ready)) === true, GONE_MS)) === null) return { unready: await evaluate(chrome, page, 'location.href + " · " + document.body.innerText') };
-    return chrome.cdp.call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, page.sessionId);
-  };
-  const version = await chrome.cdp.call('Browser.getVersion'), before = await targets();
-  const listed = await said(await opened(chrome, 'chrome://extensions/'), `typeof chrome.developerPrivate?.getExtensionsInfo === 'function'`, `chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true })
-    .then((all) => all.map(({ id, state, location, disableReasons, manifestErrors, runtimeErrors, views }) => ({ id, state, location, disableReasons, manifestErrors, runtimeErrors, views })))`);
-  const logged = [...s.logged];
-  const own = await said(await ownPage(chrome), `typeof chrome.runtime?.id === 'string' && document.readyState === 'complete'`, `navigator.serviceWorker.getRegistrations()
-    .then((all) => all.map((r) => ({ scope: r.scope, active: r.active?.state, waiting: r.waiting?.state, installing: r.installing?.state })))`);
-  const pairedMs = await untilMs(() => s.link().status().state === 'connected', GONE_MS);
-  return JSON.stringify({ version, before, listed, logged, own, pairedMs, after: await targets(), loggedSince: s.logged.slice(logged.length) }, null, 1);
+/** The browser's page of extensions, once it can answer: a page just opened is listed before its document is there. */
+const extensionsPage = async (chrome: Chrome): Promise<Page> => {
+  const page = await opened(chrome, 'chrome://extensions/');
+  if (page === null || (await untilMs(async () => (await evaluate(chrome, page, `typeof chrome.developerPrivate?.getExtensionsInfo === 'function'`)) === true, GONE_MS)) === null) throw new Error('the page of extensions did not open');
+  return page;
 };
+/** As in the browser of anyone who loaded the extension from a folder: with this off, a reload turns it off. */
+const inDeveloperMode = async (chrome: Chrome): Promise<void> => {
+  const isOn = await evaluate(chrome, await extensionsPage(chrome), `chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })
+    .then(() => chrome.developerPrivate.getProfileConfiguration()).then((profile) => profile.inDeveloperMode)`);
+  expect(isOn).toBe(true);
+};
+/** What the browser and the link say of an extension that did not come back. */
+const unreturned = async (s: OnStand[0], chrome: Chrome): Promise<string> => JSON.stringify({ logged: s.logged, extensions: await evaluate(chrome, await extensionsPage(chrome), `chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true })
+  .then((all) => all.map(({ id, state, disableReasons, manifestErrors, runtimeErrors }) => ({ id, state, disableReasons, manifestErrors, runtimeErrors })))`) }, null, 1);
 
 /** An order is made once while `ends` starts the extension anew under it; the goal's hands go on in its tab. */
 const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends: (page: Page) => Promise<unknown>, from: () => Promise<Page | null>): Promise<ReturnType<typeof held>> => {
@@ -240,5 +236,5 @@ describe('a goal goes on in its tab, and its act is made once', () => {
   }, () => attachWorker(at[1]))), 180_000);
 
   onHost('when the extension is loaded again under it', () => goesOn('an extension that is loaded again', (at) => ordered(at, 'grouped',
-    (page) => evaluate(at[1], page, 'setTimeout(() => { chrome.runtime.reload(); }, 0)'), () => ownPage(at[1]))), 180_000);
+    (page) => evaluate(at[1], page, 'setTimeout(() => { chrome.runtime.reload(); }, 0)'), async () => { await inDeveloperMode(at[1]); return ownPage(at[1]); })), 180_000);
 });
