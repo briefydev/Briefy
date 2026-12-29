@@ -7,7 +7,8 @@ import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Acted, ActingHands, ActStep, FullLook, Look } from '../drive/hands.js';
-import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
+import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs, type Cases } from '../evals/browser-stand.js';
+import { onOwnChrome } from '../evals/own-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
 import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
 import { serveApp } from '../evals/app-fixture.js';
