@@ -3,7 +3,6 @@
 // second worker is started here. Several early eye crops may wait beside the planner's decision.
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Zoom } from '../harness/answerer.js';
-import type { DriveDecision } from '../workers/browser-schema.js';
 import type { Image } from '../providers/types.js';
 import { BROWSER_STOPPED, goalToolReply, type BrowserReply } from '../workers/browser-tool.js';
 import { onAbort } from '../core/abort.js';
@@ -11,12 +10,13 @@ import type { Conversing } from './goal.js';
 import type { Move } from './move.js';
 import type { GoalTool } from './talk.js';
 
+/** What a decision is: the steps to make, or whether the goal is reached. */
+type Kind = 'plan' | 'verify';
 /** Ordinary model callers take the first three arguments. A worker also receives the requested kind. */
-export type DriveOnce = (prompt: string, tokens: number, ms?: number, kind?: DriveDecision['kind']) => Promise<Result<string, string>>;
+export type DriveOnce = (prompt: string, tokens: number, ms?: number, kind?: Kind) => Promise<Result<string, string>>;
 
-const contract = (decision: string, kind: DriveDecision['kind']): DriveDecision => kind === 'verify'
-  ? { decision, kind, requiredAnswer: { pass: 'boolean' } }
-  : { decision, kind, requiredAnswer: { steps: 'array' } };
+/** The first line of a request: which decision it is, and the answer it needs. */
+const contract = (decision: string, kind: Kind): string => JSON.stringify({ decision, kind, requiredAnswer: kind === 'verify' ? { pass: 'boolean' } : { steps: 'array' } });
 
 export type WorkerDrive = {
   readonly once: DriveOnce;
@@ -67,16 +67,15 @@ export const workerDrive = (): WorkerDrive => {
     pending.clear();
     queued.length = 0;
   };
-  const request = (prompt: string, ms?: number, image?: Image, kind?: DriveDecision['kind']): Promise<Result<string, string>> => {
+  const request = (prompt: string, ms?: number, image?: Image, kind?: Kind): Promise<Result<string, string>> => {
     if (!active || cancelled) return Promise.resolve(err('the worker drive is no longer active'));
     serial += 1;
     const decision = String(serial);
     const owner = controller;
-    const meta = kind === undefined ? undefined : contract(decision, kind);
     const instruction = `Continue this drive in your own session. Read any attached screenshot yourself, then answer the request below using the registered Briefy browser tool with action "answer", decision "${decision}" and text containing your answer. If you only have a shell, keep one briefy browser act --stdio process open and exchange one JSON line per action and reply. For a shell that cannot keep stdin open, run briefy browser act with the action JSON. Do not start another drive or ask another model.\n\n${prompt}`;
     return new Promise((resolve) => {
-      const text = meta === undefined ? instruction : `${JSON.stringify(meta)}\n${instruction}`;
-      const reply: BrowserReply = { workerDrive: true, ...(meta === undefined ? {} : { structuredContent: meta }), content: [{ type: 'text', text }, ...(image === undefined ? [] : [{ type: 'image' as const, data: image.data, mimeType: image.mediaType }])] };
+      const text = kind === undefined ? instruction : `${contract(decision, kind)}\n${instruction}`;
+      const reply: BrowserReply = { workerDrive: true, content: [{ type: 'text', text }, ...(image === undefined ? [] : [{ type: 'image' as const, data: image.data, mimeType: image.mediaType }])] };
       // A CLI answer has the same deadline as a model door. Expiry withdraws only this decision: a failed
       // optional look must not cancel another pending decision or let its late answer reach the page.
       const timer = ms === undefined ? undefined : setTimeout(() => {

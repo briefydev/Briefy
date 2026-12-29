@@ -12,26 +12,29 @@ import { held } from '../evals/kit.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { backendFor, startBackends, type Backend, type Caller } from './backend.js';
 import { chromeIn, linkIn } from './backend-fixture.js';
+import { createCalls } from './calls.js';
 import { openTab } from './execute.js';
 import { workedIn, workOver } from './link-version.js';
 import type { Connection } from './older.js';
-import type { Answer, Asked } from './protocol.js';
+import type { Answer, Asked, Fact } from './protocol.js';
 
-const TAB = 7, URL_ = 'https://app.example/';
+const TAB = 7, URL_ = 'https://app.example/', POPUP = 8, SIGN_IN = 'https://accounts.example/';
 const CUT: Result<Answer, string> = err('the browser went away — the extension closed the socket');
 const PAGE: Answer = { of: 'snapshot', refs: [], text: '', more: 0, document: 'one', url: URL_ };
 const LOOK: Asked = { type: 'snapshot', tabId: TAB, filter: 'interactive', whole: true };
 const PRESS: Asked = { type: 'run', tabId: TAB, steps: [{ step: 'click', ref: 'e1' }] };
-const answerTo = (call: Asked): Answer => (call.type === 'navigate' ? { of: 'navigate', tabId: TAB, url: URL_ } : call.type === 'run' ? { of: 'run', done: 1, error: '', facts: [] } : PAGE);
+const answerTo = (call: Asked): Answer => (call.type === 'navigate' ? { of: 'navigate', tabId: TAB, url: URL_ } : call.type === 'run' ? { of: 'run', done: 1, error: '', facts: [] } : call.type === 'get_text' ? { of: 'get_text', title: '', text: 'words', table: null } : call.type === 'snapshot' && call.tabId === POPUP ? { ...PAGE, url: SIGN_IN } : PAGE);
 
-type Away = { readonly backend: Backend; readonly asked: string[]; readonly said: string[]; readonly go: (next?: string) => void; readonly come: (o?: { readonly ours?: readonly number[] }) => void; /** What happens as a call goes out, in place of its answer. */ readonly during: (call: Asked['type'], does: () => void) => void };
+type Away = { readonly backend: Backend; readonly asked: string[]; readonly said: string[]; readonly go: (next?: string) => void; readonly come: (o?: { readonly ours?: readonly number[]; readonly open?: readonly number[] }) => void; readonly tells: (tabId: number, ...facts: readonly Fact[]) => void; /** What happens as a call goes out, in place of its answer. */ readonly during: (call: Asked['type'], does: () => void) => void };
 /** Brave with a goal's tab open in it, and what a caller's calls came to: by the browser that heard each. */
 const away = async (caller: Partial<Caller> = {}, backMs?: number): Promise<Away> => {
-  const asked: string[] = [], said: string[] = [], cuts = new Map<Asked['type'], () => void>();
-  const at = (browser: string, ours: readonly number[]): Connection => ({ browser, started: undefined, woke: undefined, origin: 'chrome-extension://x', build: undefined, reload: () => undefined, panels: () => 0, acts: true, downloads: true, ours });
+  const asked: string[] = [], said: string[] = [], cuts = new Map<Asked['type'], () => void>(), calls = createCalls();
+  const tells = (tabId: number, ...facts: readonly Fact[]): void => { for (const fact of facts) calls.pushed(tabId, fact); };
+  const at = (browser: string, ours: readonly number[], open = ours): Connection => ({ browser, started: undefined, woke: undefined, origin: 'chrome-extension://x', build: undefined, reload: () => undefined, panels: () => 0, acts: true, downloads: true, ours, open });
   let live: Connection[] = [at('Brave', [])];
   const link: BrowserLink = {
     ...linkIn('connected', []),
+    onFact: calls.onFact,
     connection: () => live[0] ?? null,
     browsers: () => live.map((c) => c.browser),
     drive: (name) => { live = [...live.filter((c) => c.browser === name), ...live.filter((c) => c.browser !== name)]; return live[0]?.browser === name; },
@@ -41,6 +44,7 @@ const away = async (caller: Partial<Caller> = {}, backMs?: number): Promise<Away
       const cut = cuts.get(call.type);
       cuts.delete(call.type);
       cut?.();
+      if (call.type === 'navigate') tells(TAB, { kind: 'route', data: { url: URL_ } }, { kind: 'idle', data: { ms: 0 } });
       return Promise.resolve(cut === undefined ? ok(answerTo(call)) : CUT);
     },
   };
@@ -50,9 +54,9 @@ const away = async (caller: Partial<Caller> = {}, backMs?: number): Promise<Away
   expect((await backend.ask({ type: 'navigate', url: URL_, caller: 't1' })).ok).toBe(true);
   asked.length = 0;
   return {
-    backend, asked, said, during: (call, does) => { cuts.set(call, does); },
+    backend, asked, said, tells, during: (call, does) => { cuts.set(call, does); },
     go: (next) => { live = next === undefined ? [] : [at(next, [])]; },
-    come: ({ ours = [TAB] } = {}) => { live = [...live, at('Brave', ours)]; },
+    come: ({ ours = [TAB], open } = {}) => { live = [...live, at('Brave', ours, open)]; },
   };
 };
 
@@ -122,9 +126,30 @@ describe('a browser that goes away under a goal', () => {
   it('is not gone on with in a tab that it no longer knows as Briefy’s', async () => {
     const a = await away();
     a.go();
-    a.come({ ours: [TAB + 1] });
+    a.come({ ours: [TAB + 1], open: [TAB, TAB + 1] });
     expect(await a.backend.ask(LOOK)).toEqual(err('browser: Brave came back, but its tab is no longer known as one of Briefy\'s'));
     expect(a.asked).toEqual([]);
+  });
+
+  it('keeps its goal in a popup a page opened, or takes it back to that page and says why', async () => {
+    const cases = [
+      { ours: [TAB, POPUP], open: [TAB, POPUP], where: SIGN_IN, says: [] },
+      { ours: [TAB], open: [TAB], where: URL_, says: [`the tab closed — back on ${URL_}`] },
+      { ours: [TAB], open: [TAB, POPUP], where: URL_, says: [`the browser's extension was started anew and no longer knows the tab the page opened, which may still be open — back on ${URL_}`] },
+    ];
+    for (const { ours, open, where, says } of cases) {
+      const a = await away(), tab = await openTab(a.backend, URL_, { caller: 't1' });
+      if (!tab.ok) throw new Error(tab.error);
+      a.tells(TAB, { kind: 'opened', data: { tabId: POPUP, url: SIGN_IN } });
+      a.tells(POPUP, { kind: 'route', data: { url: SIGN_IN } }, { kind: 'idle', data: { ms: 0 } });
+      expect(await tab.value.look()).toMatchObject({ ok: true, value: { where: SIGN_IN } });
+      const before = tab.value.facts().length;
+      a.go();
+      setTimeout(() => { a.come({ ours, open }); }, 0);
+      expect(await tab.value.look()).toMatchObject({ ok: true, value: { where } });
+      expect(tab.value.facts().slice(before)).toEqual(says);
+      tab.value.close();
+    }
   });
 
   it('is told which tabs are worked in, and by whom, until each is let go', async () => {
@@ -138,22 +163,22 @@ describe('a browser that goes away under a goal', () => {
 });
 
 /** The extension's modules anew, in a browser that has these APIs and kept these tabs as Briefy's. */
-const fresh = (ours: readonly number[], apis: object): void => {
+const fresh = (ours: readonly number[], apis: object, led: readonly number[] = []): void => {
   vi.resetModules();
-  vi.stubGlobal('chrome', { storage: { session: { get: () => Promise.resolve({ ours }), set: () => Promise.resolve() } }, ...apis });
+  vi.stubGlobal('chrome', { storage: { session: { get: () => Promise.resolve({ ours, led }), set: () => Promise.resolve() } }, ...apis });
 };
 /** The extension's tabs, typed by its own project (`extension/tsconfig.json`). */
-type Tabs = { readonly isMine: (tabId: number) => boolean; readonly tabFor: (caller: string) => Promise<number>; readonly adoptTabs: () => Promise<void>; readonly keepFor: (inUse: readonly { readonly tabId: number; readonly caller: string }[]) => void };
+type Tabs = { readonly isMine: (tabId: number) => boolean; readonly isLedAtWork: (tabId: number) => boolean; readonly tabFor: (caller: string) => Promise<number>; readonly adoptTabs: () => Promise<void>; readonly keepFor: (inUse: readonly { readonly tabId: number; readonly caller: string }[]) => void };
 describe('the extension after its worker started anew', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   /** A browser with these tabs open: some in Briefy's group, and what was kept of an earlier worker's. */
-  const started = async (o: { readonly open: readonly number[]; readonly grouped: readonly number[]; readonly kept: readonly number[] }): Promise<Tabs> => {
+  const started = async (o: { readonly open: readonly number[]; readonly grouped: readonly number[]; readonly kept: readonly number[]; readonly led?: readonly number[] }): Promise<Tabs> => {
     const tabs = (ids: readonly number[]): readonly { readonly id: number }[] => ids.map((id) => ({ id }));
     fresh(o.kept, {
       tabGroups: { query: () => Promise.resolve([{ id: 1 }]) },
       tabs: { query: () => Promise.resolve(tabs(o.grouped)), get: (id: number) => (o.open.includes(id) ? Promise.resolve({ id }) : Promise.reject(new Error('no tab'))) },
-    });
+    }, o.led);
     const started = await vi.importActual<Tabs>('../../extension/tabs.ts');
     await started.adoptTabs();
     return started;
@@ -166,8 +191,10 @@ describe('the extension after its worker started anew', () => {
   });
 
   it('knows its tab in a window of its own again, and none that is gone or is the user’s', async () => {
-    const [alone, gone, theirs] = [3, 4, 5], tabs = await started({ open: [alone, theirs], grouped: [], kept: [alone, gone] });
+    const [alone, gone, theirs, popup] = [3, 4, 5, 6], tabs = await started({ open: [alone, theirs, popup], grouped: [], kept: [alone, gone], led: [popup, gone] });
     expect([alone, gone, theirs].map((id) => tabs.isMine(id))).toEqual([true, false, false]);
+    // A popup from its page is known for the goal in it, and stays no tab of Briefy's own to reuse or close.
+    expect([popup, gone, theirs].map((id) => [tabs.isLedAtWork(id), tabs.isMine(id)])).toEqual([[true, false], [false, false], [false, false]]);
     tabs.keepFor([{ tabId: alone, caller: 't1' }, { tabId: theirs, caller: 't2' }]);
     expect(await tabs.tabFor('t1')).toBe(alone);
   });

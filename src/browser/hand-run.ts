@@ -27,6 +27,8 @@ export type HandDeps = {
   readonly debug: Debug;
   /** The tab's tree read now: every element's box, and the viewport's size. */
   readonly boxes: (ref: string) => Promise<Result<{ readonly refs: readonly { readonly ref: string; readonly box: Box }[]; readonly view: { readonly w: number; readonly h: number } | undefined }, string>>;
+  /** The part of the page that is shown now, in CSS pixels: null when the page does not say. */
+  readonly shown: () => Promise<{ readonly w: number; readonly h: number } | null>;
   /** The element brought into view by the page's runner. */
   readonly scroll: (ref: string) => Promise<void>;
   /** Where the keys come from: the command key is ⌘ on a Mac. */
@@ -76,6 +78,15 @@ const needAt = async (d: HandDeps, p: Point, verb: string): Promise<Result<At, s
   return at.value === null ? err(`${verb} needs a ref or x and y`) : ok(at.value);
 };
 
+/** The point, or why nothing is pressed or dropped there: outside the shown part the browser gives it to the page as a
+ *  whole and never to what stands at the point, and answers as if it had been taken. A path may still end out there, as a
+ *  slider pulled past its end does, and the wheel still scrolls the page. */
+const onShown = async (d: HandDeps, at: At): Promise<Result<At, string>> => {
+  const view = await d.shown();
+  if (view === null || (at.x >= 0 && at.y >= 0 && at.x < view.w && at.y < view.h)) return ok(at);
+  return err(`the point ${String(Math.round(at.x))},${String(Math.round(at.y))} is outside the shown part of the page, which is ${String(view.w)} wide and ${String(view.h)} high, so nothing was sent. Scroll the page until the place is shown and read its new point, or name the element there by its ref`);
+};
+
 /** The files named, as absolute paths that are there: `~` is the home. Never one no worker may read (`jail.ts`): a
  *  jailed worker's goal, or a page's words the planner read, would have the daemon read it out for them. */
 const pathsOf = async (files: readonly string[]): Promise<Result<readonly string[], string>> => {
@@ -106,7 +117,8 @@ const dataOf = async (paths: readonly string[]): Promise<Result<readonly FileDat
 const filesThen = async (d: HandDeps, s: Extract<HandStep, { step: 'upload' | 'drop' }>): Promise<Result<string, string>> => {
   const paths = await pathsOf(s.files);
   if (!paths.ok) return paths;
-  const at = await needAt(d, s, s.step);
+  const found = await needAt(d, s, s.step);
+  const at = found.ok ? await onShown(d, found.value) : found;
   if (!at.ok) return at;
   return s.step === 'upload' ? uploadAct(d.debug, at.value, paths.value) : dropAct(d.debug, at.value, paths.value);
 };
@@ -118,6 +130,8 @@ const pasteThen = async (d: HandDeps, s: Extract<HandStep, { step: 'paste' }>): 
   if (!data.ok) return data;
   const at = await atOf(d, s);
   if (!at.ok) return at;
+  const there = at.value === null ? null : await onShown(d, at.value);
+  if (there?.ok === false) return there;
   if (at.value !== null) await pointerAct(d.debug, [at.value], { button: 'left', count: 1 });
   return pasteAct(d.debug, { text: s.text ?? '', files: data.value });
 };
@@ -138,7 +152,10 @@ const pathThen = async (d: HandDeps, points: readonly Point[], o: { readonly but
   const first = await pointsOf({ ...d, scroll: (ref) => { seen.scrolled = true; return d.scroll(ref); } }, points);
   if (!first.ok) return first;
   const path = seen.scrolled ? await pointsOf(d, points) : first;
-  return path.ok ? pointerAct(d.debug, path.value, o) : path;
+  if (!path.ok) return path;
+  const start = path.value[0];
+  const there = start === undefined ? null : await onShown(d, start);
+  return there?.ok === false ? there : pointerAct(d.debug, path.value, o);
 };
 
 const clickThen = (d: HandDeps, s: Extract<HandStep, { step: 'pointer' }>): Promise<Result<string, string>> => pathThen(d, s.path, { button: s.button ?? 'left', count: s.count ?? 1 });
