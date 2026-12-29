@@ -61,7 +61,7 @@ const ownChromeUp = async (o: OwnOptions): Promise<{ readonly chrome: Chrome; re
   const { logged, log } = standLog();
   const profile = join(paths.home, PROFILE);
   const own = createOwnChrome({ binary: () => Promise.resolve(binary), profile, log, changed: () => { browserLink()?.refresh(); } });
-  await startBrowserLink({ config: () => cfg, save, bus: createBus(), log, register: () => Promise.resolve(ok('')), own: own.tabs, waiting: waitingNow });
+  await startBrowserLink({ config: () => cfg, save, bus: createBus(), log, register: () => Promise.resolve(ok({ browsers: ['Google Chrome'], opens: true })), own: own.tabs, waiting: waitingNow });
   const backends = startBackends({ extension: browserLink, own, door: null, config: () => cfg, save });
   const eyes = backends.for({ choose: null, profile: () => 'full-auto' });
   const up = await chromeStarted(() => own.up({ headless: true, ...(o.args === undefined ? {} : { args: o.args }) }), write);
