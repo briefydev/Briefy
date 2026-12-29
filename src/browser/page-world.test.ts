@@ -57,7 +57,7 @@ const pageWith = async (file: keyof typeof INSTALL, install: (fn: (...a: unknown
   const post = (data: unknown): void => { for (const l of heard) l({ source: window, data }); };
   const window = { addEventListener: (type: string, l: Heard) => { if (type === 'message') heard.push(l); }, postMessage: post, fetch: (url: string): Promise<Response> => Promise.reject(new Error(`no fetch fixture for ${url}`)) };
   const root = { hasAttribute: () => false, removeAttribute: () => undefined };
-  Object.assign(globalThis, { window, location: { href, origin: new URL(href).origin }, document: { documentElement: root }, MutationObserver: Still, chrome: { runtime: { onMessage: { addListener: (l: (typeof asked)[number]) => { asked.push(l); } }, sendMessage: (m: unknown) => { sent.push(m); return Promise.resolve(); } } }, ...world });
+  Object.assign(globalThis, { window, location: { href, origin: new URL(href).origin }, document: { documentElement: root, querySelector: () => null }, MutationObserver: Still, chrome: { runtime: { onMessage: { addListener: (l: (typeof asked)[number]) => { asked.push(l); } }, sendMessage: (m: unknown) => { sent.push(m); return Promise.resolve(); } } }, ...world });
   (await built('content-guards.js'))();
   install(await built(file));
   return {
@@ -962,6 +962,9 @@ const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof 
       expect(shown).toEqual([[expect.objectContaining({ outcome: 'changed' })], 'pointerdown on DIV tab,click on DIV tab', false, expect.arrayContaining([expect.stringContaining('Cheapest fares')])]);
       expect(JSON.stringify(shown)).not.toContain('Unseen words');
       expect(await fares('/fares-card')).toEqual([[expect.objectContaining({ outcome: 'held' })], '', true, expect.not.arrayContaining([expect.stringContaining('Cheapest fares')])]);
+      // A document that has just come has no root element yet, and a wait in it is answered all the same.
+      await evaluate(chrome, page, 'document.documentElement.remove()');
+      expect(await tab.run([{ step: 'wait', signal: 'idle', timeoutMs: 2000 }])).toMatchObject({ ok: true, value: { done: 1, error: '' } });
       return held([['acts', true]]);
     } finally { tab.close(); }
   }]];
@@ -1352,6 +1355,21 @@ const clickShownOption = async (request: { readonly steps: readonly unknown[]; r
   page.reveal();
   return { ...page, answer: await page.page.ask({ type: 'run', ...request }) };
 };
+
+describe('the runner answers when its own script breaks off', () => {
+  it('says how far it came, and that an act begun by then may have reached the page', async () => {
+    const p = await suggestionPage();
+    p.reveal();
+    p.events.mockImplementation(() => { throw new Error('no such view'); });
+    const broke = "the page's script broke off: Error: no such view";
+    expect(await p.page.ask({ type: 'run', steps: [optionClick] })).toEqual({ of: 'run', done: 0, error: `step 1 click: ${broke}`, facts: [], sent: true });
+  });
+  it('leaves an act out of it where none had begun', async () => {
+    const p = await suggestionPage({ __briefyTree: { text: () => { throw new Error('no body'); } } });
+    const answer = await p.page.ask({ type: 'run', steps: [{ step: 'wait', signal: 'text', value: 'Paid' }] });
+    expect(answer).toEqual({ of: 'run', done: 0, error: "step 1 wait: the page's script broke off: Error: no body", facts: [] });
+  });
+});
 
 describe('the runner clicks a suggestion when the page supplies it', () => {
   it('marks an original-bound refusal before sending any input or finding a replacement by name', async () => {
