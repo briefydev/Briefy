@@ -12,7 +12,7 @@ import { held } from '../evals/kit.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { backendFor, startBackends, type Backend, type Caller } from './backend.js';
 import { chromeIn, linkIn } from './backend-fixture.js';
-import { openTab } from './execute.js';
+import { openTab, type Driven } from './execute.js';
 import { workedIn, workOver } from './link-version.js';
 import type { Connection } from './older.js';
 import type { Answer, Asked } from './protocol.js';
@@ -281,6 +281,9 @@ const unreturned = async (s: OnStand[0], chrome: Chrome): Promise<string> => JSO
 /** What came of each act, or why none was made. */
 const toldOf = (did: Result<Acted, string>): readonly (string | undefined)[] => (did.ok ? did.value.receipts.map((r) => ('why' in r ? r.why : r.said)) : [did.error]);
 
+/** One more act on the page as the one before it left it. */
+const actOn = async (tab: Driven, was: Result<Acted, string>, step: ActStep): Promise<Result<Acted, string>> => (was.ok ? tab.act([step], was.value.look) : was);
+
 /** How the browser and Briefy's own scripts name the document in a tab. */
 const namesOf = async (link: Backend, tabId: number): Promise<{ readonly load: string | undefined; readonly document: string | undefined }> => {
   const got = await link.ask({ type: 'snapshot', tabId, filter: 'interactive', whole: true });
@@ -304,13 +307,14 @@ const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends
   expect(did.ok && [did.value.look.where, did.value.look.all.join().includes('one order')]).toEqual([url, true]);
   expect(f.made()).toBe(1);
   // The debugger is this worker's again: without it no code, key or real press reaches the page.
-  const next = did.ok ? await tab.value.act([{ step: 'code', js: 'return document.title' }], did.value.look) : did;
+  const next = await actOn(tab.value, did, { step: 'code', js: 'return document.title' });
   expect(toldOf(next)).toEqual(['the code returned: Orders']);
   // The page stayed; Briefy's scripts in it are new only where the extension itself was loaded again.
   const after = await namesOf(link, tab.value.tabId);
   expect(before.load).toMatch(/\S/u);
   expect([after.load === before.load, after.document === before.document]).toEqual([true, where === 'alone']);
-  expect(await link.ask({ type: 'navigate', tabId: tab.value.tabId, url })).toMatchObject({ ok: true, value: { of: 'navigate' } });
+  const again = await actOn(tab.value, next, { step: 'navigate', url });
+  expect(again).toMatchObject({ ok: true, value: { receipts: [{ step: { step: 'navigate' } }] } });
   expect([before.load, undefined]).not.toContain((await namesOf(link, tab.value.tabId)).load);
   tab.value.close();
   return held([['the act was made once', true]]);
