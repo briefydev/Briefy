@@ -3,7 +3,7 @@
 // three voices — what you typed, what the front replied (open while it streams), what the daemon said (a task
 // done, a card) — and a card is a line with the answers under it as buttons, until one is taken anywhere. The
 // buttons speak through `onAnswer`, to the socket the panel holds. A reply is drawn from its Markdown (`reply.ts`);
-// its turn's steps stand under it (`panel-steps.ts`); every other line is its text.
+// its turn's steps stand over it (`panel-steps.ts`); every other line is its text.
 import { answerLabel } from '../src/core/card-words.js';
 import { isRecord, made, must } from './page.js';
 import { stepsBox, type Step, type Steps } from './panel-steps.js';
@@ -26,6 +26,8 @@ export type Lines = {
   readonly push: (line: Line) => void;
   /** The card that asked this question, taken or not. */
   readonly card: (questionId: string) => Line | null;
+  /** The reply whose steps hold a call. */
+  readonly holding: (callId: string) => Line | null;
   readonly redraw: (line: Line) => void;
   /** Every reply still open is closed. */
   readonly closeAll: () => void;
@@ -127,7 +129,7 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     if (reply !== undefined) reply.draw(line.text, { open: line.open === true });
     else if (isCard) node.replaceChildren(...cardIn(line));
     else node.textContent = line.text;
-    steps?.draw({ steps: line.steps ?? [], now: line.now ?? '', open: line.open === true });
+    steps?.draw({ steps: line.steps ?? [], now: line.now ?? '', open: line.open === true, worded: line.text !== '' });
   };
   const atBottom = (): boolean => main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
   const add = (line: Line): HTMLElement => {
@@ -136,7 +138,7 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     const drawn = newlyDrawn(line);
     nodes.set(line, drawn);
     draw(line, drawn);
-    main.append(drawn.node, ...(drawn.steps === undefined ? [] : [drawn.steps.box]));
+    main.append(...(drawn.steps === undefined ? [] : [drawn.steps.box]), drawn.node);
     document.body.classList.add('said');
     while (lines.length > SCROLLBACK_LINES) {
       const gone = lines.shift();
@@ -168,6 +170,7 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
   return {
     push: (line) => { announce(line, add(line)); },
     card: (questionId) => lines.findLast((l) => l.questionId === questionId) ?? null,
+    holding: (callId) => lines.findLast((l) => l.steps?.some((s) => s.callId === callId) === true) ?? null,
     redraw,
     closeAll: () => {
       for (const l of lines.filter((one) => one.open === true)) {

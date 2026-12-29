@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Peer, PeerEnd } from '../browser/channel.js';
 import { boardRow } from '../core/board-row.js';
 import type { Stamped } from '../core/events.js';
+import type { Job } from '../core/job.js';
 import { err, ok, type Result } from '../core/result.js';
 import { boardResult, encode } from '../core/rpc.js';
 import { fetchAll } from '../engine/attach.js';
@@ -378,6 +379,28 @@ describe('panelDoor', () => {
       { type: 'done', turnId: 't1' },
       { type: 'line', text: 'stopped — you interrupted it' },
     ]);
+  });
+
+  it('passes a goal’s list on with its step, takes up one already under way, and after its turn says only how it ended', async () => {
+    const { c, p } = await onDaemon();
+    const list = (over: Partial<Job> = {}): Job => ({ site: 'app.example', sites: ['app.example'], ms: 5, steps: [], ...over });
+    const told = (turnId: string, job?: Job): void => { c.emit({ type: 'tool.progress', turnId, callId: 'b', text: 'reading the page', ...(job === undefined ? {} : { job }), ...stamp }); };
+    const step = (turnId: string, o: object): Said => ({ type: 'step', turnId, callId: 'b', state: 'running', text: 'Working in your browser', ...o });
+    const now = 'reading the page', before = p.said.length;
+    // Both turns began before this panel listened; only a goal says enough of itself to be taken up.
+    told('t7');
+    told('t8', list());
+    c.emit({ type: 'tool.result', turnId: 't8', callId: 'b', name: 'browser', output: 'ok', ms: 1, ...stamp });
+    expect(p.said.slice(before)).toEqual([step('t8', { now, job: list(), joined: true }), step('t8', { state: 'done', text: 'Worked in your browser', job: list(), joined: true })]);
+
+    const rest = p.said.length;
+    c.emit({ type: 'tool.called', turnId: 't9', callId: 'b', name: 'browser', input: { do: 'find it' }, ...stamp });
+    told('t9', list());
+    c.emit({ type: 'turn.error', turnId: 't9', message: 'stopped — you interrupted it', stopped: true, ...stamp });
+    told('t9', list({ ms: 6 }));
+    told('t9', list({ ms: 7, end: 'stopped' }));
+    const steps = p.said.slice(rest).filter((m) => m['type'] === 'step');
+    expect(steps.map((m) => [m['state'], m['job']])).toEqual([['running', undefined], ['running', list()], ['running', list({ ms: 7, end: 'stopped' })]]);
   });
 
   it('"this tab" rides every turn until let go, and one said before the seat was taken is heard', async () => {

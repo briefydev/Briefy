@@ -37,19 +37,19 @@ header h1 { flex: 1; }
 .line.you { width: fit-content; max-width: 84%; margin-left: auto; padding: var(--space-2) var(--space-3); background: var(--raise); color: var(--strong); border-radius: var(--radius); }
 .line.daemon { color: var(--quiet); font-size: var(--size-small); }
 
-.line.card { padding: var(--space-3); background: var(--raise); border: 1px solid var(--wait); border-radius: var(--radius); font-size: var(--size); }
+.line.card { padding-top: var(--space-3); border-top: 1px solid var(--line); font-size: var(--size); }
 .line.card .asked { color: var(--strong); font-weight: var(--weight); }
 .line.card .more { margin-top: var(--space-1); }
 .line.card .answers { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .line.card .answers:empty { display: none; }
-.line.card .answers button { flex: 1 1 auto; max-width: 100%; }
-.line.card.taken { border-color: var(--line); }
+.line.card .answers button { max-width: 100%; }
 .line.card .took { margin-top: var(--space-2); color: var(--strong); }
 
 .line.briefy > * { margin: 0 0 var(--space-2); }
 .line.briefy > :last-child { margin-bottom: 0; }
-.line.briefy:empty:not(.open) { display: none; }
-.line.briefy.open:empty::after, .line.briefy.open > p:last-child::after { content: "▍"; color: var(--accent); }
+/* Until a reply has words its steps say that it goes on. */
+.line.briefy:empty { display: none; }
+.line.briefy.open > p:last-child::after { content: "▍"; color: var(--accent); }
 .line strong, .line .head { color: var(--strong); font-weight: var(--weight); }
 .line ul, .line ol { padding-left: var(--space-5); }
 .line li > * { margin: 0 0 var(--space-1); }
@@ -65,13 +65,27 @@ header h1 { flex: 1; }
 .line table { border-collapse: collapse; }
 .line th, .line td { min-width: 4em; padding: var(--space-1) var(--space-2); border: 1px solid var(--line); text-align: left; vertical-align: top; }
 
-.steps { margin: calc(-1 * var(--space-2)) 0 var(--space-4); color: var(--quiet); font-size: var(--size-small); }
-.steps summary { width: fit-content; min-width: var(--target); line-height: var(--target); cursor: pointer; }
+.course { color: var(--quiet); font-size: var(--size-small); }
+.course:not(:empty) { margin-bottom: var(--space-4); }
+.course > * + * { margin-top: var(--space-2); }
+.course ul, .course ol { margin: 0; padding: 0; list-style: none; }
+.course summary { width: fit-content; min-width: var(--target); line-height: var(--target); cursor: pointer; }
 .steps.running summary { display: none; }
-.steps ul { margin: 0; padding: 0; list-style: none; }
-.step { display: flex; gap: var(--space-2); }
-.step .dot { margin-top: calc((var(--size-small) * var(--leading) - var(--dot)) / 2); }
-.step .did { min-width: 0; }
+.step { padding: 3px 0; }
+.step .did { overflow-wrap: anywhere; }
+.step[data-state="failed"] .words, .job [data-end="not done"] summary { color: var(--bad); }
+.step[data-state="running"] .words, .step[data-state="user"] .words { color: var(--strong); font-weight: var(--weight); }
+/* The reply's own cursor, on the one line that is under way. */
+.step[data-state="running"]:not(:has(~ .step[data-state="running"])) .words::after { content: "▍"; margin-left: var(--space-1); color: var(--accent); }
+
+.jobhead { display: flex; align-items: baseline; gap: var(--space-2); }
+.jobhead b { min-width: 0; overflow: hidden; color: var(--strong); font-weight: var(--weight); text-overflow: ellipsis; white-space: nowrap; }
+.clock { flex: 1 0 auto; font-variant-numeric: tabular-nums; }
+.job button { flex: none; min-height: 28px; padding: 0; background: none; border: 0; color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
+.job button, .job summary { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.job .show { color: var(--text); }
+.job summary { max-width: 100%; list-style: none; line-height: var(--leading); overflow-wrap: anywhere; padding: var(--space-3) 0; }
+.job summary::-webkit-details-marker { display: none; }
 
 .screen { display: none; flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; justify-content: safe center; gap: var(--space-4); padding: var(--space-4); }
 .screen > * { flex: none; }
@@ -145,7 +159,7 @@ textarea::placeholder { color: var(--quiet); opacity: 1; }
 #send:disabled, #stop:disabled { background: transparent; border-color: var(--line); color: var(--quiet); opacity: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .line.briefy.open:empty::after, .line.briefy.open > p:last-child::after { animation: blink 1.2s steps(2, jump-none) infinite; }
+  .line.briefy.open > p:last-child::after, .step[data-state="running"] .words::after { animation: blink 1.2s steps(2, jump-none) infinite; }
   @keyframes blink { to { opacity: 0; } }
 }
 

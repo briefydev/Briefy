@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Job } from '../core/job.js';
+import { useKeptOut } from '../core/secrets.js';
 import { err, ok } from '../core/result.js';
 import { goalClock } from '../drive/clock.js';
 import { outcomeOf } from '../drive/drive.js';
@@ -65,6 +67,25 @@ describe('browser tool', () => {
       expect(acted.map((e) => [e.turnId, e.said])).toEqual(Array.from({ length: 3 }, () => ['t1', 'these may have run: click "Send"']));
       expect(new Set(acted.map((e) => e.goal)).size).toBe(3);
     } finally { onPage.mockRestore(); inApp.mockRestore(); }
+  });
+
+  it('says a goal’s step under its row and its whole list beside it, with no secret Briefy knows, and keeps the list while a lost browser is waited for', async () => {
+    const list: Job = { site: 'app.example', sites: ['app.example'], ms: 5, steps: [{ id: '1', state: 'done', did: 'Opened', what: 'app.example' }], now: { text: 'Reading the page' } };
+    const hidden: string[] = [];
+    const onPage = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => doing(() => {
+      seed.job?.tell(list);
+      hidden.push(seed.job?.hide('key correct-Horse-9') ?? '');
+      seed.waiting?.('waiting for Brave to come back');
+      return Promise.resolve(err('stopped'));
+    }));
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value: 'correct-Horse-9' }]);
+    try {
+      const drive: DriveRoute = (work) => work(workerDrive()), progress = vi.fn();
+      await browser.invoke({ do: 'read it', url: 'https://app.example/' }, { ...toolCtx(), drive, progress });
+      expect(progress.mock.calls[0]).toEqual(['reading the page', list]);
+      expect(progress.mock.calls[1]).toMatchObject(['waiting for Brave to come back', { steps: list.steps, now: { text: 'waiting for Brave to come back' } }]);
+      expect(hidden).toEqual(['key [secret hidden]']);
+    } finally { useKeptOut([]); onPage.mockRestore(); }
   });
 
   it('tells a goal what the goals before it in its turn did, those of no other turn, and that it only looks', async () => {

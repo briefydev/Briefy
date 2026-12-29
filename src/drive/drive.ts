@@ -20,7 +20,7 @@ import { actedIn, type Acted } from './acted.js';
 import { driver, type Driver, type Stop } from './driver.js';
 import { repeatKey } from './heal.js';
 import type { Flows, Kept } from './flows.js';
-import { told, type Hands } from './hands.js';
+import type { Hands } from './hands.js';
 import type { Ended } from './loop.js';
 import { keepFlow, type Sites, type Workflows } from './keep.js';
 import { lateStart, personWait } from './person-wait.js';
@@ -86,10 +86,6 @@ export type DriveDeps = {
   readonly login?: (origin: string) => boolean;
   /** What the model calls have cost so far, in dollars: the delta is the goal's. */
   readonly spent: () => number;
-  /** Told each batch of the plan's steps — an address gone to, or the steps run together — as it starts: a
-   *  chat's row says them (`plan.ts captionOf`). The plan's steps, never the wire's: a kept secret is named, not
-   *  filled. */
-  readonly stepping?: (steps: readonly PlanStep[]) => void;
   /** What the goal's presses are kept in, for a caller that says them itself when it cuts the goal off. */
   readonly acted?: Acted;
   /** Told once as the goal ends, however it ends, what it may have done to the site. */
@@ -417,7 +413,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     // The driver keeps the time, which progress moves, and its model doors are made before it is.
     const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
     const timed: DriveDeps = { ...d, card: person.card, question: person.question, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
-    const hands = acted.on(told(clock.hands(raw), d.stepping));
+    const hands = acted.on(clock.hands(raw));
     const r = driver(timed, ask, hands, { first: first.value, kept, person, pressed: acted.said });
     clocked.time = r.allowed.time;
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;

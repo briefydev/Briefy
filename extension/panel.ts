@@ -17,6 +17,7 @@ import { drawBoard } from './panel-board.js';
 import { installLines, type Line } from './panel-lines.js';
 import { showLink } from './panel-link.js';
 import { installModels, modelsIn } from './panel-model.js';
+import { jobIn } from './panel-job.js';
 import type { Step } from './panel-steps.js';
 import { installStop } from './panel-stop.js';
 import { openDoor } from './handshake.js';
@@ -73,7 +74,7 @@ const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | nu
   turn: (p) => (typeof p['input'] === 'string' ? { type: 'turn', turnId: str(p, 'turnId'), kind: str(p, 'kind'), input: p['input'], ...(p['stops'] === true ? { stops: true } : {}) } : null),
   delta: (p) => ({ type: 'delta', turnId: str(p, 'turnId'), text: str(p, 'text') }),
   done: (p) => ({ type: 'done', turnId: str(p, 'turnId') }),
-  step: (p) => ({ type: 'step', turnId: str(p, 'turnId'), callId: str(p, 'callId'), state: str(p, 'state'), text: str(p, 'text'), ...(typeof p['now'] === 'string' ? { now: p['now'] } : {}) }),
+  step: (p) => ({ type: 'step', turnId: str(p, 'turnId'), callId: str(p, 'callId'), state: str(p, 'state'), text: str(p, 'text'), ...(typeof p['now'] === 'string' ? { now: p['now'] } : {}), ...jobIn(p['job']), ...(p['joined'] === true ? { joined: true } : {}) }),
   doing: (p) => ({ type: 'doing', turnId: str(p, 'turnId'), text: str(p, 'text') }),
   unstopped: (p) => ({ type: 'unstopped', turnId: str(p, 'turnId') }),
   rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow), ...(isShare(p['finished']) ? { finished: p['finished'] } : {}) } : null),
@@ -149,11 +150,18 @@ const begun = (m: Extract<ToPanel, { type: 'turn' }>): void => {
   lines.push(reply);
   if (stops) stop.runs(m.turnId, m.input);
 };
+/** A turn that began before this connection: its reply goes on where an earlier one left it, or is a new one. */
+const joined = (turnId: string, callId: string): void => {
+  const reply = lines.holding(callId);
+  if (reply === null) begun({ type: 'turn', turnId, kind: 'event', input: '', stops: true });
+  else turns.set(turnId, { input: '', reply, stops: true, over: false });
+};
 /** A call of the turn, new or changed. */
-const stepped = ({ turnId, callId, state, text, now }: Extract<ToPanel, { type: 'step' }>): void => {
+const stepped = ({ turnId, callId, state, text, now, job, joined: late }: Extract<ToPanel, { type: 'step' }>): void => {
+  if (late === true && !turns.has(turnId)) joined(turnId, callId);
   goesOn(turnId, (reply) => {
     const steps = reply.steps ?? [];
-    const step: Step = { callId, state, text, ...(now === undefined ? {} : { now }) };
+    const step: Step = { callId, state, text, ...(now === undefined ? {} : { now }), ...(job === undefined ? {} : { job, at: Date.now() }) };
     reply.steps = steps.some((s) => s.callId === callId) ? steps.map((s) => (s.callId === callId ? step : s)) : [...steps, step];
   });
 };

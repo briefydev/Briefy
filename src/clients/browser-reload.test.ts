@@ -6,9 +6,9 @@ import { reloadSaid, type ReloadOn } from './browser-reload.js';
 const FOLDER = '0.1.0 · new';
 const BACK_MS = 1000;
 /** A link with one browser on it, and what is there once its extension was told to load again. */
-const linked = (over: Partial<Connection> = {}, after: { readonly build?: string; readonly behind?: string; readonly gone?: true } = {}): { readonly link: ReloadOn['link']; readonly told: () => number } => {
+const linked = (over: Partial<Connection> = {}, after: { readonly build?: string; readonly behind?: string; readonly gone?: true; readonly panels?: number } = {}): { readonly link: ReloadOn['link']; readonly told: () => number } => {
   let told = 0, looks = 0, now: Connection | null = null;
-  const at = (build: string | undefined, browser = 'Brave'): Connection => ({ browser, started: 0, woke: undefined, acts: true, downloads: true, origin: 'chrome-extension://folder', build, reload: () => { told += 1; now = null; }, ours: [] });
+  const at = (build: string | undefined, browser = 'Brave'): Connection => ({ browser, started: 0, woke: undefined, acts: true, downloads: true, origin: 'chrome-extension://folder', build, reload: () => { told += 1; now = null; }, panels: () => (told === 0 ? after.panels ?? 0 : 0), ours: [] });
   now = { ...at('0.1.0 · old'), ...over };
   const back = (): void => {
     looks += told;
@@ -29,6 +29,10 @@ describe('/browser reload', () => {
   it('has the extension load again once, and says what runs when it is back', async () => {
     const b = linked();
     expect([await asked(b.link), b.told()]).toEqual(['browser: Brave runs the newest extension now', 1]);
+  });
+
+  it('says that the open side panel closed with it, and how to open it again', async () => {
+    expect(await asked(linked({}, { panels: 1 }).link)).toBe('browser: Brave runs the newest extension now · the side panel closed with it: press Briefy’s icon to open it again');
   });
 
   it.each([

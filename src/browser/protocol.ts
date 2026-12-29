@@ -5,6 +5,7 @@
 // second half of this file, and `browser/tree.ts` reads it.
 import { z } from 'zod';
 import { wireEnum } from '../core/schema.js';
+import { job } from '../core/job.js';
 import { attempt } from '../core/result.js';
 import { CHARS_PER_TOKEN } from '../core/tokens.js';
 import { expectShape, foreseen, keyStep, named, typeStep, WAIT_DEFAULT_MS, waitShape } from '../drive/steps.js';
@@ -360,7 +361,8 @@ export type PanelEffort = z.infer<typeof panelEffort>;
  *  carries `options` and a `questionId`, and then the buttons; `answered` is a card taken, here or anywhere;
  *  `turn` is a turn begun, by whoever typed it — the panel draws the line as the user's, or as the daemon's
  *  news when its `kind` is `event`; `delta` and `done` are the reply as it streams; `step` is a call of the turn,
- *  sent again as it changes, and `doing` what the turn is at between them; `unstopped` answers a `stop` that
+ *  sent again as it changes, `job` how its browser goal stands and `joined` for one of a turn that began before this
+ *  panel listened; and `doing` what the turn is at between them; `unstopped` answers a `stop` that
  *  stopped nothing; `rows` is the board, on hello and after every task event; `models` is what the chat can be on, on
  *  hello and whenever it changes, `next` naming a choice still waiting for the answers before it. */
 export const toPanel = z.discriminatedUnion('type', [
@@ -370,7 +372,7 @@ export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string(), stops: z.literal(true).optional() }),
   z.object({ type: z.literal('delta'), turnId: z.string(), text: z.string() }),
   z.object({ type: z.literal('done'), turnId: z.string() }),
-  z.object({ type: z.literal('step'), turnId: z.string(), callId: z.string(), state: z.string(), text: z.string(), now: z.string().optional() }),
+  z.object({ type: z.literal('step'), turnId: z.string(), callId: z.string(), state: z.string(), text: z.string(), now: z.string().optional(), job: job.optional(), joined: z.literal(true).optional() }),
   z.object({ type: z.literal('doing'), turnId: z.string(), text: z.string() }),
   z.object({ type: z.literal('unstopped'), turnId: z.string() }),
   /** `finished`: how many finished tasks the rows hold and how many the board has, said where that is not all. */

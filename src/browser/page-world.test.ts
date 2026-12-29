@@ -1,3 +1,4 @@
+import type { Job } from '../core/job.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -122,6 +123,8 @@ const turnDone = (turnId: string): Stamped => ({ type: 'turn.done', turnId, usag
 const STOP = `(() => { const stop = document.querySelector('#stop'); return [stop.checkVisibility(), document.querySelector('#send').checkVisibility(), stop.disabled, stop.ariaLabel]; })()`;
 /** The last reply's steps: whether they show, the line they fold into, and each with its state. */
 const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
+/** The running goal's card: its site, the button to its earlier steps, and each step it lists with its mark. */
+const JOB = `(() => { const job = [...document.querySelectorAll('.job')].at(-1), more = job?.querySelector('.earlier'); return [job?.querySelector('.jobhead b')?.textContent, more?.checkVisibility() ? more.textContent : null, [...job?.querySelectorAll('.step') ?? []].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
 /** The model's button: its name and whether its list is open; the line under it; and what has the keyboard, a row by its id. */
 const MODEL = `[document.querySelector('#model-name').textContent, document.querySelector('#models').checkVisibility(), document.querySelector('#next').textContent, document.activeElement.dataset.id ?? document.activeElement.dataset.agent ?? document.activeElement.id]`;
 /** The agents of the model list, each with whether it is unfolded, null where it has nothing to. */
@@ -585,6 +588,69 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       return held([['a reply is drawn from its Markdown as it streams, and a page’s words stay words', true]]);
     }],
+    ['panel goal', async () => {
+      const panel = await listed(chrome);
+      const shows = (want: unknown): Promise<void> => panel.until(`JSON.stringify(${JOB}) === ${JSON.stringify(JSON.stringify(want))}`);
+      const step = (id: number, state: Job['steps'][number]['state'], note?: string): Job['steps'][number] => ({ id: String(id), state, did: state === 'failed' ? 'Could not press' : state === 'running' ? 'Pressing' : 'Pressed', what: `<b>${String(id)}</b>`, ...(note === undefined ? {} : { note }) });
+      const goal = (o: Partial<Job>): void => { daemon.emit({ type: 'tool.progress', turnId: 'g1', callId: 'g', text: 'pressing it', job: { site: 'app.example', sites: ['app.example'], ms: 24_000, steps: [], ...o }, ...fromDaemon }); };
+      daemon.emit({ type: 'turn.started', turnId: 'g1', kind: 'chat', input: 'find it', ...fromDaemon });
+      // Before a word or a step there is a line that the turn goes on, and no cursor in an empty reply.
+      await panel.until(`document.querySelector('.course [data-state="running"]')?.checkVisibility() === true && ![...document.querySelectorAll('.line.briefy')].at(-1).checkVisibility()`);
+      daemon.emit({ type: 'tool.called', turnId: 'g1', callId: 'g', name: 'browser', input: { do: 'find it' }, ...fromDaemon });
+      goal({ now: { text: 'Getting ready' } });
+      await shows(['app.example', null, [['running', 'Getting ready']]]);
+      await panel.until(`['26 s', '27 s', '28 s'].includes(document.querySelector('.clock').textContent)`);
+
+      const six = [step(1, 'done'), step(2, 'failed', 'Something else was in front of it'), ...[3, 4, 5].map((n) => step(n, 'done')), step(6, 'unknown')];
+      goal({ steps: [...six, step(7, 'running'), step(8, 'running')] });
+      const last = [['done', 'Pressed <b>4</b>'], ['done', 'Pressed <b>5</b>'], ['unknown', 'Pressed <b>6</b>'], ['left', 'Pressing <b>7</b>'], ['running', 'Pressing <b>8</b>']];
+      await shows(['app.example', '3 earlier steps', last]);
+      expect(await panel.read(`document.querySelectorAll('.job b b, .job li b').length`)).toBe(0);
+      await panel.read(`document.querySelector('.job .earlier').click()`);
+      const all = [['done', 'Pressed <b>1</b>'], ['failed', 'Could not press <b>2</b>Something else was in front of it'], ['done', 'Pressed <b>3</b>'], ...last];
+      await shows(['app.example', 'Fewer steps', all]);
+      expect(await panel.read(`document.querySelector('#heard').textContent`)).toBe('Pressing <b>8</b>');
+      goal({ steps: six, now: { text: 'Waiting for you', user: true } });
+      await shows(['app.example', 'Fewer steps', [...all.slice(0, 6), ['user', 'Waiting for you']]]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+
+      // Only a tab of Briefy's in this browser is offered, and the press brings it in front.
+      const theirs = Number(await panel.read(pageBeside(`${f.origin}/`)));
+      goal({ steps: six, tab: theirs });
+      await panel.until(`document.querySelector('.job [data-state="user"]') === null`);
+      expect(await panel.read(`chrome.runtime.sendMessage({ type: 'briefys-tab', tabId: ${String(theirs)} })`)).toBe(false);
+      expect(await panel.read(`document.querySelector('.show').checkVisibility()`)).toBe(false);
+      const opened = await s.link().ask({ type: 'navigate', url: `${f.origin}/`, caller: 'live goal' });
+      if (!opened.ok || opened.value.of !== 'navigate') throw new Error('no tab of Briefy’s');
+      const { tabId } = opened.value;
+      goal({ steps: six, tab: tabId });
+      await panel.until(`document.querySelector('.show').checkVisibility()`);
+      expect(await panel.read(`chrome.tabs.get(${String(tabId)}).then((t) => t.active)`)).toBe(false);
+      await panel.read(`document.querySelector('.show').click()`);
+      await panel.until(`chrome.tabs.get(${String(tabId)}).then((t) => t.active)`);
+
+      goal({ steps: six, ms: 43_000, sites: ['app.example', 'pay.example'], end: 'done' });
+      const ENDED = `[document.querySelector('.job summary').textContent, document.querySelector('.job ol').checkVisibility()]`;
+      await panel.until(`document.querySelector('.job summary') !== null`);
+      expect(await panel.read(ENDED)).toEqual(['6 steps on app.example and pay.example, 43 s', false]);
+      await panel.read(`document.querySelector('.job summary').click()`);
+      expect(await panel.read(ENDED)).toEqual(['6 steps on app.example and pay.example, 43 s', true]);
+      daemon.emit({ type: 'turn.delta', turnId: 'g1', text: 'Found it.', ...fromDaemon });
+      await panel.until(`[...document.querySelectorAll('.line.briefy')].at(-1).textContent === 'Found it.'`);
+      expect(await panel.read(`document.querySelector('.job').getBoundingClientRect().bottom <= [...document.querySelectorAll('.line.briefy')].at(-1).getBoundingClientRect().top`)).toBe(true);
+      daemon.emit(turnDone('g1'));
+
+      // A goal its turn ended on says neither that it was reached nor that it was not; one that did not get there says so.
+      daemon.emit({ type: 'turn.started', turnId: 'g2', kind: 'chat', input: 'again', ...fromDaemon });
+      daemon.emit({ type: 'tool.progress', turnId: 'g2', callId: 'h', text: 'x', job: { site: 'app.example', sites: ['app.example'], ms: 65_000, steps: [step(1, 'done')] }, ...fromDaemon });
+      daemon.emit({ type: 'tool.progress', turnId: 'g2', callId: 'i', text: 'x', job: { site: 'app.example', sites: ['app.example'], ms: 5000, steps: [], end: 'not done' }, ...fromDaemon });
+      await panel.until(`document.querySelectorAll('.job.running').length === 1`);
+      daemon.emit({ type: 'turn.error', turnId: 'g2', message: 'interrupted', stopped: true, ...fromDaemon });
+      await panel.until(`document.querySelectorAll('.job.running').length === 0`);
+      expect(await panel.read(`[...document.querySelectorAll('.job summary')].slice(1).map((i) => i.textContent)`)).toEqual(['1 step on app.example, 1 min 5 s', 'Did not finish on app.example: 0 steps, 5 s']);
+      await panel.close();
+      return held([['a goal shows its steps as they go, offers its tab, and folds into one line', true]]);
+    }],
     ['turn', async () => {
       const panel = await listed(chrome);
       const shows = (expression: string, want: readonly unknown[]): Promise<void> => panel.until(`JSON.stringify(${expression}) === ${JSON.stringify(JSON.stringify(want))}`);
@@ -602,7 +668,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(STOP)).toEqual([true, false, false, 'Stop “what changed?”']);
 
       daemon.emit({ type: 'turn.doing', turnId: 's1', text: 'I look first', ...fromDaemon });
-      await shows(STEPS, [true, '', ['', 'I look first']]);
+      await shows(STEPS, [true, '', ['running', 'I look first']]);
       call('c1', 'read_file', { path: 'src/upload.ts' });
       await shows(STEPS, [true, '', ['running', 'Reading upload.ts']]);
       back('c1', 'read_file', 'ok');
@@ -640,7 +706,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await shows(STOP, [true, false, false, 'Stop “thanks”']);
       daemon.emit(turnDone('s2'));
       await panel.until(`!document.querySelector('#stop').checkVisibility() && document.querySelector('#send').checkVisibility()`);
-      expect(await panel.read(`[...document.querySelectorAll('.steps')].at(-1).checkVisibility()`)).toBe(false);
+      expect(await panel.read(`[...document.querySelectorAll('.course')].at(-1).childElementCount`)).toBe(0);
       // Words that come after its end join its reply and bring nothing back; nor does a stop that came too late.
       const ENDED = `[[...document.querySelectorAll('.line.briefy')].at(-1).textContent, document.querySelector('.line.open') === null, ...${STOP}.slice(0, 2)]`;
       daemon.emit({ type: 'turn.delta', turnId: 's2', text: 'late', ...fromDaemon });
@@ -656,7 +722,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel', true], ['reply', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel', true], ['reply', true], ['panel goal', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

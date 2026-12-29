@@ -24,6 +24,7 @@ import { ranAt, whereSaid } from './where-ran.js';
 import type { EyeSeed } from './eye.js';
 import { openTab, type Secrets } from './execute.js';
 import { UNSENT, type Connection } from './older.js';
+import { jobOn, UNTOLD, type JobTold } from './job.js';
 import { keptPicture } from './pixels.js';
 import { forgetScreenshot, inTurn, keepScreenshot, landed, landedAt, readable, readPage, TURN_STOPPED, type Page } from './read.js';
 import { replayOn } from './record-net.js';
@@ -69,6 +70,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly signal?: AbortSignal;
   /** Hears a goal's presses in words before each run that makes them, and '' once the goal is done (`drive/acted.ts`). */
   readonly pressed?: (said: string) => void;
+  /** Told how a goal goes, whole each time (`job.ts`). */
+  readonly job?: JobTold;
   /** Told while a browser that went away is waited for, and once it is back. */
   readonly waiting?: ((said: string) => void) | undefined;
   /** How long the worker that drives the goal took to be ready, in ms: said on the goal's line. */
@@ -169,8 +172,9 @@ export const goalsOn = (d: GoalDeps): Goals => {
     const caller = d.caller ?? '';
     const start = startOf(goal, url, caller);
     if (!start.ok) return Promise.resolve(start);
+    const job = jobOn(d.job ?? UNTOLD, { start: start.value, theirs: () => (link.where?.() ?? '') === '' });
     let keep: ReturnType<typeof keepScreenshot> | undefined;
-    const open: Conversing['open'] = async (url) => {
+    const open: Conversing['open'] = (url) => job.open(async () => {
       const tab = await openTab(link, url, { seed, caller, pictures: d.pictures, secrets: d.secrets ?? null, log: d.log, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
       if (d.signal?.aborted === true) {
         if (tab.ok) tab.value.close();
@@ -178,7 +182,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
       }
       if (tab.ok) keep?.(tab.value.screenshot);
       return tab;
-    };
+    });
     const ended = (o: Outcome): Outcome => {
       landed(caller, o.at ?? '');
       return whereSaid(ranAt(link, d.inOwn), endedSaid(o));
@@ -194,11 +198,15 @@ export const goalsOn = (d: GoalDeps): Goals => {
       }
       forgetScreenshot(caller);
       keep = keepScreenshot(caller);
-      const deps = { ...d, ...(acted === undefined ? {} : { acted }), open, words: BROWSER_WORDS };
+      const deps = { ...d, card: job.asking(d.card), question: job.asking(d.question), cheap: job.checking(d.cheap), ...(acted === undefined ? {} : { acted }), open, words: BROWSER_WORDS };
       const ask = { goal, start: start.value, kind, mode: d.mode, ...toldOf(o) };
       const { converse } = d;
       const driven = converse === undefined ? driveGoal({ ...deps, replay: replayOn(link, start.value) }, ask) : talkGoal({ ...deps, converse: () => converse(BROWSER_GOAL), image: keptPicture }, ask);
-      return driven.then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
+      return driven.then((r) => {
+        const halted = d.signal?.aborted === true;
+        job.ended(r, halted);
+        return halted ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r;
+      });
     }, d.signal);
   };
   return {

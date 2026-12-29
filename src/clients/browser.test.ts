@@ -471,11 +471,15 @@ describe('createBrowserLink', () => {
     await NEXT();
     expect(panel.heard).toEqual([{ type: 'line', text: 'merge?', options: ['y', 'n'], questionId: 'q1' }, { type: 'rows', rows: [] }]);
     expect(calls).toEqual(['hello', 'status', 'board.list', 'front.list', 'settings.get']);
+    // An extension on the same key counts the panels open beside it.
+    await extension(s.port, token, 1);
+    await NEXT();
+    expect(s.link.connection()?.panels()).toBe(1);
     expect(s.logged).toContain('panel: open');
     // A panel that cannot prove it knows the token is never seated.
     await expect(panelAt(s.port, 'wrong')).rejects.toThrow('refused');
     panel.ws.close();
-    await NEXT();
+    await expect.poll(() => s.link.connection()?.panels()).toBe(0);
     expect(s.logged).toContain('panel: closed');
     await s.link.stop();
     // A process with no front door says so, and closes.
