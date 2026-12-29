@@ -868,9 +868,9 @@ const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof 
       // A page that draws a control again while the act is thought over leaves the one it drew, however often it was read since.
       const before = await seen(), again = before.kept.refs.find((r) => r.name === 'Again')?.ref ?? '';
       for (let read = 0; read < 40; read += 1) await seen();
-      await evaluate(chrome, page, `(() => { const old = document.querySelector('#again'), next = old.cloneNode(true); next.onclick = () => { window.again = (window.again ?? 0) + 1; next.textContent = 'Again, done'; }; old.replaceWith(next); })()`);
+      await evaluate(chrome, page, `(() => { const old = document.querySelector('#again'), next = old.cloneNode(true); next.onclick = () => { window.pressedAgain = (window.pressedAgain ?? 0) + 1; next.textContent = 'Again, done'; }; old.replaceWith(next); })()`);
       const redrawn = await tab.act([{ step: 'click', ref: again }], before);
-      expect([redrawn.ok ? redrawn.value.receipts.map((r) => [r.outcome, 'why' in r ? r.why : '']) : redrawn.error, await evaluate(chrome, page, 'window.again')]).toEqual([[['changed', '']], 1]);
+      expect([redrawn.ok ? redrawn.value.receipts.map((r) => [r.outcome, 'why' in r ? r.why : '']) : redrawn.error, await evaluate(chrome, page, 'window.pressedAgain')]).toEqual([[['changed', '']], 1]);
 
       const boxed = await made((ref) => [{ step: 'click', ref: ref('Remove') }, { step: 'dialog', answer: 'accept' }, { step: 'click', ref: ref('Add') }]);
       expect([boxed.receipts.map((r) => r.outcome), boxed.receipts[0]?.events]).toEqual([['changed', 'changed'], [{ kind: 'dialog', type: 'confirm', text: 'Remove all?' }]]);
