@@ -25,7 +25,7 @@ export type End = { readonly by: EndedBy; readonly said: string; readonly proof?
 /** An act as it went out, by the words the page had for it, and whether it may have left something changed. */
 type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean; readonly before: FullLook };
 /** What the goal has done so far. */
-export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** What was sent last may have changed something. */ changing: boolean; /** A picture was taken since the last act. */ pictured: boolean; /** The user answered something: what they said is kept nowhere. */ asked: boolean };
+export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** What was sent last may have changed something. */ changing: boolean; /** A picture was taken since the last act. */ pictured: boolean; /** The user answered something: what they said is kept nowhere. */ asked: boolean; /** Acts that are not made the next time they come, once each, and what the model is told instead. */ readonly settled: Map<string, string> };
 
 /** The same act this often with no effect, and the goal is going nowhere. */
 const SAME_ACT = 3;
@@ -39,7 +39,19 @@ export const hadEffect = (r: Receipt): boolean => !LOOKS.has(r.step.step) && !no
 const changesOn = (look: FullLook) => (s: ActStep): boolean => mayChange(s) || (s.mayPay === true && !isLoopbackUrl(look.where));
 
 /** An act by all that it does, such as the whole of its code: `stepSaid` shortens it. What the model says about it is left out. */
-const actOf = (s: PlanStep): string => JSON.stringify({ ...s, does: undefined, outcome: undefined, expect: undefined, gone: undefined });
+const actOf = (s: object): string => JSON.stringify({ ...s, does: undefined, outcome: undefined, expect: undefined, gone: undefined });
+
+/** The act by its words where the page had some: a control drawn anew has another ref. */
+const sameAct = (s: PlanStep): string => actOf({ ...s, ...('name' in s && s.name !== undefined ? { ref: undefined } : {}), mayPay: undefined });
+/** What the goal changed so far is not made again by itself where only its answer was at fault. Whether there was any. */
+export const settle = ({ made, settled }: Pick<Tally, 'made' | 'settled'>): boolean => {
+  const did = made.filter(({ r, changes }) => changes && hadEffect(r));
+  for (const { r, named } of did) {
+    const meant = 'outcome' in r.step && typeof r.step.outcome === 'string' ? ` (${r.step.outcome})` : '';
+    settled.set(sameAct(named), `${stepSaid(r.step)} was not made again: it ran before the answer was checked and ${r.outcome === 'unknown' ? 'may have happened' : 'took effect'}${meant}. If only the answer was wrong, correct the answer. Send it once more only where the goal needs it twice`);
+  }
+  return did.length > 0;
+};
 
 const opened = (r: Receipt, kinds: readonly string[]): boolean => r.events.some((e) => kinds.includes(e.kind));
 /** Whether the steps after these acts were written for a page that is not there. */
@@ -133,6 +145,11 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     notes.page({ full: true, lines: now.value.kept.lines });
     return told(1);
   };
+  const ranBefore = (step: MoveStep | undefined): { readonly act: string; readonly said: string } | null => {
+    if (step === undefined || step.step === 'ask' || !changesOn(s.look)(own(step))) return null;
+    const act = sameAct(byWords(step, s.look) ?? step), said = s.settled.get(act);
+    return said === undefined ? null : { act, said };
+  };
   /** A step held for the user, sent once cleared. `pays`: the page was found to take a payment as it was made. */
   const alone = async (steps: readonly MoveStep[], at: number, found: { readonly pays: boolean }): Promise<Sent> => {
     const step = steps[at], was = s.look, c = await holds.clear({ steps, at, look: s.look }, found);
@@ -152,7 +169,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     const out: ActStep[] = [];
     for (const [at, step] of steps.entries()) {
       if (at < from) continue;
-      if (step.step === 'ask' || holds.stops({ steps, at, look: s.look })) break;
+      if (step.step === 'ask' || ranBefore(step) !== null || holds.stops({ steps, at, look: s.look })) break;
       out.push(step);
     }
     return out;
@@ -160,6 +177,12 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
   const stretch = async (steps: readonly MoveStep[], at: number): Promise<Sent> => {
     const head = steps[at], batch = together(steps, at);
     if (head?.step === 'ask') return asked(head);
+    const ran = ranBefore(head);
+    if (ran !== null) {
+      s.settled.delete(ran.act);
+      notes.say(ran.said);
+      return told(0);
+    }
     const sent = await (batch.length === 0 ? alone(steps, at, { pays: false }) : send(batch));
     if (sent.end !== null || sent.acts.at(-1)?.outcome !== 'held') return sent;
     // Nothing of the held one was sent: it is asked about as the payment it is.

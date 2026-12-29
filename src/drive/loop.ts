@@ -15,7 +15,7 @@ import { keepable, replay } from './replay.js';
 import type { GoalSaid, GoalTalk } from './talk.js';
 import type { PersonWait } from './person-wait.js';
 import { stepSaid, type PlanStep } from './plan.js';
-import { hadEffect, noEffect, programOf, type End, type Tally } from './program.js';
+import { hadEffect, noEffect, programOf, settle, type End, type Tally } from './program.js';
 import { proofOf } from './proof.js';
 import { siteOf } from './scope.js';
 import { goalSaid, notesOf } from './tells.js';
@@ -48,7 +48,7 @@ const UNREAD_VERDICT = 'the answer was to be checked once more against the page,
 const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
-  const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], changing: false, pictured: false, asked: false };
+  const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], changing: false, pictured: false, asked: false, settled: new Map() };
   const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf(d.words.rest), check = answerCheck();
   check.saw(o.first);
   const saw = (look: FullLook): void => {
@@ -103,7 +103,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     if (found.wrong === '') return { ...end, said: [end.said, ...found.notes].join('\n') };
     if (objected) return { by: 'unconfirmed', said: found.wrong };
     objected = true;
-    notes.say(`not taken as done: ${found.wrong}. Look again, finish what is missing, and answer with what the page shows`);
+    notes.say(`not taken as done: ${found.wrong}. ${settle(s) ? 'What you did stays done, so do not make it again. Correct the answer, or do only what was never done' : 'Look again, and answer with what the page shows'}`);
     return null;
   };
   const closing = async (done: Done): Promise<End | null> => {

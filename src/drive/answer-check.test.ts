@@ -22,6 +22,20 @@ it.each([['a goal', 'find the cheapest desk', undefined], ['a claim', 'the oak d
   expect(said[1]?.includes('The claim holds. Oak')).toBe(kind === 'check');
 });
 
+it('an act that took effect is not made again after its answer was wrong, unless it is asked for once more', async () => {
+  const add = { step: 'click', ref: 'e2', does: 'changes', outcome: 'milk is added' }, lines = (n: number): string[] => ['button "Add" [e2]', `status "${String(n)} to-dos" [e3]`];
+  let count = 5;
+  const list = { url: SITE, lines: lines(count) }, done = { answer: 'There are 7 to-dos.', shows: ['6 to-dos'] };
+  const { ended, said, sent } = await played({
+    page: list, checksAnswer: true, on: (_s, now) => { count += 1; now.lines = lines(count).map((l) => l.replace('e2', `e2${String(count)}`)); return undefined; },
+    moves: [{ steps: [add], done }, verdict({ wrong: [{ ask: 1, fact: 'there are 7 to-dos', quote: '6 to-dos' }] }), { steps: [{ ...add, ref: 'e26' }] }, { steps: [{ ...add, ref: 'e26' }] }, { steps: [], stuck: 'enough' }],
+  });
+  expect(said[2]).toContain('do not make it again');
+  expect(said[3]).toContain('was not made again: it ran before the answer was checked and took effect (milk is added)');
+  expect(said[4]).toContain('7 to-dos');
+  expect([sent.length, ended.by]).toEqual([2, 'stuck']);
+});
+
 it('a right answer stands against words the page never showed, and names what was not checked', async () => {
   const { ended, said } = await checked([says('Oak, £120.'), verdict({ wrong: [{ ...CHEAPER, quote: 'Ash desk £60' }], unseen: [{ ask: 2, fact: 'the price includes delivery' }] })]);
   expect(ended).toMatchObject({ by: 'done', said: 'Oak, £120.\nNot checked: the oak desk is the cheapest\nNot checked: the price includes delivery' });
