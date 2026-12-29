@@ -8,6 +8,14 @@ import { NOTE_BEFORE } from '../drive/unfinished.js';
 import { secretsKnown } from '../providers/keys.js';
 import type { ToolContext } from './types.js';
 
+/** Off while a goal can be reached with a condition of it not shown: the chat's model tells its answer then. */
+export const GOAL_REPLY: { readonly given: boolean } = { given: false };
+/** What the chat's model is told of `whole`: nothing of a reply it would then leave to a goal that gives none. */
+export const WHOLE_GOAL = {
+  said: GOAL_REPLY.given ? 'whole: true only when this one goal is everything the user asked for: once it is reached, its answer is shown to them as your reply, and you are not asked again; a question the page answers counts too, and Briefy adds the page’s address; leave it out when they asked for more, for a report, a table, a comparison, a picture, or your judgement, and whenever in doubt. ' : '',
+  field: `do: the goal is all the user asked for${GOAL_REPLY.given ? ', so its answer is the reply' : ''}`,
+};
+
 type Turn = Pick<ToolContext, 'run' | 'turnId'>;
 /** By the chat's run, for its newest turn alone. */
 const waiting = new Map<string, { readonly turnId: string; readonly text: string }>();

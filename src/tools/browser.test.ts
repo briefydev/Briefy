@@ -79,7 +79,7 @@ describe('browser tool', () => {
     } finally { onPage.mockRestore(); }
   });
 
-  it('passes a goal’s answer on only where the call says it is the whole request, pictures of the page or none', async () => {
+  it('leaves every goal’s answer to the chat’s model, one marked as the whole request too, and tells that model of no other reply', async () => {
     const saved = { ...outcomeOf({ done: true, line: 'done: save it', findings: [], turns: 1, usd: 0, ms: 1, why: '', clock: goalClock().read() }), note: 'It is saved.', pictures: ['/p/1.png'] };
     const onPage = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => doing(() => { seed.took?.([{ what: 'click "Save"', seen: 'expected' }]); return Promise.resolve(ok(saved)); }));
     try {
@@ -88,8 +88,8 @@ describe('browser tool', () => {
         expect(await browser.invoke({ do: 'save it', url: 'https://app.example/', ...how }, ctx)).toEqual(ok(saved));
         said.push(passedOn(ctx));
       }
-      expect(said).toEqual(['It is saved.', null, 'It is saved.', null]);
-      // A check is judged by the chat's model.
+      expect(said).toEqual([null, null, null, null]);
+      expect([browser.description, JSON.stringify(browser.inputSchema)].filter((words) => /your reply|is the reply/u.test(words))).toEqual([]);
       await browser.invoke({ check: 'it is saved', url: 'https://app.example/', whole: true }, ctx);
       expect(passedOn(ctx)).toBeNull();
     } finally { onPage.mockRestore(); }
