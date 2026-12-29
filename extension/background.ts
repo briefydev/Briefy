@@ -20,7 +20,7 @@ import { watchDownloads, watchOpened } from './opened.js';
 import { adoptTabs, isMine, keepFor } from './tabs.js';
 import { browserName } from './can.js';
 import { installRecording, record } from './recording.js';
-import { watchTrusted } from './trusted.js';
+import { dropEarlier, watchTrusted } from './trusted.js';
 import { sleepAll, watchAwake } from './awake.js';
 import { openDoor } from './handshake.js';
 
@@ -278,7 +278,8 @@ const connect = async (): Promise<void> => {
   void proof.then((mine) => {
     if (mine === null || socket !== ws) return;
     ws.onmessage = obey;
-    // The tabs of Briefy's from before this worker started are said as its own, so a goal can go on in one.
+    // The tabs of Briefy's from before this worker started are said as its own, and are free of its debugger, so a goal
+    // can go on in one.
     void adopted.then(tabsNow).then((tabs) => {
       backoffMs = BACKOFF_MIN_MS;
       void inFront().then((focused) => { send({ type: 'hello', proof: mine, version: chrome.runtime.getManifest().version, tabs, focused, browser: browserName(), started: STARTED, can: ['acts'] }); });
@@ -351,7 +352,7 @@ watchTrusted();
 // A tab woken while Briefy works in it (`awake.ts`) is asleep once its attach goes.
 watchAwake();
 // Briefy's tabs from before this worker started (a Chrome restart, a reload).
-const adopted = adoptTabs();
+const adopted = dropEarlier().then(adoptTabs);
 // A native box on an attached tab (T40) is answered as it opens, and said as two facts of the tab's.
 watchDialogs((tabId, fact) => {
   send({ type: 'fact', tabId, fact });

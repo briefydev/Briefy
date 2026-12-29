@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserLink } from '../clients/browser.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { ActStep } from '../drive/hands.js';
+import type { Acted, ActStep } from '../drive/hands.js';
 import { serveApp, type Fixture } from '../evals/app-fixture.js';
 import { evaluate, type Chrome, type Page } from '../evals/browser-fixture.js';
 import { attachTab, attachWorker, onStand, untilMs, type Eyes } from '../evals/browser-stand.js';
@@ -173,6 +173,42 @@ describe('the extension after its worker started anew', () => {
   });
 });
 
+/** The extension's hold on a tab, typed by its own project. */
+type Trusted = { readonly attachFor: (tabId: number) => Promise<string>; readonly dropEarlier: () => Promise<void> };
+describe('the debugger the extension holds a tab with', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  /** A browser with these tabs held already, by this extension's earlier worker or by another tool. */
+  const holding = async (o: { readonly earlier: number; readonly other: number }): Promise<{ readonly trusted: Trusted; readonly attaches: () => number }> => {
+    const held = new Map([[o.earlier, 'ours'], [o.other, 'other']]);
+    let attaches = 0;
+    vi.resetModules();
+    vi.stubGlobal('chrome', { debugger: {
+      getTargets: () => Promise.resolve([...held.keys()].map((tabId) => ({ tabId, attached: true }))),
+      detach: ({ tabId }: { readonly tabId: number }) => (held.get(tabId) === 'ours' && held.delete(tabId) ? Promise.resolve() : Promise.reject(new Error('Debugger is not attached'))),
+      attach: ({ tabId }: { readonly tabId: number }) => {
+        attaches += 1;
+        if (held.has(tabId)) return Promise.reject(new Error('Another debugger is already attached'));
+        held.set(tabId, 'ours');
+        return Promise.resolve();
+      },
+      sendCommand: () => Promise.resolve({}),
+    } });
+    return { trusted: await vi.importActual<Trusted>('../../extension/trusted.ts'), attaches: () => attaches };
+  };
+
+  it('is taken again after a worker that went, and not from another tool', async () => {
+    const [earlier, other] = [3, 4], { trusted } = await holding({ earlier, other });
+    await trusted.dropEarlier();
+    expect([await trusted.attachFor(earlier), await trusted.attachFor(other)]).toEqual(['', 'Another debugger is already attached']);
+  });
+
+  it('is asked for once by two calls at the same time', async () => {
+    const free = 5, { trusted, attaches } = await holding({ earlier: 3, other: 4 });
+    expect(await Promise.all([trusted.attachFor(free), trusted.attachFor(free)])).toEqual(['', '']);
+    expect(attaches()).toBe(1);
+  });
+});
+
 /** How long an act takes that the worker goes under, and how long Chrome is given to be rid of it. */
 const ACT_MS = 2000, GONE_MS = 10_000;
 type Shop = Fixture & { readonly made: () => number };
@@ -214,6 +250,9 @@ const inDeveloperMode = async (chrome: Chrome): Promise<void> => {
 const unreturned = async (s: OnStand[0], chrome: Chrome): Promise<string> => JSON.stringify({ logged: s.logged, extensions: await evaluate(chrome, await extensionsPage(chrome), `chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true })
   .then((all) => all.map(({ id, state, disableReasons, manifestErrors, runtimeErrors }) => ({ id, state, disableReasons, manifestErrors, runtimeErrors })))`) }, null, 1);
 
+/** What came of each act, or why none was made. */
+const toldOf = (did: Result<Acted, string>): readonly (string | undefined)[] => (did.ok ? did.value.receipts.map((r) => ('why' in r ? r.why : r.said)) : [did.error]);
+
 /** An order is made once while `ends` starts the extension anew under it; the goal's hands go on in its tab. */
 const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends: (page: Page) => Promise<unknown>, from: () => Promise<Page | null>): Promise<ReturnType<typeof held>> => {
   const page = await from(), url = `${f.origin}/`, tab = await openTab(eyes().link(), url, { caller: 't1' });
@@ -228,6 +267,9 @@ const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends
   expect(did).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }] } });
   expect(did.ok && [did.value.look.where, did.value.look.all.join().includes('one order')]).toEqual([url, true]);
   expect(f.made()).toBe(1);
+  // The debugger is this worker's again: without it no code, key or real press reaches the page.
+  const next = did.ok ? await tab.value.act([{ step: 'code', js: 'return document.title' }], did.value.look) : did;
+  expect(toldOf(next)).toEqual(['the code returned: Orders']);
   tab.value.close();
   return held([['the act was made once', true]]);
 };
