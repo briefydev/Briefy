@@ -133,6 +133,7 @@ describe('a goal and the user\'s line it is for', () => {
     expect((await run({ steps: [click('e2', 'reads')], ask: reads })).sent).toHaveLength(1);
     const pays = await run({ page: list({ pays: ['e2'] }), steps: [click('e2', 'reads')], ask: reads });
     expect([pays.sent, pays.cards]).toEqual([[], []]);
+    for (const [text, made] of [['mod+a', 1], ['ArrowDown', 1], ['Escape', 1], ['Enter', 0], ['Delete', 0], ['mod+x', 0], ['mod+v', 0]] as const) expect((await run({ steps: [{ step: 'keys', text }], ask: reads })).sent, text).toHaveLength(made);
   });
 
   it('tells what it did once as it ends, and what it had sent as unknown where it broke off', async () => {

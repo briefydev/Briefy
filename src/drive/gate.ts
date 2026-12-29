@@ -165,11 +165,14 @@ export const filesUnasked = (o: { readonly goal: string; readonly said?: string 
   return files.filter((f) => !downloaded.includes(pathOf(f)) && !named(words, f));
 };
 
+/** Every way to press select-all: it marks what a field holds and changes nothing. */
+const SELECTS_ALL: ReadonlySet<string> = new Set(['mod+a', 'ctrl+a', 'control+a', 'cmd+a', 'meta+a']);
+const leavesAll = (s: PlanStep): boolean => onlyMoves(s) || SELECTS_ALL.has(keyOf(s)?.toLowerCase() ?? '');
 export const onlyReads = (s: PlanStep): string => `${stepSaid(s)} was not made: this goal only reads, and that press changes, removes or pays`;
 /** Why a goal that only reads does not make this step, or null: a press that is not declared to read, or that pays by the
  *  page, on any page, the user's own app included. */
 export const unreading = ({ reads }: { readonly reads?: true }, steps: readonly PlanStep[], at: number, look: Look): string | null => {
   const s = steps[at];
-  if (reads !== true || s === undefined || !isPress(s) || (declaredOf(s) === 'reads' && !paysOf(steps, at, look))) return null;
+  if (reads !== true || s === undefined || !isPress(s) || leavesAll(s) || (declaredOf(s) === 'reads' && !paysOf(steps, at, look))) return null;
   return onlyReads(s);
 };
