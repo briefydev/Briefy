@@ -596,7 +596,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       const link = `document.querySelector('#link').textContent`, spoken = `document.querySelector('#lines').textContent`;
       daemon.emit({ type: 'turn.started', turnId: 'r1', kind: 'chat', input: 'keep this', ...fromDaemon });
       daemon.emit(turnDone('r1'));
-      await refused.until(`${spoken}.includes('keep this')`);
+      // The call was answered before this turn began, so the turn has lines of its own: both stand there, and nothing runs.
+      await refused.until(`${spoken} === 'keep thiskeep this'`);
       const before = await refused.read(spoken);
       const portWas = s.cfg().browser.port;
       await s.link().stop();
