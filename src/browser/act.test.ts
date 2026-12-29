@@ -9,7 +9,9 @@ type RunAnswer = Extract<Answer, { of: 'run' }>;
 /** A page as a test writes it: its lines, one ref each, and what its document is. */
 type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>> };
 
-const refOf = (name: string): Ref => ({ ref: `e_${name}`, role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
+const NAMES = ['Save', 'Delete', 'chart', 'Saved', 'Moved', 'Delete copy', 'Welcome', 'Clock'];
+const numbered = (name: string): string => `e${String(NAMES.indexOf(name) + 1)}`;
+const refOf = (name: string): Ref => ({ ref: numbered(name), role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
 const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays, moved, values = {} }: Page): Reading => {
   const refs = lines.map((l) => ({ ...refOf(l), ...(l === pays ? { pays: true as const } : {}) }));
   const rows = refs.map((r) => `${r.role} "${r.name}" [${r.ref}]${values[r.name] === undefined ? '' : ` = "${values[r.name] ?? ''}"`}`);
@@ -17,7 +19,7 @@ const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays, mo
   return { look, tabId: 1, document: doc ?? undefined, moved };
 };
 const RAN: RunAnswer = { of: 'run', done: 1, error: '', facts: [] };
-const press = (name: string, o: Pick<ActStep, 'expect' | 'gone' | 'mayPay'> = {}): ActStep => ({ step: 'click', ref: `e_${name}`, ...o });
+const press = (name: string, o: Pick<ActStep, 'expect' | 'gone' | 'mayPay'> = {}): ActStep => ({ step: 'click', ref: numbered(name), ...o });
 
 /** The acts over a scripted page: `does` is what each send answers and what the page is after it, `waits` what the page
  *  is after each wait. */
@@ -89,7 +91,7 @@ describe('a batch of acts', () => {
     const route = { ...START, url: 'https://example.test/two' }, other = { lines: ['Welcome'], doc: 'two', url: 'https://example.test/three' };
     const { did } = await acted(START, [press('Save'), press('Delete'), press('Save')], { does: [[route, RAN], [other, RAN]] });
     expect(did.receipts.map((r) => r.events.map((e) => e.kind))).toEqual([['route'], ['page']]);
-    expect(did.page).toEqual({ full: true, lines: ['button "Welcome" [e_Welcome]'] });
+    expect(did.page).toEqual({ full: true, lines: ['button "Welcome" [e7]'] });
     // The same address loaded again is another document too.
     const again = await acted(START, [press('Save'), press('Delete')], { does: [[{ ...START, doc: 'two' }, RAN]] });
     expect(again.did.receipts.map((r) => r.events.map((e) => e.kind))).toEqual([['page']]);
