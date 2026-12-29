@@ -28,14 +28,19 @@ const played = (o: { readonly signal?: AbortSignal; readonly finishes?: false } 
 };
 const move = (step: string) => ok({ move: { steps: [step] } });
 
+/** The call that waits is given the second message, and the model answers it. */
+const goesOn = async (p: ReturnType<typeof played>, waits: Promise<ToolAnswer>): Promise<void> => {
+  const second = p.talk.say({ text: 'it changed' });
+  expect(await waits).toEqual(ok('Message 2.\nit changed'));
+  void p.call(2, { steps: ['b'] });
+  expect(await second).toEqual(move('b'));
+};
+
 describe('one goal as one conversation', () => {
   it('says only what is new, in one turn of the session', async () => {
     const p = played(), first = p.talk.say({ text: 'the page' }), one = p.call(1, { steps: ['a'] });
     expect(await first).toEqual(move('a'));
-    const second = p.talk.say({ text: 'it changed' });
-    expect(await one).toEqual(ok('Message 2.\nit changed'));
-    void p.call(2, { steps: ['b'] });
-    expect(await second).toEqual(move('b'));
+    await goesOn(p, one);
     expect(p.asked).toEqual(['Message 1.\nthe page']);
   });
 
@@ -51,14 +56,12 @@ describe('one goal as one conversation', () => {
   });
 
   it('gives the model the next message, and uses no move again, where its call was given up on while it waited', async () => {
-    const p = played(), first = p.talk.say({ text: 'the page' }), cut = new AbortController(), one = p.call(1, { steps: ['a'] }, cut.signal);
-    expect(await first).toEqual(move('a'));
+    const p = played(), cut = new AbortController(), asked = p.talk.say({ text: 'the page' });
+    const one = p.call(1, { steps: ['a'] }, cut.signal);
+    await asked;
     cut.abort();
     expect(await one).toMatchObject({ ok: false });
-    const tried = p.call(1, { steps: ['a'] }), second = p.talk.say({ text: 'it changed' });
-    expect(await tried).toEqual(ok('Message 2.\nit changed'));
-    void p.call(2, { steps: ['b'] });
-    expect(await second).toEqual(move('b'));
+    await goesOn(p, p.call(1, { steps: ['a'] }));
   });
 
   it('asks once more for an answer without the shape, and gives the message up at the second', async () => {

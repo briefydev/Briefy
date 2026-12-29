@@ -1735,6 +1735,7 @@ describe('a goal as one conversation on the installed CLI', () => {
     const { fixture, booked, talk, moved } = talking(), first = talk.say({ text: 'the page' }), run = await fixture.next();
     expect(run.args[run.args.indexOf('--tools') + 1]).toBe('');
     expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('');
+    expect(run.args[run.args.indexOf('--allowedTools') + 1]).toBe('mcp__briefy__next');
     expect(run.args).toContain('--strict-mcp-config');
     expect(run.args).not.toContain('--prompt-suggestions');
     expect(JSON.parse(run.args[run.args.indexOf('--settings') + 1] ?? '')).toMatchObject({ env: { CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0', DISABLE_AUTO_COMPACT: '1' } });

@@ -1,9 +1,9 @@
 // What the caller of a goal that ended unfinished is told: what already took effect, what is missing, and how to go on from
 // there. A goal started again from the beginning would do its first acts twice.
-import type { EndedBy } from './program.js';
+import type { End } from './program.js';
 import type { Took } from './took.js';
 
-type Unfinished = { readonly by: Exclude<EndedBy, 'done'>; readonly said: string; readonly took: readonly Took[] };
+type Unfinished = { readonly by: Exclude<End['by'], 'done'>; readonly said: string; readonly took: readonly Took[] };
 
 /** The most acts one part names. */
 const NAMED = 10;
