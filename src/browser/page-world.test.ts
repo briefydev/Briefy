@@ -299,8 +299,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
     }],
     ['panel model', async () => {
       let on = '', answered = Promise.withResolvers<unknown>();
-      const chat = scriptedClient({ 'board.list': [], get 'front.list'() { return modelList(on); }, get 'turn.run'() { return answered.promise; } });
-      const uses = (): readonly unknown[] => chat.calls.filter((c) => c.method === 'turn.run').map((c) => c.params);
+      const chat = scriptedClient({ 'board.list': [], get 'front.list'() { return modelList(on); }, get 'front.select'() { return answered.promise; } });
+      const uses = (): readonly unknown[] => chat.calls.filter((c) => c.method === 'front.select').map((c) => c.params);
       front = ok(chat.client);
       const panel = await onModels(chrome);
       expect(await panel.read(MODEL)).toEqual(['Choose a model', false, '', 'input']);
@@ -340,8 +340,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(choose)).toBe(false);
       await panel.until(`document.querySelector('#next').textContent === 'Acme answers from your next line'`);
       expect(await panel.read(MODEL)).toEqual([long, true, 'Acme answers from your next line', 'acme:cli']);
-      expect(uses()).toEqual([expect.objectContaining({ input: '/use acme:cli' })]);
-      answered.resolve({ text: 'refused' });
+      expect(uses()).toEqual([{ id: 'acme:cli', queued: true }]);
+      answered.resolve('refused');
       await panel.until(`document.querySelector('#next').textContent === ''`);
       expect(await panel.read(MODEL)).toEqual([long, true, '', 'acme:cli']);
       answered = Promise.withResolvers();

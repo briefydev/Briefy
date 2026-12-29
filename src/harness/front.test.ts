@@ -1031,6 +1031,28 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect([added.ok, turnText(added)]).toEqual([false, 'not added']);
   });
 
+  it('makes a queued choice in its turn among the lines, ending no answer and leaving no line of its own', async () => {
+    const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const, began = Promise.withResolvers<undefined>(), released = Promise.withResolvers<undefined>(), asked: (readonly [string, boolean])[] = [];
+    vi.spyOn(providers, 'candidates').mockReturnValue([first, second].map((id) => scriptedCandidate(id, async function* (_req, signal) {
+      began.resolve(undefined);
+      await released.promise;
+      asked.push([id, signal?.aborted === true]);
+      yield { type: 'delta', text: 'answered' };
+      yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+    })));
+    const { front, h } = picking(first, () => Promise.resolve(ok(1)));
+    const running = front.run('one');
+    await began.promise;
+    const before = front.run('two'), chosen = front.select(second, { queued: true }), after = front.run('three');
+    expect(front.candidate).toBe(first);
+    released.resolve(undefined);
+    expect((await Promise.all([running, before, after])).map(turnText)).toEqual(['answered', 'answered', 'answered']);
+    expect((await chosen).ok).toBe(true);
+    expect(asked).toEqual([[first, false], [first, false], [second, false]]);
+    expect(h.seen.flatMap((e) => (e.type === 'turn.started' ? [e.input] : []))).toEqual(['one', 'two', 'three']);
+    expect((await front.select('none:such', { queued: true })).ok).toBe(false);
+  });
+
   // After its clock the pick said a loading local model had not answered, and never said it again once it did.
   it('says the word of a picked model that came after its clock, on the line that said it had not answered', async () => {
     const [first, second] = ['ollama:qwen3:8b', 'ollama:llama3:8b'] as const;

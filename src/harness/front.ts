@@ -106,7 +106,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 
   readonly loginStatus: () => Promise<Readonly<Record<string, CliLogin>>>;
   /** Switch the live front; history starts over on the new path. */
   /** `fresh`: reopen even the login that already answers — after a sign-in, the old session is the lapsed one. */
-  readonly select: (id: string, o?: { readonly fresh?: boolean; readonly unasked?: boolean }) => Promise<Result<string, string>>;
+  readonly select: (id: string, o?: { readonly fresh?: boolean; readonly unasked?: boolean; readonly queued?: boolean }) => Promise<Result<string, string>>;
   /** **A new conversation** (task row 104): `/clear`, or this folder leaving the sidebar. The turn in flight stops; the
    *  same model opens a new thread with nothing carried, and `chat.cleared` marks where the conversation now starts —
    *  what the transcript, the recap and the guess read from. Resolves once the mark is said. */
@@ -389,7 +389,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // **A pick answers at once**; the one word that proves it is asked behind it (`providers/answers.ts`). A row that does
     // not answer is kept and said in its CLI's words, with a sign-in offered only where the CLI whose own row signs in with
     // the same command says, asked then, that it is signed out: a model its plan refuses is no sign-in.
-    select: async (id, opts) => { await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
+    select: async (id, opts) => { if (opts?.queued === true) return lane.run(() => front.select(id)); await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
     idle: () => Promise.all([lane.drained(), actions.drained()]).then(() => undefined),
     waiting: lane.waiting,
     close: async () => {

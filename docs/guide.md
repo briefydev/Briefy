@@ -813,7 +813,7 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
   beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
   send and adds the page beside it, as **This tab** does. Beside **This tab** stands the model that answers. Press it for
-  the agents the chat can be on, each with its models folded under it, and press a model to switch, as `/use` does. A CLI
+  the agents the chat can be on, each with its models folded under it, and press a model to switch; the chat gets no line of it. A CLI
   that has told no models yet is chosen by its own row; those it offers show there after its first answer. A choice made
   while an answer runs counts from your next line, and a choice in the terminal shows here too. The effort you chose for
   the project stands beside the model's name. The line of levels under the model that answers changes it, as `/effort`

@@ -157,8 +157,8 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     if (!stopped.ok || stopped.value !== true) tell(peer, { type: 'unstopped', turnId });
   };
   const models = chatModels(client, (m) => { tell(peer, m); });
-  /** Typed as `/use`, so it waits its turn behind the answers before it and cuts none. */
-  const use = (id: string): Promise<void> => models.waits(id, async () => { said('turn.run', await runTurn(client, { input: `/use ${id}` })); });
+  /** A choice and no line of the chat. It waits its turn behind the lines before it, so it cuts no answer. */
+  const use = (id: string): Promise<void> => models.waits(id, async () => { said('front.select', await client.call('front.select', { id, queued: true })); });
   /** A setting and no line of the chat: it cuts no answer and leaves none. */
   const tune = (word: string): Promise<void> => models.tunes(word, async (line) => {
     const set = await client.call('settings.set', { line });
