@@ -1,7 +1,8 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { channel } from '../core/channel.js';
 import { BROWSER_GOAL } from '../browser/words.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
+import type { WorkerDrive } from '../drive/worker.js';
 import { DEVICE_GOAL } from '../device/words.js';
 import { seedStore } from '../memory/fixture.js';
 import { pricedIds } from '../providers/models-fixture.js';
@@ -15,8 +16,10 @@ const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; 
   onTestFinished(() => { store.close(); });
   const sessions = goalSessions({ store, cwd: '/repo', codexOnPlan: o.codexOnPlan ?? (() => false), spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
     opened.push({ model, effort, binary, cwd, tools: tools.map((t) => t.name) });
+    return session(dispatch);
+  } });
+  const session = (answer: Dispatch): Provider => {
     const events = channel<StreamEvent>();
-    const answer: Dispatch = dispatch;
     return {
       id: 'claude-session', toolMode: 'managed', keepsHistory: true,
       stream: () => { void answer('next', { message: 1, answer: { done: { answer: 'it is there' } } }); return events; },
@@ -24,9 +27,9 @@ const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; 
       gone: () => gone.now,
       close: async () => { await o.ends; ended.push('closed'); },
     };
-  } });
+  };
   const booked = () => { const rows = store.usage({ path: 'chat-browse:t1' }); return rows.ok ? rows.value.map((u) => [u.input, u.output, u.cacheKnown ?? true]) : rows; };
-  return { store, sessions, opened, ended, booked, gone };
+  return { store, sessions, session, opened, ended, booked, gone };
 };
 /** Sessions whose programs end only once `end` is called. */
 const slowToEnd = () => {
@@ -88,7 +91,30 @@ describe('the small session of a browser goal', () => {
       return on;
     };
     expect(await named('claude-code', 'chosen', 'low')).toEqual(['claude-code · chosen · effort low']);
-    expect(await named('codex', null, null)).toEqual(['codex · its own default model · effort not set']);
+    expect(await named('codex', null, null)).toEqual(['codex · ChatGPT sign-in · its own default model · effort not set']);
+  });
+
+  it('holds the goals of a chat on the installed Codex there, on its model and plan, and says why where one goes to a worker', async () => {
+    const [model = ''] = pricedIds(), r = rig({ last: USED }), said: string[] = [], opened: unknown[] = [], on: unknown[] = [];
+    const chatOn = (chat: string, why?: string) => goalSessions({
+      store: r.store, cwd: '/repo', binary: () => null, roomy: () => false, codexOnPlan: () => false, spare: spareSession(), chat: () => chat, bus: { emit: (e) => { if (e.type === 'turn.unmodeled') said.push(`${e.turnId}: ${e.text}`); return null; } },
+      chatThread: ({ dispatch, effort }) => { opened.push(effort); return Promise.resolve(why === undefined ? ok(r.session(dispatch)) : err(why)); },
+    }).chats?.() ?? null;
+    const goal = async (drive: WorkerDrive): Promise<Result<string | undefined, string>> => {
+      const talk = await drive.converse?.(BROWSER_GOAL);
+      if (talk?.ok !== true) return err('no conversation');
+      on.push(talk.value.on);
+      const move = await talk.value.say({ text: 'the page' });
+      await talk.value.close();
+      return move.ok ? ok(move.value.move.done?.answer) : err(move.error.why);
+    };
+    const worker = () => Promise.resolve(ok('a worker did it'));
+    expect(chatOn('claude-session:chosen')).toBeNull();
+    expect(await chatOn(`codex-native-thread:cli:${model}`)?.hold({ turnId: 't1' }, null, goal, worker)).toEqual(ok('it is there'));
+    const rows = r.store.usage({ path: 'chat-browse:t1' });
+    expect([on, opened, said, rows.ok ? rows.value.map((u) => [u.askedModel, u.input, u.costUsd]) : rows]).toEqual([[`codex · own login · ${model} · effort not set`], [undefined], [], [[model, 31, 0]]]);
+    expect(await chatOn('codex-native-thread:cli', 'signed in with a key')?.hold({ turnId: 't2' }, 'high', goal, worker)).toEqual(ok('a worker did it'));
+    expect(said).toEqual([expect.stringMatching(/^t2: .*signed in with a key$/u)]);
   });
 
   it.each([['what its last turn used', USED, [[31, 7, true]]], ['a turn that said nothing as unknown', undefined, [[0, 0, false]]]] as const)('opens on the user’s model with one tool, and books %s', async (_what, last, rows) => {

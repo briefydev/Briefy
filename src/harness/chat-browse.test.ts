@@ -178,6 +178,21 @@ describe('a chat drive on the browse lease', () => {
     expect(r.env.pool.acquire).toHaveBeenCalledTimes(1);
   });
 
+  it('gives a goal to the chat’s own model first, at the effort chosen or its own, and to a worker where it hands it on', async () => {
+    const r = browseRig({ capability: { id: 'raw-openai' } }), held: unknown[] = [];
+    const sessions: NonNullable<BrowseWorkers['sessions']> = {
+      stop: () => Promise.resolve(), takes: () => false, hold: () => Promise.resolve(err('not asked')),
+      chats: () => ({ adapter: 'the-chat', model: 'gpt-x', hold: (goal, effort, work, otherwise) => { held.push([goal.turnId, effort]); return effort === null ? work(workerDrive()) : otherwise(); } }),
+    };
+    const goalAt = (effort: 'high' | null) => chatBrowseOn({ repo: '/repo', store: r.store, effort: () => effort }, { ...r.env, sessions })({ turnId: 'own' })(() => Promise.resolve(ok('done')), undefined, undefined, { talks: true });
+    // No worker here can browse, which the chat's own model does not need.
+    expect(await goalAt(null)).toEqual(ok('done'));
+    const handedOn = await goalAt('high');
+    expect(handedOn.ok ? '' : handedOn.error).toContain('no browse worker');
+    expect(held).toEqual([['own', null], ['own', 'high']]);
+    expect([r.env.slots.release.mock.calls.length, r.env.pool.acquire.mock.calls.length]).toEqual([2, 0]);
+  });
+
   it('answers planner, cheap and screenshot decisions on one image-capable worker and books the chat turn', async () => {
     const r = browseRig({ capability: { id: 'codex' } });
     const before = r.store.tasks();

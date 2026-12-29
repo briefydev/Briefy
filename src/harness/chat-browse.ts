@@ -4,7 +4,7 @@ import { freeWhileAsked } from '../core/card-slot.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Semaphore } from '../core/semaphore.js';
-import { takeAloud } from '../core/slot-wait.js';
+import type { Start } from '../core/pressure.js'; import { takeAloud } from '../core/slot-wait.js';
 import { TOO_LATE } from '../drive/person-wait.js';
 import { driveInSession, turnEnd, type DriveRoute, type TurnEnd, type WorkerDrive } from '../drive/worker.js';
 import type { Store } from '../memory/store.js';
@@ -41,12 +41,13 @@ type UsageEvent = Extract<WorkerEvent, { type: 'usage' }>;
 type ChatDeps = { readonly repo: string; readonly store: Store; readonly effort?: () => Effort | null };
 const chatStopped = (turn: ChatTurn): boolean => turn.signal?.aborted === true, stopLine = 'the originating turn stopped';
 
-/** One model chosen by the existing browse role, limited to worker transports that can see images. */
-const chatPick = (o: BrowseWorkers, id: string): Placement | undefined =>
-  o.assign.rank({ taskId: id, mode: 'browse' }).find((p) => {
-    const adapter = o.adapters().find((a) => a.capability.id === p.adapter);
-    return adapter !== undefined && browseRefusal(adapter.capability) === null;
-  });
+/** One model chosen by the existing browse role, limited to worker transports that can see images, or why there is none. */
+const chatPick = (o: BrowseWorkers, id: string): Result<Placement, string> => {
+  const pick = o.assign.rank({ taskId: id, mode: 'browse' }).find((p) => o.adapters().some((a) => a.capability.id === p.adapter && browseRefusal(a.capability) === null));
+  if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
+  const paid = o.assign.onKey?.({ taskId: id, mode: 'browse' }, pick.adapter) ?? null;
+  return paid === null ? ok(pick) : err(`${paid.why}: \`/role ${paid.role} ${pick.adapter}\` chooses it`);
+};
 
 const tuneChat = async (d: ChatDeps, lease: Leased): Promise<void> => {
   const chosen = d.effort?.() ?? null;
@@ -142,13 +143,15 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
   }
 };
 
-/** Held in a small session of its own where the worker's model has one: its effort is the user's choice, else low. */ const chatAlone = <T>(job: ChatJob<T>): Promise<Result<T, string>> => job.o.sessions?.takes(job.pick.adapter) !== true ? chatOnLease(job) : job.o.sessions.hold({ ...job.turn, adapter: job.pick.adapter, model: job.pick.model, effort: legEffort(job.d.effort?.() ?? 'low', job.pick.model) }, job.work);
+/** Held in a small session of its own where the worker's model has one: its effort is the user's choice, else low. */ const chatOnWorker = <T>(job: ChatJob<T>, talks: true | undefined): Promise<Result<T, string>> => job.pick.adapter === 'codex-native' ? ownedChatBrowse({ ...job.d, bus: job.o.bus }, job.id, job.turn, () => chatOnLease(job)) : talks !== true || job.o.sessions?.takes(job.pick.adapter) !== true ? chatOnLease(job) : job.o.sessions.hold({ ...job.turn, adapter: job.pick.adapter, model: job.pick.model, effort: legEffort(job.d.effort?.() ?? 'low', job.pick.model) }, job.work);
+/** The chat's own Codex, where it holds the goal: at the effort chosen, else its own. */
+const ownChat = (d: ChatDeps, o: BrowseWorkers, talks: true | undefined) => { const own = talks === true ? o.sessions?.chats?.() ?? null : null, chosen = d.effort?.() ?? null; return own === null ? null : { ...own, effort: chosen === null ? null : legEffort(chosen, own.model) }; };
 
 /** Waits for a worker's place as `id`: null once it has one, else why it never will. The wait ends at `by`, in ms. */
-const placeFor = async ({ d, o, turn, id, pick, by }: ChatClaim & { readonly d: ChatDeps; readonly by: number | undefined }, tell: (text: string) => void): Promise<string | null> => {
+const placeFor = async ({ d, o, turn, id, start, by }: Omit<ChatClaim, 'pick'> & { readonly d: ChatDeps; readonly start: Start; readonly by: number | undefined }, tell: (text: string) => void): Promise<string | null> => {
   const late = new AbortController(), timer = by === undefined ? undefined : setTimeout(() => { late.abort(); }, Math.max(0, by - Date.now()));
   try {
-    await takeAloud(o, { id, group: d.repo, start: (turn.line ?? '') === '' ? pick : { ...pick, asked: true }, signal: AbortSignal.any([late.signal, ...(turn.signal === undefined ? [] : [turn.signal])]) }, tell);
+    await takeAloud(o, { id, group: d.repo, start: (turn.line ?? '') === '' ? start : { ...start, asked: true }, signal: AbortSignal.any([late.signal, ...(turn.signal === undefined ? [] : [turn.signal])]) }, tell);
     return null;
   } catch (error) {
     if (chatStopped(turn)) return stopLine;
@@ -161,18 +164,15 @@ const placeFor = async ({ d, o, turn, id, pick, by }: ChatClaim & { readonly d: 
 /** A chat goal borrows the browse pool and a worker's continuation while the chat call owns its result. */
 const runChat = async <T>({ d, o, turn, work, by, talks }: Omit<ChatJob<T>, 'id' | 'pick'> & { readonly by: number | undefined; readonly talks: true | undefined }, tell: (text: string) => void): Promise<Result<T, string>> => {
   if (chatStopped(turn)) return err(stopLine);
-  const id = `chat-${randomUUID()}`;
-  const pick = chatPick(o, id);
-  if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
-  const paid = o.assign.onKey?.({ taskId: id, mode: 'browse' }, pick.adapter) ?? null;
-  if (paid !== null) return err(`${paid.why}: \`/role ${paid.role} ${pick.adapter}\` chooses it`);
+  const id = `chat-${randomUUID()}`, own = ownChat(d, o, talks), pick = chatPick(o, id), start = own === null ? pick : ok(own);
+  if (!start.ok) return start;
   const slot = `chat-browse:${id}`;
-  const none = await placeFor({ d, o, turn, id: slot, pick, by }, tell);
+  const none = await placeFor({ d, o, turn, id: slot, start: start.value, by }, tell);
   if (none !== null) return err(none);
   const unwatch = freeWhileAsked(o, slot, (card) => card.taskId === id || (card.callId !== undefined && card.callId === turn.callId));
   try {
-    const job = { d, o, turn, id, pick, work };
-    return await (pick.adapter === 'codex-native' ? ownedChatBrowse({ ...d, bus: o.bus }, id, turn, () => chatOnLease(job)) : talks === true ? chatAlone(job) : chatOnLease(job));
+    const worker = (): Promise<Result<T, string>> => pick.ok ? chatOnWorker({ d, o, turn, id, pick: pick.value, work }, talks) : Promise.resolve(pick);
+    return await (own === null ? worker() : own.hold(turn, own.effort, work, worker));
   } finally {
     unwatch();
     o.slots.release(d.repo, slot);

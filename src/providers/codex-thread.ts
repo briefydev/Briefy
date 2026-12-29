@@ -23,11 +23,11 @@ import { relayed, watchAgents } from './codex-agents.js';
 import { modelOf, type Asks } from './codex-models.js';
 import { leftPlanning, planningOn, turnOf, type Dial, type Planning } from './codex-plan.js';
 import type { Said } from './codex-skills.js';
-import { bridgeName, busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, opensOn, waitTold, type Ahead } from './codex-installed.js';
+import { bridgeName, busyThread, installedArchive, installedResume, installedTurns, loadedOn, onlyOpens, openedAhead, opensOn, waitTold, type Ahead } from './codex-installed.js';
 import { withPictures } from './codex-pictures.js';
 import { codexHarness, HARNESS_SAID, offFor, type CodexHarness } from './codex-own.js';
 import { chatPolicy, shellOf, underWay, type On, type Way } from './codex-policy.js';
-import { savedBy, takenUp, threadOf, type Settings, type Thread } from './codex-saved.js';
+import { heldOnToken, savedBy, takenUp, threadOf, type Settings, type Thread } from './codex-saved.js';
 import type { ChatFolder } from './codex-folder.js';
 import { toolsAlone } from './codex-servers.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
@@ -56,7 +56,7 @@ export type CodexOptions = CliTurnOptions & {
   readonly own?: OwnDoor | undefined;
   /** An own-login connection, with no sharing/key fallback. `mcp` uses briefy mcp with this turn's owner;
    *  omitted, the explicit native profile keeps its dynamic tools and admission checks. */
-  readonly native?: { readonly connect: () => Promise<Result<AppServer, string>>; readonly before: () => Promise<Result<void, string>>; readonly mcp?: true; /** Told what this computer's Codex settings change of the thread, as it opens. */ readonly said?: (rows: readonly string[]) => void;
+  readonly native?: { readonly connect: () => Promise<Result<AppServer, string>>; /** What its process was started on and the thread is given, where no other thread shares it. */ readonly alone?: Sealed; readonly before: () => Promise<Result<void, string>>; readonly mcp?: true; /** Told what this computer's Codex settings change of the thread, as it opens. */ readonly said?: (rows: readonly string[]) => void;
     /** What the chat was told, where its two threads tell it once between them. */ readonly told?: Set<string>;
     /** The chat's own servers of a folder the user trusts. */ readonly folder?: ChatFolder;
     /** Codex's own memory, where the user has it on, takes nothing from this thread. */ readonly unlearnt?: true;
@@ -103,7 +103,7 @@ type Launch = { readonly bin: string; readonly config: Readonly<Record<string, u
 /** `shared`: the native owner a thread opens on, which its workers share: every thread on it starts from all it names
  *  (`codex-sealed.ts onOwner`). A bridged one's config is its own (`installedSettings`). */
 const launchOf = async (opts: CodexOptions, shared?: AppServer): Promise<Result<Launch, string>> => {
-  if (opts.native !== undefined) return launched('', installedMcp(opts) ? ok({ config: {}, server: {} }) : await onOwner(shared, { sealed: opts.sealed === true }), { sealed: opts.sealed === true });
+  if (opts.native !== undefined) return launched('', installedMcp(opts) ? ok({ config: {}, server: {} }) : opts.native.alone !== undefined ? ok(opts.native.alone) : await onOwner(shared, { sealed: opts.sealed === true }), { sealed: opts.sealed === true });
   const bin = codexBinary();
   if (!bin.ok) return bin;
   if (opts.sealed !== true) return ok({ bin: bin.value, config: {}, server: {}, features: offFor((await frontFeaturesOff(bin.value)) ?? OWN_TOOLS_OFF, { own: opts.own !== undefined }) });
@@ -278,7 +278,7 @@ const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Openin
   const started = await o.jailing.start(launch.value, o.connection); if (!started.ok) return started; const { server, said } = started.value;
   const settings = await baseFor(opts, hosting, launch.value, { ...o, connection: server, said }); if (!settings.ok) return settings;
   const base = settings.value, { r, kept } = await begun(server, opts, { base: limited(base), gone: o.gone });
-  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', way: o.way, gone: installedMcp(opts) ? o.gone : null, was: o.gone, holds: opts.holds }) : r;
+  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', way: o.way, gone: installedMcp(opts) ? o.gone : null, was: o.gone, holds: heldOnToken(opts) }) : r;
   const answerer = answererFor(opts, hosting, o.harness, server);
   if (thread.ok && answerer !== null) thread.value.unasked = server.asks(thread.value.id, answerer);
   return thread;
@@ -380,7 +380,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
     // On Codex's own tools with no ask, one waits for a turn of its own: that turn reads who sent it.
     steer: async (said, ref) => active.current?.t.way.joins !== false && steered(active, [{ type: 'text', text: said, text_elements: [] }], ref),
-    ...finishing(active, opts),
+    ...finishing(active, opts), ...openedAhead(opts, threadFor),
     show: (images) => steered(active, images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` }))),
     // The process and the thread are warm before the first line (task row 81): their boot is paid while nobody waits.
     // The thread opens on the provider's own prefix, which is the front's.

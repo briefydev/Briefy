@@ -33,6 +33,7 @@ import { ownLaunch } from '../tools/own-launch.js';
 import { candidates } from './index.js';
 import { NOTHING_SIGNED_IN } from './auth.js';
 import { GONE, releaseServer } from './codex-app.js';
+import { codexGoalThread } from './codex-goal.js';
 import * as mcp from './mcp-http.js';
 import { mcpSession, type Served } from './mcp-rpc.js';
 import { served as stdioTools } from '../clients/mcp.js';
@@ -1336,6 +1337,32 @@ describe('a sealed codex thread is the aside the planner is put to (2026-09-24)'
     expect([sent('turn/interrupt').length, sent('turn/start').length, booked]).toEqual([1, 1, [null]]);
     expect(await open).toMatchObject({ success: false });
     await talk.gone();
+  });
+
+  it('opens a goal on the installed CLI’s own login in a process of its own, for a plan alone, and ends that process with it', async () => {
+    fresh();
+    vi.mocked(releaseServer).mockClear();
+    const next = { name: 'next', description: 'the next move', inputSchema: { type: 'object' }, shape: { message: z.number() } };
+    let type = 'apiKey';
+    const original = server.call.bind(server), wire = vi.spyOn(server, 'call').mockImplementation((method, params) => (method === 'account/read' ? Promise.resolve(ok({ account: { type }, requiresOpenaiAuth: true })) : original(method, params)));
+    onTestFinished(() => { wire.mockRestore(); });
+    const goal = () => codexGoalThread({ prefix: 'the goal', tools: [next], dispatch: () => Promise.resolve(ok('the page')), cwd: '/tmp' }, () => Promise.resolve('/installed/codex'));
+    const billed = await goal();
+    expect(billed.ok ? '' : billed.error).toContain('API key');
+    expect([sent('thread/start').length, vi.mocked(releaseServer).mock.calls.length]).toEqual([0, 1]);
+    type = 'chatgpt';
+    const opened = await goal();
+    if (!opened.ok) throw new Error(opened.error);
+    expect(processes.at(-1)).toEqual({ model_catalog_json: '/tmp/briefy-sealed-x/models.json' });
+    expect([binaries.at(-1), logins.at(-1)]).toMatchObject(['/installed/codex', { ownLogin: true, name: 'browser goals' }]);
+    expect(sent('thread/start')).toMatchObject([{ ephemeral: true, developerInstructions: 'the goal', dynamicTools: [{ name: 'next' }], config: { features: { shell_tool: false } } }]);
+    const { turn } = await answering(opened.value);
+    expect(sent('turn/start')).toMatchObject([{ threadId: 'th1', model: request('x').model }]);
+    await opened.value.finish?.();
+    await turn;
+    const before = vi.mocked(releaseServer).mock.calls.length;
+    await opened.value.close();
+    expect(vi.mocked(releaseServer).mock.calls.length).toBe(before + 1);
   });
 
   it('still refuses a turn that brings tools', async () => {

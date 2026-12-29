@@ -24,6 +24,8 @@ const openedAt = (answer: Settings, o: { readonly kept: boolean; readonly was: T
 /** That opening the thread again ended a command in it, which its next turn says. */
 const stillUntold = (was: Thread | null): Pick<Held, 'settingsWait'> => (typeof was?.settingsWait === 'object' ? { settingsWait: was.settingsWait } : {});
 
+/** A thread that holds tools on the token Briefy has, whose plan is Briefy's to count. */
+export const heldOnToken = (o: { readonly holds?: true; readonly native?: object }): true | undefined => (o.native === undefined ? o.holds : undefined);
 const isNative = ({ holds, base }: { readonly holds?: true | undefined; readonly base: Settings }): boolean => holds !== true && ('dynamicTools' in base || 'environments' in base);
 /** The thread an answer names, with its known usage baseline; installed turns retain it across archive/resume. */
 export const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly way: Way; readonly was: Thread | null; /** Sealed around tools of ours, on Briefy's own token: a spent plan ends its turn at once. */ readonly holds?: true | undefined }): Result<Thread, string> => {
