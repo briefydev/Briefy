@@ -5,7 +5,8 @@ import type { Stamped } from '../core/events.js';
 import { frontListResult, settingsView, type FrontListResult } from '../core/rpc.js';
 import { asEffort, OWN_EFFORT } from '../harness/effort.js';
 import type { Client } from '../ui/client.js';
-import { groupOf, rideOf, rowName } from '../ui/screens/model-words.js';
+import { capital } from '../ui/doing-words.js';
+import { cliRowOf, groupOf, rideOf, rowName } from '../ui/screens/model-words.js';
 import { HEADING } from '../ui/screens/picker-rows.js';
 import { effortOn } from './panel-effort.js';
 
@@ -15,9 +16,9 @@ type Models = Extract<ToPanel, { type: 'models' }>;
 const SIGN_IN = 'sign in from the terminal';
 
 /** Every row the chat can be on; one that only runs tasks is not the chat's. */
-export const modelsOf = ({ fronts }: Pick<FrontListResult, 'fronts'>): PanelModel[] => fronts.filter((f) => f.taskOnly === undefined).map((f) => {
+export const modelsOf = ({ fronts }: Pick<FrontListResult, 'fronts'>): PanelModel[] => fronts.filter((f) => f.taskOnly === undefined).map((f, _i, chats) => {
   const out = f.login?.signedIn === false, ride = rideOf({ ...f, mark: '' }, { said: true });
-  return { id: f.id, name: rowName(f), group: groupOf(f, fronts) ?? HEADING[f.quota], said: out ? `${ride} · ${SIGN_IN}` : ride, ...(f.selected ? { on: true } : {}), ...(out ? { off: true } : {}) };
+  return { id: f.id, name: rowName(f), group: groupOf(f, fronts) ?? capital(HEADING[f.quota]), said: out ? `${ride} · ${SIGN_IN}` : ride, agent: chats.some((x) => x.id === cliRowOf(f.id)) ? cliRowOf(f.id) : f.quota, ...(f.selected ? { on: true } : {}), ...(out ? { off: true } : {}) };
 });
 
 /** The chat moved to another model, what it can be on changed, or a setting did. */
@@ -45,7 +46,7 @@ export const chatModels = (client: Pick<Client, 'call'>, tell: (m: Models) => vo
     const front = answering();
     if (front === undefined || word === null) return {};
     const on = effortOn({ front, word, heard: heard?.on === standing() ? heard.said : null });
-    return { effort: { ...on, ...(later ? { next: on.asked ?? 'its own' } : {}) } };
+    return { effort: { ...on, ...(later ? { next: on.asked ?? OWN_EFFORT } : {}) } };
   };
   const say = (): void => {
     const models = modelsOf({ fronts }), last = waiting.at(-1), next = models.find((m) => m.id === last)?.name;

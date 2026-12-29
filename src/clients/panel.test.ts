@@ -197,12 +197,12 @@ describe('rowsOf', () => {
 describe('modelsOf', () => {
   it('says each row in the words of `/model`, a signed-out one with where to sign in, and none that only runs tasks', () => {
     expect(modelsOf(modelList('acme:cli'))).toEqual([
-      { id: 'acme:cli', name: 'Acme', group: 'installed CLIs', said: 'Max plan', on: true },
-      { id: 'acp:cursor', name: 'Cursor', group: 'installed CLIs', said: 'uses its own sign-in' },
-      { id: 'acp:copilot', name: 'Copilot', group: 'installed CLIs', said: 'signed out · sign in from the terminal', off: true },
-      { id: 'acme:big-1', name: 'big-1', group: 'Acme models', said: '' },
-      { id: 'acp:cursor:a-model-with-a-very-long-name', name: 'a-model-with-a-very-long-name-that-goes-on', group: 'Cursor models', said: '' },
-      { id: 'openai:gpt-b', name: 'gpt-b', group: 'API keys', said: '' },
+      { id: 'acme:cli', name: 'Acme', group: 'installed CLIs', said: 'Max plan', agent: 'acme:cli', on: true },
+      { id: 'acp:cursor', name: 'Cursor', group: 'installed CLIs', said: 'uses its own sign-in', agent: 'acp:cursor' },
+      { id: 'acp:copilot', name: 'Copilot', group: 'installed CLIs', said: 'signed out · sign in from the terminal', agent: 'acp:copilot', off: true },
+      { id: 'acme:big-1', name: 'big-1', group: 'Acme models', said: '', agent: 'acme:cli' },
+      { id: 'acp:cursor:a-model-with-a-very-long-name', name: 'a-model-with-a-very-long-name-that-goes-on', group: 'Cursor models', said: '', agent: 'acp:cursor' },
+      { id: 'openai:gpt-b', name: 'gpt-b', group: 'API keys', said: '', agent: 'api' },
     ]);
   });
 });
@@ -280,10 +280,10 @@ describe('panelDoor', () => {
     p.speak({ type: 'turn', input: 'hello there' });
     p.speak({ type: 'answer', questionId: 'q1', answer: 'yes' });
     await tick();
-    expect(c.calls.map((x) => x.method)).toEqual(['hello', 'status', 'board.list', 'front.list', 'turn.run', 'question.answer']);
-    expect(c.calls[4]?.params).toMatchObject({ input: 'hello there' });
-    expect(c.calls[4]?.params).toHaveProperty('toolOwner', expect.any(String));
-    expect(c.calls[5]?.params).toEqual({ questionId: 'q1', answer: 'yes' });
+    expect(c.calls.map((x) => x.method)).toEqual(['hello', 'status', 'board.list', 'front.list', 'settings.get', 'turn.run', 'question.answer']);
+    expect(c.calls[5]?.params).toMatchObject({ input: 'hello there' });
+    expect(c.calls[5]?.params).toHaveProperty('toolOwner', expect.any(String));
+    expect(c.calls[6]?.params).toEqual({ questionId: 'q1', answer: 'yes' });
     expect(p.said.at(-1)).toEqual({ type: 'line', text: 'error: unknown method: question.answer' });
   });
 
@@ -314,7 +314,7 @@ describe('panelDoor', () => {
     p.speak({ type: 'stop', turnId: 't1' });
     p.speak({ type: 'stop' });
     await tick();
-    expect(c.calls.slice(4)).toEqual([{ method: 'turn.cancel', params: { turnId: 't1' } }]);
+    expect(c.calls.slice(5)).toEqual([{ method: 'turn.cancel', params: { turnId: 't1' } }]);
     expect(p.said).toHaveLength(before);
   });
 

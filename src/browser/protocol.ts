@@ -346,11 +346,12 @@ const panelRow = z.object({ id: z.string(), state: z.string(), brief: z.string()
 export type PanelRow = z.infer<typeof panelRow>;
 
 /** One model the chat can be on: its name, the heading it stands under, and what is said beside it. `on` is the one that
- *  answers now; `off` is one that cannot be chosen, `said` then says why. */
-const panelModel = z.object({ id: z.string(), name: z.string(), group: z.string(), said: z.string(), on: z.literal(true).optional(), off: z.literal(true).optional() });
+ *  answers now; `off` is one that cannot be chosen, `said` then says why. `agent` is what holds it: the id of an agent's
+ *  own row, which stands for the model that agent's settings name, or one word for all that no agent holds. */
+const panelModel = z.object({ id: z.string(), name: z.string(), group: z.string(), said: z.string(), agent: z.string().optional(), on: z.literal(true).optional(), off: z.literal(true).optional() });
 export type PanelModel = z.infer<typeof panelModel>;
 /** The effort for the model that answers: the levels to choose from, none where it takes none; `on`, the word of the marked
- *  one; `asked`, the level it is asked at where one was chosen; `said`, what holds, in one line; `next`, a level that
+ *  one; `asked`, the level it is asked at where one was chosen; `said`, what holds beyond the marked level, '' for nothing; `next`, a level that
  *  counts from the next line, because an answer was running as it was chosen. */
 const panelEffort = z.object({ levels: z.array(z.object({ word: z.string(), name: z.string() })), on: z.string(), asked: z.string().optional(), said: z.string(), next: z.string().optional() });
 export type PanelEffort = z.infer<typeof panelEffort>;

@@ -17,8 +17,8 @@ const at = (id: string, word: string, heard: string | null = null): readonly unk
 describe('the effort of the model that answers', () => {
   it('offers the levels the model takes, and marks the one it is asked at, not one it lacks', () => {
     known(['low', 'medium', 'high']);
-    expect(at('acme:big-1', 'high')).toEqual(['own low medium high', 'high', 'high', 'deeper reasoning']);
-    expect(at('acme:big-1', 'max')).toEqual(['own low medium high', 'high', 'high', 'max is chosen for this project · this model is asked at high']);
+    expect(at('acme:big-1', 'high')).toEqual(['own low medium high', 'high', 'high', '']);
+    expect(at('acme:big-1', 'max')).toEqual(['own low medium high', 'high', 'high', 'Max is chosen for this project · this model is asked at high']);
     known(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(at('acme:big-1', 'max').slice(0, 3)).toEqual(['own low medium high xhigh max', 'max', 'max']);
   });
@@ -30,13 +30,13 @@ describe('the effort of the model that answers', () => {
   });
 
   it('says that the levels are not all known, and offers none beyond what every model takes', () => {
-    expect(at('acme:cli', 'high')).toEqual(['own low medium high', 'high', 'high', 'deeper reasoning · not every level of this model is known']);
+    expect(at('acme:cli', 'high')).toEqual(['own low medium high', 'high', 'high', 'Not every level of this model is known']);
   });
 
   it('says what holds with none chosen: the CLI’s own level, or the one Briefy asks where it calls the model itself', () => {
     known(['low', 'medium', 'high']);
-    expect(at('acme:cli', 'own').slice(1)).toEqual(['own', undefined, 'none chosen · each CLI keeps the level its own settings give']);
-    expect(at('openai:gpt-b', 'own').slice(1)).toEqual(['own', undefined, 'none chosen · Briefy asks this model at medium']);
+    expect(at('acme:cli', 'own').slice(1)).toEqual(['own', undefined, 'None chosen · each CLI keeps the level its own settings give']);
+    expect(at('openai:gpt-b', 'own').slice(1)).toEqual(['own', undefined, 'None chosen · Briefy asks this model at medium']);
   });
 
   it('leaves the level to a CLI that is handed the word as it is, and gives its own sentence once it said one', () => {

@@ -107,24 +107,31 @@ textarea::placeholder { color: var(--quiet); opacity: 1; }
 #send, #stop { margin-left: auto; padding: 0; }
 /* A long name gives way, never the buttons beside it. */
 #model { min-width: 0; }
-#model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#model-name { min-width: 0; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #next { padding: 0 var(--space-2); font-size: var(--size-small); }
 #next:empty { display: none; }
-#models { position: absolute; z-index: 1; right: 0; bottom: calc(100% + var(--space-2)); left: 0; max-height: 50vh; overflow-y: auto; padding: var(--space-2); background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius-large); }
-#models .group { padding: var(--space-2) var(--space-2) 0; color: var(--quiet); font-size: var(--size-small); }
-#models .group::first-letter { text-transform: uppercase; }
-#models button { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-1) var(--space-2); border: 0; font-weight: 400; text-align: left; }
+#models { position: absolute; z-index: 1; right: 0; bottom: calc(100% + var(--space-2)); left: 0; max-height: 60vh; overflow-y: auto; padding: 6px 0; background: var(--raise); border: 1px solid var(--line); border-radius: 8px; }
+#models button { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-1) var(--space-3); border: 0; border-radius: 4px; color: var(--text); font-weight: 400; text-align: left; }
 #models button:focus-visible { outline-offset: calc(-1 * var(--ring)); }
-#models [aria-disabled="true"] { background: transparent; color: var(--quiet); cursor: default; }
-#models .which { flex: 1; min-width: 0; }
-#models .said { display: block; color: var(--quiet); font-size: var(--size-small); }
-#models [aria-checked="false"] .glyph { visibility: hidden; }
+#models .said, #models .more, #models .effort { color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
+#models .which { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#models .agent, #models [aria-checked="true"] { color: var(--strong); font-weight: var(--weight); }
+#models [aria-disabled="true"] { color: var(--quiet); font-weight: 400; cursor: default; }
+#models .fold { color: var(--quiet); }
+#models [aria-expanded="true"] .fold { transform: rotate(90deg); }
+#models .held button { min-height: 36px; padding-left: var(--space-5); }
+#models .more { color: var(--quiet); }
+#models [aria-checked="false"] .tick { visibility: hidden; }
+/* The levels stand beside their name, or under it where they do not fit. */
+#models .effort { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); padding: 0 var(--space-2) var(--space-2) var(--space-5); }
+#models .effort > .said { flex: 1 0 100%; }
+#models .agent + .effort, #models .later { padding-left: var(--space-3); }
+#models .later { padding-bottom: var(--space-2); }
+#models .levels { display: flex; flex: 1 1 auto; justify-content: space-between; }
+#models .levels button { width: auto; min-width: 0; min-height: 32px; padding: 0 5px; color: var(--quiet); font-size: var(--size-small); white-space: nowrap; }
+#models .levels [aria-checked="true"] { background: var(--well); color: var(--strong); }
 #model-effort { flex: none; }
 #model-effort:empty { display: none; }
-#models .levels { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
-#models .levels button { flex: 1 0 auto; justify-content: center; width: auto; padding: var(--space-1); border: 1px solid transparent; font-size: var(--size-small); white-space: nowrap; }
-#models .levels [aria-checked="true"] { border-color: currentColor; font-weight: 600; }
-#models > .said { padding: 0 var(--space-2); }
 #send:disabled, #stop:disabled { background: transparent; border-color: var(--line); color: var(--quiet); opacity: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
