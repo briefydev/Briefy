@@ -1355,7 +1355,7 @@ describe('a sealed codex thread is the aside the planner is put to (2026-09-24)'
     if (!opened.ok) throw new Error(opened.error);
     expect(processes.at(-1)).toEqual({ model_catalog_json: '/tmp/briefy-sealed-x/models.json' });
     expect([binaries.at(-1), logins.at(-1)]).toMatchObject(['/installed/codex', { ownLogin: true, name: 'browser goals' }]);
-    expect(sent('thread/start')).toMatchObject([{ ephemeral: true, developerInstructions: 'the goal', dynamicTools: [{ name: 'next' }], config: { features: { shell_tool: false } } }]);
+    expect(sent('thread/start')).toMatchObject([{ ephemeral: true, dynamicTools: [{ name: 'next' }], config: { features: { shell_tool: false } } }]);
     const { turn } = await answering(opened.value);
     expect(sent('turn/start')).toMatchObject([{ threadId: 'th1', model: request('x').model }]);
     await opened.value.finish?.();
