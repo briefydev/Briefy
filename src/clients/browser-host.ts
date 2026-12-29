@@ -170,25 +170,27 @@ export const unregisteredAtStart = (home: string, o: { readonly persons: string;
  *  the person's own home registers on its own — a browser has one host by this name, and a throwaway home (an
  *  eval, a test, the dev loop) that took it pointed the person's browser at a home deleted a minute later
  *  (measured 2026-09-24: E127's daemon had, and the loaded extension said "host not found" all night). `asked`
- *  is `/browser pair`: the person naming this daemon, whatever its home. */
-export const registerForThisMachine = async (home: string, log: (line: string) => void, o: { readonly asked?: boolean } = {}): Promise<void> => {
+ *  is `/browser pair`: the person naming this daemon, whatever its home. What was registered is said back, or why
+ *  nothing was; both are in the log too. */
+export const registerForThisMachine = async (home: string, log: (line: string) => void, o: { readonly asked?: boolean } = {}): Promise<Result<string, string>> => {
+  const refused = (line: string): Result<string, string> => {
+    log(line);
+    return err(line);
+  };
   // Asked of the disk without holding the daemon's loop (`daemon-loop.test.ts`): this runs at every start.
   const had = o.asked === true || (await access(join(home, HOST_FILE)).then(() => true, () => false));
   const why = o.asked === true ? null : unregisteredAtStart(home, { persons: personsHome(), had });
-  if (why !== null) {
-    log(why);
-    return;
-  }
+  if (why !== null) return refused(why);
   const id = await extensionId();
-  if (id === null) {
-    log(`browser: no extension build at ${EXTENSION_DIR} — \`npm run build:extension\`; the host is not registered`);
-    return;
-  }
+  if (id === null) return refused(`browser: no extension build at ${EXTENSION_DIR} — \`npm run build:extension\`; the host is not registered`);
   const dirs = usersBrowsers().flatMap((b) => hostDirsFor(b));
   const firefox = firefoxHostDirs();
   const wrote = await registerHost({ home, dirs, ids: [id, STORE_ID], firefox });
+  if (!wrote.ok) return refused(wrote.error);
   const all = dirs.length + firefox.length;
-  log(wrote.ok ? `browser: host registered in ${String(all)} folder${all === 1 ? '' : 's'} · extension ${id}, store copy ${STORE_ID}${firefox.length === 0 ? '' : ` · Firefox add-on ${FIREFOX_ADDON}`}` : wrote.error);
+  const line = `browser: host registered in ${String(all)} folder${all === 1 ? '' : 's'} · extension ${id}, store copy ${STORE_ID}${firefox.length === 0 ? '' : ` · Firefox add-on ${FIREFOX_ADDON}`}`;
+  log(line);
+  return ok(line);
 };
 
 /** A page of the browser's own opened in the first browser of the user's — by the app on macOS, so a closed one

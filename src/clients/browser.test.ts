@@ -12,12 +12,13 @@ import { BROWSER_TOKEN } from '../core/sealed-tokens.js';
 import { doorsMap } from '../providers/openai-fixture.js';
 import { bodyOf } from '../browser/channel.js';
 import { NO_PAY, PAYMENT_FIELD } from '../browser/protocol.js';
-import { createBrowserLink, type BrowserDeps, type BrowserLink } from './browser.js';
+import { createBrowserLink, startBrowserLink, type BrowserDeps, type BrowserLink } from './browser.js';
+import { browserSaid } from './browser-said.js';
 import { firefoxStep, loadStep, otherStep, safariStep, twiceStep } from './browser-steps.js';
 import { browserOf } from '../browser/default-browser.js';
 import { ASKED_FILE, EXTENSION_DIR, hostDirsFor, hostScript, hostVerb, KEY_FILE, readFrame, registerForThisMachine, registerHost, unregisteredAtStart } from './browser-host.js';
 import { installedIn } from '../browser/chrome-find.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, orError, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';
 import { browserSaid as changes } from '../evals/kit.js';
 import { openDoor } from '../../extension/handshake.js';
@@ -45,7 +46,7 @@ const stand = async (start: Config = DEFAULT_CONFIG, front?: BrowserDeps['front'
   bus.subscribe((e) => {
     seen.push(e);
   });
-  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, heartbeatMs: beatMs, doors, ...(front === undefined ? {} : { front }), ...(graceMs === undefined ? {} : { graceMs }) };
+  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, register: () => Promise.resolve(ok('')), heartbeatMs: beatMs, doors, ...(front === undefined ? {} : { front }), ...(graceMs === undefined ? {} : { graceMs }) };
   const up = async (): Promise<Stood> => ({ link: await createBrowserLink(deps), cfg: () => cfg, token: () => doors.doorOf(BROWSER_TOKEN) ?? '', seen, logged, again: up });
   return up();
 };
@@ -182,7 +183,7 @@ const panelAt = async (port: number, token: string): Promise<{ readonly ws: WebS
 /** A link's deps on a home and a store of the test's own, whose saves land in the config it reads. */
 const kept = (home: string, start: Config, sealed: Readonly<Record<string, string>> = {}): { readonly deps: BrowserDeps; readonly cfg: () => Config } => {
   let cfg = start;
-  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus: createBus(), log: () => undefined, home, doors: doorsMap(sealed) };
+  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus: createBus(), log: () => undefined, register: () => Promise.resolve(ok('')), home, doors: doorsMap(sealed) };
   return { deps, cfg: () => cfg };
 };
 
@@ -190,7 +191,7 @@ describe('createBrowserLink', () => {
   it('starts unpaired and listening nowhere; the key asked for binds a loopback port and keeps it with a token', async () => {
     const s = await stand();
     expect(s.link.status()).toEqual({ state: 'not paired', tabs: 0, port: 0, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 });
-    expect(s.link.pair()).toBe(loadStep(''));
+    expect(await s.link.pair()).toEqual(ok(loadStep('')));
     expect(loadStep('')).toMatch(/^Briefy's extension is not in your browser yet, so Briefy cannot use your tabs and logins\. One-time step, about twenty seconds — open chrome:\/\/extensions in your browser:\n  1\. turn on “Developer mode” \(the switch at the top right\)\n  2\. click “Load unpacked”\n  3\. choose the folder .*extension\/dist\/\nIt pairs itself from there; nothing to type\.$/u);
     const key = await s.link.key();
     if (!key.ok) throw new Error(key.error);
@@ -205,7 +206,7 @@ describe('createBrowserLink', () => {
     const again = await s.link.key();
     expect(again).toEqual(key);
     expect(s.logged).toHaveLength(1);
-    expect(s.link.pair()).toMatch(/^browser: the extension asked for the key \d+ s ago and is not on the socket yet/u);
+    expect(orError(await s.link.pair())).toMatch(/^browser: the extension asked for the key \d+ s ago and is not on the socket yet/u);
     await s.link.stop();
   });
 
@@ -217,17 +218,33 @@ describe('createBrowserLink', () => {
     await s.link.stop();
   });
 
-  it('the extensions page is opened for the one load step on `open` alone, and the line names the browser', async () => {
-    let opened = 0;
-    const deps: BrowserDeps = { config: () => DEFAULT_CONFIG, save: () => Promise.resolve(), bus: createBus(), log: () => undefined, openExtensions: () => { opened += 1; return 'Brave Browser'; } };
-    const link = await createBrowserLink(deps);
-    expect(link.pair({ open: true })).toContain('its extensions page is already open in Brave Browser');
-    expect(link.pair({ open: true })).toContain('2. click “Load unpacked”');
-    expect(opened).toBe(2);
-    // Spelled for a line nobody acts on — a goal's failure — the step tells the person to open it, and nothing moves.
-    expect(link.pair()).toContain('open chrome://extensions in your browser');
-    expect(opened).toBe(2);
-    await link.stop();
+  it('`/browser pair` typed in the chat registers the host before it says the steps, or says why it could not', async () => {
+    const home = mkdtempSync(join('/tmp', 'briefy-pair-'));
+    const folder = join(home, 'NativeMessagingHosts');
+    const hostThere = (): boolean => existsSync(join(home, 'native-host')) && existsSync(join(folder, 'com.briefy.daemon.json'));
+    const opened: boolean[] = [];
+    const link = await startBrowserLink({
+      ...kept(home, DEFAULT_CONFIG).deps,
+      register: () => registerHost({ home, dirs: [folder], ids: ['x'] }),
+      openExtensions: () => { opened.push(hostThere()); return 'Brave Browser'; },
+    });
+    try {
+      expect(await browserSaid([])).toContain('/browser pair says the one load step');
+      expect([hostThere(), opened]).toEqual([false, []]);
+      const said = await browserSaid(['pair']);
+      expect(said).toContain('its extensions page is already open in Brave Browser');
+      expect(said).toContain('2. click “Load unpacked”');
+      // The host was there when the page opened.
+      expect([hostThere(), opened]).toEqual([true, [true]]);
+      // A file where the browser's folder should be: the reason comes first, and no page opens for steps that cannot work.
+      rmSync(folder, { recursive: true });
+      writeFileSync(folder, '');
+      expect(await browserSaid(['pair'])).toMatch(/^browser: cannot write the host registration — [^\n]+\nBriefy's extension is not in your browser yet/u);
+      expect(opened).toHaveLength(1);
+    } finally {
+      await link.stop();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('`briefy browser host`: the ask read as the browser frames it, the daemon asked, the key framed back', async () => {
@@ -582,7 +599,7 @@ describe('the host registration (T33, 2026-09-24)', () => {
     const home = mkdtempSync(join('/tmp', 'briefy-host-'));
     try {
       const said: string[] = [];
-      await registerForThisMachine(home, (l) => { said.push(l); });
+      expect((await registerForThisMachine(home, (l) => { said.push(l); })).ok).toBe(false);
       expect(said.join('\n')).toContain(`the host is not registered from ${home}`);
       expect(existsSync(join(home, 'native-host'))).toBe(false);
       writeFileSync(join(home, KEY_FILE), JSON.stringify({ port: 58326, token: 'f'.repeat(TOKEN_HEX) }));
@@ -608,10 +625,10 @@ describe('an extension loaded but not on the socket (2026-09-24)', () => {
       if (!key.ok) throw new Error(key.error);
       await extension(key.value.port, key.value.token, 1);
       await vi.waitFor(() => { expect(link.status().state).toBe('connected'); });
-      const line = link.pair();
+      const line = orError(await link.pair());
       expect(line).toMatch(/^browser: connected · 1 tab · port \d+$/u);
       from = 'both';
-      expect(link.pair()).toBe(`${line}\n${twiceStep({ browser: 'Chrome', path: '/x/dist' })}`);
+      expect(orError(await link.pair())).toBe(`${line}\n${twiceStep({ browser: 'Chrome', path: '/x/dist' })}`);
     } finally {
       await link.stop();
       rmSync(home, { recursive: true, force: true });

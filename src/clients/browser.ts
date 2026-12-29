@@ -32,7 +32,7 @@ import { browserBackends } from '../browser/backend.js';
 import { browserLine } from './browser-line.js';
 import type { Client } from '../ui/client.js';
 import { ASKED_FILE, KEY_FILE } from './browser-host.js';
-import { stepFor, twiceStep } from './browser-steps.js';
+import { stepFor, withTwice } from './browser-steps.js';
 import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
 import { panelDoor } from './panel.js';
@@ -44,6 +44,9 @@ export type BrowserDeps = {
   readonly save: (patch: Partial<Config>) => Promise<void>;
   readonly bus: EventBus;
   readonly log: (line: string) => void;
+  /** The host the browser runs to reach this daemon, registered: an extension loaded without it finds no Briefy, so
+   *  nobody is told how to load one before this ran. */
+  readonly register: () => Promise<Result<string, string>>;
   /** A test's beat; the daemon's is `HEARTBEAT_MS`. */
   readonly heartbeatMs?: number;
   /** How long a session gone may take to say hello again and be a reconnect, not a disconnect (2026-09-24: a
@@ -94,12 +97,11 @@ export type BrowserLink = {
   readonly drive: (name: string) => boolean;
   /** The key the host hands the extension (T33): the door bound if it is not, the token minted if there is none. */
   readonly key: () => Promise<Result<Key, string>>;
-  /** `/browser pair`, `briefy browser pair`: the human line — the state, and the one load step when nothing is on.
-   *  `open` is what opens the extensions page in the person's browser: the human line and the door card pass it;
-   *  a line composed to say why a goal failed never does. Opened whenever it is *spelled* — the picker's error lines
-   *  come through here too — it would throw the browser onto its extensions page in a run with nobody to act
-   *  (full-auto, a worker's ask). */
-  readonly pair: (o?: { readonly open?: boolean }) => string;
+  /** `/browser pair`, `briefy browser pair`: the host registered, then the state, or the one load step with the
+   *  extensions page opened. The only place the step is spelled: a line that says why a goal failed names
+   *  `/browser pair` instead, as nobody may be there to act on it. A registration that failed is the error, said
+   *  before the same line, and opens no page. */
+  readonly pair: () => Promise<Result<string, string>>;
   /** An extension asked for the key a moment ago and is not on the socket yet: worth a short wait, not a card. */
   readonly coming: () => boolean;
   /** One call to the paired Chrome (T4), answered or an error in words — no session, no answer in time. A `run`
@@ -331,18 +333,17 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     say();
     return ok({ port, token: held });
   };
-  /** The human line: what is on, or what to do — and the extensions page opened where there is a step to take. */
-  /** The step spelled — with the extensions page opened for the person where `open` — for an extension loaded or not. */
-  const step = (o: { readonly open: boolean }): string => stepFor(d, o);
   const coming = (): boolean => live.peer === null && Date.now() - Math.max(live.asked, scriptAsked()) < ASKED_RECENTLY_MS;
-  const pair = (o: { readonly open?: boolean } = {}): string => {
+  /** What is on, or what to do — with the extensions page opened where `open` and there is a step to take. */
+  const pairLine = (o: { readonly open: boolean }): string => {
     const s = status();
-    if (s.state === 'connected') {
-      const line = browserLine(s, browserBackends()?.kept() ?? ''), found = d.installed?.() ?? null;
-      return found?.from === 'both' ? `${line}\n${twiceStep(found)}` : line;
-    }
+    if (s.state === 'connected') return withTwice(browserLine(s, browserBackends()?.kept() ?? ''), d.installed?.() ?? null);
     if (coming()) return `browser: the extension asked for the key ${String(Math.round((Date.now() - Math.max(live.asked, scriptAsked())) / MS_PER_S))} s ago and is not on the socket yet — it connects on its own; if it never does, its options page says why`;
-    return step({ open: o.open === true });
+    return stepFor(d, o);
+  };
+  const pair = async (): Promise<Result<string, string>> => {
+    const host = await d.register();
+    return host.ok ? ok(pairLine({ open: true })) : err(`${host.error}\n${pairLine({ open: false })}`);
   };
   // A paired machine listens from boot: the extension reconnects on its own, and nobody touches Chrome. The key
   // file says the door as it is — bound, or gone, as it is on a machine not paired.
@@ -368,7 +369,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     coming,
     ask: (call, o = {}) => {
       const peer = live.peer;
-      if (peer === null) return Promise.resolve(err(status().state === 'not paired' ? step({ open: false }) : 'browser: disconnected — the extension is not on its socket; is its browser open?'));
+      if (peer === null) return Promise.resolve(err(status().state === 'not paired' ? 'browser: not paired — /browser pair says the one step that loads the extension' : 'browser: disconnected — the extension is not on its socket; is its browser open?'));
       return calls.ask((m) => { tell(peer, m); }, call, CALL_TIMEOUT_MS + (o.extraMs ?? 0));
     },
     onFact: calls.onFact,

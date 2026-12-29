@@ -25,5 +25,5 @@ export const browserSaid = async (rest: readonly string[]): Promise<string> => {
   const backends = browserBackends();
   if (rest[0] === 'open' || rest[0] === 'close' || rest[0] === 'always') return backends === null ? NO_PICKER : pickerSaid(backends, rest);
   if (link === null) return 'browser: no link in this process';
-  return rest[0] === 'pair' ? link.pair({ open: true }) : browserLine(link.status(), backends?.kept() ?? '');
+  return rest[0] === 'pair' ? orError(await link.pair()) : browserLine(link.status(), backends?.kept() ?? '');
 };

@@ -97,7 +97,7 @@ const standUp = async (evalId: string, o: StandOptions = {}): Promise<Stand> => 
   // The stand's home before its link: the host script there asks the stand's socket for the key (T33). Its token is
   // sealed in a store of the stand's own, so a restart gets the same one back.
   const home = await mkdtemp(join(tmpdir(), 'briefy-stand-'));
-  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, waiting: waitingNow, home, doors: doorsMap(), ...(o.front === undefined ? {} : { front: o.front }) };
+  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, register: () => Promise.resolve(ok('')), waiting: waitingNow, home, doors: doorsMap(), ...(o.front === undefined ? {} : { front: o.front }) };
   let link = await startBrowserLink(deps);
   // The process's one picker (T11), as the daemon starts it: the tools reach the link through it. No own
   // Chrome on this stand — the extension is what is gated here.

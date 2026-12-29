@@ -257,7 +257,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   if (!unpacked.ok) log(unpacked.error);
   // Whether the extension is loaded already, for the step a card spells: reload it, switch it on, or load this folder.
   const extension = await extensionId();
-  const browser = await startBrowserLink({ config: shared.value.config, save: shared.value.save, bus, log, home: paths.home, doors: shared.value.store, installed: () => (extension === null ? null : installedIn({ folder: extension, store: STORE_ID })), front: () => connect(paths.socket), own: own.tabs, door: () => door.browser(), doorTabs: door.tabs, waiting: waitingNow, openExtensions, used: defaultBrowser, openFirefox: openFirefoxDebugging, openSafari: openSafariApp, safari: safariInstalled, graceMs: RELOAD_GRACE_MS });
+  const browser = await startBrowserLink({ config: shared.value.config, save: shared.value.save, bus, log, register: () => registerForThisMachine(paths.home, log, { asked: true }), home: paths.home, doors: shared.value.store, installed: () => (extension === null ? null : installedIn({ folder: extension, store: STORE_ID })), front: () => connect(paths.socket), own: own.tabs, door: () => door.browser(), doorTabs: door.tabs, waiting: waitingNow, openExtensions, used: defaultBrowser, openFirefox: openFirefoxDebugging, openSafari: openSafariApp, safari: safariInstalled, graceMs: RELOAD_GRACE_MS });
   startBackends({ extension: browserLink, own, door: { chrome: door, open: async () => (await openDoor(liveProfiles())) !== null, step: (o) => doorStep(o.open ? openInspect() : (liveProfiles()[0]?.browser ?? '')) }, config: shared.value.config, save: shared.value.save });
   // The extension pairs itself (T33): the host the browser runs to hand it the key, registered on every start.
   await registerForThisMachine(paths.home, log);
@@ -266,11 +266,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // The Slack door (plan step 2c): open where its tokens are kept and a folder was connected; nothing otherwise.
   void ensureSlack(slackDepsOf(shared.value.store, log));
   spanning.set('browser.key', browser.key); spanning.set(RENEW, cuts.renews(dial.renew)); spanning.set('phone.remove', keys.remove);
-  // `/browser pair` is the person naming this daemon: its host is registered whatever its home.
-  spanning.set('browser.pair', async () => {
-    await registerForThisMachine(paths.home, log, { asked: true });
-    return ok(browser.pair({ open: true }));
-  });
+  spanning.set('browser.pair', browser.pair);
   // The user's own browsing as the test suite (T7): recorded on their word, kept on the store, replayed at a
   // run task's report; pictures only where the machine can compare them.
   const sessions = startRecorder({ link: browserLink, store: () => shared.value.store, bus, shots: () => odiffOn() !== null, log });
