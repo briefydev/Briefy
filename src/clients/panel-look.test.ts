@@ -20,7 +20,7 @@ const contrast = (a: string, b: string): number => {
 };
 
 /** Every colour of text with the grounds the pages set it on. */
-const TEXT = { text: ['ground', 'raise', 'well'], strong: ['ground', 'raise', 'well', 'bubble'], quiet: ['ground', 'raise', 'well', 'bubble'], link: ['ground', 'raise'], 'on-accent': ['accent'] };
+const TEXT = { text: ['ground', 'raise', 'well'], strong: ['ground', 'raise', 'well'], quiet: ['ground', 'raise', 'well'], link: ['ground', 'raise'], 'on-accent': ['accent'] };
 
 describe.each(['clay', 'paper'] as const)('the extension\'s look in %s', (theme) => {
   const look = LOOK[theme];
@@ -28,7 +28,7 @@ describe.each(['clay', 'paper'] as const)('the extension\'s look in %s', (theme)
   it('is the terminal\'s theme', () => {
     const { inks: { truecolor: ink }, surfaces } = PALETTES[theme];
     expect(look).toMatchObject({
-      ground: surfaces.base, raise: surfaces.raise, well: surfaces.sink, bubble: surfaces.focus, accent: surfaces.spot,
+      ground: surfaces.base, raise: surfaces.raise, well: surfaces.sink, accent: surfaces.spot,
       text: ink.prose.color, strong: ink.t1.color, quiet: ink.plain.color, link: ink.you.color,
       busy: ink.busy.color, wait: ink.warn.color, good: ink.teal.color, bad: ink.fail.color,
       // Cream on the accent is too faint to read as text, so paper writes on it in its darkest ink.

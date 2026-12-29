@@ -20,7 +20,7 @@ import { actedIn, type Acted } from './acted.js';
 import { driver, type Driver, type Stop } from './driver.js';
 import { repeatKey } from './heal.js';
 import type { Flows, Kept } from './flows.js';
-import { told, type Hands } from './hands.js';
+import type { Hands } from './hands.js';
 import type { Ended } from './loop.js';
 import { keepFlow, type Sites, type Workflows } from './keep.js';
 import { lateStart, personWait } from './person-wait.js';
@@ -38,7 +38,7 @@ type Judged = Finding & { readonly humanVerification?: true };
 /** `said`: the screen's words where the goal ended, `SAID_LINES` at most — what a goal that reads ("read the top 3
  *  posts") answers from. A goal had acted and brought back nothing of the page (2026-09-24). */
 /** `at`: the URL the goal ended on — "report the exact URL of this page" came back done with none (2026-09-24). */
-export type Outcome = Clock & { readonly done: boolean; readonly line: string; readonly table?: readonly (readonly string[])[]; readonly findings: readonly Finding[]; readonly cost: { readonly usd: number; readonly turns: number }; readonly thoughtMs: number; readonly why: string; readonly said?: readonly string[]; readonly at?: string; /** The file of each picture the goal took of its page, absent when it took none. */ readonly pictures?: readonly string[]; /** What the planner had to say of its last plan, in its own words. */ readonly note?: string; /** How a goal held as one conversation ended, and what it may have done to the site. */ readonly ended?: Pick<Ended, 'by' | 'said' | 'took'> };
+export type Outcome = Clock & { readonly done: boolean; readonly line: string; readonly table?: readonly (readonly string[])[]; readonly findings: readonly Finding[]; readonly cost: { readonly usd: number; readonly turns: number }; readonly thoughtMs: number; readonly why: string; readonly said?: readonly string[]; readonly at?: string; /** The file of each picture the goal took of its page, absent when it took none. */ readonly pictures?: readonly string[]; /** The files the page saved, where its hands report them: said even where there is none, or its caller looks for one. */ readonly files?: string; /** What the planner had to say of its last plan, in its own words. */ readonly note?: string; /** How a goal held as one conversation ended, and what it may have done to the site. */ readonly ended?: Pick<Ended, 'by' | 'said' | 'took'> };
 
 /** The screen's words a goal brings back, at most: a page, not a transcript — about a thousand tokens. */
 const SAID_LINES = 40;
@@ -86,10 +86,6 @@ export type DriveDeps = {
   readonly login?: (origin: string) => boolean;
   /** What the model calls have cost so far, in dollars: the delta is the goal's. */
   readonly spent: () => number;
-  /** Told each batch of the plan's steps — an address gone to, or the steps run together — as it starts: a
-   *  chat's row says them (`plan.ts captionOf`). The plan's steps, never the wire's: a kept secret is named, not
-   *  filled. */
-  readonly stepping?: (steps: readonly PlanStep[]) => void;
   /** What the goal's presses are kept in, for a caller that says them itself when it cuts the goal off. */
   readonly acted?: Acted;
   /** Told once as the goal ends, however it ends, what it may have done to the site. */
@@ -417,7 +413,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     // The driver keeps the time, which progress moves, and its model doors are made before it is.
     const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
     const timed: DriveDeps = { ...d, card: person.card, question: person.question, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
-    const hands = acted.on(told(clock.hands(raw), d.stepping));
+    const hands = acted.on(clock.hands(raw));
     const r = driver(timed, ask, hands, { first: first.value, kept, person, pressed: acted.said });
     clocked.time = r.allowed.time;
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;

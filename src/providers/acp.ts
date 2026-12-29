@@ -46,7 +46,7 @@ export const acpInstallation = (): AcpInstallation => {
 export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flatMap((f) => {
   const bin = ctx.acpBin?.(f.id) ?? null;
   if (bin === null) return [];
-  const row = (at: Pick<Candidate, 'id' | 'model' | 'short'>, pick?: string): Candidate => ({
+  const row = (at: Pick<Candidate, 'id' | 'model' | 'short' | 'named' | 'apart'>, pick?: string): Candidate => ({
     ...at, mark: '◇',
     effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: basename(bin), args: f.login }, saves: f.id,
     open: acpChat(ctx, (its) => acpProvider({ ...ctx, ...its, bin, args: f.args, front: f.id, pick, mode: f.mode, first: f.first, trust: f.trust })),
@@ -54,7 +54,7 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
   });
   return [
     row({ id: `acp:${f.id}`, model: 'default', short: `${f.name} · installed CLI` }),
-    ...modelsOf(f.id).map((model) => row({ id: `acp:${f.id}:${model}`, model, short: model }, model)),
+    ...[...modelsOf(f.id)].map(([model, { name, apart }]) => row({ id: `acp:${f.id}:${model}`, model, short: name, named: true, ...(apart === '' ? {} : { apart }) }, model)),
   ];
 });
 
@@ -156,7 +156,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
   const readied = async (line: AbortSignal): Promise<Error | null> => {
     const no = await opens.before(line);
     if (no !== null) return no;
-    await cleared(o, line);
+    await cleared(o, opens.agreed() ? undefined : line);
     const failed = line.aborted ? null : await ahead(line);
     if (failed === null) return null;
     const still = await opens.asked(failed, line);

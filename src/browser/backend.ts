@@ -32,6 +32,8 @@ export type Backend = {
   /** Where the last call ran, for the line that says so: '' in the user's own browser through the extension,
    *  else the words. A backend that is one Chrome and nothing else — the link itself, a test's — has no word to say. */
   readonly where?: () => string;
+  /** Whether the browser the last call ran in reports the files its pages save. Left out: nobody can say. */
+  readonly reportsFiles?: () => boolean;
   /** The browser this caller's calls go to now, where its extension is too old to say what an act changed; null where
    *  it can. A backend that is one Chrome and nothing else leaves it out. */
   readonly older?: () => Promise<Result<Connection | null, string>>;
@@ -102,6 +104,8 @@ const STOPPED = 'browser: stopped waiting for your browser — the turn was stop
 /** Where a call ran, for the goal's line: the extension says nothing, the other two say what they are — the own one
  *  with the way to use yours, since nobody was asked. */
 export const IN_OWN = "in Briefy's own browser — not your logins · /browser pair says how to use yours";
+/** The same for a model whose user Briefy tells itself: a fact to reason from, not a line to repeat. */
+export const IN_OWN_TOLD = "in Briefy's own browser, signed in to nothing. The user knows: name it only where a missing sign-in may be why something is not there";
 export const IN_DOOR = 'in your browser, over its debug door';
 export const KEPT_DOORS: readonly Door[] = ['extension', 'door', 'own'];
 
@@ -142,10 +146,10 @@ const backendsOn = (d: BackendDeps): Backends => {
   };
   /** The own Chrome, for a caller allowed it. */
   const ownChrome = (): Result<OwnChrome, string> => (d.own === null ? err(NO_CHROME) : ok(d.own));
-  type Picked = { readonly ask: Backend['ask']; readonly at: string; readonly older?: Connection | null; readonly release?: Backend['release'] };
+  type Picked = { readonly ask: Backend['ask']; readonly at: string; readonly reportsFiles: () => boolean; readonly older?: Connection | null; readonly release?: Backend['release'] };
   const fromExtension = (ext: BrowserLink): Picked => {
     const version = linkVersion(), on = ext.connection();
-    return { ask: ext.ask, at: '', older: on?.acts === false ? on : null, release: async (tabId) => {
+    return { ask: ext.ask, at: '', reportsFiles: () => on?.downloads === true, older: on?.acts === false ? on : null, release: async (tabId) => {
       // A tab number from an earlier connection must never address its replacement.
       if (version === linkVersion()) await ext.ask({ type: 'press', tabId });
     } };
@@ -154,14 +158,14 @@ const backendsOn = (d: BackendDeps): Backends => {
   const throughDoor = async (ms: number, signal?: AbortSignal): Promise<Result<Picked, string>> => {
     const at = await door(ms, signal);
     if (at === null) return err(`browser: the debug door did not open within ${String(ms / MS_PER_S)} s — ${d.door?.step({ open: false }) ?? 'no door in this process'}`);
-    return ok({ ask: (call, o = {}) => at.chrome.ask(call, o), at: IN_DOOR });
+    return ok({ ask: (call, o = {}) => at.chrome.ask(call, o), at: IN_DOOR, reportsFiles: at.chrome.reportsFiles });
   };
   /** The own Chrome for the caller, headless where nobody is asked. */
   const throughOwn = (caller: Caller): Result<Picked, string> => {
     const own = ownChrome();
     if (!own.ok) return own;
     // Headless only where nobody is there to see it: a person who picked it may have to sign in there.
-    return ok({ ask: (call, o = {}) => own.value.ask(call, { ...o, headless: caller.profile?.() === 'full-auto' && caller.present !== true }), at: IN_OWN });
+    return ok({ ask: (call, o = {}) => own.value.ask(call, { ...o, headless: caller.profile?.() === 'full-auto' && caller.present !== true }), at: IN_OWN, reportsFiles: own.value.reportsFiles });
   };
   /** The hands after the person's answer, or the kept door: the extension waited for, the door opened and
    *  waited for, or the own Chrome. A person who chose another way after loading the extension anyway gets the
@@ -205,7 +209,7 @@ const backendsOn = (d: BackendDeps): Backends => {
   };
   return {
     for: (caller) => {
-      let where = '';
+      let where = '', reportsFiles = (): boolean => false;
       let release: Backend['release'];
       const stopped = (): boolean => caller.signal?.aborted === true;
       const tie = tieOn({ link: d.extension, say: (said) => caller.waiting?.(said), signal: caller.signal, backMs: d.backMs, returned: () => { const ext = d.extension(); release = ext === null ? undefined : fromExtension(ext).release; } });
@@ -249,6 +253,7 @@ const backendsOn = (d: BackendDeps): Backends => {
           if (stopped()) return err(STOPPED);
           if (!picked.ok) return picked;
           where = picked.value.at;
+          reportsFiles = picked.value.reportsFiles;
           release = picked.value.release;
           const got = await picked.value.ask(call, o);
           opened(call, got, picked.value);
@@ -267,6 +272,8 @@ const backendsOn = (d: BackendDeps): Backends => {
           };
         },
         where: () => where,
+        // What a page saved while the browser was away was reported to nobody.
+        reportsFiles: () => !tie.wasAway() && reportsFiles(),
         older: async () => {
           if (stopped()) return err(STOPPED);
           const picked = await pick();

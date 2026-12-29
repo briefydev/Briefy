@@ -18,9 +18,12 @@ import { pageOf } from '../core/fit.js';
 import { CAN, PANEL_CLIENT } from '../core/hello.js';
 import { senderWords } from '../core/relay.js';
 import { boardResult, statusResult, type BoardRow } from '../core/rpc.js';
+import { ownAnswer } from '../harness/ask.js';
 import { TERMINAL } from '../harness/landing.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
 import { card, outbound, type Outbound } from './outbound.js';
+import { clearing } from './panel-clear.js';
+import { chatModels } from './panel-models.js';
 import { turnSteps } from './panel-steps.js';
 import { greet } from '../engine/greet.js';
 import { runTurn } from '../ui/turn-wire.js';
@@ -81,10 +84,12 @@ const TICKS = { ticks: true };
 
 /** A message with buttons, as the panel's wire spells one. */
 const line = (out: Outbound): ToPanel => ({ type: 'line', text: out.text, ...(out.options === undefined ? {} : { options: [...out.options] }), ...(out.several === true ? { several: true } : {}), ...(out.questionId === undefined ? {} : { questionId: out.questionId }) });
+type Question = Parameters<typeof card>[0] & { readonly taskId?: string | undefined };
+const asking = (q: Question): ToPanel => { const m = line(card(q, TICKS)); return m.type === 'line' && (q.taskId ?? '') !== '' ? { ...m, task: true } : m; };
 
 /** A line another sender typed (front-door E2: `briefy say`, an agent, the phone), as every panel draws it: in the
  *  daemon's voice under its sender's name, never as yours — a panel of any version reads `kind` and never `from`. */
-const startedOf = (e: Extract<Stamped, { type: 'turn.started' }>): ToPanel => ({ type: 'turn', turnId: e.turnId, stops: true, ...(e.from === undefined ? { kind: e.kind, input: e.input } : { kind: 'event', input: `${senderWords(e.from)} › ${e.input}` }) });
+const startedOf = (e: Extract<Stamped, { type: 'turn.started' }>): ToPanel => ({ type: 'turn', turnId: e.turnId, stops: true, seq: e.seq, ...(e.from === undefined ? { kind: e.kind, input: e.input } : { kind: 'event', input: `${senderWords(e.from)} › ${e.input}` }) });
 
 /** One bus event as the panel hears it, or nothing: a turn's start, its deltas and its end are the reply
  *  streaming; a card taken anywhere ends the card here; the rest is what the phone would be told. */
@@ -92,7 +97,9 @@ export const panelOf = (e: Stamped): ToPanel | null => {
   if (e.type === 'turn.started') return startedOf(e);
   if (e.type === 'turn.delta') return { type: 'delta', turnId: e.turnId, text: e.text };
   if (e.type === 'turn.done') return { type: 'done', turnId: e.turnId };
-  if (e.type === 'question.answered') return { type: 'answered', questionId: e.questionId, answer: e.answer };
+  if (e.type === 'chat.cleared') return { type: 'cleared' };
+  if (e.type === 'question.answered') return { type: 'answered', questionId: e.questionId, answer: e.answer, ...(ownAnswer(e.answer) ? {} : { closed: true }) };
+  if (e.type === 'question.asked') return asking(e);
   const out = outbound(e, TICKS);
   return out === null ? null : line(out);
 };
@@ -135,7 +142,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   const pending = async (): Promise<void> => {
     const status = await client.call('status');
     const read = status.ok ? statusResult.safeParse(status.value) : null;
-    for (const q of read?.success === true ? read.data.pending : []) tell(peer, line(card(q, TICKS)));
+    for (const q of read?.success === true ? read.data.pending : []) tell(peer, asking(q));
   };
   // A failure the **bus** will carry is not said here as well (`saidOnTheBus`): a turn that refused arrives as
   // `turn.error`, which `panelOf` already forwards as a line. Since a refused command became a `turn.error` too
@@ -151,15 +158,53 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     said('turn.cancel', stopped);
     if (!stopped.ok || stopped.value !== true) tell(peer, { type: 'unstopped', turnId });
   };
-  const receive = async (m: FromPanel): Promise<void> => {
-    if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));
+  const models = chatModels(client, (m) => { tell(peer, m); });
+  /** A choice and no line of the chat. It waits its turn behind the lines before it, so it cuts no answer. */
+  const use = (id: string): Promise<void> => models.waits(id, async () => { said('front.select', await client.call('front.select', { id, queued: true })); });
+  /** A setting and no line of the chat: it cuts no answer and leaves none. */
+  const tune = (word: string): Promise<void> => models.tunes(word, async (effort) => {
+    const set = await client.call('settings.set', { effort });
+    said('settings.set', set);
+    return set.ok;
+  });
+  /** Lines the panel named, by the turn that answers each. */
+  const refs = new Map<string, string>(), mine = new Set<string>();
+  const run = async ({ input, ref }: Extract<FromPanel, { type: 'turn' }>): Promise<void> => {
+    if (ref !== undefined) mine.add(ref);
+    const r = await runTurn(client, { input, ...(context === null ? {} : { context }), ...(ref === undefined ? {} : { ref }) });
+    if (ref === undefined) {
+      said('turn.run', r);
+      return;
+    }
+    mine.delete(ref);
+    tell(peer, { type: 'settled', ref, ...(r.ok || saidOnTheBus('turn.run', r.error) ? {} : { why: r.error }) });
+  };
+  /** A turn named by the panel's line, from its first event on. */
+  const naming = (e: Stamped): string | undefined => {
+    if (e.type === 'turn.doing' && e.ref !== undefined) refs.set(e.turnId, e.ref);
+    if (e.type === 'turn.doing' && e.ref !== undefined && mine.has(e.ref)) tell(peer, { type: 'begins', ref: e.ref, turnId: e.turnId });
+    if (e.type !== 'turn.started') return undefined;
+    const ref = refs.get(e.turnId);
+    refs.delete(e.turnId);
+    return ref;
+  };
+  const chat = clearing(client, { tell: (m) => { tell(peer, m); }, said });
+  /** What changes the chat itself rather than speaks in it. */
+  const ofChat = async (m: Extract<FromPanel, { type: 'use' | 'effort' | 'held' | 'clear' }>): Promise<void> => {
+    if (m.type === 'use') await use(m.id);
+    else if (m.type === 'effort') await tune(m.word);
+    else if (m.type === 'held') await chat.held(m.seq);
+    else await chat.clear(m.stops === true);
+  };
+  const receive = async (m: Exclude<FromPanel, { type: 'hello' }>): Promise<void> => {
+    if (m.type === 'turn') await run(m);
     else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer, ...(m.picked === undefined ? {} : { picked: m.picked }) }));
     else if (m.type === 'stop') await stop(m.turnId);
     else if (m.type === 'context') context = m.context;
     else if (m.type === 'finished') {
       finished = m.rows;
       await rows();
-    }
+    } else await ofChat(m);
   };
   const steps = turnSteps();
   const off = client.onEvent((e) => {
@@ -169,9 +214,10 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     }
     // Its line names no turn, so the end is said by id first.
     if (e.type === 'turn.error') tell(peer, { type: 'done', turnId: e.turnId });
-    const m = steps(e) ?? panelOf(e);
-    if (m !== null) tell(peer, m);
+    const ref = naming(e), m = steps(e) ?? panelOf(e);
+    if (m !== null) tell(peer, m.type === 'turn' && ref !== undefined ? { ...m, ref } : m);
     if (movesBoard(e) && board === null) rowsSoon();
+    models.hear(e);
   });
   const hear = (text: string): void => {
     const m = parsed(text);
@@ -185,8 +231,14 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     log('panel: closed');
   });
   log('panel: open');
-  void greeted().then(pending).then(rows);
+  void greeted().then(pending).then(rows).then(models.read);
   return hear;
+};
+
+/** The panel's end, counted among those that are open for as long as it is. */
+export const countedIn = (panels: Set<Peer>, peer: Peer): Peer => {
+  panels.add(peer);
+  return { ...peer, onClose: (heard) => { peer.onClose((end) => { panels.delete(peer); heard(end); }); } };
 };
 
 /** A session at the front door whose hello proved it (`clients/browser.ts greet`): seated among the daemon's

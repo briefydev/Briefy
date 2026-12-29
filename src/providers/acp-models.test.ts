@@ -1,5 +1,5 @@
 // The models an agent CLI offers its chat, against a stand-in that answers as the protocol's page says. No real agent.
-import { readFile } from 'node:fs/promises';
+import * as files from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
@@ -9,6 +9,7 @@ import { catalog, EMPTY_CATALOG, loadCatalog, setCatalog } from './catalog.js';
 import { discoverAll, type Probes } from './discover.js';
 import { listCandidates } from './front.js';
 import { NOTHING_SIGNED_IN } from './auth.js';
+import { calledOf, rowsCalled } from './models.js';
 import { loginsBehind } from './keys.js';
 import type { StreamEvent } from './types.js';
 
@@ -39,7 +40,13 @@ const say = async (id: string): Promise<StreamEvent | undefined> => {
 /** A machine with no other CLI: the refresh asks nobody, and no wait for an answer runs out. */
 const unasked = (): Promise<never> => Promise.reject(new Error('not asked'));
 const NO_CLIS: Probes = { pick: () => Promise.resolve(null), session: unasked, codex: unasked, messagesKey: unasked, responsesKey: unasked };
+/** What the next daemon reads and then refreshes. */
+const nextDaemon = async (file: string): Promise<void> => {
+  setCatalog(await loadCatalog(file));
+  setCatalog((await discoverAll(NOTHING_SIGNED_IN, NO_CLIS, catalog())).catalog);
+};
 const ids = () => listCandidates(rows()).map((r) => r.id);
+const named = () => rows().filter((r) => r.model !== 'default').map((r) => [r.model, r.short, r.apart, calledOf(r)]);
 
 describe('the models of an agent chat', () => {
   it('are learned from the session your own chat opens, told, kept for the next daemon, and carried over a refresh of the sign-ins', async () => {
@@ -55,10 +62,37 @@ describe('the models of an agent chat', () => {
     agent();
     await say('acp:cursor');
     expect(told).toHaveBeenCalledTimes(1);
-    await expect.poll(() => readFile(file, 'utf8').catch(() => '')).toContain('deep:2');
-    setCatalog(await loadCatalog(file));
-    setCatalog((await discoverAll(NOTHING_SIGNED_IN, NO_CLIS, catalog())).catalog);
+    await expect.poll(() => files.readFile(file, 'utf8').catch(() => '')).toContain('deep:2');
+    await nextDaemon(file);
     expect(ids()).toEqual(now);
+  });
+
+  it('are called what the CLI calls them, now and by the next daemon, and are found by that name and by their id', async () => {
+    const file = join(await tempDir(), 'models.json'), offers = options('m-2[fast=false]', [{ value: 'm-2[fast=false]', name: ' Model\n2 ' }, { group: 'big', name: 'Big', options: [{ value: 'm-3[effort=high]', name: 'Model 3' }] }]);
+    setCatalog(await loadCatalog(file));
+    agent({ offers });
+    await say('acp:cursor');
+    const now = [['m-2[fast=false]', 'Model 2', undefined, 'Model 2'], ['m-3[effort=high]', 'Model 3', undefined, 'Model 3']];
+    expect(named()).toEqual(now);
+    for (const word of ['Model 2', 'm-2[fast=false]']) expect(rowsCalled(rows(), word).map((r) => r.id)).toEqual(['acp:cursor:m-2[fast=false]']);
+    await expect.poll(() => files.readFile(file, 'utf8').catch(() => '')).toContain('Model 2');
+    // An earlier Briefy reads each list as bare ids, and nothing else of the file changed for it.
+    expect(JSON.parse(await files.readFile(file, 'utf8'))).toMatchObject({ families: { 'acp:cursor': ['m-2[fast=false]', 'm-3[effort=high]'] } });
+    await nextDaemon(file);
+    expect(named()).toEqual(now);
+  });
+
+  it('are called by their id without its settings where the file of an earlier Briefy names none', async () => {
+    const file = join(await tempDir(), 'models.json');
+    await files.writeFile(file, JSON.stringify({ at: '', families: { 'acp:cursor': ['m-2[context=256k,effort=high,fast=false]', 'm-3[fast=false]', 'm-3[fast=true]', 'plain'] } }));
+    setCatalog(await loadCatalog(file));
+    // Rows of one name say the settings that differ, and those alone.
+    expect(named().map(([, name, apart]) => [name, apart])).toEqual([['m-2', undefined], ['m-3', 'fast off'], ['m-3', 'fast'], ['plain', undefined]]);
+  });
+
+  it('say which is which where the CLI gives two one name', () => {
+    setCatalog({ at: '', families: { 'acp:cursor': ['a[speed_tier=2,fast=true]', 'b[speed_tier=1,fast=true]', 'c'] }, names: { 'acp:cursor': { 'a[speed_tier=2,fast=true]': 'Same', 'b[speed_tier=1,fast=true]': 'Same', c: 'Same' } } });
+    expect(named().map(([, name, apart]) => [name, apart])).toEqual([['Same', 'speed tier 2, fast'], ['Same', 'speed tier 1, fast'], ['Same', 'c']]);
   });
 
   it('put the chat on the one you chose before your line is said, and ask nothing where it stands there already', async () => {

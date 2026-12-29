@@ -33,7 +33,7 @@ const RULES: readonly string[] = [
 const CHECK_RULE = 'This goal is a claim to check: read the screen, act only as far as the claim needs, and end with expect steps that hold if and only if the claim is true. Change nothing the claim is about.';
 
 /** The phone's words: the app on the simulator or the emulator. */
-export const DEVICE_WORDS: Words = wordsOf({ hands: 'device', where: 'Screen', reach: 'the app on your phone simulator', rules: RULES, check: CHECK_RULE }, deviceStep);
+export const DEVICE_WORDS: Words = wordsOf({ hands: 'device', where: 'Screen', reach: 'the app on your phone simulator', rest: 'scroll to them, or take a picture', rules: RULES, check: CHECK_RULE }, deviceStep);
 
 /** The phone's tool for a goal held as one conversation. */
 export const DEVICE_GOAL: GoalTool<Move> = goalTool({

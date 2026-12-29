@@ -9,7 +9,7 @@ import type { ChatRequest } from './types.js';
 
 export type Line = { readonly req: ChatRequest; readonly owner: string; readonly said: Said; readonly turn: Turn };
 type Answer = Result<Readonly<Record<string, unknown>>, Error>;
-type On = { readonly front?: string | undefined; readonly shown: Shown };
+type On = { readonly front?: string | undefined; readonly pick?: string | undefined; readonly shown: Shown };
 
 /** The agent's answer to the prompt; null where the turn was stopped before the session was sent it. */
 export const prompted = async (at: Live, line: Line, o: On): Promise<Answer | null> => {
@@ -23,8 +23,8 @@ export const prompted = async (at: Live, line: Line, o: On): Promise<Answer | nu
   return answer;
 };
 
-const put = async (at: Live, { req: { bare, effort }, said, turn: { feed, abort } }: Line, { shown }: On): Promise<Answer | null> => {
-  const level = await levelled(at, effort, shown);
+const put = async (at: Live, { req: { bare, effort }, said, turn: { feed, abort } }: Line, o: On): Promise<Answer | null> => {
+  const level = await levelled(at, effort, o);
   if (level !== null) feed.push({ type: 'unmodeled', kind: 'effort', text: level });
   if (abort.aborted) return null;
   const before = at.stands, answer = await tryCatch(() => at.wire.call('session/prompt', { sessionId: at.session, prompt: blocks(said) }));

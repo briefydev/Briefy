@@ -281,7 +281,7 @@ describe('the login card', () => {
 
   it('signs in here on l, switches on u, goes away on n or Esc, and never eats a letter once you are typing', () => {
     expect(taken('l')).toEqual([UNLIT, { type: 'sign-in', candidate: 'plan-a:model-a', program: { command: 'vendor', args: ['login'] } }]);
-    expect(taken('u')).toEqual([UNLIT, { type: 'dismiss-login' }, { type: 'call', method: 'front.select', params: { id: 'plan-b:model-b' } }]);
+    expect(taken('u')).toEqual([UNLIT, { type: 'dismiss-login' }, { type: 'call', method: 'front.select', params: { id: 'plan-b:model-b', queued: true } }]);
     expect(taken('n')).toEqual([UNLIT, { type: 'dismiss-login' }]);
     expect(routeKey(keyContext({ input: '', key: { ...NO_KEYS, escape: true }, login: LOGIN, focus: 'card' }))).toEqual([{ type: 'dismiss-login' }]);
     // With no other login, `u` is not an answer; with no command, `l` says what to do instead of running nothing.

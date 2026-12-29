@@ -15,12 +15,11 @@ import { goalsOn } from './goals.js';
 
 /** Pages no goal finishes yet, and why. */
 const UNFINISHED: ReadonlyMap<string, string> = new Map([
-  ['scroll', 'the page tree reaches its length limit before the button of the story asked for'],
   ['hover', 'a planned hover with a wait after it is never made with the real pointer, and styles open the menu for no other'],
 ]);
 /** Second visits that need the model again. A pointer, wheel or keys step is good for one visit, so its goal keeps no steps;
  *  a kept step whose name several elements share is planned anew, and so is part of the calendar's way to its month. */
-const NOT_KEPT: ReadonlyMap<string, number> = new Map([['virtual', 2], ['board', 1], ['canvas', 1], ['editor', 1], ['slider', 1]]);
+const NOT_KEPT: ReadonlyMap<string, number> = new Map([['scroll', 4], ['virtual', 2], ['board', 1], ['canvas', 1], ['editor', 1], ['slider', 1]]);
 const HEALED: ReadonlyMap<string, number> = new Map([['calendar', 3], ['confirm', 2], ['shop', 2]]);
 /** What a second visit takes today where it should take nothing: a kept step names its element by role and name, so the
  *  one row left stands for the row that was asked for. */
@@ -71,7 +70,7 @@ const driven = async (name: string, play: Play, link: () => Backend) => {
 onHost('drives each practice page to what was asked, done once', async () => {
   const plays = Object.entries(PLAYS).filter(([name]) => process.env['PRACTICE_PAGES']?.split(',').includes(name) ?? true);
   const ended: { readonly page: string; readonly done: boolean; readonly took: readonly unknown[] }[] = [];
-  const again: Again[] = [], said: string[] = [], looked: (readonly unknown[])[] = [];
+  const again: Again[] = [], said: string[] = [], looked: (readonly unknown[])[] = [], late: string[] = [];
   await onStand('practice', servePractice, (s, _chrome, f) => [...plays.map(([name, play]) => [name, async () => {
     const { goals, log, model } = await driven(name, play, () => s.link());
     const visit = () => goals.do(play.line, `${f.origin}/${name}`);
@@ -93,10 +92,15 @@ onHost('drives each practice page to what was asked, done once', async () => {
     looked.push(await takenSince(f.took, name, before, LOOKING_ACTS));
     said.push(`a second goal that only looks:\n${log.join('\n')}`);
     return held([['the page took the act', looked[0]?.length !== 0]]);
-  }] as const)]);
+  }] as const), ['nothing came late', () => {
+    const counted = (name: string): number => [...ended, ...again].reduce((n, e) => n + (e.page === name ? e.took.length : 0), 0) + (name === LOOKED_AGAIN.page ? looked.flat().length : 0);
+    late.push(...plays.flatMap(([name]) => (f.took(name).length === counted(name) ? [] : [name])));
+    return Promise.resolve(held([['no page took an act after its goals were judged', late.length === 0]]));
+  }] as const]);
   const drivable = plays.filter(([name]) => !UNFINISHED.has(name)), all = said.join('\n\n');
   expect.soft(ended.filter((e) => !UNFINISHED.has(e.page)), all).toEqual(drivable.map(([name, play]) => ({ page: name, done: true, took: [play.want] })));
   expect.soft(again.filter((e) => !TAKES_ANOTHER.has(e.page)), all).toEqual(drivable.filter(([name]) => !TAKES_ANOTHER.has(name)).map(([name, play]) => ({ page: name, kept: !NOT_KEPT.has(name), calls: NOT_KEPT.get(name) ?? HEALED.get(name) ?? 0, done: true, took: [play.want] })));
+  expect.soft(late, all).toEqual([]);
   // Those below fail once a page works: its entry above then goes.
   expect.soft(looked, all).toEqual(plays.flatMap(([name, play]) => (name === LOOKED_AGAIN.page ? [Array.from({ length: LOOKING_ACTS }, () => play.want)] : [])));
   expect.soft(again.filter((e) => TAKES_ANOTHER.has(e.page)).map((e) => [e.page, e.took]), all).toEqual([...TAKES_ANOTHER].filter(([name]) => plays.some(([played]) => played === name)));

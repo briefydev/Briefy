@@ -1,9 +1,10 @@
+import type { Job } from '../core/job.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
-import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
+import { BY_ID, fullList, LONG_NAMED, modelList, scriptedClient, TWINS, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Acted, ActingHands, ActStep, FullLook, Look } from '../drive/hands.js';
@@ -17,6 +18,8 @@ import { fixturePage } from '../evals/list-app.js';
 import { held } from '../evals/kit.js';
 import { e97Cases } from '../evals/shared/page-read/cases.js';
 import { serveFixture } from '../evals/shared/page-read/pages.js';
+import * as efforts from '../providers/acp-effort.js';
+import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import type { Client } from '../ui/client.js';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -57,7 +60,7 @@ const pageWith = async (file: keyof typeof INSTALL, install: (fn: (...a: unknown
   const post = (data: unknown): void => { for (const l of heard) l({ source: window, data }); };
   const window = { addEventListener: (type: string, l: Heard) => { if (type === 'message') heard.push(l); }, postMessage: post, fetch: (url: string): Promise<Response> => Promise.reject(new Error(`no fetch fixture for ${url}`)) };
   const root = { hasAttribute: () => false, removeAttribute: () => undefined };
-  Object.assign(globalThis, { window, location: { href, origin: new URL(href).origin }, document: { documentElement: root }, MutationObserver: Still, chrome: { runtime: { onMessage: { addListener: (l: (typeof asked)[number]) => { asked.push(l); } }, sendMessage: (m: unknown) => { sent.push(m); return Promise.resolve(); } } }, ...world });
+  Object.assign(globalThis, { window, location: { href, origin: new URL(href).origin }, document: { documentElement: root, querySelector: () => null }, MutationObserver: Still, chrome: { runtime: { onMessage: { addListener: (l: (typeof asked)[number]) => { asked.push(l); } }, sendMessage: (m: unknown) => { sent.push(m); return Promise.resolve(); } } }, ...world });
   (await built('content-guards.js'))();
   install(await built(file));
   return {
@@ -121,11 +124,29 @@ const turnDone = (turnId: string): Stamped => ({ type: 'turn.done', turnId, usag
 /** The two buttons that share a place: whether each is up, whether Stop is off, and what Stop is called. */
 const STOP = `(() => { const stop = document.querySelector('#stop'); return [stop.checkVisibility(), document.querySelector('#send').checkVisibility(), stop.disabled, stop.ariaLabel]; })()`;
 /** The last reply's steps: whether they show, the line they fold into, and each with its state. */
-const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
+const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did .words').textContent])]; })()`;
+/** The running goal's card: its site, the button to its earlier steps, and each step it lists with its mark. */
+const JOB = `(() => { const job = [...document.querySelectorAll('.job')].at(-1), more = job?.querySelector('.earlier'); return [job?.querySelector('.jobhead b')?.textContent, more?.checkVisibility() ? more.textContent : null, [...job?.querySelectorAll('.step') ?? []].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
+/** The model's button: its name and whether its list is open; the line under it; and what has the keyboard, a row by its id. */
+const MODEL = `[document.querySelector('#model-name').textContent, document.querySelector('#models').checkVisibility(), document.querySelector('#next').textContent, document.activeElement.dataset.id ?? document.activeElement.dataset.agent ?? document.activeElement.id]`;
+/** The agents of the model list, each with whether its models are the ones shown; and those models. */
+const AGENTS = `[...document.querySelectorAll('#models .agent')].map((b) => [b.textContent, b.ariaExpanded])`;
+const LISTED = `[...document.querySelectorAll('#models .shown button')].map((b) => b.textContent)`;
+/** A panel that shows the model's button: the daemon said what the chat can be on. */
+const onModels = async (chrome: Parameters<typeof openPanel>[0]): ReturnType<typeof openPanel> => {
+  const panel = await openPanel(chrome, { width: 320 });
+  await panel.until(`document.querySelector('#model').checkVisibility()`);
+  return panel;
+};
+/** The effort: beside the model's name, the levels with the marked one in brackets, and the line under them. */
+const EFFORT = `[document.querySelector('#model-effort').textContent, [...document.querySelectorAll('#models [data-word]')].map((b) => b.ariaChecked === 'true' ? '[' + b.textContent + ']' : b.textContent).join(' '), document.querySelector('#effort-said')?.textContent ?? '']`;
+/** Whether what has the keyboard shows its ring. */
+const RING = `getComputedStyle(document.activeElement).outlineStyle !== 'none'`;
+const keyed = (...keys: readonly string[]): string => `(() => { for (const key of ${JSON.stringify(keys)}) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); return ${MODEL}; })()`;
 /** The panel's own tab in front, as a browser with no page beside it; and a page's, once it is loaded, by its id. */
 const NO_PAGE = `chrome.tabs.getCurrent().then((t) => chrome.tabs.update(t.id, { active: true })).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => true)`;
 const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(async (t) => { await chrome.windows.update(t.windowId, { focused: true }); while ((await chrome.tabs.get(t.id)).status !== 'complete') await new Promise((r) => setTimeout(r, 50)); return t.id; })`;
-const AWAY_SHOWN = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
+const AWAY_LISTED = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
 onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
   let onStop = (): boolean => true;
@@ -279,12 +300,207 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       return held([['each PNG icon is the mark of icon.svg at its size', true]]);
     }],
+    ['panel model', async () => {
+      let on = '', answered = Promise.withResolvers<unknown>();
+      const chat = scriptedClient({ 'board.list': [], get 'front.list'() { return modelList(on); }, get 'front.select'() { return answered.promise; } });
+      const uses = (): readonly unknown[] => chat.calls.filter((c) => c.method === 'front.select').map((c) => c.params);
+      front = ok(chat.client);
+      const panel = await onModels(chrome);
+      expect(await panel.read(MODEL)).toEqual(['Choose a model', false, '', 'input']);
+      on = 'acp:cursor:a-model-with-a-very-long-name';
+      chat.emit({ type: 'front.selected', candidate: on, reason: 'chosen by the user', ...fromDaemon });
+      const long = 'a-model-with-a-very-long-name-that-goes-on';
+      await panel.until(`document.querySelector('#model-name').textContent === ${JSON.stringify(long)}`);
+      // A long name is cut short; the buttons beside it keep their size and place.
+      expect(await panel.read(`(() => { const at = (id) => document.getElementById(id).getBoundingClientRect(); const name = document.querySelector('#model-name'); return [name.scrollWidth > name.clientWidth, at('send').width, at('tab').right <= at('model').left, at('model').right <= at('send').left, at('send').right <= at('ask').right]; })()`)).toEqual([true, 44, true, true, true]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+
+      await panel.read(`document.querySelector('#model').click()`);
+      expect(await panel.read(MODEL)).toEqual([long, true, '', on]);
+      expect(await panel.read(AGENTS)).toEqual([['Acme', 'false'], ['Cursor', 'true'], ['Copilot', 'false'], ['API keys', 'false']]);
+      expect(await panel.read(`document.querySelector('[data-agent="acme:cli"]').title`)).toBe('Acme · Max plan');
+      expect(await panel.read(`[...document.querySelectorAll('#models button')].filter((b) => b.ariaChecked === 'true').map((b) => b.dataset.id)`)).toEqual([on]);
+      expect(await panel.read(`(() => { const box = document.querySelector('#models').getBoundingClientRect(); return [box.top >= 0, box.left >= 0, box.right <= innerWidth, ...[...document.querySelectorAll('#models button')].filter((b) => b.dataset.word === undefined).map((b) => b.getBoundingClientRect().height === 34)]; })()`)).toEqual(Array.from({ length: 9 }, () => true));
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+      expect(await panel.read(keyed('Escape'))).toEqual([long, false, '', 'model']);
+      // Left goes to the agents, where up and down show each one's models, and right goes in to them; none of it chooses.
+      expect(await panel.read(keyed('ArrowDown', 'ArrowLeft'))).toEqual([long, true, '', 'acp:cursor']);
+      expect(await panel.read(keyed('End'))).toEqual([long, true, '', 'api']);
+      const note = `document.querySelector('#models .note')?.textContent ?? ''`;
+      expect(await panel.read(`[${AGENTS}.map(([, open]) => open), ${LISTED}, ${note}]`)).toEqual([['false', 'false', 'false', 'true'], ['gpt-b'], 'Your key, billed']);
+      expect(await panel.read(keyed('Enter'))).toEqual([long, true, '', 'openai:gpt-b']);
+      // A signed-out agent says what to do in place of its models.
+      expect(await panel.read(keyed('ArrowLeft', 'ArrowUp'))).toEqual([long, true, '', 'acp:copilot']);
+      expect(await panel.read(`[${LISTED}, ${note}]`)).toEqual([[], 'Sign in to Copilot from the terminal, then choose it here.']);
+      await panel.read(`document.activeElement.click()`);
+      expect([await panel.read(MODEL), uses()]).toEqual([[long, true, '', 'acp:copilot'], []]);
+      await panel.read(`document.querySelector('#lines').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+      expect(await panel.read(`document.querySelector('#models').hidden`)).toBe(true);
+
+      // Chosen while an answer runs, it stands as next, and the name changes once the chat has moved.
+      const choose = `(() => { document.querySelector('#models [data-id="acme:cli"]').click(); return document.querySelector('#models').hidden; })()`;
+      await panel.read(`document.querySelector('#model').click()`);
+      await panel.read(keyed('ArrowLeft', 'Home', 'ArrowRight'));
+      // The list stays open, for the effort of what was chosen.
+      expect(await panel.read(choose)).toBe(false);
+      await panel.until(`document.querySelector('#next').textContent === 'Acme answers from your next line'`);
+      expect(await panel.read(MODEL)).toEqual([long, true, 'Acme answers from your next line', 'acme:cli']);
+      expect(uses()).toEqual([{ id: 'acme:cli', queued: true }]);
+      answered.resolve('refused');
+      await panel.until(`document.querySelector('#next').textContent === ''`);
+      expect(await panel.read(MODEL)).toEqual([long, true, '', 'acme:cli']);
+      answered = Promise.withResolvers();
+      await panel.read(choose);
+      on = 'acme:cli';
+      answered.resolve({ text: 'ok' });
+      await panel.until(`document.querySelector('#model-name').textContent === 'Acme' && document.querySelector('#next').textContent === ''`);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['the panel shows the chat\'s model and chooses another', true]]);
+    }],
+    ['panel agents', async () => {
+      let on = 'acme:opus-4-6', ids: readonly string[] = BY_ID, others = false;
+      const chat = scriptedClient({ 'board.list': [], get 'front.list'() { return fullList(on, { ids, others }); }, 'settings.get': { effort: 'high' } });
+      const move = async (to: string, name: string): Promise<void> => {
+        on = to;
+        chat.emit({ type: 'front.selected', candidate: to, reason: 'chosen by the user', ...fromDaemon });
+        await panel.until(`document.querySelector('#model-name').textContent === ${JSON.stringify(name)}`);
+      };
+      const height = `document.querySelector('#models').offsetHeight`, cut = (part: string): string => `[...document.querySelectorAll('#models .shown ${part}')].map((x) => x.scrollWidth > x.clientWidth)`;
+      front = ok(chat.client);
+      const panel = await onModels(chrome);
+      await panel.read(`document.querySelector('#model').click()`);
+      // Six rows: the CLI's own choice, its first models with the one that answers among them, and the rest on asking.
+      expect(await panel.read(LISTED)).toEqual(['Default', 'opus-5-6', 'fable-5-2', 'sonnet-5-6', 'opus-4-6', '10 more']);
+      const high = await panel.read(height);
+      await panel.read(`document.querySelector('#models .more').click()`);
+      expect(await panel.read(`[${LISTED}.length, ${height}, ${SIDEWAYS}]`)).toEqual([15, high, 0]);
+      // Nothing of the greeting looks out from under the open list.
+      expect(await panel.read(`[document.querySelector('#welcome h2').checkVisibility(), document.querySelector('#welcome h2').checkVisibility({ visibilityProperty: true })]`)).toEqual([true, false]);
+      // An agent pressed shows its models in the same box, chooses none, and its effort is not said to be in force.
+      const cursor = `document.querySelector('[data-agent="acp:cursor"]').click()`;
+      await panel.read(cursor);
+      expect(await panel.read(`[${LISTED}, ${height}, document.querySelector('#effort-said').textContent, document.querySelectorAll('[data-word]').length]`)).toEqual([['Default', 'grok-4.7', 'grok-4.6', 'composer-2.5', 'grok-4.5'], high, 'Choose a model here to set its effort', 0]);
+      expect(chat.calls.filter((c) => c.method === 'front.select')).toEqual([]);
+      // What stands there in place of the levels is never cut; the rest of it is the line's title.
+      const line = `(() => { const said = document.querySelector('.effort .said'); return [said.textContent, said.scrollWidth > said.clientWidth, said.parentElement.title]; })()`;
+      expect(await panel.read(`${line}.slice(0, 2)`)).toEqual(['Choose a model here to set its effort', false]);
+      setCatalog({ ...EMPTY_CATALOG, facts: { 'haiku-5-5': { efforts: [], fast: false } } });
+      await move('acme:haiku-5-5', 'haiku-5-5');
+      await panel.read(`document.querySelector('[data-agent="acme:cli"]').click()`);
+      expect(await panel.read(line)).toEqual(['This model takes no effort', false, 'This model takes no effort · this project’s tasks are asked at high · Counts for this project’s tasks too']);
+      setCatalog(EMPTY_CATALOG);
+      const lists = vi.spyOn(efforts, 'listedOn').mockReturnValue([]);
+      await move('acp:cursor', 'Cursor');
+      expect(await panel.read(`${line}.slice(0, 2)`)).toEqual(['Cursor sets the effort itself', false]);
+      lists.mockRestore();
+      // The chat moved: the list goes along.
+      await move('codex-native-thread:cli', 'Codex');
+      expect(await panel.read(`[${LISTED}, document.querySelector('#models .note').textContent]`)).toEqual([['Default'], 'If it offers a list of models, they show here after its first answer.']);
+      await move('codex-native-thread:gpt-6-luna', 'gpt-6-luna');
+      expect(await panel.read(LISTED)).toEqual(['Default', 'gpt-6-luna', 'gpt-5.6-luna']);
+      // Every row is one line. A long name is cut, and its row's title has it whole; what tells two of one name apart is cut after it.
+      [ids, others] = [LONG_NAMED, true];
+      await move('codex-native-thread:gpt-5.6-luna', 'gpt-5.6-luna');
+      await panel.read(cursor);
+      expect(await panel.read(`[${cut('.name')}.at(-1), document.querySelector('#models .shown button:last-child').title]`)).toEqual([true, LONG_NAMED.at(-1)]);
+      await panel.read(`document.querySelector('[data-agent="acp:copilot"]').click()`);
+      expect(await panel.read(`${line}.slice(0, 2)`)).toEqual(['Its effort can be set after the sign-in', false]);
+      ids = TWINS;
+      await move('codex-native-thread:gpt-6-luna', 'gpt-6-luna');
+      await panel.read(cursor);
+      await panel.read(`document.querySelector('#models .more').click()`);
+      expect(await panel.read(`${LISTED}.slice(1, 5)`)).toEqual(['grok-4.7 256k, medium, fast off', 'grok-4.7 1m, high, fast', 'composer-2.5 fast off', 'composer-2.5 fast']);
+      expect(await panel.read(`[${cut('.name')}.slice(-2), ${cut('.apart')}.slice(-2), [...new Set([...document.querySelectorAll('#models .shown button')].map((b) => b.offsetHeight))]]`)).toEqual([[true, true], [false, false], [34]]);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['the panel shows each agent\'s models beside it, and cuts none silently', true]]);
+    }],
+    ['panel effort', async () => {
+      let word = 'own';
+      const chat = scriptedClient({ 'board.list': [], 'settings.set': '', 'front.list': modelList('acp:cursor'), get 'settings.get'() { return { effort: word }; } });
+      front = ok(chat.client);
+      const panel = await onModels(chrome);
+      const tasks = 'Counts for this project’s tasks too', own = `None chosen · each CLI keeps the level its own settings give · ${tasks}`;
+      expect(await panel.read(EFFORT)).toEqual(['', '[Auto] Low Medium High Xhigh Max', own]);
+      await panel.press('#model');
+      // All levels on one line of a narrow panel, each whole.
+      expect(await panel.read(`(() => { const at = [...document.querySelectorAll('#models [data-word]')].map((b) => b.getBoundingClientRect()); return [new Set(at.map((b) => b.top)).size, at.every((b) => b.height === 28 && b.right <= innerWidth), [...document.querySelectorAll('#models [data-word]')].every((b) => b.scrollWidth <= b.clientWidth)]; })()`)).toEqual([1, true, true]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+      expect(await panel.read(RING)).toBe(false);
+      const focused = `document.activeElement.dataset.word ?? document.activeElement.dataset.id ?? document.activeElement.id`;
+      // The list covers what lies behind it to the composer's edge, and the model's name keeps its version.
+      expect(await panel.read(`(() => { const at = (id) => document.getElementById(id).getBoundingClientRect(); return [at('models').left === at('ask').left, at('models').right === at('ask').right, document.querySelector('#tab').textContent]; })()`)).toEqual([true, true, 'This tab']);
+      // The levels are one stop on the way up and down, and left and right go through them.
+      await panel.arrow('Down');
+      expect(await panel.read(`[${focused}, ${RING}]`)).toEqual(['acp:cursor:a-model-with-a-very-long-name', true]);
+      expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('own');
+      expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('acp:cursor');
+      expect(await panel.read(`(${keyed('ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowRight')}, ${focused})`)).toBe('high');
+      await panel.press('#models [data-word="high"]');
+      // Only the keyboard draws a ring: not the press, nor the list drawn anew after it.
+      expect(await panel.read(RING)).toBe(false);
+      expect(await panel.read(`[document.querySelector('#models').hidden, ${focused}]`)).toEqual([false, 'high']);
+      // The page shows the level once the daemon says so, not as it is pressed.
+      expect(await panel.read(EFFORT)).toEqual(['', '[Auto] Low Medium High Xhigh Max', own]);
+      word = 'high';
+      chat.emit({ type: 'settings.changed', what: '/effort', ...fromDaemon });
+      await panel.until(`document.querySelector('#model-effort').textContent === 'High'`);
+      expect([await panel.read(focused), await panel.read(RING)]).toEqual(['high', false]);
+      expect(await panel.read(EFFORT)).toEqual(['High', 'Auto Low Medium [High] Xhigh Max', `This CLI decides which of these its model takes · ${tasks}`]);
+      expect(await panel.read(`document.querySelector('#model').ariaLabel`)).toBe('Cursor answers at effort High. Choose another model or effort');
+      expect(chat.calls.filter((c) => c.method === 'settings.set').map((c) => c.params)).toEqual([{ effort: 'high' }]);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['the panel shows the project\'s effort and chooses another', true]]);
+    }],
+    ['panel new chat', async () => {
+      const chat = scriptedClient({ 'board.list': [], 'chat.clear': '', status: { candidate: 'c', prefixHash: 'h', busy: true, pending: [] } });
+      const clears = (): number => chat.calls.filter((c) => c.method === 'chat.clear').length;
+      const asks = `document.querySelector('#clear-ask').checkVisibility()`, lines = `[...document.querySelectorAll('.line')].map((l) => l.className)`;
+      front = ok(chat.client);
+      const panel = await openPanel(chrome, { width: 320 });
+      await panel.until(`document.querySelector('#clear').checkVisibility()`);
+      chat.emit({ type: 'turn.started', turnId: 'n1', kind: 'chat', input: 'first line', ...fromDaemon });
+      chat.emit({ type: 'turn.delta', turnId: 'n1', text: 'It is **done**.', ...fromDaemon });
+      chat.emit(turnDone('n1'));
+      await panel.until(`document.querySelector('.line.briefy .copy') !== null`);
+      await panel.read(`navigator.clipboard.writeText = (text) => { globalThis.copied = text; return Promise.resolve(); }`);
+      await panel.press('.line.briefy .copy');
+      await panel.until(`globalThis.copied === 'It is **done**.'`);
+      // The arrow up brings back the last line, never over what is being written.
+      const up = `(() => { const field = document.querySelector('#input'); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })); return field.value; })()`;
+      expect(await panel.read(up)).toBe('first line');
+      await panel.read(typedIn('mine'));
+      expect(await panel.read(up)).toBe('mine');
+      // An answer that runs is stopped only after a yes.
+      await panel.press('#clear');
+      await panel.until(asks);
+      await panel.press('#clear-keep');
+      expect([await panel.read(asks), await panel.read(`${lines}.length`), clears()]).toEqual([false, 2, 0]);
+      await panel.press('#clear');
+      await panel.until(asks);
+      await panel.press('#clear-stop');
+      expect(await untilMs(() => clears() === 1, SETTLE_MS)).not.toBeNull();
+      // The new chat starts empty, but for a card that still waits.
+      chat.emit({ type: 'question.asked', questionId: 'n', text: 'merge?', options: ['yes', 'no'], ...fromDaemon });
+      await panel.until(`document.querySelector('.line.card') !== null`);
+      chat.emit({ type: 'chat.cleared', ...fromDaemon });
+      await panel.until(`${lines}.length === 1 && document.querySelector('.line.card') !== null`);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['the panel begins the chat anew, copies an answer and brings back the last line', true]]);
+    }],
     ['panel', async () => {
       const panel = await openPanel(chrome, { width: 320 });
       const drawn = (rows: number): Promise<unknown> => panel.until(`document.querySelectorAll('#rows .row').length === ${String(rows)}`).then(() => panel.read(`[...document.querySelectorAll('#rows .row')].map((r) => r.classList.contains('older') ? r.querySelector('.state').textContent : r.querySelector('.brief').textContent)`));
       expect(await drawn(4)).toEqual(['3 of 5 finished tasks shown', 'finished 2', 'finished 3', 'finished 4']);
       await panel.read(`document.querySelector('#rows .older button').click()`);
       expect(await drawn(5)).toEqual(Array.from({ length: 5 }, (_, i) => `finished ${String(i)}`));
+      // A connection that holds is not shown, and stays there to be read aloud; Send looks smaller than what can be pressed.
+      expect(await panel.read(`(() => { const link = document.querySelector('#link'), send = document.querySelector('#send').getBoundingClientRect(); return [link.textContent, link.getBoundingClientRect().width, document.querySelector('header .dot').checkVisibility(), send.width, send.height]; })()`)).toEqual(['Connected', 1, false, 44, 44]);
+      // A daemon that says nothing of models leaves no button for them.
+      expect(await panel.read(`document.querySelector('#model').checkVisibility()`)).toBe(false);
       const folds = `(() => { const at = [document.querySelector('#rows').checkVisibility()]; for (let i = 0; i < 2; i += 1) { document.querySelector('#board summary').click(); at.push(document.querySelector('#rows').checkVisibility()); } return [document.querySelector('#count').textContent, ...at]; })()`;
       expect(await panel.read(folds)).toEqual(['5 tasks', true, false, true]);
 
@@ -324,7 +540,9 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await untilMs(() => daemon.calls.some((c) => c.method === 'question.answer'), SETTLE_MS);
       expect(daemon.calls.filter((c) => c.method === 'question.answer').map((c) => c.params)).toEqual([{ questionId: 'q1', answer: 'yes' }]);
       daemon.emit({ type: 'question.answered', questionId: 'q1', answer: 'yes', ...fromDaemon });
-      await panel.until(`document.querySelector('.took')?.textContent === '→ yes' && [...document.querySelectorAll('.answers button')].every((b) => b.disabled)`);
+      await panel.until(`document.querySelector('.took')?.textContent === 'You chose: yes' && document.querySelector('.answers') === null`);
+      // The question stays readable behind a press.
+      expect(await panel.read(`(() => { const asked = document.querySelector('.asked'), was = asked.checkVisibility(); document.querySelector('.took').click(); return [was, asked.checkVisibility()]; })()`)).toEqual([false, true]);
 
       // One card that takes several: a press ticks or unticks and sends nothing, and the last button sends the ticked.
       daemon.emit({ type: 'question.asked', questionId: 'q2', text: 'which checks?', options: ['lint', 'types', 'unit, fast'], several: true, ...fromDaemon });
@@ -342,7 +560,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       for (const [door, said] of Object.entries(AWAY)) {
         const away = await openPanel(chrome, { width: 320, door: door === 'silent' || door === 'closed' || door === 'unasked' ? door : 'unpaired' });
         await away.until(`document.querySelector('#link').textContent === ${JSON.stringify(said[0])}`);
-        expect([door, await away.read(AWAY_SHOWN)]).toEqual([door, said]);
+        expect([door, await away.read(AWAY_LISTED)]).toEqual([door, said]);
         // Enter sends nothing here, and takes nothing away.
         await away.read(typedIn('wait for me'));
         await away.read(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
@@ -378,8 +596,12 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       daemon.emit(turnDone('r1'));
       await refused.until(`${spoken}.includes('keep this')`);
       const before = await refused.read(spoken);
+      const portWas = s.cfg().browser.port;
       await s.link().stop();
-      await refused.until(`${link} === 'Reconnecting…'`);
+      await refused.until(`${link} === 'Reconnecting…'`).catch(async (e: unknown) => {
+        const held = await refused.read(`chrome.storage.local.get('port').then((got) => got.port)`);
+        throw new Error(`the stopped link's port ${String(portWas)}, kept now ${String(s.cfg().browser.port)}, the panel's ${String(held)}\n${s.logged.join('\n')}`, { cause: e });
+      });
       await refused.read(typedIn('and now?'));
       expect(await refused.read(COMPOSER)).toEqual(['and now?', true, 'Send: Briefy is not connected']);
       await s.restart();
@@ -422,7 +644,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       // The fence is never closed: its last line is code all the same, and is there when the reply ends.
       await shows('``', code('const a = "**";\n'));
       daemon.emit(turnDone('t1'));
-      await panel.until(`${HTML} === ${JSON.stringify(code('const a = "**";\n``'))}`);
+      await panel.until(`(() => { const reply = document.querySelector('.line.briefy').cloneNode(true); const copy = reply.querySelector('.copy'); copy?.remove(); return copy !== null && reply.innerHTML === ${JSON.stringify(code('const a = "**";\n``'))}; })()`);
       expect(await panel.read(`[document.querySelector('.line.briefy').firstChild.kept, document.querySelector('.line.open'), document.querySelector('#heard').textContent.includes('const a')]`)).toEqual([true, null, true]);
 
       // A turn that failed ends its reply, and so does the next turn.
@@ -446,6 +668,139 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       return held([['a reply is drawn from its Markdown as it streams, and a page’s words stay words', true]]);
     }],
+    ['panel sent', async () => {
+      let answer = (): void => undefined;
+      const late = scriptedClient({ 'board.list': [], 'front.list': modelList('acp:cursor'), 'question.answer': {}, 'turn.cancel': true, get 'turn.run'() { return new Promise((r) => { answer = () => { r({}); }; }); } });
+      front = ok(late.client);
+      const panel = await onModels(chrome);
+      const say = (text: string): Promise<unknown> => panel.read(`(() => { ${typedIn(text)}; document.querySelector('#send').click(); })()`);
+      const refs = (): readonly unknown[] => late.calls.filter((c) => c.method === 'turn.run').map((c) => (typeof c.params === 'object' && c.params !== null && 'ref' in c.params ? c.params.ref : ''));
+      const begins = (turnId: string, at: number): void => { late.emit({ type: 'turn.doing', turnId, text: '', before: true, ref: String(refs()[at]), ...fromDaemon }); };
+      const shows = (want: readonly string[]): Promise<void> => panel.until(`JSON.stringify([...document.querySelectorAll('#lines .you, #lines .asked, #lines .took, #lines .words, #lines .briefy')].filter((n) => n.checkVisibility()).map((n) => n.textContent)) === ${JSON.stringify(JSON.stringify(want))}`);
+      await say('joo');
+      // Nothing came back yet: the line stands, and what is under way beneath it with its time.
+      await shows(['joo', 'Starting Cursor']);
+      expect(await panel.read(`/\\S \\d+\u00a0s$/u.test(document.querySelector('.step .did').textContent)`)).toBe(true);
+      await untilMs(() => refs().length === 1, SETTLE_MS);
+      begins('l1', 0);
+      await panel.until(`document.querySelector('#stop').checkVisibility()`);
+      // A question before the turn stands over what goes on, and folds once answered.
+      late.emit({ type: 'question.asked', questionId: 'c1', text: 'Use Cursor here?\nIt can run code.', options: ['Use it', 'Not now'], ...fromDaemon });
+      await shows(['joo', 'Use Cursor here?']);
+      late.emit({ type: 'question.answered', questionId: 'c1', answer: 'Use it', ...fromDaemon });
+      await shows(['joo', 'You chose: Use it', 'Starting Cursor']);
+      // A second line, the same words: it waits, and neither is drawn twice.
+      await say('joo');
+      await shows(['joo', 'You chose: Use it', 'Starting Cursor', 'joo', 'Waiting for the answer before it']);
+      late.emit({ type: 'turn.started', turnId: 'l1', kind: 'chat', input: 'joo', ...fromDaemon });
+      await shows(['joo', 'You chose: Use it', 'Waiting for Cursor', 'joo', 'Waiting for the answer before it']);
+      late.emit({ type: 'turn.thinking', turnId: 'l1', tokens: 0, ended: false, ...fromDaemon });
+      await shows(['joo', 'You chose: Use it', 'Thinking', 'joo', 'Waiting for the answer before it']);
+      late.emit({ type: 'turn.delta', turnId: 'l1', text: 'Hi.', ...fromDaemon });
+      late.emit(turnDone('l1'));
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo', 'Starting Cursor']);
+      // A line whose turn began only on the next connection is taken up again, and not drawn a second time.
+      await untilMs(() => refs().length === 2, SETTLE_MS);
+      begins('l2', 1);
+      await panel.until(`document.querySelector('#stop').checkVisibility()`);
+      const token = await panel.read(`chrome.storage.local.get('token').then((kept) => kept.token)`), pairs = (as: unknown): Promise<unknown> => panel.read(`chrome.storage.local.set({ token: ${JSON.stringify(as)} }).then(() => true)`);
+      await pairs('another');
+      await panel.until(`!document.querySelector('#model').checkVisibility()`);
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo']);
+      await pairs(token);
+      await panel.until(`document.querySelector('#model').checkVisibility()`);
+      late.emit({ type: 'turn.started', turnId: 'l2', kind: 'chat', input: 'joo', ...fromDaemon });
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo', 'Waiting for Cursor']);
+      late.emit(turnDone('l2'));
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo']);
+      // Stop reaches a turn that has not begun, and a line that is over with none leaves nothing running.
+      await say('more');
+      await untilMs(() => refs().length === 3, SETTLE_MS);
+      begins('l3', 2);
+      await panel.until(`document.querySelector('#stop').checkVisibility()`);
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => late.calls.some((c) => c.method === 'turn.cancel'), SETTLE_MS);
+      expect(late.calls.findLast((c) => c.method === 'turn.cancel')?.params).toEqual({ turnId: 'l3' });
+      answer();
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo', 'more']);
+      expect(await panel.read(`document.querySelector('#send').checkVisibility()`)).toBe(true);
+      // A line sent while a new chat begins is the new chat's, and is not lost with the old one.
+      await say('one');
+      await untilMs(() => refs().length === 4, SETTLE_MS);
+      begins('l4', 3);
+      await panel.until(`document.querySelector('#stop').checkVisibility()`);
+      await say('two');
+      await untilMs(() => refs().length === 5, SETTLE_MS);
+      late.emit({ type: 'chat.cleared', ...fromDaemon });
+      await shows(['two', 'Starting Cursor']);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['a line sent stands at once, says what it waits for, and is its turn’s own line', true]]);
+    }],
+    ['panel goal', async () => {
+      const panel = await listed(chrome);
+      const shows = (want: unknown): Promise<void> => panel.until(`JSON.stringify(${JOB}) === ${JSON.stringify(JSON.stringify(want))}`);
+      const step = (id: number, state: Job['steps'][number]['state'], note?: string): Job['steps'][number] => ({ id: String(id), state, did: state === 'failed' ? 'Could not press' : state === 'running' ? 'Pressing' : 'Pressed', what: `<b>${String(id)}</b>`, ...(note === undefined ? {} : { note }) });
+      const goal = (o: Partial<Job>): void => { daemon.emit({ type: 'tool.progress', turnId: 'g1', callId: 'g', text: 'pressing it', job: { site: 'app.example', sites: ['app.example'], ms: 24_000, steps: [], ...o }, ...fromDaemon }); };
+      daemon.emit({ type: 'turn.started', turnId: 'g1', kind: 'chat', input: 'find it', ...fromDaemon });
+      // Before a word or a step there is a line that the turn goes on, and no cursor in an empty reply.
+      await panel.until(`document.querySelector('.course [data-state="running"]')?.checkVisibility() === true && ![...document.querySelectorAll('.line.briefy')].at(-1).checkVisibility()`);
+      daemon.emit({ type: 'tool.called', turnId: 'g1', callId: 'g', name: 'browser', input: { do: 'find it' }, ...fromDaemon });
+      goal({ now: { text: 'Getting ready' } });
+      await shows(['app.example', null, [['running', 'Getting ready']]]);
+      expect(await panel.read(`document.querySelector('.jobhead').textContent.startsWith('app.example ')`)).toBe(true);
+      await panel.until(`['26\u00a0s', '27\u00a0s', '28\u00a0s'].includes(document.querySelector('.clock').textContent)`);
+
+      const six = [step(1, 'done'), step(2, 'failed', 'Something else was in front of it'), ...[3, 4, 5].map((n) => step(n, 'done')), step(6, 'unknown')];
+      goal({ steps: [...six, step(7, 'running'), step(8, 'running')] });
+      const last = [['done', 'Pressed <b>4</b>'], ['done', 'Pressed <b>5</b>'], ['unknown', 'Pressed <b>6</b>'], ['left', 'Pressing <b>7</b>'], ['running', 'Pressing <b>8</b>']];
+      await shows(['app.example', '3 earlier steps', last]);
+      expect(await panel.read(`document.querySelectorAll('.job b b, .job li b').length`)).toBe(0);
+      await panel.read(`document.querySelector('.job .earlier').click()`);
+      const all = [['done', 'Pressed <b>1</b>'], ['failed', 'Could not press <b>2</b>Something else was in front of it'], ['done', 'Pressed <b>3</b>'], ...last];
+      await shows(['app.example', 'Fewer steps', all]);
+      expect(await panel.read(`document.querySelector('#heard').textContent`)).toBe('Pressing <b>8</b>');
+      goal({ steps: six, now: { text: 'Waiting for you', user: true } });
+      await shows(['app.example', 'Fewer steps', [...all.slice(0, 6), ['user', 'Waiting for you']]]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+
+      // Only a tab of Briefy's in this browser is offered, and the press brings it in front.
+      const theirs = Number(await panel.read(pageBeside(`${f.origin}/`)));
+      goal({ steps: six, tab: theirs });
+      await panel.until(`document.querySelector('.job [data-state="user"]') === null`);
+      expect(await panel.read(`chrome.runtime.sendMessage({ type: 'briefys-tab', tabId: ${String(theirs)} })`)).toBe(false);
+      expect(await panel.read(`document.querySelector('.show').checkVisibility()`)).toBe(false);
+      const opened = await s.link().ask({ type: 'navigate', url: `${f.origin}/`, caller: 'live goal' });
+      if (!opened.ok || opened.value.of !== 'navigate') throw new Error('no tab of Briefy’s');
+      const { tabId } = opened.value;
+      goal({ steps: six, tab: tabId });
+      await panel.until(`document.querySelector('.show').checkVisibility()`);
+      expect(await panel.read(`chrome.tabs.get(${String(tabId)}).then((t) => t.active)`)).toBe(false);
+      await panel.read(`document.querySelector('.show').click()`);
+      await panel.until(`chrome.tabs.get(${String(tabId)}).then((t) => t.active)`);
+
+      goal({ steps: six, ms: 43_000, sites: ['app.example', 'pay.example'], end: 'done' });
+      const ENDED = `[document.querySelector('.job summary').textContent, document.querySelector('.job ol').checkVisibility()]`;
+      await panel.until(`document.querySelector('.job summary') !== null`);
+      expect(await panel.read(ENDED)).toEqual(['6 steps on app.example and pay.example, 43\u00a0s', false]);
+      await panel.read(`document.querySelector('.job summary').click()`);
+      expect(await panel.read(ENDED)).toEqual(['6 steps on app.example and pay.example, 43\u00a0s', true]);
+      daemon.emit({ type: 'turn.delta', turnId: 'g1', text: 'Found it.', ...fromDaemon });
+      await panel.until(`[...document.querySelectorAll('.line.briefy')].at(-1).textContent === 'Found it.'`);
+      expect(await panel.read(`document.querySelector('.job').getBoundingClientRect().bottom <= [...document.querySelectorAll('.line.briefy')].at(-1).getBoundingClientRect().top`)).toBe(true);
+      daemon.emit(turnDone('g1'));
+
+      // A goal its turn ended on says neither that it was reached nor that it was not; one that did not get there says so.
+      daemon.emit({ type: 'turn.started', turnId: 'g2', kind: 'chat', input: 'again', ...fromDaemon });
+      daemon.emit({ type: 'tool.progress', turnId: 'g2', callId: 'h', text: 'x', job: { site: 'app.example', sites: ['app.example'], ms: 65_000, steps: [step(1, 'done')] }, ...fromDaemon });
+      daemon.emit({ type: 'tool.progress', turnId: 'g2', callId: 'i', text: 'x', job: { site: 'app.example', sites: ['app.example'], ms: 5000, steps: [], end: 'not done' }, ...fromDaemon });
+      await panel.until(`document.querySelectorAll('.job.running').length === 1`);
+      daemon.emit({ type: 'turn.error', turnId: 'g2', message: 'interrupted', stopped: true, ...fromDaemon });
+      await panel.until(`document.querySelectorAll('.job.running').length === 0`);
+      expect(await panel.read(`[...document.querySelectorAll('.job summary')].slice(1).map((i) => i.textContent)`)).toEqual(['1 step on app.example, 1\u00a0min 5\u00a0s', 'Did not finish on app.example: 0 steps, 5\u00a0s']);
+      await panel.close();
+      return held([['a goal shows its steps as they go, offers its tab, and folds into one line', true]]);
+    }],
     ['turn', async () => {
       const panel = await listed(chrome);
       const shows = (expression: string, want: readonly unknown[]): Promise<void> => panel.until(`JSON.stringify(${expression}) === ${JSON.stringify(JSON.stringify(want))}`);
@@ -463,7 +818,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(STOP)).toEqual([true, false, false, 'Stop “what changed?”']);
 
       daemon.emit({ type: 'turn.doing', turnId: 's1', text: 'I look first', ...fromDaemon });
-      await shows(STEPS, [true, '', ['', 'I look first']]);
+      await shows(STEPS, [true, '', ['running', 'I look first']]);
       call('c1', 'read_file', { path: 'src/upload.ts' });
       await shows(STEPS, [true, '', ['running', 'Reading upload.ts']]);
       back('c1', 'read_file', 'ok');
@@ -501,7 +856,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await shows(STOP, [true, false, false, 'Stop “thanks”']);
       daemon.emit(turnDone('s2'));
       await panel.until(`!document.querySelector('#stop').checkVisibility() && document.querySelector('#send').checkVisibility()`);
-      expect(await panel.read(`[...document.querySelectorAll('.steps')].at(-1).checkVisibility()`)).toBe(false);
+      expect(await panel.read(`[...document.querySelectorAll('.course')].at(-1).childElementCount`)).toBe(0);
       // Words that come after its end join its reply and bring nothing back; nor does a stop that came too late.
       const ENDED = `[[...document.querySelectorAll('.line.briefy')].at(-1).textContent, document.querySelector('.line.open') === null, ...${STOP}.slice(0, 2)]`;
       daemon.emit({ type: 'turn.delta', turnId: 's2', text: 'late', ...fromDaemon });
@@ -517,7 +872,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel', true], ['reply', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel new chat', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>
@@ -792,13 +1147,15 @@ const SHOWN = [
 const paidWords = fixturePage('Paid words', `<main><form id="card"><input autocomplete="cc-number" aria-label="Card"><p>Total 30</p></form>
 <form><input autocomplete="email" aria-label="Email"><p>We write once</p><button form="card" style="display:contents"><span style="display:block">Order now</span></button></form>
 <p>Beside it</p><p><a href="/home">Home</a> is here</p></main>`);
-const PLAIN_ROWS = 320, BUTTONS = 20;
-const wordyPage = fixturePage('Wordy', `<main>${Array.from({ length: PLAIN_ROWS }, (_, i) => `<p>Line ${String(i)}</p>`).join('')}${Array.from({ length: BUTTONS }, (_, i) => `<button>Act ${String(i)}</button>`).join('')}</main>`);
+const WORDY = 1200;
+const wordyPage = fixturePage('Wordy', `<nav style="visibility:hidden"><button>Not shown</button></nav><main><button aria-expanded="false" aria-haspopup="menu" aria-controls="sorts">Sort</button>${Array.from({ length: WORDY }, (_, i) => `<p>Line ${String(i)}</p>`).join('')}<button>Last</button>
+<iframe src="/pay" title="Provider" style="visibility:hidden"></iframe></main><div id="sorts" role="menu" hidden><button role="menuitem">By price</button></div>`, `document.querySelector('[aria-haspopup]').addEventListener('click', (e) => {
+document.querySelector('#sorts').hidden = false; e.target.setAttribute('aria-expanded', 'true'); });`);
 const latePage = fixturePage('Late', '<main><button id="late">Choose</button> <button>Silent</button><div id="menu" role="button" tabindex="0">Export</div><ul></ul><p id="end" style="margin-top:3000px">End</p></main>', `document.querySelector('#menu').addEventListener('mouseover', () => { setTimeout(() => { document.querySelector('#end').textContent = 'As PNG'; }, 200); }, { once: true });
 document.querySelector('#late').addEventListener('click', () => { setTimeout(() => { document.querySelector('ul').innerHTML = '<li>Lisbon</li>'; }, 700); });`);
 
 onHost('everything a page shows has a ref, what a press on it pays with is said, and a late answer is waited for', async () => {
-  const routes = { '/': shownPage, '/inside': fixturePage('Inside', '<p>In a frame</p>'), '/paid': paidWords, '/wordy': wordyPage, '/late': latePage };
+  const routes = { '/': shownPage, '/inside': fixturePage('Inside', '<p>In a frame</p>'), '/paid': paidWords, '/wordy': wordyPage, '/pay': fixturePage('Pay', '<form><input autocomplete="cc-number" aria-label="Card" value="1"></form>'), '/late': latePage };
   const groups = await onStand('page-shown', () => serveApp({ routes }), (s, chrome, f) => {
     const on = async (path: string, does: (o: Awaited<ReturnType<typeof openedFixture>>) => Promise<void>): Promise<ReturnType<typeof held>> => {
       const opened = await openedFixture(s, chrome, `${f.origin}${path}`, path);
@@ -817,10 +1174,16 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
         expect([await press('42'), await press('Ana Reis')]).toEqual(['', '']);
         expect(await evaluate(chrome, o.page, 'window.heard')).toEqual(['count', 'ana']);
       })],
-      ['wordy', () => on('/wordy', (o) => {
-        const { refs, lines } = o.initial.value.kept;
-        expect([refs.length, refs.filter((r) => r.role === 'button').length, refs[0]?.name, lines.at(-1)]).toEqual([NUMBERS.snapshotRefs, BUTTONS, 'Line 0', `+${String(PLAIN_ROWS + BUTTONS - NUMBERS.snapshotRefs)} more`]);
-        return Promise.resolve();
+      ['wordy', () => on('/wordy', async (o) => {
+        const { kept, all, fields } = o.initial.value;
+        const last = (look: { readonly kept: { readonly lines: readonly string[] } }, n: number): readonly string[] => look.kept.lines.slice(-n).map((l) => l.trim().replace(/ \[.*/u, '').replace(/^\+\d+/u, '+n'));
+        const names = (refs: typeof kept.refs): readonly string[] => refs.map((r) => r.name);
+        expect([kept.refs.length <= NUMBERS.snapshotRefs, names(kept.refs).slice(0, 2), names(kept.refs).includes('Last')]).toEqual([true, ['Sort', 'Line 0'], false]);
+        // A frame past the cut is read as any other, and what it holds is known.
+        expect([last(o.initial.value, 3), kept.payment, all.some((l) => l.includes('Last')), fields.map((l) => l.name)]).toEqual([['+n more', 'iframe "Provider"', '+n more'], true, true, ['Card']]);
+        expect(ranError(await o.tab.run([{ step: 'click', ref: kept.refs[0]?.ref ?? '' }]))).toBe('');
+        const opened = await o.tab.look();
+        expect(opened.ok ? last(opened.value, 5) : opened.error).toEqual(['+n more', 'iframe "Provider"', '+n more', 'menu "By price"', 'menuitem "By price"']);
       })],
       ['late', () => on('/late', async (o) => {
         const idle = { step: 'wait', signal: 'idle' } as const;
@@ -912,7 +1275,9 @@ thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.po
 const faresPage = (src: string): string => fixturePage('Fares', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="tablist" aria-label="Sort"><div role="tab" tabindex="0" aria-selected="false">Cheapest from 12,345 rupees</div></div><p>Best fares</p></main>`, `window.presses = [];
 for (const type of ['pointerdown', 'click']) document.addEventListener(type, (e) => { window.presses.push(type + ' on ' + e.target.tagName + ' ' + e.target.getAttribute('role')); }, true);
 document.querySelector('[role=tab]').addEventListener('click', (e) => { e.currentTarget.setAttribute('aria-selected', 'true'); document.querySelector('p').textContent = 'Cheapest fares'; });`);
-const serveActs = () => serveApp({ routes: { '/fares': faresPage('/widget'), '/fares-card': faresPage('/card'), '/widget': fixturePage('Widget', '<p>Unseen words</p>'), '/card': fixturePage('Card', '<form><input autocomplete="cc-number" aria-label="Card"></form>'), '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
+const LONG_ROWS = 1200;
+const longPage = fixturePage('Long', `<main>${Array.from({ length: LONG_ROWS }, (_, i) => `<p>Row ${String(i)}</p>`).join('')}<button id="deep">Deep one</button><iframe src="/widget" title="Widget"></iframe></main>`, `document.querySelector('#deep').addEventListener('click', (e) => { e.target.textContent = 'Deep one, done'; });`);
+const serveActs = () => serveApp({ routes: { '/long': longPage, '/fares': faresPage('/widget'), '/fares-card': faresPage('/card'), '/widget': fixturePage('Widget', '<p>Unseen words</p>'), '/card': fixturePage('Card', '<form><input autocomplete="cc-number" aria-label="Card"></form>'), '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
 const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof serveActs>>> = (s, chrome, f) => [['acts', async () => {
     const { tab, page } = await openedFixture(s, chrome, f.origin, 'acts');
     try {
@@ -962,6 +1327,18 @@ const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof 
       expect(shown).toEqual([[expect.objectContaining({ outcome: 'changed' })], 'pointerdown on DIV tab,click on DIV tab', false, expect.arrayContaining([expect.stringContaining('Cheapest fares')])]);
       expect(JSON.stringify(shown)).not.toContain('Unseen words');
       expect(await fares('/fares-card')).toEqual([[expect.objectContaining({ outcome: 'held' })], '', true, expect.not.arrayContaining([expect.stringContaining('Cheapest fares')])]);
+      // What a long page has no room for is found by its words, and pressed by the ref it was found with.
+      await made(() => [{ step: 'navigate', url: `${f.origin}/long` }]);
+      const search = await made(() => [{ step: 'find', text: 'deep ONE' }, { step: 'find', text: 'unseen' }, { step: 'find', text: 'nowhere' }]), [deep, unseen, none] = search.receipts.map((r) => r.said ?? '');
+      expect(deep).toMatch(/^button "Deep one" \[e\d+\]$/u);
+      expect(unseen).toMatch(/^iframe "Widget" \[e\d+\]\n {2}text "Unseen words" \[f\d+\.e\d+\]$/u);
+      expect([none, search.look.kept.lines.some((l) => l.includes('Deep one'))]).toEqual(['no row of the page holds "nowhere"', false]);
+      const pressed = await made(() => [{ step: 'click', ref: /\[(e\d+)\]/u.exec(deep ?? '')?.[1] ?? '' }]);
+      expect([pressed.receipts.map((r) => r.outcome), pressed.page.lines, pressed.page.past]).toEqual([['changed'], [], 1]);
+
+      // A document that has just come has no root element yet, and a wait in it is answered all the same.
+      await evaluate(chrome, page, 'document.documentElement.remove()');
+      expect(await tab.run([{ step: 'wait', signal: 'idle', timeoutMs: 2000 }])).toMatchObject({ ok: true, value: { done: 1, error: '' } });
       return held([['acts', true]]);
     } finally { tab.close(); }
   }]];
@@ -1352,6 +1729,21 @@ const clickShownOption = async (request: { readonly steps: readonly unknown[]; r
   page.reveal();
   return { ...page, answer: await page.page.ask({ type: 'run', ...request }) };
 };
+
+describe('the runner answers when its own script breaks off', () => {
+  it('says how far it came, and that an act begun by then may have reached the page', async () => {
+    const p = await suggestionPage();
+    p.reveal();
+    p.events.mockImplementation(() => { throw new Error('no such view'); });
+    const broke = "the page's script broke off: Error: no such view";
+    expect(await p.page.ask({ type: 'run', steps: [optionClick] })).toEqual({ of: 'run', done: 0, error: `step 1 click: ${broke}`, facts: [], sent: true });
+  });
+  it('leaves an act out of it where none had begun', async () => {
+    const p = await suggestionPage({ __briefyTree: { text: () => { throw new Error('no body'); } } });
+    const answer = await p.page.ask({ type: 'run', steps: [{ step: 'wait', signal: 'text', value: 'Paid' }] });
+    expect(answer).toEqual({ of: 'run', done: 0, error: "step 1 wait: the page's script broke off: Error: no body", facts: [] });
+  });
+});
 
 describe('the runner clicks a suggestion when the page supplies it', () => {
   it('marks an original-bound refusal before sending any input or finding a replacement by name', async () => {

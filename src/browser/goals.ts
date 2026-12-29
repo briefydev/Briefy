@@ -20,10 +20,13 @@ import { recallInContext, taskMemoryContext, type Store } from '../memory/store.
 import type { Curator } from '../memory/curator.js';
 import type { Zoom } from '../harness/answerer.js';
 import { backendFor } from './backend.js';
+import { ranAt, whereSaid } from './where-ran.js';
 import type { EyeSeed } from './eye.js';
 import { openTab, type Secrets } from './execute.js';
 import { UNSENT, type Connection } from './older.js';
+import { jobOn, UNTOLD, type JobTold } from './job.js';
 import { keptPicture } from './pixels.js';
+import type { PageCode } from './page-code.js';
 import { forgetScreenshot, inTurn, keepScreenshot, landed, landedAt, readable, readPage, TURN_STOPPED, type Page } from './read.js';
 import { replayOn } from './record-net.js';
 import { BROWSER_GOAL, BROWSER_WORDS } from './words.js';
@@ -45,6 +48,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly converse?: WorkerDrive['converse'] | undefined;
   /** Told that a goal to be held in a conversation did not begin, as its browser's extension is too old for one. */
   readonly tooOld?: ((from: Connection) => void) | undefined;
+  /** Tells the user that a call ran in Briefy's own window. Absent, its answer says so each time. */
+  readonly inOwn?: (() => void) | undefined;
   readonly mode: string;
   /** Who is asking (T42): the front, a task by its id, a replay — each on a tab of its own and in a lane of its
    *  own; '' for a caller with no name, who shares the nameless tab. */
@@ -66,7 +71,9 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly signal?: AbortSignal;
   /** Hears a goal's presses in words before each run that makes them, and '' once the goal is done (`drive/acted.ts`). */
   readonly pressed?: (said: string) => void;
-  /** Told while a browser that went away is waited for, and once it is back. */
+  /** Told how a goal goes, whole each time (`job.ts`). */
+  readonly job?: JobTold;
+  /** Told what the goal waits for where that is not its own next step: code still running, a browser that went away. */
   readonly waiting?: ((said: string) => void) | undefined;
   /** How long the worker that drives the goal took to be ready, in ms: said on the goal's line. */
   readonly borrowedMs?: number | undefined;
@@ -135,23 +142,19 @@ export const learnSeed = (curator: Pick<Curator, 'propose'>): Required<Pick<Goal
 /** The goals on the backend the daemon picks for this caller (T11): its question and its dial decide which Chrome. */
 export const goalsFor = (seed: Omit<GoalDeps, 'link'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, waiting: (said) => { seed.log(`browser: ${said}`); seed.waiting?.(said); }, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }) });
 
-/** A goal's line, with where it ran when that was not the user's browser (T33 reopened): a page signed in to
- *  nothing is not an answer unless the line says whose window it was. */
-const whereSaid = (link: Backend, o: Outcome): Outcome => {
-  const at = link.where?.() ?? '';
-  return at === '' ? o : { ...o, line: `${o.line} · ${at}` };
-};
-
+/** Whether code the goal started may go on in its page, known once its tab is open: a stop ends the goal, never the page's own work. */
+type Coding = { runs: PageCode['runs'] };
+const GOES_ON = 'the code Briefy started may go on in the page';
 export const goalsOn = (d: GoalDeps): Goals => {
   // The driver's clock starts after opening and the first look. Keep that clock intact;
   // this boundary counts the entire browser request, including its queue and failures.
   const borrowed = d.borrowedMs === undefined ? '' : ` · worker borrowed after ${(d.borrowedMs / MS_PER_S).toFixed(1)} s`;
-  const measured = async <T extends Page | Outcome>(kind: 'read' | 'do' | 'check', run: (acted: Acted) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
-    const acted = actedOn(d.pressed), halted = (): Result<T, string> => err([TURN_STOPPED, acted.said()].filter((x) => x !== '').join(' · '));
+  const measured = async <T extends Page | Outcome>(kind: 'read' | 'do' | 'check', run: (acted: Acted, code: Coding) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
+    const code: Coding = { runs: () => false }, acted = actedOn(d.pressed), halted = (): Result<T, string> => err([TURN_STOPPED, code.runs() ? GOES_ON : '', acted.said()].filter((x) => x !== '').join(' · '));
     const began = performance.now();
     let status = 'failed';
     try {
-      const result = await run(acted);
+      const result = await run(acted, code);
       if (d.signal?.aborted === true) return halted();
       if (result.ok) status = 'done' in result.value && !result.value.done ? 'not done' : 'done';
       if (status === 'done') acted.over();
@@ -167,25 +170,27 @@ export const goalsOn = (d: GoalDeps): Goals => {
    *  seed with no eye still hands back the names a look found before — those cost nothing. */
   // A goal's own conversation can take a picture, so nobody else is asked what an unnamed element is.
   const seed: EyeSeed = { zoom: d.converse === undefined ? d.zoom : null, store: d.looks, log: d.log };
-  const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, { acted, ...o }: GoalOptions & Pick<DriveDeps, 'acted'>): Promise<Result<Outcome, string>> => {
+  const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, { acted, code, ...o }: GoalOptions & Pick<DriveDeps, 'acted'> & { readonly code: Coding }): Promise<Result<Outcome, string>> => {
     const link = d.link();
     if (link === null) return Promise.resolve(err(NO_LINK));
     const caller = d.caller ?? '';
     const start = startOf(goal, url, caller);
     if (!start.ok) return Promise.resolve(start);
+    const job = jobOn(d.job ?? UNTOLD, { start: start.value, theirs: () => (link.where?.() ?? '') === '' });
     let keep: ReturnType<typeof keepScreenshot> | undefined;
-    const open: Conversing['open'] = async (url) => {
-      const tab = await openTab(link, url, { seed, caller, pictures: d.pictures, secrets: d.secrets ?? null, log: d.log, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
+    const open: Conversing['open'] = (url) => job.open(async () => {
+      const tab = await openTab(link, url, { seed, caller, pictures: d.pictures, secrets: d.secrets ?? null, log: d.log, waiting: d.waiting, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
+      if (tab.ok) code.runs = tab.value.code.runs;
       if (d.signal?.aborted === true) {
         if (tab.ok) tab.value.close();
         return err(TURN_STOPPED);
       }
       if (tab.ok) keep?.(tab.value.screenshot);
       return tab;
-    };
+    });
     const ended = (o: Outcome): Outcome => {
       landed(caller, o.at ?? '');
-      return whereSaid(link, endedSaid(o));
+      return whereSaid(ranAt(link, d.inOwn), endedSaid(o));
     };
     return inTurn(caller, async () => {
       // Asked as the goal gets its turn: another browser may have been brought to the front while it waited.
@@ -198,16 +203,20 @@ export const goalsOn = (d: GoalDeps): Goals => {
       }
       forgetScreenshot(caller);
       keep = keepScreenshot(caller);
-      const deps = { ...d, ...(acted === undefined ? {} : { acted }), open, words: BROWSER_WORDS };
+      const deps = { ...d, card: job.asking(d.card), question: job.asking(d.question), cheap: job.checking(d.cheap), ...(acted === undefined ? {} : { acted }), open, words: BROWSER_WORDS };
       const ask = { goal, start: start.value, kind, mode: d.mode, ...toldOf(o) };
       const { converse } = d;
       const driven = converse === undefined ? driveGoal({ ...deps, replay: replayOn(link, start.value) }, ask) : talkGoal({ ...deps, converse: () => converse(BROWSER_GOAL), image: keptPicture }, ask);
-      return driven.then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
+      return driven.then((r) => {
+        const halted = d.signal?.aborted === true;
+        job.ended(r, halted);
+        return halted ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r;
+      });
     }, d.signal);
   };
   return {
-    do: (goal, url, o) => measured('do', (acted) => drive('do', goal, url, { ...o, acted })),
-    check: (claim, url) => measured('check', (acted) => drive('check', claim, url, { acted })),
+    do: (goal, url, o) => measured('do', (acted, code) => drive('do', goal, url, { ...o, acted, code })),
+    check: (claim, url) => measured('check', (acted, code) => drive('check', claim, url, { acted, code })),
     read: (url, from) => measured('read', () => {
       const link = d.link();
       if (link === null) return Promise.resolve(err(NO_LINK));
@@ -216,7 +225,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
       // Where it was read, on the page itself: the front said "your Chrome isn't signed in" of Briefy's own headless
       // window, because nothing on a read said whose browser it was (2026-09-23 23:28).
       return readPage(link, at.value, { signal: d.signal, ...(d.caller === undefined ? {} : { caller: d.caller }), screenshots: true, from }).then((r) => {
-        const where = link.where?.() ?? '';
+        const where = r.ok ? ranAt(link, d.inOwn) : '';
         return r.ok && where !== '' ? ok({ ...r.value, where }) : r;
       });
     }),

@@ -300,6 +300,27 @@ describe('browser goal cancellation', () => {
     expect(landedAt(caller)).toBeUndefined();
   });
 
+  it('says at a stop that code still running may go on in the page', async () => {
+    const r = rig({ page: page(), plans: [{ steps: [{ step: 'code', js: 'await saves()', does: 'reads' }] }] }), stop = new AbortController(), caller = 'cancel-code', answer = Promise.withResolvers<Result<Answer, string>>();
+    const link: Backend = { ...r.link, ask: (call, o) => {
+      if (call.type !== 'cdp' || call.params?.['awaitPromise'] !== true) return r.link.ask(call, o);
+      stop.abort();
+      return answer.promise;
+    } };
+    const goals = goalsOn({ ...r.deps, link: () => link, caller, mode: 'browse', zoom: null, looks: null, signal: stop.signal });
+    expect(await goals.do('read List', ask().start)).toEqual(err(`${TURN_STOPPED} · the code Briefy started may go on in the page`));
+    const gone = ok<Answer>({ of: 'cdp', result: { result: { value: { is: 'gone' } } }, event: null });
+    // The code has not answered yet, and the next goal gets its turn.
+    await inTurn(caller, () => Promise.resolve());
+    answer.resolve(gone);
+    // The next goal in the tab finds another page there, and nothing is kept of the code.
+    const cdp = vi.fn(() => Promise.resolve(gone)), next: Backend = { ...r.link, ask: (call, o) => (call.type === 'cdp' ? cdp() : r.link.ask(call, o)) };
+    for (const left of [1, 1]) {
+      expect(await openTab(next, ask().start)).not.toHaveProperty('value.left');
+      expect(cdp).toHaveBeenCalledTimes(left);
+    }
+  });
+
   it.each(['do', 'check', 'read'] as const)('passes %s cancellation into the page wait and frees the caller lane', async (kind) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const r = rig({ page: page(), plans: [] });
@@ -1403,7 +1424,7 @@ describe('driveGoal', () => {
     expect(alone.asked.some((c) => c.type === 'navigate' && c.url.includes('evil'))).toBe(false);
   });
 
-  it('keeps the original observation through clock and stepping wrappers when later batches read the page again', async () => {
+  it('keeps the original observation through the wrapped hands when later batches read the page again', async () => {
     const plans = [{ steps: [{ step: 'click', ref: 'e1', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] }];
     const r = rig({ page: page(), plans, run: (steps, shown) => { shown.text = 'List\nmilk'; return allDone(steps); } });
     let reads = 0;
@@ -1413,12 +1434,10 @@ describe('driveGoal', () => {
       reads += 1;
       return ok({ ...answer.value, refs: answer.value.refs.map((ref) => ({ ...ref, observation: `read-${String(reads)}` })) });
     } };
-    const stepping = vi.fn();
-    const done = await outcomeOf({ ...r, deps: { ...r.deps, open: (url) => openTab(link, url), stepping } });
+    const done = await outcomeOf({ ...r, deps: { ...r.deps, open: (url) => openTab(link, url) } });
     expect(done.done).toBe(true);
     expect(reads).toBe(3);
     expect(r.prompts).toHaveLength(1);
-    expect(stepping).toHaveBeenCalledTimes(2);
     expect(r.asked.flatMap((call) => call.type === 'run' ? [call.observations] : [])).toEqual([{ e1: 'read-1' }, { e2: 'read-1' }]);
   });
 
@@ -1525,6 +1544,22 @@ describe('driveGoal', () => {
     expect(r.cards).toEqual([]);
     expect(r.judged).toEqual([]);
     if (recovery === 'changed again') expect(done.why).toContain('tried re-plan');
+  });
+
+  it.each([
+    { left: 'changed', error: 'the script broke off' }, { left: 'as it was', error: 'the script broke off' }, { left: 'changed', error: 'it is covered by dialog "Saved" [e9]' },
+  ])('makes a press that may have reached the page once, and tells the next plan of it: the page $left, "$error"', async ({ left, error }) => {
+    const p = page(), press = { steps: [{ step: 'click', ref: 'e2', does: 'changes', outcome: 'adds milk' }, { step: 'wait', signal: 'idle' }] };
+    p.lines = ['button "Add" [e2]', 'button "Use milk" [e10]'];
+    const r: Rig = rig({ page: p, plans: [press, SELECT_MILK], run: (steps, shown) => {
+      if (r.runs.length > 1) return allDone(steps);
+      if (left === 'changed') shown.lines = ['button "Archive" [e2]', 'button "Use milk" [e10]'];
+      return { of: 'run', done: 0, error: `step 1 click: ${error}`, facts: [], sent: true };
+    } });
+    await expectCompletion(r, { done: true });
+    expect(r.runs).toEqual([press.steps, SELECT_MILK.steps]);
+    expect(r.prompts[1]).toContain('these may have run: click');
+    expect(r.prompts[1]).toContain('look at the page before doing any of them again');
   });
 
   it('tries the same press again on the same screen where it was refused before any input', async () => {
@@ -1784,15 +1819,6 @@ describe('driveGoal', () => {
     expect(stopped.done).toBe(false);
     expect(dead.logged.at(-1)).toMatch(/^browser: the kept flow for “add milk to the list” is retired — it stopped: /u);
     expect(flows.get({ hands: 'browser', origin: 'https://app.example', goal: 'add milk to the list' })).toBeNull();
-  });
-
-  it('tells `stepping` each batch of the plan\'s steps as it starts — the plan\'s words, a kept secret by its key — for a chat\'s row (2026-10-06)', async () => {
-    const told: string[][] = [];
-    const plan = { steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
-    const r = rig({ page: page(), plans: [plan] });
-    await outcomeOf({ ...r, deps: { ...r.deps, stepping: (steps) => told.push(steps.map((x) => x.step === 'type' ? `type ${x.secret ?? x.text}` : x.step)) } });
-    // One batch to the settle point, the check right behind it included (`driver.ts batchFrom`).
-    expect(told[0]).toEqual(['type password', 'click', 'wait', 'expect']);
   });
 
   it('asks the workflows for the goal by the hands\' name and puts what they offer in front of the planner (T9)', async () => {

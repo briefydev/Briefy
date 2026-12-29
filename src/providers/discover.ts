@@ -16,7 +16,7 @@ import { statusOf } from './cause.js';
 import { tryCatch } from '../core/result.js';
 import { keysOf, type AuthStatus, type Endpoint } from './auth.js';
 import { agentLists, binsAs, catalog, CLIS, compatFamily, type Catalog, type Cli, type Family, type ModelFacts } from './catalog.js';
-import { noCodex, pickNewest } from './cli-bins.js';
+import { noCodex, onPathAsync, pickNewest } from './cli-bins.js';
 import { stampOf } from './file-stamp.js';
 import { claudeBinaryDriver } from './claude-binary.js';
 import { loadClaudeSdk } from './claude-sdk.js';
@@ -47,6 +47,8 @@ export type Probes = {
   /** `debug models` on stdout, as JSON — parsed here. */
   readonly codex: (bin: string | null) => Promise<string>;
   readonly nativeCodex?: () => Promise<string>;
+  /** The Codex on your PATH, which answers the chat; null where there is none. */
+  readonly installedCodex?: () => Promise<string | null>;
   readonly messagesKey: (key: string) => Promise<readonly Listed[]>;
   /** The vendor's own list on its key, or any OpenAI-compatible server's on `baseURL` (D18): the same call. */
   readonly responsesKey: (key: string, baseURL: string) => Promise<readonly string[]>;
@@ -116,7 +118,7 @@ const liveResponsesKey = async (key: string, baseURL: string): Promise<readonly 
   return out;
 };
 
-const LIVE_PROBES: Probes = { pick: (cli) => pickNewest(cli), session: liveSession, codex: liveCodex, messagesKey: liveMessagesKey, responsesKey: liveResponsesKey };
+const LIVE_PROBES: Probes = { pick: (cli) => pickNewest(cli), session: liveSession, codex: liveCodex, messagesKey: liveMessagesKey, responsesKey: liveResponsesKey, installedCodex: () => onPathAsync('codex') };
 const liveNativeCodex = async (): Promise<string> => { const catalog = await nativeCatalog(); if (!catalog.ok) throw new Error(catalog.error); return catalog.value; };
 
 /** The plan's rows as models: the canonical id where the row gives one (`sonnet` → `claude-sonnet-5`), bare,
@@ -185,6 +187,14 @@ const wantsCodex = (auth: AuthStatus): boolean => keysOf(auth).codexLogin || aut
 
 /** Whether the plan's own list is asked: on its login, or wherever its CLI was found. */
 const asksSession = (auth: AuthStatus, bins: Readonly<Partial<Record<Cli, string>>>): boolean => auth.sessionLogin || bins.claude !== undefined;
+
+/** **The models the chat's Codex offers, before it has answered once**: asked as the workers' list is, with no thread and
+ *  no login, on the binary the chat runs, whose list can differ from the picked one's. Its own process says them again
+ *  as the chat opens (`codex-models.ts`). A list nobody answers changes nothing. */
+const chatDoors = async (auth: AuthStatus, p: Probes): Promise<Door[]> => {
+  const bin = auth.live === true ? await p.installedCodex?.() ?? null : null;
+  return bin === null ? [] : [{ family: 'acp:codex', ask: async () => ({ models: codexModels(await p.codex(bin)) }) }];
+};
 
 const doors = (auth: AuthStatus, p: Probes, bins: Readonly<Partial<Record<Cli, string>>>, mode: DiscoveryMode): Door[] => {
   // The daemon's keys as they stand now (task row 109): one switched off is not asked, and its rows go with it.
@@ -274,7 +284,7 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
   const answered: Family[] = [];
   const picks = await picked(auth, probes, mode);
   const stamps = stampsOf(picks);
-  const asking = doors(auth, probes, picks, mode);
+  const asking = [...doors(auth, probes, picks, mode), ...await chatDoors(auth, probes)];
   await Promise.all(
     asking.map(async (door) => {
       const asked = await tryCatch(() => withAbort(door.ask(), AbortSignal.timeout(PROBE_CEILING_MS)));
@@ -295,5 +305,6 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
   );
   const doorsNow = { asked: new Set(asking.map((d) => d.family)), answered: new Set(answered) };
   const withBins = binsAs(keptWith({ ...doorsNow, fresh: picks, last: previous.bins }), keptWith({ ...doorsNow, fresh: stamps, last: previous.stamps }));
-  return { catalog: { at: new Date().toISOString(), families: { ...agentLists(), ...families }, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...(Object.keys(outputs).length === 0 ? {} : { outputs }), ...withBins }, failed, noes, answered };
+  const told = agentLists();
+  return { catalog: { at: new Date().toISOString(), ...told, families: { ...told.families, ...families }, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...(Object.keys(outputs).length === 0 ? {} : { outputs }), ...withBins }, failed, noes, answered };
 };

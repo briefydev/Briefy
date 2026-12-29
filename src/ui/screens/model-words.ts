@@ -50,7 +50,7 @@ export const taskSignIn = (x: Front): string => (x.taskOnly === 'sign-in' ? `nee
 /** `said`: the group's heading says the sign-in (`picker-rows.ts`), so the row keeps its glyph and what is its own. */
 export const rideOf = (x: Front, o: { readonly said?: boolean; readonly why?: string } = {}): string => {
   const signIn = taskSignIn(x);
-  const words = [signIn !== '' ? signIn : x.login === undefined ? (o.said === true ? '' : RIDE[x.quota]) : loginSaid(x.login), x.quota === 'api' && !x.priced ? 'price unknown' : '', x.window === undefined ? '' : windowWord(x.window), o.why ?? ''].filter((w) => w !== '');
+  const words = [x.apart ?? '', signIn !== '' ? signIn : x.login === undefined ? (o.said === true ? '' : RIDE[x.quota]) : loginSaid(x.login), x.quota === 'api' && !x.priced ? 'price unknown' : '', x.window === undefined ? '' : windowWord(x.window), o.why ?? ''].filter((w) => w !== '');
   return [x.mark, words.join(' · ')].filter((w) => w !== '').join(' ');
 };
 

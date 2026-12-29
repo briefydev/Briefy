@@ -23,6 +23,10 @@ export type Calls = {
   readonly dropAll: (why: string) => void;
 };
 
+const UNANSWERED = 'the browser did not answer ';
+/** Whether a call failed by the clock alone: the browser was there and said nothing. */
+export const isUnanswered = (error: string): boolean => error.startsWith(UNANSWERED);
+
 type FactListener = (tabId: number, fact: Fact, frame?: number) => void;
 export type Recorded = Extract<FromExtension, { type: 'recorded' }>;
 
@@ -46,7 +50,7 @@ export const createCalls = (): Calls => {
         next += 1;
         const id = next;
         const timer = setTimeout(() => {
-          settle(id, err(`the browser did not answer ${call.type} within ${String(Math.round(timeoutMs / MS_PER_S))} s`));
+          settle(id, err(`${UNANSWERED}${call.type} within ${String(Math.round(timeoutMs / MS_PER_S))} s`));
         }, timeoutMs);
         pending.set(id, { resolve, timer });
         send({ ...call, id });

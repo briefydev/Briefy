@@ -1,13 +1,15 @@
 // A tab's side of a batch of acts (`drive/acts.ts`): whether a step's input went out, what the browser's facts came to,
 // and what a page only draws. The tab's own hands (`execute.ts`) make the act, whichever browser it is in.
+import { GOAL } from '../core/budgets.js';
 import { ok, type Result } from '../core/result.js';
 import { actsOn, aimsOf, type Acting, type Reading } from '../drive/acts.js';
 import type { ActEvent, ActStep, FullLook } from '../drive/hands.js';
+import { linesOf } from '../drive/tree.js';
 import type { RunStep } from '../drive/plan.js';
 import { namedLines } from './eye.js';
-import { frameOf } from './frames.js';
+import { capped, frameOf, refOfLine, type Snapshot } from './frames.js';
 import { isHand } from './hand-steps.js';
-import type { Answer, Fact, Ref, Step } from './protocol.js';
+import { NUMBERS, type Answer, type Fact, type Ref, type Step } from './protocol.js';
 import { UNSENT } from './older.js';
 
 export type { Reading };
@@ -20,10 +22,13 @@ export type ActDeps = Pick<Acting, 'read' | 'worded' | 'navigate' | 'heard'> & {
   readonly pictures: readonly string[];
   /** Whether the last press was made by the page's script and not by the browser. */
   readonly scripted: () => boolean;
+  /** What became of code that still ran in the page (`page-code.ts`), asked before a batch. */
+  readonly code: () => Promise<string | null>;
 };
 
 const TOP = 0;
 export const UNREAD = 'Briefy cannot read this page, so nothing was sent to it: go to another address';
+const UNMADE = 'This step was not made: go by the page as it is now';
 const frameOfStep = (s: ActStep): number => { const ref = aimsOf(s)[0]?.ref; return ref === undefined ? TOP : frameOf(ref); };
 
 /** Whether an act landed on a canvas, or keys went to a page that has one. */
@@ -49,6 +54,22 @@ export const refsFor = (known: ReadonlyMap<string, Ref>, basis: FullLook, now: F
   const paying = new Set(now.kept.refs.filter((r) => r.pays === true).map((r) => r.ref));
   return [...new Map([...known, ...basis.kept.refs.map((r) => [r.ref, r] as const)]).values()].map((r) => (paying.has(r.ref) ? { ...r, pays: true } : r));
 };
+/** The lines a search listed, without the frames that hold nothing it found. */
+const heldLines = (found: Snapshot, text: string): readonly string[] => {
+  const deep = (line: string): number => line.length - line.trimStart().length;
+  const frames = new Set(found.refs.filter((r) => r.role === 'iframe').map((r) => r.ref)), rows: string[] = [];
+  const within = (line: string): boolean => deep(rows.at(-1) ?? '') > deep(line);
+  for (const line of linesOf(found.text).toReversed()) if (!frames.has(refOfLine(line) ?? '') || line.toLowerCase().includes(text.toLowerCase()) || within(line)) rows.push(line);
+  return rows.toReversed();
+};
+/** The rows that hold some words, for a step that asks for them; from here a step may name them by their refs. */
+export const foundIn = (got: Result<Snapshot, string>, text: string, known: Map<string, Ref>): Result<string, string> => {
+  if (!got.ok) return got;
+  const found = capped(got.value, { refs: NUMBERS.snapshotRefs, chars: GOAL.textChars }), rows = heldLines(found, text);
+  if (rows.length === 0) return ok(`no row of the page holds ${JSON.stringify(text)}`);
+  for (const r of found.refs) known.set(r.ref, r);
+  return ok(`${rows.join('\n')}${found.more > 0 ? '\nNot every row that holds it is listed here: find a longer text' : ''}`);
+};
 /** Every row and field as code reads them; an extension from before that says what it listed. */
 export const wholeOf = (page: Extract<Answer, { of: 'snapshot' }>, kept: FullLook['kept']): Pick<FullLook, 'all' | 'fields'> => ({
   all: page.all === undefined ? kept.lines : [...(page.page === undefined || page.page === '' ? [] : [page.page]), ...namedLines(page.all, page.refs)],
@@ -59,7 +80,9 @@ export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
   /** The page as last read named its document. One that names none came from an extension that cannot say what an act
    *  changed: an act that worked would read as one that did not, and be made again. */
   let named = false;
-  return actsOn({
+  /** What code that ran on came to, not told yet: the batch was decided without it, and the page may have changed. */
+  let since: string | null = null;
+  const acts = actsOn({
     ...d,
     read: async () => {
       const now = await d.read();
@@ -68,6 +91,11 @@ export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
     },
     send: async (steps, basis, now) => {
       if (!named) return ok({ error: UNSENT, sent: false });
+      if (since !== null) {
+        const error = `${since}. ${UNMADE}`;
+        since = null;
+        return ok({ error, sent: false });
+      }
       // What stands on it is not known, a payment field too: only a look at it goes there.
       if (now.unread === true && steps.some((s) => s.step !== 'picture')) return ok({ error: UNREAD, sent: false });
       // The browser's own hands act between the page's steps: the answer to their dialog stands before they do.
@@ -81,4 +109,9 @@ export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
     drawn: drawnOn,
     otherWay: (s) => (s.step === 'click' && s.ref !== undefined && d.scripted() ? [`the page's own script made this press; a pointer step on ${s.ref} is one the browser makes`] : []),
   });
+  return async (steps, basis) => {
+    // Another address ends what runs in this page.
+    since = steps[0]?.step === 'navigate' ? null : await d.code();
+    return acts(steps, basis);
+  };
 };

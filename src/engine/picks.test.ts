@@ -39,6 +39,61 @@ const enter = async ({ fake, term }: Pick<ReturnType<typeof mount>, 'fake' | 'te
   await until(() => sentLines(fake).length > 0);
 };
 
+/** The folder the driven client stands in: another folder's events are not its own. */
+const HERE = '/r/triage';
+/** The same with the client's own state in reach. */
+const driven = async (answer: (method: string) => unknown): Promise<ReturnType<typeof drive> & { readonly screen: () => string }> => {
+  const it = drive({ fronts: FRONTS, answer }), screen = (): string => it.frame().join('\n');
+  await until(() => screen() !== '');
+  it.term.feed('/model\r');
+  it.app.flush();
+  return { ...it, screen };
+};
+
+describe('picking the chat’s model while it answers', () => {
+  it('sends the choice behind the running answer, says so, and keeps its tick over a list read before it is made', async () => {
+    const made = Promise.withResolvers<string>();
+    let on = 'v:small';
+    const now = (): FrontListResult => ({ ...FRONTS, fronts: FRONTS.fronts.map((f) => ({ ...f, selected: f.id === on })) });
+    const { fake, term, app, screen } = await driven((method) => (method === 'front.list' ? now() : method === 'front.select' ? made.promise : null));
+    const reads = (): number => fake.calls.filter((m) => m === 'front.list').length;
+    fake.emit(asStamped({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'why is it red' }, { seq: 1, repo: HERE }));
+    await until(() => app.state().screen.busy);
+    const before = reads();
+    term.feed('2');
+    await until(() => fake.calls.includes('front.select'));
+    expect(fake.asked.find((a) => a.method === 'front.select')?.params).toEqual({ id: 'v:big', queued: true });
+    const said = (): boolean => JSON.stringify(app.state().screen.lines).includes('big answers next, after this answer');
+    expect(said()).toBe(true);
+    // The daemon's list still names the model that answers now.
+    fake.emit(asStamped({ type: 'models.discovered', models: 3, asked: '2026-09-16T00:00:00.000Z' }, { seq: 2, repo: HERE }));
+    await until(() => reads() > before);
+    await settle();
+    expect(shown(screen).big).toContain('✔');
+    expect(shown(screen).small).not.toContain('✔');
+    on = 'v:big';
+    const waited = reads();
+    made.resolve('Chat model is now big');
+    await until(() => reads() > waited);
+    await settle();
+    expect(shown(screen).big).toContain('✔');
+    app.quit();
+  });
+
+  it.each([false, true])('says nothing of a next answer where none is under way, a line waiting on the card for its model: %s', async (waits) => {
+    const { fake, term, app } = await driven((method) => (method === 'front.list' ? FRONTS : null));
+    if (waits) {
+      fake.emit(asStamped({ type: 'turn.doing', turnId: 't1', text: '', before: true }, { seq: 1, repo: HERE }));
+      fake.emit(asStamped({ type: 'question.asked', questionId: 'chat-1', text: 'Which model should provide chat for this repo?', options: ['small'], kind: 'question' }, { seq: 2, repo: HERE }));
+      await until(() => app.state().screen.questions.length === 1);
+    }
+    term.feed('2');
+    await until(() => fake.calls.includes('front.list'));
+    expect(JSON.stringify(app.state().screen.lines)).not.toContain('answers next');
+    app.quit();
+  });
+});
+
 describe('picking a model for a role', () => {
   it('sends role.set with the role and the row, refetches, and leaves the dialog open with the tick moved', async () => {
     // Tab moves who the picker is for; `2` takes the second row.

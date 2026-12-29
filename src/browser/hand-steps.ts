@@ -43,6 +43,8 @@ export const handStep = z.discriminatedUnion('step', [
   /** Code run in the page, the body of an async function: what it returns is read back. For what no hand
    *  reaches — a value the page keeps, a list read whole, an app's own API. */
   z.object({ step: z.literal('code'), js: z.string().min(1), ...foreseen }),
+  /** The rows that hold some words, those the page's list had no room for too. */
+  z.object({ step: z.literal('find'), text: z.string().min(1) }),
   pictureStep,
 ]);
 export type HandStep = z.infer<typeof handStep>;
@@ -57,8 +59,13 @@ const pasted = (s: Extract<HandStep, { step: 'paste' }>): string => (s.files ===
 const clicked = (s: Extract<HandStep, { step: 'pointer' }>): string => `${s.button ?? 'left'}${(s.count ?? 1) === 1 ? '' : ` ×${String(s.count)}`} ${s.path.map(at).join(' → ')}`;
 const wheeled = (s: Extract<HandStep, { step: 'wheel' }>): string => `${at(s)} ${String(s.deltaX ?? 0)},${String(s.deltaY ?? 0)}`;
 const times = (n: number | undefined): string => (n === undefined ? '' : ` ×${String(n)}`);
+/** The steps that only look at the page. */
+export type LookStep = Extract<HandStep, { step: 'find' | 'picture' }>;
+export const isLook = (s: HandStep): s is LookStep => s.step === 'find' || s.step === 'picture';
+const lookSaid = (s: LookStep): string => (s.step === 'find' ? JSON.stringify(s.text) : 'of the screen');
 /** A hand step in a line: `drag e4 → e9`, `upload e7 cv.pdf`, `keys ctrl+z ×3`, `code 120 chars`. */
 export const handSaid = (s: HandStep): string => {
+  if (isLook(s)) return lookSaid(s);
   switch (s.step) {
     case 'pointer':
       return clicked(s);
@@ -75,7 +82,5 @@ export const handSaid = (s: HandStep): string => {
       return wheeled(s);
     case 'code':
       return `of ${String(s.js.length)} characters, run in the page`;
-    case 'picture':
-      return 'of the screen';
   }
 };

@@ -21,6 +21,7 @@
 import { mkdirSync } from 'node:fs';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { createCalls } from './calls.js';
+import { thawing } from './frozen.js';
 import { adoptDoor, doorOf, exited, isRecord, launchCdp, listening, retirePort, text, type Cdp, type Launched } from './cdp.js';
 import { attachTab, type Asking, type CdpTab } from './cdp-tab.js';
 import { allowDownloads, watchOpened } from './cdp-opened.js';
@@ -66,6 +67,8 @@ export type OwnChrome = {
   readonly wire: () => Cdp | null;
   /** Which browser this is while it is up — the own Chrome's binary, the person's browser by name — else ''. */
   readonly browser: () => string;
+  /** Whether it reports the files its pages save. */
+  readonly reportsFiles: () => boolean;
   readonly stop: () => Promise<void>;
 };
 
@@ -177,7 +180,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   /** The last browser on its way out: the next one waits, as the two share a profile. */
   let leaving: Promise<unknown> = Promise.resolve();
   /** The calls under way, and whether the person opened it themselves (`/browser open`): it stays until they close it. */
-  let calling = 0, opened = false;
+  let calling = 0, opened = false, reportsFiles = false;
   /** Tab numbers go on from one browser to the next, so a number from before never names another caller's tab. */
   let numbered = 0;
   /** The sign-ins that would go with a browser let go unasked, for the next one. */
@@ -295,6 +298,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     if (tab.ok) l.readers.set(caller, tab.value);
     await signedInAgain(l);
     const refused = await allowDownloads(l.up.cdp);
+    reportsFiles = refused === '';
     if (refused !== '') d.log(`browser: ${l.browser} will not save or report downloads — ${refused}`);
     return tab;
   };
@@ -355,7 +359,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     return call.type === 'navigate' ? reader.value.navigate(call.url) : replayOnCdp({ cdp: l.up.cdp, tab: reader.value, words: l.words }, call.requests, NUMBERS.replayChars);
   };
   return {
-    ask: async (call, o = {}) => {
+    ask: thawing(async (call, o = {}) => {
       // Closing a tab needs the Chrome that holds it, never a new one: every task's end sends a close.
       if (call.type === 'close' && live === null && starting === null) return ok(noneToClose(call, 'a browser that is not up'));
       calling += 1;
@@ -367,7 +371,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
         calling -= 1;
         useEnded();
       }
-    },
+    }),
     onFact: calls.onFact,
     up: async (o = {}) => {
       const l = await ensure(o);
@@ -377,6 +381,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     tabs: () => live?.tabs.size ?? 0,
     wire: () => live?.up.cdp ?? null,
     browser: () => live?.browser ?? '',
+    reportsFiles: () => reportsFiles,
     stop: async () => {
       carried = [];
       await (live === null ? leaving : letGo(live));

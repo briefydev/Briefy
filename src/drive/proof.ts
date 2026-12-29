@@ -45,13 +45,20 @@ const VALUE_HEAD = 59;
 /** What a control holds: its value, or for a row that is typed into its words. */
 const heldIn = (f: Field): string | undefined => (f.typed === true ? f.name : f.value);
 /** The controls an act of ours put a value in: the one it named, and any that holds what was sent and did not before. */
-const filledBy = ({ step }: Receipt, before: FullLook, after: FullLook): readonly string[] => {
+const filledBy = ({ step }: Receipt, before: FullLook, after: FullLook, now: (ref: string) => readonly string[]): readonly string[] => {
   const put = step.step === 'select' ? step.value : step.step === 'type' || step.step === 'paste' || step.step === 'keys' ? step.text : undefined;
   if (put === undefined || put === '') return [];
-  const head = put.slice(0, VALUE_HEAD), was = new Map(before.fields.map((f) => [f.ref, heldIn(f)])), aim = 'ref' in step ? step.ref : undefined;
+  const head = put.slice(0, VALUE_HEAD), was = new Map(before.fields.map((f) => [f.ref, heldIn(f)])), aims = 'ref' in step && step.ref !== undefined ? now(step.ref) : [];
   // What is typed in an editor stands in rows of their own, line by line.
-  return after.fields.filter((f) => heldIn(f) !== undefined && (f.ref === aim || (heldIn(f) !== was.get(f.ref) && (f.typed === true || heldIn(f)?.includes(head) === true)))).map((f) => f.ref);
+  return after.fields.filter((f) => heldIn(f) !== undefined && (aims.includes(f.ref) || (heldIn(f) !== was.get(f.ref) && (f.typed === true || heldIn(f)?.includes(head) === true)))).map((f) => f.ref);
 };
+/** The refs that a control of the screen before has on a page whose rows were all named anew: of every control with its
+ *  role and name, since nothing tells which of several it is. */
+const renamed = (before: FullLook, after: FullLook) => (ref: string): readonly string[] => {
+  const was = before.fields.find((f) => f.ref === ref);
+  return was === undefined ? [] : after.fields.filter((f) => f.role === was.role && f.name === was.name).map((f) => f.ref);
+};
+const isAnew = ({ r }: MadeAct): boolean => r.events.some((e) => e.kind === 'anew');
 /** The values a goal put in controls itself. Once a press followed they show what was sent, not what was taken; in
  *  another document they are the site's own again. */
 type Filled = {
@@ -68,11 +75,19 @@ const filledOf = (): Filled => {
     return new Map(look.all.flatMap((l) => { const value = values.get(refOfLine(l) ?? ''); return value === undefined ? [] : [[l, l.replace(value, () => '')] as const]; }));
   };
   let fresh: readonly string[] = [], sent: ReadonlySet<string> = new Set();
+  const learn = (look: FullLook, refs: readonly string[]): void => { for (const [line, bare] of cut(look, new Set(refs))) typed.set(line, bare); };
   return {
-    after: (made, before, after) => {
+    after: (made, was, after) => {
+      const now = made.some(isAnew) ? renamed(was, after) : (ref: string): readonly string[] => [ref];
+      const before = { ...was, fields: was.fields.flatMap((f) => now(f.ref).map((ref) => ({ ...f, ref }))) };
+      if (made.some(isAnew)) {
+        fresh = fresh.flatMap(now);
+        sent = new Set([...sent].flatMap(now));
+        learn(after, [...fresh, ...sent]);
+      }
       for (const { r } of made) {
-        const filled = filledBy(r, before, after);
-        for (const [line, bare] of cut(after, new Set(filled))) typed.set(line, bare);
+        const filled = filledBy(r, before, after, now);
+        learn(after, filled);
         if (filled.length > 0) fresh = [...fresh, ...filled];
         // Any press: what one is declared to do is the model's own word.
         else if (isPress(r.step) && r.outcome !== 'failed' && r.outcome !== 'held') { sent = new Set([...sent, ...fresh]); fresh = []; }
@@ -117,6 +132,8 @@ export const proofOf = (first: FullLook): Proof => {
     return fresh.some((t) => holds(taken, t)) ? null : `${quoted(fresh)} stands only in a field you filled yourself, which does not show that it was taken`;
   };
   const refused = (done: Done, o: Open): string | null => {
+    // Every text is missing there, and the lines are not the site's.
+    if (look.unread === true && (before !== null || done.gone.length > 0)) return 'this page cannot be read, so it proves nothing: open a page that shows what came of it';
     const now = textOf(look.all), missing = done.shows.filter((t) => !holds(now, t));
     // A goal that only read may rest on a page it has left.
     const unread = before === null ? missing.filter((t) => !holds(everSeen(), t)) : missing;

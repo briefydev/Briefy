@@ -24,7 +24,7 @@ import { tookOf, triedOf, type Took } from './took.js';
  *  the way. `differed`: the acts kept for it did not lead there any more. */
 type Left = { readonly flow: ReturnType<typeof keepable>; readonly askedFor: boolean; readonly pays: boolean; readonly differed: boolean };
 /** `holds`: of a claim to check, what the page showed. `text`: the page's words where the goal ended. */
-export type Ended = End & { readonly holds?: boolean | undefined; readonly text: string; readonly turns: number; readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[]; readonly left: Left };
+export type Ended = End & { readonly holds?: boolean | undefined; readonly text: string; readonly turns: number; readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[]; /** A file was saved that the model had not been told of. */ readonly untold: boolean; readonly left: Left };
 
 export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflows' | 'learn' | 'login' | 'log' | 'card' | 'question' | 'took'> & {
   readonly talk: GoalTalk<Move>;
@@ -45,7 +45,7 @@ const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
   const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], changing: false, pictured: false, asked: false };
-  const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf();
+  const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf(d.words.rest);
   const saw = (look: FullLook): void => {
     const where = hands.where();
     if (s.changing && !been.has(where)) held.led(where);
@@ -137,7 +137,24 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
       d.log(`${d.words.hands}: ${got.error.why}`);
     }
   };
+  /** Files that came since, which no act's receipt says: a download ends in its own time. */
+  const known = new Set<string>();
+  const unknown = (): readonly string[] => (hands.downloaded?.() ?? []).filter((path) => !known.has(path));
+  /** The model was told that it hears of each file, and nothing broke that so far. */
+  let hearsFiles = false;
+  const arrived = (): void => {
+    if (hearsFiles && hands.reportsFiles?.() !== true) {
+      hearsFiles = false;
+      notes.say('The browser was away for a time. A file saved meanwhile was not reported, so do not answer that none was saved.');
+    }
+    const receipts = new Set(s.made.flatMap(({ r }) => r.events.flatMap((e) => (e.kind === 'download' ? [e.path] : []))));
+    for (const path of new Set(unknown())) {
+      known.add(path);
+      if (!receipts.has(path)) notes.say(`a file was saved since: ${path}`);
+    }
+  };
   const message = async (): Promise<GoalSaid> => {
+    arrived();
     const left = leftSaid(allowed);
     if (left !== null) notes.say(left);
     const { text, pictures } = notes.take(hands.where());
@@ -146,19 +163,22 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
 
   const site = siteOf(hands.where());
   const firstSaid = (): GoalSaid => {
+    arrived();
     const made = notes.take(hands.where()).text;
-    return { text: goalSaid({ ask, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, ...(s.made.length === 0 ? {} : { made }) }) };
+    hearsFiles = hands.reportsFiles?.() === true;
+    return { text: goalSaid({ ask, rest: d.words.rest, reportsFiles: hearsFiles, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, left: hands.left, ...(s.made.length === 0 ? {} : { made }) }) };
   };
   const goal = { reached: false };
   const took = (): readonly Took[] => [...tookOf(s.made.filter(({ changes }) => changes), s.flying), ...(goal.reached ? [] : triedOf(s.made))];
   const ended = (end: End): Ended => {
     goal.reached = end.by === 'done';
     const by = proved.at(-1), flow = goal.reached && by !== undefined ? keepable(s.made, by) : null;
-    return { ...end, holds, text: s.look.text, turns, took: took(), at: hands.where(), steps: s.ran, left: { flow, askedFor: s.asked, pays, differed } };
+    return { ...end, holds, text: s.look.text, turns, took: took(), at: hands.where(), steps: s.ran, untold: unknown().length > 0, left: { flow, askedFor: s.asked, pays, differed } };
   };
   try {
-    const known = o.kept === undefined || o.kept === null ? null : await again(o.kept);
-    if (known !== null) return ended(known);
+    // Code an earlier goal left here may have made these very acts: the model goes by the page instead.
+    const kept = hands.left === undefined ? o.kept ?? null : null, repeated = kept === null ? null : await again(kept);
+    if (repeated !== null) return ended(repeated);
     let say = firstSaid();
     for (;;) {
       const move = await next(say), end = move.ok ? await taken(move.value) : move.error;

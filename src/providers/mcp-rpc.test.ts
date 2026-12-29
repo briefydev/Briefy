@@ -29,10 +29,10 @@ const serving = (): { readonly session: McpSession; readonly calls: Held[]; read
   return { session, calls, call };
 };
 
-it('marks only the tools that stay loaded in a list', async () => {
+it('marks the tools that stay loaded and those with long answers in a list', async () => {
   const tool = { description: '', inputSchema: {} };
-  const session = mcpSession({ name: 'fixture', eras: 'both', tools: [{ name: 'browser', ...tool, alwaysLoaded: true }, { name: 'board', ...tool }], dispatch: () => Promise.resolve(ok('')) });
-  expect(await session.reply({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).toEqual({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'browser', ...tool, _meta: { 'anthropic/alwaysLoad': true } }, { name: 'board', ...tool }] } });
+  const session = mcpSession({ name: 'fixture', eras: 'both', tools: [{ name: 'browser', ...tool, alwaysLoaded: true }, { name: 'board', ...tool }, { name: 'move', ...tool, longAnswers: true }], dispatch: () => Promise.resolve(ok('')) });
+  expect(await session.reply({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).toEqual({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'browser', ...tool, _meta: { 'anthropic/alwaysLoad': true } }, { name: 'board', ...tool }, { name: 'move', ...tool, _meta: { 'anthropic/maxResultSizeChars': 500_000 } }] } });
 });
 
 describe('MCP request cancellation', () => {

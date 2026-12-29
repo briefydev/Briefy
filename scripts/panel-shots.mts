@@ -4,14 +4,16 @@
 // (`src/evals/panel-stand.ts`). It exits 1 where a state never came up or the page scrolls sideways.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { scriptedClient, type ScriptedClient } from '../src/clients/panel-fixture.js';
+import type { Job } from '../src/core/job.js';
+import { BY_ID, fullList, LONG_NAMED, scriptedClient, TWINS, type ScriptedClient } from '../src/clients/panel-fixture.js';
 import { ok } from '../src/core/result.js';
 import { boardRow } from '../src/evals/board-fixture.js';
 import { onStand } from '../src/evals/browser-stand.js';
+import { EMPTY_CATALOG, setCatalog } from '../src/providers/catalog.js';
 import { held } from '../src/evals/kit.js';
 import { openPanel, SIDEWAYS, type OpenPanel, type PanelView } from '../src/evals/panel-stand.js';
 
-const WIDTHS = [400, 320];
+const WIDTHS = [480, 400, 320];
 const THEMES = ['dark', 'light'] as const;
 const stamp = { seq: 1, at: 0, repo: '' };
 
@@ -48,7 +50,7 @@ const said = (c: ScriptedClient, turnId: string, input: string, reply: string): 
   c.emit({ type: 'turn.delta', turnId, text: reply, ...stamp });
   c.emit({ type: 'turn.done', turnId, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp });
 };
-const working = (c: ScriptedClient): void => {
+const asking = (c: ScriptedClient): void => {
   said(c, 't1', 'Tell #launch the release is out', 'The message is written. It goes out once you allow it.');
   c.emit({ type: 'question.asked', questionId: 'q1', text: 'Send this message in Slack?\nTo #launch, from your account', options: ['Allow', 'Deny'], ...stamp });
 };
@@ -66,14 +68,62 @@ const stepping = (c: ScriptedClient): void => {
   call('c3', 'browser', { task: 'upload eleven files' });
   c.emit({ type: 'tool.progress', turnId: 't1', callId: 'c3', text: 'open /upload', ...stamp });
 };
+/** A browser goal of a turn, as the daemon tells it. */
+const JOB_STEPS: Job['steps'] = [['Opened', 'Booking.example: hotels and more'], ['Typed', '"Lisbon"'], ['Pressed', 'Search'], ['Ticked', 'Breakfast included'], ['Ticked', 'Very good: 8+'], ['Chose', 'Price (lowest first)']].map(([did = '', what = ''], i) => ({ id: String(i), state: 'done', did, what }));
+const LONG_NAME = 'Show the 1,204 places with breakfast included and free cancellation until the day before arrival, sorted by distance from the old town';
+const jobTold = (c: ScriptedClient, over: Partial<Job>): void => {
+  c.emit({ type: 'tool.progress', turnId: 'j1', callId: 'j', text: 'reading the page', job: { site: 'booking.example', sites: ['booking.example'], ms: 24_000, steps: JOB_STEPS, ...over }, ...stamp });
+};
+const working = (over: Partial<Job>, ask = 'Find the cheapest hotel in Lisbon from 3 to 6 March for two, score 8 or more, with breakfast') => (c: ScriptedClient): void => {
+  c.emit({ type: 'turn.started', turnId: 'j1', kind: 'chat', input: ask, ...stamp });
+  c.emit({ type: 'tool.called', turnId: 'j1', callId: 'j', name: 'browser', input: { do: ask }, ...stamp });
+  jobTold(c, over);
+};
+const JOB_UP = `document.querySelector('.job') !== null`;
+const answeredBy = (over: Partial<Job>, reply: string) => (c: ScriptedClient): void => {
+  working({ ms: 43_000, end: 'done', ...over })(c);
+  c.emit({ type: 'tool.result', turnId: 'j1', callId: 'j', name: 'browser', output: 'ok', ms: 1, ...stamp });
+  c.emit({ type: 'turn.delta', turnId: 'j1', text: reply, ...stamp });
+  c.emit({ type: 'turn.done', turnId: 'j1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp });
+};
+const HOTEL = 'The cheapest is **Hotel Example**.\n\n- **Score:** 8.2, very good\n- **Total:** €228, breakfast included\n\nThe next one costs €267. I booked nothing.';
+const MODELS_UP = `document.querySelector('#model').checkVisibility()`;
 const STEPS_UP = `document.querySelectorAll('.steps.running .step').length === 3`;
+
+const MOST = ['low', 'medium', 'high'], ALL = [...MOST, 'xhigh', 'max'];
+/** The model and the project's effort a scene stands on. */
+const SONNET = 'acme:sonnet-5-6', LOCAL = 'ollama:qwen3:8b', LONG = 'acp:cursor:a-model-with-a-very-long-name-that-goes-on';
+const on = { front: SONNET, effort: 'high', ids: BY_ID, others: false };
+/** Moved as the terminal's `/use` and `/effort` would, onto a model that takes `levels`; null where nobody has said. */
+const standing = (front: string, effort: string, levels: readonly string[] | null = MOST) => (c: ScriptedClient): void => {
+  Object.assign(on, { front, effort });
+  const facts = { efforts: [...(levels ?? [])], fast: false };
+  setCatalog({ ...EMPTY_CATALOG, ...(levels === null ? {} : { facts: { 'sonnet-5-6': facts, 'opus-5-6': facts, 'qwen3:8b': facts } }) });
+  c.emit({ type: 'settings.changed', what: '/effort', ...stamp });
+};
+const listOpen = (p: { readonly press: (selector: string) => Promise<void> }): Promise<void> => p.press('#model');
+const agentShown = (id: string) => async (p: Parameters<typeof listOpen>[0]): Promise<void> => { await listOpen(p); await p.press(`[data-agent="${id}"]`); };
+/** The same model on another list. */
+const listing = (o: Partial<typeof on>) => (c: ScriptedClient): void => { Object.assign(on, o); standing(SONNET, 'high', ALL)(c); };
+const SIX = `document.querySelectorAll('#models [data-word]').length === 6`;
+const saidIs = (part: string): string => `document.querySelector('#effort-said')?.textContent.includes(${JSON.stringify(part)}) === true`;
+
+type Page = { readonly read: (expression: string) => Promise<unknown>; readonly until: (expression: string) => Promise<void> };
+/** A line sent whose turn has not begun. */
+const sentLine = async (p: Page): Promise<void> => {
+  await p.read(`(() => { const field = document.querySelector('#input'); field.value = 'joo'; field.dispatchEvent(new Event('input')); document.querySelector('#send').click(); })()`);
+  await p.until(`document.querySelector('.step .clock') !== null`);
+};
+const firstUse = (): void => { daemon.emit({ type: 'question.asked', questionId: 'q9', text: 'Use Cursor in proj?\nCursor can then run code and change files here, by this project’s own settings.', options: ['Use Cursor', 'Not now'], ...stamp }); };
+/** The button as it stands where the tab is one of Briefy's; no tab here is. */
+const showsTab = async (p: Page): Promise<void> => { await p.read(`document.querySelector('.show').hidden = false`); };
 
 const SCENES: Readonly<Record<string, Scene>> = {
   'first-open': { until: `document.querySelector('#welcome').checkVisibility()` },
-  card: { say: working, until: `document.querySelectorAll('.answers button').length === 2` },
+  card: { say: asking, until: `document.querySelectorAll('.answers button').length === 2` },
   several: { say: (c) => { c.emit({ type: 'question.asked', questionId: 'q2', text: 'Which checks should run?', options: ['Lint', 'Types', 'Unit tests'], several: true, ...stamp }); }, until: `document.querySelectorAll('.answers button').length === 4`, after: (p) => p.read(`document.querySelector('.answers button').click()`) },
-  answered: { say: (c) => { working(c); c.emit({ type: 'question.answered', questionId: 'q1', answer: 'Allow', ...stamp }); }, until: `document.querySelector('.took') !== null` },
-  folded: { say: working, until: `document.querySelectorAll('#rows .row').length > 0 && document.querySelector('.answers') !== null`, after: (p) => p.read(`document.querySelector('#board summary').click()`) },
+  answered: { say: (c) => { asking(c); c.emit({ type: 'question.answered', questionId: 'q1', answer: 'Allow', ...stamp }); }, until: `document.querySelector('.took') !== null` },
+  folded: { say: asking, until: `document.querySelectorAll('#rows .row').length > 0 && document.querySelector('.answers') !== null`, after: (p) => p.read(`document.querySelector('#board summary').click()`) },
   reply: { say: (c) => { said(c, 't1', 'What did you change?', REPLY); }, until: `document.querySelector('.line.briefy hr') !== null`, after: (p) => p.read(`document.querySelector('#lines').scrollTop = 0`) },
   'reply-end': { say: (c) => { said(c, 't1', 'What did you change?', REPLY); }, until: `document.querySelector('.line.briefy hr') !== null`, after: (p) => p.read(`document.querySelector('#lines').scrollTop = 1e6`) },
   streaming: { say: (c) => { c.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'And now?', ...stamp }); c.emit({ type: 'turn.delta', turnId: 't1', text: 'Now I am **reading the', ...stamp }); }, until: `document.querySelector('.line.open strong') !== null` },
@@ -82,6 +132,41 @@ const SCENES: Readonly<Record<string, Scene>> = {
   stopping: { say: stepping, until: STEPS_UP, after: (p) => p.read(`document.querySelector('#stop').click()`) },
   'steps-folded': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true` },
   'steps-opened': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true`, after: (p) => p.read(`document.querySelector('.steps summary').click()`) },
+  sent: { say: standing('acp:cursor', 'high'), until: `document.querySelector('#model-name').textContent.startsWith('Cursor')`, after: (p) => sentLine(p) },
+  'sent-asked': { say: standing('acp:cursor', 'high'), until: `document.querySelector('#model-name').textContent.startsWith('Cursor')`, after: async (p) => { await sentLine(p); firstUse(); await p.until(`document.querySelector('.answers') !== null`); } },
+  'sent-answered': { say: standing('acp:cursor', 'high'), until: `document.querySelector('#model-name').textContent.startsWith('Cursor')`, after: async (p) => { await sentLine(p); firstUse(); daemon.emit({ type: 'question.answered', questionId: 'q9', answer: 'Use Cursor', ...stamp }); await p.until(`document.querySelector('.took') !== null`); } },
+  'goal-tab': { say: working({ site: 'a-very-long-name-of-a-booking-site-for-hotels.example', now: { text: 'Reading the page' } }), until: JOB_UP, after: showsTab },
+  begun: { say: (c) => { c.emit({ type: 'turn.started', turnId: 'j1', kind: 'chat', input: 'And now?', ...stamp }); }, until: `document.querySelector('.course [data-state="running"]') !== null` },
+  goal: { say: working({ now: { text: 'Reading the page' } }), until: JOB_UP },
+  'goal-batch': { say: working({ steps: [...JOB_STEPS, { id: 'a', state: 'running', did: 'Pressing', what: 'Sort' }, { id: 'b', state: 'running', did: 'Pressing', what: 'Show results' }] }), until: JOB_UP },
+  'goal-forty': { say: working({ steps: Array.from({ length: 40 }, (_, i) => ({ id: String(i), state: 'done' as const, did: 'Pressed', what: `Next page ${String(i + 1)}` })), earlier: 160, now: { text: 'Deciding what to do next' } }), until: JOB_UP, after: (p) => p.read(`document.querySelector('.job .earlier').click()`) },
+  'goal-long': { say: working({ site: 'a-very-long-name-of-a-booking-site-for-hotels.example', steps: [...JOB_STEPS, { id: 'l', state: 'done', did: 'Pressed', what: LONG_NAME }, { id: 'm', state: 'failed', did: 'Could not press', what: LONG_NAME, note: 'Something else was in front of it' }], now: { text: 'Deciding what to do next' } }), until: JOB_UP },
+  'goal-waits': { say: (c) => { working({ steps: [...JOB_STEPS, { id: 'f', state: 'failed', did: 'Could not press', what: 'Sort', note: 'Something else was in front of it' }, { id: 'u', state: 'unknown', did: 'Pressed', what: 'Continue', note: 'It may have been sent, and its result is not known' }], now: { text: 'Waiting for you', user: true } })(c); c.emit({ type: 'question.asked', questionId: 'q1', text: 'The site asks for a code sent to your phone', options: ['Continue', 'Stop here'], ...stamp }); }, until: `${JOB_UP} && document.querySelector('.answers') !== null` },
+  'goal-done': { say: answeredBy({}, HOTEL), until: `document.querySelector('.line.briefy ul') !== null` },
+  'goal-opened': { say: answeredBy({ sites: ['booking.example', 'maps.example'] }, HOTEL), until: `document.querySelector('.line.briefy ul') !== null`, after: (p) => p.read(`document.querySelector('.job summary').click()`) },
+  'goal-failed': { say: answeredBy({ end: 'not done', sites: ['booking.example', 'maps.example', 'pay.example'] }, 'The site did not open its results.'), until: `document.querySelector('.line.briefy p') !== null` },
+  'goal-stopped': { say: (c) => { working({})(c); c.emit({ type: 'turn.error', turnId: 'j1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); jobTold(c, { ms: 31_000, end: 'stopped' }); }, until: `document.querySelector('.job summary') !== null` },
+  models: { say: standing(SONNET, 'high', ALL), until: `${SIX} && document.querySelector('#model-effort').textContent === 'High'`, after: listOpen },
+  'models-cursor': { say: standing(SONNET, 'high', ALL), until: SIX, after: agentShown('acp:cursor') },
+  'models-cursor-on': { say: standing('acp:cursor:grok-4.7[context=256k,reasoning_effort=medium,fast=false]', 'own'), until: `document.querySelector('#model-name').textContent === 'grok-4.7'`, after: listOpen },
+  'models-twins': { say: listing({ ids: TWINS }), until: SIX, after: agentShown('acp:cursor') },
+  'models-long': { say: listing({ ids: LONG_NAMED }), until: SIX, after: agentShown('acp:cursor') },
+  'models-local': { say: standing(SONNET, 'high', ALL), until: SIX, after: agentShown('local') },
+  'models-more': { say: standing(SONNET, 'high', ALL), until: SIX, after: async (p) => { await listOpen(p); await p.press('#models .more'); } },
+  'models-signed-out': { say: listing({ others: true }), until: `document.querySelector('[data-agent="acp:copilot"]') !== null`, after: agentShown('acp:copilot') },
+  'models-key': { say: listing({ others: true }), until: `document.querySelector('[data-agent="api"]') !== null`, after: agentShown('api') },
+  'models-codex-untold': { say: standing('codex-native-thread:cli', 'high'), until: `document.querySelector('#model-name').textContent === 'Codex'`, after: listOpen },
+  'models-codex': { say: standing('codex-native-thread:gpt-6-luna', 'high', null), until: `document.querySelector('#model-name').textContent === 'gpt-6-luna'`, after: listOpen },
+  'models-next': { say: stepping, until: `${MODELS_UP} && ${STEPS_UP}`, after: async (p) => { await p.read(`document.querySelector('[data-id="acme:opus-5-6"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },
+  'effort-six': { say: standing('acme:opus-5-6', 'xhigh', ALL), until: `document.querySelector('#model-effort').textContent === 'Xhigh'`, after: listOpen },
+  'effort-own': { say: standing(SONNET, 'own'), until: saidIs('None chosen'), after: listOpen },
+  'effort-key': { say: standing(LOCAL, 'own'), until: saidIs('Briefy asks'), after: listOpen },
+  'effort-lacks': { say: standing(SONNET, 'max'), until: saidIs('Max is chosen'), after: listOpen },
+  'effort-none': { say: standing(LOCAL, 'high', []), until: saidIs('takes no effort'), after: listOpen },
+  'effort-cli': { say: standing('acp:cursor:composer-2.5[fast=false]', 'max'), until: saidIs('This CLI decides'), after: listOpen },
+  'effort-long-name': { say: (c) => { on.ids = LONG_NAMED; standing(LONG, 'xhigh')(c); }, until: `document.querySelector('#model-effort').textContent === 'Xhigh'` },
+  'effort-next': { say: (c) => { stepping(c); standing(SONNET, 'high')(c); }, until: `${STEPS_UP} && document.querySelector('#model-effort').textContent === 'High'`, after: async (p) => { await p.read(`document.querySelector('[data-word="low"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },
+  'new-chat-asks': { say: stepping, until: `${STEPS_UP} && document.querySelector('#clear').checkVisibility()`, after: async (p) => { await p.press('#clear'); await p.until(`document.querySelector('#clear-ask').checkVisibility()`); } },
   connecting: { door: 'silent', until: `document.body.dataset.link === 'connecting'` },
   'not-connected': { door: 'closed', until: `document.body.dataset.link === 'away'` },
   'not-agreed': { door: 'unasked', until: `document.querySelector('#agree').checkVisibility()` },
@@ -99,11 +184,12 @@ const out = resolve(folder);
 mkdirSync(out, { recursive: true });
 
 const board = [boardRow(0, 'done'), boardRow(1, 'running'), { ...boardRow(2, 'done'), state: 'failed' }];
-const daemon = scriptedClient({ 'board.list': board, 'turn.cancel': true });
+const daemon: ScriptedClient = scriptedClient({ 'board.list': board, status: { candidate: 'c', prefixHash: 'h', busy: true, pending: [] }, 'turn.cancel': true, get 'front.list'() { return fullList(on.front, on); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one, and a line sent waits. */ 'front.select': Promise.withResolvers().promise, 'turn.run': Promise.withResolvers().promise });
 
 const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
   const scene = SCENES[name];
   if (scene === undefined) throw new Error(`no scene ${name}`);
+  Object.assign(on, { front: SONNET, effort: 'high', ids: BY_ID, others: false });
   const panel = await openPanel(chrome, { ...view, ...(scene.page === undefined ? {} : { page: scene.page }), ...(scene.door === undefined ? {} : { door: scene.door }) });
   if (scene.door === undefined) await panel.until(`document.querySelectorAll('#rows .row').length === ${String(board.length)}`);
   scene.say?.(daemon);

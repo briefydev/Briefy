@@ -204,7 +204,7 @@ describe('a card and the keys typed as it comes', () => {
     vi.advanceTimersByTime(PAUSE_MS + FRAME);
     m.term.feed('u');
     m.term.feed(ENTER);
-    expect(askedFor(m, 'front.select')).toEqual([{ id: 'plan-b:model-b' }]);
+    expect(askedFor(m, 'front.select')).toEqual([{ id: 'plan-b:model-b', queued: true }]);
   });
 
   it('takes no key before the terminal has drawn it: one read ahead of the terminal’s word is your line’s', () => {

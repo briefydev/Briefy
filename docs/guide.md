@@ -682,8 +682,10 @@ if you choose it, and count toward `/budget day` as all work on a key does. Brie
 you did not choose for it, once for each role in a folder, and the task stands paused until you answer. After a restart
 of Briefy, `/resume` puts the question up again. An installed CLI that only answers the chat, such as Cursor or Copilot,
 is named in one line on those tabs.
-`/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
-type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
+`/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. A
+choice for the chat made while it answers, in the picker or by its command, takes effect after that answer. In each,
+type the name the picker shows, also one with a space in it, or the id `/models` lists. An agent CLI's models stand under the names
+that CLI gives them, and two of one name say beside it what tells them apart. Where several rows share a
 name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
 says so.
 
@@ -708,6 +710,9 @@ another model of that CLI. `/clear` starts a new one. Where the CLI no longer ha
 starts from its newest turns.
 
 Integrated plan chat applies to a chat kept with `/settings chat keep` and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. An installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
+
+The model picker lists the installed Codex's models for the chat before it has answered once. Cursor and Copilot name theirs
+only in a session, so theirs show after their first answer.
 
 The model picker keeps named native Codex models available when installed CLI chat is selected.
 The installed Codex chat connection and Briefy's native Codex worker login are separate: choose a
@@ -805,13 +810,34 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   page that holds a card field or a frame Briefy cannot read. On a phone, apps do not mark
   their card fields where Briefy can read them, so there a payment is held by its declaration alone. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
-  nothing is written there before you ask. After an install the extension opens one page that says what it reads and
+  nothing is written there before you ask. The answer names the browsers that got the file. Briefy looks for browsers
+  in Applications on macOS and in `/usr/bin` on Linux, and says so when it does not find your default browser there, or
+  finds none. After an install the extension opens one page that says what it reads and
   where that goes; until you agree there it does not connect and reads nothing. It then shows whether it found Briefy.
   The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
   shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
   beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
-  send and adds the page beside it, as **This tab** does. While a turn runs, its steps stand under the reply and fold into
-  one line when it ends; press that line to open them again. **Stop** ends the turn it names, and stands in the send
+  send and adds the page beside it, as **This tab** does. Beside **This tab** stands the model that answers. Press it for
+  the agents the chat can be on, and beside them the models of the one that answers. Press another agent to see its
+  models, which chooses nothing yet, and press a model to switch; the chat gets no line of it. **Default** leaves the
+  model to the agent. An agent that has told no models yet shows only that row; those it offers join it after its first
+  answer. One that is signed out says so in place of its models, and one that runs on an API key says that it is billed.
+  A choice made while an answer runs counts from your next line; one made while Briefy asks which CLI answers is the
+  answer to that, and a choice in the terminal shows here too. The effort you chose for the project stands beside the
+  model's name. The line under the list changes it, as `/effort` does, for the chat's next line and the next step of
+  this project's tasks. It offers the levels that the model that answers takes, so for another agent choose a model
+  first. **Auto** leaves the level to the CLI. A CLI that offers no effort says, once it has answered a line, that it
+  sets the effort itself. **Low** here asks nothing about fast mode; `/effort low` in the terminal does. Where more holds
+  than the marked level, the line's tooltip says it. A line you send stands in the chat at once, with who is
+  starting or waited for and for how long, and **Stop** works from there on. An answered question folds to one line, which
+  opens it again. While a turn runs, its steps stand over the reply and fold into
+  one line when it ends; press that line to open them again. Work in the browser shows there its site, how long it has
+  gone on, each step once its result is known, why one failed, and what comes now. **Show tab** brings the tab Briefy works
+  in to the front, where this browser holds it. What was typed is shown only where the page itself shows it, and a kept
+  password never. **New chat** at the top begins the conversation anew, here and in the terminal, as
+  `/clear` does; your tasks go on, and a line you send while it begins is the new chat's first. Where an answer is
+  running it asks once, since a new chat stops it. The button under a finished answer copies its Markdown, and the up arrow
+  in an empty field brings back your last line. **Stop** ends the turn it names, and stands in the send
   button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
   to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
   or light setting.
@@ -854,7 +880,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
   that same act (the same control on the same page, with the same text) until the page is read again.
   A browser with an older Briefy extension still reaches its goals the earlier way, and the answer says so once: the
-  store updates the extension by itself, and one loaded by hand needs Reload on the browser's extensions page.
+  store updates the extension by itself, and one loaded by hand is loaded again with `/browser reload`. It does so only
+  while nothing runs in the browser. The browser closes the side panel with it, which the answer says; Briefy's icon opens it
+  again. An extension from before that command needs Reload on the browser's extensions page once.
   When the extension restarts under a goal, the goal waits up to 35 seconds for that browser and goes on in the same
   tab. An act under way at that moment is not made again: the page is read to see what came of it.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
@@ -1770,7 +1798,8 @@ in the sandbox too:
     before your first line, and Copilot's own questions are the only ones: Briefy then starts it without
     `COPILOT_ALLOW_ALL`. A Copilot older than 1.0.129 is started without Briefy's hook, and the chat says so too.
   - **Cursor** reads such a hook from your own `~/.cursor/hooks.json` alone, so Briefy asks once, before a chat on it
-    starts or goes on from a line you type at this computer, whether it may keep one entry there while the chat is open.
+    starts or goes on from a line you type at this computer, whether it may keep one entry there while the chat is open:
+    **Add the entry**, or **Use it without the entry**.
     With it the card comes whatever Cursor's settings allow. After a no, Cursor's own questions are the only ones, and
     the chat says so. The answer is `hookIn` in `~/.briefy/config.json`. In a Cursor outside Briefy the entry does
     nothing, and it is taken out when the chat closes, at the latest 15 minutes after you leave Briefy or once the work
@@ -1778,7 +1807,8 @@ in the sandbox too:
   - **What Briefy does not hear.** Briefy asks about the calls that the CLI reports to its hook. Where Briefy notices that
     a call ran without such a report, the chat says so once, after it.
 - **Cursor answers only in a folder you trust.** Where it says that it does not know a folder yet, the first line you type
-  there brings its question on a card, before anything else. A yes starts that chat with Cursor's own `--trust`. Cursor
+  there brings its question on a card, before anything else. Where the entry above is still to be asked about, that one card asks
+  both: **Use Cursor** agrees to both, **Use it without the entry** to the folder alone, and **Not now** to neither. A yes starts that chat with Cursor's own `--trust`. Cursor
   keeps it for that folder and the folders in it, outside Briefy too, and goes by the project's own settings there. After
   a no, and on a line from elsewhere, the chat says how to decide it in Cursor.
 - **A line you run yourself, `!npm test`, reaches the chat too.** It runs at once, as you, with no turn of the model. The

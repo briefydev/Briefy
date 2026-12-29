@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { BROWSER_GOAL } from '../browser/words.js';
 import { toJsonSchema } from '../core/schema.js';
 import { DEVICE_GOAL } from '../device/words.js';
+import type { ActEvent } from './hands.js';
 import { played, SITE, type OnAct, type Page, type Script } from './loop-fixture.js';
 import type { Took } from './took.js';
 
@@ -44,6 +45,12 @@ describe('one goal as one conversation', () => {
     expect(sent.flat().filter((s) => s.step === 'click')).toHaveLength(1);
   });
 
+  it('tells the whole of what code answered, however long', async () => {
+    const answered = JSON.stringify(Array.from({ length: 400 }, (_, i) => `Desk ${String(i)} £${String(i)}`)), code = { step: 'code', js: 'return x', does: 'reads' }, heard = { outcome: 'nothing changed' as const, said: answered };
+    const { said } = await played({ moves: [{ steps: [code] }, { stuck: 'enough' }], on: () => heard });
+    expect(said[1]).toContain(JSON.stringify(answered));
+  });
+
   it('is not done on a text that stood there before the change, nor while its last change did nothing', async () => {
     const old = { steps: [], done: { answer: 'Done.', shows: ['Add'] } };
     const stood = await played({ moves: [{ steps: [TYPE, ADD], done: old.done }, old], on: adds });
@@ -73,6 +80,13 @@ describe('one goal as one conversation', () => {
     expect(again.said[2]).toContain('before your last change');
   });
 
+  it('takes nothing for gone that the list had no room for', async () => {
+    const lines = ['button "Add" [e2]', 'text "milk" [e3]'], done = { answer: 'Milk is gone.', shows: [], gone: ['milk'] };
+    const pushed: OnAct = (_s, page) => { page.lines = ['button "Add" [e2]', 'text "eggs" [e4]', '+1 more']; page.past = ['text "milk" [e3]']; return undefined; };
+    const { said, ended } = await played({ page: { url: 'https://app.example/list', lines: [...lines, '+7 more'] }, moves: [{ steps: [ADD], done }, { steps: [], stuck: 'no' }], on: pushed });
+    expect([said[1]?.includes('the page still shows "milk"'), ended.by]).toEqual([true, 'stuck']);
+  });
+
   it('takes what is gone as proof only on the page that showed it', async () => {
     const page = (): Page => ({ url: SITE, lines: ['button "Delete milk" [e1]', 'link "Back" [e2]'] });
     const leaves: OnAct = (s, at) => {
@@ -96,6 +110,20 @@ describe('one goal as one conversation', () => {
     expect(read.said[1]).toContain('stands only in a field you filled yourself');
     expect((await played({ moves: [end('slider "Size" [e3] = "7"')], on: saves })).ended.by).toBe('done');
     expect((await played({ moves: [{ steps: [TYPE], done: { answer: 'Filled in.', shows: ['milk'] } }], on: saves })).ended.by).toBe('done');
+  });
+
+  it('knows what it typed where the rows of the page got new refs, and not in another document', async () => {
+    const click = { step: 'click', ref: 'e2', does: 'changes' }, done = { answer: 'Saved.', shows: ['milk'] }, stuck = { steps: [], stuck: 'no' };
+    const saves = (event: ActEvent): OnAct => (s, page) => {
+      if (s.step === 'type') page.lines[0] = `textbox "New item" [e1] = "${s.text}"`;
+      if (s.step !== 'click') return undefined;
+      page.lines = ['button "Add" [e1]', 'text "nothing yet" [e2]', 'textbox "New item" [e7] = "milk"'];
+      return { outcome: 'changed', events: [event] };
+    };
+    for (const moves of [[{ steps: [TYPE, click], done }, stuck], [{ steps: [TYPE] }, { steps: [click], done }, stuck]]) {
+      expect((await played({ moves, on: saves({ kind: 'anew' }) })).ended.by).toBe('stuck');
+      expect((await played({ moves, on: saves({ kind: 'page', url: SITE }) })).ended.by).toBe('done');
+    }
   });
 
   it('takes no words it typed in an editor as proof once a press followed', async () => {
@@ -156,6 +184,17 @@ describe('one goal as one conversation', () => {
     expect([ended.by, sent.flat().filter((s) => s.step === 'click').length]).toEqual(['done', 1]);
   });
 
+  it('takes nothing on a page that cannot be read as proof of a change', async () => {
+    const ERROR = 'This address could not be opened.', page = (): Page => ({ url: SITE, lines: ['button "Delete milk" [e1]'] });
+    const breaks: OnAct = (_s, at) => { at.lines = [ERROR]; at.unread = true; return undefined; };
+    for (const claim of [{ gone: ['Delete milk'] }, { shows: ['could not be opened'] }]) {
+      const { ended, said } = await played({ page: page(), on: breaks, moves: [{ steps: [{ step: 'click', ref: 'e1', does: 'removes' }], done: { answer: 'Gone.', ...claim } }, { steps: [], stuck: 'no' }] });
+      expect([ended.by === 'done', said[1]?.includes('this page cannot be read, so it proves nothing')]).toEqual([false, true]);
+    }
+    // A goal that only read may answer that the address does not open.
+    expect((await played({ page: { url: SITE, lines: [ERROR], unread: true }, moves: [{ steps: [], done: { answer: 'It does not open.', shows: ['could not be opened'] } }] })).ended.by).toBe('done');
+  });
+
   it('proves a removal by what is gone, and a value by the whole of it', async () => {
     const page = (): Page => ({ url: SITE, lines: ['button "Delete milk" [e1]', 'slider "Volume" [e2] = "10"'] });
     const removes: OnAct = (_s, at) => { at.lines = ['slider "Volume" [e2] = "140"']; return undefined; };
@@ -183,6 +222,17 @@ describe('one goal as one conversation', () => {
     const press = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }] };
     const { ended, sent } = await played({ moves: [press, press, press, press] });
     expect([ended.by, sent.length]).toEqual(['stuck', 3]);
+    // Code is the same act only where all of it is, and where it answers the same.
+    const reads = (n: number): object => ({ step: 'code', js: `return at(${String(n)})`, does: 'reads' }), enough = { steps: [], stuck: 'enough' };
+    const read = async (steps: readonly object[], answers: (nth: number) => string): Promise<string> => {
+      let nth = 0;
+      return (await played({ moves: [{ steps }, enough], on: () => ({ outcome: 'nothing changed', said: answers(nth += 1) }) })).ended.said;
+    };
+    expect(await read([1, 2, 3, 4].map(reads), () => 'empty')).toBe('enough');
+    expect(await read([1, 1, 1, 1].map(reads), String)).toBe('enough');
+    // A step that waits for the user still goes out after it.
+    expect((await played({ moves: [{ steps: [reads(1), ADD] }, enough] })).sent).toHaveLength(2);
+    expect(await read([1, 1, 1].map(reads), () => 'empty')).toContain('the same act had no effect 3 times');
   });
 });
 

@@ -87,6 +87,14 @@ describe('a card and the page under it', () => {
   const ADD = click('e2', 'changes', { outcome: 'milk is added' });
   const after = (ms: number, lines?: string[]) => (page: Page): void => { vi.setSystemTime(Date.now() + ms); if (lines !== undefined) page.lines = lines; };
 
+  it('names a row that the list had no room for, and presses it only while it is that row', () => withDateClock(async () => {
+    const past = (name: string): string[] => [`button "${name}" [e9]`], steps = [click('e9', 'removes', { outcome: 'the draft goes' })];
+    const other = await run({ page: list({ past: past('Delete draft') }), steps, meanwhile: (page) => { vi.setSystemTime(Date.now() + 5000); page.past = past('Delete account'); } });
+    expect([other.cards[0]?.what, other.sent]).toEqual([expect.stringContaining(`click e9 on button "Delete draft" [e9] at ${APP}`), []]);
+    const same = await run({ page: list({ past: past('Delete draft') }), steps, meanwhile: after(5000) });
+    expect([same.cards.length, same.sent.length]).toEqual([1, 1]);
+  }));
+
   it('is asked again where what the press lands on changed, and once where the page only drew it anew', () => withDateClock(async () => {
     const other = await run({ steps: [ADD], meanwhile: after(5000, ['textbox "New item" [e1]', 'button "Archive" [e2]', 'button "Add" [e9]']) });
     expect(other.sent).toEqual([]);
@@ -192,6 +200,50 @@ describe('where a goal may go, and what it may put in', () => {
       const put = await run({ steps, profile: 'full-auto', ...given });
       expect([put.cards, put.sent.length]).toEqual([[], 1]);
     }
+  });
+});
+
+describe('a file the page saves', () => {
+  const FOUND = 'Where the goal is to get a file';
+
+  it('is told once: by the act it came with, or in the next message where it came later', async () => {
+    const saved: string[] = [], came = '/d/a.pdf', later = '/d/b.pdf';
+    const { said } = await run({ steps: [], moves: ['e1', 'e2', 'e3'].map((ref) => ({ steps: [click(ref, 'reads')] })), reportsFiles: () => true, downloaded: saved, on: () => {
+      if (saved.length === 0) { saved.push(came); return { outcome: 'changed', events: [{ kind: 'download', name: 'a.pdf', path: came }] }; }
+      if (saved.length === 1) saved.push(later);
+      return { outcome: 'changed' };
+    } });
+    const told = (path: string): readonly number[] => said.map((text) => text.split(path).length - 1);
+    expect([told(came), told(later)]).toEqual([[0, 1, 0, 0], [0, 0, 1, 0]]);
+    expect(said[2]).toContain(`a file was saved since: ${later}`);
+  });
+
+  it('is untold where it came after the last message, with the answer\'s own act too', async () => {
+    const saved: string[] = [], last = [{ steps: [click('e1', 'reads')] }, STUCK];
+    const goal = (at: number, moves: readonly unknown[]): ReturnType<typeof run> => {
+      let acts = 0;
+      saved.length = 0;
+      return run({ steps: [], moves, downloaded: saved, on: (_s, page) => { acts += 1; page.lines.push('status "Stored"'); if (acts === at) saved.push('/d/a.pdf'); return { outcome: 'changed' }; } });
+    };
+    expect((await goal(1, last)).ended.untold).toBe(false);
+    expect((await goal(1, [{ steps: [click('e1', 'reads')], done: { answer: 'It is stored.', shows: ['Stored'] } }])).ended).toMatchObject({ by: 'done', untold: true });
+    expect((await goal(0, last)).ended.untold).toBe(false);
+  });
+
+  it('is not denied once the browser was away, which is told once and only where it reported files', async () => {
+    const told = async (reports: (acts: number) => boolean): Promise<readonly boolean[]> => {
+      let acts = 0;
+      const moves = ['e1', 'e2', 'e3'].map((ref) => ({ steps: [click(ref, 'reads')] }));
+      const { said } = await run({ steps: [], moves, reportsFiles: () => reports(acts), on: () => { acts += 1; return { outcome: 'changed' }; } });
+      return said.map((text) => text.includes('do not answer that none was saved'));
+    };
+    expect(await told((acts) => acts === 0)).toEqual([false, true, false, false]);
+    expect(await told(() => true)).toEqual([false, false, false, false]);
+    expect(await told(() => false)).toEqual([false, false, false, false]);
+  });
+
+  it('is asked after only where the browser would report it', async () => {
+    for (const reportsFiles of [true, false]) expect((await run({ steps: [click('e1', 'reads')], reportsFiles: () => reportsFiles })).said[0]?.includes(FOUND)).toBe(reportsFiles);
   });
 });
 

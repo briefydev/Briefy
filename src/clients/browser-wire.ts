@@ -25,6 +25,9 @@ export const parsed = (text: string): FromExtension | null => readWire(fromExten
 
 /** A span as the log says it: `0.7 s`. */
 export const seconds = (ms: number): string => `${(ms / MS_PER_S).toFixed(1)} s`;
+/** How old the worker behind a peer is, as its hello said: a worker just started is a reload. */
+export const workerAge = ({ started, woke }: { readonly started?: number | undefined; readonly woke?: string | undefined } = {}): string =>
+  started === undefined ? '' : ` · its worker ${seconds(Date.now() - started)} old${woke === undefined ? '' : `, ${woke}`}`;
 /** How long the live daemon lets a session gone say hello again and be a reload, not a disconnect
  *  (`BrowserDeps.graceMs`, 2026-09-24): a reload of the extension closes its worker's socket and the new worker
  *  says hello within a second. */

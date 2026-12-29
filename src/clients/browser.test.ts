@@ -14,9 +14,9 @@ import { bodyOf } from '../browser/channel.js';
 import { NO_PAY, PAYMENT_FIELD } from '../browser/protocol.js';
 import { createBrowserLink, startBrowserLink, type BrowserDeps, type BrowserLink } from './browser.js';
 import { browserSaid } from './browser-said.js';
-import { firefoxStep, loadStep, otherStep, safariStep, twiceStep } from './browser-steps.js';
+import { firefoxStep, loadStep, otherStep, safariStep, stepFor, twiceStep } from './browser-steps.js';
 import { browserOf } from '../browser/default-browser.js';
-import { ASKED_FILE, EXTENSION_DIR, hostDirsFor, hostScript, hostVerb, KEY_FILE, readFrame, registerForThisMachine, registerHost, unregisteredAtStart } from './browser-host.js';
+import { ASKED_FILE, browserNamed, EXTENSION_DIR, hostDirsFor, hostScript, hostVerb, KEY_FILE, readFrame, registerForThisMachine, registerHost, unregisteredAtStart } from './browser-host.js';
 import { installedIn } from '../browser/chrome-find.js';
 import { err, ok, orError, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';
@@ -47,7 +47,7 @@ const stand = async (start: Config = DEFAULT_CONFIG, front?: BrowserDeps['front'
   bus.subscribe((e) => {
     seen.push(e);
   });
-  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, register: () => Promise.resolve(ok('')), heartbeatMs: beatMs, doors, ...(front === undefined ? {} : { front }), ...(graceMs === undefined ? {} : { graceMs }) };
+  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus, log: (l: string) => { logged.push(l); }, register: () => Promise.resolve(ok({ browsers: ['Google Chrome'], opens: true })), heartbeatMs: beatMs, doors, ...(front === undefined ? {} : { front }), ...(graceMs === undefined ? {} : { graceMs }) };
   const up = async (): Promise<Stood> => ({ link: await createBrowserLink(deps), cfg: () => cfg, token: () => doors.doorOf(BROWSER_TOKEN) ?? '', seen, logged, again: up });
   return up();
 };
@@ -184,7 +184,7 @@ const panelAt = async (port: number, token: string): Promise<{ readonly ws: WebS
 /** A link's deps on a home and a store of the test's own, whose saves land in the config it reads. */
 const kept = (home: string, start: Config, sealed: Readonly<Record<string, string>> = {}): { readonly deps: BrowserDeps; readonly cfg: () => Config } => {
   let cfg = start;
-  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus: createBus(), log: () => undefined, register: () => Promise.resolve(ok('')), home, doors: doorsMap(sealed) };
+  const deps: BrowserDeps = { config: () => cfg, save: (patch: Partial<Config>) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); }, bus: createBus(), log: () => undefined, register: () => Promise.resolve(ok({ browsers: ['Google Chrome'], opens: true })), home, doors: doorsMap(sealed) };
   return { deps, cfg: () => cfg };
 };
 
@@ -192,7 +192,7 @@ describe('createBrowserLink', () => {
   it('starts unpaired and listening nowhere; the key asked for binds a loopback port and keeps it with a token', async () => {
     const s = await stand();
     expect(s.link.status()).toEqual({ state: 'not paired', tabs: 0, port: 0, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 });
-    expect(await s.link.pair()).toEqual(ok(loadStep('')));
+    expect(await s.link.pair()).toEqual(ok(`Briefy's helper file is in place for Google Chrome.\n${loadStep('')}`));
     expect(loadStep('')).toMatch(/^Briefy's extension is not in your browser yet, so Briefy cannot use your tabs and logins\. One-time step, about twenty seconds — open chrome:\/\/extensions in your browser:\n  1\. turn on “Developer mode” \(the switch at the top right\)\n  2\. click “Load unpacked”\n  3\. choose the folder .*extension\/dist\/\nIt pairs itself from there; nothing to type\.$/u);
     const key = await s.link.key();
     if (!key.ok) throw new Error(key.error);
@@ -211,6 +211,13 @@ describe('createBrowserLink', () => {
     await s.link.stop();
   });
 
+  it('opens no door for a key asked once it is stopped', async () => {
+    const s = await pairedStand(), logged = s.logged.length;
+    await s.link.stop();
+    expect(await s.link.key()).toEqual(err('the browser link is stopped'));
+    expect(s.logged.length).toBe(logged);
+  });
+
   it('answers nothing over plain HTTP: the pairing POST is not a door any more, and neither is anything else', async () => {
     const s = await pairedStand();
     expect(await post(s.port, JSON.stringify({ code: '000000' }), '/pair')).toEqual({ status: 404, body: '{"error":"not a door"}' });
@@ -226,13 +233,17 @@ describe('createBrowserLink', () => {
     const opened: boolean[] = [];
     const link = await startBrowserLink({
       ...kept(home, DEFAULT_CONFIG).deps,
-      register: () => registerHost({ home, dirs: [folder], ids: ['x'] }),
+      register: async () => {
+        const wrote = await registerHost({ home, dirs: [folder], ids: ['x'] });
+        return wrote.ok ? ok({ browsers: ['Brave Browser', 'Firefox'], opens: false }) : wrote;
+      },
       openExtensions: () => { opened.push(hostThere()); return 'Brave Browser'; },
     });
     try {
       expect(await browserSaid([])).toContain('/browser pair says the one load step');
       expect([hostThere(), opened]).toEqual([false, []]);
       const said = await browserSaid(['pair']);
+      expect(said).toMatch(/^Briefy's helper file is in place for Brave Browser and Firefox\.\n/u);
       expect(said).toContain('its extensions page is already open in Brave Browser');
       expect(said).toContain('2. click “Load unpacked”');
       // The host was there when the page opened.
@@ -326,14 +337,14 @@ describe('createBrowserLink', () => {
     const pong = (n: number): Answers => (said) => (said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(n) } : null);
     const brave = await extension(s.port, token, 2, { answer: pong(2), hello: { focused: true, browser: 'Brave' } });
     await NEXT();
-    const chrome = await extension(s.port, token, 5, { answer: pong(5), hello: { focused: false, browser: 'Google Chrome', can: ['acts', 'more'] } });
+    const chrome = await extension(s.port, token, 5, { answer: pong(5), hello: { focused: false, browser: 'Google Chrome', can: ['acts', 'downloads', 'more'] } });
     await NEXT();
     // Brave is in front and stays driven; Chrome waits with its socket open — neither throws the other off.
     expect(s.link.status().tabs).toBe(2);
     expect(s.logged).toContain('browser: Google Chrome paired too — waiting until it is the one in front');
     // What an extension can do is each browser's own: Brave's, from before it was said, says nothing.
     const inFront = s.link.connection();
-    expect(inFront).toMatchObject({ browser: 'Brave', acts: false });
+    expect(inFront).toMatchObject({ browser: 'Brave', acts: false, downloads: false });
     // The person switches to Chrome: it is driven from now, and Brave waits, still open.
     const front = async (b: typeof chrome): Promise<void> => {
       b.ws.send(JSON.stringify({ type: 'focused', tabs: tabs(5) }));
@@ -342,7 +353,7 @@ describe('createBrowserLink', () => {
     await front(chrome);
     expect(s.link.status().tabs).toBe(5);
     expect(s.logged.at(-1)).toBe('browser: connected from Google Chrome · 5 tabs');
-    expect(s.link.connection()).toMatchObject({ browser: 'Google Chrome', acts: true });
+    expect(s.link.connection()).toMatchObject({ browser: 'Google Chrome', acts: true, downloads: true });
     // The person picks Brave (asked which, 2026-09-24): it is driven, and Chrome in front no longer takes it back.
     expect(s.link.browsers()).toEqual(['Google Chrome', 'Brave']);
     expect(s.link.drive('Brave')).toBe(true);
@@ -398,18 +409,32 @@ describe('createBrowserLink', () => {
     await NEXT();
     before.ws.close();
     await before.closed;
-    const after = await extension(key.value.port, token, 3, { answer: pong, hello: { browser: 'Brave', started: Date.now() } });
+    const after = await extension(key.value.port, token, 3, { answer: pong, hello: { browser: 'Brave', started: Date.now(), woke: 'loaded again' } });
     await NEXT(GRACE_MS * 2);
     expect(s.link.status().state).toBe('connected');
     // The cockpit never heard of a disconnect; the log says it once, as what it was.
     expect(changes(s.seen)).toEqual(['disconnected:0', 'connected:3']);
     expect(s.logged.filter((l) => l.includes('disconnected'))).toEqual([]);
-    expect(s.logged.at(-1)).toMatch(/^browser: Brave reconnected in \d\.\d s · its worker \d\.\d s old$/u);
+    expect(s.logged.at(-1)).toMatch(/^browser: Brave reconnected in \d\.\d s · its worker \d\.\d s old, loaded again$/u);
     // A browser really gone is still said — once the grace is over.
     after.ws.close();
     await after.closed;
     await NEXT(GRACE_MS * 2);
     expect([s.link.status().state, s.logged.at(-1), changes(s.seen).at(-1)]).toEqual(['disconnected', 'browser: disconnected — the extension closed the socket', 'disconnected:0']);
+    await s.link.stop();
+  });
+
+  it('keeps the build an extension said it runs, and tells that one to load again', async () => {
+    const s = await pairedStand(), old = await extension(s.port, s.token(), 1);
+    await NEXT();
+    expect(s.link.connection()?.build).toBeUndefined();
+    const marked = await extension(s.port, s.token(), 1, { answer: () => null, hello: { browser: 'Brave', build: '0.1.0 · a', focused: true } });
+    await NEXT();
+    expect(s.link.connection()).toMatchObject({ browser: 'Brave', build: '0.1.0 · a' });
+    s.link.connection()?.reload();
+    await NEXT();
+    const reloads = (heard: readonly Said[]): number => heard.filter((m) => m['type'] === 'reload').length;
+    expect([reloads(marked.heard), reloads(old.heard)]).toEqual([1, 0]);
     await s.link.stop();
   });
 
@@ -427,7 +452,7 @@ describe('createBrowserLink', () => {
     // It answers the beats as the extension does: a stub that let them pass was dropped mid-case.
     const ext = await extension(s.port, s.token(), 1, (said) => (said['type'] === 'snapshot' ? { type: 'answer', id: said['id'], answer: { of: 'snapshot', refs: [], text: '', more: 0 } } : said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(1) } : null));
     await NEXT();
-    expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 300, snapshotChars: 8000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200, answerMs: 1300, paymentField: PAYMENT_FIELD, noPay: NO_PAY, inUse: [] });
+    expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 900, snapshotChars: 24_000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200, answerMs: 1300, paymentField: PAYMENT_FIELD, noPay: NO_PAY, inUse: [] });
     const snap = await s.link.ask({ type: 'snapshot', tabId: 7, filter: 'all' });
     expect(snap).toEqual({ ok: true, value: { of: 'snapshot', refs: [], text: '', more: 0 } });
     expect(ext.heard).toContainEqual({ type: 'snapshot', id: 1, tabId: 7, filter: 'all' });
@@ -452,12 +477,16 @@ describe('createBrowserLink', () => {
     const panel = await panelAt(s.port, token);
     await NEXT();
     expect(panel.heard).toEqual([{ type: 'line', text: 'merge?', options: ['y', 'n'], questionId: 'q1' }, { type: 'rows', rows: [] }]);
-    expect(calls).toEqual(['hello', 'status', 'board.list']);
+    expect(calls).toEqual(['hello', 'status', 'board.list', 'front.list', 'settings.get']);
+    // An extension on the same key counts the panels open beside it.
+    await extension(s.port, token, 1);
+    await NEXT();
+    expect(s.link.connection()?.panels()).toBe(1);
     expect(s.logged).toContain('panel: open');
     // A panel that cannot prove it knows the token is never seated.
     await expect(panelAt(s.port, 'wrong')).rejects.toThrow('refused');
     panel.ws.close();
-    await NEXT();
+    await expect.poll(() => s.link.connection()?.panels()).toBe(0);
     expect(s.logged).toContain('panel: closed');
     await s.link.stop();
     // A process with no front door says so, and closes.
@@ -577,12 +606,41 @@ describe('the host registration (T33, 2026-09-24)', () => {
   it('a browser that lets no extension in is told so plainly; the Chrome family gets the load step', () => {
     const ddg = browserOf('com.duckduckgo.macos.browser');
     expect(ddg).toEqual({ id: 'com.duckduckgo.macos.browser', name: 'DuckDuckGo', kind: 'none' });
-    expect(otherStep(ddg)).toMatch(/^DuckDuckGo lets no extension in, so Briefy cannot use its tabs and logins\. Briefy works in the Chrome family/u);
-    expect(otherStep(browserOf('com.brave.browser'))).toBeNull();
+    expect(otherStep(ddg, { browsers: [], opens: true })).toMatch(/^DuckDuckGo lets no extension in, so Briefy cannot use its tabs and logins\. Briefy works in the Chrome family[^]*Briefy's own window/u);
+    expect(otherStep(ddg, { browsers: [], opens: false })).toMatch(/one you are signed in to\.$/u);
+    expect(otherStep(browserOf('com.brave.browser'), null)).toBeNull();
     expect(browserOf('org.mozilla.firefox')?.kind).toBe('firefox');
     expect(browserOf('com.apple.Safari')?.kind).toBe('safari');
     expect(browserOf('company.thebrowser.Browser')?.name).toBe('Arc');
     expect(browserOf('com.example.unknown')).toBeNull();
+  });
+
+  it('says when the default browser was not found, and gives no steps where no browser was', () => {
+    const step = (id: string, browsers: readonly string[], opens = false): string => {
+      const opened: string[] = [];
+      const said = stepFor({ used: () => browserOf(id), openExtensions: () => { opened.push(id); return ''; } }, { open: true, found: { browsers, opens } });
+      return `${said}\nopened: ${String(opened.length)}`;
+    };
+    const arc = step('company.thebrowser.Browser', ['Brave Browser', 'Google Chrome']);
+    expect(arc).toMatch(/^Briefy's helper file is in place for Brave Browser and Google Chrome\.\nArc, your default browser, was not found in [^\n]+ run \/browser pair again, or use Brave Browser or Google Chrome\.\n/u);
+    expect(step('com.brave.browser', ['Brave Browser'])).not.toContain('was not found');
+    // One known only by its family is not called by the family's name.
+    const zen = step('app.zen-browser.zen', ['Brave Browser']);
+    expect(zen).toContain('Briefy does not look for your default browser');
+    expect(zen).toContain('open about:debugging#/runtime/this-firefox in your browser:');
+    expect(zen).not.toContain('Firefox');
+    // None found: no step, no page opened, and Briefy's own window only where there is one.
+    const none = step('com.brave.browser', []);
+    expect(none).toMatch(/^No browser that Briefy can connect to was found in [^\n]+ A browser goal needs one of them\.\nopened: 0$/u);
+    expect(step('com.brave.browser', [], true)).toContain('Until then a goal runs in Briefy\'s own window');
+    // Safari reads no helper file, so its step stands.
+    expect(step('com.apple.Safari', [])).toMatch(/^Briefy's extension is not on in Safari yet/u);
+  });
+
+  it('names a browser by its app on macOS and by what its program stands for on Linux', () => {
+    expect(browserNamed('/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', 'darwin')).toBe('Brave Browser');
+    expect(browserNamed('/usr/bin/google-chrome-stable', 'linux')).toBe('Google Chrome');
+    expect(browserNamed('/snap/bin/chromium', 'linux')).toBe('Chromium');
   });
 
   // 2026-11-27: the first start wrote a file into every browser's own folder, unasked, for people who never pair one.
@@ -631,7 +689,7 @@ describe('an extension loaded but not on the socket (2026-09-24)', () => {
       await extension(key.value.port, key.value.token, 1);
       await vi.waitFor(() => { expect(link.status().state).toBe('connected'); });
       const line = orError(await link.pair());
-      expect(line).toMatch(/^browser: connected · 1 tab · port \d+$/u);
+      expect(line).toMatch(/^browser: connected · 1 tab · port \d+\nBriefy's helper file is in place for Google Chrome\.$/u);
       from = 'both';
       expect(orError(await link.pair())).toBe(`${line}\n${twiceStep({ browser: 'Chrome', path: '/x/dist' })}`);
     } finally {

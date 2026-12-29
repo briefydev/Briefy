@@ -17,11 +17,11 @@ export const SITE = 'https://app.example/list';
 const LINE = /^(\S+) "([^"]*)" \[(e\d+)\](?: = "([^"]*)")?/u;
 
 /** `pays`: the refs whose press submits a payment field; `payment`: the page holds one. */
-export type Page = { url: string; lines: string[]; readonly pays?: readonly string[]; readonly payment?: true; /** The refs of rows inside an editor. */ readonly typed?: readonly string[]; /** The words of the row each ref stands in. */ rows?: Readonly<Record<string, string>> };
+export type Page = { url: string; lines: string[]; readonly pays?: readonly string[]; readonly payment?: true; /** The browser's error page. */ unread?: true; /** Rows the list had no room for. */ past?: string[]; /** The refs of rows inside an editor. */ readonly typed?: readonly string[]; /** The words of the row each ref stands in. */ rows?: Readonly<Record<string, string>> };
 /** What the page does with one act: it may change `page`, and says what it saw. */
-export type OnAct = (s: ActStep, page: Page) => Outcome | undefined;
+export type OnAct = (s: ActStep, page: Page) => (Outcome & Partial<Pick<Receipt, 'events'>>) | undefined;
 /** A move, or `late`: no answer came in time. */
-export type Script = { /** The acts that reached the goal before. */ readonly kept?: Kept; /** What the page has done by the time it is read again. */ readonly settled?: (page: Page) => void; readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
+export type Script = { /** What became of code an earlier goal left on the page. */ readonly left?: string; /** The browser reports what its pages save. */ readonly reportsFiles?: () => boolean; /** The acts that reached the goal before. */ readonly kept?: Kept; /** What the page has done by the time it is read again. */ readonly settled?: (page: Page) => void; readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
 
 const refsIn = (line: string, page: Page): readonly Ref[] => {
   const [, role = '', name = '', ref = '', value] = LINE.exec(line) ?? [];
@@ -31,7 +31,7 @@ const refsIn = (line: string, page: Page): readonly Ref[] => {
 };
 const lookOf = (page: Page): FullLook => {
   const refs = page.lines.flatMap((l) => refsIn(l, page));
-  return { kept: { tabId: 1, route: 0, routes: {}, refs, lines: [...page.lines], fingerprint: fingerprint(page.lines), ...(page.payment === undefined ? {} : { payment: page.payment }) }, diff: [], text: page.lines.join('\n'), title: 'Fixture', where: page.url, all: [...page.lines], fields: refs.flatMap(({ ref, role, name, value }): Field[] => (page.typed?.includes(ref) === true ? [{ ref, role, name, typed: true as const }] : value === undefined ? [] : [{ ref, role, name, value }])) };
+  return { kept: { tabId: 1, route: 0, routes: {}, refs, lines: [...page.lines], fingerprint: fingerprint(page.lines), ...(page.payment === undefined ? {} : { payment: page.payment }) }, diff: [], text: page.lines.join('\n'), title: 'Fixture', where: page.url, ...(page.unread === true ? { unread: true as const } : {}), all: [...page.lines, ...(page.past ?? [])], fields: refs.flatMap(({ ref, role, name, value }): Field[] => (page.typed?.includes(ref) === true ? [{ ref, role, name, typed: true as const }] : value === undefined ? [] : [{ ref, role, name, value }])) };
 };
 
 export type Played = { readonly ended: Ended; readonly said: readonly string[]; readonly sent: readonly (readonly ActStep[])[]; readonly cards: readonly PermissionRequest[]; readonly asked: readonly string[] };
@@ -49,7 +49,9 @@ export const played = async (script: Script): Promise<Played> => {
     run: () => Promise.resolve(err('the loop sends acts')),
     facts: () => [],
     close: () => undefined,
+    ...(script.left === undefined ? {} : { left: script.left }),
     downloaded: () => script.downloaded ?? [],
+    reportsFiles: () => script.reportsFiles?.() === true,
     look: () => { script.settled?.(page); return Promise.resolve(ok(lookOf(page))); },
     act: (steps) => {
       sent.push([...steps]);

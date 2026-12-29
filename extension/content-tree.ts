@@ -29,6 +29,9 @@ export type TreeMark = {
    *  null when the point hits the element itself, something within it, or something around it, which is a press a
    *  person could make. */
   readonly cover: (el: Element) => Element | null;
+  /** Every element within what the page says is open over it: a modal dialog, a popover, and what an opened control
+   *  opens. Such a thing often stands at the document's end. */
+  readonly onTop: () => ReadonlySet<Element>;
   /** Whether `b` is `a` or within it, shadow roots crossed: what `Node.contains` cannot say across one. */
   readonly holds: (a: Element, b: Element) => boolean;
   /** The page's rendered words: the light tree's (`innerText`), and each open shadow root's, host by host. */
@@ -138,6 +141,18 @@ export const installTree = (): void => {
     return over;
   };
 
-  const mark: TreeMark = { cover, children: under, each, texts, parentOf, at, holds, text, page, path: hopsOf };
+  const OPENED = '[aria-expanded="true"][aria-haspopup], [role="combobox"][aria-expanded="true"]';
+  const openedBy = (control: Element): readonly Element[] => {
+    const scope = control.getRootNode(), ids = `${control.getAttribute('aria-controls') ?? ''} ${control.getAttribute('aria-owns') ?? ''}`.split(/\s+/u).filter((id) => id !== '');
+    return scope instanceof Document || scope instanceof ShadowRoot ? ids.flatMap((id) => scope.getElementById(id) ?? []) : [];
+  };
+  const onTop = (): ReadonlySet<Element> => {
+    const out = new Set<Element>(), over: Element[] = [];
+    each(document, (el) => { if (el.matches('dialog:modal, [aria-modal="true"], :popover-open')) over.push(el); else if (el.matches(OPENED)) over.push(...openedBy(el)); });
+    for (const root of over) { out.add(root); each(root, (el) => { out.add(el); }); }
+    return out;
+  };
+
+  const mark: TreeMark = { cover, onTop, children: under, each, texts, parentOf, at, holds, text, page, path: hopsOf };
   Reflect.set(globalThis, MARK, mark);
 };

@@ -6,7 +6,7 @@ import { paths } from '../core/paths.js';
 import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { err, ok, type Result } from '../core/result.js';
-import { codeAct, dropAct, pasteAct, pointerAct, uploadAct, type Debug } from './hand-acts.js';
+import { dropAct, pasteAct, pointerAct, uploadAct, type Debug } from './hand-acts.js';
 import { chordOf, keysAct } from './hand-keys.js';
 import { runHand, type HandDeps } from './hand-run.js';
 import { handSaid, handStep } from './hand-steps.js';
@@ -29,6 +29,8 @@ const recorder = (o: { readonly results?: Record<string, Record<string, unknown>
   };
   return { debug, sent };
 };
+/** Hands no act here may use. */
+const UNASKED: Pick<HandDeps, 'code' | 'find' | 'picture'> = { find: () => Promise.reject(new Error('nothing is looked for')), code: () => Promise.reject(new Error('no code is run')), picture: () => Promise.reject(new Error('no picture is asked for')) };
 /** Every command of a pointer carried from one of the page's own draggables, the browser handing its drag over (`events`) or not. */
 const fromDraggable = async (events: Record<string, Record<string, unknown> | null>): Promise<readonly Sent[]> => {
   const r = recorder({ results: { 'Runtime.evaluate': { result: { value: true } } }, events });
@@ -169,15 +171,6 @@ describe('the browser\'s own hands', () => {
     expect(taken.sent.map((s) => s.method)).toEqual(['Runtime.evaluate']);
   });
 
-  it('reads back what code in the page returned, and what it threw', async () => {
-    const r = recorder({ results: { 'Runtime.evaluate': { result: { value: { n: 3 } } } } });
-    expect(await codeAct(r.debug, 'return {n: 3}')).toEqual(ok('the code returned: {"n":3}'));
-    expect(r.sent[0]?.params).toMatchObject({ awaitPromise: true, returnByValue: true, userGesture: true });
-    const threw = recorder({ results: { 'Runtime.evaluate': { exceptionDetails: { exception: { description: 'ReferenceError: x is not defined\n at …' } } } } });
-    const got = await codeAct(threw.debug, 'return x');
-    expect(got.ok ? '' : got.error).toBe('the code threw: ReferenceError: x is not defined');
-  });
-
   it('presses real keys: a chord\'s modifiers as flags, mod as the platform\'s command key, a character typed', async () => {
     expect(chordOf('ctrl+shift+k', { mac: false })).toEqual(ok({ modifiers: 10, key: { key: 'k', code: 'KeyK', keyCode: 75, text: 'k' } }));
     expect(chordOf('mod+z', { mac: true }).ok && chordOf('mod+z', { mac: true })).toMatchObject({ value: { modifiers: 4 } });
@@ -209,7 +202,7 @@ describe('the browser\'s own hands', () => {
       },
       scroll: () => { scrolled += 1; return Promise.resolve(); },
       mac: true,
-      picture: () => Promise.reject(new Error('no picture is asked for')),
+      ...UNASKED,
     };
     expect(await runHand(deps, { step: 'upload', ref: 'e3', files: [cv] })).toEqual(ok('the file picker took cv.pdf'));
     expect(scrolled).toBe(1);
@@ -232,7 +225,7 @@ describe('the browser\'s own hands', () => {
     await symlink(key, link);
     // Refused before a box is asked for or a byte is read: nothing reaches the page.
     const r = recorder();
-    const deps: HandDeps = { debug: r.debug, boxes: () => Promise.reject(new Error('no box is asked for')), scroll: () => Promise.resolve(), mac: true, picture: () => Promise.reject(new Error('no picture is asked for')) };
+    const deps: HandDeps = { debug: r.debug, boxes: () => Promise.reject(new Error('no box is asked for')), scroll: () => Promise.resolve(), mac: true, ...UNASKED };
     for (const files of [[key], [link], [join('~', '.ssh', 'id_rsa')], [join('~', '.aws', 'credentials')], [join('~', 'Documents', 'tax.pdf')]]) {
       const got = await runHand(deps, { step: 'upload', ref: 'e3', files });
       expect(got.ok ? '' : got.error).toMatch(/: the jail keeps it from every worker, and Briefy reads none of those into a page — attach it by hand$/u);

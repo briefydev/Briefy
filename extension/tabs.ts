@@ -10,8 +10,13 @@
 // answers (`awake.ts`): a hidden tab of Briefy's draws like a shown one while a caller works in it. With no normal
 // window to put it in, a tab still gets a window of its own.
 import { hasGroups } from './can.js';
+import { isRecord } from './page.js';
+import { dropTrusted } from './trusted.js';
+import { within } from '../src/core/time.js';
 
 const BLANK = 'about:blank';
+/** How long Chrome gets to close a tab, with its debugger on and then without. */
+const REMOVED_MS = 2000;
 export const NO_TAB = -1;
 /** The one tab a `navigate` with no caller lands in: a test's, a hand's from the panel. */
 const NOBODY = '';
@@ -160,12 +165,29 @@ export const shown = async (tabId: number): Promise<void> => {
   if (tab?.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => null);
 };
 
+/** The panel's "Show tab": whether a tab is Briefy's, and with `show` that tab brought in front. */
+export const answersTabs = (): void => {
+  chrome.runtime.onMessage.addListener((m: unknown, _sender, answer: (yes: boolean) => void) => {
+    if (!isRecord(m) || m['type'] !== 'briefys-tab' || typeof m['tabId'] !== 'number') return false;
+    const tabId = m['tabId'], ours = isBriefys(tabId);
+    if (ours && m['show'] === true) void shown(tabId);
+    answer(ours);
+    return false;
+  });
+};
+
 /** A tab of Briefy's closed when its caller is done — named by the tab or by the caller; a tab of the user's is
  *  never touched. The group goes with its last tab. What comes back is the tab shut, or null for none. */
 export const closeTab = async (o: { readonly tabId?: number | undefined; readonly caller?: string | undefined }): Promise<number | null> => {
   const tabId = o.tabId ?? readers.get(o.caller ?? NOBODY);
   if (tabId === undefined || !mine.has(tabId)) return null;
-  await chrome.tabs.remove(tabId).catch(() => undefined);
+  const removed = (): Promise<unknown> => chrome.tabs.remove(tabId).catch(() => undefined);
+  // The debugger answers a page that asks whether to leave it, so it stays on for that. With it on, Chrome waits for
+  // ever for a page that answers nothing.
+  if ((await within(removed().then(() => true), REMOVED_MS)) === null) {
+    await dropTrusted(tabId);
+    await within(removed(), REMOVED_MS);
+  }
   forgetOurs(tabId);
   return tabId;
 };

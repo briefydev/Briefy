@@ -1,6 +1,6 @@
 // The chat in the CLI's whole harness (task row 99): its own tools behind Briefy's dial, its calls drawn in Briefy's
 // words, the never-rules on every call, and Briefy's own tools left to Briefy's dispatcher.
-import type { CanUseTool, HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, HookCallback, HookInput, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -32,6 +32,25 @@ const pre = (tool: string, input: Record<string, unknown>, id: string): HookInpu
 const run = (hook: HookCallback | undefined, input: HookInput): ReturnType<HookCallback> => hook?.(input, undefined, { signal: new AbortController().signal }) ?? Promise.resolve({});
 
 describe('wholeHarness', () => {
+  it('ends the turn on a result that was the whole answer, only where the model made no other call with it', async () => {
+    const wrote = (id: string): unknown => ({ type: 'assistant', parent_tool_use_id: null, message: { id: 'm1', content: [{ type: 'tool_use', id, name: 'mcp__briefy__browser', input: {} }] } });
+    const answered = (id: string): unknown => ({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'read' }] } });
+    const WHOLE = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } };
+    const ended = async (text: string | null, ...stream: readonly unknown[]): Promise<readonly unknown[]> => {
+      const { options, heard, reply } = wholeHarness({ ...heardDoor().door, answered: () => text }, '', '/repo');
+      for (const m of stream) heard(m as SDKMessage);
+      const said = await run(options.hooks?.PostToolUse?.[0]?.hooks[0], { ...pre('mcp__briefy__browser', {}, 'u1'), hook_event_name: 'PostToolUse', tool_response: '' } as HookInput);
+      return ['continue' in said ? said.continue : true, reply?.(), reply?.()];
+    };
+    const goesOn = [true, null, null];
+    expect(await ended('It is saved.', wrote('u1'), WHOLE)).toEqual([false, 'It is saved.', null]);
+    expect(await ended('It is saved.', wrote('u1'), wrote('u2'), WHOLE)).toEqual(goesOn);
+    expect(await ended('It is saved.', wrote('u2'), wrote('u1'), WHOLE, answered('u2'))).toEqual(goesOn);
+    // A second call may still be on its way.
+    expect(await ended('It is saved.', wrote('u1'))).toEqual(goesOn);
+    expect(await ended(null, wrote('u1'), WHOLE)).toEqual(goesOn);
+  });
+
   it('has its after-call hook forwarded to the installed CLI under an id of its own', () => {
     const { options } = wholeHarness(heardDoor().door, '', '/repo');
     const ids = (o: Parameters<typeof claudeControls>[0]): readonly string[] => Object.keys(claudeControls(o).hooks?.['PostToolUse']?.[0]?.callbacks ?? {});

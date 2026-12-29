@@ -10,10 +10,10 @@ import type { Trees } from './tree.js';
 
 /** A screen as the driver sees it after a look: the tree kept under its route, the diff from the look before,
  *  the words, and where it is — a URL, or an app and the view in front. */
-export type Look = { readonly kept: ReturnType<Trees['took']>['kept']; readonly diff: readonly string[]; readonly text: string; readonly title: string; readonly where: string };
+export type Look = { readonly kept: ReturnType<Trees['took']>['kept']; readonly diff: readonly string[]; readonly text: string; readonly title: string; readonly where: string; /** Every row of the screen, those the list had no room for among them, where the hands say it. */ readonly all?: readonly string[] };
 /** How a run ended: how many steps completed — every one, or the count before the one that failed — and why it
  *  stopped (`''` when it did not). */
-export type Ran = { readonly done: number; readonly error: string; /** The failed step's original target was refused before input. */ readonly needsObservation?: true | undefined };
+export type Ran = { readonly done: number; readonly error: string; /** The failed step's original target was refused before input. */ readonly needsObservation?: true | undefined; /** The failed step had begun, so its input may have reached the page. */ readonly sent?: true | undefined };
 
 export type Hands = {
   readonly where: () => string;
@@ -29,6 +29,8 @@ export type Hands = {
   /** Every file the screen saved since the hands were opened, by its path: what the goal may put elsewhere
    *  (`gate.ts`). Hands that save none leave it out. */
   readonly downloaded?: () => readonly string[];
+  /** Whether a file it saves would be reported: without that, none reported says nothing. */
+  readonly reportsFiles?: () => boolean;
   /** Every picture of the screen kept since the hands were opened, by its path, oldest first. Hands that take none
    *  leave it out. */
   readonly pictures?: () => readonly string[];
@@ -60,9 +62,10 @@ export type Outcome =
   | { readonly outcome: 'held' | 'failed' | 'unknown'; readonly why: string };
 
 /** What came with an act: another document or tab, which ends the batch as a dialog does; a route changed inside the
- *  document and a file saved, which do not. */
+ *  document and a file saved, which do not. `anew`: the same page, whose rows have new refs, which ends it too. */
 export type ActEvent =
   | { readonly kind: 'page' | 'tab' | 'route'; readonly url: string }
+  | { readonly kind: 'anew' }
   | { readonly kind: 'dialog'; readonly type: DialogKind; readonly text: string }
   | { readonly kind: 'download'; readonly name: string; readonly path?: string | undefined };
 
@@ -76,13 +79,14 @@ export type Receipt = Outcome & { readonly step: ActStep; readonly events: reado
 export type FullLook = Look & { readonly all: readonly string[]; readonly fields: readonly Field[]; /** The browser's error page, or one nothing can be read of: the lines are Briefy's word on it. */ readonly unread?: true };
 
 /** A batch's answer. It stops at a `failed`, a `held`, an `unknown` that broke off, a `not as expected`, a press with
- *  `nothing changed`, another document or tab, and a dialog: the steps after the last receipt were not run. `page` is
- *  for the reader, every line after a new document or tab and else only what changed; `look` is the same screen for
- *  code. `pictures` are kept files, whose x and y are the CSS pixels a pointer step takes. `lost` says why the hands
- *  went during the batch: the receipts still stand, and `look` is the last one read. */
+ *  `nothing changed` (`gate.ts mayChangeNothing` says which may), another document or tab, and a dialog: the steps after
+ *  the last receipt were not run. `page` is for the reader, every line after a new document or tab and else only what
+ *  changed; `look` is the same screen for code. `pictures` are kept files, whose x and y are the CSS pixels a pointer
+ *  step takes. `lost` says why the hands went during the batch: the receipts still stand, and `look` is the last one
+ *  read. */
 export type Acted = {
   readonly receipts: readonly Receipt[];
-  readonly page: { readonly full: boolean; readonly lines: readonly string[]; /** How many more lines changed among those the caps left out of `lines`. */ readonly past?: number | undefined };
+  readonly page: { readonly full: boolean; readonly lines: readonly string[]; /** How many more lines changed among those the caps left out of `lines`. */ readonly past?: number | undefined; /** Rows that stood past the caps and are listed now, with nothing else changed on them. */ readonly risen?: number | undefined };
   readonly look: FullLook;
   readonly pictures: readonly string[];
   readonly lost?: string | undefined;
@@ -96,20 +100,6 @@ export type ActingHands = Omit<Hands, 'look'> & {
   readonly look: (o?: { readonly find?: string | undefined }) => Promise<Result<FullLook, string>>;
   /** How long they waited so far for a browser that went away, which is no time of the goal's. */
   readonly awayMs?: () => number;
+  /** What became of code an earlier goal left running on this screen, for the first message. */
+  readonly left?: string;
 };
-
-/** The hands, telling `stepping` each batch before it runs. */
-export const told = (h: Hands, tell: ((steps: readonly PlanStep[]) => void) | undefined): Hands =>
-  tell === undefined
-    ? h
-    : {
-        ...h,
-        navigate: (url) => {
-          tell([{ step: 'navigate', url }]);
-          return h.navigate(url);
-        },
-        run: (steps, basis) => {
-          tell(steps);
-          return h.run(steps, basis);
-        },
-      };

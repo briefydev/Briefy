@@ -9,7 +9,8 @@ import { attempt } from '../core/result.js';
 
 /** What a browser can take: the Chrome family's extension, Firefox's, Safari's, or none at all. */
 type BrowserKind = 'chromium' | 'firefox' | 'safari' | 'none';
-export type PersonBrowser = { readonly id: string; readonly name: string; readonly kind: BrowserKind };
+/** `family`: a browser Briefy knows only as one of the kind its `name` says, and looks for nowhere. */
+export type PersonBrowser = { readonly id: string; readonly name: string; readonly kind: BrowserKind; readonly family?: true };
 
 /** Known browsers by the id the system keeps for them — a macOS bundle id, a Linux desktop file — lower case. */
 const KNOWN: readonly (readonly [RegExp, string, BrowserKind])[] = [
@@ -24,14 +25,18 @@ const KNOWN: readonly (readonly [RegExp, string, BrowserKind])[] = [
   [/^com\.operasoftware\.opera|^opera/u, 'Opera', 'chromium'],
   [/^ai\.perplexity\.comet/u, 'Comet', 'chromium'],
   [/^org\.chromium\.chromium|^chromium/u, 'Chromium', 'chromium'],
-  [/^org\.mozilla\.|^firefox|^app\.zen-browser|^librewolf|^net\.waterfox/u, 'Firefox', 'firefox'],
+  [/^org\.mozilla\.|^firefox/u, 'Firefox', 'firefox'],
   [/^com\.apple\.safari/u, 'Safari', 'safari'],
   [/^com\.duckduckgo\./u, 'DuckDuckGo', 'none'],
 ];
 
+/** Browsers made from Firefox: they take its add-on, and each has a name of its own. */
+const FROM_FIREFOX = /^app\.zen-browser|^librewolf|^net\.waterfox/u;
+
 /** A browser by its system id: its name and what it can take; an id nobody knows is its own name, kind unknown. */
 export const browserOf = (id: string): PersonBrowser | null => {
   const low = id.toLowerCase();
+  if (FROM_FIREFOX.test(low)) return { id: low, name: 'Firefox', kind: 'firefox', family: true };
   const hit = KNOWN.find(([re]) => re.test(low));
   return hit === undefined ? null : { id: low, name: hit[1], kind: hit[2] };
 };

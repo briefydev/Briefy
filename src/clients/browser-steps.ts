@@ -16,19 +16,22 @@ export const loadStep = (opened: string, installed: Installed | null = null): st
   return `Briefy's extension is not in ${where} yet, so Briefy cannot use your tabs and logins. One-time step, about twenty seconds — ${first}:\n  1. turn on “Developer mode” (the switch at the top right)\n  2. click “Load unpacked”\n  3. choose the folder ${EXTENSION_DIR}\nIt pairs itself from there; nothing to type.`;
 };
 
+/** Said only where Briefy has a browser to open that window in. */
+const OWN_WINDOW = 'Until then a goal runs in Briefy\'s own window, signed in to nothing.';
+
 /** The step for a person whose browser takes no Chrome extension: what it takes instead, or — a browser that lets no
  *  extension in — that plainly, and never a window of Briefy's signed in to nothing passed off as theirs. Null for the
  *  Chrome family, whose step is `loadStep`. */
-export const otherStep = (b: PersonBrowser | null): string | null => {
+export const otherStep = (b: PersonBrowser | null, found: Registered | null): string | null => {
   if (b?.kind !== 'none') return null;
-  return `${b.name} lets no extension in, so Briefy cannot use its tabs and logins. Briefy works in the Chrome family (Chrome, Brave, Edge, Arc, Vivaldi, Opera), in Firefox and in Safari — use it in one you are signed in to. Until then a goal runs in Briefy's own window, signed in to nothing.`;
+  return `${b.name} lets no extension in, so Briefy cannot use its tabs and logins. Briefy works in the Chrome family (Chrome, Brave, Edge, Arc, Vivaldi, Opera), in Firefox and in Safari — use it in one you are signed in to.${found?.opens === true ? ` ${OWN_WINDOW}` : ''}`;
 };
 
 /** Firefox's one load step: its own build, loaded where Firefox loads an add-on it has not had signed — which it
  *  forgets when it quits, until the add-on is signed. */
-export const firefoxStep = (opened: string): string => {
-  const first = opened === '' ? 'open about:debugging#/runtime/this-firefox in Firefox' : 'its debugging page is already open in Firefox';
-  return `Briefy's add-on is not in Firefox yet, so Briefy cannot use your tabs and logins. One step, about ten seconds — ${first}:\n  1. click “Load Temporary Add-on…”\n  2. choose ${join(FIREFOX_DIR, 'manifest.json')}\nIt pairs itself from there. Firefox forgets a temporary add-on when it quits — load it again then, until Briefy's add-on is signed.`;
+export const firefoxStep = (opened: string, name = 'Firefox'): string => {
+  const first = opened === '' ? `open about:debugging#/runtime/this-firefox in ${name}` : `its debugging page is already open in ${name}`;
+  return `Briefy's add-on is not in ${name} yet, so Briefy cannot use your tabs and logins. One step, about ten seconds — ${first}:\n  1. click “Load Temporary Add-on…”\n  2. choose ${join(FIREFOX_DIR, 'manifest.json')}\nIt pairs itself from there. ${name === 'Firefox' ? name : 'The browser'} forgets a temporary add-on when it quits — load it again then, until Briefy's add-on is signed.`;
 };
 
 /** The same folder, whichever way it is spelled: a trailing slash is no other place. The run is matched from its
@@ -58,12 +61,40 @@ export const safariStep = (opened: string): string => {
   return `Briefy's extension is not on in Safari yet, so Briefy cannot use your tabs and logins. One step, about twenty seconds — ${first}, then:\n  1. Safari → Settings → Extensions: tick “Briefy Extension”\n  2. on its card, “Edit Websites…” → “Allow” for every website\nIt pairs itself from there. No Briefy app yet? \`npm run build:safari -- --install\` builds and opens it.`;
 };
 
+/** What `/browser pair` registered: the browsers found here, by name. `opens`: Briefy has a browser to open a window
+ *  of its own in, found here or not. */
+export type Registered = { readonly browsers: readonly string[]; readonly opens: boolean };
+
+const listed = (names: readonly string[], type: 'conjunction' | 'disjunction'): string => new Intl.ListFormat('en', { type }).format(names);
+/** Where browsers are looked for, and how one gets there. */
+const LOOKED = process.platform === 'darwin' ? { in: 'Applications', put: 'Move it there' } : { in: '/usr/bin', put: 'Install it there' };
+
+export const inPlace = (found: Registered | null): string => (found === null || found.browsers.length === 0 ? '' : `Briefy's helper file is in place for ${listed(found.browsers, 'conjunction')}.`);
+/** The user's own browser where it is not among those found: one elsewhere may still read a folder that was written. */
+const missing = (used: PersonBrowser | null, found: Registered): string => {
+  if (used === null || (used.kind !== 'chromium' && used.kind !== 'firefox')) return '';
+  const others = listed(found.browsers, 'disjunction');
+  if (used.family === true) return `Briefy does not look for your default browser, so it may not reach it. If it does not connect, use ${others}.`;
+  if (found.browsers.some((name) => name.startsWith(used.name))) return '';
+  return `${used.name}, your default browser, was not found in ${LOOKED.in}, so Briefy may not reach it. ${LOOKED.put} and run /browser pair again, or use ${others}.`;
+};
+const noneFound = ({ opens }: Registered): string =>
+  `No browser that Briefy can connect to was found in ${LOOKED.in}. Install Chrome, Brave, Edge, Arc, Vivaldi, Opera or Firefox there and run /browser pair again. ${opens ? OWN_WINDOW : 'A browser goal needs one of them.'}`;
+
 type Steps = { readonly used?: () => PersonBrowser | null; readonly openFirefox?: () => string; readonly openSafari?: () => string; readonly openExtensions?: () => string; readonly installed?: () => Installed | null };
 /** A page opened for the step when `open`, by whoever opens it: the browser it opened in, or ''. */
 const openedBy = (open: (() => string) | undefined, o: { readonly open: boolean }): string => (o.open && open !== undefined ? open() : '');
-export const stepFor = (d: Steps, o: { readonly open: boolean }): string => {
-  const used = d.used?.() ?? null;
+export const stepFor = (d: Steps, o: { readonly open: boolean; readonly found: Registered | null }): string => {
+  const used = d.used?.() ?? null, { found } = o;
+  if (found === null) return ownStep(d, used, o);
+  if (found.browsers.length > 0) return [inPlace(found), missing(used, found), ownStep(d, used, o)].filter((line) => line !== '').join('\n');
+  // Safari takes its extension from the Briefy app and reads no helper file.
+  return used?.kind === 'safari' || used?.kind === 'none' ? ownStep(d, used, o) : noneFound(found);
+};
+const ownStep = (d: Steps, used: PersonBrowser | null, o: { readonly open: boolean; readonly found: Registered | null }): string => {
+  // Its page is opened in Firefox itself, so for a browser made from it the user opens it.
+  if (used?.family === true) return firefoxStep('', 'your browser');
   if (used?.kind === 'firefox') return firefoxStep(openedBy(d.openFirefox, o));
   if (used?.kind === 'safari') return safariStep(openedBy(d.openSafari, o));
-  return otherStep(used) ?? loadStep(openedBy(d.openExtensions, o), d.installed?.() ?? null);
+  return otherStep(used, o.found) ?? loadStep(openedBy(d.openExtensions, o), d.installed?.() ?? null);
 };

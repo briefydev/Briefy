@@ -120,6 +120,12 @@ describe('the repo’s explicit CLI chat choice', () => {
     vi.spyOn(state, 'stateNow').mockResolvedValue('state bytes');
   };
   const scriptedCandidate = (id: string, stream: Provider['stream']): providers.Candidate => ({ ...offlineCandidate(), id, open: () => ({ ...model([]), stream }) });
+  /** One whole answer of a model. */
+  const answered = async function* (): ReturnType<Provider['stream']> {
+    await Promise.resolve();
+    yield { type: 'delta', text: 'answered' };
+    yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+  };
   /** The installed CLI `id` the only front, its turn one call of `name` with `input`, then done. */
   const callingOnce = (id: string, name: string, input: Readonly<Record<string, unknown>>): void => {
     installedCli();
@@ -851,6 +857,21 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await waiting)).toBe('Chat choice cancelled');
   });
 
+  // The turn that starts late has no other event until then: its sender could neither name nor stop it.
+  it('names a line’s turn to its sender as the turn comes, before anything it waits for, and only a line sent under a name', async () => {
+    const a = choosing(), named: unknown[] = [];
+    a.h.bus.subscribe((e) => { if (e.type === 'turn.doing' && e.ref !== undefined) named.push([e.turnId, e.ref, e.before]); });
+    const waiting = a.front.run('why is the sky blue', { ref: 'line-1' });
+    await cardRaised(a);
+    expect(named).toEqual([['t1', 'line-1', true]]);
+    expect(a.front.cancel(undefined, 't1')).toBe(true);
+    await waiting;
+    void a.front.run('and the sea');
+    await cardRaised(a);
+    expect(named).toHaveLength(1);
+    a.front.cancel();
+  });
+
   it('ends a phone’s turn and runs none of its waiting lines once the phone is cut off, and no other line', async () => {
     const a = choosing(), phone = new AbortController(), other = new AbortController(), by = { door: 'remote', from: PHONE_FROM, sender: 'phone', signal: phone.signal } as const;
     const running = a.front.run('why is the sky blue', by);
@@ -1014,6 +1035,69 @@ describe('the repo’s explicit CLI chat choice', () => {
     // A server `/model add` wrote that did not answer is a failed line, not an answer (`briefy say` exited 0 on it).
     const added = await front.run('/model add box http://127.0.0.1:9/v1');
     expect([added.ok, turnText(added)]).toEqual([false, 'not added']);
+  });
+
+  /** A chat whose CLI is chosen for this folder, so no line waits on the card that asks for one. */
+  const chosenOn = (first: string): ReturnType<typeof chat> => chat(liveConfig({ ...DEFAULT_CONFIG, front: first, roles: { '/a': { front: first } } }, () => Promise.resolve()), '/a', undefined, { more: { answers: () => Promise.resolve(ok(1)) } });
+
+  it('makes a queued choice in its turn among the lines, ending no answer and leaving no line of its own', async () => {
+    const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const, began = Promise.withResolvers<undefined>(), released = Promise.withResolvers<undefined>(), asked: (readonly [string, boolean])[] = [];
+    available([], first);
+    vi.mocked(providers.candidates).mockReturnValue([first, second].map((id) => scriptedCandidate(id, async function* (_req, signal) {
+      began.resolve(undefined);
+      await released.promise;
+      asked.push([id, signal?.aborted === true]);
+      yield* answered();
+    })));
+    const { front, h } = chosenOn(first);
+    const running = front.run('one');
+    await began.promise;
+    const before = front.run('two'), chosen = front.select(second, { queued: true }), after = front.run('three');
+    expect(front.candidate).toBe(first);
+    released.resolve(undefined);
+    expect((await Promise.all([running, before, after])).map(turnText)).toEqual(['answered', 'answered', 'answered']);
+    expect((await chosen).ok).toBe(true);
+    expect(asked).toEqual([[first, false], [first, false], [second, false]]);
+    expect(h.seen.flatMap((e) => (e.type === 'turn.started' ? [e.input] : []))).toEqual(['one', 'two', 'three']);
+    expect((await front.select('none:such', { queued: true })).ok).toBe(false);
+  });
+
+  it('keeps the chat open until its answer is whole where another model is chosen behind it', async () => {
+    const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const, began = Promise.withResolvers<undefined>(), released = Promise.withResolvers<undefined>(), closed = Promise.withResolvers<undefined>();
+    available([], first);
+    // A chat closed while it answers ends there, as a CLI's process does.
+    const open = (): Provider => ({ ...model([]), close: () => { closed.resolve(undefined); return Promise.resolve(); }, async *stream() {
+      yield { type: 'delta', text: 'half' };
+      began.resolve(undefined);
+      await Promise.race([released.promise, closed.promise.then(() => { throw new Error('the chat was closed'); })]);
+      yield { type: 'delta', text: ' and half' };
+      yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+    } });
+    vi.mocked(providers.candidates).mockReturnValue([{ ...offlineCandidate(), id: first, open }, { ...offlineCandidate(), id: second, open: () => model([]) }]);
+    const { front } = chosenOn(first);
+    const running = front.run('one');
+    await began.promise;
+    const chosen = front.select(second, { queued: true });
+    released.resolve(undefined);
+    expect([turnText(await running), (await chosen).ok, front.candidate]).toEqual(['half and half', true, second]);
+  });
+
+  it.each([['one of its options', 0], ['a model it does not list', 1]] as const)('takes a queued choice of %s as the answer to the choice card a line waits on', async (_what, at) => {
+    const asked: string[] = [], ids = ['codex-native-thread:cli', 'openai-api:gpt-5-nano'] as const, id = ids[at];
+    available([]);
+    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), a = { ...chat(settings, '/a', undefined, { more: { answers: () => Promise.resolve(ok(1)) } }), requests: [], settings };
+    vi.mocked(providers.candidates).mockReturnValue(ids.map((row) => ({ ...scriptedCandidate(row, async function* () {
+      asked.push(row);
+      yield* answered();
+    }), short: row === ids[0] ? 'Codex · installed CLI' : 'nano' })));
+    const waiting = a.front.run('why is the sky blue');
+    await cardRaised(a);
+    expect(a.h.asker.pending()[0]?.options).toEqual(['Codex · installed CLI']);
+    expect((await a.front.select(id, { queued: true })).ok).toBe(true);
+    expect([turnText(await waiting), asked, a.front.candidate, a.settings.config().roles]).toEqual(['answered', [id], id, { '/a': { front: id } }]);
+    // The card is closed with the name of what was chosen; then the user's line begins, the only one in the chat.
+    expect(a.h.asker.pending()).toEqual([]);
+    expect(a.h.seen.flatMap((e) => (e.type === 'question.answered' ? [e.answer] : e.type === 'turn.started' ? [e.input] : []))).toEqual([at === 0 ? 'Codex · installed CLI' : 'nano', 'why is the sky blue']);
   });
 
   // After its clock the pick said a loading local model had not answered, and never said it again once it did.

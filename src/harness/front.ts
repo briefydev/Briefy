@@ -10,7 +10,7 @@ import { cancellationSignal, cardStop, onAbort, withinStop, withoutCancellation 
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Role } from './roles.js';
 import { rowsNamed, taskIn } from '../memory/store.js';
-import { calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
+import { answersChoice, calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
 import { onSandboxed, refitOnKeys, stopPlanChat } from './front-refit.js';
 import { asYouIn, candidates, keyGate, keysIn, legacyCandidates, type Candidate, type CandidateContext } from '../providers/index.js';
 import { acpInstallation } from '../providers/acp.js';
@@ -106,7 +106,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 
   readonly loginStatus: () => Promise<Readonly<Record<string, CliLogin>>>;
   /** Switch the live front; history starts over on the new path. */
   /** `fresh`: reopen even the login that already answers — after a sign-in, the old session is the lapsed one. */
-  readonly select: (id: string, o?: { readonly fresh?: boolean; readonly unasked?: boolean }) => Promise<Result<string, string>>;
+  readonly select: (id: string, o?: { readonly fresh?: boolean; readonly unasked?: boolean; readonly queued?: boolean }) => Promise<Result<string, string>>;
   /** **A new conversation** (task row 104): `/clear`, or this folder leaving the sidebar. The turn in flight stops; the
    *  same model opens a new thread with nothing carried, and `chat.cleared` marks where the conversation now starts —
    *  what the transcript, the recap and the guess read from. Resolves once the mark is said. */
@@ -211,7 +211,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // A key kept, switched or forgotten (task row 109): the chat settles on a model it can run, at its next quiet moment.
   const unkeyed = refitOnKeys({ available, current: () => session.candidate.id, preferred: () => exact() ? (o.roles().front ?? null) : preferred(), keepChat, setup: { planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) }, run: (work) => lane.run(work), apply: async (fit) => { await session.provider.close(); open(session, fit.to, o.keys?.because() ?? fit.reason); } });
   const selection = { cancelled: () => inFlight?.signal.aborted === true, current: () => session.candidate.id, available, keep: (id: string) => exact() ? o.chooseRole('front', id) : o.remember(id), apply: (next: Candidate, reason: string) => moved(session, next, reason) };
-  const transport = cliChoice({ ...selection, ready, saved: () => o.roles().front, preferred, lent: () => o.keys?.lent() ?? null, ...(o.chat === undefined ? {} : { chat: { ...o.chat, legacy, planOff: () => o.auth.sessionLogin && !planChatChoice(o.chat, o.preferred)() } }), ask: (text, options) => inFlight?.signal.aborted === true ? Promise.reject(new Error('Chat choice cancelled')) : asker.ask(text, options, { turnId, stopsWithTurn: turnKey(turnId) }).then((answer) => {
+  const transport = cliChoice({ ...selection, ready, saved: () => o.roles().front, preferred, lent: () => o.keys?.lent() ?? null, ...(o.chat === undefined ? {} : { chat: { ...o.chat, legacy, planOff: () => o.auth.sessionLogin && !planChatChoice(o.chat, o.preferred)() } }), answers: (id, answer) => asker.answer(id, answer), ask: (text, options, id) => inFlight?.signal.aborted === true ? Promise.reject(new Error('Chat choice cancelled')) : asker.ask(text, options, { turnId, stopsWithTurn: turnKey(turnId), ...(id === undefined ? {} : { id }) }).then((answer) => {
     if (!ownAnswer(answer) || inFlight?.signal.aborted === true) throw new Error('Chat choice cancelled');
     return answer;
   }), select: (id) => front.select(id) });
@@ -254,8 +254,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     } finally { offActed(); uncut(); telling.ended({ ok: answered }); if (toolStop === stop) finish(); }
   };
   /** A new turn: its id, whose it is, the line it answers and where it was typed — set together (row 1). */
-  const begin = (kind: TurnKind, line: string, door: Door, by: { readonly owner?: string | undefined; readonly from?: string | undefined; readonly here?: boolean | undefined; readonly terminal?: TerminalEnvironment | undefined; /** A phone's line began it, or the work it is about. */ readonly phone?: boolean | undefined; /** Its phone's pairing. */ readonly cut?: AbortSignal | undefined; /** Why a turn of the chat's own is not the person's (`ownWork why`). */ readonly why?: string | undefined } = {}): void => {
-    turnId = `t${String(n += 1)}`;
+  const begin = (kind: TurnKind, line: string, door: Door, by: { /** The sender's name for the line. */ readonly ref?: string | undefined; readonly owner?: string | undefined; readonly from?: string | undefined; readonly here?: boolean | undefined; readonly terminal?: TerminalEnvironment | undefined; /** A phone's line began it, or the work it is about. */ readonly phone?: boolean | undefined; /** Its phone's pairing. */ readonly cut?: AbortSignal | undefined; /** Why a turn of the chat's own is not the person's (`ownWork why`). */ readonly why?: string | undefined } = {}): void => {
+    turnId = `t${String(n += 1)}`; if (by.ref !== undefined) o.bus.emit({ type: 'turn.doing', turnId, text: '', before: true, ref: by.ref });
     [turnKind, turnLine, turnDoor, toolOwner, turnFrom, turnHere, turnTerminal, turnWhy, turnPhone, turnCut] = [kind, line, door, by.owner ?? randomUUID(), by.from === undefined ? {} : { from: by.from }, by.here === true, by.here === true ? by.terminal : undefined, by.why, by.phone === true, by.cut];
   };
   const wake = createWake({ bus: o.bus, push: (input, routine, news, each) => front.wake(input, { routine, news, each }), by: told.by, taskOf: (id) => taskIn(o.store, id) ?? null, stands: (id) => { const rows = rowsNamed(o.store, id); return standsOf(rows.at(-1), { takes: fullAutoOn(o.tasks), shut: goalShut(rows[0]) !== null }); } });
@@ -318,7 +318,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       }
       return answered((turn) => lane.line(opts.signal, turn, { input, from: opts.from }), async () => {
         if (cut?.aborted === true) return err(CUT_OFF);
-        begin(kind, input, doorOf(opts), { owner: opts.toolOwner, from: opts.from, here: opts.here, terminal: opts.terminal, phone: opts.sender === 'phone', cut });
+        begin(kind, input, doorOf(opts), { ref: opts.ref, owner: opts.toolOwner, from: opts.from, here: opts.here, terminal: opts.terminal, phone: opts.sender === 'phone', cut });
         if (input.startsWith('!')) return shells.run({ turnId, input, door: turnDoor, ...turnFrom });
         if (kind === 'command') return local(o, turnId, { kind, input, ...turnFrom, answer: () => commandOn(raisedBy(owned(o, undefined, caller.request), { turnId }), input, turnDoor, { here: turnHere, terminal: turnTerminal, sender: opts.sender, turn: turnId }) });
         return shells.carried((lead) => onModel(kind, input, { tab: opts.context, lead, cut, ...(caller.request === undefined ? {} : { parent: caller.request }) }));
@@ -380,7 +380,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     }),
     candidates: () => available().map((c) => c.id),
     aside: (taskId) => asideFor(session, taskId),
-    list: () => listCandidates(available()).map((c) => ({ id: c.id, model: c.model, mark: c.mark, short: c.short, quota: c.quota, priced: c.priced, selected: c.id === session.candidate.id })),
+    list: () => listCandidates(available()).map((c) => ({ id: c.id, model: c.model, mark: c.mark, short: c.short, ...(c.apart === undefined ? {} : { apart: c.apart }), quota: c.quota, priced: c.priced, selected: c.id === session.candidate.id })),
     keeps: () => { const c = chooseFront(legacy(), preferred())?.candidate; return c === undefined ? null : { model: c.model, quota: c.quota }; },
     loginStatus: async () => {
       await ready();
@@ -389,7 +389,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // **A pick answers at once**; the one word that proves it is asked behind it (`providers/answers.ts`). A row that does
     // not answer is kept and said in its CLI's words, with a sign-in offered only where the CLI whose own row signs in with
     // the same command says, asked then, that it is signed out: a model its plan refuses is no sign-in.
-    select: async (id, opts) => { await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
+    select: async (id, opts) => { if (opts?.queued === true) return answersChoice(selection, id) ?? lane.run(() => front.select(id)); await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
     idle: () => Promise.all([lane.drained(), actions.drained()]).then(() => undefined),
     waiting: lane.waiting,
     close: async () => {

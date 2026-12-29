@@ -10,37 +10,39 @@ import type { Answer, Ref } from './protocol.js';
 
 type RunAnswer = Extract<Answer, { of: 'run' }>;
 /** A page as a test writes it: its lines, one ref each, and what its document is. */
-type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>> };
+type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly load?: string; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>>; /** How many of its rows there is room for. */ readonly room?: number };
 
 const NAMES = ['Save', 'Delete', 'chart', 'Saved', 'Moved', 'Delete copy', 'Welcome', 'Clock'];
 const numbered = (name: string): string => `e${String(NAMES.indexOf(name) + 1)}`;
 const refOf = (name: string): Ref => ({ ref: numbered(name), role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
-const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays, moved, values = {} }: Page): Reading => {
-  const refs = lines.map((l) => ({ ...refOf(l), ...(l === pays ? { pays: true as const } : {}) }));
+const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', load, pays, moved, values = {}, room = lines.length }: Page): Reading => {
+  // Scripts that start again in a page number its rows anew.
+  const refs = lines.map((l) => ({ ...refOf(l), ref: load !== undefined && doc === 'two' ? `${numbered(l)}0` : numbered(l), ...(l === pays ? { pays: true as const } : {}) }));
   const rows = refs.map((r) => `${r.role} "${r.name}" [${r.ref}]${values[r.name] === undefined ? '' : ` = "${values[r.name] ?? ''}"`}`);
-  const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs, lines: rows, fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: [] };
-  return { look, tabId: 1, document: doc ?? undefined, moved };
+  const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs: refs.slice(0, room), lines: [...rows.slice(0, room), ...(room < rows.length ? [`+${String(rows.length - room)} more`] : [])], fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: [] };
+  return { look, tabId: 1, document: doc ?? undefined, load, moved };
 };
 const RAN: RunAnswer = { of: 'run', done: 1, error: '', facts: [] };
 const press = (name: string, o: Pick<ActStep, 'expect' | 'gone' | 'mayPay'> = {}): ActStep => ({ step: 'click', ref: numbered(name), ...o });
 
 /** The acts over a scripted page: `does` is what each send answers and what the page is after it, `waits` what the page
  *  is after each wait. */
-const acted = async (first: Page, steps: readonly ActStep[], o: { readonly does?: readonly (readonly [Page | null, RunAnswer | string])[]; readonly waits?: readonly Page[]; readonly basis?: Page } = {}): Promise<{ readonly did: Acted; readonly sent: readonly (readonly RunStep[])[]; readonly waits: number }> => {
+const acted = async (first: Page, steps: readonly ActStep[], o: { readonly does?: readonly (readonly [Page | null, RunAnswer | string])[]; readonly waits?: readonly Page[]; readonly basis?: Page; readonly code?: string } = {}): Promise<{ readonly did: Acted; readonly sent: readonly (readonly RunStep[])[]; readonly waits: number }> => {
   let page: Page | null = first, waited = 0;
-  const sent: (readonly RunStep[])[] = [], does = [...(o.does ?? [])], waits = [...(o.waits ?? [])];
+  const said: string[] = [], sent: (readonly RunStep[])[] = [], does = [...(o.does ?? [])], waits = [...(o.waits ?? [])];
   const deps: ActDeps = {
     read: () => Promise.resolve(page === null ? err('the browser went') : ok(readingOf(page))),
     worded: (l) => Promise.resolve(l),
     send: (program) => {
       sent.push(program);
+      if (program[0]?.step === 'code') said.push(`answer ${String(sent.length)}`);
       const [next, answer] = does.shift() ?? [page, RAN];
       page = next;
       return Promise.resolve(typeof answer === 'string' ? err(answer) : ok(answer));
     },
     wait: () => { waited += 1; page = page === null ? null : waits.shift() ?? page; return Promise.resolve(ok(RAN)); },
     navigate: () => Promise.resolve(ok(true)),
-    heard: () => 0, since: () => [], said: [], pictures: [], scripted: () => false,
+    heard: () => 0, since: () => [], said, pictures: [], scripted: () => false, code: () => Promise.resolve(o.code ?? null),
   };
   const did = await tabActs(deps)(steps, readingOf(o.basis ?? first).look);
   if (!did.ok) throw new Error(did.error);
@@ -54,9 +56,35 @@ describe('a batch of acts', () => {
     expect([outcomes(did), sent.length, did.page]).toEqual([['nothing changed'], 1, { full: false, lines: [] }]);
   });
 
+  it('takes no row for gone or new that only came past the room for the list, or from there', async () => {
+    const page = async (from: Page, to: Page): Promise<Acted['page']> => (await acted({ ...from, room: 2 }, [press('Save')], { does: [[{ ...to, room: 2 }, RAN]] })).did.page;
+    const long: Page = { lines: ['Save', 'Delete', 'Moved'] }, pushed: Page = { lines: ['Welcome', 'Save', 'Delete', 'Moved'] };
+    expect(await page(long, pushed)).toEqual({ full: false, lines: ['+ button "Welcome" [e7]'] });
+    expect(await page(pushed, long)).toEqual({ full: false, lines: ['- button "Welcome" [e7]'], risen: 1 });
+    // One that changed as it crossed is shown, or counted where it is not listed now.
+    expect(await page(pushed, { ...long, values: { Delete: 'all' } })).toEqual({ full: false, lines: ['~ button "Delete" [e2] = "all"', '- button "Welcome" [e7]'] });
+    expect(await page(long, { ...pushed, values: { Delete: 'all' } })).toEqual({ full: false, lines: ['+ button "Welcome" [e7]'], past: 1 });
+    expect(await page(long, { lines: ['Save', 'Moved'] })).toEqual({ full: false, lines: ['- button "Delete" [e2]'], risen: 1 });
+  });
+
   it('goes on after a key that only selects or moves, which leaves the page as it was', async () => {
     const { did } = await acted(START, [{ step: 'keys', text: 'mod+a' }, { step: 'keys', text: 'ArrowRight' }, { step: 'keys', text: 'Enter' }, press('Delete')]);
     expect(did.receipts.map((r) => r.step.step === 'keys' && r.step.text)).toEqual(['mod+a', 'ArrowRight', 'Enter']);
+  });
+
+  it('goes on after code that only reads, with the answer of each, and stops at code that was to change something', async () => {
+    const code = (n: number, does: 'reads' | 'changes'): ActStep => ({ step: 'code', js: `return at(${String(n)})`, does });
+    const { did } = await acted(START, [...[1, 2, 3, 4, 5].map((n) => code(n, 'reads')), code(6, 'changes'), press('Save')]);
+    expect(did.receipts.map((r) => r.said)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `answer ${String(n)}`));
+  });
+
+  it('sends no act before what became of code that ran on is told, and gives the page as it is then', async () => {
+    const code = 'the code that still ran in the page has ended since: the code returned: 8', after = { lines: [...START.lines, 'Saved'] };
+    const { did, sent } = await acted(after, [press('Save'), press('Delete')], { basis: START, code });
+    expect([did.receipts, sent]).toMatchObject([[{ outcome: 'failed', why: `${code}. This step was not made: go by the page as it is now` }], []]);
+    expect(did.page.lines.join('\n')).toContain('Saved');
+    const waited = await acted(after, [{ step: 'wait', signal: 'idle', timeoutMs: 1 }], { code });
+    expect([waited.did.receipts[0]?.note?.startsWith(code), waited.sent]).toEqual([true, []]);
   });
 
   it('waits for an expected text that comes late, and never sends the act again for it', async () => {
@@ -107,6 +135,18 @@ describe('a batch of acts', () => {
     // The same address loaded again is another document too.
     const again = await acted(START, [press('Save'), press('Delete')], { does: [[{ ...START, doc: 'two' }, RAN]] });
     expect(again.did.receipts.map((r) => r.events.map((e) => e.kind))).toEqual([['page']]);
+  });
+
+  it('tells a page whose rows were only named anew from another page, and shows it whole', async () => {
+    const was: Page = { ...START, load: 'a' }, anew: Page = { ...was, doc: 'two' };
+    const { did, sent } = await acted(was, [press('Save'), press('Delete')], { does: [[anew, RAN]] });
+    expect([did.receipts, sent.length, did.page]).toMatchObject([[{ outcome: 'nothing changed', events: [{ kind: 'anew' }] }], 1, { full: true, lines: did.look.kept.lines }]);
+    const saved = await acted(was, [press('Save')], { does: [[{ ...anew, lines: [...was.lines, 'Saved'] }, RAN]] });
+    expect(saved.did.receipts).toMatchObject([{ outcome: 'changed', events: [{ kind: 'anew' }] }]);
+    const broke = await acted(was, [press('Save')], { does: [[anew, 'the browser went away']] });
+    expect(broke.did.receipts).toMatchObject([{ outcome: 'unknown', why: 'the browser went away', events: [{ kind: 'anew' }] }]);
+    const left = await acted(was, [press('Save')], { does: [[{ ...anew, load: 'b' }, RAN]] });
+    expect(left.did.receipts).toMatchObject([{ outcome: 'changed', events: [{ kind: 'page' }] }]);
   });
 
   it('gives up sooner on a text that does not come once the act has changed something', async () => {

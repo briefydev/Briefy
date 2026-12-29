@@ -127,7 +127,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/key': (o, front, rest) => keySaid({ ...o, front, chosen: () => o.roles().front }, rest),
   // The paired Chrome (T3): the daemon's one link, read here so the room can say it and pair it (the front is the
   // only channel); the sidebar draws the same fact off `browser.changed`.
-  '/browser': (_o, _front, rest) => browserSaid(rest),
+  '/browser': (o, _front, rest) => browserSaid(rest, { typed: o.setHere }),
   '/update': (_o, _front, rest) => (rest.length === 0 ? updatePill()?.answer() : updatePill()?.choose(rest[0] ?? '')) ?? 'updates are the daemon\'s: run briefy update', // the pill pressed; a word, the Updates row
   // Learning (2026-09-24): idle search discovery and the planner's decisions kept — both off until turned on here.
   '/learn': (_o, _front, rest) => learnSaid(rest),

@@ -19,9 +19,9 @@ describe('a ref and its frame (T38)', () => {
 describe('merged (T38): the frames\' rows under their iframes\' lines', () => {
   const top = snap([ref('e1', 'button', 'Top'), ref('e2', 'iframe', 'Payment', { box: { x: 0, y: 100, w: 400, h: 200 }, holds: 3 }), ref('e3', 'iframe', 'Ads'), ref('e4', 'iframe', 'Gone', { holds: 9 })], ['button "Top" [e1]', 'iframe "Payment" [e2]', 'iframe "Ads" [e3]', 'iframe "Gone" [e4]']);
   const pay = snap([ref('f3.e1', 'textbox', 'Card', { box: { x: 5, y: 6, w: 50, h: 10 } }), ref('f3.e2', 'button', 'Pay')], ['textbox "Card" [f3.e1]', 'button "Pay" [f3.e2]'], 2);
-  it('indents a frame\'s lines under its iframe, moves its boxes by the iframe\'s, adds its `more`; an iframe with no frame says (closed)', () => {
+  it('indents a frame\'s lines under its iframe, moves its boxes by the iframe\'s, says how many rows it left out; an iframe with no frame says (closed)', () => {
     const m = merged(top, new Map([[3, pay], [9, null]]));
-    expect(m.text.split('\n')).toEqual(['button "Top" [e1]', 'iframe "Payment" [e2]', '  textbox "Card" [f3.e1]', '  button "Pay" [f3.e2]', 'iframe "Ads" [e3] (closed)', 'iframe "Gone" [e4] (closed)', '+2 more']);
+    expect(m.text.split('\n')).toEqual(['button "Top" [e1]', 'iframe "Payment" [e2]', '  textbox "Card" [f3.e1]', '  button "Pay" [f3.e2]', '  +2 more', 'iframe "Ads" [e3] (closed)', 'iframe "Gone" [e4] (closed)']);
     expect(m.refs.map((r) => r.ref)).toEqual(['e1', 'e2', 'f3.e1', 'f3.e2', 'e3', 'e4']);
     expect(m.refs[2]?.box).toEqual({ x: 5, y: 106, w: 50, h: 10 });
     expect(m.more).toBe(2);
@@ -79,11 +79,21 @@ describe('capped (T38): the page\'s caps over the merged tree', () => {
     expect(tight.text.split('\n')).toEqual(['button "A" [e1]', '+3 more']);
     expect(capped(s, { refs: 300, chars: 1000 })).toEqual(s);
   });
-  it('gives the controls their room first and the plain rows what is left, in the order of the page', () => {
-    const plain = { plain: true } as const;
-    const s = snap([ref('e1', 'text', 'One', plain), ref('e2', 'text', 'Two', plain), ref('e3', 'button', 'A'), ref('e4', 'button', 'B')], ['text "One" [e1]', 'text "Two" [e2]', 'button "A" [e3]', 'button "B" [e4]']);
-    expect(capped(s, { refs: 3, chars: 1000 }).text.split('\n')).toEqual(['text "One" [e1]', 'button "A" [e3]', 'button "B" [e4]', '+1 more']);
-    expect(capped(s, { refs: 300, chars: 32 }).refs.map((r) => r.ref)).toEqual(['e3', 'e4']);
+  it('cuts the page at its end, lists every frame, gives what stands on top room first, and says each gap where it is', () => {
+    const plain = { plain: true } as const, onTop = { onTop: true } as const;
+    const rows: readonly (readonly [Ref, string])[] = [
+      [ref('e1', 'text', 'One', plain), 'text "One" [e1]'], [ref('e2', 'button', 'A'), 'button "A" [e2]'], [ref('e3', 'button', 'B'), 'button "B" [e3]'], [ref('e4', 'iframe', 'Pay'), 'iframe "Pay" [e4]'],
+      [ref('e5', 'button', 'C'), 'button "C" [e5]'], [ref('e6', 'menuitem', 'D', onTop), 'menuitem "D" [e6]'], [ref('e7', 'menuitem', 'E', onTop), 'menuitem "E" [e7]'],
+    ];
+    const page = snap(rows.map(([r]) => r), rows.map(([, line]) => line)), shown = (refs: number): readonly string[] => capped(page, { refs, chars: 1000 }).text.split('\n');
+    expect(shown(4)).toEqual(['text "One" [e1]', '+2 more', 'iframe "Pay" [e4]', '+1 more', 'menuitem "D" [e6]', 'menuitem "E" [e7]']);
+    // What stands on top never takes more than half of the room.
+    expect(shown(3)).toEqual(['text "One" [e1]', '+2 more', 'iframe "Pay" [e4]', '+1 more', 'menuitem "D" [e6]', '+1 more']);
+  });
+  it('counts the rows a frame left out by itself once', () => {
+    const page = merged(snap([ref('e1', 'iframe', 'Feed', { holds: 3 }), ref('e2', 'button', 'Next')], ['iframe "Feed" [e1]', 'button "Next" [e2]']), new Map([[3, snap([ref('f3.e1', 'link', 'Post')], ['link "Post" [f3.e1]'], 5)]]));
+    const cut = capped(page, { refs: 1, chars: 1000 });
+    expect([cut.text.split('\n'), cut.more]).toEqual([['iframe "Feed" [e1]', '+7 more'], 7]);
   });
 });
 

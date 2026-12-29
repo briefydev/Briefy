@@ -29,6 +29,7 @@ const MAY_FINISH: readonly string[] = [
   'harness/tasks.ts', 'harness/legs.ts', 'harness/task-completion.ts', 'harness/results.ts', 'harness/pr-watch.ts', 'harness/room-done.ts', 'harness/goal-tasks.ts', 'harness/landed.ts',
   'harness/pr-merge-landed.ts', // The PR watch's transactional recording of an observed GitHub merge.
   'core/worker-plan.ts', // These are a worker's plan steps, never a task's row.
+  'browser/job.ts', // These are the steps of a browser goal, never a task's row.
 ];
 
 /** The supervisor's own surfaces: the calls it makes and the loops it runs. None of them may say a task is done —

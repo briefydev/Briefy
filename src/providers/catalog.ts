@@ -18,7 +18,8 @@ const FAMILIES = ['claude-session', 'codex-thread', 'anthropic-api', 'openai-api
 /** An endpoint of the developer's own (D18) is a family per name — `openai-compat:<name>` — so what each one
  *  serves is kept and refreshed the way a sign-in's list is, and a candidate id reads `openai-compat:<name>:<model>`. */
 export const COMPAT = 'openai-compat';
-/** An agent CLI's own models are a family per CLI, told by its chat's session and by no sign-in (`acp-models.ts`). */
+/** An agent CLI's own models are a family per CLI, told by its chat's session and by no sign-in (`acp-models.ts`);
+ *  Codex's by its own catalog too, before the chat has opened (`discover.ts`). */
 const AGENT = 'acp';
 export type Family = (typeof FAMILIES)[number] | `${typeof COMPAT | typeof AGENT}:${string}`;
 export const compatFamily = (name: string): Family => `${COMPAT}:${name}`;
@@ -45,6 +46,8 @@ export type Catalog = {
   /** The day the sign-ins were asked, ISO — a reader of the file, and `doctor`, know how stale it is. */
   readonly at: string;
   readonly families: Readonly<Partial<Record<Family, readonly string[]>>>;
+  /** What a family's models are called, by their ids, where its CLI said so. Absent in a file written before names were kept. */
+  readonly names?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** By bare model name, what its provider said it can do. Absent in a file written before facts were kept. */
   readonly facts?: Readonly<Record<string, ModelFacts>>;
   /** By bare model name, the most one answer may write where a key's own list says it (`max_tokens`). Beside the facts and
@@ -67,7 +70,7 @@ export const EMPTY_CATALOG: Catalog = { at: '', families: {} };
 
 const factsFile = z.object({ efforts: z.array(z.string()).default([]), fast: z.boolean().default(false), retires: z.object({ at: z.string(), to: z.string(), by: z.string() }).optional().catch(undefined) });
 const perCliFile = z.object({ claude: z.string().optional(), codex: z.string().optional() }).optional();
-const catalogFile = z.object({ at: z.string(), families: z.record(z.string(), z.array(z.string())), facts: z.record(z.string(), factsFile).optional(), outputs: z.record(z.string(), z.number().int().positive()).optional().catch(undefined), bins: perCliFile, stamps: perCliFile, refused: z.array(z.string()).optional() });
+const catalogFile = z.object({ at: z.string(), families: z.record(z.string(), z.array(z.string())), names: z.record(z.string(), z.record(z.string(), z.string())).optional().catch(undefined), facts: z.record(z.string(), factsFile).optional(), outputs: z.record(z.string(), z.number().int().positive()).optional().catch(undefined), bins: perCliFile, stamps: perCliFile, refused: z.array(z.string()).optional() });
 
 /** A family a vendor's sign-in feeds — a key or a plan login — as against an endpoint of the developer's own. */
 export type SignIn = (typeof FAMILIES)[number];
@@ -79,6 +82,9 @@ let current: Catalog = EMPTY_CATALOG;
 
 /** What the sign-in behind this family last said it offers; nothing until it has been asked. */
 export const discovered = (family: Family): readonly string[] => current.families[family] ?? [];
+
+/** What this family's CLI calls its models, by their ids. */
+export const namesIn = (family: Family): Readonly<Record<string, string>> => current.names?.[family] ?? {};
 
 /** What the provider said this model can do, or null when no provider has described it yet — a model the picker
  *  names by hand, or a catalog from before facts were kept. Read by its bare name, as every list here is. */
@@ -116,7 +122,7 @@ const keptFacts = (raw: Readonly<Record<string, z.infer<typeof factsFile>>>): Re
 const fromFile = (data: z.infer<typeof catalogFile>): Catalog => {
   const families: Partial<Record<Family, readonly string[]>> = {};
   for (const [name, models] of Object.entries(data.families)) if (isFamily(name)) families[name] = models;
-  return { at: data.at, families, ...(data.facts === undefined ? {} : { facts: keptFacts(data.facts) }), ...(data.outputs === undefined ? {} : { outputs: data.outputs }), ...binsAs(perCli(data.bins), perCli(data.stamps)), ...(data.refused === undefined ? {} : { refused: data.refused }) };
+  return { at: data.at, families, ...(data.names === undefined ? {} : { names: data.names }), ...(data.facts === undefined ? {} : { facts: keptFacts(data.facts) }), ...(data.outputs === undefined ? {} : { outputs: data.outputs }), ...binsAs(perCli(data.bins), perCli(data.stamps)), ...(data.refused === undefined ? {} : { refused: data.refused }) };
 };
 
 /** The cached catalog under the daemon's home, if there is one that parses; an unreadable file is an empty
@@ -138,15 +144,15 @@ const hearers = new Set<() => void>();
 export const onLearned = (hear: () => void): void => { hearers.add(hear); };
 
 /** What a chat's own session said it offers: current at once, kept for the next daemon, and told where it is new. */
-export const learned = (family: Family, models: readonly string[]): void => {
-  if (models.length === 0 || JSON.stringify(models) === JSON.stringify(discovered(family))) return;
-  setCatalog({ ...current, families: { ...current.families, [family]: models } });
+export const learned = (family: Family, models: readonly string[], names: Readonly<Record<string, string>> = {}): void => {
+  if (models.length === 0 || JSON.stringify([models, names]) === JSON.stringify([discovered(family), namesIn(family)])) return;
+  setCatalog({ ...current, families: { ...current.families, [family]: models }, ...(Object.keys(names).length === 0 && current.names === undefined ? {} : { names: { ...current.names, [family]: names } }) });
   const file = readFrom, now = current;
   if (file !== null) void tryCatch(() => keepCatalog(file, now)).then((kept) => { if (!kept.ok) log(`models: ${file} was not written — ${kept.error.message}`); });
   for (const hear of hearers) hear();
 };
 /** Every list a chat's session told: no sign-in answers for one, so a refresh of the sign-ins carries them over. */
-export const agentLists = (): Catalog['families'] => Object.fromEntries(listed(current).filter(([name]) => isAgent(name)));
+export const agentLists = (): Pick<Catalog, 'families' | 'names'> => ({ families: Object.fromEntries(listed(current).filter(([name]) => isAgent(name))), ...(current.names === undefined ? {} : { names: current.names }) });
 
 /** The rows a family lists: what its sign-in last answered, in the sign-in's own order — a model the
  *  vendor adds is a row the next time it is asked, and one it retires is gone — or the dated list where the sign-in

@@ -5,6 +5,7 @@
 // second half of this file, and `browser/tree.ts` reads it.
 import { z } from 'zod';
 import { wireEnum } from '../core/schema.js';
+import { job } from '../core/job.js';
 import { attempt } from '../core/result.js';
 import { CHARS_PER_TOKEN } from '../core/tokens.js';
 import { expectShape, foreseen, keyStep, named, typeStep, WAIT_DEFAULT_MS, waitShape } from '../drive/steps.js';
@@ -56,7 +57,7 @@ export type LookWords = z.infer<typeof look>;
  *  were read and hold a payment field. A document's mirror says what it can
  *  see, and an element it could not read pays; the daemon adds what its frames hold (`frames.ts merged`), and a frame
  *  nothing could read counts as one that pays, unless it is a browser extension's own page. */
-const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional(), plain: z.literal(true).optional() });
+const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional(), plain: z.literal(true).optional(), /** It stands in what is open over the page. */ onTop: z.literal(true).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;
 
@@ -197,7 +198,7 @@ const errorMessage = z.object({ type: z.literal('error'), code: z.string(), text
 export const fromExtension = z.discriminatedUnion('type', [
   /** `can`: what this extension answers that an earlier one does not (`browser/older.ts`). `focused`: a window of this browser is the one in front (with Briefy in two browsers, the one in use is the one
    *  driven); `browser`: its name, for the log and the line. */
-  z.object({ type: z.literal('hello'), proof: z.string(), version: z.string(), tabs: z.array(tab), focused: z.boolean().optional(), browser: z.string().optional(), started: z.number().optional(), can: z.array(z.string()).optional() }),
+  z.object({ type: z.literal('hello'), proof: z.string(), version: z.string(), tabs: z.array(tab), focused: z.boolean().optional(), browser: z.string().optional(), started: z.number().optional(), can: z.array(z.string()).optional(), /** The mark of the build it was loaded from (`/browser reload`): none on the store's copy, Firefox's and Safari's. */ build: z.string().optional(), /** What started its worker, where the browser said. */ woke: z.string().optional() }),
   /** The person brought a window of this browser to the front: it is the one in use from now. */
   z.object({ type: z.literal('focused'), tabs: z.array(tab) }),
   z.object({ type: z.literal('pong'), t: z.number(), tabs: z.array(tab) }),
@@ -234,6 +235,8 @@ export type Numbers = z.infer<typeof numbers>;
 export const toExtension = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping'), t: z.number() }),
   z.object({ type: z.literal('welcome'), ...numbers.shape, /** The tabs work is under way in, and whose each is. */ inUse: z.array(z.object({ tabId: z.number(), caller: z.string() })).optional() }),
+  /** The extension reads its folder again. Sent only to one that said its `build`. */
+  z.object({ type: z.literal('reload') }),
   /** `frame` on the three asked of a document (T38): which frame's mirror or runner — absent, the top's. The
    *  daemon walks the frames itself (`browser/frames.ts`): a tab's tree is the top's rows with each frame's under
    *  its iframe's line, and a program is run frame by frame, in the frame each step's ref names. A frame with no
@@ -325,14 +328,21 @@ export type TabContext = z.infer<typeof tabContext>;
 
 /** What the panel says. `hello` first, with its proof; `turn` is a line typed; `answer` is a card's button —
  *  the pair `clients/outbound.ts inboundAnswer` reads off a keyboard tap; `context` is "this tab", or null to
- *  let it go; `finished` asks for that many of the last finished tasks among the rows, from now on. */
+ *  let it go; `finished` asks for that many of the last finished tasks among the rows, from now on; `use` chooses the
+ *  chat's model by the id its row in `models` has, and `effort` the project's effort by its word there; `held` is
+ *  the newest turn a panel still shows, by its `seq`, 0 for none; `clear` starts the chat anew, and ends an answer that
+ *  runs only where it `stops`. */
 export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), proof: z.string() }),
-  z.object({ type: z.literal('turn'), input: z.string().min(1) }),
+  z.object({ type: z.literal('turn'), input: z.string().min(1), /** The panel's own name for the line. */ ref: z.string().min(1).optional() }),
   z.object({ type: z.literal('answer'), questionId: z.string(), answer: z.string(), /** Each answer ticked on a card that takes several. */ picked: z.array(z.string().min(1)).min(1).optional() }),
   z.object({ type: z.literal('context'), tabId: z.number(), context: tabContext.nullable() }),
   z.object({ type: z.literal('finished'), rows: z.number().int().positive() }),
   z.object({ type: z.literal('stop'), turnId: z.string().min(1) }),
+  z.object({ type: z.literal('use'), id: z.string().min(1) }),
+  z.object({ type: z.literal('effort'), word: z.string().min(1) }),
+  z.object({ type: z.literal('held'), seq: z.number().nonnegative() }),
+  z.object({ type: z.literal('clear'), stops: z.literal(true).optional() }),
 ]);
 export type FromPanel = z.infer<typeof fromPanel>;
 
@@ -340,24 +350,48 @@ export type FromPanel = z.infer<typeof fromPanel>;
 const panelRow = z.object({ id: z.string(), state: z.string(), brief: z.string() });
 export type PanelRow = z.infer<typeof panelRow>;
 
+/** One model the chat can be on: its name, the heading it stands under, and what is said beside it. `on` is the one that
+ *  answers now; `off` is one that cannot be chosen, `said` then says why. `agent` is what holds it: the id of an agent's
+ *  own row, which stands for the model that agent's settings name, or one word for all that no agent holds. `apart` tells it
+ *  from another of its name, `billed` is one paid by use, and `ownEffort` one whose CLI offers no level to choose. */
+const panelModel = z.object({ id: z.string(), name: z.string(), group: z.string(), said: z.string(), agent: z.string().optional(), apart: z.string().optional(), billed: z.literal(true).optional(), ownEffort: z.literal(true).optional(), on: z.literal(true).optional(), off: z.literal(true).optional() });
+export type PanelModel = z.infer<typeof panelModel>;
+/** The effort for the model that answers: the levels to choose from, none where it takes none; `on`, the word of the marked
+ *  one; `asked`, the level it is asked at where one was chosen; `said`, what holds beyond the marked level, '' for nothing; `next`, a level that
+ *  counts from the next line, because an answer was running as it was chosen. */
+const panelEffort = z.object({ levels: z.array(z.object({ word: z.string(), name: z.string() })), on: z.string(), asked: z.string().optional(), said: z.string(), next: z.string().optional() });
+export type PanelEffort = z.infer<typeof panelEffort>;
+
 /** What the daemon says to the panel. `line` is one of `clients/outbound.ts outbound`'s — a card when it
  *  carries `options` and a `questionId`, and then the buttons; `answered` is a card taken, here or anywhere;
  *  `turn` is a turn begun, by whoever typed it — the panel draws the line as the user's, or as the daemon's
  *  news when its `kind` is `event`; `delta` and `done` are the reply as it streams; `step` is a call of the turn,
- *  sent again as it changes, and `doing` what the turn is at between them; `unstopped` answers a `stop` that
- *  stopped nothing; `rows` is the board, on hello and after every task event. */
+ *  sent again as it changes, `job` how its browser goal stands and `joined` for one of a turn that began before this
+ *  panel listened; and `doing` what the turn is at between them; `unstopped` answers a `stop` that
+ *  stopped nothing; `rows` is the board, on hello and after every task event; `models` is what the chat can be on, on
+ *  hello and whenever it changes, `next` naming a choice still waiting for the answers before it;
+ *  `cleared` is the chat begun anew, by whoever did it, and `kept` answers `held` where it was not; `uncleared` answers a
+ *  `clear` that would have ended an answer. A turn's `seq` is its place in the conversation. */
 export const toPanel = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), /** The options are ticked, and sent together. */ several: z.literal(true).optional(), questionId: z.string().optional() }),
-  z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string() }),
+  z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), /** The options are ticked, and sent together. */ several: z.literal(true).optional(), questionId: z.string().optional(), /** A task asks it, not the chat. */ task: z.literal(true).optional() }),
+  z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string(), /** Closed with nobody's answer. */ closed: z.literal(true).optional() }),
   /** `stops`: this daemon takes a `stop` for the turn and says its end by id, however it ends. */
-  z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string(), stops: z.literal(true).optional() }),
+  z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string(), stops: z.literal(true).optional(), /** The line it answers, where this panel sent it under a name. */ ref: z.string().optional(), seq: z.number().optional() }),
+  /** The line's turn came: a `stop` for it holds from here, before its `turn`. */
+  z.object({ type: z.literal('begins'), ref: z.string(), turnId: z.string() }),
+  /** A line sent under a name is answered, or was not taken and `why`. */
+  z.object({ type: z.literal('settled'), ref: z.string(), why: z.string().optional() }),
   z.object({ type: z.literal('delta'), turnId: z.string(), text: z.string() }),
   z.object({ type: z.literal('done'), turnId: z.string() }),
-  z.object({ type: z.literal('step'), turnId: z.string(), callId: z.string(), state: z.string(), text: z.string(), now: z.string().optional() }),
+  z.object({ type: z.literal('step'), turnId: z.string(), callId: z.string(), state: z.string(), text: z.string(), now: z.string().optional(), job: job.optional(), joined: z.literal(true).optional() }),
   z.object({ type: z.literal('doing'), turnId: z.string(), text: z.string() }),
   z.object({ type: z.literal('unstopped'), turnId: z.string() }),
   /** `finished`: how many finished tasks the rows hold and how many the board has, said where that is not all. */
   z.object({ type: z.literal('rows'), rows: z.array(panelRow), finished: z.object({ shown: z.number(), total: z.number() }).optional() }),
+  z.object({ type: z.literal('models'), models: z.array(panelModel), next: z.string().optional(), effort: panelEffort.optional() }),
+  z.object({ type: z.literal('cleared') }),
+  z.object({ type: z.literal('kept') }),
+  z.object({ type: z.literal('uncleared') }),
   errorMessage,
 ]);
 export type ToPanel = z.infer<typeof toPanel>;
@@ -379,10 +413,9 @@ export const HEARTBEAT_MS = 20_000;
 export const MISSED_BEATS = 2;
 /** The token's bytes: this machine's own secret, minted once and kept in `config.json`. */
 export const TOKEN_BYTES = 32;
-/** A snapshot lists this many refs at most and says `+N more` of the rest (T4): three hundred lines is what a
- *  planner turn can read; a page with more has a virtual list or a table the text already summarises. Its text
- *  stops at two thousand tokens by the same count `core/tokens.ts` makes. */
-export const SNAPSHOT_REFS = 300;
+/** A snapshot lists this many refs at most and says `+N more` of the rest (T4), and its text stops at
+ *  `SNAPSHOT_CHARS`, whichever comes first. A step can search the rows left out. */
+export const SNAPSHOT_REFS = 900;
 /** The fields of a payment, by the autofill names the HTML standard gives them, each matched as a whole token: what
  *  both browsers read a press's payment fact from (`content-mirror.ts`, `workers/browser.ts`). */
 export const PAYMENT_FIELD = ['cc-name', 'cc-given-name', 'cc-additional-name', 'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-type', 'transaction-currency', 'transaction-amount']
@@ -394,7 +427,7 @@ export const NO_PAY = [
   'input:not([type="submit" i], [type="image" i], [type="button" i], [type="reset" i])', 'select', 'textarea',
   ...['tab', 'checkbox', 'radio', 'switch', 'textbox', 'searchbox', 'combobox', 'option', 'slider', 'spinbutton'].map((role) => `[role="${role}" i]`),
 ].join(', ');
-const SNAPSHOT_TOKENS = 2000;
+const SNAPSHOT_TOKENS = 6000;
 const SNAPSHOT_CHARS = SNAPSHOT_TOKENS * CHARS_PER_TOKEN;
 /** A page is idle after this long with no mutation and no request in flight (T4): what `quiet` waits on, and the
  *  ceiling of `idle` (T45) — never a sleep, and since T45 never the floor. */

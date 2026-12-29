@@ -1,10 +1,10 @@
 // A browser whose extension goes away under a goal: what is only looked at is asked again once it is back, what may have
 // changed something is not, and nothing meant for its tab reaches another tab or browser.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { BrowserLink } from '../clients/browser.js';
 import { DEFAULT_CONFIG } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { Acted, ActStep } from '../drive/hands.js';
+import type { Acted, ActEvent, ActStep } from '../drive/hands.js';
 import { serveApp, type Fixture } from '../evals/app-fixture.js';
 import { evaluate, type Chrome, type Page } from '../evals/browser-fixture.js';
 import { attachTab, attachWorker, onStand, untilMs, type Eyes } from '../evals/browser-stand.js';
@@ -28,7 +28,7 @@ type Away = { readonly backend: Backend; readonly asked: string[]; readonly said
 /** Brave with a goal's tab open in it, and what a caller's calls came to: by the browser that heard each. */
 const away = async (caller: Partial<Caller> = {}, backMs?: number): Promise<Away> => {
   const asked: string[] = [], said: string[] = [], cuts = new Map<Asked['type'], () => void>();
-  const at = (browser: string, ours: readonly number[]): Connection => ({ browser, started: undefined, acts: true, ours });
+  const at = (browser: string, ours: readonly number[]): Connection => ({ browser, started: undefined, woke: undefined, origin: 'chrome-extension://x', build: undefined, reload: () => undefined, panels: () => 0, acts: true, downloads: true, ours });
   let live: Connection[] = [at('Brave', [])];
   const link: BrowserLink = {
     ...linkIn('connected', []),
@@ -62,7 +62,9 @@ describe('a browser that goes away under a goal', () => {
   it('is waited for by a look that was cut off, which is asked once more, and the wait is said', async () => {
     const a = await away();
     a.during('snapshot', () => { a.go(); setTimeout(a.come, 0); });
+    const reported = a.backend.reportsFiles?.();
     expect(await a.backend.ask(LOOK)).toEqual(ok(PAGE));
+    expect([reported, a.backend.reportsFiles?.()]).toEqual([true, false]);
     expect([a.asked, a.said]).toEqual([['Brave: snapshot', 'Brave: snapshot'], ['waiting for Brave to come back', 'Brave is back']]);
     expect(a.backend.awayMs?.()).toBeGreaterThan(0);
   });
@@ -97,7 +99,7 @@ describe('a browser that goes away under a goal', () => {
     a.go();
     for (const call of [LOOK, LOOK, PRESS]) await a.backend.ask(call);
     expect(await a.backend.ask(LOOK)).toEqual(err('browser: Brave did not come back within 0.001 s'));
-    expect([a.asked, a.said]).toEqual([[], ['waiting for Brave to come back']]);
+    expect([a.asked, a.said, a.backend.reportsFiles?.()]).toEqual([[], ['waiting for Brave to come back'], false]);
   });
 
   it('is waited for no longer than the turn lasts', async () => {
@@ -177,11 +179,11 @@ describe('the extension after its worker started anew', () => {
 });
 
 /** The extension's hold on a tab, typed by its own project. */
-type Trusted = { readonly attachFor: (tabId: number) => Promise<string>; readonly dropEarlier: () => Promise<void> };
+type Trusted = { readonly attachFor: (tabId: number) => Promise<string>; readonly attachedOn: (tabId: number) => Promise<Answer | null>; readonly dropEarlier: () => Promise<void> };
 describe('the debugger the extension holds a tab with', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
   /** A browser with these tabs held already, by this extension's earlier worker or by another tool. */
-  const holding = async (o: { readonly earlier: number; readonly other: number }): Promise<{ readonly trusted: Trusted; readonly attaches: () => number }> => {
+  const holding = async (o: { readonly earlier: number; readonly other: number; /** A tab whose page says nothing. */ readonly silent?: number }): Promise<{ readonly trusted: Trusted; readonly attaches: () => number }> => {
     const held = new Map([[o.earlier, 'ours'], [o.other, 'other']]);
     let attaches = 0;
     fresh([], { debugger: {
@@ -193,7 +195,7 @@ describe('the debugger the extension holds a tab with', () => {
         held.set(tabId, 'ours');
         return Promise.resolve();
       },
-      sendCommand: () => Promise.resolve({}),
+      sendCommand: ({ tabId }: { readonly tabId: number }) => (tabId === o.silent ? new Promise(() => undefined) : Promise.resolve({})),
     } });
     return { trusted: await vi.importActual<Trusted>('../../extension/trusted.ts'), attaches: () => attaches };
   };
@@ -202,6 +204,15 @@ describe('the debugger the extension holds a tab with', () => {
     const [earlier, other] = [3, 4], { trusted } = await holding({ earlier, other });
     await trusted.dropEarlier();
     expect([await trusted.attachFor(earlier), await trusted.attachFor(other)]).toEqual(['', 'Another debugger is already attached']);
+  });
+
+  it('is told apart: a tab the browser is silent about, and one another tool holds', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const [silent, other] = [5, 4], { trusted } = await holding({ earlier: 3, other, silent });
+    const tried = trusted.attachedOn(silent);
+    await vi.runAllTimersAsync();
+    expect([await tried, await trusted.attachedOn(other)]).toMatchObject([{ of: 'error', code: 'no answer' }, { of: 'error', code: 'no debugger' }]);
   });
 
   it('is asked for once by two calls at the same time', async () => {
@@ -238,14 +249,18 @@ describe('code sent to a tab before any read of it', () => {
 });
 
 /** How long an act takes that the worker goes under, and how long Chrome is given to be rid of it. */
-const ACT_MS = 2000, GONE_MS = 10_000;
+const ACT_MS = 3000, GONE_MS = 10_000;
 type Shop = Fixture & { readonly made: () => number };
 const served = async (): Promise<Shop> => {
   let made = 0;
   const app = await serveApp({ routes: { '/': '<!doctype html><title>Orders</title><h1>Orders</h1><p id="made">none yet</p>' }, apis: { '/order': () => { made += 1; return { status: 200, body: {} }; } } });
   return { ...app, made: () => made };
 };
-const ORDER: ActStep = { step: 'code', js: `await fetch('/order'); document.querySelector('#made').textContent = 'one order'; await new Promise((r) => setTimeout(r, ${String(ACT_MS)}));` };
+/** Code that goes on after the browser went away under it: its second order comes once the extension is back. */
+const ORDER: ActStep = { step: 'code', js: `const made = document.querySelector('#made');
+await fetch('/order'); made.textContent = 'one order';
+await new Promise((r) => setTimeout(r, ${String(ACT_MS)}));
+await fetch('/order'); made.textContent = 'two orders'; return 'all orders are made';` };
 const eyes = (): Eyes => {
   const backend = backendFor({ choose: null, profile: null });
   if (backend === null) throw new Error('no backend');
@@ -281,6 +296,10 @@ const unreturned = async (s: OnStand[0], chrome: Chrome): Promise<string> => JSO
 /** What came of each act, or why none was made. */
 const toldOf = (did: Result<Acted, string>): readonly (string | undefined)[] => (did.ok ? did.value.receipts.map((r) => ('why' in r ? r.why : r.said)) : [did.error]);
 
+const eventsOf = (did: Result<Acted, string>): readonly ActEvent[] => (did.ok ? did.value.receipts.flatMap((r) => r.events) : []);
+/** What is told of the page where only the extension's worker started again, and where the whole extension did. */
+const NEWS: Readonly<Record<'grouped' | 'alone', readonly ActEvent[]>> = { alone: [], grouped: [{ kind: 'anew' }] };
+
 /** One more act on the page as the one before it left it. */
 const actOn = async (tab: Driven, was: Result<Acted, string>, step: ActStep): Promise<Result<Acted, string>> => (was.ok ? tab.act([step], was.value.look) : was);
 
@@ -303,9 +322,10 @@ const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends
   await ends(page);
   const did = await acting;
   if (did.ok && did.value.lost !== undefined) throw new Error(`${did.value.lost}\n${await unreturned(s, chrome)}`);
-  expect(did).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }] } });
-  expect(did.ok && [did.value.look.where, did.value.look.all.join().includes('one order')]).toEqual([url, true]);
-  expect(f.made()).toBe(1);
+  expect(toldOf(did)).toEqual(['the code returned: all orders are made']);
+  expect(did.ok && [did.value.look.where, did.value.look.all.join().includes('two orders')]).toEqual([url, true]);
+  expect(f.made()).toBe(2);
+  expect(eventsOf(did)).toEqual(NEWS[where]);
   // The debugger is this worker's again: without it no code, key or real press reaches the page.
   const next = await actOn(tab.value, did, { step: 'code', js: 'return document.title' });
   expect(toldOf(next)).toEqual(['the code returned: Orders']);

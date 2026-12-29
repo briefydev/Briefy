@@ -19,9 +19,10 @@ import { statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createCalls, type Calls } from '../browser/calls.js';
-import { CLOSE, listenChannel, type Channel, type Peer } from '../browser/channel.js';
+import { thawing } from '../browser/frozen.js';
+import { CLOSE, listenWhile, type Channel, type Peer } from '../browser/channel.js';
 import { CALL_TIMEOUT_MS, DOORS, HEARTBEAT_MS, MISSED_BEATS, NUMBERS, toExtension, type Answer, type Asked, type BrowserState, type FromExtension, type Key, type Tab, type ToExtension } from '../browser/protocol.js';
-import { fromExtensionPage, newToken, onRequest, parsed, seconds } from './browser-wire.js';
+import { fromExtensionPage, newToken, onRequest, parsed, seconds, workerAge } from './browser-wire.js';
 import type { Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -32,13 +33,13 @@ import { browserBackends } from '../browser/backend.js';
 import { browserLine } from './browser-line.js';
 import type { Client } from '../ui/client.js';
 import { ASKED_FILE, KEY_FILE } from './browser-host.js';
-import { stepFor, withTwice } from './browser-steps.js';
+import { inPlace, stepFor, withTwice, type Registered } from './browser-steps.js';
 import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
-import { panelDoor } from './panel.js';
+import { countedIn, panelDoor } from './panel.js';
 import { handshake } from '../browser/handshake.js';
 import { newLink, workedIn } from '../browser/link-version.js';
-import { ACTS, type Connection } from '../browser/older.js';
+import { ACTS, DOWNLOADS, type Connection } from '../browser/older.js';
 
 export type BrowserDeps = {
   readonly config: () => Config;
@@ -47,7 +48,7 @@ export type BrowserDeps = {
   readonly log: (line: string) => void;
   /** The host the browser runs to reach this daemon, registered: an extension loaded without it finds no Briefy, so
    *  nobody is told how to load one before this ran. */
-  readonly register: () => Promise<Result<string, string>>;
+  readonly register: () => Promise<Result<Registered, string>>;
   /** A test's beat; the daemon's is `HEARTBEAT_MS`. */
   readonly heartbeatMs?: number;
   /** How long a session gone may take to say hello again and be a reconnect, not a disconnect (2026-09-24: a
@@ -127,10 +128,10 @@ export type BrowserLink = {
 const ASKED_RECENTLY_MS = 60_000;
 const MS_PER_S = 1000;
 
-type Live = { channel: Channel | null; peer: Peer | null; tabs: number; ours: number; asked: number; missed: number; beat: ReturnType<typeof setInterval> | null; said: string; recording: string };
+type Live = { channel: Channel | null; peer: Peer | null; tabs: number; ours: number; asked: number; missed: number; beat: ReturnType<typeof setInterval> | null; said: string; stopped: boolean; recording: string };
 
 export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> => {
-  const live: Live = { channel: null, peer: null, tabs: 0, ours: 0, asked: 0, missed: 0, beat: null, said: '', recording: '' };
+  const live: Live = { channel: null, peer: null, tabs: 0, ours: 0, asked: 0, missed: 0, beat: null, said: '', recording: '', stopped: false };
   const calls = createCalls();
   /** The token the extension proves it knows: the one sealed — or, where the store could not take it from an older
    *  build's config at boot, that one still — read once and held. */
@@ -235,7 +236,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   const standby = new Set<Peer>();
   /** Each browser as its hello described it: its name is what the log calls it whenever it is driven, and a reconnect
    *  from a worker just started is a reload. */
-  const known = new WeakMap<Peer, Connection>();
+  const known = new WeakMap<Peer, Connection>(), panels = new Set<Peer>();
   /** The browser the person chose to drive, while it is connected; '' for the one in front. */
   let kept = '';
   const nameOf = (p: Peer): string => [known.get(p)?.browser ?? '', p.origin].find((x) => x !== '') ?? 'a browser';
@@ -258,7 +259,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
   const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
-    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
+    known.set(peer, { browser: hello.browser ?? '', started: hello.started, woke: hello.woke, acts: hello.can?.includes(ACTS) === true, downloads: hello.can?.includes(DOWNLOADS) === true, origin: peer.origin, panels: () => [...panels].filter((p) => p.origin === peer.origin).length, build: hello.build, reload: () => { tell(peer, { type: 'reload' }); }, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
     if (live.peer !== null && hello.focused !== true) {
       bench(peer);
       d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);
@@ -283,7 +284,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     });
     live.beat = setInterval(beat, d.heartbeatMs ?? HEARTBEAT_MS);
     tell(peer, { type: 'welcome', ...NUMBERS, inUse: [...workedIn()] });
-    d.log(back === null ? `browser: connected from ${whoIs(peer)} · ${String(tabs.length)} tab${tabs.length === 1 ? '' : 's'}` : `browser: ${whoIs(peer)} reconnected in ${seconds(Date.now() - back.at)}${workerAge(peer)}`);
+    d.log(back === null ? `browser: connected from ${whoIs(peer)} · ${String(tabs.length)} tab${tabs.length === 1 ? '' : 's'}` : `browser: ${whoIs(peer)} reconnected in ${seconds(Date.now() - back.at)}${workerAge(known.get(peer))}`);
     tabsSeen(tabs);
   };
   /** A peer by its browser's name, else its origin. */
@@ -291,17 +292,12 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     const name = known.get(peer)?.browser ?? '';
     return name === '' ? peer.origin || 'this machine' : name;
   };
-  /** How old the worker behind a peer is, as its hello said: a worker just started is a reload. */
-  const workerAge = (peer: Peer): string => {
-    const at = known.get(peer)?.started;
-    return at === undefined ? '' : ` · its worker ${seconds(Date.now() - at)} old`;
-  };
   /** Both doors open with the handshake (`browser/handshake.ts`): each side proves it knows the token, and neither
    *  sends it. Then a hello at the front door (T10) is the side panel's, seated by `clients/panel.ts`. */
   const greet = (peer: Peer): void => {
     handshake(peer, { token: token(), port: live.channel?.port ?? 0 }, (text) => {
       if (peer.path === DOORS.front) {
-        panelDoor({ front: d.front ?? (() => Promise.resolve(err('no front door in this process'))), log: d.log }, peer);
+        panelDoor({ front: d.front ?? (() => Promise.resolve(err('no front door in this process'))), log: d.log }, countedIn(panels, peer));
         return true;
       }
       const m = parsed(text);
@@ -311,9 +307,10 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   const admit = (url: URL, origin: string): boolean => (url.pathname === DOORS.socket || url.pathname === DOORS.front) && token() !== '' && fromExtensionPage(origin);
   const listenOn = async (port: number): Promise<Result<Channel, string>> => {
-    const bound = await listenChannel({ port, admit, onPeer: greet, onRequest });
+    // The key asked for while the link stops must not leave a door open that nobody closes.
+    const bound = await listenWhile(() => !live.stopped, { port, admit, onPeer: greet, onRequest });
     if (bound.ok) live.channel = bound.value;
-    else d.log(`browser: cannot listen on 127.0.0.1:${String(port)} — ${bound.error}; the next ask for the key picks a port again`);
+    else if (!live.stopped) d.log(`browser: cannot listen on 127.0.0.1:${String(port)} — ${bound.error}; the next ask for the key picks a port again`);
     return bound;
   };
   /** The key, to the host that asked for the extension: the door bound on a free port if the kept one could not
@@ -334,15 +331,15 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   const coming = (): boolean => live.peer === null && (away !== null || Date.now() - Math.max(live.asked, scriptAsked()) < ASKED_RECENTLY_MS);
   /** What is on, or what to do — with the extensions page opened where `open` and there is a step to take. */
-  const pairLine = (o: { readonly open: boolean }): string => {
+  const pairLine = (o: { readonly open: boolean; readonly found: Registered | null }): string => {
     const s = status();
-    if (s.state === 'connected') return withTwice(browserLine(s, browserBackends()?.kept() ?? ''), d.installed?.() ?? null);
+    if (s.state === 'connected') return withTwice([browserLine(s, browserBackends()?.kept() ?? ''), inPlace(o.found)].filter((line) => line !== '').join('\n'), d.installed?.() ?? null);
     if (coming()) return `browser: the extension asked for the key ${String(Math.round((Date.now() - Math.max(live.asked, scriptAsked())) / MS_PER_S))} s ago and is not on the socket yet — it connects on its own; if it never does, its options page says why`;
     return stepFor(d, o);
   };
   const pair = async (): Promise<Result<string, string>> => {
     const host = await d.register();
-    return host.ok ? ok(pairLine({ open: true })) : err(`${host.error}\n${pairLine({ open: false })}`);
+    return host.ok ? ok(pairLine({ open: true, found: host.value })) : err(`${host.error}\n${pairLine({ open: false, found: null })}`);
   };
   // A paired machine listens from boot: the extension reconnects on its own, and nobody touches Chrome. The key
   // file says the door as it is — bound, or gone, as it is on a machine not paired.
@@ -367,11 +364,11 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     key,
     pair,
     coming,
-    ask: (call, o = {}) => {
+    ask: thawing((call, o = {}) => {
       const peer = live.peer;
       if (peer === null) return Promise.resolve(err(status().state === 'not paired' ? 'browser: not paired — /browser pair says the one step that loads the extension' : 'browser: disconnected — the extension is not on its socket; is its browser open?'));
       return calls.ask((m) => { tell(peer, m); }, call, CALL_TIMEOUT_MS + (o.extraMs ?? 0));
-    },
+    }),
     onFact: calls.onFact,
     onRecorded: calls.onRecorded,
     recording: (word) => {
@@ -380,6 +377,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     },
     refresh: say,
     stop: async () => {
+      live.stopped = true;
       stopBeat();
       newLink();
       if (away !== null) clearTimeout(away.timer);

@@ -84,7 +84,8 @@ export const PLAYS: Readonly<Record<PracticePage, Play>> = {
   },
   busy: {
     line: 'tell me the closing price', want: { shown: true },
-    next: (on) => on.has('Show the closing price') ? end('Closing price: 418.20', press(on.ref('"Show the closing price"'), 'shows the price')) : { steps: until('Show the closing price'), last: false },
+    // The wait is in the steps that are kept even where the first look came late enough to show the button.
+    next: (on) => on.has('Show the closing price') ? end('Closing price: 418.20', ...until('Show the closing price'), press(on.ref('"Show the closing price"'), 'shows the price')) : { steps: until('Show the closing price'), last: false },
   },
   newtab: {
     line: 'open the offer from Fernway, claim it for the group name "Blue Otters" and tell me the code', want: { group: 'Blue Otters' },

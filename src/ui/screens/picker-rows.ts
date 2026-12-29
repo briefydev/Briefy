@@ -11,7 +11,7 @@ import { KEY_FROM } from '../../providers/shell-keys.js';
 /** How a row is paid for. */
 export type Paid = 'plan' | 'local' | 'api';
 
-const HEADING: Readonly<Record<Paid, string>> = { plan: 'your plans', local: 'on this machine · free', api: 'API keys' };
+export const HEADING: Readonly<Record<Paid, string>> = { plan: 'your plans', local: 'on this machine · free', api: 'API keys' };
 
 const heading = (paid: Paid, planHeading: string | undefined, apiHeading: string | undefined): string => paid === 'plan' ? planHeading ?? HEADING.plan : paid === 'api' ? apiHeading ?? HEADING.api : HEADING[paid];
 
