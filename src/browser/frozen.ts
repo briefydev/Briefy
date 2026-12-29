@@ -17,11 +17,19 @@ const STUCK = 'the page is kept busy without a pause and answers nothing, and it
 export const isThawed = (error: string): boolean => error === ENDED || error === CLOSED || error === STUCK;
 
 type Said = Result<Answer, string>;
-/** `slow`: the page answers after all. `unboxed`: a native dialog stood in it, and was dismissed. */
+/** `slow`: the page answers after all, or nothing is known of it. `unboxed`: a native dialog stood in it, and was dismissed. */
 type State = 'slow' | 'unboxed' | 'ended' | 'closed' | 'stuck';
 const WORDS: Partial<Record<State, string>> = { ended: ENDED, closed: CLOSED, stuck: STUCK };
 /** The tab whose page a call waits on; none for one that leaves the page or shuts it. */
 const waitedOn = (call: Asked): number | undefined => ('tabId' in call && call.type !== 'close' ? call.tabId : undefined);
+/** Nothing came in time, from the browser or from a page it could not take hold of. */
+const isSilent = (got: Said): boolean => (got.ok ? got.value.of === 'error' && got.value.code === 'no answer' : isUnanswered(got.error));
+/** What a question says of the page. `nothing`: it was turned down before it got there, by another tool on the tab for one. */
+type Heard = 'answer' | 'silence' | 'nothing';
+const heardIn = (got: Said): Heard => {
+  if (isSilent(got)) return 'silence';
+  return got.ok && (got.value.of === 'cdp' || (got.value.of === 'error' && got.value.code === 'cdp')) ? 'answer' : 'nothing';
+};
 /** Reading again changes nothing in the page. */
 const onlyReads = ({ type }: Asked): boolean => type === 'snapshot' || type === 'get_text';
 /** A browser's calls, none of which leaves a frozen page behind. */
@@ -40,8 +48,7 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   };
   const brief = (call: Asked): Promise<Said> => ask(call, { extraMs: ANSWER_MS - CALL_TIMEOUT_MS });
   const command = (tabId: number, method: string, params: Record<string, unknown> = {}): Promise<Said> => brief({ type: 'cdp', tabId, method, params });
-  const isSilent = (got: Said): boolean => !got.ok && isUnanswered(got.error);
-  const answers = async (tabId: number): Promise<boolean> => !isSilent(await command(tabId, 'Runtime.evaluate', { expression: '0' }));
+  const answers = async (tabId: number): Promise<Heard> => heardIn(await command(tabId, 'Runtime.evaluate', { expression: '0' }));
   const shut = async (tabId: number): Promise<State> => {
     const close = (): Promise<Said> => brief({ type: 'close', tabId }), first = await close();
     if (first.ok) return first.value.of === 'closed' ? 'closed' : 'stuck';
@@ -49,12 +56,12 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
     return isSilent(await close()) ? 'stuck' : 'closed';
   };
   const thaw = async (tabId: number): Promise<State> => {
-    if (await answers(tabId)) return 'slow';
+    if ((await answers(tabId)) !== 'silence') return 'slow';
     // A page behind a dialog that nobody heard answers nothing either. The browser says whether one stands there.
     const box = await command(tabId, 'Page.handleJavaScriptDialog', { accept: false });
     if (box.ok && box.value.of === 'cdp') return 'unboxed';
     const [, again] = await Promise.all([command(tabId, 'Runtime.terminateExecution'), answers(tabId)]);
-    if (again) return 'ended';
+    if (again !== 'silence') return again === 'answer' ? 'ended' : 'slow';
     const state = await shut(tabId);
     if (state === 'closed') closed.add(tabId);
     return state;
@@ -87,7 +94,7 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
     const tabId = waitedOn(call);
     if (tabId === undefined) return go();
     const got = await counted(tabId, go);
-    if (got.ok || !isUnanswered(got.error)) return got;
+    if (!isSilent(got)) return got;
     const state = await thawed(tabId), why = WORDS[state];
     if (onlyReads(call) && (state === 'ended' || state === 'unboxed')) return go();
     return why === undefined ? got : err(why);

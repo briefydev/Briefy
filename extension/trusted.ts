@@ -85,35 +85,40 @@ export const dropEarlier = async (): Promise<void> => {
 /** How long the browser has for each part of an attach, well inside the time the daemon waits for the call. */
 const PART_MS = 10_000;
 const MS_PER_S = 1000;
+/** Why a tab has no debugger: `no answer` where the browser let the attach run out of time, as a frozen page makes it. */
+type Unattached = Extract<Answer, { of: 'error' }>;
+class Late extends Error {}
 const inTime = async (part: string, done: Promise<unknown>): Promise<void> => {
   let clock: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => { clock = setTimeout(() => { reject(new Error(`the browser did not answer ${part} within ${String(PART_MS / MS_PER_S)} s`)); }, PART_MS); });
+  const late = new Promise<never>((_, reject) => { clock = setTimeout(() => { reject(new Late(`the browser did not answer ${part} within ${String(PART_MS / MS_PER_S)} s`)); }, PART_MS); });
   await Promise.race([done, late]).finally(() => { clearTimeout(clock); });
 };
-const attach = async (tabId: number): Promise<string> => {
+const attach = async (tabId: number): Promise<Unattached | null> => {
   try {
     await inTime('attach', chrome.debugger.attach({ tabId }, CDP).then(() => { attached.add(tabId); }));
     await inTime('Page.enable', chrome.debugger.sendCommand({ tabId }, 'Page.enable'));
-    return '';
+    return null;
   } catch (e: unknown) {
     // Another debugger — DevTools open on that tab, or another extension — holds it, and two cannot.
-    return e instanceof Error ? e.message : String(e);
+    return { of: 'error', code: e instanceof Late ? 'no answer' : 'no debugger', text: e instanceof Error ? e.message : String(e) };
   }
 };
 /** The attaches under way: two calls at once share one, since the browser refuses the second. */
-const attaching = new Map<number, Promise<string>>();
+const attaching = new Map<number, Promise<Unattached | null>>();
 
-/** The browser's own debugger on the tab, if it is not already: '' or why not. The `Page` domain is on from
+/** The browser's own debugger on the tab, if it is not already: null or why not. The `Page` domain is on from
  *  the attach, so a native dialog (T40) is heard from the first step after it. */
-export const attachFor = async (tabId: number): Promise<string> => {
-  if (!hasDebugger()) return 'this browser has no debugger';
+export const attachedOn = async (tabId: number): Promise<Unattached | null> => {
+  if (!hasDebugger()) return { of: 'error', code: 'no debugger', text: 'this browser has no debugger for Briefy\'s hands — the Chrome family has' };
   const underWay = attaching.get(tabId);
   if (underWay !== undefined) return underWay;
-  if (attached.has(tabId)) return '';
+  if (attached.has(tabId)) return null;
   const made = attach(tabId).finally(() => { attaching.delete(tabId); });
   attaching.set(tabId, made);
   return made;
 };
+/** The same in words: '' or why not. */
+export const attachFor = async (tabId: number): Promise<string> => (await attachedOn(tabId))?.text ?? '';
 
 const mouse = (tabId: number, type: string, box: Box): Promise<unknown> =>
   chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', {

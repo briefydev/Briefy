@@ -4,10 +4,20 @@ import { createCalls } from './calls.js';
 import { isThawed, thawing } from './frozen.js';
 import { CALL_TIMEOUT_MS, type Answer, type Asked } from './protocol.js';
 
+/** A browser's calls, each sent and answered here; null leaves one without an answer. */
+const calling = (sent: string[], answer: (call: Asked) => Answer | null | Promise<Answer | null>) => {
+  const calls = createCalls();
+  return thawing((call: Asked, { extraMs = 0 }: { readonly extraMs?: number } = {}): Promise<Result<Answer, string>> => calls.ask((m) => {
+    sent.push(call.type === 'cdp' ? call.method : call.type);
+    const got = answer(call), done = (a: Answer | null): void => { if (a !== null) calls.answered(m.id, a); };
+    if (got instanceof Promise) void got.then(done);
+    else done(got);
+  }, call, CALL_TIMEOUT_MS + extraMs));
+};
 /** A browser whose first tab is frozen until what runs in it is ended, or for good. `mute`: it closes a tab and does not say so.
  *  `box`: a native dialog stands in the page. */
 const browser = (o: { readonly ends: boolean; readonly frozen?: boolean; readonly closes?: boolean; readonly mute?: boolean; readonly box?: boolean }) => {
-  const calls = createCalls(), sent: string[] = [];
+  const sent: string[] = [];
   let frozen = o.frozen !== false, tab = 1;
   const closing = (tabId: number): Answer | null => {
     if (o.closes === false) return { of: 'error', code: 'no tab', text: 'not ours' };
@@ -27,12 +37,23 @@ const browser = (o: { readonly ends: boolean; readonly frozen?: boolean; readonl
     if (frozen) return null;
     return awake(call);
   };
-  const raw = (call: Asked, { extraMs = 0 }: { readonly extraMs?: number } = {}): Promise<Result<Answer, string>> => calls.ask((m) => {
-    sent.push(call.type === 'cdp' ? call.method : call.type);
-    const got = answer(call);
-    if (got !== null) calls.answered(m.id, got);
-  }, call, CALL_TIMEOUT_MS + extraMs);
-  return { sent, freezes: () => { frozen = true; }, ask: thawing(raw) };
+  return { sent, freezes: () => { frozen = true; }, ask: calling(sent, answer) };
+};
+/** The first of the three questions starts the attach; after this time it ends while the third waits on it. */
+const IN_THE_THIRD_MS = 11_000;
+/** A browser whose tab is frozen and never gets a debugger: the attach, shared by the calls that wait on it, ends after `ms`. */
+const attaching = (o: { readonly ms: number; readonly code: string }) => {
+  const sent: string[] = [];
+  let ends: Promise<void> | undefined;
+  const attached = (): Promise<void> => (ends ??= new Promise<void>((resolve) => { setTimeout(resolve, o.ms); }).finally(() => { ends = undefined; }));
+  const answer = async (call: Asked): Promise<Answer | null> => {
+    if (call.type === 'navigate') return { of: 'navigate', tabId: 1, url: call.url };
+    if (call.type === 'close') return { of: 'closed', tabId: 1 };
+    if (call.type !== 'cdp' || call.method === 'Runtime.callFunctionOn') return null;
+    await attached();
+    return { of: 'error', code: o.code, text: 'the browser did not answer Page.enable within 10 s' };
+  };
+  return { sent, ask: calling(sent, answer) };
 };
 const CODE: Asked = { type: 'cdp', tabId: 1, method: 'Runtime.callFunctionOn' }, TO: Asked = { type: 'navigate', url: 'https://a.test/', caller: 'front' };
 const passed = async <T>(p: Promise<T>): Promise<{ readonly got: T; readonly ms: number }> => {
@@ -114,6 +135,24 @@ describe('a page that answers nothing', () => {
     expect(got).toEqual(err(expect.stringContaining('its tab could not be closed')));
     const next = await passed(b(TO));
     expect([next.got, next.ms, asked.filter((s) => s === 'close')]).toMatchObject([{ ok: true, value: { tabId: 1 } }, 0, ['close']]);
+  });
+
+  faked('is closed where the browser could not take hold of it in time, and the next act waits for nothing', async () => {
+    const b = attaching({ ms: IN_THE_THIRD_MS, code: 'no answer' });
+    await b.ask(TO);
+    const { got, ms } = await passed(b.ask(CODE));
+    expect([got, b.sent.filter((s) => s === 'close')]).toEqual([err(expect.stringContaining('its tab was closed')), ['close']]);
+    expect(ms).toBeLessThan(CALL_TIMEOUT_MS + 20_000);
+    expect(await passed(b.ask(CODE))).toEqual({ got, ms: 0 });
+  });
+
+  faked('is left as it is where another tool holds its tab, or an older extension says no more than that', async () => {
+    for (const ms of [0, IN_THE_THIRD_MS]) {
+      const b = attaching({ ms, code: 'no debugger' });
+      await b.ask(TO);
+      expect((await passed(b.ask({ type: 'get_text', tabId: 1 }))).got).toEqual(err('the browser did not answer get_text within 30 s'));
+      expect(b.sent).not.toContain('close');
+    }
   });
 
   faked('is asked once by two calls that wait on it', async () => {
