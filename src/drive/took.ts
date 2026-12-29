@@ -8,7 +8,9 @@ export type Took = { readonly what: string; readonly seen: 'expected' | 'changed
 
 /** Steps that put something of the user's in: said by where, never by what. */
 const FILLS: ReadonlySet<PlanStep['step']> = new Set(['select', 'paste', 'keys', 'code']);
-const whatOf = (s: PlanStep): string => (FILLS.has(s.step) ? [s.step, 'name' in s && s.name !== undefined ? `"${s.name}"` : 'ref' in s ? s.ref : undefined].filter((x) => x !== undefined).join(' ') : stepSaid(s));
+/** By its name alone where it has one: a ref means nothing to another goal. */
+const named = (s: PlanStep): PlanStep => ('ref' in s && 'name' in s && s.name !== undefined ? { ...s, ref: undefined } : s);
+const whatOf = (s: PlanStep): string => (FILLS.has(s.step) ? [s.step, 'name' in s && s.name !== undefined ? `"${s.name}"` : 'ref' in s ? s.ref : undefined].filter((x) => x !== undefined).join(' ') : stepSaid(named(s)));
 
 /** A press after which nothing changed may still have been taken by the site. */
 const seenOf = (r: Receipt): Took['seen'] | null => {

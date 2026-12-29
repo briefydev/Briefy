@@ -2,8 +2,6 @@
 // reached, the texts on the page that prove it. The steps run first and the proof is read after them, so a last batch
 // and its ending are one answer.
 import { z } from 'zod';
-import type { Image } from '../providers/types.js';
-import type { Result } from '../core/result.js';
 import type { PlanStep, RunStep } from './plan.js';
 import { askStep, navigateStep } from './steps.js';
 
@@ -17,25 +15,20 @@ export type MoveStep = PlanStep & Expecting;
 /** `stuck`: why the goal cannot be reached. `pays`: reaching it spends money. `learned`: a lasting fact of the site. */
 export type Move = { readonly steps: readonly MoveStep[]; readonly done?: Done | undefined; readonly stuck?: string | undefined; readonly pays?: true | undefined; readonly learned?: string | undefined };
 
-/** The answer's shape for hands whose own steps are `steps`. A field no step declares is dropped, so what the loop
- *  clears a step for (`ActStep.mayPay`) never comes from an answer. */
-export const moveOf = (steps: z.ZodType<RunStep>): z.ZodType<Move> => {
-  const expecting = z.object({ expect: z.string().min(1).optional(), gone: z.string().min(1).optional() });
+const expecting = { expect: z.string().min(1).optional(), gone: z.string().min(1).optional() };
+/** The steps some hands take: `options` is every one of them as an object of its own. */
+export type StepsOf = { readonly step: z.ZodType<RunStep>; readonly options: readonly z.ZodObject[] };
+
+/** The answer's shape for these hands. A field no step declares is dropped, so what the loop clears a step for
+ *  (`ActStep.mayPay`) never comes from an answer. Each step is offered as one flat object: a vendor that closes every
+ *  object would let no answer fit two of them joined. */
+export const moveOf = ({ step, options }: StepsOf): z.ZodType<Move> => {
+  const offered = z.union([...options, navigateStep, askStep].map((o) => o.extend(expecting)));
   return z.object({
-    steps: z.array(z.intersection(z.union([steps, navigateStep, askStep]), expecting)).default([]),
+    steps: z.array(offered.pipe(z.intersection(z.union([step, navigateStep, askStep]), z.object(expecting)))).default([]),
     done: done.optional(),
     stuck: z.string().optional(),
     pays: z.literal(true).optional().catch(undefined),
     learned: z.string().optional(),
   });
 };
-
-/** One conversation about one goal: what is said to the model, and its next move. */
-export type GoalSaid = { readonly text: string; readonly pictures?: readonly Image[] };
-/** `history`: whether the model still has all that was said; left out where nobody can tell. */
-export type GoalReply = { readonly move: Move; readonly history?: 'whole' | 'shortened' };
-/** `over`: the conversation has ended, and nothing more can be said. */
-export type Unsaid = { readonly why: string; readonly over: boolean };
-/** An answer belongs to the message last said: one that comes after its own `say` ended is dropped, never given as the
- *  answer to the next. */
-export type GoalTalk = { readonly say: (said: GoalSaid, ms?: number) => Promise<Result<GoalReply, Unsaid>>; /** The user's stop. */ readonly signal: () => AbortSignal };

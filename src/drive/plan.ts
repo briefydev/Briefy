@@ -104,7 +104,7 @@ const beforeBlock = ({ before: b, pressed = '' }: Pick<PlanInput, 'before' | 'pr
 
 /** The person's words over the goal, and where the goal started: the goal is a model's reading of those words, and a
  *  click can leave the site it started on. */
-export const askedBlock = (i: Pick<PlanInput, 'said' | 'start'>): string =>
+const askedBlock = (i: PlanInput): string =>
   (i.said === undefined || i.said.trim() === '' ? '' : `\n\nThe user's own words (they rule; the goal is a helper's reading of them): ${shownWords(i.said)}\nDo what these words ask and nothing past them; a detail the goal added that they never said is not yours to chase. A removal they did not ask for is planned last, after what they asked is on the page — Briefy asks them before any press declared to remove.`) +
   (i.start === undefined ? '' : `\n\nStarted at: ${i.start} — always yours to navigate back to, when a step left it.`);
 

@@ -25,6 +25,7 @@ import { keepFlow, type Sites, type Workflows } from './keep.js';
 import { lateStart, personWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type Words } from './plan.js';
 import { siteOf } from './scope.js';
+import type { Took } from './took.js';
 import { validate, verificationHandoff } from './validate.js';
 import { refusedByBox } from '../browser/dialogs.js';
 import { routineByWords, routineFor, type Filled } from './routines.js';
@@ -97,7 +98,7 @@ export type DriveDeps = {
 
 /** `said`: the line the person typed, when one was (2026-09-24) — the goal is a model's reading of it, and what
  *  they asked rules: the planner reads it, the validator judges by it, a removal must be in it (`removal.ts`). */
-export type Ask = { readonly goal: string; readonly start: string; readonly kind: 'do' | 'check'; readonly mode: string; readonly said?: string };
+export type Ask = { readonly goal: string; readonly start: string; readonly kind: 'do' | 'check'; readonly mode: string; readonly said?: string; /** The goal only reads: no press that changes, removes or pays is made. */ readonly reads?: true; /** What earlier goals for the same line of the user already did. */ readonly earlier?: readonly Took[] };
 
 const outcomeOf = (o: { readonly done: boolean; readonly line: string; readonly findings: readonly Finding[]; readonly turns: number; readonly usd: number; readonly ms: number; readonly why: string; readonly table?: readonly (readonly string[])[]; readonly clock: Clock }): Outcome => ({ done: o.done, line: o.line, ...(o.table === undefined ? {} : { table: o.table }), findings: o.findings, cost: { usd: o.usd, turns: o.turns }, thoughtMs: o.ms, ...o.clock, why: o.why });
 

@@ -108,6 +108,32 @@ describe('a card and the page under it', () => {
   });
 });
 
+describe('a goal and the user\'s line it is for', () => {
+  it('sends no press that changes, removes or pays where the goal only reads, on the user\'s own app too', async () => {
+    const reads = { goal: 'report what the basket says', reads: true } as const;
+    for (const url of [SITE, 'http://localhost:3000/list']) {
+      for (const step of [click('e2', 'changes'), click('e3', 'removes'), click('e2', 'pays'), { step: 'click', ref: 'e2' }]) {
+        const { sent, cards, said } = await run({ page: list({ url }), steps: [step], ask: reads });
+        expect([sent, cards], url).toEqual([[], []]);
+        expect(said[1], url).toContain('this goal only reads');
+      }
+    }
+    expect((await run({ steps: [click('e2', 'reads')], ask: reads })).sent).toHaveLength(1);
+    const pays = await run({ page: list({ pays: ['e2'] }), steps: [click('e2', 'reads')], ask: reads });
+    expect([pays.sent, pays.cards]).toEqual([[], []]);
+  });
+
+  it('is told what earlier goals for the line did, and that the goal alone is the task', async () => {
+    const first = await run({ steps: [click('e2', 'changes')] });
+    expect(first.ended.took).toEqual([{ what: 'click "Add"', seen: 'changed' }]);
+    const { said } = await run({ steps: [], moves: [STUCK], ask: { goal: 'report what the basket says', said: 'put 2 mugs into the basket', earlier: [...first.ended.took, { what: 'click "Send"', seen: 'unknown' }] } });
+    expect(said[0]).toContain('Goal: report what the basket says');
+    expect(said[0]).toContain('add nothing to do beyond the goal: put 2 mugs into the basket');
+    expect(said[0]).toContain('Never do it again unless this goal says so: click "Add"');
+    expect(said[0]).toContain('Earlier goals may have done this. Look for it, and do not do it again unless this goal says so: click "Send"');
+  });
+});
+
 describe('where a goal may go, and what it may put in', () => {
   it('goes where somebody gave the address', async () => {
     const go = (url: string, ask = {}): ReturnType<typeof played> => run({ steps: [{ step: 'navigate', url }], ask });

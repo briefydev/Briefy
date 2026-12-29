@@ -8,8 +8,8 @@ import type { CardSaid } from './cards.js';
 import type { Ask } from './drive.js';
 import type { ActingHands, ActStep, FullLook, Outcome, Receipt } from './hands.js';
 import { runLoop, type Ended, type LoopDeps } from './loop.js';
-import type { GoalSaid } from './move.js';
 import { personWait } from './person-wait.js';
+import type { GoalSaid } from './talk.js';
 import { fingerprint } from './tree.js';
 
 export const SITE = 'https://app.example/list';

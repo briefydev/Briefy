@@ -3,7 +3,9 @@
 // line. The rules are the browser's; the driver, the ladder and the budgets are the same for every hands.
 import { GOAL } from '../core/budgets.js';
 import { DECLARE_RULE, wordsOf, type Words } from '../drive/plan.js';
-import { goalTool, type GoalTool } from '../drive/prompt.js';
+import type { Move } from '../drive/move.js';
+import { goalTool } from '../drive/prompt.js';
+import type { GoalTool } from '../drive/talk.js';
 import { z } from 'zod';
 import type { askStep, navigateStep } from '../drive/steps.js';
 import { handStep, type HandStep } from './hand-steps.js';
@@ -49,7 +51,7 @@ const CHECK_RULE = 'This goal is a claim to check: read the page, act only as fa
 export const BROWSER_WORDS: Words = wordsOf({ hands: 'browser', where: 'Page', reach: 'the page in your own Chrome', rules: RULES, check: CHECK_RULE }, z.union([step, handStep]));
 
 /** The page's tool for a goal held as one conversation. */
-export const BROWSER_GOAL: GoalTool = goalTool({
+export const BROWSER_GOAL: GoalTool<Move> = goalTool({
   on: 'a web page in the user\'s own browser',
   screen: 'page',
   acts: [
@@ -61,5 +63,5 @@ export const BROWSER_GOAL: GoalTool = goalTool({
     'Go to an address only where the goal, the user or the page gives it; else click the link. What is the user\'s own, such as an order or a booking, is under the site\'s own menus: look there before saying it is missing.',
     'Where the site cannot change a thing in place and the goal asks for that change, add the new one, see it on the page, then remove the old.',
   ],
-  steps: z.union([step, handStep]),
+  steps: { step: z.union([step, handStep]), options: [...step.options, ...handStep.options] },
 });

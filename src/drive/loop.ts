@@ -8,7 +8,8 @@ import { wholeLimits, type Allowance } from './allowance.js';
 import type { Ask, DriveDeps } from './drive.js';
 import type { ActingHands, FullLook } from './hands.js';
 import { holdsOf } from './holds.js';
-import type { GoalSaid, GoalTalk, Move } from './move.js';
+import type { Move } from './move.js';
+import type { GoalSaid, GoalTalk } from './talk.js';
 import type { PersonWait } from './person-wait.js';
 import { stepSaid, type PlanStep } from './plan.js';
 import { noEffect, programOf, type End, type Tally } from './program.js';
@@ -20,7 +21,7 @@ import { tookOf, type Took } from './took.js';
 export type Ended = End & { readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[] };
 
 export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflows' | 'learn' | 'login' | 'log' | 'card' | 'question'> & {
-  readonly talk: GoalTalk;
+  readonly talk: GoalTalk<Move>;
   /** A kept picture as the model is shown it. */
   readonly image: (path: string) => Promise<Image | null>;
 };

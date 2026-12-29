@@ -1,6 +1,9 @@
 // A goal on a scripted page, from its first message to its end: what the model is told, what goes out, and what the goal
 // may say of itself.
 import { describe, expect, it } from 'vitest';
+import { BROWSER_GOAL } from '../browser/words.js';
+import { toJsonSchema } from '../core/schema.js';
+import { DEVICE_GOAL } from '../device/words.js';
 import { played, SITE, type OnAct, type Page } from './loop-fixture.js';
 
 /** The list app: a press on Add puts what was typed on the page. */
@@ -11,6 +14,14 @@ const adds: OnAct = (s, page) => {
 };
 const TYPE = { step: 'type', ref: 'e1', text: 'milk' }, ADD = { step: 'click', ref: 'e2', does: 'changes', expect: '1 item' };
 const DONE = { answer: 'Milk is on the list.', shows: ['1 item: milk'] };
+
+describe('the shape of an answer', () => {
+  it('is offered with each step as one flat object, and lets no answer clear a payment', () => {
+    for (const { shape } of [BROWSER_GOAL, DEVICE_GOAL]) expect(JSON.stringify(toJsonSchema(shape))).not.toContain('allOf');
+    const press = { step: 'click', ref: 'e2', does: 'reads', expect: 'Saved' };
+    expect(BROWSER_GOAL.shape.parse({ steps: [{ ...press, mayPay: true }] }).steps).toEqual([press]);
+  });
+});
 
 describe('one goal as one conversation', () => {
   it('reaches a goal in one answer, with a card for the press that changes the site and the page as proof', async () => {
@@ -39,7 +50,7 @@ describe('one goal as one conversation', () => {
     expect(stood.ended.by).toBe('unconfirmed');
     const idle = await played({ moves: [{ steps: [ADD] }, { steps: [], done: DONE }, { steps: [], done: DONE }] });
     expect(idle.said[2]).toContain('the page does not show "1 item: milk"');
-    expect(idle.ended).toMatchObject({ by: 'unconfirmed', took: [{ what: 'click e2 "Add"', seen: 'unknown' }] });
+    expect(idle.ended).toMatchObject({ by: 'unconfirmed', took: [{ what: 'click "Add"', seen: 'unknown' }] });
   });
 
   it('takes a late effect as proof only where it is new since the change that seemed to do nothing', async () => {
