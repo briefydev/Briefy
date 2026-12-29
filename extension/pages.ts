@@ -11,7 +11,7 @@
 // are for; the daemon walks the frames and merges what they answer.
 import type { Answer, Box, Call, Fact, Numbers, Step } from '../src/browser/protocol.js';
 import { boxesOn, boxStands, hearsDialogs, rememberDialogs, splitAtDialog, standFor } from './dialogs.js';
-import { forgetTab, frameCommitted, frameCompleted, frameFailed, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, readOf, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
+import { documentFailed, forgetTab, frameCommitted, frameCompleted, frameFailed, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, readOf, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
 import { replay } from './replay.js';
 import { closeTab, forgetOurs, NO_TAB, ownWindow, shown, tabFor } from './tabs.js';
 import { attachFor, pressesForReal, pressFor } from './trusted.js';
@@ -350,17 +350,17 @@ const typeOf = (headers: readonly { readonly name: string; readonly value?: stri
   const t = (headers?.find((h) => h.name.toLowerCase() === 'content-type')?.value ?? '').toLowerCase();
   return t.includes('json') ? 'json' : t.includes('html') ? 'html' : t.startsWith('text/') ? 'text' : 'other';
 };
+const isAsked = (d: { readonly tabId: number; readonly frameId: number; readonly type: string }): boolean => d.frameId === TOP_FRAME && isWatched(d.tabId) && REQUEST_TYPES.has(d.type);
 const watchRequests = (pushed: (tabId: number, fact: Fact) => void): void => {
   // Safari may carry no webRequest: its pages still load and settle, with no network facts.
   if (!hasWebRequest()) return;
   const filter = { urls: ['<all_urls>'] };
   chrome.webRequest.onCompleted.addListener((d) => {
-    if (d.frameId !== TOP_FRAME || !isWatched(d.tabId) || !REQUEST_TYPES.has(d.type)) return;
-    pushed(d.tabId, { kind: 'network', data: { url: d.url, status: d.statusCode, method: d.method, type: typeOf(d.responseHeaders) } });
+    if (isAsked(d)) pushed(d.tabId, { kind: 'network', data: { url: d.url, status: d.statusCode, method: d.method, type: typeOf(d.responseHeaders) } });
   }, filter, ['responseHeaders']);
   chrome.webRequest.onErrorOccurred.addListener((d) => {
-    if (d.frameId !== TOP_FRAME || !isWatched(d.tabId) || !REQUEST_TYPES.has(d.type)) return;
-    pushed(d.tabId, { kind: 'network', data: { url: d.url, status: FAILED, method: d.method, type: 'other' } });
+    if (d.type === 'main_frame' && isWatched(d.tabId)) documentFailed(d.tabId, d.error);
+    if (isAsked(d)) pushed(d.tabId, { kind: 'network', data: { url: d.url, status: FAILED, method: d.method, type: 'other' } });
   }, filter);
 };
 

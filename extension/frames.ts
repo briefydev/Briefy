@@ -25,8 +25,12 @@ export const TOP_FRAME = 0;
 const committed = new Map<string, number>();
 const completed = new Map<string, number>();
 const stepped = new Map<string, number>();
-/** When a frame's navigation last failed, and the browser's own word for why. */
-const failed = new Map<string, { readonly at: number; readonly why: string }>();
+/** When a tab's error page came. */
+const failed = new Map<string, number>();
+/** Why a tab's document did not come, in the browser's own word: the request's, since the navigation's may be of the
+ *  error page itself. */
+const reasons = new Map<string, string>();
+export const documentFailed = (tabId: number, why: string): void => { reasons.set(key(tabId, TOP_FRAME), why); };
 /** Frames below the top document that are between the start of a navigation and its commit or its error: a
  *  frame on its way, whose new document has no scripts yet — a tree read now would list an empty box for it. */
 const navigating = new Set<string>();
@@ -48,7 +52,7 @@ export const frameCompleted = (tabId: number, frameId: number): void => { comple
 export const steppedTo = (tabId: number, frameId: number, done: number): void => { stepped.set(key(tabId, frameId), done); };
 export const steppedAt = (tabId: number, frameId: number): number => stepped.get(key(tabId, frameId)) ?? 0;
 export const forgetTab = (tabId: number): void => {
-  for (const m of [committed, completed, stepped, navigating, failed]) for (const k of m.keys()) if (k.startsWith(`${String(tabId)}:`)) m.delete(k);
+  for (const m of [committed, completed, stepped, navigating, failed, reasons]) for (const k of m.keys()) if (k.startsWith(`${String(tabId)}:`)) m.delete(k);
 };
 
 /** How long a document that a step left is given to commit its next one and load it: a link to a slow site. */
@@ -63,7 +67,7 @@ export const loaded = async (tabId: number, frameId: number, since: number): Pro
     if (tab === null) return false;
     const done = frameId === TOP_FRAME ? tab.status === 'complete' : (completed.get(key(tabId, frameId)) ?? 0) > since;
     // An error page is no commit of its own: the failure that brought it says it came.
-    if (Math.max(committed.get(key(tabId, frameId)) ?? 0, failed.get(key(tabId, frameId))?.at ?? 0) > since && done) return true;
+    if (Math.max(committed.get(key(tabId, frameId)) ?? 0, failed.get(key(tabId, frameId)) ?? 0) > since && done) return true;
     await new Promise((r) => setTimeout(r, LOAD_POLL_MS));
   }
   return false;
@@ -126,7 +130,7 @@ const replaced = async (tabId: number, frameId: number, since: number): Promise<
 const unread = async (tabId: number, failure: Answer): Promise<Answer> => {
   const top = (await chrome.webNavigation.getAllFrames({ tabId }).catch(() => null))?.find((f) => f.frameId === TOP_FRAME);
   if (top === undefined) return failure;
-  return { of: 'snapshot', refs: [], text: '', more: 0, url: top.url, document: `unread ${top.documentId}`, unread: top.errorOccurred ? (failed.get(key(tabId, TOP_FRAME))?.why ?? 'no reason given') : '' };
+  return { of: 'snapshot', refs: [], text: '', more: 0, url: top.url, document: `unread ${top.documentId}`, unread: top.errorOccurred ? (reasons.get(key(tabId, TOP_FRAME)) ?? 'no reason given') : '' };
 };
 /** A question to a frame's document that changes nothing: one the document took with it as it left is asked of the
  *  document that came, once that has loaded, for as long as a page is given to load. */
@@ -141,11 +145,11 @@ export const readOf = async (call: { readonly type: 'snapshot' | 'get_text'; rea
 };
 /** A frame's navigation that failed. Where the browser's error page came of it, and not a page that stayed, the facts it
  *  has no script to say: that one takes none, though the page before it did. */
-export const frameFailed = async (d: { readonly tabId: number; readonly frameId: number; readonly url: string; readonly error: string }): Promise<readonly Fact[]> => {
+export const frameFailed = async (d: { readonly tabId: number; readonly frameId: number; readonly url: string }): Promise<readonly Fact[]> => {
   frameNamed(d.tabId, d.frameId);
   if (d.frameId !== TOP_FRAME) return [];
   const isStanding = await chrome.scripting.executeScript({ target: { tabId: d.tabId }, func: () => true, injectImmediately: true }).then(() => true, () => false);
   if (isStanding) return [];
-  failed.set(key(d.tabId, TOP_FRAME), { at: Date.now(), why: d.error });
+  failed.set(key(d.tabId, TOP_FRAME), Date.now());
   return [{ kind: 'route', data: { url: d.url } }, { kind: 'loaded', data: { url: d.url } }];
 };
