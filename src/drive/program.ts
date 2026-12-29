@@ -6,6 +6,7 @@ import type { Allowance } from './allowance.js';
 import { answered } from './ask.js';
 import type { DriveDeps } from './drive.js';
 import type { ActingHands, ActStep, FullLook, Receipt } from './hands.js';
+import { leavesAll } from './gate.js';
 import { byWords } from './heal.js';
 import type { Holds } from './holds.js';
 import type { MoveStep } from './move.js';
@@ -40,7 +41,7 @@ const opened = (r: Receipt, kinds: readonly string[]): boolean => r.events.some(
 const halts = (acts: readonly Receipt[]): boolean => {
   const last = acts.at(-1);
   if (last === undefined || last.outcome === 'unknown' || acts.some((r) => opened(r, ['page', 'tab'])) || opened(last, ['dialog'])) return true;
-  return noEffect(last) && (last.outcome !== 'nothing changed' || isPress(last.step));
+  return noEffect(last) && (last.outcome !== 'nothing changed' || (isPress(last.step) && !leavesAll(last.step)));
 };
 
 export type ProgramOf = {
@@ -68,7 +69,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
   const idle = new Map<string, number>();
   /** How often the same act did nothing here; the goal's end at the third. */
   const fruitless = (r: Receipt, same: string): End | null => {
-    if (LOOKS.has(r.step.step) || r.outcome === 'held') return null;
+    if (LOOKS.has(r.step.step) || r.outcome === 'held' || (r.outcome === 'nothing changed' && leavesAll(r.step))) return null;
     if (!noEffect(r)) { idle.delete(same); return null; }
     const times = (idle.get(same) ?? 0) + 1;
     idle.set(same, times);

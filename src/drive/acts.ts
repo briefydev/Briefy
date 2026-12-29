@@ -6,7 +6,7 @@
 import { ok, type Result } from '../core/result.js';
 import { refOfLine } from '../browser/frames.js';
 import type { Answer } from '../browser/protocol.js';
-import { paysOf } from './gate.js';
+import { leavesAll, paysOf } from './gate.js';
 import type { Acted, ActEvent, ActStep, FullLook, Outcome, Receipt } from './hands.js';
 import type { RunStep } from './plan.js';
 import { isPress } from './simulate.js';
@@ -142,7 +142,7 @@ const NO_BOX = 'no dialog is open: a dialog step answers the one the act right b
 /** What a round of waiting ends at: the expected text itself, where that is what has not come. */
 const comingOf = (s: ActStep, seen: Seen): Waited => ({ timeoutMs: ROUND_MS, ...(s.expect !== undefined && cameOf(s.expect, seen) === 'not' ? { signal: 'text', value: s.expect } : { signal: 'quiet' }) });
 /** Whether nothing more of a batch runs after an act. */
-const isEnd = (r: Receipt): boolean => r.events.some(endsBatch) || r.outcome === 'not as expected' || r.outcome === 'failed' || (r.outcome === 'nothing changed' && isPress(r.step));
+const isEnd = (r: Receipt): boolean => r.events.some(endsBatch) || r.outcome === 'not as expected' || r.outcome === 'failed' || (r.outcome === 'nothing changed' && isPress(r.step) && !leavesAll(r.step));
 /** A dialog step's own answer: the act before it opened a dialog, or did not. */
 const answeredBy = (r: Receipt, step: ActStep): Receipt => (r.events.some((e) => e.kind === 'dialog') ? { outcome: 'changed', step, events: [] } : { outcome: 'failed', why: 'the act before it opened no dialog', step, events: [] });
 

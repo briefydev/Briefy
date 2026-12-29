@@ -97,6 +97,11 @@ const MOVES = /^(?:shift\+)?(?:tab|esc(?:ape)?|(?:arrow)?(?:up|down|left|right)|
 const keyOf = (s: PlanStep): string | null => (s.step === 'key' || s.step === 'keys' ? s.text : null);
 const onlyMoves = (s: PlanStep): boolean => MOVES.test(keyOf(s) ?? '');
 
+/** Every way to press select-all: it marks what a field holds and changes nothing. */
+const SELECTS_ALL: ReadonlySet<string> = new Set(['mod+a', 'ctrl+a', 'control+a', 'cmd+a', 'meta+a']);
+/** Whether a step is a key that only moves or selects: the page it leaves as it was is what it is for. */
+export const leavesAll = (s: PlanStep): boolean => onlyMoves(s) || SELECTS_ALL.has(keyOf(s)?.toLowerCase() ?? '');
+
 /** The lines a step will hit, as the tree lists them. */
 const targetLines = (steps: readonly PlanStep[], at: number, look: Look): readonly string[] => {
   const s = steps[at];
@@ -165,9 +170,6 @@ export const filesUnasked = (o: { readonly goal: string; readonly said?: string 
   return files.filter((f) => !downloaded.includes(pathOf(f)) && !named(words, f));
 };
 
-/** Every way to press select-all: it marks what a field holds and changes nothing. */
-const SELECTS_ALL: ReadonlySet<string> = new Set(['mod+a', 'ctrl+a', 'control+a', 'cmd+a', 'meta+a']);
-const leavesAll = (s: PlanStep): boolean => onlyMoves(s) || SELECTS_ALL.has(keyOf(s)?.toLowerCase() ?? '');
 export const onlyReads = (s: PlanStep): string => `${stepSaid(s)} was not made: this goal only reads, and that press changes, removes or pays`;
 /** Why a goal that only reads does not make this step, or null: a press that is not declared to read, or that pays by the
  *  page, on any page, the user's own app included. */

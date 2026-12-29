@@ -53,6 +53,11 @@ describe('a batch of acts', () => {
     expect([outcomes(did), sent.length, did.page]).toEqual([['nothing changed'], 1, { full: false, lines: [] }]);
   });
 
+  it('goes on after a key that only selects or moves, which leaves the page as it was', async () => {
+    const { did } = await acted(START, [{ step: 'keys', text: 'mod+a' }, { step: 'keys', text: 'ArrowRight' }, { step: 'keys', text: 'Enter' }, press('Delete')]);
+    expect(did.receipts.map((r) => r.step.step === 'keys' && r.step.text)).toEqual(['mod+a', 'ArrowRight', 'Enter']);
+  });
+
   it('waits for an expected text that comes late, and never sends the act again for it', async () => {
     const saved = { lines: [...START.lines, 'Saved'] };
     const { did, sent } = await acted(START, [press('Save', { expect: 'saved' }), press('Delete', { expect: 'Gone' })], { waits: [START, START, saved] });

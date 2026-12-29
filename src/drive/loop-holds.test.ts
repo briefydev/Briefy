@@ -136,6 +136,12 @@ describe('a goal and the user\'s line it is for', () => {
     for (const [text, made] of [['mod+a', 1], ['ArrowDown', 1], ['Escape', 1], ['Enter', 0], ['Delete', 0], ['mod+x', 0], ['mod+v', 0]] as const) expect((await run({ steps: [{ step: 'keys', text }], ask: reads })).sent, text).toHaveLength(made);
   });
 
+  it('goes on after keys that only select or move, however often they are pressed', async () => {
+    const all = { step: 'keys', text: 'mod+a' }, still: OnAct = () => ({ outcome: 'nothing changed' });
+    const { ended, sent } = await run({ steps: [], on: still, moves: [{ steps: [all, all] }, { steps: [all, all, { step: 'keys', text: 'ArrowRight' }] }, STUCK] });
+    expect([ended.said, sent.flat()]).toEqual(['no way', expect.objectContaining({ length: 5 })]);
+  });
+
   it('tells what it did once as it ends, and what it had sent as unknown where it broke off', async () => {
     const took = vi.fn(), press = click('e2', 'changes');
     await run({ steps: [press], took });
