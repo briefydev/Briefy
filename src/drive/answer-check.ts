@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import { objectIn } from '../core/json.js';
 import type { Ask } from './drive.js';
-import type { FullLook, Receipt } from './hands.js';
+import type { Receipt } from './hands.js';
 import type { Done } from './move.js';
 
 const QUESTION = [
@@ -33,19 +33,24 @@ const flat = (text: string): string => text.replaceAll('\\n', ' ').replace(/[\\"
 /** `wrong`: what the goal asked and the page contradicts; '' for nothing. `notes`: what the caller is told beside the answer. */
 type Checked = { readonly wrong: string; readonly notes: readonly string[] };
 export type AnswerCheck = {
-  readonly saw: (look: FullLook) => void;
-  /** The model's verdict read against the pages and what `made` answered; null for none that can be read. */
+  /** Rows the model was shown, a change with its mark. */
+  readonly showed: (rows: readonly string[]) => void;
+  /** The model's verdict read against those rows and what `made` answered; null for none that can be read. */
   readonly read: (text: string, made: readonly Receipt[]) => Checked | null;
 };
 export const answerCheck = (): AnswerCheck => {
-  const lines = new Set<string>();
+  const shown: string[] = [];
   return {
-    saw: ({ kept, all }) => { for (const line of [...kept.lines, ...all]) lines.add(line); },
+    showed: (rows) => { shown.push(...rows); },
     read: (text, made) => {
       const got = verdict.safeParse(objectIn(text));
       if (!got.success) return null;
-      const { asks, wrong, unseen } = got.data, heard = flat([...lines, ...made.flatMap((r) => [r.said ?? '', r.note ?? '', ...r.events.map((e) => JSON.stringify(e))])].join(' '));
-      const stands = ({ quote }: { readonly quote: string }): boolean => flat(quote) !== '' && heard.includes(flat(quote));
+      const { asks, wrong, unseen } = got.data, heard = flat([...shown, ...made.flatMap((r) => [r.said ?? '', r.note ?? '', ...r.events.map((e) => JSON.stringify(e))])].join(' '));
+      // Each line by itself: the rows a quote takes together need not have stood next to each other.
+      const stands = ({ quote }: { readonly quote: string }): boolean => {
+        const quoted = quote.split(/\\n|\n/u).map(flat).filter((line) => line !== '');
+        return quoted.length > 0 && quoted.every((line) => heard.includes(line));
+      };
       const asked = ({ ask }: { readonly ask: number }): boolean => ask > 0 && ask <= asks.length;
       const against = ({ fact, quote }: { readonly fact: string; readonly quote: string }): string => `${fact}, but the page says ${JSON.stringify(quote)}`;
       return {

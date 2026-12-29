@@ -50,11 +50,10 @@ const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
   const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], changing: false, pictured: false, asked: false, settled: new Map() };
   const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf(d.words.rest), check = answerCheck();
-  check.saw(o.first);
   const saw = (look: FullLook): void => {
     const where = hands.where();
     if (s.changing && !been.has(where)) held.led(where);
-    s.look = look; been.add(where); proof.saw(look); check.saw(look);
+    s.look = look; been.add(where); proof.saw(look);
   };
   const relook = async (): Promise<Result<FullLook, string>> => {
     const now = await hands.look();
@@ -95,7 +94,9 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
   /** The end the page proved, once the answer is checked as well. One the page contradicts is told once; contradicted again,
    *  the goal ends unconfirmed, as it does where no verdict came. */
   const checked = async (done: Done, end: End): Promise<End | null> => {
-    const got = await d.talk.say({ text: answerAsked(ask, done) }, GOAL.plannerMs);
+    // An answer sent beside the last steps is judged with what they did in view.
+    const now = await gathered();
+    const got = await d.talk.say({ ...now, text: [now.text, answerAsked(ask, done)].filter((x) => x !== '').join('\n\n') }, GOAL.plannerMs);
     if (!got.ok && d.talk.signal().aborted) return { by: 'stopped', said: got.error.why };
     if (got.ok) turns += 1;
     const found = got.ok ? check.read(got.value.move.stuck ?? '', s.made.map(({ r }) => r)) : null;
@@ -178,18 +179,24 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
       if (!receipts.has(path)) notes.say(`a file was saved since: ${path}`);
     }
   };
-  const message = async (): Promise<GoalSaid> => {
+  /** All that is still to be said, which is shown from here on. */
+  const gathered = async (): Promise<GoalSaid> => {
     arrived();
+    const { text, rows, pictures } = notes.take(hands.where());
+    check.showed(rows);
+    return { text, pictures: (await Promise.all(pictures.map(d.image))).filter((x) => x !== null) };
+  };
+  const message = async (): Promise<GoalSaid> => {
     const left = leftSaid(allowed);
     if (left !== null) notes.say(left);
-    const { text, pictures } = notes.take(hands.where());
-    return { text, pictures: (await Promise.all(pictures.map(d.image))).filter((x) => x !== null) };
+    return gathered();
   };
 
   const site = siteOf(hands.where());
   const firstSaid = (): GoalSaid => {
     arrived();
-    const made = notes.take(hands.where()).text;
+    const { text: made, rows } = notes.take(hands.where());
+    check.showed(s.made.length === 0 ? s.look.kept.lines : rows);
     hearsFiles = hands.reportsFiles?.() === true;
     return { text: goalSaid({ ask, rest: d.words.rest, reportsFiles: hearsFiles, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, left: hands.left, ...(s.made.length === 0 ? {} : { made }) }) };
   };

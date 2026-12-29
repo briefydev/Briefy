@@ -28,8 +28,9 @@ it('an act that took effect is not made again after its answer was wrong, unless
   const list = { url: SITE, lines: lines(count) }, done = { answer: 'There are 7 to-dos.', shows: ['6 to-dos'] };
   const { ended, said, sent } = await played({
     page: list, checksAnswer: true, on: (_s, now) => { count += 1; now.lines = lines(count).map((l) => l.replace('e2', `e2${String(count)}`)); return undefined; },
-    moves: [{ steps: [add], done }, verdict({ wrong: [{ ask: 1, fact: 'there are 7 to-dos', quote: '6 to-dos' }] }), { steps: [{ ...add, ref: 'e26' }] }, { steps: [{ ...add, ref: 'e26' }] }, { steps: [], stuck: 'enough' }],
+    moves: [{ steps: [add], done }, verdict({ wrong: [{ ask: 1, fact: 'there are 7 to-dos', quote: '+ status "6 to-dos" [e3]\n+ button "Add" [e26]' }] }), { steps: [{ ...add, ref: 'e26' }] }, { steps: [{ ...add, ref: 'e26' }] }, { steps: [], stuck: 'enough' }],
   });
+  expect(said[1]).toContain('+ status "6 to-dos" [e3]');
   expect(said[2]).toContain('do not make it again');
   expect(said[3]).toContain('was not made again: it ran before the answer was checked and took effect (milk is added)');
   expect(said[4]).toContain('7 to-dos');
