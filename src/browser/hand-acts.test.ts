@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import { GOAL } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -176,6 +177,21 @@ describe('the browser\'s own hands', () => {
     const threw = recorder({ results: { 'Runtime.evaluate': { exceptionDetails: { exception: { description: 'ReferenceError: x is not defined\n at …' } } } } });
     const got = await codeAct(threw.debug, 'return x');
     expect(got.ok ? '' : got.error).toBe('the code threw: ReferenceError: x is not defined');
+  });
+
+  it('gives a long answer of code whole, and says of a longer one what is missing and how to get it', async () => {
+    const answer = async (value: string): Promise<string> => {
+      const got = await codeAct(recorder({ results: { 'Runtime.evaluate': { result: { value } } } }).debug, 'return x');
+      return got.ok ? got.value : got.error;
+    };
+    const whole = 'x'.repeat(GOAL.textChars);
+    expect(await answer(whole)).toBe(`the code returned: ${whole}`);
+    const text = Array.from({ length: 5000 }, (_, i) => String(i)).join(' '), said = await answer(text);
+    const [, part = '', shown = '', total, next] = /^the code returned: (.*)\n\[(\d+) of (\d+) characters shown; .*from character (\d+),/su.exec(said) ?? [];
+    expect([total, next]).toEqual([String(text.length), shown]);
+    expect(text.slice(0, Number(shown)).trimEnd()).toBe(part);
+    expect(said.length).toBeLessThanOrEqual('the code returned: '.length + GOAL.textChars);
+    expect(part.length).toBeGreaterThan(GOAL.textChars * 0.9);
   });
 
   it('presses real keys: a chord\'s modifiers as flags, mod as the platform\'s command key, a character typed', async () => {

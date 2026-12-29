@@ -44,6 +44,12 @@ describe('one goal as one conversation', () => {
     expect(sent.flat().filter((s) => s.step === 'click')).toHaveLength(1);
   });
 
+  it('tells the whole of what code answered, however long', async () => {
+    const answered = JSON.stringify(Array.from({ length: 400 }, (_, i) => `Desk ${String(i)} £${String(i)}`)), code = { step: 'code', js: 'return x', does: 'reads' }, heard = { outcome: 'nothing changed' as const, said: answered };
+    const { said } = await played({ moves: [{ steps: [code] }, { stuck: 'enough' }], on: () => heard });
+    expect(said[1]).toContain(JSON.stringify(answered));
+  });
+
   it('is not done on a text that stood there before the change, nor while its last change did nothing', async () => {
     const old = { steps: [], done: { answer: 'Done.', shows: ['Add'] } };
     const stood = await played({ moves: [{ steps: [TYPE, ADD], done: old.done }, old], on: adds });

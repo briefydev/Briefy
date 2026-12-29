@@ -3,6 +3,7 @@
 // Input goes out once: an act that broke off after its input is `unknown`, and nothing here sends it again. A tab
 // (`browser/act.ts`) and a phone (`device/act.ts`) make the acts; what a screen cannot say of itself (a picture drawn
 // on a canvas) is said as not known.
+import { fit } from '../core/fit.js';
 import { ok, type Result } from '../core/result.js';
 import { refOfLine } from '../browser/frames.js';
 import type { Answer } from '../browser/protocol.js';
@@ -107,7 +108,8 @@ const valueNote = (s: ActStep, { look }: Reading): readonly string[] => {
   if (ref === undefined || field?.value === undefined) return [];
   const box = look.kept.refs.find((r) => r.ref === ref)?.box;
   const at = s.step !== 'drag' || box === undefined ? '' : `, and it stands at x ${String(Math.round(box.x + box.w / HALF))}, y ${String(Math.round(box.y + box.h / HALF))}`;
-  return [`its value is "${field.value.slice(0, VALUE_CHARS)}" now${at}`];
+  const held = fit(field.value, VALUE_CHARS), cut = held.left === 0 ? '' : ` (the first ${String(held.text.length)} of ${String(field.value.length)} characters)`;
+  return [`its value is "${held.text}" now${cut}${at}`];
 };
 
 /** Everything but the run's own failure: what the act did, as the page shows it. */
