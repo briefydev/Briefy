@@ -155,7 +155,7 @@ briefy from, which wins; `/models` says which is used), a local model on Ollama,
 
 - **Browser.** Briefy works a page through its extension, a Chromium debug port, or a browser of its own
   (`/browser`). Each press its model declares changes the site, removes something or pays waits for you, every
-  time: no "always" covers it. With an installed CLI on your own login, a browser goal in the chat can run in a small session on
+  time: no "always" covers it. With an installed CLI on your own login or on some API keys, a browser goal in the chat can run in a small session on
   the model chosen for browsing; a chat on the installed Codex uses its own model and ChatGPT plan, unless you chose a worker. It loads none of your instructions, skills or hooks: say in the line what it needs.
 - **Phone.** `briefy pair` shows a QR code. The board and every card that needs you reach your phone sealed end to
   end (AES-256-GCM), under a key the relay never sees.

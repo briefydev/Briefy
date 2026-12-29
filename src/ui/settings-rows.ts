@@ -228,7 +228,7 @@ const day: TypedRow = {
   fits: isAmount,
   rule: (n) => ceiling(n, (x) => setting({ dayUsd: x })),
   wants: () => NUMBER,
-  more: (s) => (s.view === null ? '' : `${usd(s.view.limits.dayUsd)} · at the limit, new tasks wait until the day’s spend falls under it`),
+  more: (s) => (s.view === null ? '' : `${usd(s.view.limits.dayUsd)} · new work waits at the limit; a request under way still ends`),
 };
 
 const OWN_SIZE = sizeSaid(null);

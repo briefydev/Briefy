@@ -14,6 +14,10 @@ import { codexThreadProvider } from '../providers/codex-thread.js';
 import { EMPTY_USAGE, type Dispatch, type Effort, type Provider, type StreamEvent } from '../providers/types.js';
 import type { EventBus } from '../core/events.js';
 import { splitIdentity } from './adapter.js';
+import { anthropicProvider } from '../providers/anthropic.js';
+import { keySession } from '../providers/key-session.js';
+import { keyNow } from '../providers/keys.js';
+import { costTally, dayAsk, type Day } from './key-goal.js';
 import { codexBilling } from './openai-plan.js';
 
 /** `adapter`: the worker whose CLI and sign-in the goal is on. `model`: null for the CLI's own default. `effort`: null for a
@@ -24,8 +28,9 @@ type Turn = { readonly turnId: string; readonly signal?: AbortSignal | undefined
 type Goal = GoalOn & Turn;
 type Work<T> = (drive: WorkerDrive) => Promise<Result<T, string>>;
 export type GoalSessions = {
-  /** Whether goals on this worker's model are held here. */
-  readonly takes: (adapter: string) => boolean;
+  /** Whether goals on this worker's model are held here. On a key only on a model that was named: the CLI's own default
+   *  is not known here, and another one could cost more. */
+  readonly takes: (adapter: string, model: string | null) => boolean;
   /** Where the chat runs on the Codex the user installed and they chose no other model for tasks: what holds its goals, on
    *  the chat's own model and the effort chosen, null for Codex's own. `otherwise` runs one that could not begin there. */
   readonly chats?: () => { readonly adapter: string; readonly model: string | null; readonly hold: <T>(turn: Turn, effort: Effort | null, work: Work<T>, otherwise: () => Promise<Result<T, string>>) => Promise<Result<T, string>> } | null;
@@ -37,12 +42,14 @@ export type GoalSessions = {
 
 /** The sign-in of the user's own CLI. The same CLI on a key is a worker of its own, whose key a worker's proxy holds. */
 const ON_THE_LOGIN = 'claude-code';
+/** Claude Code's worker on the user's API key, whose goals go to the API itself. */
+const ON_THE_KEY = 'claude-code-key';
 /** Held here on the user's plan alone. */
 const ON_BRIEFYS_TOKEN = 'codex';
 /** The chat's own Codex, on the login of that CLI. No worker has this name. */
 const ON_THE_CHATS = 'codex-chat';
 /** The CLI, and which of its sign-ins, as the log names them. */
-const CALLED: Readonly<Record<string, string>> = { [ON_BRIEFYS_TOKEN]: 'codex · ChatGPT sign-in', [ON_THE_CHATS]: 'codex · own login' };
+const CALLED: Readonly<Record<string, string>> = { [ON_BRIEFYS_TOKEN]: 'codex · ChatGPT sign-in', [ON_THE_CHATS]: 'codex · own login', [ON_THE_KEY]: 'Claude API key' };
 
 type Used = Parameters<Store['addUsage']>[0];
 const UNSAID = { usage: { ...EMPTY_USAGE, cacheKnown: false }, model: '' } as const;
@@ -72,6 +79,10 @@ type Deps = {
   /** Whose sign-in the CLI runs on now, or null where it does not say. */
   readonly account?: (binary: string) => Promise<string | null>;
   readonly spare?: Spare;
+  /** The API on the user's Claude key; null without one. */
+  readonly onKey?: () => Provider | null;
+  /** The day's spend against its limit, read afresh. */
+  readonly day: () => Day;
 };
 type Held = { readonly tool: GoalTool<Move>; readonly gone: Closing['gone'] };
 type Place = GoalOn & { /** Null where the session finds its own. */ readonly binary: string | null; readonly cwd: string };
@@ -128,6 +139,11 @@ const installed: NonNullable<Deps['open']> = ({ adapter, model, effort, binary, 
   ? codexThreadProvider({ ...o, model, ...(effort === null ? {} : { effort }), sealed: true, holds: true })
   : claudeChatProvider({ ...o, binary, model: model ?? 'default', effort: effort ?? 'none', ...(effort === null ? { thinks: true as const } : {}), planChat: () => true, waits: true });
 
+const claudeKey = (): Provider | null => {
+  const key = keyNow('anthropic');
+  return key === null ? null : anthropicProvider(key);
+};
+
 export const goalSessions = (d: Deps): GoalSessions => {
   const onPlan = d.codexOnPlan ?? (() => codexBilling() === 'plan'), spare = d.spare ?? SPARE, open = d.open ?? installed, account = d.account ?? ((binary) => claudeAccount(binary, { ...process.env, ...ON_THE_PLAN }));
   /** A session that waits was opened with one tool's prompt, so it serves goals on that tool alone. */
@@ -144,10 +160,10 @@ export const goalSessions = (d: Deps): GoalSessions => {
     const place = { ...on, binary, cwd: d.cwd };
     await tryCatch(async () => { spare.keep(keyOf(place, tool), () => account(binary), (dispatch) => open({ ...openingOf(tool), dispatch, ...place })); return Promise.resolve(); });
   };
-  const bookOn = ({ turnId, model }: Pick<Goal, 'turnId' | 'model'>, priced: (used: ReturnType<typeof usedBy>) => ReturnType<typeof usedBy>) => {
+  const bookOn = ({ turnId, model }: Pick<Goal, 'turnId' | 'model'>, priced: (used: ReturnType<typeof usedBy>) => ReturnType<typeof usedBy>, workerId = 'browser-goal') => {
     const unbooked: string[] = [];
     return { unbooked, book: (end: StreamEvent | null): void => {
-      const saved = d.store.addUsage({ taskId: null, workerId: 'browser-goal', path: `chat-browse:${turnId}`, role: 'chat', ...priced(usedBy(end)), askedModel: model });
+      const saved = d.store.addUsage({ taskId: null, workerId, path: `chat-browse:${turnId}`, role: 'chat', ...priced(usedBy(end)), askedModel: model });
       if (!saved.ok) unbooked.push(`cannot count chat browse usage: ${saved.error.message}`);
     } };
   };
@@ -177,14 +193,29 @@ export const goalSessions = (d: Deps): GoalSessions => {
     if (signal?.aborted !== true) d.bus?.emit({ type: 'turn.unmodeled', turnId, kind: 'browser goal', text: `the goal could not start on this chat’s own Codex, so it goes to the CLI that runs tasks: ${refused[0]}` });
     return otherwise();
   };
+  /** On the user's API key: no CLI and no session that waits. Each request is booked by itself. */
+  const onApi = async <T>({ turnId, signal, model, effort }: Goal & { readonly model: string }, work: Work<T>): Promise<Result<T, string>> => {
+    const tally = costTally(model), { held, may } = dayAsk(d.day), { unbooked, book } = bookOn({ turnId, model }, tally.priced, ON_THE_KEY), ended: Held[] = [];
+    const result = await work({ ...workerDrive(), converse: (tool) => {
+      const path = (d.onKey ?? claudeKey)();
+      if (path === null) return Promise.resolve(err('your Claude API key is gone or switched off, so this goal did not start'));
+      const talk = goalTalk({ tool, model, signal, book: () => undefined, open: ({ tools, dispatch }) => keySession({ path, tools, dispatch, held, book, ...(effort === null ? {} : { effort }) }) });
+      ended.push({ tool, gone: talk.gone });
+      return Promise.resolve(ok({ ...talk, on: onSaid({ adapter: ON_THE_KEY, model, effort }), may, cost: tally.said }));
+    } });
+    for (const each of ended) after(null, each);
+    return unbooked[0] === undefined ? result : err(unbooked[0]);
+  };
   return {
     chats: () => {
       const row = d.chat?.() ?? '', model = splitIdentity(splitIdentity(row).model).model || null;
       return ownCodexChat(row) ? { adapter: ON_THE_CHATS, model, hold: onChat(model) } : null;
     },
     stop: async () => { stopped = true; await Promise.all(ending); await spare.drop(); },
-    takes: (adapter) => (adapter === ON_THE_LOGIN ? d.binary() !== null : adapter === ON_BRIEFYS_TOKEN && onPlan()),
-    hold: async ({ turnId, signal, adapter, model, effort }, work) => {
+    takes: (adapter, model) => (adapter === ON_THE_KEY ? model !== null && (d.onKey ?? claudeKey)() !== null : adapter === ON_THE_LOGIN ? d.binary() !== null : adapter === ON_BRIEFYS_TOKEN && onPlan()),
+    hold: async (goal, work) => {
+      const { turnId, signal, adapter, model, effort } = goal;
+      if (adapter === ON_THE_KEY && model !== null) return onApi({ ...goal, model }, work);
       // Codex's program stays up between goals and opens a thread for each, so no session of it waits.
       const own = adapter === ON_THE_LOGIN;
       const { unbooked, book } = bookOn({ turnId, model }, (used) => (own || onPlan() ? used : onKey(used, model)));

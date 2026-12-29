@@ -14,7 +14,7 @@ const USED: StreamEvent = { type: 'done', usage: { input: 31, output: 7, cacheRe
 const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly codexOnPlan?: () => boolean; readonly account?: () => string | null; readonly ends?: Promise<void> } = {}) => {
   const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], gone = { now: false };
   onTestFinished(() => { store.close(); });
-  const sessions = goalSessions({ store, cwd: '/repo', codexOnPlan: o.codexOnPlan ?? (() => false), spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
+  const sessions = goalSessions({ day: () => ({ over: '', own: false }), store, cwd: '/repo', codexOnPlan: o.codexOnPlan ?? (() => false), spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
     opened.push({ model, effort, binary, cwd, tools: tools.map((t) => t.name) });
     return session(dispatch);
   } });
@@ -55,13 +55,13 @@ const goalOn = async (...on: Parameters<typeof heldOn>): ReturnType<typeof heldO
 
 describe('the small session of a browser goal', () => {
   it('takes the CLI on the user’s own sign-in alone, and only where it is installed', () => {
-    expect(['claude-code', 'claude-code-key'].map(rig().sessions.takes)).toEqual([true, false]);
-    expect(rig({ binary: null }).sessions.takes('claude-code')).toBe(false);
+    expect(['claude-code', 'claude-code-key'].map((on) => rig().sessions.takes(on, 'chosen'))).toEqual([true, false]);
+    expect(rig({ binary: null }).sessions.takes('claude-code', null)).toBe(false);
   });
 
   it('takes Codex while the user’s plan pays for it', () => {
     const { takes } = rig({ codexOnPlan: () => true }).sessions;
-    expect([takes('codex'), takes('codex-native'), rig().sessions.takes('codex')]).toEqual([true, false, false]);
+    expect([takes('codex', null), takes('codex-native', null), rig().sessions.takes('codex', null)]).toEqual([true, false, false]);
   });
 
   it('opens Codex with no other CLI installed, and leaves no session of it waiting', async () => {
@@ -80,6 +80,38 @@ describe('the small session of a browser goal', () => {
     expect(rows.ok ? rows.value.map((u) => u.costUsd > 0) : rows).toEqual([true]);
   });
 
+  it('holds a goal on a key whose model was named: booked to the key, its cost said, ended at the user’s own limit and asked about once at the default', async () => {
+    const [model = ''] = pricedIds(), store = seedStore([]), day = { over: '', own: false }, cards: string[] = [];
+    onTestFinished(() => { store.close(); });
+    let n = 0;
+    const path: Provider = {
+      async *stream() {
+        n += 1;
+        yield await Promise.resolve({ type: 'tool_call' as const, call: { id: `c${String(n)}`, name: 'next', input: { message: n, answer: { steps: [] } } } });
+        yield { type: 'done', usage: { input: 1_000_000, output: 7, cacheRead: 0, cacheWrite: 0 }, finish: 'tool', providerTtftMs: 1 };
+      },
+      id: 'anthropic', toolMode: 'dispatch', keepsHistory: false, close: () => Promise.resolve(),
+    };
+    const sessions = goalSessions({ day: () => day, onKey: () => path, store, cwd: '/repo', binary: () => null, roomy: () => false });
+    expect([sessions.takes('claude-code-key', model), sessions.takes('claude-code-key', null)]).toEqual([true, false]);
+    const card = (req: { readonly what: string }) => { cards.push(req.what); return Promise.resolve('allowed' as const); };
+    await sessions.hold({ adapter: 'claude-code-key', turnId: 't1', model, effort: 'low' }, async (drive) => {
+      const talk = await drive.converse?.(BROWSER_GOAL);
+      if (talk?.ok !== true) return err('no conversation');
+      const { say, may, cost, close } = talk.value;
+      expect([await may?.(card), (await say({ text: 'the page' })).ok]).toEqual([null, true]);
+      expect(cost?.()).toMatch(/^\$\d+\.\d\d$/u);
+      day.over = '$51 spent, of a $50 daily ceiling';
+      expect([await may?.(card), await may?.(card), cards]).toEqual([null, null, [expect.stringContaining(day.over)]]);
+      day.own = true;
+      expect(await may?.(card)).toEqual({ by: 'needs user', said: `raise the day’s limit with “/budget day <usd>”, or wait: ${day.over}` });
+      await close();
+      return ok('');
+    });
+    const rows = store.usage({ path: 'chat-browse:t1' });
+    expect(rows.ok ? rows.value.map((u) => [u.workerId, u.costUsd > 0]) : rows).toEqual([['claude-code-key', true]]);
+  });
+
   it('names the CLI, the model and the effort asked for', async () => {
     const named = async (adapter: string, model: string | null, effort: 'low' | null): Promise<unknown> => {
       const on: unknown[] = [];
@@ -96,7 +128,7 @@ describe('the small session of a browser goal', () => {
 
   it('holds the goals of a chat on the installed Codex there, on its model and plan, and says why where one goes to a worker', async () => {
     const [model = ''] = pricedIds(), r = rig({ last: USED }), said: string[] = [], opened: unknown[] = [], on: unknown[] = [];
-    const chatOn = (chat: string, why?: string) => goalSessions({
+    const chatOn = (chat: string, why?: string) => goalSessions({ day: () => ({ over: '', own: false }),
       store: r.store, cwd: '/repo', binary: () => null, roomy: () => false, codexOnPlan: () => false, spare: spareSession(), chat: () => chat, bus: { emit: (e) => { if (e.type === 'turn.unmodeled') said.push(`${e.turnId}: ${e.text}`); return null; } },
       chatThread: ({ dispatch, effort }) => { opened.push(effort); return Promise.resolve(why === undefined ? ok(r.session(dispatch)) : err(why)); },
     }).chats?.() ?? null;
