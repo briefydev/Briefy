@@ -77,17 +77,14 @@ describe('the small session of a browser goal', () => {
 
   it('uses no session that waited since before the user changed their sign-in, or whose sign-in the CLI does not say', async () => {
     let now: string | null = 'one';
-    const r = rig({ roomy: () => true, account: () => now });
-    await goalOn(r.sessions);
-    now = 'another';
-    await goalOn(r.sessions);
-    // The one opened on the first sign-in is given back unused; the goal and the next one that waits are opened on the new.
-    expect([r.opened.length, r.ended.length]).toEqual([4, 3]);
-    now = null;
-    await goalOn(r.sessions);
-    expect([r.opened.length, r.ended.length]).toEqual([6, 5]);
-    await goalOn(r.sessions);
-    expect([r.opened.length, r.ended.length]).toEqual([8, 7]);
+    const r = rig({ roomy: () => true, account: () => now }), counts: number[][] = [];
+    // Each goal but the first finds one waiting, gives it back unused, opens its own and leaves one for the next.
+    for (const by of ['one', 'another', null, null]) {
+      now = by;
+      await goalOn(r.sessions);
+      counts.push([r.opened.length, r.ended.length]);
+    }
+    expect(counts).toEqual([[2, 1], [4, 3], [6, 5], [8, 7]]);
   });
 
   it('leaves none behind once it is told to stop', async () => {
