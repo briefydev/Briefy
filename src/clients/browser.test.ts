@@ -576,8 +576,9 @@ describe('the host registration (T33, 2026-09-24)', () => {
   it('a browser that lets no extension in is told so plainly; the Chrome family gets the load step', () => {
     const ddg = browserOf('com.duckduckgo.macos.browser');
     expect(ddg).toEqual({ id: 'com.duckduckgo.macos.browser', name: 'DuckDuckGo', kind: 'none' });
-    expect(otherStep(ddg)).toMatch(/^DuckDuckGo lets no extension in, so Briefy cannot use its tabs and logins\. Briefy works in the Chrome family/u);
-    expect(otherStep(browserOf('com.brave.browser'))).toBeNull();
+    expect(otherStep(ddg, { browsers: [], opens: true })).toMatch(/^DuckDuckGo lets no extension in, so Briefy cannot use its tabs and logins\. Briefy works in the Chrome family[^]*Briefy's own window/u);
+    expect(otherStep(ddg, { browsers: [], opens: false })).toMatch(/one you are signed in to\.$/u);
+    expect(otherStep(browserOf('com.brave.browser'), null)).toBeNull();
     expect(browserOf('org.mozilla.firefox')?.kind).toBe('firefox');
     expect(browserOf('com.apple.Safari')?.kind).toBe('safari');
     expect(browserOf('company.thebrowser.Browser')?.name).toBe('Arc');
@@ -596,7 +597,8 @@ describe('the host registration (T33, 2026-09-24)', () => {
     // One known only by its family is not called by the family's name.
     const zen = step('app.zen-browser.zen', ['Brave Browser']);
     expect(zen).toContain('Briefy does not look for your default browser');
-    expect(zen).not.toContain('Firefox, your default browser');
+    expect(zen).toContain('open about:debugging#/runtime/this-firefox in your browser:');
+    expect(zen).not.toContain('Firefox');
     // None found: no step, no page opened, and Briefy's own window only where there is one.
     const none = step('com.brave.browser', []);
     expect(none).toMatch(/^No browser that Briefy can connect to was found in [^\n]+ A browser goal needs one of them\.\nopened: 0$/u);
