@@ -67,7 +67,7 @@ const settles = async (ask: Ask | null): Promise<boolean> => {
 };
 const enters = async (): Promise<Result<Lent, string>> => {
   const kept = await answer();
-  if (kept === undefined) return err('Briefy has no saved answer from you yet on whether it may add its hook to your Cursor');
+  if (kept === undefined) return err('Briefy did not add its entry to your Cursor, as it has no saved answer from you on that yet');
   if (kept !== 'yes') return err('You chose to leave your Cursor’s settings as they are (the hookIn setting in Briefy’s config.json)');
   const entry = cursorHook(), lent = await lend(entry);
   return lent.ok ? lent : err(`Briefy could not add its hook to ${entry.file} (${lent.error})`);

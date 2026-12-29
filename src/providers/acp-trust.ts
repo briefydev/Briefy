@@ -34,6 +34,8 @@ export type Opens = {
   /** The same before the CLI's hook is asked about, which is no use in a folder it does not answer in: a session is
    *  opened to see, with no tools, no hook and no line, and ended. */
   readonly before: (line: AbortSignal) => Promise<Error | null>;
+  /** Whether the user said yes on a card since: it took the hook's answer too, which is not asked for again where it could not be kept. */
+  readonly agreed: () => boolean;
 };
 /** The card for `folder`, and whether the user said yes to it. Where the hook is still to be asked about too, one card says
  *  both and takes both answers; a no to the folder answers nothing about the hook. */
@@ -61,7 +63,7 @@ export const opensOn = (o: AcpOptions): Opens => {
     return yes ? null : new Untrusted(trust.refused(folder));
   };
   return {
-    open, asked,
+    open, asked, agreed: () => yes,
     worded: (error) => ((folder) => (folder === null || trust === undefined ? error : new Untrusted(trust.unasked(folder))))(folderIn(error)),
     before: async (line) => {
       if (trust === undefined || yes || askOn(o.own, line) === null || await cleared(o)) return null;

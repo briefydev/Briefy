@@ -15,11 +15,12 @@ import * as bins from './cli-bins.js';
 import type { CandidateContext } from './index.js';
 import { FRONT, LATENCY } from '../core/budgets.js';
 import { ok } from '../core/result.js';
-import { writeConfig } from '../core/config.js';
+import { heldConfig, writeConfig } from '../core/config.js';
 import type { Stamped } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import { pngOf } from '../evals/png-fixture.js';
 import { mustBoot, NO_AUTH } from '../evals/scripted.js';
+import { CURSOR_FIRST } from '../workers/cursor-own.js';
 import { fireHook, tempDir, tempRepo } from '../workers/fixture.js';
 
 const BIN = '/installed/agent';
@@ -739,6 +740,15 @@ describe('a folder the user has not trusted in Cursor yet', () => {
     expect([cards(c).length, starts().at(-1)]).toEqual([1, PLAIN]);
   });
 
+  it('is trusted where the answer about the hook could not be kept: asked once, started without it, and said', async () => {
+    const { joins } = CURSOR_FIRST;
+    if (joins === undefined) throw new Error('Cursor’s hook joins no other question');
+    vi.spyOn(joins, 'keeps').mockResolvedValue(false);
+    const c = await chat('acp:cursor', { hookIn: {}, answers: wary() });
+    expect(await answering(c, [FIRST, HERE], 'Use Cursor')).toEqual([true]);
+    expect([cards(c), errors(c), lentNow(), c.notes()]).toEqual([[TRUST], [], undefined, [expect.stringContaining('Briefy did not add its entry to your Cursor')]]);
+  });
+
   it('is trusted without the hook where the user says so, and the chat says what that means', async () => {
     const c = await chat('acp:cursor', { hookIn: {}, answers: wary() });
     expect(await answering(c, [FIRST, HERE], 'Use it without the entry')).toEqual([true]);
@@ -756,8 +766,10 @@ describe('a folder the user has not trusted in Cursor yet', () => {
     const c = await chat('acp:cursor', { hookIn: {}, answers: wary() });
     expect(await answering(c, [FIRST, HERE], 'Not now')).toEqual([false]);
     expect([cards(c), errors(c), lentNow()]).toEqual([[TRUST], [expect.stringContaining('run `agent` in that folder')], undefined]);
-    expect(starts()).not.toContainEqual(TRUSTS);
+    expect([starts(), (await heldConfig(paths.config)).hookIn['cursor'], c.chats().flatMap(promptsOf)]).toEqual([expect.not.arrayContaining([TRUSTS]), undefined, []]);
     expect(await answering(c, [SECOND, HERE], 'Use Cursor')).toEqual([true]);
+    // The hook was left open, so it is on the card again.
+    expect(cards(c)[1]).toContain(HOOK);
   });
 
   it('is never trusted on a line from elsewhere, which says what it waits for', async () => {
