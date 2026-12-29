@@ -49,7 +49,7 @@ export const PLAYS: Readonly<Record<PracticePage, Play>> = {
     next: (on) => {
       if (on.has('lighthouse keeper')) return end('Liked', press(on.refs('"Like"')[86] ?? 'none', 'likes the story'));
       if (!on.has('Story number')) return { steps: [shown('.card')], last: false };
-      return go(...Array.from({ length: 8 }, (_, i): readonly PlanStep[] => [{ step: 'wheel', x: 200, y: 250, deltaY: 20_000 }, shown(`.card:nth-child(${String(STORIES_A_LOAD * (i + 1))})`)]).flat());
+      return go(...Array.from({ length: 8 }, (_, i): readonly PlanStep[] => [{ step: 'wheel', x: 200, y: 250, deltaY: 20_000 }, shown(`.card:nth-child(${String(STORIES_A_LOAD * (i + 1))})`)]).slice(1).flat());
     },
   },
   virtual: {
