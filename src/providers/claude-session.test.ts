@@ -34,6 +34,7 @@ import { join } from 'node:path';
 import { CLI_TEMP_ENV } from '../workers/cli-temp.js';
 import { tempDir } from '../workers/fixture.js';
 import { CONFIG_DIR } from '../workers/own-config.js';
+import { goalTalk } from '../drive/talk.js';
 import { toolCtx } from '../tools/fixture.js';
 import { ownLaunch } from '../tools/own-launch.js';
 
@@ -1382,7 +1383,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
 
   it('opens the production whole harness, caches its MCP handshake and enforces owned permissions and turn tokens', async () => {
     const fixture = binaryFixture();
-    const board: ManagedTool = { name: 'board', description: 'Read the board', inputSchema: { type: 'object' }, shape: {} };
+    const board: ManagedTool = { name: 'board', description: 'Read the board', inputSchema: { type: 'object' }, alwaysLoaded: true, shape: {} };
     const tools = [TOOL, board];
     let turn: { id: string; owner: string } | null = { id: 'one', owner: 'front-owner-one' };
     const over: unknown = expect.stringContaining('say in your report what you wanted from this tool');
@@ -1397,7 +1398,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       hooks: { PreToolUse: [{ hookCallbackIds: ['worker-0-0', 'worker-0-1', 'worker-0-2'] }] },
       sdkMcpServerManifests: { briefy: {
         initializeResult: { protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'briefy', version: '1' } },
-        toolsListResult: { tools: [{ name: 'board', description: 'Read the board', inputSchema: { type: 'object' } }] },
+        toolsListResult: { tools: [{ name: 'board', description: 'Read the board', inputSchema: { type: 'object' }, _meta: { 'anthropic/alwaysLoad': true } }] },
       } },
     } });
     expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('user');
@@ -1714,5 +1715,55 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     run.finish();
     expect((await events).filter((e) => e.type === 'delta')).toEqual([{ type: 'delta', text: 'Filed #42' }]);
     await provider.close();
+  });
+});
+
+describe('a goal as one conversation on the installed CLI', () => {
+  const MOVE = { prompt: 'Drive the page.', description: 'The next steps.', shape: z.object({ steps: z.array(z.string()) }) };
+  const talking = () => {
+    const fixture = binaryFixture(), booked: (StreamEvent | null)[] = [];
+    const talk = goalTalk({ tool: MOVE, model: 'm', book: (end) => { booked.push(end); }, open: (o) => claudeChatProvider({ ...o, cwd: ctx.cwd, model: 'm', effort: 'low', binary: '/installed/claude', guesses: false }, fixture.transport) });
+    const moved = (run: BinaryRun, id: number, message: number, step: string): void => {
+      run.emit({ type: 'control_request', request_id: `call-${String(id)}`, request: { subtype: 'mcp_message', server_name: 'briefy', message: { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'next', arguments: { message, answer: { steps: [step] } } } } } });
+    };
+    return { fixture, booked, talk, moved };
+  };
+  const answeredTo = async (run: BinaryRun) => z.object({ response: z.object({ request_id: z.string(), response: z.object({ mcp_response: z.object({ result: z.object({ content: z.array(z.record(z.string(), z.unknown())) }) }) }) }) }).parse(await binaryWrite(run, 'control_response')).response;
+  const stoppedEnd = { ...binaryResult(), subtype: 'error_during_execution', is_error: true, errors: ['stopped'] };
+
+  it('starts with its own prompt and tool alone, and says the next message, with its picture, as the call’s result', async () => {
+    const { fixture, booked, talk, moved } = talking(), first = talk.say({ text: 'the page' }), run = await fixture.next();
+    expect(run.args[run.args.indexOf('--tools') + 1]).toBe('');
+    expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('');
+    expect(run.args).toContain('--strict-mcp-config');
+    expect(run.args).not.toContain('--prompt-suggestions');
+    moved(run, 1, 1, 'click');
+    expect(await first).toEqual(ok({ move: { steps: ['click'] } }));
+    const second = talk.say({ text: 'it changed', pictures: [{ mediaType: 'image/png', data: 'aGVsbG8=' }] });
+    expect(await answeredTo(run)).toMatchObject({ request_id: 'call-1', response: { mcp_response: { result: { content: [{ type: 'text', text: 'Message 2.\nit changed' }, { type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' }] } } } });
+    moved(run, 2, 2, 'done');
+    expect(await second).toEqual(ok({ move: { steps: ['done'] } }));
+    // The last call is never answered: the model is stopped, and its turn still says what it used.
+    const closed = talk.close();
+    run.emit(stoppedEnd);
+    await closed;
+    expect(booked).toHaveLength(1);
+    expect(booked).toMatchObject([{ type: 'error', usageObservation: { usage: { input: 1, output: 1 } } }]);
+    expect(run.send.mock.calls.filter(([line]) => line.includes('"interrupt"'))).toHaveLength(1);
+  });
+
+  it('gives an answer that came after its message was given up on to nobody, and one move for the message said again', async () => {
+    const { fixture, talk, moved } = talking(), first = talk.say({ text: 'the page' }, 1), run = await fixture.next();
+    expect(await first).toMatchObject({ ok: false, error: { over: false } });
+    const moves: unknown[] = [], again = talk.say({ text: 'the page' }).then((r) => { moves.push(r); });
+    moved(run, 1, 1, 'late');
+    expect(await answeredTo(run)).toMatchObject({ request_id: 'call-1', response: { mcp_response: { result: { content: [{ text: 'Message 2.\nthe page' }] } } } });
+    expect(moves).toEqual([]);
+    moved(run, 2, 2, 'click');
+    await again;
+    expect(moves).toEqual([ok({ move: { steps: ['click'] } })]);
+    const closed = talk.close();
+    run.emit(stoppedEnd);
+    await closed;
   });
 });

@@ -190,6 +190,65 @@ describe('a chat drive on the browse lease', () => {
     expect(usage.ok && usage.value.map((row) => [row.taskId, row.workerId, row.input, row.toolCalls])).toEqual([[null, 'side-worker', 31, 1]]);
   });
 
+  /** A goal that takes one decision, on a worker whose turn goes on after it unless it is ended. */
+  const oneDecision = (o: { readonly reports: boolean; readonly onEnd?: () => Promise<void>; readonly keeps?: boolean }) => {
+    const r = browseRig({ capability: { id: 'codex', hostsTools: true, ...(o.keeps === false ? {} : { interruptedUsage: true }) } });
+    const cut = Promise.withResolvers<string>(), heard: string[] = [];
+    const interrupt = vi.fn(async () => { await o.onEnd?.(); cut.resolve('ended'); });
+    const send: Worker['send'] = async function* (input, signal): AsyncGenerator<WorkerEvent> {
+      const reply = runBrowserTool(r.env.browsers.accessFor(), { action: 'answer', decision: /decision "(\d+)"/u.exec(input)?.[1] ?? '', text: 'the plan' });
+      signal?.addEventListener('abort', () => { cut.resolve('stopped'); }, { once: true });
+      heard.push(await Promise.race([cut.promise, reply.then(replyText)]));
+      if (o.reports) yield { type: 'usage', usage: { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, contextTokens: 42, costUsd: 0, model: 'browse-test', window: 1000 };
+      if (heard[0] !== 'The drive finished; return to the task.') yield { type: 'error', message: 'error_during_execution: interrupted' };
+    };
+    const env = withAcquire(r, async (claim) => {
+      const acquired = await r.env.pool.acquire(claim);
+      return acquired.ok ? ok({ ...acquired.value, worker: { ...acquired.value.worker, send, interrupt } }) : acquired;
+    });
+    const start = (signal = new AbortController().signal) => chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'one-goal', signal })((drive) => drive.once('Plan a page', 100));
+    const booked = (): unknown => { const rows = r.store.usage({ path: 'chat-browse:one-goal' }); return rows.ok && rows.value.map((row) => [row.input, row.cacheKnown ?? true]); };
+    return { start, booked, heard, interrupt };
+  };
+
+  it.each([
+    ['its usage said', { reports: true }, [[31, true]]],
+    ['no usage said, which is booked as unknown', { reports: false }, [[0, false]]],
+  ] as const)('ends the worker’s turn once the goal has its result: %s', async (_, o, rows) => {
+    const g = oneDecision(o);
+    expect(await g.start()).toEqual(ok('the plan'));
+    expect(g.heard).toEqual(['ended']);
+    expect(g.booked()).toEqual(rows);
+  });
+
+  it('lets a worker end its own turn where one cut short would lose its usage', async () => {
+    const g = oneDecision({ reports: true, keeps: false });
+    expect(await g.start()).toEqual(ok('the plan'));
+    expect(g.heard).toEqual(['The drive finished; return to the task.']);
+    expect(g.interrupt).not.toHaveBeenCalled();
+    expect(g.booked()).toEqual([[31, true]]);
+  });
+
+  it('keeps a finished goal’s result through a stop of the chat’s turn', async () => {
+    const chat = new AbortController();
+    const g = oneDecision({ reports: true, onEnd: () => { chat.abort(); return Promise.resolve(); } });
+    expect(await g.start(chat.signal)).toEqual(ok('the plan'));
+    expect(g.booked()).toEqual([[31, true]]);
+  });
+
+  it('stops a worker that does not take the end, and keeps the result', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const asked = Promise.withResolvers<undefined>();
+    const g = oneDecision({ reports: false, onEnd: () => { asked.resolve(undefined); return new Promise(() => undefined); } });
+    const result = g.start();
+    await asked.promise;
+    await vi.runAllTimersAsync();
+    expect(await result).toEqual(ok('the plan'));
+    expect(g.heard).toEqual(['stopped']);
+    expect(g.booked()).toEqual([[0, false]]);
+  });
+
   it('reports a failed chat usage write to the originating call', async () => {
     const r = browseRig({ capability: { id: 'codex' } });
     const store = { ...r.store, addUsage: () => err(new Error('ledger unavailable')) };

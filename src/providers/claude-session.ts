@@ -2,7 +2,7 @@
 // The prefix is the session's system prompt, so it is fixed at creation (R1: byte-identical anyway).
 // Tools are hosted for the CLI as an in-process MCP server that calls back into our dispatcher (managed mode).
 import { randomUUID } from 'node:crypto';
-import { beside, toolText } from '../core/tool-text.js';
+import { beside, shownIn, toolText } from '../core/tool-text.js';
 import { emptyCliSession } from '../workers/cli-temp.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -45,7 +45,7 @@ export type SessionOptions = {
    *  behind Briefy's dial, the developer's settings. Absent: none of it — an aside's session, which holds nothing. */
   readonly harness?: Harness;
   /** The chat's own conversation, which the CLI saves as it does its own. Absent: nothing is saved. */
-  readonly on?: OpenedOn;
+  readonly on?: OpenedOn; /** false: no guess at a next line, which costs an answer of its own. */ readonly guesses?: false;
 };
 
 const DRAIN_MS = 10_000;
@@ -74,8 +74,8 @@ const mcpTools = (opts: SessionOptions, { createSdkMcpServer, tool }: typeof imp
     tools: hosted.map((t) =>
       tool(t.name, t.description, t.shape, async (args) => {
         const r = await opts.dispatch(t.name, args);
-        return { content: [r.ok ? toolText(r.value) : r.error, ...beside(r)].map((text) => ({ type: 'text' as const, text })), isError: !r.ok };
-      }),
+        return { content: [...[r.ok ? toolText(r.value) : r.error, ...beside(r)].map((text) => ({ type: 'text' as const, text })), ...shownIn(r)], isError: !r.ok };
+      }, t.alwaysLoaded === true ? { alwaysLoad: true } : {}),
     ),
   });
   // In the whole harness they reach its permission callback, which lets them through (`claude-own.ts`): allowed by name
@@ -384,7 +384,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
       persistSession: false,
       permissionMode: 'default',
       // The chat guesses your next line after each turn; an aside has no conversation of yours to guess from.
-      promptSuggestions: opts.tools.length > 0,
+      promptSuggestions: opts.tools.length > 0 && opts.guesses !== false,
   }));
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
@@ -397,7 +397,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     // Everything sent, cached or not, and the answer that joins it.
     heldTokens: (u) => u.input + u.cacheRead + u.cacheWrite + u.output,
     stream: (req, signal) => turn(t, req, signal),
-    ...steersInto(t, session),
+    ...steersInto(t, session), finish: async () => { await session.interrupt(); },
     ...(session.commands === undefined ? {} : { commands: session.commands }),
     hears: (listener) => { t.hear = listener; },
     ...(opts.on === undefined ? {} : { saved: { named: (listener: NonNullable<Turn['named']>) => { t.named = listener; }, /** Failed once it takes no line again: whoever holds it opens another on what it saved. */ kept: () => Promise.resolve(t.poisoned || session.ended?.() === true ? 'failed' as const : 'new' as const) } }),

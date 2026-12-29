@@ -6,7 +6,7 @@
 // A slot no task claimed is removed at the next start once the daemon its folder names is gone and no row names it.
 import { randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
+import { access, readdir, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
@@ -188,4 +188,11 @@ export const pruneSlots = async (repo: string, o: Prune): Promise<void> => {
   const listed = await gitIn(repo, ['branch', '--list', `${prefix}*`, '--format=%(refname:short)']);
   if (!listed.ok) return;
   for (const branch of listed.value.split('\n').filter((b) => b !== '')) await gitIn(repo, ['branch', '-D', branch]);
+};
+
+/** The branch of a checkout that is gone, removed by git's own check that nothing on it is lost. Throws where either is not so. */
+export const dropMergedBranch = async (w: Worktree): Promise<void> => {
+  if (await access(w.path).then(() => true, () => false)) throw new Error(`branch ${w.branch} remains: its checkout still holds work`);
+  const removed = await gitIn(w.repo, ['branch', '-d', w.branch]);
+  if (!removed.ok) throw new Error(`branch ${w.branch} remains: ${removed.error.message}`);
 };

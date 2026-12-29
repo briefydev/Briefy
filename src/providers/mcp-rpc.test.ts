@@ -29,6 +29,12 @@ const serving = (): { readonly session: McpSession; readonly calls: Held[]; read
   return { session, calls, call };
 };
 
+it('marks only the tools that stay loaded in a list', async () => {
+  const tool = { description: '', inputSchema: {} };
+  const session = mcpSession({ name: 'fixture', eras: 'both', tools: [{ name: 'browser', ...tool, alwaysLoaded: true }, { name: 'board', ...tool }], dispatch: () => Promise.resolve(ok('')) });
+  expect(await session.reply({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).toEqual({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'browser', ...tool, _meta: { 'anthropic/alwaysLoad': true } }, { name: 'board', ...tool }] } });
+});
+
 describe('MCP request cancellation', () => {
   it.each([false, true])('cancels one request without affecting another request or server (modern: %s)', async (modern) => {
     const a = serving();

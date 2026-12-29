@@ -64,7 +64,7 @@ const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; rea
   ...flagSettings(o, project.shell),
   ...(o.model === 'default' ? [] : ['--model', o.model]),
   ...thinkingArguments(o),
-  ...(o.tools.length === 0 ? [] : ['--prompt-suggestions']),
+  ...(o.tools.length === 0 || o.guesses === false ? [] : ['--prompt-suggestions']),
 ];
 
 /** No shell of the harness's to start: an aside, or a door with no sandbox. */

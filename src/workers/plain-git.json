@@ -9,7 +9,6 @@
   "src/harness/base-sync.ts": 12,
   "src/harness/branch-diff.ts": 10,
   "src/harness/carry.ts": 1,
-  "src/harness/chat-browse.ts": 1,
   "src/harness/checks.ts": 4,
   "src/harness/command-preview.ts": 2,
   "src/harness/decided-again.ts": 1,
@@ -78,7 +77,7 @@
   "src/workers/lacked-below.ts": 1,
   "src/workers/pool.ts": 1,
   "src/workers/set-aside.ts": 2,
-  "src/workers/slots.ts": 9,
+  "src/workers/slots.ts": 10,
   "src/workers/store-import.ts": 1,
   "src/workers/worker-git.ts": 1,
   "src/workers/worktree.ts": 21
