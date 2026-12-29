@@ -348,8 +348,9 @@ export type PanelRow = z.infer<typeof panelRow>;
 
 /** One model the chat can be on: its name, the heading it stands under, and what is said beside it. `on` is the one that
  *  answers now; `off` is one that cannot be chosen, `said` then says why. `agent` is what holds it: the id of an agent's
- *  own row, which stands for the model that agent's settings name, or one word for all that no agent holds. */
-const panelModel = z.object({ id: z.string(), name: z.string(), group: z.string(), said: z.string(), agent: z.string().optional(), on: z.literal(true).optional(), off: z.literal(true).optional() });
+ *  own row, which stands for the model that agent's settings name, or one word for all that no agent holds. `apart` tells it
+ *  from another of its name, `billed` is one paid by use, and `ownEffort` one whose CLI offers no level to choose. */
+const panelModel = z.object({ id: z.string(), name: z.string(), group: z.string(), said: z.string(), agent: z.string().optional(), apart: z.string().optional(), billed: z.literal(true).optional(), ownEffort: z.literal(true).optional(), on: z.literal(true).optional(), off: z.literal(true).optional() });
 export type PanelModel = z.infer<typeof panelModel>;
 /** The effort for the model that answers: the levels to choose from, none where it takes none; `on`, the word of the marked
  *  one; `asked`, the level it is asked at where one was chosen; `said`, what holds beyond the marked level, '' for nothing; `next`, a level that

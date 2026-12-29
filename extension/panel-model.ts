@@ -1,95 +1,81 @@
 // Which model answers and at which effort, beside "This tab", and the list to choose others from. Both are the daemon's
-// word alone: a choice changes them once the daemon says so. The list holds one row for each agent, its models folded
-// under it, and the effort under the model that answers.
+// word alone: a choice changes them once the daemon says so. The list has the agents on the left, the models of the one
+// shown on the right, and the effort under both.
 import type { PanelEffort, PanelModel, ToPanel } from '../src/browser/protocol.js';
-import { isRecord, made, must } from './page.js';
+import { made, must } from './page.js';
+import { agentsOf, firstOf, holderOf, type Agent } from './panel-agents.js';
 
-type Models = Extract<ToPanel, { type: 'models' }>;
-type Said = Omit<Models, 'type'>;
-type Level = PanelEffort['levels'][number];
+type Said = Omit<Extract<ToPanel, { type: 'models' }>, 'type'>;
 
-const isModel = (v: unknown): v is PanelModel => isRecord(v) && ['id', 'name', 'group', 'said'].every((key) => typeof v[key] === 'string') && (v['agent'] === undefined || typeof v['agent'] === 'string');
-const isLevel = (v: unknown): v is Level => isRecord(v) && typeof v['word'] === 'string' && typeof v['name'] === 'string';
-const effortIn = (v: unknown): PanelEffort | null => {
-  if (!isRecord(v) || !Array.isArray(v['levels']) || typeof v['on'] !== 'string' || typeof v['said'] !== 'string') return null;
-  return { levels: v['levels'].filter(isLevel), on: v['on'], said: v['said'], ...(typeof v['asked'] === 'string' ? { asked: v['asked'] } : {}), ...(typeof v['next'] === 'string' ? { next: v['next'] } : {}) };
-};
-export const modelsIn = (p: Record<string, unknown>): Models | null => {
-  if (!Array.isArray(p['models'])) return null;
-  const effort = effortIn(p['effort']);
-  return { type: 'models', models: p['models'].filter(isModel), ...(typeof p['next'] === 'string' ? { next: p['next'] } : {}), ...(effort === null ? {} : { effort }) };
-};
-
-/** An agent, or the models no agent holds. `alone`: the row chosen where it has no models to unfold. */
-type Agent = { readonly id: string; readonly name: string; readonly said: string; readonly models: readonly PanelModel[]; readonly alone?: PanelModel };
-const holderOf = (m: PanelModel): string => m.agent ?? m.group;
-const agentsOf = (models: readonly PanelModel[]): readonly Agent[] => [...new Set(models.map(holderOf))].map((id) => {
-  const all = models.filter((m) => holderOf(m) === id), own = all.find((m) => m.id === id), rest = all.filter((m) => m !== own);
-  if (own === undefined) return { id, name: all[0]?.group ?? id, said: `${id === 'local' ? 'free, ' : ''}${String(all.length)} model${all.length === 1 ? '' : 's'}`, models: all };
-  const row = { id, name: own.name, said: own.said };
-  // A signed-out agent's models cannot be chosen, so they are not listed.
-  return rest.length === 0 || (own.off === true && !rest.some((m) => m.on === true)) ? { ...row, models: [], alone: own } : { ...row, models: [{ ...own, name: 'Default model', said: '' }, ...rest] };
-});
-
-/** How many models an agent shows before the rest is asked for. */
-const FIRST = 4;
-const LATER = 'If it offers a list of models, they show here after its first answer';
-const TICK = 'M5 12l5 5 9-10', FOLD = 'M10 7l5 5-5 5';
+/** What stands in place of the levels, each short enough for the narrowest panel; the line's title says the rest. */
+const NO_EFFORT = 'This model takes no effort', CHOOSE_FIRST = 'Choose a model here to set its effort', SIGN_IN_FIRST = 'Its effort can be set after the sign-in';
+const TASKS_TOO = 'Counts for this project’s tasks too';
+const TICK = 'M5 12l5 5 9-10';
 const SVG = 'http://www.w3.org/2000/svg';
-const glyph = (d: string, name: string): SVGElement => {
+const tick = (): SVGElement => {
   const svg = document.createElementNS(SVG, 'svg'), path = document.createElementNS(SVG, 'path');
-  svg.setAttribute('class', `glyph ${name}`);
+  svg.setAttribute('class', 'glyph tick');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.ariaHidden = 'true';
-  path.setAttribute('d', d);
+  path.setAttribute('d', TICK);
   svg.append(path);
   return svg;
 };
 /** A row of the list; `key` finds it again when the list is drawn anew. */
-const rowIn = (key: string, o: { readonly role: string; readonly className?: string; readonly text?: string; readonly onPress: () => void }): HTMLButtonElement => {
-  const b = made('button', o.className ?? '', o.text ?? '');
+const rowIn = (key: string, o: { readonly role: string; readonly className?: string; readonly text: string; readonly title?: string; readonly onPress: () => void }): HTMLButtonElement => {
+  const b = made('button', o.className ?? '');
   b.type = 'button';
   b.tabIndex = -1;
+  b.title = o.title ?? '';
   b.dataset['key'] = key;
   b.setAttribute('role', o.role);
+  b.append(made('span', 'name', o.text));
   b.addEventListener('click', o.onPress);
   return b;
 };
-const words = (name: string, said: string): HTMLElement => {
-  const which = made('span', 'which', name);
-  if (said !== '') which.append(' ', made('span', 'said', said));
-  return which;
-};
-const modelRow = (m: PanelModel, o: { readonly className?: string; readonly onPick: (m: PanelModel) => void }): HTMLElement => {
-  const row = rowIn(m.id, { role: 'menuitemradio', ...(o.className === undefined ? {} : { className: o.className }), onPress: () => { if (m.off !== true) o.onPick(m); } });
+const titleOf = (...parts: readonly string[]): string => parts.filter((p) => p !== '').join(' · ');
+const modelRow = (m: PanelModel, onPick: (m: PanelModel) => void): HTMLElement => {
+  const row = rowIn(m.id, { role: 'menuitemradio', text: m.name, title: titleOf(m.name, m.said), onPress: () => { if (m.off !== true) onPick(m); } });
   row.dataset['id'] = m.id;
   row.ariaChecked = String(m.on === true);
   // Not `disabled`: the arrows still reach it, and its reason is read aloud.
   if (m.off === true) row.ariaDisabled = 'true';
-  row.append(words(m.name, m.said), glyph(TICK, 'tick'));
+  if (m.apart !== undefined) row.append(' ', made('span', 'apart', m.apart));
+  if (m.on === true) row.append(tick());
   return row;
 };
-/** The effort under the model that answers: one line of levels, and what holds beyond the marked one. */
-const effortUnder = (e: PanelEffort, onPick: (word: string) => void): HTMLElement => {
-  const box = made('div', 'effort'), said = made('div', 'said', e.said), tasks = made('div', 'said', 'Counts for this project’s tasks too');
+/** The levels of the model that answers, on one line; what holds beyond the marked one is the line's title. */
+const levelsOf = (e: PanelEffort, onPick: (word: string) => void): readonly HTMLElement[] => {
+  const levels = made('div', 'levels'), said = made('span', 'unseen', titleOf(e.said, TASKS_TOO));
   said.id = 'effort-said';
-  if (e.levels.length === 0) {
-    box.append(said);
-    return box;
-  }
-  const levels = made('div', 'levels');
   levels.setAttribute('role', 'group');
   levels.ariaLabel = 'Effort';
-  tasks.id = 'effort-tasks';
-  levels.setAttribute('aria-describedby', e.said === '' ? tasks.id : `${said.id} ${tasks.id}`);
-  levels.append(...e.levels.map(({ word, name: called }) => {
-    const b = rowIn(`effort ${word}`, { role: 'menuitemradio', text: called, onPress: () => { onPick(word); } });
+  levels.setAttribute('aria-describedby', said.id);
+  levels.append(...e.levels.map(({ word, name }) => {
+    const b = rowIn(`effort ${word}`, { role: 'menuitemradio', text: name, onPress: () => { onPick(word); } });
     b.dataset['word'] = word;
     b.ariaChecked = String(word === e.on);
     return b;
   }));
-  box.append(made('span', 'name', 'Effort'), levels, ...(e.said === '' ? [] : [said]), tasks);
-  return box;
+  return [made('span', 'label', 'Effort'), levels, said];
+};
+/** Why the agent shown has no levels to press, '' where it has. Only those of the model that answers are in force. */
+const noLevels = (a: Agent, e: PanelEffort): string => {
+  if (a.off) return SIGN_IN_FIRST;
+  if (a.on && e.levels.length > 0) return '';
+  if (a.ownEffort) return `${a.name} sets the effort itself`;
+  return a.on ? NO_EFFORT : CHOOSE_FIRST;
+};
+const effortOf = (a: Agent, e: PanelEffort, onPick: (word: string) => void): HTMLElement => {
+  const line = made('div', 'effort'), why = noLevels(a, e);
+  line.title = a.on ? titleOf(e.said, TASKS_TOO) : why;
+  if (why === '') line.append(...levelsOf(e, onPick));
+  else {
+    const said = made('span', 'said', why);
+    said.id = 'effort-said';
+    line.append(said);
+  }
+  return line;
 };
 
 type Chosen = { readonly onUse: (id: string) => void; readonly onEffort: (word: string) => void };
@@ -97,15 +83,17 @@ export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m:
   const button = must('model'), list = must('models'), next = must('next');
   let now: Said = { models: [] };
   /** The agent whose models show, and whether all of them do. */
-  let opened: string | null = null, whole = false;
+  let shown: string | null = null, whole = false;
 
-  const rows = (): readonly HTMLElement[] => [...list.querySelectorAll<HTMLElement>('button')];
-  const levels = (): readonly HTMLElement[] => rows().filter((r) => r.dataset['word'] !== undefined);
+  const rows = (selector = 'button'): readonly HTMLElement[] => [...list.querySelectorAll<HTMLElement>(selector)];
+  const levels = (): readonly HTMLElement[] => rows('[data-word]');
   const at = (): HTMLElement | undefined => rows().find((r) => r === document.activeElement);
-  /** What up and down go through: the levels are one stop. */
+  const current = (all: readonly HTMLElement[]): HTMLElement | undefined => all.find((r) => r.ariaChecked === 'true') ?? all[0];
+  /** What up and down go through: one column, and under it the levels as one stop. */
+  let column = '.shown';
   const stops = (): readonly HTMLElement[] => {
-    const all = levels(), level = all.find((l) => l === at()) ?? all.find((l) => l.ariaChecked === 'true') ?? all[0];
-    return rows().filter((r) => r.dataset['word'] === undefined || r === level);
+    const all = levels(), level = all.find((l) => l === at()) ?? current(all);
+    return [...rows(`${column} button`), ...(level === undefined ? [] : [level])];
   };
   const step = (all: readonly HTMLElement[], by: number): void => {
     const from = all.findIndex((r) => r === document.activeElement);
@@ -113,47 +101,55 @@ export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m:
   };
   const focusOn = (key: string): void => { (rows().find((r) => r.dataset['key'] === key) ?? stops()[0])?.focus(); };
 
-  const answering = (): string | null => {
-    const on = now.models.find((m) => m.on === true);
-    return on === undefined ? null : holderOf(on);
-  };
+  const answering = (): string | null => agentsOf(now.models).find((a) => a.on)?.id ?? null;
   const pick = (m: PanelModel): void => { if (m.on !== true) onUse(m.id); };
   const tune = (word: string): void => { if (word !== now.effort?.on) onEffort(word); };
-  const unfold = (id: string | null): void => {
-    opened = id;
-    whole = false;
+  const show = (id: string | null): void => {
+    if (id !== shown) whole = false;
+    shown = id;
     fill();
   };
-  const under = (m: PanelModel): readonly HTMLElement[] => (m.on === true && now.effort !== undefined ? [effortUnder(now.effort, tune)] : []);
-  const shownOf = (a: Agent): readonly HTMLElement[] => {
-    const first4 = a.models.filter((m) => m.id !== a.id).slice(0, FIRST);
-    const shown = whole ? a.models : a.models.filter((m) => m.id === a.id || m.on === true || first4.includes(m)), left = a.models.filter((m) => !shown.includes(m)), [first] = left;
-    if (first === undefined) return shown.flatMap((m) => [modelRow(m, { onPick: pick }), ...under(m)]);
-    const more = rowIn(`${a.id} more`, { role: 'menuitem', className: 'more', text: `${String(left.length)} more model${left.length === 1 ? '' : 's'}`, onPress: () => {
+  const agentRow = (a: Agent): HTMLElement => {
+    const row = rowIn(`${a.id} agent`, { role: 'menuitem', className: `agent${a.on ? ' on' : ''}${a.off ? ' off' : ''}`, text: a.name, title: titleOf(a.name, a.said), onPress: () => { show(a.id); } });
+    row.dataset['agent'] = a.id;
+    row.setAttribute('aria-haspopup', 'menu');
+    row.ariaExpanded = String(a.id === shown);
+    if (a.on) row.ariaCurrent = 'true';
+    return row;
+  };
+  const moreRow = (a: Agent, left: readonly PanelModel[]): HTMLElement => {
+    const row = rowIn(`${a.id} more`, { role: 'menuitem', className: 'more', text: `${String(left.length)} more`, onPress: () => {
       whole = true;
       fill();
-      focusOn(first.id);
+      focusOn(left[0]?.id ?? '');
     } });
-    return [...shown.flatMap((m) => [modelRow(m, { onPick: pick }), ...under(m)]), more];
+    row.ariaLabel = `${String(left.length)} more models`;
+    return row;
   };
-  const agentRows = (a: Agent): readonly HTMLElement[] => {
-    if (a.alone !== undefined) return [modelRow(a.alone, { className: 'agent', onPick: pick }), ...(a.alone.on === true ? [...under(a.alone), made('div', 'said later', LATER)] : [])];
-    const open = a.id === opened, key = `${a.id} agent`, row = rowIn(key, { role: 'menuitem', className: 'agent', onPress: () => { unfold(open ? null : a.id); } });
-    row.dataset['agent'] = a.id;
-    row.ariaExpanded = String(open);
-    row.append(words(a.name, a.said), glyph(FOLD, 'fold'));
-    if (!open) return [row];
-    const box = made('div', 'held');
-    box.setAttribute('role', 'group');
-    box.ariaLabel = a.name;
-    box.append(...shownOf(a));
-    return [row, box];
+  const modelsFor = (a: Agent): readonly HTMLElement[] => {
+    const some = whole ? a.models : firstOf(a.models), left = a.models.filter((m) => !some.includes(m));
+    return [...(a.note === '' ? [] : [made('p', 'note', a.note)]), ...some.map((m) => modelRow(m, pick)), ...(left.length === 0 ? [] : [moreRow(a, left)])];
   };
-  /** The rows anew, the keyboard kept on the one it was on. */
+  /** The rows anew, the keyboard kept on the one it was on and each column where it was scrolled to. */
   const fill = (): void => {
-    const held = at()?.dataset['key'], top = list.scrollTop;
-    list.replaceChildren(...agentsOf(now.models).flatMap(agentRows));
-    list.scrollTop = top;
+    const held = at()?.dataset['key'], tops = rows('.column').map((c) => c.scrollTop), before = rows('.shown')[0]?.dataset['of'];
+    const agents = agentsOf(now.models), a = agents.find((x) => x.id === shown) ?? agents[0];
+    if (a === undefined) {
+      list.replaceChildren();
+      return;
+    }
+    shown = a.id;
+    const left = made('div', 'column agents'), right = made('div', 'column shown'), columns = made('div', 'columns');
+    left.setAttribute('role', 'group');
+    left.ariaLabel = 'Agents';
+    left.append(...agents.map(agentRow));
+    right.setAttribute('role', 'menu');
+    right.ariaLabel = `${a.name} models`;
+    right.dataset['of'] = a.id;
+    right.append(...modelsFor(a));
+    columns.append(left, right);
+    list.replaceChildren(columns, ...(now.effort === undefined ? [] : [effortOf(a, now.effort, tune)]));
+    [left.scrollTop, right.scrollTop] = [tops[0] ?? 0, before === a.id ? tops[1] ?? 0 : 0];
     if (held !== undefined) focusOn(held);
   };
 
@@ -162,37 +158,42 @@ export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m:
     button.ariaExpanded = 'false';
   };
   const open = (): void => {
-    unfold(answering());
+    [shown, whole, column] = [answering(), false, '.shown'];
+    fill();
     list.hidden = false;
     button.ariaExpanded = 'true';
-    (rows().find((r) => r.dataset['id'] !== undefined && r.ariaChecked === 'true') ?? rows()[0])?.focus();
+    (rows('.shown [aria-checked="true"]')[0] ?? rows('.agent')[0])?.focus();
   };
-  /** From the unfolded agent's own row, or from one of its models. */
-  const foldOver = (agent: string | undefined): void => {
-    if (opened === null || (agent !== opened && at()?.closest('.held') === null)) return;
-    const key = `${opened} agent`;
-    unfold(null);
-    focusOn(key);
+  /** From the agents into the models of the one shown, where it has any. */
+  const enter = (): void => { current(rows('.shown button'))?.focus(); };
+  /** An agent the keys reached shows its models, and chooses none. */
+  const reached = (): void => {
+    const agent = at()?.dataset['agent'];
+    if (agent !== undefined && agent !== shown) show(agent);
   };
-  /** Right and left on the levels go through them; elsewhere right unfolds an agent and left folds the one it is in. */
+  /** On the levels through them, elsewhere from one column to the other. */
   const sideways = (by: 1 | -1): void => {
-    const here = at(), agent = here?.dataset['agent'];
+    const here = at();
     if (here?.dataset['word'] !== undefined) step(levels(), by);
-    else if (by === -1) foldOver(agent);
-    else if (agent !== undefined && agent !== opened) unfold(agent);
+    else if (by === 1 && here?.dataset['agent'] !== undefined) enter();
+    else if (by === -1 && here?.dataset['agent'] === undefined) focusOn(`${shown ?? ''} agent`);
   };
   const KEYS: Readonly<Record<string, () => void>> = {
-    ArrowDown: () => { step(stops(), 1); },
-    ArrowUp: () => { step(stops(), -1); },
+    ArrowDown: () => { step(stops(), 1); reached(); },
+    ArrowUp: () => { step(stops(), -1); reached(); },
     ArrowRight: () => { sideways(1); },
     ArrowLeft: () => { sideways(-1); },
-    Home: () => { stops()[0]?.focus(); },
-    End: () => { stops().at(-1)?.focus(); },
+    Home: () => { rows(`${column} button`)[0]?.focus(); reached(); },
+    End: () => { rows(`${column} button`).at(-1)?.focus(); reached(); },
     Escape: () => { shut(); button.focus(); },
   };
+  list.addEventListener('focusin', () => {
+    if (at()?.closest('.agents') !== null) column = '.agents';
+    else if (at()?.closest('.shown') !== null) column = '.shown';
+  });
   list.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') shut();
-    const act = Object.hasOwn(KEYS, e.key) ? KEYS[e.key] : undefined;
+    const act = e.key === 'Enter' && at()?.dataset['agent'] !== undefined ? enter : Object.hasOwn(KEYS, e.key) ? KEYS[e.key] : undefined;
     if (act === undefined) return;
     e.preventDefault();
     act();
@@ -218,20 +219,19 @@ export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m:
     button.title = name === undefined ? 'Choose the model that answers' : `${name} answers${asked === undefined ? '' : ` at effort ${levelName(asked)}`}. Choose another model${now.effort === undefined ? '' : ' or effort'}`;
     button.ariaLabel = button.title;
   };
-  /** The agent that answers, by whether it has models to unfold: its first answer can bring them. */
-  const stand = (): string => `${answering() ?? ''} ${String(agentsOf(now.models).some((a) => a.alone?.on === true))}`;
   const nextSaid = (): string => [...(now.next === undefined ? [] : [`${now.next} answers from your next line`]), ...(now.effort?.next === undefined ? [] : [`Effort ${levelName(now.effort.next)} from your next line`])].join('. ');
   const draw = (m: Said): void => {
-    const before = stand();
+    const before = answering();
     now = m;
-    if (list.hidden || stand() !== before) [opened, whole] = [answering(), false];
     label();
     button.hidden = m.models.length === 0;
     if (button.hidden) shut();
     const line = nextSaid();
     // Read aloud when it changes, not each time the list comes.
     if (next.textContent !== line) next.textContent = line;
-    fill();
+    // The chat moved: the list goes to the agent that answers now.
+    if (answering() === before) fill();
+    else show(answering());
   };
   const agent = (): string | undefined => {
     const on = now.models.find((m) => m.on === true);

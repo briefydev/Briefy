@@ -122,7 +122,7 @@ textarea::placeholder { color: var(--quiet); opacity: 1; }
 .tools { display: flex; }
 .tools button { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
 #tab, #model { padding: 0 var(--space-2); border: 0; color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
-#tab:hover, #model:hover, #model[aria-expanded="true"] { color: var(--strong); }
+#tab:hover, #model:hover, #model[aria-expanded="true"] { background: transparent; color: var(--strong); }
 #tab, #send, #stop { flex: none; }
 /* Smaller to the eye than the place to press. */
 #send, #stop { position: relative; isolation: isolate; margin-left: auto; padding: 0; background: transparent; border-color: transparent; }
@@ -135,29 +135,34 @@ textarea::placeholder { color: var(--quiet); opacity: 1; }
 #next { padding: 0 var(--space-2); font-size: var(--size-small); }
 #next:empty { display: none; }
 /* As wide as the composer's outer edge, so that nothing behind it shows beside it. */
-#models { position: absolute; z-index: 1; right: -1px; bottom: calc(100% + var(--space-2)); left: -1px; max-height: 60vh; overflow-y: auto; padding: 6px 0; background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius); }
-#models button { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-1) var(--space-3); border: 0; color: var(--text); font-weight: 400; text-align: left; }
+#models { position: absolute; z-index: 1; right: -1px; bottom: calc(100% + var(--space-2)); left: -1px; --fill: color-mix(in srgb, var(--strong) 8%, transparent); --agents: 132px; background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 0 0 var(--space-1) var(--ground); font-size: 14px; }
+/* Neither the greeting nor a line looks out beside the list's round corners. */
+body:has(#models:not([hidden])) #welcome { visibility: hidden; }
+/* Six rows high whatever agent is shown, so that nothing moves under the pointer. */
+#models .columns { display: grid; grid-template-columns: var(--agents) minmax(0, 1fr); height: min(216px, 50vh); }
+#models .column { min-width: 0; padding: 6px; overflow-y: auto; scrollbar-width: thin; }
+#models .shown { border-left: 1px solid var(--line); }
+#models button { display: flex; align-items: baseline; gap: var(--space-1); width: 100%; min-width: 0; min-height: 0; height: 34px; line-height: 34px; padding: 0 10px; border: 0; border-radius: var(--radius-small); color: var(--text); font-weight: 400; text-align: left; white-space: nowrap; }
+#models button:hover { background: color-mix(in srgb, var(--strong) 4%, transparent); }
 #models button:focus-visible { outline-offset: calc(-1 * var(--ring)); }
 #models[data-pressed] button:focus-visible { outline: none; }
-#models .said, #models .more, #models .effort { color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
-#models .which { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#models .agent, #models [aria-checked="true"] { color: var(--strong); font-weight: var(--weight); }
-#models [aria-disabled="true"] { color: var(--quiet); font-weight: 400; cursor: default; }
-#models .fold { color: var(--quiet); }
-#models [aria-expanded="true"] .fold { transform: rotate(90deg); }
-#models .held button { min-height: 36px; padding-left: var(--space-5); }
-#models .more { color: var(--quiet); }
-#models [aria-checked="false"] .tick { visibility: hidden; }
-/* The levels stand beside their name, or under it where they do not fit. */
-#models .effort { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); padding: 0 var(--space-1) var(--space-2) var(--space-5); }
-#models .effort > .said { flex: 1 0 100%; }
-#models .agent + .effort, #models .later { padding-left: var(--space-3); }
-#models .later { padding-bottom: var(--space-2); }
-#models .levels { display: flex; flex-wrap: wrap; gap: 0 var(--space-1); }
-#models .levels button { width: auto; min-width: 0; min-height: 32px; padding: 0 6px; color: var(--quiet); font-size: var(--size-small); white-space: nowrap; }
-/* Filled, it would look chosen. */
-#models .levels [aria-checked="false"]:hover { background: transparent; color: var(--strong); }
-#models .levels [aria-checked="true"] { background: var(--well); color: var(--strong); }
+#models .name, #models .apart, #models .effort .said { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* What tells two rows of one name apart is all that differs, so the name is cut before it. */
+#models .name { flex: 0 9999 auto; }
+#models .column .name { min-width: 3em; }
+#models .apart { color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
+#models .tick { align-self: center; width: 16px; margin-left: auto; }
+#models .more, #models .off, #models [aria-disabled="true"] { color: var(--quiet); }
+#models [aria-disabled="true"] { cursor: default; }
+#models .on, #models .shown [aria-checked="true"] { color: var(--strong); font-weight: var(--weight); }
+#models .agent[aria-expanded="true"] { background: var(--fill); color: var(--strong); }
+#models .note { margin: 0; padding: 6px 10px; color: var(--quiet); font-size: var(--size-small); }
+#models .effort { display: flex; align-items: center; gap: var(--space-1); height: 44px; padding: 0 6px 0 var(--space-4); border-top: 1px solid var(--line); color: var(--quiet); white-space: nowrap; }
+#models .label { flex: 1; }
+#models .levels { display: flex; gap: var(--space-1); }
+#models .levels button { width: auto; height: 28px; line-height: 28px; padding: 0 5px; color: var(--quiet); font-size: var(--size-small); }
+#models .levels [aria-checked="false"]:hover { color: var(--strong); }
+#models .levels [aria-checked="true"] { background: var(--fill); color: var(--strong); font-weight: var(--weight); }
 #model-effort { flex: none; }
 #model-effort:empty { display: none; }
 #send:disabled, #stop:disabled { background: transparent; border-color: var(--line); color: var(--quiet); opacity: 1; }
@@ -170,6 +175,8 @@ textarea::placeholder { color: var(--quiet); opacity: 1; }
 /* A narrow panel: the room goes to the model's name, and to six levels on one line. */
 @media (max-width: 360px) {
   #tab span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  #models .levels { gap: 0 2px; }
-  #models .levels button { padding: 0 3px; }
+  #models { --agents: 124px; }
+  #models .label { display: none; }
+  #models .effort:has(.levels) { padding: 0 6px; }
+  #models .levels { flex: 1; justify-content: space-between; gap: 0; }
 }

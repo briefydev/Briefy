@@ -11,9 +11,11 @@ const readOf = (id: string): Read => {
 };
 
 const SWITCH: Readonly<Record<string, (key: string) => string>> = { true: (key) => key, false: (key) => `${key} off` };
+/** A bare number needs its setting's name beside it; `256k` or `high` says itself. */
 const settingSaid = (key: string, value: string): string => {
   const words = key.replaceAll('_', ' ');
-  return Object.hasOwn(SWITCH, value) ? SWITCH[value]?.(words) ?? '' : `${words} ${value}`;
+  if (Object.hasOwn(SWITCH, value)) return SWITCH[value]?.(words) ?? '';
+  return /\p{L}/u.test(value) ? value : `${words} ${value}`;
 };
 const apartOf = (id: string, twins: readonly string[]): string => {
   if (twins.length === 0) return '';

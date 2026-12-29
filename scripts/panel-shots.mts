@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Job } from '../src/core/job.js';
-import { fullList, scriptedClient, type ScriptedClient } from '../src/clients/panel-fixture.js';
+import { BY_ID, fullList, LONG_NAMED, scriptedClient, TWINS, type ScriptedClient } from '../src/clients/panel-fixture.js';
 import { ok } from '../src/core/result.js';
 import { boardRow } from '../src/evals/board-fixture.js';
 import { onStand } from '../src/evals/browser-stand.js';
@@ -13,7 +13,7 @@ import { EMPTY_CATALOG, setCatalog } from '../src/providers/catalog.js';
 import { held } from '../src/evals/kit.js';
 import { openPanel, SIDEWAYS, type OpenPanel, type PanelView } from '../src/evals/panel-stand.js';
 
-const WIDTHS = [400, 320];
+const WIDTHS = [480, 400, 320];
 const THEMES = ['dark', 'light'] as const;
 const stamp = { seq: 1, at: 0, repo: '' };
 
@@ -93,7 +93,7 @@ const STEPS_UP = `document.querySelectorAll('.steps.running .step').length === 3
 const MOST = ['low', 'medium', 'high'], ALL = [...MOST, 'xhigh', 'max'];
 /** The model and the project's effort a scene stands on. */
 const SONNET = 'acme:sonnet-5-6', LOCAL = 'ollama:qwen3:8b', LONG = 'acp:cursor:a-model-with-a-very-long-name-that-goes-on';
-const on = { front: SONNET, effort: 'high' };
+const on = { front: SONNET, effort: 'high', ids: BY_ID, others: false };
 /** Moved as the terminal's `/use` and `/effort` would, onto a model that takes `levels`; null where nobody has said. */
 const standing = (front: string, effort: string, levels: readonly string[] | null = MOST) => (c: ScriptedClient): void => {
   Object.assign(on, { front, effort });
@@ -102,6 +102,9 @@ const standing = (front: string, effort: string, levels: readonly string[] | nul
   c.emit({ type: 'settings.changed', what: '/effort', ...stamp });
 };
 const listOpen = (p: { readonly press: (selector: string) => Promise<void> }): Promise<void> => p.press('#model');
+const agentShown = (id: string) => async (p: Parameters<typeof listOpen>[0]): Promise<void> => { await listOpen(p); await p.press(`[data-agent="${id}"]`); };
+/** The same model on another list. */
+const listing = (o: Partial<typeof on>) => (c: ScriptedClient): void => { Object.assign(on, o); standing(SONNET, 'high', ALL)(c); };
 const SIX = `document.querySelectorAll('#models [data-word]').length === 6`;
 const saidIs = (part: string): string => `document.querySelector('#effort-said')?.textContent.includes(${JSON.stringify(part)}) === true`;
 
@@ -144,9 +147,14 @@ const SCENES: Readonly<Record<string, Scene>> = {
   'goal-failed': { say: answeredBy({ end: 'not done', sites: ['booking.example', 'maps.example', 'pay.example'] }, 'The site did not open its results.'), until: `document.querySelector('.line.briefy p') !== null` },
   'goal-stopped': { say: (c) => { working({})(c); c.emit({ type: 'turn.error', turnId: 'j1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); jobTold(c, { ms: 31_000, end: 'stopped' }); }, until: `document.querySelector('.job summary') !== null` },
   models: { say: standing(SONNET, 'high', ALL), until: `${SIX} && document.querySelector('#model-effort').textContent === 'High'`, after: listOpen },
-  'models-cursor': { say: standing(SONNET, 'high', ALL), until: SIX, after: async (p) => { await listOpen(p); await p.read(`document.querySelector('[data-agent="acp:cursor"]').click()`); } },
-  'models-local': { say: standing(SONNET, 'high', ALL), until: SIX, after: async (p) => { await listOpen(p); await p.read(`(() => { document.querySelector('[data-agent="local"]').click(); const list = document.querySelector('#models'); list.scrollTop = list.scrollHeight; })()`); } },
-  'models-more': { say: standing(SONNET, 'high', ALL), until: SIX, after: async (p) => { await listOpen(p); await p.read(`document.querySelector('#models .more').click()`); } },
+  'models-cursor': { say: standing(SONNET, 'high', ALL), until: SIX, after: agentShown('acp:cursor') },
+  'models-cursor-on': { say: standing('acp:cursor:grok-4.7[context=256k,reasoning_effort=medium,fast=false]', 'own'), until: `document.querySelector('#model-name').textContent === 'grok-4.7'`, after: listOpen },
+  'models-twins': { say: listing({ ids: TWINS }), until: SIX, after: agentShown('acp:cursor') },
+  'models-long': { say: listing({ ids: LONG_NAMED }), until: SIX, after: agentShown('acp:cursor') },
+  'models-local': { say: standing(SONNET, 'high', ALL), until: SIX, after: agentShown('local') },
+  'models-more': { say: standing(SONNET, 'high', ALL), until: SIX, after: async (p) => { await listOpen(p); await p.press('#models .more'); } },
+  'models-signed-out': { say: listing({ others: true }), until: `document.querySelector('[data-agent="acp:copilot"]') !== null`, after: agentShown('acp:copilot') },
+  'models-key': { say: listing({ others: true }), until: `document.querySelector('[data-agent="api"]') !== null`, after: agentShown('api') },
   'models-codex-untold': { say: standing('codex-native-thread:cli', 'high'), until: `document.querySelector('#model-name').textContent === 'Codex'`, after: listOpen },
   'models-codex': { say: standing('codex-native-thread:gpt-6-luna', 'high', null), until: `document.querySelector('#model-name').textContent === 'gpt-6-luna'`, after: listOpen },
   'models-next': { say: stepping, until: `${MODELS_UP} && ${STEPS_UP}`, after: async (p) => { await p.read(`document.querySelector('[data-id="acme:opus-5-6"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },
@@ -155,8 +163,8 @@ const SCENES: Readonly<Record<string, Scene>> = {
   'effort-key': { say: standing(LOCAL, 'own'), until: saidIs('Briefy asks'), after: listOpen },
   'effort-lacks': { say: standing(SONNET, 'max'), until: saidIs('Max is chosen'), after: listOpen },
   'effort-none': { say: standing(LOCAL, 'high', []), until: saidIs('takes no effort'), after: listOpen },
-  'effort-cli': { say: standing('acp:cursor:composer-3', 'max'), until: saidIs('This CLI decides'), after: listOpen },
-  'effort-long-name': { say: standing(LONG, 'xhigh'), until: `document.querySelector('#model-effort').textContent === 'Xhigh'` },
+  'effort-cli': { say: standing('acp:cursor:composer-2.5[fast=false]', 'max'), until: saidIs('This CLI decides'), after: listOpen },
+  'effort-long-name': { say: (c) => { on.ids = LONG_NAMED; standing(LONG, 'xhigh')(c); }, until: `document.querySelector('#model-effort').textContent === 'Xhigh'` },
   'effort-next': { say: (c) => { stepping(c); standing(SONNET, 'high')(c); }, until: `${STEPS_UP} && document.querySelector('#model-effort').textContent === 'High'`, after: async (p) => { await p.read(`document.querySelector('[data-word="low"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },
   connecting: { door: 'silent', until: `document.body.dataset.link === 'connecting'` },
   'not-connected': { door: 'closed', until: `document.body.dataset.link === 'away'` },
@@ -175,12 +183,12 @@ const out = resolve(folder);
 mkdirSync(out, { recursive: true });
 
 const board = [boardRow(0, 'done'), boardRow(1, 'running'), { ...boardRow(2, 'done'), state: 'failed' }];
-const daemon: ScriptedClient = scriptedClient({ 'board.list': board, 'turn.cancel': true, get 'front.list'() { return fullList(on.front); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one. */ 'front.select': Promise.withResolvers().promise });
+const daemon: ScriptedClient = scriptedClient({ 'board.list': board, 'turn.cancel': true, get 'front.list'() { return fullList(on.front, on); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one, and a line sent waits. */ 'front.select': Promise.withResolvers().promise, 'turn.run': Promise.withResolvers().promise });
 
 const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
   const scene = SCENES[name];
   if (scene === undefined) throw new Error(`no scene ${name}`);
-  Object.assign(on, { front: SONNET, effort: 'high' });
+  Object.assign(on, { front: SONNET, effort: 'high', ids: BY_ID, others: false });
   const panel = await openPanel(chrome, { ...view, ...(scene.page === undefined ? {} : { page: scene.page }), ...(scene.door === undefined ? {} : { door: scene.door }) });
   if (scene.door === undefined) await panel.until(`document.querySelectorAll('#rows .row').length === ${String(board.length)}`);
   scene.say?.(daemon);

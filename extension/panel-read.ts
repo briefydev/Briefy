@@ -2,7 +2,7 @@
 import type { ToPanel } from '../src/browser/protocol.js';
 import { isRecord } from './page.js';
 import { jobIn } from './panel-job.js';
-import { modelsIn } from './panel-model.js';
+import { modelsIn } from './panel-agents.js';
 
 const str = (p: Record<string, unknown>, key: string): string => (typeof p[key] === 'string' ? p[key] : '');
 const isRow = (v: unknown): v is { id: string; state: string; brief: string } => isRecord(v) && typeof v['id'] === 'string' && typeof v['state'] === 'string' && typeof v['brief'] === 'string';

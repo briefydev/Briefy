@@ -818,13 +818,17 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
   beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
   send and adds the page beside it, as **This tab** does. Beside **This tab** stands the model that answers. Press it for
-  the agents the chat can be on, each with its models folded under it, and press a model to switch; the chat gets no line of it. A CLI
-  that has told no models yet is chosen by its own row; those it offers show there after its first answer. A choice made
-  while an answer runs counts from your next line; one made while Briefy asks which CLI answers is the answer to that, and a choice in the terminal shows here too. The effort you chose for
-  the project stands beside the model's name. The line of levels under the model that answers changes it, as `/effort`
-  does, for the chat's next line and the next step of this project's tasks. It offers the levels that model takes, and
-  **Auto** leaves it to the CLI. A CLI that offers no effort shows no levels once it has answered a line. **Low** here
-  asks nothing about fast mode; `/effort low` in the terminal does. Where a CLI decides itself, the line under it says so. A line you send stands in the chat at once, with who is
+  the agents the chat can be on, and beside them the models of the one that answers. Press another agent to see its
+  models, which chooses nothing yet, and press a model to switch; the chat gets no line of it. **Default** leaves the
+  model to the agent. An agent that has told no models yet shows only that row; those it offers join it after its first
+  answer. One that is signed out says so in place of its models, and one that runs on an API key says that it is billed.
+  A choice made while an answer runs counts from your next line; one made while Briefy asks which CLI answers is the
+  answer to that, and a choice in the terminal shows here too. The effort you chose for the project stands beside the
+  model's name. The line under the list changes it, as `/effort` does, for the chat's next line and the next step of
+  this project's tasks. It offers the levels that the model that answers takes, so for another agent choose a model
+  first. **Auto** leaves the level to the CLI. A CLI that offers no effort says, once it has answered a line, that it
+  sets the effort itself. **Low** here asks nothing about fast mode; `/effort low` in the terminal does. Where more holds
+  than the marked level, the line's tooltip says it. A line you send stands in the chat at once, with who is
   starting or waited for and for how long, and **Stop** works from there on. An answered question folds to one line, which
   opens it again. While a turn runs, its steps stand over the reply and fold into
   one line when it ends; press that line to open them again. Work in the browser shows there its site, how long it has
