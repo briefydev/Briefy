@@ -15,6 +15,7 @@ import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
 import type { ClaudeQuery } from './claude-protocol.js';
 import { sdkClaudeQuery } from './claude-sdk.js';
+import { repliedIn } from './claude-reply.js';
 import { begunIn, moreToCome, overAt, steeredIn, steersInto, type Steered } from './claude-steered.js';
 import { spokenWords } from './claude-unasked.js';
 import { writingStep, type Writing } from './calling.js';
@@ -193,7 +194,7 @@ type Turn = Answered & {
   /** Who hears the CLI's guess at your next line (`Provider.hears`), or nobody. */
   hear: ((line: string) => void) | null;
   /** What the whole harness hears in the stream: the answers to its own calls (`claude-own.ts`). */
-  readonly heard: (m: SDKMessage) => void;
+  readonly heard: (m: SDKMessage) => void; /** The reply a tool's result already was, taken once. */ readonly reply: () => string | null;
   /** The folder the session works in: a call being written is named from it (`calling.ts`). */
   readonly cwd: string;
   /** Opt-in for the binary's cumulative model counters; the SDK branch retains its original result bytes. */
@@ -299,8 +300,7 @@ async function* turn(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGene
  *  of the same chat on its prompt cache. Read while no turn is reading: the next turn shares the one pull in flight
  *  (`pull`), so a message that is its own reaches it too, and this reader stops at the first sign of a newer turn. */
 const listenAfter = (t: Turn): void => {
-  const turn = t.turns;
-  const deadline = AbortSignal.any([AbortSignal.timeout(SUGGEST_MS), t.shut]);
+  const turn = t.turns, deadline = AbortSignal.any([AbortSignal.timeout(SUGGEST_MS), t.shut]);
   const listen = async (): Promise<void> => {
     for (;;) {
       const next = await tryCatch(() => withAbort(pull(t), deadline));
@@ -332,7 +332,7 @@ const counted = (out: StreamEvent, requests: ReadonlySet<string>): StreamEvent =
 
 async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   t.turns += 1;
-  t.steered.clear(); t.ended = false; t.stopping = null; t.wrote = false;
+  t.steered.clear(); t.reply(); t.ended = false; t.stopping = null; t.wrote = false;
   t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null, uuid: randomUUID() });
   let seen: Seen = { heard: { shut: t.window }, sawDelta: false, last: null, thought: null, writing: null };
   // **The model requests of the turn**: one message id each (a message comes a block at a time). The result's `num_turns`
@@ -342,7 +342,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
     const { message, error } = await pullOne(t, signal);
     if (message === null) { yield* begunIn(t); yield error ?? { type: 'error', message: 'claude-session: no message' }; return; }
     noted(t, requests, message);
-    const news = newsIn(message, { ...seen, last: lastOf(message, seen.last, t.model) }, t.cwd);
+    const news = repliedIn(newsIn(message, { ...seen, last: lastOf(message, seen.last, t.model) }, t.cwd), t.reply());
     const heard = claudeHeard(message, seen.heard);
     t.window = heard.shut;
     seen = { ...news.seen, heard, ...(opensText(message) ? { apart: news.seen.sawDelta } : {}) };
@@ -389,7 +389,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on, { counts: binary !== undefined }), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd };
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on, { counts: binary !== undefined }), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, reply: () => opts.harness?.reply?.() ?? null, cwd: opts.cwd };
   return {
     id: 'claude-session',
     toolMode: 'managed',

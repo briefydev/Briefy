@@ -1,6 +1,6 @@
 // The chat in the CLI's whole harness (task row 99): its own tools behind Briefy's dial, its calls drawn in Briefy's
 // words, the never-rules on every call, and Briefy's own tools left to Briefy's dispatcher.
-import type { CanUseTool, HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, HookCallback, HookInput, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -32,6 +32,18 @@ const pre = (tool: string, input: Record<string, unknown>, id: string): HookInpu
 const run = (hook: HookCallback | undefined, input: HookInput): ReturnType<HookCallback> => hook?.(input, undefined, { signal: new AbortController().signal }) ?? Promise.resolve({});
 
 describe('wholeHarness', () => {
+  it('ends the turn on a result that was the whole answer, only where the model made no other call with it', async () => {
+    const ended = async (calls: readonly string[], text: string | null): Promise<readonly unknown[]> => {
+      const { options, heard, reply } = wholeHarness({ ...heardDoor().door, answered: () => text }, '', '/repo');
+      for (const id of calls) heard({ type: 'assistant', parent_tool_use_id: null, message: { id: 'm1', content: [{ type: 'tool_use', id, name: 'mcp__briefy__browser', input: {} }] } } as unknown as SDKMessage);
+      const said = await run(options.hooks?.PostToolUse?.[0]?.hooks[0], { ...pre('mcp__briefy__browser', {}, 'u1'), hook_event_name: 'PostToolUse', tool_response: '' } as HookInput);
+      return ['continue' in said ? said.continue : true, reply?.(), reply?.()];
+    };
+    expect(await ended(['u1'], 'It is saved.')).toEqual([false, 'It is saved.', null]);
+    expect(await ended(['u1', 'u2'], 'It is saved.')).toEqual([true, null, null]);
+    expect(await ended(['u1'], null)).toEqual([true, null, null]);
+  });
+
   it('has its after-call hook forwarded to the installed CLI under an id of its own', () => {
     const { options } = wholeHarness(heardDoor().door, '', '/repo');
     const ids = (o: Parameters<typeof claudeControls>[0]): readonly string[] => Object.keys(claudeControls(o).hooks?.['PostToolUse']?.[0]?.callbacks ?? {});
