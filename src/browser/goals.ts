@@ -25,6 +25,7 @@ import type { EyeSeed } from './eye.js';
 import { openTab, type Secrets } from './execute.js';
 import { UNSENT, type Connection } from './older.js';
 import { keptPicture } from './pixels.js';
+import type { PageCode } from './page-code.js';
 import { forgetScreenshot, inTurn, keepScreenshot, landed, landedAt, readable, readPage, TURN_STOPPED, type Page } from './read.js';
 import { replayOn } from './record-net.js';
 import { BROWSER_GOAL, BROWSER_WORDS } from './words.js';
@@ -138,16 +139,19 @@ export const learnSeed = (curator: Pick<Curator, 'propose'>): Required<Pick<Goal
 /** The goals on the backend the daemon picks for this caller (T11): its question and its dial decide which Chrome. */
 export const goalsFor = (seed: Omit<GoalDeps, 'link'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, waiting: (said) => { seed.log(`browser: ${said}`); seed.waiting?.(said); }, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }) });
 
+/** Whether code the goal started may go on in its page, known once its tab is open: a stop ends the goal, never the page's own work. */
+type Coding = { runs: PageCode['runs'] };
+const GOES_ON = 'the code Briefy started may go on in the page';
 export const goalsOn = (d: GoalDeps): Goals => {
   // The driver's clock starts after opening and the first look. Keep that clock intact;
   // this boundary counts the entire browser request, including its queue and failures.
   const borrowed = d.borrowedMs === undefined ? '' : ` · worker borrowed after ${(d.borrowedMs / MS_PER_S).toFixed(1)} s`;
-  const measured = async <T extends Page | Outcome>(kind: 'read' | 'do' | 'check', run: (acted: Acted) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
-    const acted = actedOn(d.pressed), halted = (): Result<T, string> => err([TURN_STOPPED, acted.said()].filter((x) => x !== '').join(' · '));
+  const measured = async <T extends Page | Outcome>(kind: 'read' | 'do' | 'check', run: (acted: Acted, code: Coding) => Promise<Result<T, string>>): Promise<Result<T, string>> => {
+    const code: Coding = { runs: () => false }, acted = actedOn(d.pressed), halted = (): Result<T, string> => err([TURN_STOPPED, code.runs() ? GOES_ON : '', acted.said()].filter((x) => x !== '').join(' · '));
     const began = performance.now();
     let status = 'failed';
     try {
-      const result = await run(acted);
+      const result = await run(acted, code);
       if (d.signal?.aborted === true) return halted();
       if (result.ok) status = 'done' in result.value && !result.value.done ? 'not done' : 'done';
       if (status === 'done') acted.over();
@@ -163,7 +167,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
    *  seed with no eye still hands back the names a look found before — those cost nothing. */
   // A goal's own conversation can take a picture, so nobody else is asked what an unnamed element is.
   const seed: EyeSeed = { zoom: d.converse === undefined ? d.zoom : null, store: d.looks, log: d.log };
-  const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, { acted, ...o }: GoalOptions & Pick<DriveDeps, 'acted'>): Promise<Result<Outcome, string>> => {
+  const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, { acted, code, ...o }: GoalOptions & Pick<DriveDeps, 'acted'> & { readonly code: Coding }): Promise<Result<Outcome, string>> => {
     const link = d.link();
     if (link === null) return Promise.resolve(err(NO_LINK));
     const caller = d.caller ?? '';
@@ -172,6 +176,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
     let keep: ReturnType<typeof keepScreenshot> | undefined;
     const open: Conversing['open'] = async (url) => {
       const tab = await openTab(link, url, { seed, caller, pictures: d.pictures, secrets: d.secrets ?? null, log: d.log, waiting: d.waiting, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
+      if (tab.ok) code.runs = tab.value.code.runs;
       if (d.signal?.aborted === true) {
         if (tab.ok) tab.value.close();
         return err(TURN_STOPPED);
@@ -202,8 +207,8 @@ export const goalsOn = (d: GoalDeps): Goals => {
     }, d.signal);
   };
   return {
-    do: (goal, url, o) => measured('do', (acted) => drive('do', goal, url, { ...o, acted })),
-    check: (claim, url) => measured('check', (acted) => drive('check', claim, url, { acted })),
+    do: (goal, url, o) => measured('do', (acted, code) => drive('do', goal, url, { ...o, acted, code })),
+    check: (claim, url) => measured('check', (acted, code) => drive('check', claim, url, { acted, code })),
     read: (url, from) => measured('read', () => {
       const link = d.link();
       if (link === null) return Promise.resolve(err(NO_LINK));

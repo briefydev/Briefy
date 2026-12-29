@@ -10,6 +10,7 @@ import { onOwnChrome } from '../evals/own-stand.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { UNREAD } from './act.js';
 import { openTab, type Driven } from './execute.js';
+import { TURN_STOPPED } from './read.js';
 
 /** A frame whose document is long in coming holds a read of the page up for up to a second: the page leaves in it. */
 const HELD_MS = 3000, LEAVES_MS = 400;
@@ -50,12 +51,36 @@ const leftUnder = async (tab: Driven, name: string, { served, shows, times = 1 }
   expect(served() - before).toBe(times);
 };
 
+const adding = (ms: number): string => `await new Promise((r) => setTimeout(r, ${String(ms)})); document.querySelector("h1").after(Object.assign(document.createElement("button"), { textContent: "Added" })); return document.querySelectorAll("button").length;`;
+const addedIn = (look: FullLook): number => look.all.filter((l) => l.includes('"Added"')).length;
+
 const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
   const opened = async (does: (tab: Driven) => Promise<void>): Promise<ReturnType<typeof held>> => {
     const tab = await openTab(s.link(), `${f.origin}/`);
     if (!tab.ok) throw new Error(tab.error);
     try { await does(tab.value); } finally { tab.value.close(); }
     return held([['the page left', true]]);
+  };
+  /** Tabs of one caller whose next answer from code is lost once `loses` was called, the program itself gone out. */
+  const cutOff = async (does: (o: { readonly open: (path: string, signal: AbortSignal) => Promise<Driven>; readonly loses: (then?: () => void) => void }) => Promise<void>): Promise<ReturnType<typeof held>> => {
+    const link = s.link(), tabs: Driven[] = [];
+    let losing: (() => void) | null = null;
+    const open = async (path: string, signal: AbortSignal): Promise<Driven> => {
+      const tab = await openTab({ ...link, ask: (call, o) => {
+        const got = link.ask(call, o), then = losing;
+        if (then === null || call.type !== 'cdp') return got;
+        losing = null;
+        then();
+        return Promise.resolve(err('the answer was lost'));
+      } }, `${f.origin}${path}`, { caller: 'cut-off', signal });
+      if (!tab.ok) throw new Error(tab.error);
+      tabs.push(tab.value);
+      return tab.value;
+    };
+    // The debugger is on the tab before an answer is lost.
+    const first = async (path: string, signal: AbortSignal): Promise<Driven> => { const tab = await open(path, signal); if (tabs.length === 1) await made(tab, () => ({ step: 'code', js: 'return 1' })); return tab; };
+    try { await does({ open: first, loses: (then = () => undefined) => { losing = then; } }); } finally { for (const tab of tabs) tab.close(); }
+    return held([['the code ran once', true]]);
   };
   const arrival = { kind: 'page', url: `${f.origin}/next` };
   return [
@@ -67,28 +92,24 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
       expect(did.page.lines.join('\n')).toContain('Arrived');
       expect(f.arrivals() - before).toBe(1);
     })],
-    ['code whose answer was lost', async () => {
-      const link = s.link();
-      let lost = 0, loses = 0;
-      const losing: typeof link = { ...link, ask: (call, o) => {
-        const got = link.ask(call, o);
-        if (loses === 0 || call.type !== 'cdp' || call.method !== 'Runtime.evaluate') return got;
-        [lost, loses] = [lost + 1, 0];
-        return Promise.resolve(err('the answer was lost'));
-      } };
-      const tab = await openTab(losing, `${f.origin}/`);
-      if (!tab.ok) throw new Error(tab.error);
-      try {
-        // The answer is lost of a program that went out: the debugger is on the tab by then.
-        await made(tab.value, () => ({ step: 'code', js: 'return 1' }));
-        loses = 1;
-        const js = `await new Promise((r) => setTimeout(r, ${String(LEAVES_MS)})); document.querySelector("h1").after(Object.assign(document.createElement("button"), { textContent: "Added" })); return document.querySelectorAll("button").length;`;
-        const before = linesOf(await seen(tab.value)).split('"Added"').length, did = await made(tab.value, () => ({ step: 'code', js }));
-        expect(did.receipts.map((r) => [r.outcome, /^the code returned: \d+$/u.test(r.said ?? '')])).toEqual([['changed', true]]);
-        expect([before, did.look.all.join('\n').split('"Added"').length, lost]).toEqual([1, 2, 1]);
-      } finally { tab.value.close(); }
-      return held([['the code ran once', true]]);
-    }],
+    ['code whose answer was lost', () => cutOff(async ({ open, loses }) => {
+      const tab = await open('/', new AbortController().signal), before = addedIn(await seen(tab));
+      loses();
+      const did = await made(tab, () => ({ step: 'code', js: adding(LEAVES_MS) }));
+      expect(did.receipts.map((r) => [r.outcome, /^the code returned: \d+$/u.test(r.said ?? '')])).toEqual([['changed', true]]);
+      expect([before, addedIn(did.look)]).toEqual([0, 1]);
+    })],
+    ['code of a stopped goal, for the next goal in its tab', () => cutOff(async ({ open, loses }) => {
+      const stop = new AbortController(), first = await open('/#one', stop.signal), basis = await seen(first);
+      loses(() => { stop.abort(); });
+      expect(await first.act([{ step: 'code', js: adding(HELD_MS) }], basis)).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }], lost: TURN_STOPPED } });
+      expect(first.code.runs()).toBe(true);
+      const next = await open('/#two', new AbortController().signal);
+      expect(next.left).toMatch(/^code that an earlier goal ran in this page has ended since: the code returned: \d+$/u);
+      expect(addedIn(await seen(next))).toBe(addedIn(basis) + 1);
+      const other = await open('/next', new AbortController().signal);
+      expect(other.left).toBeUndefined();
+    })],
     ['a click that goes to another page', () => opened(async (tab) => {
       const before = f.arrivals(), did = await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Next') }));
       expect([did.receipts.map((r) => [r.outcome, r.events]), did.lost]).toEqual([[['changed', [arrival]]], undefined]);
@@ -125,7 +146,7 @@ onHost.each([
 ])('a page that leaves while it is worked in or read is gone on with in the one that came, in $backend', async ({ run }) => {
   const groups = await run();
   expect(groups.flatMap((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual([
-    ['code that goes to another page', true], ['code whose answer was lost', true], ['a click that goes to another page', true], ['a page that leaves as it is read after a click', true],
+    ['code that goes to another page', true], ['code whose answer was lost', true], ['code of a stopped goal, for the next goal in its tab', true], ['a click that goes to another page', true], ['a page that leaves as it is read after a click', true],
     ['a page that loads itself again as it is read', true], ['a frame that is removed as the page is read', true],
     ['an address that cannot be reached', true], ['a tab that is closed', true],
   ]);

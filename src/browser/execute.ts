@@ -19,7 +19,7 @@ import { openedNative } from './dialogs.js';
 import { factSaid, requestOf } from './fact-words.js';
 import { arrived, createFollow } from './follow.js';
 import { debugOn, handsOn } from './hand-tab.js';
-import { pageCode } from './page-code.js';
+import { pageCode, type PageCode } from './page-code.js';
 import { capped, elsewhere, segments, wordsMerged, type Words } from './frames.js';
 import { inFrame, observationsOf, observationsOn, payingSaid, type Observations } from './observations.js';
 import type { ActingHands, FullLook, Look, Ran } from '../drive/hands.js';
@@ -34,7 +34,7 @@ import { captureScreen, counting, cropsOn, landedOn, listenFacts, reach, settled
 import type { Image } from '../providers/types.js';
 
 /** The tab's hands, and which tab. */
-export type Driven = ActingHands & { readonly tabId: number; readonly screenshot: () => Promise<Result<Image, string>> };
+export type Driven = ActingHands & { readonly tabId: number; readonly screenshot: () => Promise<Result<Image, string>>; readonly code: Pick<PageCode, 'since' | 'runs'> };
 
 /** The page's own steps and the browser's own hands (`hand-steps.ts`), whole — a step of the other hands' grammar
  *  (a `tap`) is the planner's mistake, said. */
@@ -57,7 +57,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
   let tabId = o.tabId;
   const { snapshot, whole, treeFor } = observationsOn(link, () => tabId);
   // A program stays in the tab it was started in, whichever tab the hands go on to.
-  const code = pageCode({ debug: () => { const at = tabId; return debugOn(link, () => at); }, waiting: (what) => { o.waiting?.(what); }, stopped: () => stopped(o.signal) });
+  const code = pageCode({ tab: () => tabId, debug: (at) => debugOn(link, () => at), waiting: (what) => { o.waiting?.(what); }, stopped: () => stopped(o.signal) });
   const eye = o.eye, trees = createTrees(), follow = createFollow(ears, o.tabId), said: string[] = [], pictures: string[] = [];
   // Where the tab is: the route its navigate committed, when that was heard before these hands listened — the
   // navigate's own word is the tab's URL before it went, `about:blank` on a new tab (E149, 2026-09-26).
@@ -323,11 +323,10 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
     heard: () => ears.heard.length,
     since: (from) => ears.heard.slice(from).filter((h) => follow.visited.has(h.tabId)).map((h) => h.fact),
     said, pictures,
-    scripted: () => scripted, code: code.since,
+    scripted: () => scripted, code: () => code.since('act'),
   });
   return {
-    act,
-    tabId,
+    act, code, tabId,
     screenshot: () => captureScreen(link, tabId),
     where: () => url,
     navigate,
@@ -380,6 +379,7 @@ export const openTab = async (backend: Link, url: string, o: OpenOptions = {}): 
   }
   const tab = handsFor(link, ears, went.value, o);
   await settled(ears, tab.tabId, { from: 0, ms: GOAL.settleMs, routed: false, signal: o.signal });
+  const left = await tab.code.since('goal');
   if (stopped(o.signal)) { tab.close(); return err(TURN_STOPPED); }
-  return ok(tab);
+  return ok({ ...tab, ...(left === null ? {} : { left }) });
 };

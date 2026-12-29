@@ -65,9 +65,10 @@ const askSaid = ({ goal, kind, said, start, reads, earlier }: Ask): string => [
 const FILES = '\nA file the page saves is told to you with its path. Where the goal is to get a file, say that it was saved only once it is told. Where one is still being saved, wait once and then answer that it is still being saved. Where none was told, answer that the browser reported no saved file.';
 
 /** The first thing said: the goal in the user's words, what is known of the site, and the page. */
-export const goalSaid = (o: { readonly ask: Ask; readonly reportsFiles: boolean; readonly memory: readonly string[]; readonly workflows: readonly string[]; readonly where: string; readonly lines: readonly string[]; readonly hands: string; /** What was made before the model was asked, and the page after it. */ readonly made?: string }): string =>
+export const goalSaid = (o: { readonly ask: Ask; readonly reportsFiles: boolean; readonly memory: readonly string[]; readonly workflows: readonly string[]; readonly where: string; readonly lines: readonly string[]; readonly hands: string; /** What became of code an earlier goal left here. */ readonly left?: string | undefined; /** What was made before the model was asked, and the page after it. */ readonly made?: string }): string =>
   [
     `${askSaid(o.ask)}${o.reportsFiles ? FILES : ''}${memoryBlock(o.memory)}${workflowBlock(o.hands, o.workflows)}`,
+    ...(o.left === undefined ? [] : [`Before you began: ${o.left}. The page below is as it was read after that.`]),
     o.made ?? pageSaid(o.where, { full: true, lines: o.lines }),
   ].join('\n\n');
 

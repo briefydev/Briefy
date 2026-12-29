@@ -74,6 +74,13 @@ describe('acts kept for a goal', () => {
     expect([run.said.length, run.ended.by, run.ended.said]).toEqual([1, 'done', 'Ann']);
   });
 
+  it('are not made again where code an earlier goal left may have made them, which the model is told first', async () => {
+    const left = 'code that an earlier goal ran in this page has ended since: the code returned: 1', run = await again(['Ann', 'Bob', 'Eve'], { left });
+    expect(run.sent).toEqual([]);
+    expect(run.said[0]).toContain(`Before you began: ${left}.`);
+    expect(run.said[0]).toContain('Bob');
+  });
+
   it('are kept only from a run in which every act worked', async () => {
     const missed: OnAct = (s, page) => (s.step === 'click' && s.does === 'reads' ? { outcome: 'nothing changed' } : archives(s, page));
     const run = await first({ on: missed, moves: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }] }, press] });

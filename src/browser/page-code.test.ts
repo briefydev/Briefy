@@ -7,6 +7,7 @@ import { isRecord, type Debug } from './hand-acts.js';
 import { pageCode, RUNNING, STILL, type PageCode } from './page-code.js';
 
 const LOST = 'the browser went away';
+let tabs = 0;
 /** A page that runs what it is sent as a browser does. `loses`: how many answers never arrive, while what was sent runs on. */
 const pageOf = ({ loses = 0 }: { readonly loses?: number } = {}) => {
   const fresh = (): Record<string, unknown> => createContext({ setTimeout, added: 0 });
@@ -24,7 +25,9 @@ const pageOf = ({ loses = 0 }: { readonly loses?: number } = {}) => {
     return ok({ result: await ran, event: null });
   };
   const read = (expression: string): unknown => runInContext(expression, page);
-  const code = (holdMs: number): PageCode => pageCode({ debug: () => debug, waiting: (said) => { told.push(said); }, stopped: () => false, holdMs });
+  tabs += 1;
+  const tabId = tabs;
+  const code = (holdMs: number): PageCode => pageCode({ tab: () => tabId, debug: () => debug, waiting: (said) => { told.push(said); }, stopped: () => false, holdMs });
   return { code, debug, told, added: () => read('added'), kept: () => read('Object.getOwnPropertyNames(globalThis).filter((n) => n.startsWith("__briefy")).length'), moves: () => { page = fresh(); } };
 };
 const adds = (ms: number, answer = 'added'): string => `await new Promise((r) => setTimeout(r, ${String(ms)})); added += 1; return ${JSON.stringify(answer)};`;
@@ -36,7 +39,7 @@ describe('code run in the page', () => {
     const page = pageOf(), code = page.code(ANSWERS_MS);
     expect(await code.run('return {n: 3}')).toEqual(ok('the code returned: {"n":3}'));
     expect(await code.run('throw new Error("no list")')).toEqual(err('the code threw: Error: no list'));
-    expect([page.kept(), page.told, await code.since()]).toEqual([0, [], null]);
+    expect([page.kept(), page.told, await code.since('act')]).toEqual([0, [], null]);
   });
 
   it('gives a long answer whole, and says of a longer one what is missing and how to get it', async () => {
@@ -54,7 +57,7 @@ describe('code run in the page', () => {
   it('asks the page for the end of a program whose answer was lost, and never runs it again', async () => {
     const page = pageOf({ loses: 1 }), code = page.code(ANSWERS_MS);
     expect(await code.run(adds(PROGRAM_MS))).toEqual(ok('the code returned: added'));
-    expect([page.added(), page.told, page.kept(), await code.since()]).toEqual([1, [RUNNING], 0, null]);
+    expect([page.added(), page.told, page.kept(), await code.since('act')]).toEqual([1, [RUNNING], 0, null]);
     const throws = pageOf({ loses: 1 });
     expect(await throws.code(ANSWERS_MS).run('throw new Error("no list")')).toEqual(err('the code threw: Error: no list'));
   });
@@ -62,10 +65,10 @@ describe('code run in the page', () => {
   it('says of a program past the wait that it goes on, once more before the next act, and then how it ended', async () => {
     const page = pageOf({ loses: 1 }), code = page.code(SHORT_MS);
     expect(await code.run(adds(PROGRAM_MS))).toEqual(err(STILL));
-    expect([await code.since(), await code.since(), page.added()]).toEqual([STILL, null, 0]);
+    expect([await code.since('act'), await code.since('act'), page.added()]).toEqual([STILL, null, 0]);
     await sleep(PROGRAM_MS * 2);
-    expect(await code.since()).toBe('the code that still ran in the page has ended since: the code returned: added');
-    expect([page.added(), page.kept(), await code.since()]).toEqual([1, 0, null]);
+    expect(await code.since('act')).toBe('the code that still ran in the page has ended since: the code returned: added');
+    expect([page.added(), page.kept(), await code.since('act')]).toEqual([1, 0, null]);
   });
 
   it('knows nothing of a program whose page has moved on', async () => {
@@ -73,7 +76,18 @@ describe('code run in the page', () => {
     const ran = code.run(adds(PROGRAM_MS));
     page.moves();
     expect(await ran).toEqual(err(LOST));
-    expect(await code.since()).toBeNull();
+    expect(await code.since('act')).toBeNull();
+  });
+
+  it('says why the page could not be asked, and that alone where nothing came back at all', async () => {
+    const answers = (errors: readonly string[]): PageCode => {
+      const left = [...errors];
+      tabs += 1;
+      const tabId = tabs;
+      return pageCode({ tab: () => tabId, debug: () => () => Promise.resolve(err(left.shift() ?? LOST)), waiting: () => undefined, stopped: () => false });
+    };
+    expect(await answers([LOST, 'no debugger']).run('return 1')).toEqual(err(`${LOST}, and the page could not be asked what became of it: no debugger`));
+    expect(await answers([]).run('return 1')).toEqual(err(LOST));
   });
 
   it('keeps the ends of two programs apart', async () => {
@@ -81,7 +95,27 @@ describe('code run in the page', () => {
     expect(await code.run(adds(PROGRAM_MS, 'first'))).toEqual(err(STILL));
     expect(await code.run('return "second"')).toEqual(ok('the code returned: second'));
     await sleep(PROGRAM_MS * 2);
-    expect(await code.since()).toBe('the code that still ran in the page has ended since: the code returned: first');
+    expect(await code.since('act')).toBe('the code that still ran in the page has ended since: the code returned: first');
     expect(page.added()).toBe(1);
+  });
+
+  it('tells the next goal in the tab how a program ended that the goal before it left', async () => {
+    const page = pageOf({ loses: 1 }), before = page.code(SHORT_MS);
+    expect(await before.run(adds(PROGRAM_MS))).toEqual(err(STILL));
+    expect(before.runs()).toBe(true);
+    const next = page.code(ANSWERS_MS);
+    expect(await next.since('goal')).toBe('code that an earlier goal ran in this page has ended since: the code returned: added');
+    expect([page.added(), page.kept(), next.runs(), before.runs(), await next.since('act')]).toEqual([1, 0, false, false, null]);
+  });
+
+  it('holds the next goal once for a program that never ends, and forgets it with its page', async () => {
+    const page = pageOf({ loses: 1 }), goes = 'code that an earlier goal ran in this page has not ended: it goes on there and may still change it';
+    await page.code(SHORT_MS).run('await new Promise(() => undefined)');
+    page.told.length = 0;
+    const next = page.code(SHORT_MS);
+    expect([await next.since('goal'), await next.since('act'), page.told]).toEqual([goes, null, [RUNNING]]);
+    expect([await page.code(SHORT_MS).since('goal'), page.told]).toEqual([goes, [RUNNING]]);
+    page.moves();
+    expect(await page.code(SHORT_MS).since('goal')).toBeNull();
   });
 });

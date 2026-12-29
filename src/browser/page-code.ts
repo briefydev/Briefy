@@ -29,9 +29,19 @@ const thrownIn = (answer: Params): string | null => {
 };
 const answerOf = (threw: string | null, value: unknown): Result<string, string> => (threw === null ? ok(`the code returned: ${saidOf(value)}`) : err(threw));
 
-type Program = { readonly name: string; readonly debug: Debug };
-/** A program not known to have ended. `told`: the next act was held for it once. */
-type Left = { readonly program: Program; readonly told: boolean };
+/** Who asks what became of a program: a goal that gets the tab, or an act about to go out. */
+type Asker = 'goal' | 'act';
+type Program = { readonly name: string; readonly tabId: number; readonly debug: Debug };
+/** A program not known to have ended. `held`: who was held for it already, once each. */
+type Left = { readonly name: string; readonly held: readonly Asker[] };
+/** By tab, for longer than a goal: a stopped goal's program is still the next one's to hear of. */
+const leftIn = new Map<number, readonly Left[]>();
+const put = (tabId: number, name: string, held: readonly Asker[]): void => { leftIn.set(tabId, [...(leftIn.get(tabId) ?? []).filter((l) => l.name !== name), { name, held }]); };
+const drop = (tabId: number, name: string): void => {
+  const others = (leftIn.get(tabId) ?? []).filter((l) => l.name !== name);
+  if (others.length === 0) leftIn.delete(tabId);
+  else leftIn.set(tabId, others);
+};
 const evaluated = { awaitPromise: true, returnByValue: true };
 /** The code as the body of an async function, its promise kept under the program's name. */
 const started = (name: string, js: string): string => `(() => {
@@ -48,65 +58,78 @@ return Promise.race([run.then((value) => ({ is: 'ended', value })), new Promise(
 })()`;
 
 /** `gone`: the page no longer has it, so another document came. `unheard`: the page could not be asked. */
-type End = { readonly is: 'ended'; readonly said: Result<string, string> } | { readonly is: 'running' | 'gone' | 'unheard' };
+type End = { readonly is: 'ended'; readonly said: Result<string, string> } | { readonly is: 'running' | 'gone' } | { readonly is: 'unheard'; readonly why: string };
 const ended = (said: Result<string, string>): End => ({ is: 'ended', said });
 const asked = async (p: Program, ms: number): Promise<End> => {
   const got = await p.debug('Runtime.evaluate', { expression: askedFor(p.name, ms), ...evaluated });
-  if (!got.ok) return { is: 'unheard' };
+  if (!got.ok) return { is: 'unheard', why: got.error };
   const threw = thrownIn(got.value.result), end = valueIn(got.value.result);
   if (threw !== null) return ended(err(threw));
-  if (!isRecord(end)) return { is: 'unheard' };
+  if (!isRecord(end)) return { is: 'unheard', why: 'no answer of its own came back' };
   return end['is'] === 'ended' ? ended(answerOf(null, end['value'])) : { is: end['is'] === 'running' ? 'running' : 'gone' };
 };
 const forget = async (p: Program): Promise<void> => { await p.debug('Runtime.evaluate', { expression: `delete globalThis[${JSON.stringify(p.name)}]`, returnByValue: true }); };
 
-const tellingOf = (end: End, { told }: Pick<Left, 'told'>): readonly string[] => {
-  if (end.is === 'ended') return [`the code that still ran in the page has ended since: ${end.said.ok ? end.said.value : end.said.error}`];
-  return end.is === 'running' && !told ? [STILL] : [];
+const isOver = (end: End): boolean => end.is === 'ended' || end.is === 'gone';
+const NAMED: Record<Asker, string> = { goal: 'code that an earlier goal ran in this page', act: 'the code that still ran in the page' };
+const tellingOf = (end: End, who: Asker, { waited }: { readonly waited: boolean }): readonly string[] => {
+  if (end.is === 'ended') return [`${NAMED[who]} has ended since: ${end.said.ok ? end.said.value : end.said.error}`];
+  if (end.is !== 'running') return [];
+  return who === 'goal' ? [`${NAMED.goal} has not ended: it goes on there and may still change it`] : waited ? [STILL] : [];
 };
 
 export type PageCode = {
   /** Code in the page, the body of an async function, with a person's gesture: what it returns, as words, as much as one
    *  part of a page's text. */
   readonly run: (js: string) => Promise<Result<string, string>>;
-  /** What the next act has to know of a program that still ran: how it ended, or, once, that it has not after another
-   *  wait. Null where there is nothing to tell. */
-  readonly since: () => Promise<string | null>;
+  /** What became of programs whose end was not heard, in the tabs these hands worked in and the one they are on: waited
+   *  for once for each asker. Null where there is nothing to tell. */
+  readonly since: (who: Asker) => Promise<string | null>;
+  /** Whether a program these hands started may go on in its page. */
+  readonly runs: () => boolean;
 };
-/** `debug`: the debugger of the tab the hands are on, which stays that tab's. `waiting`: told once a wait begins. */
-export const pageCode = (o: { readonly debug: () => Debug; readonly waiting: (said: string) => void; readonly stopped: () => boolean; readonly holdMs?: number }): PageCode => {
-  const { holdMs = HOLD_MS } = o;
-  let left: readonly Left[] = [];
+/** `waiting`: told once a wait begins. */
+export const pageCode = (o: { readonly tab: () => number; readonly debug: (tabId: number) => Debug; readonly waiting: (said: string) => void; readonly stopped: () => boolean; readonly holdMs?: number }): PageCode => {
+  const { holdMs = HOLD_MS } = o, mine = new Set<string>(), tabs = new Set<number>();
+  /** How a program ended, waited for up to `ms`; one that is over is forgotten. */
   const endOf = async (p: Program, ms: number): Promise<End> => {
     const by = Date.now() + ms;
     let end = await asked(p, 0);
     if (end.is === 'running' && ms > 0) o.waiting(RUNNING);
     while (end.is === 'running' && Date.now() < by && !o.stopped()) end = await asked(p, Math.min(ROUND_MS, by - Date.now()));
     if (end.is === 'ended') await forget(p);
+    if (isOver(end)) drop(p.tabId, p.name);
     return end;
   };
   return {
     run: async (js) => {
-      const p: Program = { name: `__briefy_${randomUUID()}`, debug: o.debug() };
+      const tabId = o.tab(), p: Program = { name: `__briefy_${randomUUID()}`, tabId, debug: o.debug(tabId) };
+      mine.add(p.name);
+      tabs.add(tabId);
+      put(tabId, p.name, []);
       const ran = await p.debug('Runtime.evaluate', { expression: started(p.name, js), ...evaluated, userGesture: true });
       if (ran.ok) {
+        drop(tabId, p.name);
         await forget(p);
         return answerOf(thrownIn(ran.value.result), valueIn(ran.value.result));
       }
       const end = await endOf(p, holdMs);
       if (end.is === 'ended') return end.said;
-      if (end.is !== 'gone') left = [...left, { program: p, told: false }];
-      return err(end.is === 'running' ? STILL : ran.error);
+      if (end.is === 'running') return err(STILL);
+      return err(end.is === 'unheard' && end.why !== ran.error ? `${ran.error}, and the page could not be asked what became of it: ${end.why}` : ran.error);
     },
-    since: async () => {
-      const lines: string[] = [], still: Left[] = [];
-      for (const { program, told } of left) {
-        const end = await endOf(program, told ? 0 : holdMs);
-        lines.push(...tellingOf(end, { told }));
-        if (end.is === 'running' || end.is === 'unheard') still.push({ program, told: told || end.is === 'running' });
+    since: async (who) => {
+      const lines: string[] = [];
+      for (const tabId of new Set([...tabs, o.tab()])) {
+        for (const { name, held } of leftIn.get(tabId) ?? []) {
+          const waited = !held.includes(who), end = await endOf({ name, tabId, debug: o.debug(tabId) }, waited ? holdMs : 0);
+          lines.push(...tellingOf(end, who, { waited }));
+          // A goal that was told of it at its start need not be held for it again at its first act.
+          if (end.is === 'running') put(tabId, name, who === 'goal' ? ['goal', 'act'] : [...held, who]);
+        }
       }
-      left = still;
       return lines.length === 0 ? null : lines.join('; ');
     },
+    runs: () => [...tabs].some((tabId) => (leftIn.get(tabId) ?? []).some((l) => mine.has(l.name))),
   };
 };
