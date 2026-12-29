@@ -27,6 +27,7 @@ import { runExtraMs } from '../drive/steps.js';
 import { siteOf } from '../drive/scope.js';
 import { createTrees, linesOf } from '../drive/tree.js';
 import { handStep } from './hand-steps.js';
+import { linkVersion } from './link-version.js';
 import { isBlank, NUMBERS, step, type Answer, type Box, type Fact, type Ref, type Step } from './protocol.js';
 import { captureScreen, counting, cropsOn, landedOn, listenFacts, reach, settled, stopped, TURN_STOPPED, wordsOf as wordsFilled, wrong, type Counted, type Ears } from './read.js';
 import type { Image } from '../providers/types.js';
@@ -54,12 +55,10 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
   // The tab the hands are on: the one opened first, then whichever a click opened (`follow.ts`).
   let tabId = o.tabId;
   const { snapshot, whole, treeFor } = observationsOn(link, () => tabId);
-  const eye = o.eye;
-  const trees = createTrees(), follow = createFollow(ears, o.tabId);
-  const said: string[] = [], pictures: string[] = [];
+  const eye = o.eye, trees = createTrees(), follow = createFollow(ears, o.tabId), said: string[] = [], pictures: string[] = [];
   // Where the tab is: the route its navigate committed, when that was heard before these hands listened — the
   // navigate's own word is the tab's URL before it went, `about:blank` on a new tab (E149, 2026-09-26).
-  let url = landedOn(ears, tabId, o.url);
+  let url = landedOn(ears, tabId, o.url), linked = linkVersion();
   let view: View = { w: 0, h: 0 };
   /** Every ref a look showed, as it was last shown: one found by its words is acted on as the listed ones are. */
   const known = new Map<string, Ref>();
@@ -113,6 +112,8 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     said.push(`a new tab opened — the hands are on it: ${at ?? 'it has not said where it is yet, so look again before acting there'}`);
     return !stopped(o.signal);
   };
+  /** Whether the tab may be elsewhere than its last commit said. */
+  const isUnheard = (snap: { readonly unread?: string | undefined }): boolean => isBlank(url) || snap.unread !== undefined || linked !== linkVersion();
   /** The page read now, its frames with it, and not yet its words. */
   const read = async (): Promise<Result<Reading, string>> => {
     if (!(await followed())) return err(TURN_STOPPED);
@@ -125,8 +126,8 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
       return read();
     }
     if (!snap.ok) return snap;
-    // The page's own word, where no commit was heard: a look is never of a place without an address.
-    if (isBlank(url) || snap.value.unread !== undefined) url = snap.value.url ?? BLANK;
+    // The page's own word, where no commit was heard, or one may have been missed while the browser was away.
+    if (isUnheard(snap.value)) [url, linked] = [snap.value.url ?? BLANK, linkVersion()];
     const page = eyed(snap.value.refs.some((ref) => ref.role === 'iframe') ? capped(snap.value, CAPS) : snap.value), took = trees.took(tabId, page);
     return ok({ look: { ...took, text: '', title: '', where: url, ...wholeOf(page, took.kept), ...(page.unread === undefined ? {} : { unread: true as const }) }, tabId, document: page.document, moved: page.moved });
   };
@@ -335,7 +336,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     downloaded: () => mine().flatMap((h) => (h.fact.kind === 'download' && h.fact.data.path !== undefined ? [h.fact.data.path] : [])),
     pictures: () => pictures,
     named,
-    calls: link.made,
+    calls: link.made, awayMs: () => link.awayMs?.() ?? 0,
     close: () => {
       off();
       ears.off();
