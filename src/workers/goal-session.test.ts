@@ -99,12 +99,12 @@ describe('the small session of a browser goal', () => {
       const talk = await drive.converse?.(BROWSER_GOAL);
       if (talk?.ok !== true) return err('no conversation');
       const { say, may, cost, close } = talk.value;
-      expect([await may?.(card), (await say({ text: 'the page' })).ok]).toEqual(['', true]);
+      expect([await may?.(card), (await say({ text: 'the page' })).ok]).toEqual([null, true]);
       expect(cost?.()).toMatch(/^\$\d+\.\d\d$/u);
       day.over = '$51 spent, of a $50 daily ceiling';
-      expect([await may?.(card), await may?.(card), cards]).toEqual(['', '', [expect.stringContaining(day.over)]]);
+      expect([await may?.(card), await may?.(card), cards]).toEqual([null, null, [expect.stringContaining(day.over)]]);
       day.own = true;
-      expect(await may?.(card)).toContain(day.over);
+      expect(await may?.(card)).toEqual({ by: 'needs user', said: `raise the day’s limit with “/budget day <usd>”, or wait: ${day.over}` });
       await close();
       return ok('');
     });

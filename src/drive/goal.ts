@@ -11,11 +11,12 @@ import type { ActingHands } from './hands.js';
 import { runLoop, type Ended, type LoopDeps } from './loop.js';
 import type { Move } from './move.js';
 import { lateStart, personWait } from './person-wait.js';
+import type { End } from './program.js';
 import type { GoalTalk } from './talk.js';
 import { filesSaid } from './unfinished.js';
 
 /** `on`: the CLI, the model and the effort it was asked for, for the log. */
-type Talked = GoalTalk<Move> & { readonly close: () => Promise<void>; readonly on?: string; /** Asked before each message: '' to go on, else why the goal ends. */ readonly may?: (card: DriveDeps['card']) => Promise<string>; /** What it cost so far, where a key pays. */ readonly cost?: () => string };
+type Talked = GoalTalk<Move> & { readonly close: () => Promise<void>; readonly on?: string; /** Asked before each message: null to go on, else how the goal ends. */ readonly may?: (card: DriveDeps['card']) => Promise<End | null>; /** What it cost so far, where a key pays. */ readonly cost?: () => string };
 export type Conversing = {
   /** The hands on where the goal starts. */
   readonly open: (start: string) => Promise<Result<ActingHands, string>>;
@@ -39,7 +40,7 @@ const answerOf = (d: TalkDeps, ask: Ask, e: Ended, o: { readonly ms: number; rea
   d.log(`${hands}: the goal ended as ${e.by} · ${clockSaid(o.ms, o.clock, hands)}`);
   return {
     ...outcomeOf({ done, line: lineOf(e, ask, { ms: o.ms, clock: o.clock, hands, cost: o.cost }), findings: [{ check: ask.goal, ok: done, ...(done ? {} : { why }) }], turns: e.turns, usd: o.usd, ms: o.ms, why, clock: o.clock }),
-    said: saidOf(e.text), at: e.at, ended: { by: e.by, said: e.said, took: e.took },
+    said: saidOf(e.text), at: e.at, ended: { by: e.by, said: e.said, took: e.took, paid: o.cost },
     ...(e.by === 'done' && e.said !== '' ? { note: e.said } : {}), ...(o.pictures.length === 0 ? {} : { pictures: o.pictures }),
   };
 };

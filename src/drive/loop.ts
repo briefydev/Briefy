@@ -28,8 +28,8 @@ export type Ended = End & { readonly holds?: boolean | undefined; readonly text:
 
 export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflows' | 'learn' | 'login' | 'log' | 'card' | 'question' | 'took'> & {
   readonly talk: GoalTalk<Move>;
-  /** Asked before each message: '' to go on, else why the goal ends. */
-  readonly may?: () => Promise<string>;
+  /** Asked before each message: null to go on, else how the goal ends. */
+  readonly may?: () => Promise<End | null>;
   /** A kept picture as the model is shown it. */
   readonly image: (path: string) => Promise<Image | null>;
 };
@@ -126,8 +126,10 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
 
   /** Why nothing more may be asked. */
   const barred = async (): Promise<End | null> => {
-    const spent = allowed.spent() ?? await d.may?.() ?? '';
-    return spent === '' ? null : { by: d.talk.signal().aborted ? 'stopped' : 'limit', said: spent };
+    const spent = allowed.spent();
+    if (spent !== null) return { by: 'limit', said: spent };
+    const over = await d.may?.() ?? null;
+    return over !== null && d.talk.signal().aborted ? { ...over, by: 'stopped' } : over;
   };
   /** The model's next move. An answer that was only late, or had no shape, is asked for again while there is time. */
   const next = async (said: GoalSaid): Promise<Result<Move, End>> => {

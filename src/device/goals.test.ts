@@ -65,7 +65,7 @@ describe('a phone goal’s presses', () => {
 describe('a phone goal held as one conversation', () => {
   const SEND = { steps: [{ step: 'tap', ref: 'e1', does: 'changes', outcome: 'sends it' }], done: { answer: 'Sent.', shows: ['Sent to Ann'] } };
   /** One goal on a phone that shows "Sent to Ann" once Send was tapped; `moves` is what the model answers. */
-  const talked = async (moves: readonly unknown[], o: { readonly flows: Flows; readonly may?: () => string }) => {
+  const talked = async (moves: readonly unknown[], o: { readonly flows: Flows; readonly may?: string }) => {
     const { may } = o;
     const said: string[] = [], logged: string[] = [], left = [...moves];
     let taps = 0;
@@ -78,7 +78,7 @@ describe('a phone goal held as one conversation', () => {
       sh, flows: o.flows, once: planned, cheap: planned, log: (line) => { logged.push(line); },
       converse: (tool) => Promise.resolve(ok({
         on: 'a CLI · its model · effort low', signal: () => new AbortController().signal, close: () => Promise.resolve(),
-        ...(may === undefined ? {} : { may: () => Promise.resolve(may()), cost: () => `$${String(said.length)}.00` }),
+        ...(may === undefined ? {} : { may: () => Promise.resolve(may === '' ? null : { by: 'needs user' as const, said: may }), cost: () => `$${String(said.length)}.00` }),
         say: ({ text }) => { said.push(text); const move = left.shift(); return Promise.resolve(move === undefined ? err({ why: 'no more', over: true }) : ok({ move: tool.shape.parse(move) })); },
       })),
     });
@@ -96,10 +96,10 @@ describe('a phone goal held as one conversation', () => {
   });
 
   it('says what a key paid, and asks nothing more once the day has no room', async () => {
-    const done = await talked([SEND], { flows: createFlows(), may: () => '' });
+    const done = await talked([SEND], { flows: createFlows(), may: '' });
     expect([done.done, done.line]).toEqual([true, expect.stringContaining(' · $1.00')]);
-    const held = await talked([SEND], { flows: createFlows(), may: () => 'the day is spent' });
-    expect([held.done, held.taps, held.said, held.line]).toEqual([false, 0, [], expect.stringContaining('the day is spent · $0.00')]);
+    const held = await talked([SEND], { flows: createFlows(), may: 'raise the limit' });
+    expect([held.done, held.taps, held.said, held.line]).toEqual([false, 0, [], expect.stringMatching(/The user has to: raise the limit\..* · \$0\.00$/u)]);
   });
 
   it('and the planner find none of each other’s kept acts', async () => {
