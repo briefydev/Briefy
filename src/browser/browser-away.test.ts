@@ -179,18 +179,33 @@ const eyes = (): Eyes => {
 };
 
 type OnStand = Parameters<Parameters<typeof onStand<Shop>>[2]>;
-/** What the browser and the link say of an extension that did not come back. */
+const opened = async (chrome: Chrome, url: string): Promise<Page | null> => {
+  await chrome.cdp.call('Target.createTarget', { url });
+  await untilMs(async () => (await attachTab(chrome, url)) !== null, GONE_MS);
+  return attachTab(chrome, url);
+};
+
+/** The extension's own page in a normal window, which is then where Briefy's group is. */
+const ownPage = (chrome: Chrome): Promise<Page | null> => opened(chrome, `chrome-extension://${chrome.extensionId}/options.html`);
+
+/** What the browser and the link say of an extension that did not come back: whether it is on, whether its worker is
+ *  registered, and whether a page of its own starts it. */
 const unreturned = async (s: OnStand[0], chrome: Chrome): Promise<string> => {
-  const targets = await chrome.cdp.call('Target.getTargets'), listed = 'chrome://extensions/';
-  await chrome.cdp.call('Target.createTarget', { url: listed });
-  await untilMs(async () => (await attachTab(chrome, listed)) !== null, GONE_MS);
-  const page = await attachTab(chrome, listed);
-  const extensions = page === null ? 'no page of extensions' : await chrome.cdp.call('Runtime.evaluate', {
-    expression: `new Promise((done) => { chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true }, done); })
-      .then((all) => all.map(({ id, state, disableReasons, manifestErrors, runtimeErrors, views }) => ({ id, state, disableReasons, manifestErrors, runtimeErrors, views })))`,
-    awaitPromise: true, returnByValue: true,
-  }, page.sessionId);
-  return JSON.stringify({ targets, extensions, logged: s.logged }, null, 1);
+  const targets = async (): Promise<unknown> => (await chrome.cdp.call('Target.getTargets'))['targetInfos'];
+  const said = async (page: Page | null, ready: string, expression: string): Promise<unknown> => {
+    if (page === null) return 'no such page';
+    // A page just opened is listed by its address before its document is there.
+    if ((await untilMs(async () => (await evaluate(chrome, page, ready)) === true, GONE_MS)) === null) return { unready: await evaluate(chrome, page, 'location.href + " · " + document.body.innerText') };
+    return chrome.cdp.call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, page.sessionId);
+  };
+  const version = await chrome.cdp.call('Browser.getVersion'), before = await targets();
+  const listed = await said(await opened(chrome, 'chrome://extensions/'), `typeof chrome.developerPrivate?.getExtensionsInfo === 'function'`, `chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true })
+    .then((all) => all.map(({ id, state, location, disableReasons, manifestErrors, runtimeErrors, views }) => ({ id, state, location, disableReasons, manifestErrors, runtimeErrors, views })))`);
+  const logged = [...s.logged];
+  const own = await said(await ownPage(chrome), `typeof chrome.runtime?.id === 'string' && document.readyState === 'complete'`, `navigator.serviceWorker.getRegistrations()
+    .then((all) => all.map((r) => ({ scope: r.scope, active: r.active?.state, waiting: r.waiting?.state, installing: r.installing?.state })))`);
+  const pairedMs = await untilMs(() => s.link().status().state === 'connected', GONE_MS);
+  return JSON.stringify({ version, before, listed, logged, own, pairedMs, after: await targets(), loggedSince: s.logged.slice(logged.length) }, null, 1);
 };
 
 /** An order is made once while `ends` starts the extension anew under it; the goal's hands go on in its tab. */
@@ -209,14 +224,6 @@ const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends
   expect(f.made()).toBe(1);
   tab.value.close();
   return held([['the act was made once', true]]);
-};
-
-/** The extension's own page in a normal window, which is then where Briefy's group is. */
-const ownPage = async (chrome: Chrome): Promise<Page | null> => {
-  const url = `chrome-extension://${chrome.extensionId}/options.html`;
-  await chrome.cdp.call('Target.createTarget', { url });
-  await untilMs(async () => (await attachTab(chrome, url)) !== null, GONE_MS);
-  return attachTab(chrome, url);
 };
 
 describe('a goal goes on in its tab, and its act is made once', () => {
