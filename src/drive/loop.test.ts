@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { BROWSER_GOAL } from '../browser/words.js';
 import { toJsonSchema } from '../core/schema.js';
 import { DEVICE_GOAL } from '../device/words.js';
-import { played, SITE, type OnAct, type Page } from './loop-fixture.js';
+import { played, SITE, type OnAct, type Page, type Script } from './loop-fixture.js';
 
 /** The list app: a press on Add puts what was typed on the page. */
 const adds: OnAct = (s, page) => {
@@ -85,6 +85,21 @@ describe('one goal as one conversation', () => {
     expect(read.said[1]).toContain('stands only in a field you filled yourself');
     expect((await played({ moves: [end('slider "Size" [e3] = "7"')], on: saves })).ended.by).toBe('done');
     expect((await played({ moves: [{ steps: [TYPE], done: { answer: 'Filled in.', shows: ['milk'] } }], on: saves })).ended.by).toBe('done');
+  });
+
+  it('takes no words it typed in an editor as proof once a press followed', async () => {
+    const page = (): Page => ({ url: SITE, lines: ['textbox "" [e1]', 'button "Send" [e2]'], typed: ['e1', 'e3'] });
+    const writes: OnAct = (s, at) => { if (s.step === 'type') at.lines.push('text "Hello Ann" [e3]'); if (s.step === 'click') at.lines.push('text "Sent" [e4]'); return undefined; };
+    const sends = (shows: string): Script => ({ page: page(), on: writes, moves: [{ steps: [{ step: 'type', ref: 'e1', text: 'Hello Ann' }, { step: 'click', ref: 'e2', does: 'changes' }], done: { answer: 'Sent.', shows: [shows] } }, { steps: [], stuck: 'no' }] });
+    expect((await played(sends('Hello Ann'))).said[1]).toContain('stands only in a field you filled yourself');
+    expect((await played(sends('Sent'))).ended.by).toBe('done');
+  });
+
+  it('sends the answer to a box with the press that opens it, and goes on after both', async () => {
+    const boxed: OnAct = (s, page) => { if (s.step === 'dialog') page.lines[2] = 'text "Deleted" [e3]'; return s.step === 'click' ? { outcome: 'changed' } : undefined; };
+    const { ended, sent, cards } = await played({ on: boxed, moves: [{ steps: [{ step: 'click', ref: 'e2', does: 'removes' }, { step: 'dialog', answer: 'accept' }, { step: 'scroll', dir: 'down' }], done: { answer: 'Deleted.', shows: ['Deleted'] } }] });
+    expect(sent[0]?.map((s) => s.step)).toEqual(['click', 'dialog']);
+    expect([cards.length, ended.by]).toEqual([1, 'done']);
   });
 
   it('takes what it typed as proof where the page shows it outside the field', async () => {

@@ -2,6 +2,7 @@
 // there before the first change, or by one that was and is gone: a text that stood there all along proves nothing. A
 // goal that only read is proven by the lines it was shown.
 import { REF_IN_LINE, refOfLine } from '../browser/frames.js';
+import type { Field } from '../browser/protocol.js';
 import type { FullLook, Receipt } from './hands.js';
 import type { Done } from './move.js';
 import { isPress } from './simulate.js';
@@ -41,12 +42,15 @@ const quoted = (texts: readonly string[]): string => texts.map((t) => `"${t}"`).
 
 /** As much of a value as a line shows before it is cut. */
 const VALUE_HEAD = 59;
+/** What a control holds: its value, or for a row that is typed into its words. */
+const heldIn = (f: Field): string | undefined => (f.typed === true ? f.name : f.value);
 /** The controls an act of ours put a value in: the one it named, and any that holds what was sent and did not before. */
 const filledBy = ({ step }: Receipt, before: FullLook, after: FullLook): readonly string[] => {
   const put = step.step === 'select' ? step.value : step.step === 'type' || step.step === 'paste' || step.step === 'keys' ? step.text : undefined;
   if (put === undefined || put === '') return [];
-  const head = put.slice(0, VALUE_HEAD), was = new Map(before.kept.refs.map((r) => [r.ref, r.value]));
-  return after.kept.refs.filter((r) => r.value !== undefined && (('ref' in step && step.ref === r.ref) || (r.value !== was.get(r.ref) && r.value.includes(head)))).map((r) => r.ref);
+  const head = put.slice(0, VALUE_HEAD), was = new Map(before.fields.map((f) => [f.ref, heldIn(f)])), aim = 'ref' in step ? step.ref : undefined;
+  // What is typed in an editor stands in rows of their own, line by line.
+  return after.fields.filter((f) => heldIn(f) !== undefined && (f.ref === aim || (heldIn(f) !== was.get(f.ref) && (f.typed === true || heldIn(f)?.includes(head) === true)))).map((f) => f.ref);
 };
 /** The values a goal put in controls itself. Once a press followed they show what was sent, not what was taken; in
  *  another document they are the site's own again. */
@@ -60,7 +64,7 @@ type Filled = {
 const filledOf = (): Filled => {
   const typed = new Map<string, string>();
   const cut = (look: FullLook, refs: ReadonlySet<string>): ReadonlyMap<string, string> => {
-    const values = new Map(look.kept.refs.flatMap((r) => (r.value !== undefined && refs.has(r.ref) ? [[r.ref, ` = "${r.value}"`] as const] : [])));
+    const values = new Map(look.fields.flatMap((f) => { const held = heldIn(f); return held === undefined || !refs.has(f.ref) ? [] : [[f.ref, f.typed === true ? held : ` = "${held}"`] as const]; }));
     return new Map(look.all.flatMap((l) => { const value = values.get(refOfLine(l) ?? ''); return value === undefined ? [] : [[l, l.replace(value, () => '')] as const]; }));
   };
   let fresh: readonly string[] = [], sent: ReadonlySet<string> = new Set();

@@ -1,6 +1,6 @@
 // A goal's loop on a scripted page with a scripted model: what each was told, and what went out.
 import { err, ok } from '../core/result.js';
-import type { Ref } from '../browser/protocol.js';
+import type { Field, Ref } from '../browser/protocol.js';
 import { BROWSER_GOAL, BROWSER_WORDS } from '../browser/words.js';
 import type { Profile } from '../harness/modes.js';
 import type { PermissionRequest } from '../workers/adapter.js';
@@ -16,7 +16,7 @@ export const SITE = 'https://app.example/list';
 const LINE = /^(\S+) "([^"]*)" \[(e\d+)\](?: = "([^"]*)")?/u;
 
 /** `pays`: the refs whose press submits a payment field; `payment`: the page holds one. */
-export type Page = { url: string; lines: string[]; readonly pays?: readonly string[]; readonly payment?: true };
+export type Page = { url: string; lines: string[]; readonly pays?: readonly string[]; readonly payment?: true; /** The refs of rows inside an editor. */ readonly typed?: readonly string[] };
 /** What the page does with one act: it may change `page`, and says what it saw. */
 export type OnAct = (s: ActStep, page: Page) => Outcome | undefined;
 /** A move, or `late`: no answer came in time. */
@@ -24,7 +24,7 @@ export type Script = { readonly page?: Page; readonly moves: readonly unknown[];
 
 const lookOf = (page: Page): FullLook => {
   const refs = page.lines.flatMap((l): Ref[] => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', ...(m[4] === undefined ? {} : { value: m[4] }), box: { x: 0, y: 0, w: 10, h: 10 }, ...(page.pays?.includes(m[3] ?? '') === true ? { pays: true as const } : {}) }]; });
-  return { kept: { tabId: 1, route: 0, routes: {}, refs, lines: [...page.lines], fingerprint: fingerprint(page.lines), ...(page.payment === undefined ? {} : { payment: page.payment }) }, diff: [], text: page.lines.join('\n'), title: 'Fixture', where: page.url, all: [...page.lines] };
+  return { kept: { tabId: 1, route: 0, routes: {}, refs, lines: [...page.lines], fingerprint: fingerprint(page.lines), ...(page.payment === undefined ? {} : { payment: page.payment }) }, diff: [], text: page.lines.join('\n'), title: 'Fixture', where: page.url, all: [...page.lines], fields: refs.flatMap(({ ref, role, name, value }): Field[] => (page.typed?.includes(ref) === true ? [{ ref, role, name, typed: true as const }] : value === undefined ? [] : [{ ref, role, name, value }])) };
 };
 
 export type Played = { readonly ended: Ended; readonly said: readonly string[]; readonly sent: readonly (readonly ActStep[])[]; readonly cards: readonly PermissionRequest[]; readonly asked: readonly string[] };

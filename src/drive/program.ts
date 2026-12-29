@@ -39,12 +39,11 @@ const mayChange = (s: PlanStep): boolean => (isPress(s) || s.step === 'select') 
 const changesOn = (look: FullLook) => (s: ActStep): boolean => mayChange(s) || (s.mayPay === true && !isLoopbackUrl(look.where));
 
 const opened = (r: Receipt, kinds: readonly string[]): boolean => r.events.some((e) => kinds.includes(e.kind));
-/** Whether the steps after this one were written for a page that is not there. A box the model foresaw is answered by
- *  the step after it. */
-const halts = (r: Receipt, next: PlanStep): boolean => {
-  if (opened(r, ['dialog'])) return next.step !== 'dialog';
-  if (opened(r, ['page', 'tab']) || r.outcome === 'unknown') return true;
-  return noEffect(r) && (r.outcome !== 'nothing changed' || isPress(r.step));
+/** Whether the steps after these acts were written for a page that is not there. */
+const halts = (acts: readonly Receipt[]): boolean => {
+  const last = acts.at(-1);
+  if (last === undefined || last.outcome === 'unknown' || acts.some((r) => opened(r, ['page', 'tab'])) || opened(last, ['dialog'])) return true;
+  return noEffect(last) && (last.outcome !== 'nothing changed' || isPress(last.step));
 };
 
 export type ProgramOf = {
@@ -59,13 +58,14 @@ export type ProgramOf = {
   readonly saw: (look: FullLook) => void;
   readonly relook: () => Promise<Result<FullLook, string>>;
 };
-/** `made`: how many of the move's steps this was. `last`: null where the model has to be told before anything else. */
-type Sent = { readonly end: End } | { readonly end: null; readonly last: Receipt | null; readonly made: number };
+/** `made`: how many of the move's steps this was. `acts`: none where the model has to be told before
+ *  anything else. */
+type Sent = { readonly end: End } | { readonly end: null; readonly acts: readonly Receipt[]; readonly made: number };
 /** `whole`: every step went out. */
 type Ran = { readonly end: End } | { readonly end: null; readonly whole: boolean };
 
 const lost = (said: string): { readonly end: End } => ({ end: { by: 'lost', said } });
-const told = (made: number): Sent => ({ end: null, last: null, made });
+const told = (made: number): Sent => ({ end: null, acts: [], made });
 
 export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relook }: ProgramOf): ((steps: readonly MoveStep[]) => Promise<Ran>) => {
   const idle = new Map<string, number>();
@@ -114,8 +114,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     proof.acted(s.made.slice(from), before, look);
     if (gone !== undefined) return lost(gone);
     if (ends !== undefined) return { end: ends };
-    const last = receipts.at(-1) ?? null;
-    return (last?.outcome === 'unknown' ? await lookedFor() : null) ?? { end: null, last, made: receipts.length };
+    return (receipts.at(-1)?.outcome === 'unknown' ? await lookedFor() : null) ?? { end: null, acts: receipts, made: receipts.length };
   };
 
   const asked = async (step: Extract<PlanStep, { step: 'ask' }>): Promise<Sent> => {
@@ -133,7 +132,9 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     if (c.as === 'ended') return { end: { by: c.by, said: c.why } };
     if (c.as === 'told') notes.say(c.why);
     if (c.as === 'told' || step === undefined || step.step === 'ask') return told(0);
-    return send([c.mayPay ? { ...step, mayPay: true } : step]);
+    // The answer to a box goes out with the press that opens it.
+    const next = steps[at + 1];
+    return send([c.mayPay ? { ...step, mayPay: true } : step, ...(next?.step === 'dialog' ? [next] : [])]);
   };
 
   /** The steps from here that go out together: up to an ask, and up to one read before it goes out. */
@@ -150,14 +151,11 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     const head = steps[at], batch = together(steps, at);
     if (head?.step === 'ask') return asked(head);
     const sent = await (batch.length === 0 ? alone(steps, at, { pays: false }) : send(batch));
-    if (sent.end !== null || sent.last?.outcome !== 'held') return sent;
+    if (sent.end !== null || sent.acts.at(-1)?.outcome !== 'held') return sent;
     // Nothing of the held one was sent: it is asked about as the payment it is.
     const before = sent.made - 1, again = await alone(steps, at + before, { pays: true });
     return again.end === null ? { ...again, made: before + again.made } : again;
   };
-
-  /** Whether the next steps still stand on what this stretch did. */
-  const goesOn = (last: Receipt | null, next: PlanStep): boolean => last !== null && !halts(last, next);
 
   return async (steps) => {
     const { left, said } = allowed.steps();
@@ -170,9 +168,8 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
       const sent = await stretch(steps, at);
       if (sent.end !== null) return sent;
       at += sent.made;
-      const next = steps[at];
-      if (next === undefined) return { end: null, whole: sent.last !== null };
-      if (goesOn(sent.last, next)) continue;
+      if (at >= steps.length) return { end: null, whole: sent.acts.length > 0 };
+      if (!halts(sent.acts)) continue;
       notes.say(`stopped here: ${String(steps.length - at)} of your steps were not made`);
       return { end: null, whole: false };
     }
