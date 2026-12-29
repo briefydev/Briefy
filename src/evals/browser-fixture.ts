@@ -101,6 +101,7 @@ process.once('exit', () => {
   for (const c of live) c.kill('SIGKILL');
 });
 
+const WINDOW = '--window-size=1280,900';
 /** One launch of one binary: the browser up, the DevTools socket on, the extension's worker seen. */
 const launchOne = async (binary: string, extension: string, o: LaunchOptions): Promise<Result<Chrome, string>> => {
   const profile = await mkdtemp(join(tmpdir(), 'briefy-chrome-'));
@@ -110,7 +111,9 @@ const launchOne = async (binary: string, extension: string, o: LaunchOptions): P
   // Like Playwright, keep this disposable macOS profile off the system keychain: its prompt can block cookie
   // store startup and every network request, including the extension's authenticated loopback connection.
   const keychain = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
-  const up = await launchCdp(binary, profile, { headless: process.env['BRIEFY_EVAL_HEADED'] !== '1', args: [`--load-extension=${extension}`, `--disable-extensions-except=${extension}`, ...keychain, ...(o.args ?? [])] });
+  // Headless picks a size of its own for each system: on macOS a page under the debugging bar is some 350 px high, and a
+  // press further down reaches nothing.
+  const up = await launchCdp(binary, profile, { headless: process.env['BRIEFY_EVAL_HEADED'] !== '1', args: [WINDOW, `--load-extension=${extension}`, `--disable-extensions-except=${extension}`, ...keychain, ...(o.args ?? [])] });
   if (!up.ok) {
     await rm(profile, { recursive: true, force: true });
     return up;
