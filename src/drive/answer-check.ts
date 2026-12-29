@@ -28,7 +28,7 @@ const said = z.object({ ask: z.number().int(), fact: z.string() });
 const verdict = z.object({ asks: z.array(z.string()), wrong: z.array(said.extend({ quote: z.string() })), unseen: z.array(said) });
 
 /** Without the quotes and escapes that stand around the same words in code's answer and in the model's JSON. */
-const flat = (text: string): string => text.replaceAll('\\n', ' ').replace(/[\\"]/gu, ' ').replace(/\s+/gu, ' ').trim().toLowerCase();
+const flat = (text: string): string => text.replace(/\\[nrt]/gu, ' ').replace(/[\\"]/gu, ' ').replace(/\s+/gu, ' ').trim().toLowerCase();
 
 /** `wrong`: what the goal asked and the page contradicts; '' for nothing. `notes`: what the caller is told beside the answer. */
 type Checked = { readonly wrong: string; readonly notes: readonly string[] };
