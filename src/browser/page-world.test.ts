@@ -122,7 +122,7 @@ const turnDone = (turnId: string): Stamped => ({ type: 'turn.done', turnId, usag
 /** The two buttons that share a place: whether each is up, whether Stop is off, and what Stop is called. */
 const STOP = `(() => { const stop = document.querySelector('#stop'); return [stop.checkVisibility(), document.querySelector('#send').checkVisibility(), stop.disabled, stop.ariaLabel]; })()`;
 /** The last reply's steps: whether they show, the line they fold into, and each with its state. */
-const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
+const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did .words').textContent])]; })()`;
 /** The running goal's card: its site, the button to its earlier steps, and each step it lists with its mark. */
 const JOB = `(() => { const job = [...document.querySelectorAll('.job')].at(-1), more = job?.querySelector('.earlier'); return [job?.querySelector('.jobhead b')?.textContent, more?.checkVisibility() ? more.textContent : null, [...job?.querySelectorAll('.step') ?? []].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
 /** The model's button: its name and whether its list is open; the line under it; and what has the keyboard, a row by its id. */

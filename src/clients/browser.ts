@@ -36,7 +36,7 @@ import { ASKED_FILE, KEY_FILE } from './browser-host.js';
 import { inPlace, stepFor, withTwice, type Registered } from './browser-steps.js';
 import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
-import { panelDoor } from './panel.js';
+import { countedIn, panelDoor } from './panel.js';
 import { handshake } from '../browser/handshake.js';
 import { newLink, workedIn } from '../browser/link-version.js';
 import { ACTS, DOWNLOADS, type Connection } from '../browser/older.js';
@@ -302,8 +302,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   const greet = (peer: Peer): void => {
     handshake(peer, { token: token(), port: live.channel?.port ?? 0 }, (text) => {
       if (peer.path === DOORS.front) {
-        panels.add(peer);
-        panelDoor({ front: d.front ?? (() => Promise.resolve(err('no front door in this process'))), log: d.log }, { ...peer, onClose: (l) => { peer.onClose((end) => { panels.delete(peer); l(end); }); } });
+        panelDoor({ front: d.front ?? (() => Promise.resolve(err('no front door in this process'))), log: d.log }, countedIn(panels, peer));
         return true;
       }
       const m = parsed(text);

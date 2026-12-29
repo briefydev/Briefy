@@ -227,6 +227,12 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   return hear;
 };
 
+/** The panel's end, counted among those that are open for as long as it is. */
+export const countedIn = (panels: Set<Peer>, peer: Peer): Peer => {
+  panels.add(peer);
+  return { ...peer, onClose: (heard) => { peer.onClose((end) => { panels.delete(peer); heard(end); }); } };
+};
+
 /** A session at the front door whose hello proved it (`clients/browser.ts greet`): seated among the daemon's
  *  clients — or told why not and closed. */
 export const panelDoor = (d: PanelDeps, peer: Peer): void => {
