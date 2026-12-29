@@ -211,6 +211,7 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     unsteer: (text) => running?.unsteer?.(text) ?? Promise.resolve(false),
     ...(show === undefined ? {} : { show: (images) => running?.show?.(images) ?? Promise.resolve(false) }),
     commands: () => now().commands?.() ?? Promise.resolve([]),
+    billed: (req, signal) => now().billed?.(req, signal) ?? Promise.resolve(null),
     tune: async (level) => {
       heard.level = level;
       for (const seat of [box, yours.live()]) await seat?.provider.tune?.(level);

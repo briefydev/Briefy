@@ -2,7 +2,7 @@
 // forgotten. Every word a vendor is named by travels from `providers/keys.ts` (R18); the work is the key door's (`key-door.ts`).
 // A phone never reaches it (`core/relay.ts RELAY_COMMANDS`): a key is pasted at the terminal.
 import { orError, type Result } from '../core/result.js';
-import { KEYS, keyVendorOf, specOf, type KeyRow, type KeySpec } from '../providers/keys.js';
+import { goalYes, KEYS, keyVendorOf, specOf, type KeyRow, type KeySpec } from '../providers/keys.js';
 import { NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import type { KeyDoor, KeySwitch } from './key-door.js';
 
@@ -10,7 +10,7 @@ const SWITCHES: readonly KeySwitch[] = ['off', 'on'];
 const CANCELLED = new Set(['', NO_CLIENT, UNASKED, WITHDRAWN]);
 const asSwitch = (word: string): KeySwitch | null => SWITCHES.find((s) => s === word) ?? null;
 
-const usage = (): string => `usage: /key · /key <${KEYS.map((k) => k.words[0] ?? k.vendor).join('|')}> opens a hidden box for the key, never typed on the line · /key [<vendor>] off|on · /key <vendor> forget`;
+const usage = (): string => `usage: /key · /key <${KEYS.map((k) => k.words[0] ?? k.vendor).join('|')}> opens a hidden box for the key, never typed on the line · /key [<vendor>] off|on · /key <vendor> forget · /key <vendor> ask`;
 
 const rowSaid = (row: KeyRow, spec: KeySpec): string => {
   const word = spec.words[0] ?? spec.vendor;
@@ -18,7 +18,7 @@ const rowSaid = (row: KeyRow, spec: KeySpec): string => {
   const from = row.source === 'env' ? `your shell's ${spec.env}` : 'sealed in Briefy';
   if (row.state === 'off') return `${row.name}: off (${from}) — every role on it is on your plan · /key ${word} on brings them back`;
   if (row.refused === true) return `${row.name}: on (${from}) — but its vendor refused it at the last check: /key ${word} opens a hidden box for a new one, made at ${spec.make}`;
-  return `${row.name}: on (${from}) — its models are the api key rows in /model · /key ${word} off puts every role on it back on your plan${row.source === 'sealed' ? ` · /key ${word} forget deletes it` : ''}`;
+  return `${row.name}: on (${from}) — its models are the api key rows in /model · /key ${word} off puts every role on it back on your plan${row.source === 'sealed' ? ` · /key ${word} forget deletes it` : ''}${row.goals === true ? ` · browser goals: allowed, /key ${word} ask asks you again` : ''}`;
 };
 
 /** Each key, where it comes from and what turns it — never the key. */
@@ -70,6 +70,7 @@ const oneKey = async (o: KeyOptions, door: KeyDoor, spec: KeySpec, word: string)
   const to = asSwitch(word);
   if (to !== null) return turned(door, [spec], to);
   if (word === 'forget') return orError(door.forget(spec));
+  if (word === 'ask') return goalYes.takeBack(spec.vendor) ? `${spec.name}: Briefy asks you before the next browser goal on it` : `${spec.name}: browser goals have no yes to take back`;
   if (word !== '' && word !== 'pick') return usage();
   return pasteKey(o, door, spec, { picker: word === 'pick' });
 };

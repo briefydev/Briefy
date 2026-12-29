@@ -20,5 +20,6 @@ export const codexDynamicAnswer = (tools: readonly ManagedTool[], dispatch: Disp
   const input = z.object(tool.shape).safeParse(parsed.data.arguments);
   if (!input.success) return { success: false, contentItems: [{ type: 'inputText', text: `Invalid ${tool.name} arguments: ${input.error.message}` }] };
   const answered = await dispatch(tool.name, input.data);
-  return { success: answered.ok, contentItems: [answered.ok ? toolText(answered.value) : answered.error, ...beside(answered)].map((text) => ({ type: 'inputText', text })) };
+  const words = [answered.ok ? toolText(answered.value) : answered.error, ...beside(answered)].map((text) => ({ type: 'inputText', text }));
+  return { success: answered.ok, contentItems: [...words, ...(answered.pictures ?? []).map((p) => ({ type: 'inputImage', imageUrl: `data:${p.mediaType};base64,${p.data}` }))] };
 };

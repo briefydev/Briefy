@@ -30,7 +30,7 @@ const browsersWith = (converse: NonNullable<WorkerDrive['converse']>, adapter = 
   const asked: Asked[] = [];
   const browsers = createBrowsers({
     taskOf: () => ({ brief: 'check the shop', mode: 'implement', workerId: `${adapter}-3`, adapter, model: 'chosen' }), shotsFor: () => '', seed: seedOn('auto-edits'),
-    own: { effort: () => 'low', sessions: { takes: (id) => id === 'claude-code', hold: (goal, work) => { asked.push(goal); return work({ ...workerDrive(), converse }).finally(ended); } } },
+    own: { effort: () => 'low', sessions: { takesTask: (id) => id === 'claude-code', hold: (goal, work) => { asked.push(goal); return work({ ...workerDrive(), converse }).finally(ended); } } },
   });
   onTestFinished(() => browsers.closeAll());
   return { browsers, asked };

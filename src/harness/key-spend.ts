@@ -2,7 +2,7 @@
 // every model call already writes — its chat's calls and its workers' (the vendor's own CLI on it too, task row 126) — since the 1st, here. It is Briefy's own use, not
 // the balance: no API says what a key has left, so the card points at the vendor's page for that.
 import type { Store, UsageRow } from '../memory/store.js';
-import { COMPAT } from '../providers/catalog.js';
+import { COMPAT } from '../providers/catalog.js'; import { CODEX_ON_KEY } from '../providers/codex-login.js';
 import { KEYS, specOf, workersOn, type KeyRow, type KeySpec } from '../providers/keys.js';
 
 const CENTS = 100;
@@ -17,9 +17,9 @@ export const adapterOfRow = (r: Pick<Ran, 'workerId'>): string => r.workerId.rep
  *  leg of the plan's own CLI that a key paid for (`claimed`). */
 const onKey = (spec: KeySpec, u: Ran): boolean => u.path.startsWith(`${spec.family}:`) || (u.path === 'worker' && (workersOn(spec).includes(adapterOfRow(u)) || (u.claimed === true && spec.plan.adapter === adapterOfRow(u))));
 
-/** A ledger row that billed a key of any kind: either vendor's, or an endpoint of the developer's own (S115). What the
+/** A ledger row that billed a key of any kind: either vendor's, an installed CLI's own, or an endpoint of the developer's (S115). What the
  *  day's token line counts (`spend.ts overDay`); a plan's row, or this machine's, is none of them. */
-export const billedAKey = (u: Ran): boolean => KEYS.some((k) => onKey(k, u)) || u.path.startsWith(`${COMPAT}:`);
+export const billedAKey = (u: Ran): boolean => KEYS.some((k) => onKey(k, u)) || [COMPAT, CODEX_ON_KEY].some((family) => u.path.startsWith(`${family}:`));
 /** …and whose price nobody knows, so it booked $0: the tokens the day's token line counts. A priced row is its dollars'. */
 export const unpricedOnKey = (u: UsageRow): boolean => billedAKey(u) && u.costUsd === 0;
 /** Whether the claim of a worker of this id is a key's: what the day is held against (S115), read as a row's is. */

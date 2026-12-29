@@ -61,7 +61,7 @@ it.each([
 
 it.each(['browser', 'device'] as const)('a %s goal held in a session of its own that was cut off is told the same way', async (hands) => {
   let held = 0;
-  const s = stand({ effort: () => null, sessions: { takes: (adapter) => adapter === 'claude-code', hold: (_goal, work) => { held += 1; return work(workerDrive()); } } }), on = s.daemon();
+  const s = stand({ effort: () => null, sessions: { takesTask: (adapter) => adapter === 'claude-code', hold: (_goal, work) => { held += 1; return work(workerDrive()); } } }), on = s.daemon();
   const cut = s.call(on, 'a', `${hands}_do`, 'hang a');
   await vi.waitFor(() => { expect(s.ran).toEqual(['hang a']); }, { timeout: 30_000 });
   await on.closeAll();

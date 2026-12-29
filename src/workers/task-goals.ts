@@ -15,7 +15,7 @@ export type HoldGoal = (work: (held: Holding) => Promise<string>, signal?: Abort
 
 /** What a task's row says of the worker that has it. */
 export type Worked = { readonly workerId?: string | null; readonly adapter?: string | null; readonly model?: string | null };
-export type OwnSessions = { readonly sessions: Pick<GoalSessions, 'takes' | 'hold'>; readonly effort: (model: string | null) => Effort | null };
+export type OwnSessions = { readonly sessions: Pick<GoalSessions, 'takesTask' | 'hold'>; readonly effort: (model: string | null) => Effort | null };
 
 type Life = { readonly over: AbortController; took: readonly Took[] };
 type TaskGoals = {
@@ -39,7 +39,7 @@ export const taskGoals = (taskOf: (taskId: string) => Worked | null, own: OwnSes
     close: (taskId) => { lives.get(taskId)?.over.abort('the task ended'); lives.delete(taskId); },
     hold: async (taskId, work, called) => {
       const { workerId, adapter, model } = taskOf(taskId) ?? {};
-      if (own === undefined || !workerId || !adapter || !own.sessions.takes(adapter)) return null;
+      if (own === undefined || !workerId || !adapter || !own.sessions.takesTask(adapter)) return null;
       const life = lifeOf(taskId), signal = called === undefined ? life.over.signal : AbortSignal.any([called, life.over.signal]);
       const earlier: TurnTook = { add: (took) => { life.took = [...life.took, ...took]; }, all: () => life.took };
       const runs = model === undefined || model === '' ? null : model, old: Connection[] = [];

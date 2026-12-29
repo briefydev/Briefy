@@ -275,6 +275,10 @@ export type StreamEvent = (
 /** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */
 type ToolMode = 'dispatch' | 'managed' | 'none';
 
+/** Who pays for a turn, where its row cannot say. `path`: what its spend is booked under, where not the row's own.
+ *  `cost`: its price in dollars on `model`, null where nobody knows it. */
+export type Billed = { readonly path?: string; readonly cost: (usage: Usage, model?: string) => number | null };
+
 export type Provider = {
   readonly id: ProviderId;
   readonly toolMode: ToolMode;
@@ -303,6 +307,9 @@ export type Provider = {
    *  one answer there may write (`models.ts roundRoom`). Absent on a vendor's API. */
   readonly windowSaid?: (model: string) => number | null;
   stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
+  /** **Who pays for the turn about to be sent**, on a path whose CLI may be signed in with a plan or with an API key.
+   *  Null where its row says it. */
+  readonly billed?: (req: ChatRequest, signal?: AbortSignal) => Promise<Billed | null>;
   /** Stops the model in the running turn, which is still read to its end, so what it used is said. Aborting `stream`
    *  loses that. Absent on a path that cannot. */
   readonly finish?: () => Promise<void>;

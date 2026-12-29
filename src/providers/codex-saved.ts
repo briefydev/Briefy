@@ -24,10 +24,13 @@ const openedAt = (answer: Settings, o: { readonly kept: boolean; readonly was: T
 /** That opening the thread again ended a command in it, which its next turn says. */
 const stillUntold = (was: Thread | null): Pick<Held, 'settingsWait'> => (typeof was?.settingsWait === 'object' ? { settingsWait: was.settingsWait } : {});
 
+/** A thread that holds tools on the token Briefy has, whose plan is Briefy's to count. */
+export const heldOnToken = (o: { readonly holds?: true; readonly native?: object }): true | undefined => (o.native === undefined ? o.holds : undefined);
+const isNative = ({ holds, base }: { readonly holds?: true | undefined; readonly base: Settings }): boolean => holds !== true && ('dynamicTools' in base || 'environments' in base);
 /** The thread an answer names, with its known usage baseline; installed turns retain it across archive/resume. */
-export const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly way: Way; readonly was: Thread | null }): Result<Thread, string> => {
+export const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly way: Way; readonly was: Thread | null; /** Sealed around tools of ours, on Briefy's own token: a spent plan ends its turn at once. */ readonly holds?: true | undefined }): Result<Thread, string> => {
   const id = isObject(answer['thread']) ? text(answer['thread']['id']) : '', had = o.kept ? o.gone : null;
-  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? had?.before ?? null : NO_TOKENS, settings: o.base, ...stillUntold(o.was), native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, way: o.way, answer, picked: had?.picked, agents: new Map(had?.agents) });
+  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? had?.before ?? null : NO_TOKENS, settings: o.base, ...stillUntold(o.was), native: isNative(o), bridge: o.bridge, way: o.way, answer, picked: had?.picked, agents: new Map(had?.agents) });
 };
 
 /** The row's totals are by model; a thread counts all of its own as one. */
