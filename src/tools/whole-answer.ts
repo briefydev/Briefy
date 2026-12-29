@@ -1,6 +1,6 @@
 // A goal's own answer, passed on as the chat's reply: the model that would only tell it again is not asked. The model of
-// the chat says in its call that the goal is all the user asked for; whether it was reached, and changed something, is
-// read off the goal. Only a path whose turn can end on a tool's result takes it; on any other the model answers.
+// the chat says in its call that the goal is all the user asked for; whether it was reached is read off the
+// goal. Only a path whose turn can end on a tool's result takes it; on any other the model answers.
 import { knownSaidHidden } from '../core/secrets.js';
 import type { Outcome } from '../drive/drive.js';
 import type { Took } from '../drive/took.js';
@@ -11,12 +11,13 @@ type Turn = Pick<ToolContext, 'run' | 'turnId'>;
 /** By the chat's run, for its newest turn alone. */
 const waiting = new Map<string, { readonly turnId: string; readonly text: string }>();
 
-/** The reply a goal's outcome makes, or null where the chat's model has something to add: nothing was changed, an act may or
- *  may not have happened, or the goal was not reached. Pictures it took were for its own eyes. */
+/** The reply a goal's outcome makes, or null where the chat's model has something to add: an act may or may not have
+ *  happened, or the goal was not reached. Pictures it took were for its own eyes. An answer read off a page names it. */
 export const replyOf = (o: Outcome, took: readonly Took[]): string | null => {
-  const changed = took.some(({ seen }) => seen === 'expected' || seen === 'changed') && !took.some(({ seen }) => seen === 'unknown');
-  if (!o.done || !changed || (o.note ?? '').trim() === '') return null;
-  return [o.note, o.files?.startsWith(SAVED) === true ? o.files : ''].filter((part) => part !== '').join('\n\n');
+  const note = (o.note ?? '').trim();
+  if (!o.done || note === '' || took.some(({ seen }) => seen === 'unknown')) return null;
+  const at = took.length > 0 || o.at === undefined || note.includes(o.at) ? '' : o.at;
+  return [note, o.files?.startsWith(SAVED) === true ? o.files : '', at].filter((part) => part !== '').join('\n\n');
 };
 /** How `Outcome.files` begins where there are any (`drive/unfinished.ts`). */
 const SAVED = 'saved: ';

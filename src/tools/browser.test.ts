@@ -84,11 +84,14 @@ describe('browser tool', () => {
     const onPage = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => doing(() => { seed.took?.([{ what: 'click "Save"', seen: 'expected' }]); return Promise.resolve(ok(saved)); }));
     try {
       const drive: DriveRoute = (work) => work(workerDrive()), ctx = { ...toolCtx(), run: 'whole-goal', drive }, said: (string | null)[] = [];
-      for (const how of [{ whole: true }, {}, { whole: true, reads: true }]) {
+      for (const how of [{ whole: true }, {}, { whole: true, reads: true }, { reads: true }]) {
         expect(await browser.invoke({ do: 'save it', url: 'https://app.example/', ...how }, ctx)).toEqual(ok(saved));
         said.push(passedOn(ctx));
       }
-      expect(said).toEqual(['It is saved.', null, null]);
+      expect(said).toEqual(['It is saved.', null, 'It is saved.', null]);
+      // A check is judged by the chat's model.
+      await browser.invoke({ check: 'it is saved', url: 'https://app.example/', whole: true }, ctx);
+      expect(passedOn(ctx)).toBeNull();
     } finally { onPage.mockRestore(); }
   });
 

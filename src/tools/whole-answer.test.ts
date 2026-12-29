@@ -16,8 +16,14 @@ describe('a goal’s answer as the reply', () => {
     expect(replyOf({ ...saved, files: 'saved: /d/a.svg' }, did('changed'))).toBe(`${NOTE}\n\nsaved: /d/a.svg`);
   });
 
+  it('names the page an answer was read off, once', () => {
+    const at = 'https://shop.example/desks';
+    expect(replyOf({ ...saved, note: 'It costs £19.', at }, did())).toBe(`It costs £19.\n\n${at}`);
+    expect(replyOf({ ...saved, note: `It costs £19 (${at}).`, at }, did())).toBe(`It costs £19 (${at}).`);
+    expect(replyOf({ ...saved, at }, did('expected'))).toBe(NOTE);
+  });
+
   it.each([
-    ['nothing was changed', saved, did()],
     ['an act may not have happened', saved, did('expected', 'unknown')],
     ['the goal was not reached', { ...saved, done: false }, did('expected')],
     ['it has no words of its own', { ...saved, note: ' ' }, did('expected')],
