@@ -2,6 +2,7 @@
 // daemon's answer is said and the list is read again, so the marks and the role rows the picker draws are the
 // daemon's, never the ones the client connected with.
 import { frontListResult, type FrontListResult } from '../core/rpc.js';
+import type { Result } from '../core/result.js';
 import type { Role } from '../core/roles.js';
 import type { Client } from '../ui/client.js';
 
@@ -18,7 +19,11 @@ type Deps = {
    *  "it did not save" looks like from a chair (found by driving it, R27). */
   readonly changed: () => void;
   readonly picked?: () => void;
+  /** Whether an answer is under way, which a choice for the chat waits for. */
+  readonly busy: () => boolean;
 };
+
+type Chosen = FrontListResult['fronts'][number];
 
 export type Picks = {
   readonly pick: (index: number, role: Role) => Promise<void>;
@@ -29,26 +34,38 @@ export type Picks = {
 };
 
 export const createPicks = (d: Deps): Picks => {
+  /** The chat's choice the daemon has not made yet: its row stays ticked over a list read meanwhile. */
+  let next: string | null = null;
   const refetch = async (): Promise<void> => {
     const list = await d.client.call('front.list');
     const parsed = list.ok ? frontListResult.safeParse(list.value) : null;
     if (!parsed?.success) return;
     d.setFronts(parsed.data);
-    d.changed();
+    if (next === null) d.changed();
+    else ticked(next);
   };
   const ticked = (id: string): void => {
     const now = d.fronts();
     if (now) d.setFronts({ ...now, chosen: true, fronts: now.fronts.map((f) => ({ ...f, selected: f.id === id })) });
     d.changed();
   };
+  /** In its turn behind the lines already sent, as a typed `/use` is: another chat opened now would close this one in
+   *  the middle of its answer. */
+  const forChat = async ({ id, short, model }: Chosen): Promise<Result<unknown, string>> => {
+    next = id;
+    // The row is ticked as it is pressed; the daemon's own list, read after its answer, corrects one it refused.
+    ticked(id);
+    if (d.busy()) d.say(`${short === '' ? model : short} answers next, after this answer`);
+    const made = await d.client.call('front.select', { id, queued: true });
+    if (next === id) next = null;
+    return made;
+  };
   return {
     refetch,
     pick: async (index, role) => {
       const chosen = d.fronts()?.fronts[index];
       if (!chosen) return;
-      // The row is ticked as it is pressed; the daemon's own list, read after its answer, corrects one it refused.
-      if (role === 'front') ticked(chosen.id);
-      const r = await d.client.call(role === 'front' ? 'front.select' : 'role.set', role === 'front' ? { id: chosen.id } : { role, id: chosen.id });
+      const r = role === 'front' ? await forChat(chosen) : await d.client.call('role.set', { role, id: chosen.id });
       if (!r.ok) d.say(`rejected: ${r.error}`);
       else if (typeof r.value === 'string') d.say(r.value);
       await refetch();

@@ -1022,6 +1022,9 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect([added.ok, turnText(added)]).toEqual([false, 'not added']);
   });
 
+  /** A chat whose CLI is chosen for this folder, so no line waits on the card that asks for one. */
+  const chosenOn = (first: string): ReturnType<typeof chat> => chat(liveConfig({ ...DEFAULT_CONFIG, front: first, roles: { '/a': { front: first } } }, () => Promise.resolve()), '/a', undefined, { more: { answers: () => Promise.resolve(ok(1)) } });
+
   it('makes a queued choice in its turn among the lines, ending no answer and leaving no line of its own', async () => {
     const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const, began = Promise.withResolvers<undefined>(), released = Promise.withResolvers<undefined>(), asked: (readonly [string, boolean])[] = [];
     available([], first);
@@ -1031,8 +1034,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       asked.push([id, signal?.aborted === true]);
       yield* answered();
     })));
-    // The CLI is chosen for this folder, so no line waits on the card that asks for one.
-    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first, roles: { '/a': { front: first } } }, () => Promise.resolve()), '/a', undefined, { more: { answers: () => Promise.resolve(ok(1)) } });
+    const { front, h } = chosenOn(first);
     const running = front.run('one');
     await began.promise;
     const before = front.run('two'), chosen = front.select(second, { queued: true }), after = front.run('three');
@@ -1043,6 +1045,26 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(asked).toEqual([[first, false], [first, false], [second, false]]);
     expect(h.seen.flatMap((e) => (e.type === 'turn.started' ? [e.input] : []))).toEqual(['one', 'two', 'three']);
     expect((await front.select('none:such', { queued: true })).ok).toBe(false);
+  });
+
+  it('keeps the chat open until its answer is whole where another model is chosen behind it', async () => {
+    const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const, began = Promise.withResolvers<undefined>(), released = Promise.withResolvers<undefined>(), closed = Promise.withResolvers<undefined>();
+    available([], first);
+    // A chat closed while it answers ends there, as a CLI's process does.
+    const open = (): Provider => ({ ...model([]), close: () => { closed.resolve(undefined); return Promise.resolve(); }, async *stream() {
+      yield { type: 'delta', text: 'half' };
+      began.resolve(undefined);
+      await Promise.race([released.promise, closed.promise.then(() => { throw new Error('the chat was closed'); })]);
+      yield { type: 'delta', text: ' and half' };
+      yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+    } });
+    vi.mocked(providers.candidates).mockReturnValue([{ ...offlineCandidate(), id: first, open }, { ...offlineCandidate(), id: second, open: () => model([]) }]);
+    const { front } = chosenOn(first);
+    const running = front.run('one');
+    await began.promise;
+    const chosen = front.select(second, { queued: true });
+    released.resolve(undefined);
+    expect([turnText(await running), (await chosen).ok, front.candidate]).toEqual(['half and half', true, second]);
   });
 
   it.each([['one of its options', 0], ['a model it does not list', 1]] as const)('takes a queued choice of %s as the answer to the choice card a line waits on', async (_what, at) => {

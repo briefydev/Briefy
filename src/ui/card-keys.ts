@@ -279,12 +279,12 @@ const cardKey = (c: KeyContext, input: string): Command[] | null => {
   return sendsTicked(q, input) ? sendTicked(c, q) : optionKey(c, q, input);
 };
 
-/** `l` signs in — or, for a key refused, runs `/key` for a new one — `u` switches to the login that still works, `n` puts the
- *  card away. */
+/** `l` signs in — or, for a key refused, runs `/key` for a new one — `u` switches to the login that still works, once an answer
+ *  that runs meanwhile has ended, `n` puts the card away. */
 const loginAct = (l: Login, input: string): Command[] | null => {
   if (input === 'l' && l.key !== undefined) return [{ type: 'dismiss-login' }, { type: 'edit', action: { type: 'set', text: `/key ${l.key.word}` } }, { type: 'submit' }];
   if (input === 'l') return l.signIn === null ? [{ type: 'say', text: `sign in with ${l.model}'s own CLI, then /use it again` }] : [{ type: 'sign-in', candidate: l.candidate, program: { command: l.signIn.command, args: l.signIn.args } }];
-  if (input === 'u' && l.alternative !== null) return [{ type: 'dismiss-login' }, rpc('front.select', { id: l.alternative.id })];
+  if (input === 'u' && l.alternative !== null) return [{ type: 'dismiss-login' }, rpc('front.select', { id: l.alternative.id, queued: true })];
   return input === 'n' ? [{ type: 'dismiss-login' }] : null;
 };
 
