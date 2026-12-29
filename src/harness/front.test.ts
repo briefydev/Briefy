@@ -120,6 +120,12 @@ describe('the repo’s explicit CLI chat choice', () => {
     vi.spyOn(state, 'stateNow').mockResolvedValue('state bytes');
   };
   const scriptedCandidate = (id: string, stream: Provider['stream']): providers.Candidate => ({ ...offlineCandidate(), id, open: () => ({ ...model([]), stream }) });
+  /** One whole answer of a model. */
+  const answered = async function* (): ReturnType<Provider['stream']> {
+    await Promise.resolve();
+    yield { type: 'delta', text: 'answered' };
+    yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+  };
   /** The installed CLI `id` the only front, its turn one call of `name` with `input`, then done. */
   const callingOnce = (id: string, name: string, input: Readonly<Record<string, unknown>>): void => {
     installedCli();
@@ -1023,8 +1029,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       began.resolve(undefined);
       await released.promise;
       asked.push([id, signal?.aborted === true]);
-      yield { type: 'delta', text: 'answered' };
-      yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+      yield* answered();
     })));
     // The CLI is chosen for this folder, so no line waits on the card that asks for one.
     const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first, roles: { '/a': { front: first } } }, () => Promise.resolve()), '/a', undefined, { more: { answers: () => Promise.resolve(ok(1)) } });
@@ -1040,13 +1045,22 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect((await front.select('none:such', { queued: true })).ok).toBe(false);
   });
 
-  it('makes a choice queued behind a line that waits on the choice card once that card is answered', async () => {
-    const a = choosing(), waiting = a.front.run('why is the sky blue');
+  it.each([['one of its options', 0], ['a model it does not list', 1]] as const)('takes a queued choice of %s as the answer to the choice card a line waits on', async (_what, at) => {
+    const asked: string[] = [], ids = ['codex-native-thread:cli', 'openai-api:gpt-5-nano'] as const, id = ids[at];
+    available([]);
+    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), a = { ...chat(settings, '/a', undefined, { more: { answers: () => Promise.resolve(ok(1)) } }), requests: [], settings };
+    vi.mocked(providers.candidates).mockReturnValue(ids.map((row) => ({ ...scriptedCandidate(row, async function* () {
+      asked.push(row);
+      yield* answered();
+    }), short: row === ids[0] ? 'Codex · installed CLI' : 'nano' })));
+    const waiting = a.front.run('why is the sky blue');
     await cardRaised(a);
-    const chosen = a.front.select('codex-native-thread:cli', { queued: true }), after = a.front.run('and the sea');
-    const [card] = a.h.asker.pending();
-    a.h.asker.answer(card?.questionId ?? '', 'Codex · installed CLI');
-    expect([turnText(await waiting), (await chosen).ok, turnText(await after)]).toEqual(['same bytes\n', true, 'same bytes\n']);
+    expect(a.h.asker.pending()[0]?.options).toEqual(['Codex · installed CLI']);
+    expect((await a.front.select(id, { queued: true })).ok).toBe(true);
+    expect([turnText(await waiting), asked, a.front.candidate, a.settings.config().roles]).toEqual(['answered', [id], id, { '/a': { front: id } }]);
+    // The card is closed with the name of what was chosen; then the user's line begins, the only one in the chat.
+    expect(a.h.asker.pending()).toEqual([]);
+    expect(a.h.seen.flatMap((e) => (e.type === 'question.answered' ? [e.answer] : e.type === 'turn.started' ? [e.input] : []))).toEqual([at === 0 ? 'Codex · installed CLI' : 'nano', 'why is the sky blue']);
   });
 
   // After its clock the pick said a loading local model had not answered, and never said it again once it did.

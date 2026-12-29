@@ -818,7 +818,7 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   send and adds the page beside it, as **This tab** does. Beside **This tab** stands the model that answers. Press it for
   the agents the chat can be on, each with its models folded under it, and press a model to switch; the chat gets no line of it. A CLI
   that has told no models yet is chosen by its own row; those it offers show there after its first answer. A choice made
-  while an answer runs counts from your next line, and a choice in the terminal shows here too. The effort you chose for
+  while an answer runs counts from your next line; one made while Briefy asks which CLI answers is the answer to that, and a choice in the terminal shows here too. The effort you chose for
   the project stands beside the model's name. The line of levels under the model that answers changes it, as `/effort`
   does, for the chat's next line and the next step of this project's tasks. It offers the levels that model takes, and
   **Auto** leaves it to the CLI. A CLI that offers no effort shows no levels once it has answered a line. **Low** here
