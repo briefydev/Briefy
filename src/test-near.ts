@@ -9,8 +9,9 @@
 // `suspects` names the merges whose change reaches the red file. As in Google's presubmit/postsubmit split, task
 // checks run what is near a change and the queue's full run covers the rest.
 //
-// Imports are read by pattern, not compiled: a relative `from`, `import(...)`, `vi.mock(...)` or `export … from`. A
-// path built at run time is not seen; the full run still runs that test.
+// Imports are read by pattern, not compiled: a relative `from`, `import(...)`, `vi.mock(...)`, `vi.importActual(...)` or
+// `export … from`. A template's blanks stand for any file name; a path built any other way at run time is not seen, and
+// the full run still runs that test.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -60,7 +61,8 @@ export const keepDurations = (log: string, dir = durationLogs()): void => {
   }
 };
 
-const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bvi\.mock\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"\n]+)['"]/gu;
+const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bvi\.mock\(\s*|\bvi\.importActual(?:<[^\n]*?>)?\(\s*|\bimport\s+)['"`](\.{1,2}\/[^'"`\n]+)['"`]/gu;
+const BLANK = /\$\{[^}]*\}/u;
 const SOURCE = /\.(?:ts|tsx|mts)$/u;
 const isTest = (path: string): boolean => /\.test\.tsx?$/u.test(path);
 
@@ -80,15 +82,30 @@ const resolved = (from: string, spec: string, known: ReadonlySet<string>): strin
   return tries.find((t) => known.has(t)) ?? null;
 };
 
+/** Every known file a specifier may name: the one it spells, or each that fits a template around its blanks. */
+const namedBy = (from: string, spec: string, known: ReadonlySet<string>): readonly string[] => {
+  if (!BLANK.test(spec)) return [resolved(from, spec, known)].filter((t) => t !== null);
+  const around = normalize(join(dirname(from), spec)).split(new RegExp(BLANK, 'gu')).map((part) => part.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&'));
+  const fits = new RegExp(`^${around.join('[^/]+')}$`, 'u');
+  return [...known].filter((k) => fits.test(k) || fits.test(k.replace(/\.tsx?$/u, '.js')));
+};
+
+/** What the browser extension is built from. A test that loads the build imports none of it. */
+const BUILT_FROM = /^extension\/[^/]+\.(?:ts|js|html|css|svg|png|json)$/u;
+/** A file that loads the build, and so reads all of it. */
+const LOADS_BUILD = /['"]BRIEFY_TEST_EXTENSION_DIST['"]|['"`][^'"`\n]*\bextension\/dist\b/u;
+const partsRead = (text: string, parts: readonly string[]): readonly string[] => (LOADS_BUILD.test(text) ? parts : parts.filter((f) => text.includes(f)));
+
 /** The import graph backwards, over the given source files and what `read` says each holds. */
 export const importersOf = (files: readonly string[], read: (path: string) => string): Importers => {
   const sources = files.filter((f) => SOURCE.test(f));
   const known = new Set(sources);
   const by = new Map<string, Set<string>>();
+  const parts = files.filter((f) => BUILT_FROM.test(f));
   for (const f of sources) {
-    for (const m of read(f).matchAll(SPEC)) {
-      const target = resolved(f, m[1] ?? '', known);
-      if (target === null || target === f) continue;
+    const text = read(f);
+    for (const target of [...[...text.matchAll(SPEC)].flatMap((m) => namedBy(f, m[1] ?? '', known)), ...partsRead(text, parts)]) {
+      if (target === f) continue;
       const set = by.get(target) ?? new Set<string>();
       set.add(f);
       by.set(target, set);
