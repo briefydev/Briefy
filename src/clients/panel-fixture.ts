@@ -1,7 +1,7 @@
 // A client of the daemon by script, for the panel's tests and its pictures: every call kept, answered from `answers`, a
 // promise there once it settles; events on a bus of the test's own.
 import { createBus, type Stamped } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, tryCatch, type Result } from '../core/result.js';
 import type { FrontListResult } from '../core/rpc.js';
 import type { Client } from '../ui/client.js';
 
@@ -12,7 +12,11 @@ export const scriptedClient = (answers: Readonly<Record<string, unknown>>): Scri
   const calls: Call[] = [];
   const bus = createBus();
   let closed = false;
-  const answer = async (method: string): Promise<Result<unknown, string>> => (method in answers ? ok(await answers[method]) : err(`unknown method: ${method}`));
+  const answer = async (method: string): Promise<Result<unknown, string>> => {
+    if (!(method in answers)) return err(`unknown method: ${method}`);
+    const said = await tryCatch(() => Promise.resolve(answers[method]));
+    return said.ok ? said : err(said.error.message);
+  };
   const client: Client = {
     call: (method, params) => (calls.push({ method, params }), answer(method)),
     attach: () => undefined,

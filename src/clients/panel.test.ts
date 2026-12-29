@@ -414,18 +414,19 @@ describe('panelDoor', () => {
     expect(p.said.at(-1)).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
   });
 
-  it('chooses a model as `/use` does, and names it as next until the line is answered; a refused one leaves the old name', async () => {
+  it('chooses a model in its turn and with no line in the chat, and names it as next until then; a refused one is said and leaves the old name', async () => {
     let on = 'acme:cli', answered = Promise.withResolvers<unknown>();
-    const c = fakeClient({ status: STATUS, 'board.list': [], get 'front.list'() { return modelList(on); }, get 'turn.run'() { return answered.promise; } });
+    const c = fakeClient({ status: STATUS, 'board.list': [], get 'front.list'() { return modelList(on); }, get 'front.select'() { return answered.promise; } });
     const p = await seated(() => Promise.resolve(ok(c.client)));
     const models = (): unknown => p.said.findLast((m) => m['type'] === 'models');
     const before = modelsOf(modelList(on));
     p.speak({ type: 'use', id: 'acme:big-1' });
     await tick();
-    expect(c.calls.findLast((x) => x.method === 'turn.run')?.params).toMatchObject({ input: '/use acme:big-1' });
+    expect(c.calls.findLast((x) => x.method === 'front.select')?.params).toEqual({ id: 'acme:big-1', queued: true });
     expect(models()).toEqual({ type: 'models', models: before, next: 'big-1' });
-    answered.resolve({ text: 'No chat model named that' });
+    answered.reject(new Error('No chat model named that'));
     await tick();
+    expect(p.said.flatMap((m) => (m['type'] === 'line' ? [m['text']] : []))).toEqual(['error: No chat model named that']);
     expect(models()).toEqual({ type: 'models', models: before });
 
     answered = Promise.withResolvers();
@@ -434,9 +435,11 @@ describe('panelDoor', () => {
     await tick();
     expect(models()).toMatchObject({ next: 'Cursor' });
     on = 'acp:cursor';
-    answered.resolve({ text: 'ok' });
+    answered.resolve('Chat model is now Cursor');
     await tick();
     expect(models()).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
+    expect(p.said.filter((m) => m['type'] === 'line' || m['type'] === 'turn')).toHaveLength(1);
+    expect(c.calls.filter((x) => x.method === 'turn.run')).toEqual([]);
   });
 
   it('shows the project’s effort beside the models, sets it as a setting, and reads it anew wherever it changed', async () => {

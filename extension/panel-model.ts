@@ -224,7 +224,7 @@ export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m:
   const draw = (m: Said): void => {
     const before = stand();
     now = m;
-    if (list.hidden || stand() !== before) opened = answering();
+    if (list.hidden || stand() !== before) [opened, whole] = [answering(), false];
     label();
     button.hidden = m.models.length === 0;
     if (button.hidden) shut();
