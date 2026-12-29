@@ -7,6 +7,8 @@ import { evaluate, type Chrome, type Page } from './browser-fixture.js';
 const HEIGHT = 820;
 const POLL_MS = 50;
 const WAIT_MS = 10_000;
+/** The codes the browser knows the arrow keys by. */
+const UP = 38, DOWN = 40;
 
 /** A socket in place of the page's own: `CLOSED` ends it as nothing listening does, `SILENT` never answers. */
 const socketThat = (does: string): string => `globalThis.WebSocket = class extends EventTarget { static OPEN = 1; readyState = 0; constructor() { super(); ${does} } send() {} close() {} };`;
@@ -22,7 +24,7 @@ const DOORS = {
 
 /** `page`: the options page in the panel's place. */
 export type PanelView = { readonly page?: 'panel' | 'options'; readonly door?: keyof typeof DOORS; readonly width: number; readonly theme?: 'dark' | 'light' };
-export type OpenPanel = { readonly read: (expression: string) => Promise<unknown>; /** Waits until the expression is true in the page. */ readonly until: (expression: string) => Promise<void>; /** The mouse pressed on an element, as a hand does it: `click()` leaves the focus where it was. */ readonly press: (selector: string) => Promise<void>; readonly png: () => Promise<Buffer>; readonly close: () => Promise<void> };
+export type OpenPanel = { readonly read: (expression: string) => Promise<unknown>; /** Waits until the expression is true in the page. */ readonly until: (expression: string) => Promise<void>; /** The mouse pressed on an element, as a hand does it: `click()` leaves the focus where it was. */ readonly press: (selector: string) => Promise<void>; /** An arrow key pressed as a hand does it: only a real key makes the browser draw a focus ring again. */ readonly arrow: (to: 'Up' | 'Down') => Promise<void>; readonly png: () => Promise<Buffer>; readonly close: () => Promise<void> };
 
 const text = (v: unknown, what: string): string => {
   if (typeof v !== 'string') throw new Error(`the browser gave no ${what}`);
@@ -58,8 +60,14 @@ export const openPanel = async (chrome: Chrome, { page: which = 'panel', door = 
     const [x, y] = Array.isArray(at) ? at.map(Number) : [];
     for (const type of ['mousePressed', 'mouseReleased']) await ask('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   };
+  const arrow = async (to: 'Up' | 'Down'): Promise<void> => {
+    const key = { key: `Arrow${to}`, code: `Arrow${to}`, windowsVirtualKeyCode: to === 'Up' ? UP : DOWN };
+    // The page takes keys as the one in use, whatever window is in front.
+    await ask('Emulation.setFocusEmulationEnabled', { enabled: true });
+    for (const type of ['rawKeyDown', 'keyUp']) await ask('Input.dispatchKeyEvent', { type, ...key });
+  };
   return {
-    read, until, press,
+    read, until, press, arrow,
     png: async () => Buffer.from(text((await ask('Page.captureScreenshot', { format: 'png' }))['data'], 'picture'), 'base64'),
     close: async () => { await chrome.cdp.call('Target.closeTarget', { targetId: page.targetId }); },
   };

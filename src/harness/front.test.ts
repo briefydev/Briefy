@@ -1033,14 +1033,16 @@ describe('the repo’s explicit CLI chat choice', () => {
 
   it('makes a queued choice in its turn among the lines, ending no answer and leaving no line of its own', async () => {
     const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const, began = Promise.withResolvers<undefined>(), released = Promise.withResolvers<undefined>(), asked: (readonly [string, boolean])[] = [];
-    vi.spyOn(providers, 'candidates').mockReturnValue([first, second].map((id) => scriptedCandidate(id, async function* (_req, signal) {
+    available([], first);
+    vi.mocked(providers.candidates).mockReturnValue([first, second].map((id) => scriptedCandidate(id, async function* (_req, signal) {
       began.resolve(undefined);
       await released.promise;
       asked.push([id, signal?.aborted === true]);
       yield { type: 'delta', text: 'answered' };
       yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
     })));
-    const { front, h } = picking(first, () => Promise.resolve(ok(1)));
+    // The CLI is chosen for this folder, so no line waits on the card that asks for one.
+    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, front: first, roles: { '/a': { front: first } } }, () => Promise.resolve()), '/a', undefined, { more: { answers: () => Promise.resolve(ok(1)) } });
     const running = front.run('one');
     await began.promise;
     const before = front.run('two'), chosen = front.select(second, { queued: true }), after = front.run('three');
@@ -1051,6 +1053,15 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(asked).toEqual([[first, false], [first, false], [second, false]]);
     expect(h.seen.flatMap((e) => (e.type === 'turn.started' ? [e.input] : []))).toEqual(['one', 'two', 'three']);
     expect((await front.select('none:such', { queued: true })).ok).toBe(false);
+  });
+
+  it('makes a choice queued behind a line that waits on the choice card once that card is answered', async () => {
+    const a = choosing(), waiting = a.front.run('why is the sky blue');
+    await cardRaised(a);
+    const chosen = a.front.select('codex-native-thread:cli', { queued: true }), after = a.front.run('and the sea');
+    const [card] = a.h.asker.pending();
+    a.h.asker.answer(card?.questionId ?? '', 'Codex · installed CLI');
+    expect([turnText(await waiting), (await chosen).ok, turnText(await after)]).toEqual(['same bytes\n', true, 'same bytes\n']);
   });
 
   // After its clock the pick said a loading local model had not answered, and never said it again once it did.

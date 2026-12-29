@@ -397,7 +397,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       // The list covers what lies behind it to the composer's edge, and the model's name keeps its version.
       expect(await panel.read(`(() => { const at = (id) => document.getElementById(id).getBoundingClientRect(); return [at('models').left === at('ask').left, at('models').right === at('ask').right, document.querySelector('#tab').textContent]; })()`)).toEqual([true, true, 'This tab']);
       // The levels are one stop on the way up and down, and left and right go through them.
-      expect(await panel.read(`(${keyed('ArrowDown')}, [${focused}, ${RING}])`)).toEqual(['own', true]);
+      await panel.arrow('Down');
+      expect(await panel.read(`[${focused}, ${RING}]`)).toEqual(['own', true]);
       expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('acp:cursor:a-model-with-a-very-long-name');
       expect(await panel.read(`(${keyed('ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowRight')}, ${focused})`)).toBe('high');
       await panel.press('#models [data-word="high"]');

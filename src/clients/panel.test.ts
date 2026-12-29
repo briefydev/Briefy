@@ -478,14 +478,15 @@ describe('panelDoor', () => {
     const c = fakeClient({ status: STATUS, 'board.list': [], get 'front.list'() { return modelList(on); }, get 'front.select'() { return answered.promise; } });
     const p = await seated(() => Promise.resolve(ok(c.client)));
     const models = (): unknown => p.said.findLast((m) => m['type'] === 'models');
-    const before = modelsOf(modelList(on));
+    const before = modelsOf(modelList(on)), opened = p.said.length;
+    const drawn = (): readonly unknown[] => p.said.slice(opened).flatMap((m) => (m['type'] === 'line' || m['type'] === 'turn' ? [m['text'] ?? m['input']] : []));
     p.speak({ type: 'use', id: 'acme:big-1' });
     await tick();
     expect(c.calls.findLast((x) => x.method === 'front.select')?.params).toEqual({ id: 'acme:big-1', queued: true });
     expect(models()).toEqual({ type: 'models', models: before, next: 'big-1' });
     answered.reject(new Error('No chat model named that'));
     await tick();
-    expect(p.said.flatMap((m) => (m['type'] === 'line' ? [m['text']] : []))).toEqual(['error: No chat model named that']);
+    expect(drawn()).toEqual(['error: No chat model named that']);
     expect(models()).toEqual({ type: 'models', models: before });
 
     answered = Promise.withResolvers();
@@ -497,7 +498,7 @@ describe('panelDoor', () => {
     answered.resolve('Chat model is now Cursor');
     await tick();
     expect(models()).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
-    expect(p.said.filter((m) => m['type'] === 'line' || m['type'] === 'turn')).toHaveLength(1);
+    expect(drawn()).toHaveLength(1);
     expect(c.calls.filter((x) => x.method === 'turn.run')).toEqual([]);
   });
 
