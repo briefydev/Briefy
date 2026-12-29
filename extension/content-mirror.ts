@@ -156,6 +156,8 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     controlOf: (el) => asElement(callOn(PLAIN_MARK, 'controlOf', [el])),
     fit: (rows, room) => { const v = callOn(PLAIN_MARK, 'fit', [rows, room]); return Array.isArray(v) ? v.filter((n): n is number => typeof n === 'number') : []; },
     wordsOf: (el) => field({ words: callOn(PLAIN_MARK, 'wordsOf', [el]) }, 'words'),
+    keep: () => { callOn(PLAIN_MARK, 'keep', []); },
+    forget: () => { callOn(PLAIN_MARK, 'forget', []); },
   };
   const isPlain = (el: Element): boolean => plain.said(el)?.words !== undefined;
   /** The name and where it came from: the page's own, else what the app's code left (T6 row 2), else ''. */
@@ -294,7 +296,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   /** `words`: the plain rows too; `whole`: with what code reads besides; `find`: only the rows that hold these words. */
   type Asked = { readonly words: boolean; readonly whole: boolean; readonly find: string; /** Refs a step is about to act on: listed whatever the caps. */ readonly bound: ReadonlySet<string> };
   const movedOf = (moved: unknown): { readonly moved?: 'place' | 'content' } => (moved === 'place' || moved === 'content' ? { moved } : {});
-  const snapshot = (filter: 'interactive' | 'all', o: Asked): Answer => {
+  const observed = (filter: 'interactive' | 'all', o: Asked): Answer => {
     const { find, bound } = o, every = listed(filter, o), sought = collapse(find).toLowerCase(), moved = movedOf(callOn('__briefySettle', 'looked', []));
     const asked = every.filter((el) => (!isStructural(el) || nameOf(el) !== '') && (sought === '' || el.matches(FRAME) || said(el).toLowerCase().includes(sought)));
     const { lined, after } = fitting(asked, bound), more = asked.length - lined.length;
@@ -315,6 +317,11 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     const observation = callOn(GUARDS, 'remember', [guards, refs_]);
     if (typeof observation !== 'string') return { of: 'error', code: 'stale', text: 'the original observations are not available in this document' };
     return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(o.whole ? { ...wholeOf(every, shown), document: observation.replace(/:\d+$/u, ''), url: location.href, ...moved } : {}), ...(callOn(PAYMENT_MARK, 'payment', []) !== false ? { payment: true } : {}) };
+  };
+
+  const snapshot = (filter: 'interactive' | 'all', o: Asked): Answer => {
+    plain.keep();
+    try { return observed(filter, o); } finally { plain.forget(); }
   };
 
   /** The element a ref names, while it is in the document — any element ever given one, a cover (T37) among
