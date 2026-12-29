@@ -38,6 +38,8 @@ const samePlace = (a: string, b: string): boolean => a.replace(/(?<!\/)\/+$/u, '
 /** Which of two copies in one browser goes: the store keeps its own up to date. */
 export const twiceStep = (i: Pick<Installed, 'browser' | 'path'>): string =>
   `Briefy's extension is in ${i.browser} twice: from the Chrome Web Store, and loaded from the folder ${i.path}. At chrome://extensions remove the one loaded from the folder; the store's copy stays connected and updates itself.`;
+/** A connected browser's line, and under it which copy goes where the extension is loaded twice. */
+export const withTwice = (line: string, installed: Installed | null): string => (installed?.from === 'both' ? `${line}\n${twiceStep(installed)}` : line);
 
 /** The step for an extension that is loaded and not on the socket: what is wrong with it, and the one click. Loading it
  *  again is no answer to somebody who has loaded it. */

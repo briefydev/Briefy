@@ -98,7 +98,7 @@ const launchArgs = (o: Launch): readonly string[] => [...NO_WINDOW, ...(o.args ?
 const noneToClose = (o: Pick<Extract<Call, { type: 'close' }>, 'tabId' | 'caller'>, where: string): Answer => ({ of: 'error', code: 'no tab', text: `no tab of Briefy's for ${o.caller ?? `tab ${String(o.tabId ?? NO_TAB)}`} in ${where}` });
 /** The recorder's calls are the extension's (T7): a page of Briefy's own Chrome is not the user's browsing. */
 const NOT_HERE: Answer = { of: 'error', code: 'not here', text: 'recording is the extension\'s: a page of Briefy\'s own Chrome is not your browsing' };
-const NO_CHROME = 'browser: no Chrome on this machine to open — /browser pair says the one step that loads the extension into yours';
+export const NO_CHROME = 'browser: no Chrome on this machine to open — /browser pair says the one step that loads the extension into yours';
 
 /** The page targets the browser has now. */
 const pageTargets = async (cdp: Cdp): Promise<readonly { readonly targetId: string; readonly url: string }[]> => {

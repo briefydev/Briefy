@@ -2,26 +2,22 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BrowserLink } from '../clients/browser.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { ok, type Result } from '../core/result.js';
-import type { OwnChrome } from './backend-chrome.js';
+import { NO_CHROME, type OwnChrome } from './backend-chrome.js';
 import { backendFor, doorStep, IN_DOOR, IN_OWN, startBackends, type Backends, type Door } from './backend.js';
 import type { Answer, Asked, BrowserState } from './protocol.js';
 import { newLink } from './link-version.js';
 
-const STEP = 'Briefy\'s extension is not in your browser yet — load it once';
 const TICK = doorStep('Brave Browser');
 /** What a person would answer a card: no card asks whose browser now, so it is never read. */
 const ANY = 'any answer';
 
 /** A link that answers by name, in the state given. */
-const linkIn = (state: BrowserState['state'], asked: string[], opened: number[] = [], browsers?: readonly string[]): BrowserLink => ({
+const linkIn = (state: BrowserState['state'], asked: string[], browsers?: readonly string[]): BrowserLink => ({
   status: () => ({ state, tabs: 0, port: 0, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 }),
   browsers: () => browsers ?? (state === 'connected' ? ['Brave'] : []),
   drive: (name) => { asked.push(`drive:${name}`); return (browsers ?? ['Brave']).includes(name); },
   key: () => Promise.resolve(ok({ port: 0, token: '' })),
-  pair: (o) => {
-    if (o?.open === true) opened.push(2);
-    return state === 'connected' ? 'browser: connected' : STEP;
-  },
+  pair: () => Promise.reject(new Error('nobody asked to pair')),
   coming: () => false,
   ask: (c: Asked): Promise<Result<Answer, string>> => {
     asked.push(`extension:${c.type}`);
@@ -50,7 +46,7 @@ const chromeIn = (name: string, asked: string[]): OwnChrome => ({
 
 type Stood = { readonly b: Backends; readonly asked: string[]; readonly cfg: () => Config; readonly questions: string[]; readonly opened: number[]; readonly door: { open: boolean } };
 /** The picker on a link in the state given, an own Chrome or none, a door (open or shut) or none, and the kept
- *  door. `opened` is each page opened for the person — 1 the inspect page, 2 the extensions page; `door.open`
+ *  door. `opened` is each time the inspect page was opened for the person; `door.open`
  *  is the toggle, flipped by a test. */
 const stand = (o: { readonly state: BrowserState['state']; readonly own: boolean; readonly door?: 'open' | 'shut'; readonly always?: Door; readonly browsers?: readonly string[] }): Stood => {
   const asked: string[] = [];
@@ -59,7 +55,7 @@ const stand = (o: { readonly state: BrowserState['state']; readonly own: boolean
   const toggle = { open: o.door === 'open' };
   let cfg: Config = { ...DEFAULT_CONFIG, browser: { ...DEFAULT_CONFIG.browser, always: o.always ?? '' } };
   const door = o.door === undefined ? null : { chrome: chromeIn('door', asked), open: () => Promise.resolve(toggle.open), step: (a: { readonly open: boolean }) => { if (a.open) opened.push(1); return TICK; } };
-  const b = startBackends({ extension: () => linkIn(o.state, asked, opened, o.browsers), own: o.own ? chromeIn('own', asked) : null, door, config: () => cfg, save: (patch) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); } });
+  const b = startBackends({ extension: () => linkIn(o.state, asked, o.browsers), own: o.own ? chromeIn('own', asked) : null, door, config: () => cfg, save: (patch) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); } });
   return { b, asked, cfg: () => cfg, questions, opened, door: toggle };
 };
 const NAV: Asked = { type: 'navigate', url: 'https://x' };
@@ -283,12 +279,11 @@ describe('the backend picked (T11, T33, T44)', () => {
     expect(s.cfg().browser.always).toBe('');
   });
 
-  it('never opens the extensions page: a line that says why a goal failed is spelled, never opened', async () => {
-    // A caller with no Chrome to open is told the ways in — and Brave stays where it was. Spelling the step opens no
-    // page: a run nobody can act on must not throw the person's browser onto its extensions page and then report done.
+  it('never pairs for a goal that failed: its line names the command that does', async () => {
+    // Pairing registers the host and opens a page: nobody may be there to act on it.
     const none = stand({ state: 'not paired', own: false });
-    expect(text(await none.b.for({ choose: null, ...auto }).ask(NAV))).toContain(STEP);
-    expect(text(await none.b.for({ choose: person(none, ANY), ...manual }).ask(NAV))).toContain(STEP);
+    expect(text(await none.b.for({ choose: null, ...auto }).ask(NAV))).toBe(NO_CHROME);
+    expect(text(await none.b.for({ choose: person(none, ANY), ...manual }).ask(NAV))).toBe(NO_CHROME);
     expect([none.opened, none.questions]).toEqual([[], []]);
   });
 
@@ -346,8 +341,8 @@ describe('the backend picked (T11, T33, T44)', () => {
 
   it('says the ways in on a machine with no Chrome to open', async () => {
     const none = stand({ state: 'not paired', own: false, always: 'own' });
-    expect(text(await none.b.for({ choose: null, profile: null }).ask(NAV))).toBe(`browser: no Chrome on this machine to open — ${STEP}`);
-    expect(orError(await none.b.open())).toBe(`browser: no Chrome on this machine to open — ${STEP}`);
+    expect(text(await none.b.for({ choose: null, profile: null }).ask(NAV))).toBe(NO_CHROME);
+    expect(orError(await none.b.open())).toBe(NO_CHROME);
   });
 
   it('/browser open allows it for this daemon and brings it up, keeping nothing; the process-wide picker is the one started', async () => {

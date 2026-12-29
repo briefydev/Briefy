@@ -17,7 +17,7 @@ import { sleep } from '../core/time.js';
 import type { Profile } from '../harness/modes.js';
 import type { BrowserDeps, BrowserLink } from '../clients/browser.js';
 import type { Config } from '../core/config.js';
-import type { OwnChrome } from './backend-chrome.js';
+import { NO_CHROME, type OwnChrome } from './backend-chrome.js';
 import type { Answer, Asked, Fact } from './protocol.js';
 import { linkVersion } from './link-version.js';
 
@@ -126,17 +126,13 @@ const backendsOn = (d: BackendDeps): Backends => {
       await sleep(DOOR_POLL_MS);
     }
   };
-  /** The link's line on what to do: the load step, or where there is no link, the words for a process with none.
-   *  Spelled only — the card is the one place the page is opened for the person (`open`), because a line that
-   *  says why a goal failed is read by nobody who can act on it: a full-auto run, a worker's ask, a replay. */
-  const step = (o: { readonly open?: boolean } = {}): string => d.extension()?.pair(o) ?? 'browser: no extension link in this process';
   /** The kept door, else Briefy's own window: nobody is asked (live drive, 2026-12-11). */
   const chosen = (): Door => {
     const k = kept();
     return k === '' ? 'own' : k;
   };
   /** The own Chrome, for a caller allowed it. */
-  const ownChrome = (): Result<OwnChrome, string> => (d.own === null ? err(`browser: no Chrome on this machine to open — ${step()}`) : ok(d.own));
+  const ownChrome = (): Result<OwnChrome, string> => (d.own === null ? err(NO_CHROME) : ok(d.own));
   type Picked = { readonly ask: Backend['ask']; readonly at: string; readonly release?: Backend['release'] };
   const fromExtension = (ext: BrowserLink): Picked => {
     const version = linkVersion();
@@ -165,7 +161,7 @@ const backendsOn = (d: BackendDeps): Backends => {
     const loaded = await extension(answer === 'extension' ? LOAD_WAIT_MS : 0, { whileComing: false, signal: caller.signal });
     if (caller.signal?.aborted === true) return err(STOPPED);
     if (loaded !== null) return ok(fromExtension(loaded));
-    if (answer === 'extension') return err(`browser: the extension did not connect within ${String(LOAD_WAIT_MS / MS_PER_S)} s — ${step()}`);
+    if (answer === 'extension') return err(`browser: the extension did not connect within ${String(LOAD_WAIT_MS / MS_PER_S)} s — /browser pair says what to do`);
     return answer === 'door' ? tickAndWait(caller.signal) : throughOwn(caller);
   };
   /** "One checkbox": the inspect page opened for the person, the door waited for. */
@@ -245,7 +241,7 @@ const backendsOn = (d: BackendDeps): Backends => {
       };
     },
     open: async () => {
-      if (d.own === null) return err(`browser: no Chrome on this machine to open — ${step()}`);
+      if (d.own === null) return err(NO_CHROME);
       const up = await d.own.up();
       return up.ok ? ok(`browser: own Chrome up · ${String(d.own.tabs())} tab${d.own.tabs() === 1 ? '' : 's'}`) : up;
     },
