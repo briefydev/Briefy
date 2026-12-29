@@ -37,11 +37,15 @@ const bodyLines = (s: Snapshot): readonly string[] => {
 const paying = (s: Snapshot | null | undefined): boolean => s === null || s === undefined || s.payment === true;
 const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true || r.beside?.some((n) => frames.get(n)?.payment === true) === true ? { ...r, pays: true } : r);
 
+const movedOf = (all: readonly Snapshot[]): Pick<Snapshot, 'moved'> => {
+  const moved = all.map((f) => f.moved), most = moved.includes('place') ? 'place' : moved.find((m) => m !== undefined);
+  return most === undefined ? {} : { moved: most };
+};
 /** What code reads besides, of the top and of its frames. */
 const wholeOf = (top: Snapshot, frames: readonly Snapshot[]): Pick<Snapshot, 'all' | 'fields' | 'moved'> => (top.all === undefined ? {} : {
   all: [top, ...frames].flatMap((f) => f.all ?? []),
   fields: [top, ...frames].flatMap((f) => f.fields ?? []),
-  ...([top, ...frames].some((f) => f.moved === true) ? { moved: true } : {}),
+  ...movedOf([top, ...frames]),
 });
 
 /** The top's rows with each frame's under its iframe's line: the frames' refs moved by the iframe's box, their

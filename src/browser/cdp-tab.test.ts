@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { attachTab, type CdpTab } from './cdp-tab.js';
 import { isRecord, type Cdp, type Params } from './cdp.js';
 import { WORLD } from './page-scripts.js';
-import type { Answer, Step } from './protocol.js';
+import type { Answer, Fact, Step } from './protocol.js';
 
 type RunAnswer = Extract<Answer, { of: 'run' }>;
 const SNAPSHOT: Answer = { of: 'snapshot', refs: [], text: '', more: 0 };
@@ -11,7 +11,7 @@ const SECOND: Step = { step: 'click', ref: 'r2' };
 const PROGRAM: readonly Step[] = [FIRST, { step: 'dialog', answer: 'dismiss' }, SECOND];
 
 /** The real tab forwarder with an in-memory CDP wire; no browser or page scripts are launched. */
-const attached = async (failed?: RunAnswer, navigated: () => Params = () => ({})): Promise<{ readonly tab: CdpTab; readonly messages: Params[]; /** An event of the tab's. */ readonly say: (method: string, params: Params) => void }> => {
+const attached = async (failed?: RunAnswer, navigated: () => Params = () => ({}), pushed: (f: Fact) => void = () => undefined): Promise<{ readonly tab: CdpTab; readonly messages: Params[]; /** An event of the tab's. */ readonly say: (method: string, params: Params) => void }> => {
   const hearing = new Set<Parameters<Cdp['on']>[0]>();
   const say = (method: string, params: Params): void => { for (const hear of hearing) hear(method, params, 'session'); };
   const messages: Params[] = [];
@@ -39,7 +39,7 @@ const attached = async (failed?: RunAnswer, navigated: () => Params = () => ({})
     onClose: () => undefined,
     close: () => undefined,
   };
-  const made = await attachTab({ cdp, scripts: { world: '', main: '' }, tabId: 1, targetId: 'target', pushed: () => undefined });
+  const made = await attachTab({ cdp, scripts: { world: '', main: '' }, tabId: 1, targetId: 'target', pushed });
   if (!made.ok) throw new Error(made.error);
   say('Runtime.executionContextCreated', { context: { id: 1, name: WORLD, auxData: { frameId: 'main' } } });
   return { tab: made.value, messages, say };
@@ -95,6 +95,12 @@ describe('a tab sent to an address', () => {
     say('Page.frameNavigated', page('next'));
     await sent;
     expect(answers).toEqual([THERE]);
+  });
+
+  it('says the address of a tab that had come to it before it was attached', async () => {
+    const facts: Fact[] = [];
+    await attached(undefined, undefined, (f) => { facts.push(f); });
+    expect(facts).toContainEqual({ kind: 'route', data: { url: 'https://example.test/' } });
   });
 
   it.each([

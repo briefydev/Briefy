@@ -17,7 +17,7 @@ import { createFrames, scripted, TOP, type Frames, type World } from './cdp-fram
 import { isRecord, text, until, type Cdp, type Params } from './cdp.js';
 import { answerFor, dialogAnswered, dialogOpened, kindOf, splitAtDialog, type DialogStep } from './dialogs.js';
 import { POST, type Scripts } from './page-scripts.js';
-import { answer, CDP_DOMAINS, fact, type Answer, type Box, type Call, type Fact, type Step } from './protocol.js';
+import { answer, CDP_DOMAINS, fact, isBlank, type Answer, type Box, type Call, type Fact, type Step } from './protocol.js';
 
 /** How long a page that a step left is given to commit its next document and load it: a link to a slow site. */
 const LOAD_WAIT_MS = 10_000;
@@ -172,6 +172,8 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
   s.url = isRecord(tree['frameTree']) && isRecord(tree['frameTree']['frame']) ? text(tree['frameTree']['frame']['url']) : '';
   // A commit in a frame is a `route` fact of that frame's, as the extension's `onCommitted` makes one.
   const f = createFrames({ cdp: d.cdp, scripts: d.scripts, session: sessionId, frame: s.frame, routed: (n, url) => { if (n === TOP) s.url = url; d.pushed({ kind: 'route', data: { url } }, n === TOP ? undefined : n); } });
+  // A tab a page opened may have come to its address before this attach: no commit is left to say it.
+  if (!isBlank(s.url)) d.pushed({ kind: 'route', data: { url: s.url } });
   const off = listen(d, s, f, sessionId);
   d.cdp.on((method, p) => {
     if (method !== 'Target.targetDestroyed' || p['targetId'] !== d.targetId) return;

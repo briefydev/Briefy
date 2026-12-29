@@ -7,22 +7,24 @@ import type { Answer, Ref } from './protocol.js';
 
 type RunAnswer = Extract<Answer, { of: 'run' }>;
 /** A page as a test writes it: its lines, one ref each, and what its document is. */
-type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly pays?: string };
+type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>> };
 
-const refOf = (name: string): Ref => ({ ref: `e_${name}`, role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
-const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays }: Page): Reading => {
+const NAMES = ['Save', 'Delete', 'chart', 'Saved', 'Moved', 'Delete copy', 'Welcome', 'Clock'];
+const numbered = (name: string): string => `e${String(NAMES.indexOf(name) + 1)}`;
+const refOf = (name: string): Ref => ({ ref: numbered(name), role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
+const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays, moved, values = {} }: Page): Reading => {
   const refs = lines.map((l) => ({ ...refOf(l), ...(l === pays ? { pays: true as const } : {}) }));
-  const rows = refs.map((r) => `${r.role} "${r.name}" [${r.ref}]`);
+  const rows = refs.map((r) => `${r.role} "${r.name}" [${r.ref}]${values[r.name] === undefined ? '' : ` = "${values[r.name] ?? ''}"`}`);
   const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs, lines: rows, fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: [] };
-  return { look, tabId: 1, document: doc ?? undefined, moved: false };
+  return { look, tabId: 1, document: doc ?? undefined, moved };
 };
 const RAN: RunAnswer = { of: 'run', done: 1, error: '', facts: [] };
-const press = (name: string, o: Pick<ActStep, 'expect' | 'gone' | 'mayPay'> = {}): ActStep => ({ step: 'click', ref: `e_${name}`, ...o });
+const press = (name: string, o: Pick<ActStep, 'expect' | 'gone' | 'mayPay'> = {}): ActStep => ({ step: 'click', ref: numbered(name), ...o });
 
 /** The acts over a scripted page: `does` is what each send answers and what the page is after it, `waits` what the page
  *  is after each wait. */
-const acted = async (first: Page, steps: readonly ActStep[], o: { readonly does?: readonly (readonly [Page | null, RunAnswer | string])[]; readonly waits?: readonly Page[] } = {}): Promise<{ readonly did: Acted; readonly sent: readonly (readonly RunStep[])[] }> => {
-  let page: Page | null = first;
+const acted = async (first: Page, steps: readonly ActStep[], o: { readonly does?: readonly (readonly [Page | null, RunAnswer | string])[]; readonly waits?: readonly Page[]; readonly basis?: Page } = {}): Promise<{ readonly did: Acted; readonly sent: readonly (readonly RunStep[])[]; readonly waits: number }> => {
+  let page: Page | null = first, waited = 0;
   const sent: (readonly RunStep[])[] = [], does = [...(o.does ?? [])], waits = [...(o.waits ?? [])];
   const deps: ActDeps = {
     read: () => Promise.resolve(page === null ? err('the browser went') : ok(readingOf(page))),
@@ -33,13 +35,13 @@ const acted = async (first: Page, steps: readonly ActStep[], o: { readonly does?
       page = next;
       return Promise.resolve(typeof answer === 'string' ? err(answer) : ok(answer));
     },
-    wait: () => { page = page === null ? null : waits.shift() ?? page; return Promise.resolve(ok(RAN)); },
+    wait: () => { waited += 1; page = page === null ? null : waits.shift() ?? page; return Promise.resolve(ok(RAN)); },
     navigate: () => Promise.resolve(ok(true)),
     heard: () => 0, since: () => [], said: [], pictures: [], scripted: () => false,
   };
-  const did = await actsOn(deps)(steps, readingOf(first).look);
+  const did = await actsOn(deps)(steps, readingOf(o.basis ?? first).look);
   if (!did.ok) throw new Error(did.error);
-  return { did: did.value, sent };
+  return { did: did.value, sent, waits: waited };
 };
 const outcomes = (a: Acted): readonly string[] => a.receipts.map((r) => r.outcome);
 const START: Page = { lines: ['Save', 'Delete'] };
@@ -89,10 +91,30 @@ describe('a batch of acts', () => {
     const route = { ...START, url: 'https://example.test/two' }, other = { lines: ['Welcome'], doc: 'two', url: 'https://example.test/three' };
     const { did } = await acted(START, [press('Save'), press('Delete'), press('Save')], { does: [[route, RAN], [other, RAN]] });
     expect(did.receipts.map((r) => r.events.map((e) => e.kind))).toEqual([['route'], ['page']]);
-    expect(did.page).toEqual({ full: true, lines: ['button "Welcome" [e_Welcome]'] });
+    expect(did.page).toEqual({ full: true, lines: ['button "Welcome" [e7]'] });
     // The same address loaded again is another document too.
     const again = await acted(START, [press('Save'), press('Delete')], { does: [[{ ...START, doc: 'two' }, RAN]] });
     expect(again.did.receipts.map((r) => r.events.map((e) => e.kind))).toEqual([['page']]);
+  });
+
+  it('gives up sooner on a text that does not come once the act has changed something', async () => {
+    const reads = async (does: Page): Promise<number> => (await acted(START, [press('Save', { expect: 'Stored' })], { does: [[does, RAN]] })).waits;
+    expect(await reads({ lines: [...START.lines, 'Saved'] })).toBeLessThan(await reads(START));
+  });
+
+  it('takes what a page moves by itself for no answer, and says so', async () => {
+    const clock = (time: number, more: readonly string[] = []): Page => ({ lines: [...START.lines, 'Clock', ...more], values: { Clock: String(time) }, moved: 'content' });
+    const ticking = Array.from({ length: 20 }, (_, i) => clock(i + 2));
+    const dead = await acted(clock(1), [press('Save'), press('Delete')], { basis: clock(0), waits: ticking });
+    expect(dead.did.receipts.map((r) => [r.outcome, r.note])).toEqual([['nothing changed', 'the page moves by itself']]);
+    const real = await acted(clock(1), [press('Save')], { basis: clock(0), waits: Array.from({ length: 20 }, (_, i) => clock(i + 2, ['Saved'])) });
+    expect(outcomes(real.did)).toEqual(['changed']);
+    // The row a late answer had moved before the act is the act's own when it moves once and stands.
+    const counted = await acted(clock(1), [press('Save')], { basis: clock(0), does: [[{ ...clock(2) }, RAN]], waits: [{ lines: [...START.lines, 'Clock'], values: { Clock: '2' } }] });
+    expect(outcomes(counted.did)).toEqual(['changed']);
+    const missed = await acted(clock(1), [press('Save', { expect: 'Stored' })], { basis: clock(0), waits: ticking });
+    expect(missed.did.receipts.map((r) => [r.outcome, r.note])).toEqual([['not as expected', 'the page moves by itself']]);
+    expect(missed.waits).toBeLessThan(8);
   });
 
   it('knows nothing of what a press on a drawn picture did, and goes on', async () => {

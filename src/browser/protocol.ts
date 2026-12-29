@@ -144,8 +144,9 @@ export const TAG = { fact: 'fact', shot: 'shot' } as const;
 const field = z.object({ ref: z.string(), role: z.string(), name: z.string(), value: z.string().optional(), typed: z.literal(true).optional() });
 export type Field = z.infer<typeof field>;
 /** What a snapshot asked `whole` says besides: every row past the caps too, its words uncut, and every field; the
- *  document, by an id of its own; and whether anything in it moved, scrolled or took the focus since it was last read. */
-const whole = { all: z.array(z.string()).optional(), fields: z.array(field).optional(), document: z.string().optional(), moved: z.literal(true).optional() };
+ *  document, by an id of its own; and what moved in it since it was last read: its
+ *  `place` (a scroll, the focus, a field's value, a route, a dialog), or only its `content`, which a clock does too. */
+const whole = { all: z.array(z.string()).optional(), fields: z.array(field).optional(), document: z.string().optional(), url: z.string().optional(), moved: z.enum(['place', 'content']).optional() };
 
 export const answer = z.discriminatedUnion('of', [
   /** `view` (T6): the viewport the boxes are in, in CSS pixels — what a crop for the eye is cut against. */
@@ -403,6 +404,9 @@ export const IDLE_MS = 500;
  *  their Flights run: the browser's share of a step is 30–175 ms; ours was ≥ `IDLE_MS` of silence per act. */
 export const SETTLE_FRAMES = 2;
 export const SETTLE_MS = 50;
+/** Whether a tab has no address yet: a new one, before it says where it goes. */
+export const isBlank = (url: string): boolean => url === '' || url === 'about:blank';
+
 /** An act the page has not answered at all is watched this long before its silence is taken for one: a list filled
  *  or a month drawn from a timer comes well after two still frames. */
 export const ANSWER_MS = 1300;
