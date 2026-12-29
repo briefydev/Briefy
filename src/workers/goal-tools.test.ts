@@ -148,6 +148,8 @@ describe('goal tools', () => {
     expect(goalInputOf({ claim: 7, app: 'dev.x', show: 'yes' })).toEqual({ goal: undefined, claim: undefined, url: undefined, app: 'dev.x', show: false });
     // The person asked to be shown (2026-09-24): only a real true brings the window to the front.
     expect(goalInputOf({ goal: 'g', show: true }).show).toBe(true);
+    // A goal that only reads is held to it, so only a real true says so.
+    expect([goalInputOf({ goal: 'g', reads: true }).reads, goalInputOf({ goal: 'g', reads: 'yes' }).reads]).toEqual([true, undefined]);
   });
 
   it.each([['browser_do', 'done'], ['browser_check', 'holds']])('%s hands the worker the screen’s words where the goal ended, as the chat gets them', async (name, line) => {
