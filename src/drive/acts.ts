@@ -11,6 +11,7 @@ import type { Acted, ActEvent, ActStep, FullLook, Outcome, Receipt } from './han
 import type { RunStep } from './plan.js';
 import { isPress } from './simulate.js';
 import { diffTrees } from './tree.js';
+import { waitsOf } from './waits.js';
 
 type Moved = Extract<Answer, { of: 'snapshot' }>['moved'];
 /** The page as it is now: the look without its words, the tab and the document it is of, and what moved in
@@ -148,26 +149,29 @@ const answeredBy = (r: Receipt, step: ActStep): Receipt => (r.events.some((e) =>
 
 export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook) => Promise<Result<Acted, string>>) => {
   let restless: Restless = null;
+  const waits = waitsOf();
   /** What is said of a wait that was not over in its time. */
   const late = (w: Result<Ended, string> | null, said: string): readonly string[] => (w?.ok === true && w.value.error !== '' ? [said] : []);
   /** The page read once it has answered: again after another document came, which is given its own time to load. */
   const settledAfter = async (s: ActStep, before: Reading): Promise<Result<{ readonly after: Reading; readonly notes: readonly string[] }, string>> => {
     const idle = { signal: 'idle', timeoutMs: SETTLE_WAIT_MS } as const;
-    const waited = onlyReads(s) ? null : await d.wait(idle, s);
+    const waited = onlyReads(s) ? null : await waits.on('the page to settle', d.wait(idle, s));
     let after = await d.read();
     if (!after.ok) return after;
     if (after.value.tabId === before.tabId && isSamePage(before, after.value)) return ok({ after: after.value, notes: late(waited, 'the page was still moving when it was read') });
-    const loaded = await d.wait(idle, null);
+    const loaded = await waits.on('the new page to load', d.wait(idle, null));
     after = await d.read();
     return after.ok ? ok({ after: after.value, notes: late(loaded, 'the new page was still loading when it was read') }) : after;
   };
   /** How a watch for a text stands: the rounds in a row the page stood still, and those it moved by itself. */
   type Watch = { readonly seen: Seen; readonly still: number; readonly moving: number };
   const nextRound = async (s: ActStep, w: Watch): Promise<Result<Watch, string>> => {
+    const book = waits.from();
     await d.wait(comingOf(s, w.seen), s);
     const after = await d.read();
     if (!after.ok) return after;
     const { moved } = after.value, isStill = moved === undefined || isOwn(restless, w.seen.after, after.value, moved);
+    book(`the expected text, the page ${isStill ? 'standing still' : 'still moving'}`);
     return ok({ seen: { ...w.seen, after: after.value, moved: mostMoved(w.seen.moved, moved) }, still: isStill ? w.still + 1 : 0, moving: w.moving + (restless === null || moved === undefined ? 0 : 1) });
   };
   /** Whether a watched text will not come any more: the page stood still long enough, and has nothing in flight. A page
@@ -176,7 +180,7 @@ export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook)
     if (w.moving >= RESTLESS_ROUNDS) return true;
     if (w.still < (isAnswered(w.seen) ? ANSWERED_ROUNDS : STILL_ROUNDS)) return false;
     if (w.seen.after.moved !== undefined) return true;
-    const quiet = await d.wait({ signal: 'quiet', timeoutMs: BUSY_MS }, s);
+    const quiet = await waits.on('a request in flight', d.wait({ signal: 'quiet', timeoutMs: BUSY_MS }, s));
     return !quiet.ok || quiet.value.error === '';
   };
   /** The page read until what the act was to bring is there, or it is plain that it will not come. */
@@ -196,7 +200,7 @@ export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook)
     const left = new Set(rowsChanged(seen.before, seen.after).map(rowOf));
     let was = seen.after, moves = false;
     for (let n = 0; n < OWN_READS && (left.size > 0 || !moves); n += 1) {
-      await d.wait({ signal: 'quiet', timeoutMs: ROUND_MS }, s);
+      await waits.on('what the page moves by itself', d.wait({ signal: 'quiet', timeoutMs: ROUND_MS }, s));
       const now = await d.read();
       if (!now.ok) return { left, moves, now };
       for (const l of rowsChanged(was, now.value)) left.delete(rowOf(l));
@@ -263,6 +267,11 @@ export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook)
     return made(next?.step === 'dialog' ? [step, next] : [step], a);
   };
 
+  const timed = async (a: At): Promise<One> => {
+    const { did, slow } = await waits.timed(() => one(a)), [first, ...rest] = did.receipts;
+    return first === undefined || slow === undefined ? did : { ...did, receipts: [{ ...first, slow }, ...rest] };
+  };
+
   /** What the reader is shown: every line of another page, else what changed among the listed ones and how much of the
    *  rest did. */
   const shown = (basis: FullLook, look: FullLook, { full }: { readonly full: boolean }): Acted['page'] => {
@@ -279,7 +288,7 @@ export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook)
     const receipts: Receipt[] = [];
     let now = first.value, lost: string | undefined, ends = false;
     while (receipts.length < steps.length && !ends) {
-      const did = await one({ steps, at: receipts.length, basis, before: now });
+      const did = await timed({ steps, at: receipts.length, basis, before: now });
       receipts.push(...did.receipts);
       ({ now, ends, lost } = { lost: undefined, ...did });
     }

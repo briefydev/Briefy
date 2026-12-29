@@ -68,7 +68,7 @@ export type ActEvent =
 
 /** `said`: what the step answered, such as the value of code run in the page. `note`: what else the reader needs, such
  *  as a screen still moving when the wait ended. */
-export type Receipt = Outcome & { readonly step: ActStep; readonly events: readonly ActEvent[]; readonly said?: string | undefined; readonly note?: string | undefined };
+export type Receipt = Outcome & { readonly step: ActStep; readonly events: readonly ActEvent[]; readonly said?: string | undefined; readonly note?: string | undefined; /** How long a slow act took and what for, for the log alone. */ readonly slow?: string | undefined };
 
 /** A look with every visible text and control value on the screen in `all`, uncut, its frames and open shadow roots
  *  among them and never what a password field holds: what code checks a claim against. `kept.lines` is what the reader
