@@ -117,6 +117,8 @@ export const proofOf = (first: FullLook): Proof => {
     return fresh.some((t) => holds(taken, t)) ? null : `${quoted(fresh)} stands only in a field you filled yourself, which does not show that it was taken`;
   };
   const refused = (done: Done, o: Open): string | null => {
+    // Every text is missing there, and the lines are not the site's.
+    if (look.unread === true && (before !== null || done.gone.length > 0)) return 'this page cannot be read, so it proves nothing: open a page that shows what came of it';
     const now = textOf(look.all), missing = done.shows.filter((t) => !holds(now, t));
     // A goal that only read may rest on a page it has left.
     const unread = before === null ? missing.filter((t) => !holds(everSeen(), t)) : missing;
