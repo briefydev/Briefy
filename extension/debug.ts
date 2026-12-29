@@ -6,9 +6,8 @@
 // hand needs pass (`CDP_DOMAINS`): never the browser's cookies, storage or network.
 import type { Answer } from '../src/browser/protocol.js';
 import { wakeIfHidden } from './awake.js';
-import { hasDebugger } from './can.js';
 import { earFor } from './heard.js';
-import { attachFor } from './trusted.js';
+import { attachedOn } from './trusted.js';
 
 /** `CDP_DOMAINS` in `protocol.ts`, which the worker cannot import: the contract test holds the two the same. */
 const DOMAINS: readonly string[] = ['Input', 'DOM', 'Page', 'Runtime'];
@@ -32,10 +31,8 @@ const heard = (tabId: number, wait: { readonly event: string; readonly ms: numbe
 /** One command on the tab's debugger, and the event waited for with it. */
 export const debugCall = async (tabId: number, method: string, params: Params, wait: { readonly event: string; readonly ms: number } | undefined): Promise<Answer> => {
   if (!DOMAINS.includes(method.split('.')[0] ?? '')) return { of: 'error', code: 'refused', text: `${method} is not a hand's` };
-  // Firefox and Safari carry no debugger: the hands are the Chrome family's, and the daemon is told so.
-  if (!hasDebugger()) return { of: 'error', code: 'no debugger', text: 'this browser has no debugger for Briefy\'s hands — the Chrome family has' };
-  const failed = await attachFor(tabId);
-  if (failed !== '') return { of: 'error', code: 'no debugger', text: failed };
+  const failed = await attachedOn(tabId);
+  if (failed !== null) return failed;
   // A hidden page's own timers may stand still, and code run in it with them; after a restart no read has woken it yet.
   // The attach comes first: a page stopped by a dialog answers nothing until that is heard.
   if (method.startsWith('Runtime.')) await wakeIfHidden(tabId);

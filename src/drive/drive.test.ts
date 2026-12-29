@@ -300,6 +300,27 @@ describe('browser goal cancellation', () => {
     expect(landedAt(caller)).toBeUndefined();
   });
 
+  it('says at a stop that code still running may go on in the page', async () => {
+    const r = rig({ page: page(), plans: [{ steps: [{ step: 'code', js: 'await saves()', does: 'reads' }] }] }), stop = new AbortController(), caller = 'cancel-code', answer = Promise.withResolvers<Result<Answer, string>>();
+    const link: Backend = { ...r.link, ask: (call, o) => {
+      if (call.type !== 'cdp' || call.params?.['awaitPromise'] !== true) return r.link.ask(call, o);
+      stop.abort();
+      return answer.promise;
+    } };
+    const goals = goalsOn({ ...r.deps, link: () => link, caller, mode: 'browse', zoom: null, looks: null, signal: stop.signal });
+    expect(await goals.do('read List', ask().start)).toEqual(err(`${TURN_STOPPED} · the code Briefy started may go on in the page`));
+    const gone = ok<Answer>({ of: 'cdp', result: { result: { value: { is: 'gone' } } }, event: null });
+    // The code has not answered yet, and the next goal gets its turn.
+    await inTurn(caller, () => Promise.resolve());
+    answer.resolve(gone);
+    // The next goal in the tab finds another page there, and nothing is kept of the code.
+    const cdp = vi.fn(() => Promise.resolve(gone)), next: Backend = { ...r.link, ask: (call, o) => (call.type === 'cdp' ? cdp() : r.link.ask(call, o)) };
+    for (const left of [1, 1]) {
+      expect(await openTab(next, ask().start)).not.toHaveProperty('value.left');
+      expect(cdp).toHaveBeenCalledTimes(left);
+    }
+  });
+
   it.each(['do', 'check', 'read'] as const)('passes %s cancellation into the page wait and frees the caller lane', async (kind) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const r = rig({ page: page(), plans: [] });

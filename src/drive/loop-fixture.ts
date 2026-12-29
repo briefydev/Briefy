@@ -21,7 +21,7 @@ export type Page = { url: string; lines: string[]; readonly pays?: readonly stri
 /** What the page does with one act: it may change `page`, and says what it saw. */
 export type OnAct = (s: ActStep, page: Page) => (Outcome & Partial<Pick<Receipt, 'events'>>) | undefined;
 /** A move, or `late`: no answer came in time. */
-export type Script = { /** The browser reports what its pages save. */ readonly reportsFiles?: () => boolean; /** The acts that reached the goal before. */ readonly kept?: Kept; /** What the page has done by the time it is read again. */ readonly settled?: (page: Page) => void; readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
+export type Script = { /** What became of code an earlier goal left on the page. */ readonly left?: string; /** The browser reports what its pages save. */ readonly reportsFiles?: () => boolean; /** The acts that reached the goal before. */ readonly kept?: Kept; /** What the page has done by the time it is read again. */ readonly settled?: (page: Page) => void; readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
 
 const refsIn = (line: string, page: Page): readonly Ref[] => {
   const [, role = '', name = '', ref = '', value] = LINE.exec(line) ?? [];
@@ -49,6 +49,7 @@ export const played = async (script: Script): Promise<Played> => {
     run: () => Promise.resolve(err('the loop sends acts')),
     facts: () => [],
     close: () => undefined,
+    ...(script.left === undefined ? {} : { left: script.left }),
     downloaded: () => script.downloaded ?? [],
     reportsFiles: () => script.reportsFiles?.() === true,
     look: () => { script.settled?.(page); return Promise.resolve(ok(lookOf(page))); },
