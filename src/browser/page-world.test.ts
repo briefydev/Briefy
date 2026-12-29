@@ -830,6 +830,20 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['paid', true], ['shown', true], ['wordy', true], ['late', true]]);
 }, 120_000);
 
+const rowsPage = fixturePage('Rows', '<main><div class="row"><span>11 items</span> <button>Archive</button></div><div class="row"><span>4 items</span> <button>Archive</button></div></main>');
+onHost('a row is said by the words that stand beside it now', async () => {
+  const groups = await onStand('page-rows', () => serveApp({ routes: { '/rows': rowsPage } }), (s, chrome, f) => [
+    ['rows', async () => {
+      const { tab, page } = await openedFixture(s, chrome, `${f.origin}/rows`, 'rows');
+      const near = async (): Promise<string[]> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value.kept.refs.filter((r) => r.name === 'Archive').map((r) => r.look?.near ?? ''); };
+      const read = async (): Promise<readonly string[][]> => [await near(), await evaluate(chrome, page, `document.querySelector('.row').remove()`).then(near)];
+      expect(await read().finally(() => { tab.close(); })).toEqual([['11 items', '4 items'], ['4 items']]);
+      return held([['a row is said by the words beside it now', true]]);
+    }],
+  ]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true]]);
+}, 120_000);
+
 const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <p id="count">0 items</p>
 <label>City <input id="city"></label><button id="ask">Remove</button> <a href="/next">Next</a>
 <div id="track" style="position:relative;width:400px;height:20px;background:#ddd"><div id="thumb" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10" style="position:absolute;left:32px;width:16px;height:20px;background:#333"></div></div></main>`, `window.added = 0;
