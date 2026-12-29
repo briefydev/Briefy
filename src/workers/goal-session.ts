@@ -3,12 +3,12 @@
 import { BROWSER_GOAL } from '../browser/words.js';
 import { err, tryCatch, type Result } from '../core/result.js';
 import type { Conversing } from '../drive/goal.js';
-import { goalTalk, type TalkDeps } from '../drive/talk.js';
+import { goalTalk, openingOf, type TalkDeps } from '../drive/talk.js';
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
 import type { Move } from '../drive/move.js';
 import type { Store } from '../memory/store.js';
 import { claudeChatProvider } from '../providers/claude-chat.js';
-import { EMPTY_USAGE, type Effort, type Provider, type StreamEvent } from '../providers/types.js';
+import { EMPTY_USAGE, type Dispatch, type Effort, type Provider, type StreamEvent } from '../providers/types.js';
 
 /** `model`: null for the CLI's own default. `effort`: null for a model that takes none. */
 type GoalOn = { readonly model: string | null; readonly effort: Effort | null };
@@ -37,27 +37,87 @@ type Deps = {
   readonly binary: () => string | null;
   readonly cwd: string;
   readonly store: Pick<Store, 'addUsage'>;
-  readonly open?: (o: Opening & GoalOn & { readonly binary: string; readonly cwd: string }) => Provider;
+  /** Whether the machine has room for a session that waits for the next goal. */
+  readonly roomy: () => boolean;
+  readonly open?: (o: Opening & Place) => Provider;
+  readonly spare?: Spare;
 };
+type Place = GoalOn & { readonly binary: string; readonly cwd: string };
+
+/** How long a session waits for the next goal before it is given back. */
+const IDLE_MS = 300_000;
+type Kept = { readonly key: string; readonly session: Provider; readonly serve: (dispatch: Dispatch) => void; readonly idle: NodeJS.Timeout };
+type Spare = {
+  /** The session that waits, where it was opened for just this and still runs. */
+  readonly take: (key: string) => Pick<Kept, 'session' | 'serve'> | null;
+  readonly keep: (key: string, open: (dispatch: Dispatch) => Provider) => void;
+};
+/** One session at most that is ready for the next goal. It has seen no page and no goal. */
+export const spareSession = (): Spare => {
+  let kept: Kept | null = null;
+  const drop = (): void => {
+    const was = kept;
+    kept = null;
+    if (was === null) return;
+    clearTimeout(was.idle);
+    void tryCatch(() => was.session.close());
+  };
+  return {
+    take: (key) => {
+      const was = kept;
+      if (was?.key !== key || was.session.gone?.() === true) { drop(); return null; }
+      clearTimeout(was.idle);
+      kept = null;
+      return was;
+    },
+    keep: (key, open) => {
+      drop();
+      let to: Dispatch = () => Promise.resolve(err('no goal has started'));
+      const session = open((...call) => to(...call)), idle = setTimeout(drop, IDLE_MS);
+      idle.unref();
+      kept = { key, session, idle, serve: (dispatch) => { to = dispatch; } };
+    },
+  };
+};
+/** The daemon's one, for every folder it serves. */
+const SPARE = spareSession();
 
 const installed: NonNullable<Deps['open']> = ({ model, effort, ...o }) =>
   claudeChatProvider({ ...o, model: model ?? 'default', effort: effort ?? 'none', ...(effort === null ? { thinks: true as const } : {}), planChat: () => true, waits: true });
 
-export const goalSessions = (d: Deps): GoalSessions => ({
-  takes: (adapter) => adapter === ON_THE_LOGIN && d.binary() !== null,
-  hold: async ({ turnId, signal, model, effort }, work) => {
-    const unbooked: string[] = [];
-    const book = (end: StreamEvent | null): void => {
-      const saved = d.store.addUsage({ taskId: null, workerId: 'browser-goal', path: `chat-browse:${turnId}`, role: 'chat', ...usedBy(end), askedModel: model });
-      if (!saved.ok) unbooked.push(`cannot count chat browse usage: ${saved.error.message}`);
-    };
-    const converse: Conversing['converse'] = async () => {
-      const binary = d.binary();
-      if (binary === null) return err('the CLI that drives a browser goal is not installed any more');
-      const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool: BROWSER_GOAL, model: model ?? 'default', signal, book, open: (o) => (d.open ?? installed)({ ...o, model, effort, binary, cwd: d.cwd }) })));
-      return opened.ok ? opened : err(opened.error.message);
-    };
-    const result = await work({ ...workerDrive(), converse });
-    return unbooked[0] === undefined ? result : err(unbooked[0]);
-  },
-});
+export const goalSessions = (d: Deps): GoalSessions => {
+  const spare = d.spare ?? SPARE, open = d.open ?? installed;
+  const sessionAt = (place: Place, o: Opening): Provider => {
+    const waited = spare.take(JSON.stringify(place));
+    if (waited === null) return open({ ...o, ...place });
+    waited.serve(o.dispatch);
+    return waited.session;
+  };
+  /** The next goal's session, opened as this one ends: a user who sent one browser goal often sends another. */
+  const ready = async (on: GoalOn): Promise<void> => {
+    const binary = d.binary();
+    if (binary === null || !d.roomy()) return;
+    const place = { ...on, binary, cwd: d.cwd };
+    await tryCatch(async () => { spare.keep(JSON.stringify(place), (dispatch) => open({ ...openingOf(BROWSER_GOAL), dispatch, ...place })); return Promise.resolve(); });
+  };
+  return {
+    takes: (adapter) => adapter === ON_THE_LOGIN && d.binary() !== null,
+    hold: async ({ turnId, signal, model, effort }, work) => {
+      const unbooked: string[] = [];
+      const book = (end: StreamEvent | null): void => {
+        const saved = d.store.addUsage({ taskId: null, workerId: 'browser-goal', path: `chat-browse:${turnId}`, role: 'chat', ...usedBy(end), askedModel: model });
+        if (!saved.ok) unbooked.push(`cannot count chat browse usage: ${saved.error.message}`);
+      };
+      const converse: Conversing['converse'] = async () => {
+        const binary = d.binary();
+        if (binary === null) return err('the CLI that drives a browser goal is not installed any more');
+        const place = { model, effort, binary, cwd: d.cwd };
+        const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool: BROWSER_GOAL, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, o) })));
+        return opened.ok ? opened : err(opened.error.message);
+      };
+      const result = await work({ ...workerDrive(), converse });
+      await ready({ model, effort });
+      return unbooked[0] === undefined ? result : err(unbooked[0]);
+    },
+  };
+};

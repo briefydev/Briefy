@@ -304,6 +304,8 @@ export type Provider = {
   /** Stops the model in the running turn, which is still read to its end, so what it used is said. Aborting `stream`
    *  loses that. Absent on a path that cannot. */
   readonly finish?: () => Promise<void>;
+  /** Whether the session behind it has ended by itself, so that nothing can be asked of it. */
+  readonly gone?: () => boolean;
   /** Set where the model thinks at a level its own CLI holds: with none chosen here, it is told none. */
   readonly ownEffort?: true;
   /** …and it is sent the word you chose, which it fits itself to the levels its CLI lists. */
