@@ -830,6 +830,31 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['paid', true], ['shown', true], ['wordy', true], ['late', true]]);
 }, 120_000);
 
+const rowsPage = fixturePage('Rows', `<style>#menu ul { display: none; margin: 0 } #menu:hover ul { display: block }</style><main>
+<div id="menu" style="display:inline-block"><button>Export</button><ul><li><button onclick="document.querySelector('#as').textContent = 'as SVG'">As SVG</button></li></ul></div> <p id="as">not exported</p>
+<div class="row"><span>11 items</span> <button>Archive</button></div><div class="row"><span>4 items</span> <button>Archive</button></div></main>`);
+onHost('a menu that styles open under the pointer opens for a hover, and a row is said by the words beside it now', async () => {
+  const groups = await onStand('page-rows', () => serveApp({ routes: { '/': rowsPage } }), (s, chrome, f) => [['rows', async () => {
+    const { tab, page, initial } = await openedFixture(s, chrome, f.origin, 'rows');
+    const read = async (): Promise<void> => {
+      const rows = async (): Promise<string[]> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value.kept.refs.filter((r) => r.name === 'Archive').map((r) => r.look?.near ?? ''); };
+      expect(await rows()).toEqual(['11 items', '4 items']);
+      await evaluate(chrome, page, `document.querySelector('.row').remove()`);
+      expect(await rows()).toEqual(['4 items']);
+
+      const over = await tab.act([{ step: 'hover', ref: initial.value.kept.refs.find((r) => r.name === 'Export')?.ref ?? '' }], initial.value);
+      if (!over.ok) throw new Error(over.error);
+      const item = over.value.look.kept.refs.find((r) => r.name === 'As SVG')?.ref ?? '';
+      expect([over.value.receipts.map((r) => r.outcome), item === '']).toEqual([['changed'], false]);
+      const pressed = await tab.act([{ step: 'click', ref: item, expect: 'as SVG' }], over.value.look);
+      expect(pressed.ok ? pressed.value.receipts.map((r) => r.outcome) : pressed.error).toEqual(['expected']);
+    };
+    await read().finally(() => { tab.close(); });
+    return held([['the menu opens and the row says its own words', true]]);
+  }]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => sample.ok)).toEqual([true]);
+}, 120_000);
+
 const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <p id="count">0 items</p>
 <label>City <input id="city"></label><button id="ask">Remove</button> <a href="/next">Next</a>
 <div id="track" style="position:relative;width:400px;height:20px;background:#ddd"><div id="thumb" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10" style="position:absolute;left:32px;width:16px;height:20px;background:#333"></div></div></main>`, `window.added = 0;
