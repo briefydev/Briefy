@@ -279,7 +279,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   const stop = (): Promise<void> => stopping ??= (async () => {
     quiet();
     await closeInOrder([
-      () => closeWorkers(workers), () => late?.review.drain(), () => late?.goals.whenIdle?.(), () => late?.road.drain(),
+      () => booted.browse?.sessions?.stop(), () => closeWorkers(workers), () => late?.review.drain(), () => late?.goals.whenIdle?.(), () => late?.road.drain(),
       dropAsker, async () => { if (o.db === ':memory:') await dropGoalCheckouts(store); },
     ], 'attachment shutdown failed');
   })();
