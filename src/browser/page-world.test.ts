@@ -413,7 +413,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect([await panel.read(focused), await panel.read(RING)]).toEqual(['high', false]);
       expect(await panel.read(EFFORT)).toEqual(['High', 'Auto Low Medium [High] Xhigh Max', 'This CLI decides which of these its model takes']);
       expect(await panel.read(`document.querySelector('#model').ariaLabel`)).toBe('Cursor answers at effort High. Choose another model or effort');
-      expect(chat.calls.filter((c) => c.method === 'settings.set').map((c) => c.params)).toEqual([{ line: '/effort high' }]);
+      expect(chat.calls.filter((c) => c.method === 'settings.set').map((c) => c.params)).toEqual([{ effort: 'high' }]);
       await panel.close();
       front = ok(daemon.client);
       return held([['the panel shows the project\'s effort and chooses another', true]]);

@@ -27,6 +27,8 @@ export type First = {
   readonly env?: (home: string) => Readonly<Record<string, string>>;
   /** Whether the user has answered if the hook may go in. Asks them where they have not and there is an `ask`. */
   readonly settles?: (ask: Ask | null) => Promise<boolean>;
+  /** The same asked with another question of the CLI's, on one card: its words there, and the answer kept. */
+  readonly joins?: { readonly says: string; readonly keeps: (said: 'yes' | 'no') => Promise<boolean> };
   /** Puts the hook where the CLI looks for it, outside the session's folder, or says why it is not there. */
   readonly enters?: () => Promise<Result<Pick<Lent, 'close'>, string>>;
   /** The CLI takes an `ask` for a refusal, so Briefy asks on its own card while the hook waits. Its hook may name a call by

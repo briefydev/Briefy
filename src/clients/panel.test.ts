@@ -68,10 +68,9 @@ const atEffort = async (front: string, word: string, answers: Readonly<Record<st
   const p = await seated(() => Promise.resolve(ok(c.client)));
   return {
     c, p, effort: (): unknown => p.said.findLast((m) => m['type'] === 'models')?.['effort'],
-    /** Kept, and said by the event given. */
-    to: async (next: string, e: Stamped = { type: 'settings.changed', what: '/effort', ...stamp }): Promise<void> => {
+    to: async (next: string): Promise<void> => {
       word = next;
-      c.emit(e);
+      c.emit({ type: 'settings.changed', what: '/effort', ...stamp });
       await tick();
     },
   };
@@ -512,17 +511,16 @@ describe('panelDoor', () => {
     // Nothing but a level: the words after it could agree to what is billed.
     p.speak({ type: 'effort', word: 'fast yes' });
     await tick();
-    expect(c.calls.filter((x) => x.method === 'settings.set' || x.method === 'turn.run').map((x) => x.params)).toEqual([{ line: '/effort high' }]);
+    expect(c.calls.filter((x) => x.method === 'settings.set' || x.method === 'turn.run').map((x) => x.params)).toEqual([{ effort: 'high' }]);
   });
 
-  it('says a level chosen while an answer runs as the next line’s, and shows it before the question it raised is answered', async () => {
+  it('says a level chosen while an answer runs as the next line’s, and as in force once the answer ends', async () => {
     const answered = Promise.withResolvers<unknown>();
     const { c, p, effort, to } = await atEffort('acme:cli', 'high', { 'settings.set': answered.promise });
     c.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp });
     p.speak({ type: 'effort', word: 'low' });
-    await to('low', { type: 'question.asked', questionId: 'q2', text: 'Fast mode?', options: ['yes', 'no'], ...stamp });
+    await to('low');
     expect(effort()).toMatchObject({ on: 'low', next: 'low' });
-    expect(p.said).toContainEqual({ type: 'line', text: 'Fast mode?', options: ['yes', 'no'], questionId: 'q2' });
     c.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp });
     await tick();
     expect(effort()).toMatchObject({ on: 'low' });

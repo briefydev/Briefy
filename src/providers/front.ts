@@ -3,6 +3,7 @@
 // by one of its models, and stands for the newest of that line its family offers (task row 63).
 import type { Candidate } from './index.js';
 import { COMPAT } from './catalog.js';
+import { onChoiceCard, type CardDoor } from './choice-card.js';
 import { KEYS, keyRows, type KeySpec } from './keys.js';
 import { calledOf, lineOf, rowsCalled } from './models.js';
 import { offlineCandidate } from './offline.js';
@@ -11,6 +12,7 @@ import { asAdapterId, runsNoWorker, splitIdentity } from '../workers/adapter.js'
 import { frontPays, noChatSaid, tasksOnly, unavailableCliChats } from './index.js';
 import { CHAT_ON_KEY, CHAT_UNCHOSEN, PLAN_CHAT_SETUP } from './logins.js';
 export { cliInstallation, planInstallation } from './cli-bins.js';
+export { answersChoice } from './choice-card.js';
 export { calledOf, rowsCalled } from './models.js';
 
 type Preference = { readonly id: string; readonly reason: string };
@@ -210,9 +212,6 @@ const asked = (rows: readonly Candidate[], said: Asked): { readonly asks: string
   const before = said.before === undefined ? '' : ` ${said.before.short} is the one you chose before.`;
   return { asks: `${said.noCli ? 'No installed CLI can chat here. ' : ''}Which model should provide chat for this repo?${before}${bills}`, more: said.noCli ? '' : more };
 };
-/** A row's option on the card: its short name, or its id where another row shares that name. */
-const labelOf = (c: Candidate, rows: readonly Candidate[]): string => (rows.some((r) => r !== c && r.short === c.short) ? c.id : c.short);
-
 type ChatConsent = {
   readonly answer: () => string;
   readonly save: (answer: 'keep' | 'move') => Promise<void>;
@@ -242,11 +241,10 @@ const keepableChat = (candidate: Candidate | undefined, offered: readonly Candid
  *  `chat` supplies the live global keep/move answer and today's candidates separately from exact CLI rows.
  *  Its setter must reject failed writes and keep the same identity across repos, so they share a pending card.
  *  The startup caller owns config, listing and which rows /use offers. */
-export const cliChoice = (o: Selection & {
+export const cliChoice = (o: Selection & CardDoor & {
   readonly saved: () => string | undefined;
   readonly preferred: () => string | null;
   readonly ready: () => Promise<void>;
-  readonly ask: (text: string, options: readonly string[]) => Promise<string>;
   readonly select: (id: string) => Promise<Result<string, string>>;
   readonly chat?: ChatConsent;
   /** A model lent to the chat for a while, by its row's id, or null (`key-door.ts lend`). */
@@ -324,21 +322,22 @@ export const cliChoice = (o: Selection & {
     const before = o.chat?.answer() === 'move' || o.lent?.() === o.preferred() ? null : o.preferred();
     return before === null ? undefined : available.find((c) => c.id === before && ownModel(c.id));
   };
+  const chosen = async (id: string): Promise<Result<string, string>> => {
+    // `keep` said while the card stood (`/settings chat keep` runs at once): the pick would be written as the kept
+    // chat's own choice, over the one it had. The line is sent again, and acts on the word.
+    const problem = choiceProblem(o) ?? (o.chat?.answer() === 'keep' ? 'Your chat choice changed while choosing; send your line again.' : null);
+    if (problem !== null) return err(problem);
+    const selected = await select(id);
+    if (selected.ok && choiceProblem(o) === null) answered = selected;
+    return selected;
+  };
   /** The card that asks what chats. Of the CLIs alone where one is here: a key lists many models, and one of them can
    *  share its short name with a CLI's row — your own models are said to be in `/model`, where each stands under its
    *  heading. Where your own models are all there is, of them, and the card says what a key's model bills. */
   const askWhich = async (rows: readonly Candidate[], said: Asked): Promise<Result<void, string>> => {
-    const clis = rows;
     const { asks, more } = asked(rows, said);
-    const answer = await o.ask(`${asks}\n${await unavailableCliChats(said.noCli ? [] : clis.filter((c) => !ownModel(c.id)).map((c) => c.id))}${more}`, clis.map((c) => labelOf(c, clis)));
-    // `keep` said while this card stood (`/settings chat keep` runs at once): the pick would be written as the kept
-    // chat's own choice, over the one it had. The line is sent again, and acts on the word.
-    const problem = choiceProblem(o) ?? (o.chat?.answer() === 'keep' ? 'Your chat choice changed while choosing; send your line again.' : null);
-    if (problem !== null) return err(problem);
-    const id = clis.find((c) => labelOf(c, clis) === answer || c.id === answer)?.id ?? answer;
-    const selected = await select(id);
-    if (selected.ok && choiceProblem(o) === null) answered = selected;
-    return selectedReady(selected);
+    const text = `${asks}\n${await unavailableCliChats(said.noCli ? [] : rows.filter((c) => !ownModel(c.id)).map((c) => c.id))}${more}`;
+    return selectedReady(await onChoiceCard(o, { text, rows }, chosen));
   };
   const pick = async (): Promise<Result<void, string>> => {
     const saved = o.saved();

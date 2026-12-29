@@ -41,7 +41,7 @@ export const settingsHandlers = (b: Pick<Booted, 'bus' | 'folder' | 'repo' | 'st
   ['settings.get', async (_params, _signal, who) => ok(await readSettings({ setsOwnWork: await who?.() === 'here', chat: asYouIn(b.front.candidate), cwd: b.folder, repo: b.repo, store: b.store, tasks: b.tasks, fleet: b.front.settings.fleet }))],
   ['ownwork.set', taking(ownWorkParams, 'ownwork.set needs {own: sandbox|open|null, here?}', async (p, who) => (await who?.() === 'here' ? b.front.settings.ownWork(p) : err(OWN_WORK_HERE)))],
   ['settings.set', taking(settingsSetParams, 'settings.set needs {line} or {setting}', (p) => {
-    if ('setting' in p) return keptSaid(b.bus, p.here && b.repo !== '' ? b.repo : EVERY, p.setting);
+    if (!('line' in p)) return 'setting' in p ? keptSaid(b.bus, p.here && b.repo !== '' ? b.repo : EVERY, p.setting) : b.tasks.setEffort(p.effort, { askFast: false }).then((said) => { b.bus.emit({ type: 'settings.changed', what: '/effort' }); return ok(said); });
     const forgot = memoryIdOf(FORGET.exec(p.line.trim())?.[1] ?? '');
     if (forgot !== null) return b.curator.forget(forgot, { quiet: true });
     const [name = ''] = p.line.trim().split(/\s+/u);

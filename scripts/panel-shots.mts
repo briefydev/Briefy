@@ -175,7 +175,7 @@ const out = resolve(folder);
 mkdirSync(out, { recursive: true });
 
 const board = [boardRow(0, 'done'), boardRow(1, 'running'), { ...boardRow(2, 'done'), state: 'failed' }];
-const daemon: ScriptedClient = scriptedClient({ 'board.list': board, 'turn.cancel': true, get 'front.list'() { return fullList(on.front); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one. */ 'turn.run': Promise.withResolvers().promise });
+const daemon: ScriptedClient = scriptedClient({ 'board.list': board, 'turn.cancel': true, get 'front.list'() { return fullList(on.front); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one. */ 'front.select': Promise.withResolvers().promise });
 
 const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
   const scene = SCENES[name];
