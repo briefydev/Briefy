@@ -17,6 +17,8 @@ import { claudeExecutable } from './cli-bins.js';
 import type { StreamEvent } from './types.js';
 
 const TOOL = { shape: z.object({ go: z.string() }), description: 'Where to go next.', prompt: 'You drive a page.' };
+/** An entry the CLI lists for itself, which no model may call. */
+const RESERVED = 'DeferredToolPlaceholder';
 const request = z.object({ stream: z.boolean().optional(), tools: z.array(z.object({ name: z.string() }).loose()).default([]), messages: z.array(z.unknown()) });
 type Asked = z.infer<typeof request>;
 
@@ -50,7 +52,7 @@ onHost('reaches the goal’s one tool on the real CLI, call after call, with nob
     expect(await talk.say({ text: 'the page' })).toEqual(ok({ move: { go: 'step 1' } }));
     expect(await talk.say({ text: 'it changed' })).toEqual(ok({ move: { go: 'step 2' } }));
     // Its own tool is all the model is offered, and the second message reached it as that tool's result.
-    expect(asked[0]?.tools.map((t) => t.name)).toEqual(['mcp__briefy__next']);
+    expect(asked[0]?.tools.map((t) => t.name).filter((name) => name !== RESERVED)).toEqual(['mcp__briefy__next']);
     expect(JSON.stringify(asked[1]?.messages)).toContain('Message 2.\\nit changed');
   } finally {
     await talk.close();
