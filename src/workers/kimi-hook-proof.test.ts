@@ -49,6 +49,8 @@ provesHook('Briefy’s hook in a Kimi session, loaded from a plugin of its home'
 const TOLD_AT_START: readonly string[] = ['2.11.0'];
 /** The user's own Kimi, in their home. */
 const THEIRS = '.kimi-code';
+/** Where the user's own plugin notes each start of a session. */
+const STARTS = 'mine-started';
 /** Kimi on the user's own home, with Briefy's plugin in their list beside one of theirs. `tab`: whether Briefy started it. */
 const onTheirs = (mode: string, { tab }: { readonly tab: boolean } = { tab: true }): ProvenCli => ({
   ...KIMI,
@@ -61,7 +63,10 @@ const onTheirs = (mode: string, { tab }: { readonly tab: boolean } = { tab: true
       env: { ...(tab ? onOwnHome({ home: join(root, 'home'), facts }) : { KIMI_CODE_NO_AUTO_UPDATE: '1' }), ...onModel(model) },
       files: {
         [`${THEIRS}/plugins/installed.json`]: kimiPlugin(join(root, THEIRS)).put(list) ?? '',
-        'mine/kimi.plugin.json': JSON.stringify({ name: 'mine', version: '1.0.0', description: 'mine', hooks: [{ event: 'PreToolUse', command: `cat >/dev/null; touch '${join(root, 'mine-ran')}'`, timeout: 30 }] }),
+        'mine/kimi.plugin.json': JSON.stringify({ name: 'mine', version: '1.0.0', description: 'mine', hooks: [
+          { event: 'PreToolUse', command: `cat >/dev/null; touch '${join(root, 'mine-ran')}'`, timeout: 30 },
+          { event: 'SessionStart', command: `cat >/dev/null; echo started >>'${join(root, STARTS)}'`, timeout: 30 },
+        ] }),
         [trustOf(cwd, THEIRS)]: JSON.stringify({ root: cwd, trustedAt: 1 }),
         [`${THEIRS}/mcp.json`]: JSON.stringify({ mcpServers: { [STAND]: server } }),
       },
@@ -88,8 +93,13 @@ describe.each(RELEASES.versions)('a Kimi session with no sandbox (%s)', (version
     const { root, hooks, says, made } = run, home = join(root, 'home'), kimi = join(root, THEIRS), entry = kimiPlugin(kimi), env = { KIMI_CODE_HOME: kimi };
     const list = (): string => readFileSync(entry.file, 'utf8'), session = (): string => hooks.find((hook) => hook.hook_event_name === 'SessionStart')?.session_id ?? '';
     const row = (): Promise<string | null> => KIMI_OWN.hookOff({ env, home, session, heard: new Set(hooks.flatMap((hook) => (hook.hook_event_name === 'PreToolUse' ? [hook.tool_use_id ?? ''] : []))) });
-    // Kimi says nothing that a reload is over by: the line after it waits for a screen at rest.
-    const reloads = (): Promise<void> => { let typed = false; return says('/reload', () => { const was = typed; typed = true; return was; }); };
+    const starts = (): number => (existsSync(join(root, STARTS)) ? readFileSync(join(root, STARTS), 'utf8').split('\n').length : 0);
+    // A reload starts the session again, on the list as it is then. Kimi refuses one while a turn is ending, and it is typed again.
+    const reloads = async (): Promise<void> => {
+      const before = starts();
+      await says('/reload', () => starts() > before);
+      expect(starts(), run.told()).toBeGreaterThan(before);
+    };
     const calling = async (file: string): Promise<void> => { calls.push(cli.shell(`touch ${file}`)); await says('go', () => made(file)); };
     await proven(run, () => run.over() && made('one'));
     await writeConfig(paths.config, { hookIn: { kimi: 'yes' } });
