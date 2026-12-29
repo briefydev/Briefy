@@ -357,11 +357,12 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     }
   };
 
-  /** Whether a native box was called since the last look, the mark cleared either way. */
+  /** Whether a native box was called since the last look, the mark cleared either way. A document that has just come
+   *  has no root element yet. */
   const boxed = (): boolean => {
-    const was = document.documentElement.hasAttribute(BOX);
-    if (was) document.documentElement.removeAttribute(BOX);
-    return was;
+    const marked = document.querySelector(`:root[${BOX}]`);
+    marked?.removeAttribute(BOX);
+    return marked !== null;
   };
 
   const act = (s: Step, since: number, at: number): Promise<string | null> => {
@@ -385,20 +386,19 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     const observation = asLine(observations[s.ref]) ?? 'unobserved', m = mirror();
     return { step: Object.assign({}, s, { observation }), changed: (m === null ? null : byRef(s.ref, m, { guarded: true }, { ...s, observation })?.error) ?? choiceRefusal(s) };
   };
-  const run = async (steps: readonly Step[], observations: unknown): Promise<Answer> => {
+  const run = async (steps: readonly Step[], observations: unknown, at: { done: number; acts: boolean }): Promise<Answer> => {
     const from = facts.length;
-    let since = from, done = 0;
-    lastPress = null; boxed();
+    let since = from, done = 0; lastPress = null; boxed();
     for (const s of steps) {
       const { step, changed } = preflight(s, observations);
       if (changed !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${changed}`, facts: facts.slice(from), needsObservation: true };
       // Said before the step, so the worker knows which one left the page when this runner goes with it.
       void chrome.runtime.sendMessage({ type: 'stepped', done }).catch(() => undefined);
-      if (s.step !== 'wait' && s.step !== 'expect') { settle()?.acting(s.step); since = facts.length; }
+      if (s.step !== 'wait' && s.step !== 'expect') { at.acts = true; settle()?.acting(s.step); since = facts.length; }
       sent = false;
       const error = await act(step, since, done);
       if (error !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${error}`, facts: facts.slice(from), ...(wasSent() ? { sent: true } : {}), ...(await ignored(error, done)) };
-      done += 1;
+      at.done = done += 1;
       // A native box opened during the step (T40 row 4): the program ends here, and the batch with it.
       if (boxed()) break;
     }
@@ -408,7 +408,9 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (a: Answer) => void) => {
     if (!isRecord(m) || m['type'] !== 'run' || !Array.isArray(m['steps'])) return false;
     real = trust.real || m['real'] === true;
-    void run(m['steps'].filter(isStep), m['observations']).then(sendResponse);
+    const steps = m['steps'].filter(isStep), at = { done: 0, acts: false }, from = facts.length;
+    // An error of these scripts is an answer too, or the asker waits for nothing. An act begun by then may have reached the page.
+    void run(steps, m['observations'], at).then(sendResponse, (e: unknown) => { sendResponse({ of: 'run', done: at.done, error: `step ${String(at.done + 1)} ${steps[at.done]?.step ?? ''}: the page's script broke off: ${String(e)}`, facts: facts.slice(from), ...(at.acts ? { sent: true } : {}) }); });
     return true;
   });
 };
