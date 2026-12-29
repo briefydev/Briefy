@@ -11,7 +11,7 @@ import { catalog, listed } from '../providers/catalog.js';
 import { holdsPlan } from '../providers/chatgpt-plan.js';
 import { discoverAll, type Landed } from '../providers/discover.js';
 import { keyPaste } from '../providers/key-paste.js';
-import { keyNow, keyRows, keySource, keysChanged, useKeyRing, type KeyRow, type KeySpec } from '../providers/keys.js';
+import { goalYes, keyNow, keyRows, keySource, keysChanged, useKeyRing, type KeyRow, type KeySpec } from '../providers/keys.js';
 import { landOne, type Refresh } from './discovery.js';
 import type { Picks } from './model-moves.js';
 
@@ -49,7 +49,7 @@ export type KeyDoorDeps = Omit<Refresh, 'auth' | 'picks' | 'clock'> &
  *  eval, a test, the dry run — nor one on a store in memory. Says whether it was. */
 export const ownRing = (o: { readonly auth?: unknown; readonly db: string }, store: Pick<SecretStore, 'doorOf' | 'hasDoor'>, config: () => Config, save?: (patch: Partial<Config>) => Promise<void>): boolean => {
   if (o.auth !== undefined || o.db === ':memory:') return false;
-  useKeyRing({ sealed: (door) => store.doorOf(door), off: (vendor) => config().keys[vendor] === 'off', plan: () => holdsPlan(store), limits: { saved: config().keyLimits, keep: (keyLimits) => { void save?.({ keyLimits: { ...keyLimits } }); } } });
+  useKeyRing({ sealed: (door) => store.doorOf(door), off: (vendor) => config().keys[vendor] === 'off', plan: () => holdsPlan(store), goals: { saved: config().keyGoals, keep: (keyGoals) => { void save?.({ keyGoals: { ...keyGoals } }); } }, limits: { saved: config().keyLimits, keep: (keyLimits) => { void save?.({ keyLimits: { ...keyLimits } }); } } });
   return true;
 };
 
@@ -98,9 +98,7 @@ export const keyDoor = (d: KeyDoorDeps): KeyDoor => {
     },
     lent: () => lent?.id ?? null,
     because: () => {
-      const once = said;
-      said = null;
-      return once;
+      const once = said; said = null; return once;
     },
     keep: async (spec, key) => {
       const parsed = keyPaste(spec, key);
@@ -119,6 +117,7 @@ export const keyDoor = (d: KeyDoorDeps): KeyDoor => {
     forget: (spec) => {
       const gone = d.store.forgetDoor(spec.door);
       if (!gone.ok) return err(`${spec.name}: ${gone.error.message}`);
+      goalYes.takeBack(spec.vendor);
       keysChanged();
       told();
       if (gone.value) moved();
