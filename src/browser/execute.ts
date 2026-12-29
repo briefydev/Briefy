@@ -126,13 +126,13 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     }
     if (!snap.ok) return snap;
     // The page's own word, where no commit was heard: a look is never of a place without an address.
-    if (isBlank(url) || snap.value.unread !== undefined) url = snap.value.url ?? BLANK;
+    if (isBlank(url)) url = snap.value.url ?? BLANK;
     const page = eyed(snap.value.refs.some((ref) => ref.role === 'iframe') ? capped(snap.value, CAPS) : snap.value), took = trees.took(tabId, page);
-    return ok({ look: { ...took, text: '', title: '', where: url, ...wholeOf(page, took.kept), ...(page.unread === undefined ? {} : { unread: true as const }) }, tabId, document: page.document, moved: page.moved });
+    return ok({ look: { ...took, text: '', title: '', where: url, ...wholeOf(page, took.kept) }, tabId, document: page.document, moved: page.moved });
   };
   /** A look handed out: its refs are known from here. */
   const worded = async (l: FullLook): Promise<Result<FullLook, string>> => {
-    const words = l.unread === true ? ok({ text: l.kept.lines.join('\n'), title: '' }) : await wordsOf(l.kept.refs);
+    const words = await wordsOf(l.kept.refs);
     if (!words.ok) return words;
     for (const r of l.kept.refs) known.set(r.ref, r);
     return ok({ ...l, text: words.value.text, title: words.value.title });

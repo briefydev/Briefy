@@ -56,7 +56,7 @@ const BUSY_MS = 600;
 const VALUE_CHARS = 60;
 const HALF = 2;
 
-const PAGE_LOST = 'the page could not be read after it', PAGE_LEFT = 'the page left while it ran';
+const PAGE_LOST = 'the page could not be read after it';
 type Seen = { readonly before: Reading; readonly after: Reading; readonly events: readonly ActEvent[]; readonly moved: Moved; /** What moved is what the page moves by itself. */ readonly own?: true };
 const mostMoved = (a: Moved, b: Moved): Moved => (a === 'place' ? a : b ?? a);
 
@@ -238,20 +238,12 @@ export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook)
   };
   /** The hands went after the input did. */
   const lostAt = (step: ActStep, now: Reading, lost: string): One => ({ receipts: [{ outcome: 'unknown', why: PAGE_LOST, step, events: [] }], now, ends: true, lost });
-  /** The page after an act that broke off: one that has just come is given its time to load. */
-  const readAfter = async (before: Reading): Promise<Result<Reading, string>> => {
-    const after = await d.read();
-    if (!after.ok || after.value.tabId !== before.tabId || isSamePage(before, after.value)) return after;
-    await waits.on('the new page to load', d.wait({ signal: 'idle', timeoutMs: SETTLE_WAIT_MS }, null));
-    return d.read();
-  };
   /** An act that did not run through, with the page as it left it. */
   const stopped = async (step: ActStep, o: Pick<Receipt, 'note'> & Outcome, before: Reading, f: From): Promise<One> => {
     if (o.outcome === 'failed') return { receipts: [{ ...o, step, events: [] }], now: before, ends: true };
-    const after = await readAfter(before);
+    const after = await d.read();
     if (!after.ok) return lostAt(step, before, after.error);
-    const events = eventsOf(f, before, after.value), left = o.outcome === 'unknown' && events.some((e) => e.kind === 'page');
-    return { receipts: [{ ...o, ...(left ? { why: `${PAGE_LEFT} (${o.why})` } : {}), step, events, ...heardOf(d.said().slice(f.said)) }], now: after.value, ends: o.outcome !== 'nothing changed' };
+    return { receipts: [{ ...o, step, events: eventsOf(f, before, after.value), ...heardOf(d.said().slice(f.said)) }], now: after.value, ends: o.outcome !== 'nothing changed' };
   };
 
   const goTo = async (step: Extract<ActStep, { step: 'navigate' }>, before: Reading): Promise<One> => {

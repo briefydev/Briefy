@@ -93,7 +93,7 @@ const heard = (payload: string): { readonly fact: Fact } | { readonly stepped: n
 /** The tab's state as the wire tells it: the main frame, where it is, which step each frame's runner was on,
  *  the requests in flight. The frames' worlds, commits and loads are `Frames` (T38). `standing` (T40): the
  *  `dialog` step of the program under way, what the next box is answered with; `boxes`: how many have opened. */
-type State = { frame: string; url: string; stepped: Map<number, number>; requests: Map<string, { readonly url: string; readonly method: string }>; /** Why the last document did not come, in the browser's own word. */ failed: string; gone: boolean; standing: DialogStep | null; boxes: number };
+type State = { frame: string; url: string; stepped: Map<number, number>; requests: Map<string, { readonly url: string; readonly method: string }>; gone: boolean; standing: DialogStep | null; boxes: number };
 
 /** A native box heard on the tab (T40): said as it opens, answered on the session it opened on — the standing
  *  step's word, consumed, else its kind's default — and said again with the answer. */
@@ -116,18 +116,12 @@ const posted = (p: Params, n: number, s: State, pushed: TabDeps['pushed']): void
   if (h !== null && 'stepped' in h) s.stepped.set(n, h.stepped);
 };
 
-/** The browser's error page loaded, which has no script of ours to say so. */
-const errorLoaded = (method: string, s: State, f: Frames, pushed: TabDeps['pushed']): void => {
-  if (method === 'Page.loadEventFired' && f.isUnreachable(TOP)) pushed({ kind: 'loaded', data: { url: s.url } });
-};
-
 const listen = (d: TabDeps, s: State, f: Frames, sessionId: string): (() => void) =>
   d.cdp.on((method, p, session) => {
     if (session === undefined || !f.sessions.has(session)) return;
     f.heard(method, p, session);
     if (method === 'Runtime.bindingCalled' && p['name'] === POST) posted(p, typeof p['executionContextId'] === 'number' ? f.frameOfContext(session, p['executionContextId']) : TOP, s, d.pushed);
     if (method === 'Page.javascriptDialogOpening') void box(d, s, p, session);
-    if (session === sessionId) errorLoaded(method, s, f, d.pushed);
     if (session === sessionId) network(method, p, s, d.pushed);
   });
 
@@ -149,7 +143,6 @@ const network = (method: string, p: Params, s: State, pushed: (f: Fact) => void)
   }
   if (method === 'Network.loadingFailed') {
     s.requests.delete(id);
-    if (p['type'] === 'Document') s.failed = text(p['errorText']);
     pushed({ kind: 'network', data: { url: r.url, status: FAILED, method: r.method, type: 'other' } });
   }
 };
@@ -173,7 +166,7 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
   // A background tab draws no frame and reports itself hidden (measured: 0 frames in 500 ms); told it has
   // focus it draws at 60 and says visible — and the emulation outlives the documents the tab moves through.
   await call('Emulation.setFocusEmulationEnabled', { enabled: true });
-  const s: State = { frame: '', url: '', stepped: new Map(), requests: new Map(), failed: '', gone: false, standing: null, boxes: 0 };
+  const s: State = { frame: '', url: '', stepped: new Map(), requests: new Map(), gone: false, standing: null, boxes: 0 };
   const tree = await call('Page.getFrameTree');
   s.frame = isRecord(tree['frameTree']) && isRecord(tree['frameTree']['frame']) ? text(tree['frameTree']['frame']['id']) : '';
   s.url = isRecord(tree['frameTree']) && isRecord(tree['frameTree']['frame']) ? text(tree['frameTree']['frame']['url']) : '';
@@ -193,7 +186,7 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
   /** Until `read` holds, or `ms` pass, or the tab is gone. */
   const held = async (read: () => boolean, ms: number): Promise<boolean> => (await until(() => (s.gone ? 'gone' : read() ? 'yes' : null), ms)) === 'yes';
   /** The isolated world of the frame's document, once its scripts have run. */
-  const world = async (n: number): Promise<World | null> => ((await held(() => f.worldOf(n) !== null || f.isUnreachable(n), WORLD_WAIT_MS)) ? f.worldOf(n) : null);
+  const world = async (n: number): Promise<World | null> => ((await held(() => f.worldOf(n) !== null, WORLD_WAIT_MS)) ? f.worldOf(n) : null);
   /** An expression's value in a world, awaited when it is a promise; what it threw as the error. */
   const evaluate = async (expression: string, w: World): Promise<Result<unknown, string>> => {
     // With a person's gesture (2026-09-24): a script's click carries the activation a real one has, so the new tab a
@@ -221,29 +214,6 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
     if (!got.ok) return { of: 'error', code: n === TOP ? 'no tab' : 'no frame', text: got.error };
     const a = answer.safeParse(got.value);
     return a.success ? a.data : noAnswer(n);
-  };
-  /** What the browser says it shows where no script of ours answers: its error page, or a page that takes none. The
-   *  failure stands where the browser does not say. */
-  const unread = async (failure: Answer): Promise<Answer> => {
-    const got = await tryCatch(() => call('Page.getFrameTree')), tree = got.ok ? got.value['frameTree'] : null, at = isRecord(tree) ? tree['frame'] : null;
-    if (!isRecord(at)) return failure;
-    const isError = typeof at['unreachableUrl'] === 'string';
-    return { of: 'snapshot', refs: [], text: '', more: 0, url: text(at['unreachableUrl'], text(at['url'])), document: `unread ${text(at['loaderId'])}`, unread: isError ? s.failed || 'no reason given' : '' };
-  };
-  /** Whether the frame's document went for one that can be asked. */
-  const replaced = async (n: number, was: World): Promise<boolean> => (await held(() => f.worldOf(n) !== was, LEFT_GRACE_MS)) && (await world(n)) !== null;
-  const isUnanswered = (got: Answer): boolean => got.of === 'error' && (got.code === 'no tab' || got.code === 'no frame');
-  /** A question that changes nothing: one the document took with it as it left is asked of the document that came, once
-   *  that has loaded, for as long as a page is given to load. Whether it left is read off the frame's world, which every
-   *  document has its own of. */
-  const read = async (m: Asking, n: number = TOP): Promise<Answer> => {
-    const until = Date.now() + LOAD_WAIT_MS;
-    for (;;) {
-      const was = await world(n), got = await asked(m, n);
-      if (!isUnanswered(got)) return got;
-      if (was === null || Date.now() >= until || !(await replaced(n, was))) return n === TOP && m.type === 'snapshot' ? unread(got) : got;
-      await held(() => f.loadedAt(n) >= f.committedAt(n), LOAD_WAIT_MS);
-    }
   };
   /** The frame's next document, loaded: a commit after `since`, then its load — or false when none came. */
   const loaded = (n: number, since: number): Promise<boolean> => held(() => f.committedAt(n) > since && f.loadedAt(n) > since, LOAD_WAIT_MS);
@@ -344,7 +314,7 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
       stop();
       return went.ok ? { of: 'navigate', tabId: d.tabId, url } : errorOf(went.error, 'no tab');
     },
-    askMirror: read,
+    askMirror: asked,
     run,
     capture,
     press,

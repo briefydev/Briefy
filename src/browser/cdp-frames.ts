@@ -23,8 +23,6 @@ export type Frames = {
   readonly worldOf: (n: number) => World | null;
   /** The frame a context is, by session and context id — where a fact or a step came from. */
   readonly frameOfContext: (session: string, context: number) => number;
-  /** Whether the frame shows the browser's own error page, which takes no scripts. */
-  readonly isUnreachable: (n: number) => boolean;
   /** When the frame last committed a document, and when it last finished loading one. */
   readonly committedAt: (n: number) => number;
   readonly loadedAt: (n: number) => number;
@@ -109,7 +107,7 @@ export const createFrames = (d: Deps): Frames => {
       } else unreachable.delete(frameId);
       committed.set(n, Date.now());
       namedOnes.delete(n);
-      d.routed(n, text(p['frame']['unreachableUrl'], text(p['frame']['url'])));
+      d.routed(n, text(p['frame']['url']));
     }
     if (method === 'Page.frameStoppedLoading') loaded.set(numberOf(text(p['frameId'])), Date.now());
     if (method === 'Page.loadEventFired') loaded.set(TOP, Date.now());
@@ -129,7 +127,6 @@ export const createFrames = (d: Deps): Frames => {
     numberOf,
     worldOf: (n) => worlds.get(n) ?? null,
     frameOfContext,
-    isUnreachable: (n) => [...unreachable].some((frameId) => numbers.get(frameId) === n),
     committedAt: (n) => committed.get(n) ?? 0,
     loadedAt: (n) => loaded.get(n) ?? 0,
     named: async (n, evaluate) => {
