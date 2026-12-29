@@ -851,6 +851,21 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await waiting)).toBe('Chat choice cancelled');
   });
 
+  // The turn that starts late has no other event until then: its sender could neither name nor stop it.
+  it('names a line’s turn to its sender as the turn comes, before anything it waits for, and only a line sent under a name', async () => {
+    const a = choosing(), named: unknown[] = [];
+    a.h.bus.subscribe((e) => { if (e.type === 'turn.doing' && e.ref !== undefined) named.push([e.turnId, e.ref, e.before]); });
+    const waiting = a.front.run('why is the sky blue', { ref: 'line-1' });
+    await cardRaised(a);
+    expect(named).toEqual([['t1', 'line-1', true]]);
+    expect(a.front.cancel(undefined, 't1')).toBe(true);
+    await waiting;
+    void a.front.run('and the sea');
+    await cardRaised(a);
+    expect(named).toHaveLength(1);
+    a.front.cancel();
+  });
+
   it('ends a phone’s turn and runs none of its waiting lines once the phone is cut off, and no other line', async () => {
     const a = choosing(), phone = new AbortController(), other = new AbortController(), by = { door: 'remote', from: PHONE_FROM, sender: 'phone', signal: phone.signal } as const;
     const running = a.front.run('why is the sky blue', by);

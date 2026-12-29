@@ -18,6 +18,7 @@ import { pageOf } from '../core/fit.js';
 import { CAN, PANEL_CLIENT } from '../core/hello.js';
 import { senderWords } from '../core/relay.js';
 import { boardResult, statusResult, type BoardRow } from '../core/rpc.js';
+import { ownAnswer } from '../harness/ask.js';
 import { TERMINAL } from '../harness/landing.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
 import { card, outbound, type Outbound } from './outbound.js';
@@ -82,6 +83,8 @@ const TICKS = { ticks: true };
 
 /** A message with buttons, as the panel's wire spells one. */
 const line = (out: Outbound): ToPanel => ({ type: 'line', text: out.text, ...(out.options === undefined ? {} : { options: [...out.options] }), ...(out.several === true ? { several: true } : {}), ...(out.questionId === undefined ? {} : { questionId: out.questionId }) });
+type Question = Parameters<typeof card>[0] & { readonly taskId?: string | undefined };
+const asking = (q: Question): ToPanel => { const m = line(card(q, TICKS)); return m.type === 'line' && (q.taskId ?? '') !== '' ? { ...m, task: true } : m; };
 
 /** A line another sender typed (front-door E2: `briefy say`, an agent, the phone), as every panel draws it: in the
  *  daemon's voice under its sender's name, never as yours — a panel of any version reads `kind` and never `from`. */
@@ -93,7 +96,8 @@ export const panelOf = (e: Stamped): ToPanel | null => {
   if (e.type === 'turn.started') return startedOf(e);
   if (e.type === 'turn.delta') return { type: 'delta', turnId: e.turnId, text: e.text };
   if (e.type === 'turn.done') return { type: 'done', turnId: e.turnId };
-  if (e.type === 'question.answered') return { type: 'answered', questionId: e.questionId, answer: e.answer };
+  if (e.type === 'question.answered') return { type: 'answered', questionId: e.questionId, answer: e.answer, ...(ownAnswer(e.answer) ? {} : { closed: true }) };
+  if (e.type === 'question.asked') return asking(e);
   const out = outbound(e, TICKS);
   return out === null ? null : line(out);
 };
@@ -136,7 +140,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   const pending = async (): Promise<void> => {
     const status = await client.call('status');
     const read = status.ok ? statusResult.safeParse(status.value) : null;
-    for (const q of read?.success === true ? read.data.pending : []) tell(peer, line(card(q, TICKS)));
+    for (const q of read?.success === true ? read.data.pending : []) tell(peer, asking(q));
   };
   // A failure the **bus** will carry is not said here as well (`saidOnTheBus`): a turn that refused arrives as
   // `turn.error`, which `panelOf` already forwards as a line. Since a refused command became a `turn.error` too
@@ -161,8 +165,29 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     said('settings.set', set);
     return set.ok;
   });
+  /** Lines the panel named, by the turn that answers each. */
+  const refs = new Map<string, string>(), mine = new Set<string>();
+  const run = async ({ input, ref }: Extract<FromPanel, { type: 'turn' }>): Promise<void> => {
+    if (ref !== undefined) mine.add(ref);
+    const r = await runTurn(client, { input, ...(context === null ? {} : { context }), ...(ref === undefined ? {} : { ref }) });
+    if (ref === undefined) {
+      said('turn.run', r);
+      return;
+    }
+    mine.delete(ref);
+    tell(peer, { type: 'settled', ref, ...(r.ok || saidOnTheBus('turn.run', r.error) ? {} : { why: r.error }) });
+  };
+  /** A turn named by the panel's line, from its first event on. */
+  const naming = (e: Stamped): string | undefined => {
+    if (e.type === 'turn.doing' && e.ref !== undefined) refs.set(e.turnId, e.ref);
+    if (e.type === 'turn.doing' && e.ref !== undefined && mine.has(e.ref)) tell(peer, { type: 'begins', ref: e.ref, turnId: e.turnId });
+    if (e.type !== 'turn.started') return undefined;
+    const ref = refs.get(e.turnId);
+    refs.delete(e.turnId);
+    return ref;
+  };
   const receive = async (m: FromPanel): Promise<void> => {
-    if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));
+    if (m.type === 'turn') await run(m);
     else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer, ...(m.picked === undefined ? {} : { picked: m.picked }) }));
     else if (m.type === 'stop') await stop(m.turnId);
     else if (m.type === 'use') await use(m.id);
@@ -181,8 +206,8 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     }
     // Its line names no turn, so the end is said by id first.
     if (e.type === 'turn.error') tell(peer, { type: 'done', turnId: e.turnId });
-    const m = steps(e) ?? panelOf(e);
-    if (m !== null) tell(peer, m);
+    const ref = naming(e), m = steps(e) ?? panelOf(e);
+    if (m !== null) tell(peer, m.type === 'turn' && ref !== undefined ? { ...m, ref } : m);
     if (movesBoard(e) && board === null) rowsSoon();
     models.hear(e);
   });

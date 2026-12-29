@@ -137,7 +137,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** What the front's model says it is doing, which is not its answer (task row 81): its vendor's preamble ("I'll check
    *  the board first"). The status row's words while the turn runs; gone with the turn, so never persisted, replayed
    *  or relayed (`LIVE_EVENTS`). */
-  z.object({ type: z.literal('turn.doing'), turnId: z.string(), text: z.string(), /** What the line waits for before its turn starts: Briefy's words, not the model's; '' once that is over. */ before: z.literal(true).optional() }),
+  z.object({ type: z.literal('turn.doing'), turnId: z.string(), text: z.string(), /** What the line waits for before its turn starts: Briefy's words, not the model's; '' where nothing holds it. */ before: z.literal(true).optional(), /** The name its sender gave the line, as its turn comes (`turn.run`). */ ref: z.string().optional() }),
   /** The front's, a plain row of the conversation. */
   z.object({ type: z.literal('turn.unmodeled'), turnId: z.string(), ...plain }),
   /** A picture sent with a chat line, or given back by the call `callId`, as a PNG; without `png`, `undrawn` says why a terminal is not given it. Turn ids

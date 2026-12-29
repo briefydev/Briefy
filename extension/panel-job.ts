@@ -19,9 +19,34 @@ export const jobIn = (p: unknown): { readonly job?: Job } => {
   return { job: { site: p['site'], sites: sites.length === 0 ? [p['site']] : sites, ms: p['ms'], steps: p['steps'].filter(isStep), ...(typeof p['tab'] === 'number' ? { tab: p['tab'] } : {}), ...(typeof p['earlier'] === 'number' ? { earlier: p['earlier'] } : {}), ...nowIn(p['now']), ...(isEnd(p['end']) ? { end: p['end'] } : {}) } };
 };
 
+/** A number and its unit stay on one line. */
+const of = (n: number, unit: string): string => `${String(n)}\u00a0${unit}`;
 const lasted = (ms: number): string => {
   const s = Math.floor(ms / MS_PER_S), min = Math.floor(s / S_PER_MIN);
-  return min === 0 ? `${String(s)} s` : `${String(min)} min ${String(s % S_PER_MIN)} s`;
+  return min === 0 ? of(s, 's') : `${of(min, 'min')} ${of(s % S_PER_MIN, 's')}`;
+};
+/** The time since a moment, which runs on by itself; it stands still from null on, and once it has left the page. */
+export const clockOf = (): { readonly node: HTMLElement; readonly from: (began: number | null) => void } => {
+  const node = made('span', 'clock');
+  let began: number | null = null, ticking: ReturnType<typeof setInterval> | null = null;
+  const stops = (): void => {
+    if (ticking !== null) clearInterval(ticking);
+    ticking = null;
+  };
+  const draw = (): void => { if (began !== null) node.textContent = lasted(Math.max(0, Date.now() - began)); };
+  const tick = (): void => {
+    if (node.isConnected) draw();
+    else stops();
+  };
+  return {
+    node,
+    from: (at) => {
+      began = at;
+      draw();
+      if (at === null) stops();
+      else ticking ??= setInterval(tick, MS_PER_S);
+    },
+  };
 };
 const plural = (n: number, what: string): string => `${String(n)} ${what}${n === 1 ? '' : 's'}`;
 
@@ -54,24 +79,16 @@ type Shown = { readonly job: Job; /** When the panel heard it. */ readonly at: n
 export type JobBox = { readonly box: HTMLElement; readonly draw: (shown: Shown) => void };
 
 export const jobBox = (): JobBox => {
-  const box = made('div', 'job'), head = made('div', 'jobhead'), site = made('b'), clock = made('span', 'clock'), show = made('button', 'show', 'Show tab');
+  const box = made('div', 'job'), head = made('div', 'jobhead'), site = made('b'), clock = clockOf(), show = made('button', 'show', 'Show tab');
   const more = made('button', 'earlier'), list = made('ol'), heard = must('heard');
   const fold = made('details'), summary = made('summary'), whole = made('ol');
-  let shown: Shown | null = null, all = false, told = '', tab: number | undefined, ticking: ReturnType<typeof setInterval> | null = null;
+  let shown: Shown | null = null, all = false, told = '', tab: number | undefined;
   show.type = 'button';
   more.type = 'button';
   show.hidden = true;
-  head.append(site, clock, show);
+  head.append(site, clock.node, show);
   fold.append(summary, whole);
 
-  const stops = (): void => {
-    if (ticking !== null) clearInterval(ticking);
-    ticking = null;
-  };
-  const tick = (): void => {
-    if (shown === null || !box.isConnected) stops();
-    else clock.textContent = lasted(shown.job.ms + Math.max(0, Date.now() - shown.at));
-  };
   /** Offered only where this browser holds the tab as one of Briefy's. */
   const offer = (tabId: number | undefined): void => {
     if (tabId === tab) return;
@@ -98,7 +115,7 @@ export const jobBox = (): JobBox => {
   const running = (now: Shown): void => {
     if (!box.classList.contains('running')) box.replaceChildren(head, more, list);
     site.textContent = now.job.site;
-    clock.textContent = lasted(now.job.ms + Math.max(0, Date.now() - now.at));
+    clock.from(now.at - now.job.ms);
     offer(now.job.tab);
     drawList(now);
     const current = list.querySelector('[data-state="running"], [data-state="user"]')?.textContent ?? '';
@@ -120,8 +137,7 @@ export const jobBox = (): JobBox => {
       if (live) running(now);
       else over(now);
       box.classList.toggle('running', live);
-      if (live) ticking ??= setInterval(tick, MS_PER_S);
-      else stops();
+      if (!live) clock.from(null);
     },
   };
 };

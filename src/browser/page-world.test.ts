@@ -466,7 +466,9 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await untilMs(() => daemon.calls.some((c) => c.method === 'question.answer'), SETTLE_MS);
       expect(daemon.calls.filter((c) => c.method === 'question.answer').map((c) => c.params)).toEqual([{ questionId: 'q1', answer: 'yes' }]);
       daemon.emit({ type: 'question.answered', questionId: 'q1', answer: 'yes', ...fromDaemon });
-      await panel.until(`document.querySelector('.took')?.textContent === '→ yes' && [...document.querySelectorAll('.answers button')].every((b) => b.disabled)`);
+      await panel.until(`document.querySelector('.took')?.textContent === 'You chose: yes' && document.querySelector('.answers') === null`);
+      // The question stays readable behind a press.
+      expect(await panel.read(`(() => { const asked = document.querySelector('.asked'), was = asked.checkVisibility(); document.querySelector('.took').click(); return [was, asked.checkVisibility()]; })()`)).toEqual([false, true]);
 
       // One card that takes several: a press ticks or unticks and sends nothing, and the last button sends the ticked.
       daemon.emit({ type: 'question.asked', questionId: 'q2', text: 'which checks?', options: ['lint', 'types', 'unit, fast'], several: true, ...fromDaemon });
@@ -588,6 +590,51 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       return held([['a reply is drawn from its Markdown as it streams, and a page’s words stay words', true]]);
     }],
+    ['panel sent', async () => {
+      let answer = (): void => undefined;
+      const late = scriptedClient({ 'board.list': [], 'front.list': modelList('acp:cursor'), 'question.answer': {}, 'turn.cancel': true, get 'turn.run'() { return new Promise((r) => { answer = () => { r({}); }; }); } });
+      front = ok(late.client);
+      const panel = await onModels(chrome);
+      const say = (text: string): Promise<unknown> => panel.read(`(() => { ${typedIn(text)}; document.querySelector('#send').click(); })()`);
+      const refs = (): readonly unknown[] => late.calls.filter((c) => c.method === 'turn.run').map((c) => (typeof c.params === 'object' && c.params !== null && 'ref' in c.params ? c.params.ref : ''));
+      const begins = (turnId: string, at: number): void => { late.emit({ type: 'turn.doing', turnId, text: '', before: true, ref: String(refs()[at]), ...fromDaemon }); };
+      const shows = (want: readonly string[]): Promise<void> => panel.until(`JSON.stringify([...document.querySelectorAll('#lines .you, #lines .asked, #lines .took, #lines .words, #lines .briefy')].filter((n) => n.checkVisibility()).map((n) => n.textContent)) === ${JSON.stringify(JSON.stringify(want))}`);
+      await say('joo');
+      // Nothing came back yet: the line stands, and what is under way beneath it with its time.
+      await shows(['joo', 'Starting Cursor']);
+      expect(await panel.read(`/^\\d+\u00a0s$/u.test(document.querySelector('.step .clock').textContent)`)).toBe(true);
+      await untilMs(() => refs().length === 1, SETTLE_MS);
+      begins('l1', 0);
+      await panel.until(`document.querySelector('#stop').checkVisibility()`);
+      // A question before the turn stands over what goes on, and folds once answered.
+      late.emit({ type: 'question.asked', questionId: 'c1', text: 'Use Cursor here?\nIt can run code.', options: ['Use it', 'Not now'], ...fromDaemon });
+      await shows(['joo', 'Use Cursor here?']);
+      late.emit({ type: 'question.answered', questionId: 'c1', answer: 'Use it', ...fromDaemon });
+      await shows(['joo', 'You chose: Use it', 'Starting Cursor']);
+      // A second line, the same words: it waits, and neither is drawn twice.
+      await say('joo');
+      await shows(['joo', 'You chose: Use it', 'Starting Cursor', 'joo', 'Waiting for the answer before it']);
+      late.emit({ type: 'turn.started', turnId: 'l1', kind: 'chat', input: 'joo', ...fromDaemon });
+      await shows(['joo', 'You chose: Use it', 'Waiting for Cursor', 'joo', 'Waiting for the answer before it']);
+      late.emit({ type: 'turn.thinking', turnId: 'l1', tokens: 0, ended: false, ...fromDaemon });
+      await shows(['joo', 'You chose: Use it', 'Thinking', 'joo', 'Waiting for the answer before it']);
+      late.emit({ type: 'turn.delta', turnId: 'l1', text: 'Hi.', ...fromDaemon });
+      late.emit(turnDone('l1'));
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo', 'Starting Cursor']);
+      // Stop reaches a turn that has not begun, and a line that is over with none leaves nothing running.
+      await untilMs(() => refs().length === 2, SETTLE_MS);
+      begins('l2', 1);
+      await panel.until(`document.querySelector('#stop').checkVisibility()`);
+      await panel.read(`document.querySelector('#stop').click()`);
+      await untilMs(() => late.calls.some((c) => c.method === 'turn.cancel'), SETTLE_MS);
+      expect(late.calls.findLast((c) => c.method === 'turn.cancel')?.params).toEqual({ turnId: 'l2' });
+      answer();
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo']);
+      expect(await panel.read(`document.querySelector('#send').checkVisibility()`)).toBe(true);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['a line sent stands at once, says what it waits for, and is its turn’s own line', true]]);
+    }],
     ['panel goal', async () => {
       const panel = await listed(chrome);
       const shows = (want: unknown): Promise<void> => panel.until(`JSON.stringify(${JOB}) === ${JSON.stringify(JSON.stringify(want))}`);
@@ -599,7 +646,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       daemon.emit({ type: 'tool.called', turnId: 'g1', callId: 'g', name: 'browser', input: { do: 'find it' }, ...fromDaemon });
       goal({ now: { text: 'Getting ready' } });
       await shows(['app.example', null, [['running', 'Getting ready']]]);
-      await panel.until(`['26 s', '27 s', '28 s'].includes(document.querySelector('.clock').textContent)`);
+      await panel.until(`['26\u00a0s', '27\u00a0s', '28\u00a0s'].includes(document.querySelector('.clock').textContent)`);
 
       const six = [step(1, 'done'), step(2, 'failed', 'Something else was in front of it'), ...[3, 4, 5].map((n) => step(n, 'done')), step(6, 'unknown')];
       goal({ steps: [...six, step(7, 'running'), step(8, 'running')] });
@@ -632,9 +679,9 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       goal({ steps: six, ms: 43_000, sites: ['app.example', 'pay.example'], end: 'done' });
       const ENDED = `[document.querySelector('.job summary').textContent, document.querySelector('.job ol').checkVisibility()]`;
       await panel.until(`document.querySelector('.job summary') !== null`);
-      expect(await panel.read(ENDED)).toEqual(['6 steps on app.example and pay.example, 43 s', false]);
+      expect(await panel.read(ENDED)).toEqual(['6 steps on app.example and pay.example, 43\u00a0s', false]);
       await panel.read(`document.querySelector('.job summary').click()`);
-      expect(await panel.read(ENDED)).toEqual(['6 steps on app.example and pay.example, 43 s', true]);
+      expect(await panel.read(ENDED)).toEqual(['6 steps on app.example and pay.example, 43\u00a0s', true]);
       daemon.emit({ type: 'turn.delta', turnId: 'g1', text: 'Found it.', ...fromDaemon });
       await panel.until(`[...document.querySelectorAll('.line.briefy')].at(-1).textContent === 'Found it.'`);
       expect(await panel.read(`document.querySelector('.job').getBoundingClientRect().bottom <= [...document.querySelectorAll('.line.briefy')].at(-1).getBoundingClientRect().top`)).toBe(true);
@@ -647,7 +694,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.until(`document.querySelectorAll('.job.running').length === 1`);
       daemon.emit({ type: 'turn.error', turnId: 'g2', message: 'interrupted', stopped: true, ...fromDaemon });
       await panel.until(`document.querySelectorAll('.job.running').length === 0`);
-      expect(await panel.read(`[...document.querySelectorAll('.job summary')].slice(1).map((i) => i.textContent)`)).toEqual(['1 step on app.example, 1 min 5 s', 'Did not finish on app.example: 0 steps, 5 s']);
+      expect(await panel.read(`[...document.querySelectorAll('.job summary')].slice(1).map((i) => i.textContent)`)).toEqual(['1 step on app.example, 1\u00a0min 5\u00a0s', 'Did not finish on app.example: 0 steps, 5\u00a0s']);
       await panel.close();
       return held([['a goal shows its steps as they go, offers its tab, and folds into one line', true]]);
     }],
@@ -722,7 +769,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel', true], ['reply', true], ['panel goal', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

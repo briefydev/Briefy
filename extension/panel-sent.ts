@@ -1,0 +1,116 @@
+// The lines the user sent whose turn has not begun: each stands in the chat from the press, with what is under way beneath
+// it, and becomes its turn's own line and reply once the daemon says that the turn began.
+import type { ToPanel } from '../src/browser/protocol.js';
+import type { Line, Lines } from './panel-lines.js';
+import type { Stop } from './panel-stop.js';
+
+type Sent = { readonly ref: string; readonly input: string; readonly reply: Line; turnId?: string; /** The connection it went out on is gone. */ cut?: true; /** The card it waits on, and since when. */ asked?: { readonly id: string; readonly at: number } };
+type Options = { readonly lines: Lines; readonly stop: Stop; /** Who answers, as the model's list names them. */ readonly agent: () => string | undefined; /** Whether a turn is under way. */ readonly busy: () => boolean };
+
+export type Sents = {
+  /** Draws the line and gives the name it goes out under. */
+  readonly send: (input: string) => string;
+  readonly begins: (ref: string, turnId: string) => void;
+  /** The reply of the line a begun turn answers, or null where the user sent none like it here. */
+  readonly takes: (m: Extract<ToPanel, { type: 'turn' }>) => Line | null;
+  /** Answered or refused: one whose turn never began waits no longer. */
+  readonly settled: (ref: string, why: string | undefined) => void;
+  /** An older daemon refused the line sent first. */
+  readonly refused: () => void;
+  /** The line a card of the chat holds up, if any: the card goes over what stands under it. */
+  readonly holds: (questionId: string) => Line | undefined;
+  readonly answered: (questionId: string) => void;
+  /** The turns under way changed. */
+  readonly redraw: () => void;
+  readonly cutOff: () => void;
+};
+
+/** A command, by how the line begins: no agent starts for it. */
+const isCommand = (input: string): boolean => input.startsWith('/') || input.startsWith('!');
+
+export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
+  let sents: Sent[] = [], named = false;
+  const waiting = (): readonly Sent[] => sents.filter((s) => s.cut !== true);
+  const redraw = (): void => {
+    for (const [i, s] of waiting().entries()) {
+      const behind = i > 0 || (busy() && s.turnId === undefined);
+      if (s.reply.behind === behind) continue;
+      s.reply.behind = behind;
+      lines.redraw(s.reply);
+    }
+  };
+  const drop = (s: Sent): void => {
+    sents = sents.filter((x) => x !== s);
+    delete s.reply.sent;
+    delete s.reply.asks;
+  };
+  const over = (s: Sent, why?: string): void => {
+    drop(s);
+    if (s.turnId !== undefined) stop.ended(s.turnId);
+    s.reply.open = false;
+    if (why !== undefined) s.reply.text = `Not sent: ${why}`;
+    lines.redraw(s.reply);
+    redraw();
+  };
+  const byRef = (ref: string | undefined): Sent | undefined => sents.find((s) => s.ref === ref);
+  return {
+    send: (input) => {
+      const ref = crypto.randomUUID(), by = isCommand(input) ? undefined : agent();
+      const reply: Line = { who: 'briefy', text: '', open: true, sent: true, behind: busy() || waiting().length > 0, since: Date.now(), ...(by === undefined ? {} : { by }) };
+      lines.push({ who: 'you', text: input });
+      lines.push(reply);
+      sents.push({ ref, input, reply });
+      return ref;
+    },
+    begins: (ref, turnId) => {
+      named = true;
+      const s = byRef(ref);
+      if (s === undefined || s.cut === true) return;
+      s.turnId = turnId;
+      stop.runs(turnId, s.input);
+      redraw();
+    },
+    takes: (m) => {
+      const s = m.ref !== undefined ? byRef(m.ref) : m.kind === 'event' ? undefined : waiting().find((x) => x.turnId === undefined && x.input === m.input);
+      if (s === undefined) return null;
+      drop(s);
+      s.reply.open = true;
+      return s.reply;
+    },
+    settled: (ref, why) => {
+      named = true;
+      const s = byRef(ref);
+      if (s !== undefined) over(s, why);
+    },
+    refused: () => {
+      const [first] = waiting();
+      if (!named && first !== undefined) over(first);
+    },
+    holds: (questionId) => {
+      const [first] = waiting();
+      if (first === undefined || first.reply.behind === true) return undefined;
+      first.asked ??= { id: questionId, at: Date.now() };
+      first.reply.asks = true;
+      lines.redraw(first.reply);
+      return first.reply;
+    },
+    answered: (questionId) => {
+      const s = sents.find((x) => x.asked?.id === questionId);
+      if (s?.asked === undefined) return;
+      // The time is Briefy's, without the user's own.
+      s.reply.since = (s.reply.since ?? s.asked.at) + Date.now() - s.asked.at;
+      delete s.asked;
+      delete s.reply.asks;
+      lines.redraw(s.reply);
+    },
+    redraw,
+    cutOff: () => {
+      for (const s of waiting()) {
+        // Its turn may still begin, and names it then.
+        s.cut = true;
+        s.reply.open = false;
+        lines.redraw(s.reply);
+      }
+    },
+  };
+};

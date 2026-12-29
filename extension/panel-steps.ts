@@ -3,22 +3,31 @@
 // the daemon's, set as text.
 import type { Job } from '../src/core/job.js';
 import { made } from './page.js';
-import { jobBox, rowOf } from './panel-job.js';
+import { clockOf, jobBox, rowOf } from './panel-job.js';
 
 export type Step = { readonly callId: string; readonly state: string; readonly text: string; /** How far a long one is. */ readonly now?: string; /** How its browser goal stands. */ readonly job?: Job; /** When that was heard. */ readonly at?: number };
 /** `now`: what the turn is at between its steps; it is no step and leaves no line. `worded`: its reply has words. */
-type Course = { readonly steps: readonly Step[]; readonly now: string; readonly open: boolean; readonly worded: boolean };
+type Course = { readonly steps: readonly Step[]; readonly now: string; readonly open: boolean; readonly worded: boolean; readonly sent: boolean; readonly behind: boolean; readonly asks: boolean; readonly by: string | undefined; readonly since: number | undefined };
 export type Steps = { readonly box: HTMLElement; readonly draw: (course: Course) => void };
 
 /** What stands where nothing else says that the turn goes on. */
 const AT_WORK = 'Working on it';
 
 type Group = { readonly key: string; readonly list: boolean; readonly steps: Step[]; now: string };
-/** What the turn is at where no step of it runs, or nothing. */
-const between = ({ steps, now, open, worded }: Course): string => {
-  if (!open) return '';
-  return now !== '' || worded || steps.some((s) => s.state === 'running') ? now : AT_WORK;
+/** What is waited for while nothing came yet. */
+const awaited = ({ sent, behind, by }: Course): string => {
+  if (sent && behind) return 'Waiting for the answer before it';
+  return by === undefined ? AT_WORK : `${sent ? 'Starting' : 'Waiting for'} ${by}`;
 };
+/** What the turn is at where no step of it runs, or nothing. */
+const between = (c: Course): string => {
+  // A card up over it says what it waits for.
+  if (!c.open || c.asks) return '';
+  if (c.now !== '' || c.worded || c.steps.some((s) => s.state === 'running')) return c.now;
+  return c.steps.length > 0 ? AT_WORK : awaited(c);
+};
+/** Since when nothing came yet, no word and no step. */
+const quietSince = ({ steps, worded, since }: Course): number | null => (steps.length > 0 || worded ? null : since ?? null);
 /** The steps as they are drawn: those beside each other in one list, and each browser goal by itself. */
 const groupsOf = (course: Course): readonly Group[] => {
   const groups: Group[] = [], at = between(course);
@@ -34,14 +43,15 @@ const groupsOf = (course: Course): readonly Group[] => {
   return groups;
 };
 
-type Part = { readonly node: HTMLElement; readonly draw: (group: Group, o: { readonly open: boolean }) => void };
+type Part = { readonly node: HTMLElement; readonly draw: (group: Group, course: Course) => void };
 const listPart = (): Part => {
-  const box = made('details', 'steps'), count = made('summary'), list = made('ul');
+  const box = made('details', 'steps'), count = made('summary'), list = made('ul'), clock = clockOf();
   let running = false;
   box.append(count, list);
   return {
     node: box,
-    draw: ({ steps, now }, { open }) => {
+    draw: ({ steps, now }, course) => {
+      const { open } = course, since = now === '' ? null : quietSince(course);
       // Folded as the turn ends, and from then on as the user left it.
       if (open !== running) box.open = open;
       running = open;
@@ -49,7 +59,10 @@ const listPart = (): Part => {
       count.textContent = `${String(steps.length)} step${steps.length === 1 ? '' : 's'}`;
       // A call its turn ended on never said how it went, and no longer runs.
       const rows = steps.map((s) => rowOf(!open && s.state === 'running' ? 'left' : s.state, { did: open && s.now !== undefined && s.now !== '' ? `${s.text}, ${s.now}` : s.text }));
-      list.replaceChildren(...rows, ...(now === '' ? [] : [rowOf('running', { did: now })]));
+      const at = rowOf('running', { did: now });
+      clock.from(since);
+      if (since !== null) at.firstElementChild?.append(clock.node);
+      list.replaceChildren(...rows, ...(now === '' ? [] : [at]));
     },
   };
 };

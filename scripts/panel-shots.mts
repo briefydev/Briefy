@@ -105,6 +105,16 @@ const listOpen = (p: { readonly press: (selector: string) => Promise<void> }): P
 const SIX = `document.querySelectorAll('#models [data-word]').length === 6`;
 const saidIs = (part: string): string => `document.querySelector('#effort-said')?.textContent.includes(${JSON.stringify(part)}) === true`;
 
+type Page = { readonly read: (expression: string) => Promise<unknown>; readonly until: (expression: string) => Promise<void> };
+/** A line sent whose turn has not begun. */
+const sentLine = async (p: Page): Promise<void> => {
+  await p.read(`(() => { const field = document.querySelector('#input'); field.value = 'joo'; field.dispatchEvent(new Event('input')); document.querySelector('#send').click(); })()`);
+  await p.until(`document.querySelector('.step .clock') !== null`);
+};
+const firstUse = (): void => { daemon.emit({ type: 'question.asked', questionId: 'q9', text: 'Use Cursor in proj?\nCursor can then run code and change files here, by this project’s own settings.', options: ['Use Cursor', 'Not now'], ...stamp }); };
+/** The button as it stands where the tab is one of Briefy's; no tab here is. */
+const showsTab = async (p: Page): Promise<void> => { await p.read(`document.querySelector('.show').hidden = false`); };
+
 const SCENES: Readonly<Record<string, Scene>> = {
   'first-open': { until: `document.querySelector('#welcome').checkVisibility()` },
   card: { say: asking, until: `document.querySelectorAll('.answers button').length === 2` },
@@ -119,6 +129,10 @@ const SCENES: Readonly<Record<string, Scene>> = {
   stopping: { say: stepping, until: STEPS_UP, after: (p) => p.read(`document.querySelector('#stop').click()`) },
   'steps-folded': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true` },
   'steps-opened': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true`, after: (p) => p.read(`document.querySelector('.steps summary').click()`) },
+  sent: { say: standing('acp:cursor', 'high'), until: `document.querySelector('#model-name').textContent.startsWith('Cursor')`, after: (p) => sentLine(p) },
+  'sent-asked': { say: standing('acp:cursor', 'high'), until: `document.querySelector('#model-name').textContent.startsWith('Cursor')`, after: async (p) => { await sentLine(p); firstUse(); await p.until(`document.querySelector('.answers') !== null`); } },
+  'sent-answered': { say: standing('acp:cursor', 'high'), until: `document.querySelector('#model-name').textContent.startsWith('Cursor')`, after: async (p) => { await sentLine(p); firstUse(); daemon.emit({ type: 'question.answered', questionId: 'q9', answer: 'Use Cursor', ...stamp }); await p.until(`document.querySelector('.took') !== null`); } },
+  'goal-tab': { say: working({ site: 'a-very-long-name-of-a-booking-site-for-hotels.example', now: { text: 'Reading the page' } }), until: JOB_UP, after: showsTab },
   begun: { say: (c) => { c.emit({ type: 'turn.started', turnId: 'j1', kind: 'chat', input: 'And now?', ...stamp }); }, until: `document.querySelector('.course [data-state="running"]') !== null` },
   goal: { say: working({ now: { text: 'Reading the page' } }), until: JOB_UP },
   'goal-batch': { say: working({ steps: [...JOB_STEPS, { id: 'a', state: 'running', did: 'Pressing', what: 'Sort' }, { id: 'b', state: 'running', did: 'Pressing', what: 'Show results' }] }), until: JOB_UP },

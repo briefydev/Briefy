@@ -108,7 +108,7 @@ export const jobOn = ({ tell, hide }: JobTold, o: { readonly start: string; read
     },
     run: async (steps, basis) => {
       const batch = begin(steps, basis), ran = await h.run(steps, basis);
-      settle(batch, ran.ok ? upTo(ran.value.done, ran.value.error) : [{ state: 'unknown' }]);
+      settle(batch, ran.ok ? upTo(ran.value.done, ran.value.error) : steps.map(() => ({ state: 'unknown' })));
       say(DECIDING);
       return ran;
     },

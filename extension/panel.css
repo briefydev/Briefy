@@ -43,7 +43,10 @@ header h1 { flex: 1; }
 .line.card .answers { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .line.card .answers:empty { display: none; }
 .line.card .answers button { max-width: 100%; }
-.line.card .took { margin-top: var(--space-2); color: var(--strong); }
+.line.card.taken { padding-top: 0; border-top: 0; font-size: var(--size-small); color: var(--quiet); }
+.line.card.taken .asked { color: inherit; font-weight: inherit; }
+.line.card .took { width: fit-content; min-width: var(--target); min-height: var(--target); padding: var(--space-3) 0; list-style: none; cursor: pointer; overflow-wrap: anywhere; }
+.line.card .took::-webkit-details-marker { display: none; }
 
 .line.briefy > * { margin: 0 0 var(--space-2); }
 .line.briefy > :last-child { margin-bottom: 0; }
@@ -80,7 +83,8 @@ header h1 { flex: 1; }
 
 .jobhead { display: flex; align-items: baseline; gap: var(--space-2); }
 .jobhead b { min-width: 0; overflow: hidden; color: var(--strong); font-weight: var(--weight); text-overflow: ellipsis; white-space: nowrap; }
-.clock { flex: 1 0 auto; font-variant-numeric: tabular-nums; }
+.clock { flex: 1 0 auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.step .clock { margin-left: var(--space-2); }
 .job button { flex: none; min-height: 28px; padding: 0; background: none; border: 0; color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
 .job button, .job summary { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
 .job .show { color: var(--text); }

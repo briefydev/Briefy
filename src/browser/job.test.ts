@@ -85,6 +85,14 @@ describe('a browser goal as it goes', () => {
     ]);
   });
 
+  it('leaves every step of a script in doubt whose result never came', async () => {
+    const { told, hands } = await under();
+    const lost = jobOn({ tell: (j) => told.push(j), hide: (text) => text }, { start: START, theirs: () => true });
+    const opened = await lost.open(() => Promise.resolve(ok({ ...hands, run: () => Promise.resolve(err('the browser went away')) })));
+    if (opened.ok) await opened.value.run([{ step: 'click', ref: 'e2' }, { step: 'click', ref: 'e3' }], lookAt());
+    expect((told.at(-1)?.steps ?? []).slice(1).map((s) => s.state)).toEqual(['unknown', 'unknown']);
+  });
+
   it('never says what went into a password field, a kept login or a secret Briefy knows', async () => {
     const steps: readonly ActStep[] = [{ step: 'type', ref: 'e6', text: 'hunter2' }, { step: 'type', ref: 'e6', text: '', secret: 'password' }, { step: 'type', ref: 'e1', text: 'kept-word' }, { step: 'keys', text: '4' }, { step: 'type', ref: 'e6', text: 'hunter2' }];
     // The page lists what a field holds, and never for a password.

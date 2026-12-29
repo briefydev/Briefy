@@ -332,7 +332,7 @@ export type TabContext = z.infer<typeof tabContext>;
  *  chat's model by the id its row in `models` has, and `effort` the project's effort by its word there. */
 export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), proof: z.string() }),
-  z.object({ type: z.literal('turn'), input: z.string().min(1) }),
+  z.object({ type: z.literal('turn'), input: z.string().min(1), /** The panel's own name for the line. */ ref: z.string().min(1).optional() }),
   z.object({ type: z.literal('answer'), questionId: z.string(), answer: z.string(), /** Each answer ticked on a card that takes several. */ picked: z.array(z.string().min(1)).min(1).optional() }),
   z.object({ type: z.literal('context'), tabId: z.number(), context: tabContext.nullable() }),
   z.object({ type: z.literal('finished'), rows: z.number().int().positive() }),
@@ -366,10 +366,14 @@ export type PanelEffort = z.infer<typeof panelEffort>;
  *  stopped nothing; `rows` is the board, on hello and after every task event; `models` is what the chat can be on, on
  *  hello and whenever it changes, `next` naming a choice still waiting for the answers before it. */
 export const toPanel = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), /** The options are ticked, and sent together. */ several: z.literal(true).optional(), questionId: z.string().optional() }),
-  z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string() }),
+  z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), /** The options are ticked, and sent together. */ several: z.literal(true).optional(), questionId: z.string().optional(), /** A task asks it, not the chat. */ task: z.literal(true).optional() }),
+  z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string(), /** Closed with nobody's answer. */ closed: z.literal(true).optional() }),
   /** `stops`: this daemon takes a `stop` for the turn and says its end by id, however it ends. */
-  z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string(), stops: z.literal(true).optional() }),
+  z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string(), stops: z.literal(true).optional(), /** The line it answers, where this panel sent it under a name. */ ref: z.string().optional() }),
+  /** The line's turn came: a `stop` for it holds from here, before its `turn`. */
+  z.object({ type: z.literal('begins'), ref: z.string(), turnId: z.string() }),
+  /** A line sent under a name is answered, or was not taken and `why`. */
+  z.object({ type: z.literal('settled'), ref: z.string(), why: z.string().optional() }),
   z.object({ type: z.literal('delta'), turnId: z.string(), text: z.string() }),
   z.object({ type: z.literal('done'), turnId: z.string() }),
   z.object({ type: z.literal('step'), turnId: z.string(), callId: z.string(), state: z.string(), text: z.string(), now: z.string().optional(), job: job.optional(), joined: z.literal(true).optional() }),

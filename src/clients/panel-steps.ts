@@ -49,26 +49,42 @@ export const turnSteps = (): ((e: Stamped) => ToPanel | null) => {
     const call = callOf(e);
     if (call === undefined) return null;
     call.job = e.job ?? call.job;
+    // Its end is the last that is told of a turn that is over.
+    if (turns.get(e.turnId)?.over === true) turns.delete(e.turnId);
     return { ...stepOf(e, call), state: 'running', text: capital(call.doing), now: e.text };
   };
   const back = (e: Event<'tool.result'>): ToPanel | null => {
     const turn = turns.get(e.turnId), call = turn?.calls.get(e.callId);
     if (turn === undefined || call === undefined) return null;
     turn.calls.delete(e.callId);
+    if (turn.over && turn.calls.size === 0) turns.delete(e.turnId);
     return turn.over ? null : { ...stepOf(e, call), ...endedWords(e, call) };
   };
   const over = (turnId: string): void => {
-    const turn = turns.get(turnId) ?? { calls: new Map<string, Call>(), over: true };
+    const turn = turns.get(turnId);
+    if (turn === undefined) return;
     for (const [id, call] of turn.calls) if (call.job === undefined || call.job.end !== undefined) turn.calls.delete(id);
     turn.over = true;
-    turns.set(turnId, turn);
+    if (turn.calls.size === 0) turns.delete(turnId);
+  };
+  /** Said as it begins and as it ends, not at each count between. */
+  let thinking: string | null = null;
+  const thinks = (e: Event<'turn.thinking'>): ToPanel | null => {
+    const next = e.ended ? null : e.turnId;
+    if (next === thinking) return null;
+    thinking = next;
+    return { type: 'doing', turnId: e.turnId, text: e.ended ? '' : 'Thinking' };
+  };
+  const at = (e: Event<'turn.thinking' | 'turn.doing'>): ToPanel | null => {
+    if (e.type === 'turn.thinking') return thinks(e);
+    return e.before === true || e.text.trim() === '' ? null : { type: 'doing', turnId: e.turnId, text: e.text.trim() };
   };
   return (e) => {
     if (e.type === 'turn.started') turns.delete(e.turnId);
     if (e.type === 'tool.called') return called(e);
     if (e.type === 'tool.progress') return progressed(e);
     if (e.type === 'tool.result') return back(e);
-    if (e.type === 'turn.doing') return e.before === true || e.text.trim() === '' ? null : { type: 'doing', turnId: e.turnId, text: e.text.trim() };
+    if (e.type === 'turn.thinking' || e.type === 'turn.doing') return at(e);
     if (e.type === 'turn.done' || e.type === 'turn.error') over(e.turnId);
     return null;
   };
