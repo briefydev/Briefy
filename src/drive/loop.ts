@@ -140,7 +140,13 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
   /** Files that came since, which no act's receipt says: a download ends in its own time. */
   const known = new Set<string>();
   const unknown = (): readonly string[] => (hands.downloaded?.() ?? []).filter((path) => !known.has(path));
+  /** The model was told that it hears of each file, and nothing broke that so far. */
+  let hearsFiles = false;
   const arrived = (): void => {
+    if (hearsFiles && hands.reportsFiles?.() !== true) {
+      hearsFiles = false;
+      notes.say('The browser was away for a time. A file saved meanwhile was not reported, so do not answer that none was saved.');
+    }
     const receipts = new Set(s.made.flatMap(({ r }) => r.events.flatMap((e) => (e.kind === 'download' ? [e.path] : []))));
     for (const path of new Set(unknown())) {
       known.add(path);
@@ -159,7 +165,8 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
   const firstSaid = (): GoalSaid => {
     arrived();
     const made = notes.take(hands.where()).text;
-    return { text: goalSaid({ ask, reportsFiles: hands.reportsFiles?.() === true, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, ...(s.made.length === 0 ? {} : { made }) }) };
+    hearsFiles = hands.reportsFiles?.() === true;
+    return { text: goalSaid({ ask, reportsFiles: hearsFiles, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, ...(s.made.length === 0 ? {} : { made }) }) };
   };
   const goal = { reached: false };
   const took = (): readonly Took[] => [...tookOf(s.made.filter(({ changes }) => changes), s.flying), ...(goal.reached ? [] : triedOf(s.made))];

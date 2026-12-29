@@ -855,6 +855,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   that same act (the same control on the same page, with the same text) until the page is read again.
   A browser with an older Briefy extension still reaches its goals the earlier way, and the answer says so once: the
   store updates the extension by itself, and one loaded by hand needs Reload on the browser's extensions page.
+  When the extension restarts under a goal, the goal waits up to 35 seconds for that browser and goes on in the same
+  tab. An act under way at that moment is not made again: the page is read to see what came of it.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
   Settings → Phone says when a phone is connected. If you lose your phone, run `briefy pair --new` in a terminal on the

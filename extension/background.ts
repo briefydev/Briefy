@@ -17,10 +17,10 @@ import { watchDialogs } from './dialogs.js';
 import { handle, watchCommits, welcomed } from './pages.js';
 import { isWorked, opened, restAll, savedFrom } from './working.js';
 import { watchDownloads, watchOpened } from './opened.js';
-import { adoptGroups, isMine } from './tabs.js';
+import { adoptTabs, isMine, keepFor } from './tabs.js';
 import { browserName, hasDownloads } from './can.js';
 import { installRecording, record } from './recording.js';
-import { watchTrusted } from './trusted.js';
+import { dropEarlier, watchTrusted } from './trusted.js';
 import { sleepAll, watchAwake } from './awake.js';
 import { openDoor } from './handshake.js';
 
@@ -162,7 +162,8 @@ const callOf = (p: Record<string, unknown>, id: number): Call | null => {
   return withTab ? onTab(p, id, tabId) : null;
 };
 
-/** The daemon's word once per session: the wire's numbers. */
+const isInUse = (v: unknown): v is { readonly tabId: number; readonly caller: string } => isRecord(v) && typeof v['tabId'] === 'number' && typeof v['caller'] === 'string';
+/** The daemon's word once per session: the wire's numbers, and the tabs it works in. */
 const NUMBERS = ['idleMs', 'snapshotRefs', 'snapshotChars', 'waitMs', 'replayChars', 'recordBatchMs', 'recordSplitMs', 'trustMs', 'settleFrames', 'settleMs', 'optionsMs'] as const;
 const welcomeOf = (p: Record<string, unknown>): ToExtension | null => {
   const read: Partial<Record<(typeof NUMBERS)[number], number>> = {};
@@ -175,7 +176,7 @@ const welcomeOf = (p: Record<string, unknown>): ToExtension | null => {
   // A Briefy from before this number says none, and its waits stay as they were.
   const { paymentField, noPay, answerMs = 0 } = p;
   if (typeof paymentField !== 'string' || typeof noPay !== 'string' || typeof answerMs !== 'number') return null;
-  return { type: 'welcome', paymentField, noPay, idleMs: n('idleMs'), snapshotRefs: n('snapshotRefs'), snapshotChars: n('snapshotChars'), waitMs: n('waitMs'), replayChars: n('replayChars'), recordBatchMs: n('recordBatchMs'), recordSplitMs: n('recordSplitMs'), trustMs: n('trustMs'), settleFrames: n('settleFrames'), settleMs: n('settleMs'), optionsMs: n('optionsMs'), answerMs };
+  return { type: 'welcome', ...(Array.isArray(p['inUse']) ? { inUse: p['inUse'].filter(isInUse) } : {}), paymentField, noPay, idleMs: n('idleMs'), snapshotRefs: n('snapshotRefs'), snapshotChars: n('snapshotChars'), waitMs: n('waitMs'), replayChars: n('replayChars'), recordBatchMs: n('recordBatchMs'), recordSplitMs: n('recordSplitMs'), trustMs: n('trustMs'), settleFrames: n('settleFrames'), settleMs: n('settleMs'), optionsMs: n('optionsMs'), answerMs };
 };
 
 const parsedOf = (raw: unknown): Record<string, unknown> | null => {
@@ -240,6 +241,7 @@ const obey = (e: MessageEvent): void => {
   if (m.type === 'ping') void answer(m.t);
   else if (m.type === 'welcome') {
     welcomed(m);
+    keepFor(m.inUse ?? []);
     recording.welcomed(m);
   } else if (m.type === 'record') void record(m).then((a) => { send({ type: 'answer', id: m.id, answer: a }); });
   else if (m.type !== 'error') void handle(m).then((a) => { send({ type: 'answer', id: m.id, answer: a }); });
@@ -276,7 +278,9 @@ const connect = async (): Promise<void> => {
   void proof.then((mine) => {
     if (mine === null || socket !== ws) return;
     ws.onmessage = obey;
-    void tabsNow().then((tabs) => {
+    // The tabs of Briefy's from before this worker started are said as its own, and are free of its debugger, so a goal
+    // can go on in one.
+    void adopted.then(tabsNow).then((tabs) => {
       backoffMs = BACKOFF_MIN_MS;
       void inFront().then((focused) => { send({ type: 'hello', proof: mine, version: chrome.runtime.getManifest().version, tabs, focused, browser: browserName(), started: STARTED, can: ['acts', ...(hasDownloads() ? ['downloads'] : [])] }); });
       return said('connected', tabs.length);
@@ -347,8 +351,8 @@ installContext();
 watchTrusted();
 // A tab woken while Briefy works in it (`awake.ts`) is asleep once its attach goes.
 watchAwake();
-// Briefy's group from before this worker started (a Chrome restart, a reload): its tabs are Briefy's, and spare.
-void adoptGroups();
+// Briefy's tabs from before this worker started (a Chrome restart, a reload).
+const adopted = dropEarlier().then(adoptTabs);
 // A native box on an attached tab (T40) is answered as it opens, and said as two facts of the tab's.
 watchDialogs((tabId, fact) => {
   send({ type: 'fact', tabId, fact });

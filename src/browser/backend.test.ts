@@ -3,6 +3,7 @@ import type { BrowserLink } from '../clients/browser.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { ok, type Result } from '../core/result.js';
 import { NO_CHROME, type OwnChrome } from './backend-chrome.js';
+import { chromeIn, linkIn } from './backend-fixture.js';
 import { backendFor, doorStep, IN_DOOR, IN_OWN, startBackends, type Backends, type Door } from './backend.js';
 import type { Answer, Asked, BrowserState } from './protocol.js';
 import { newLink } from './link-version.js';
@@ -10,44 +11,6 @@ import { newLink } from './link-version.js';
 const TICK = doorStep('Brave Browser');
 /** What a person would answer a card: no card asks whose browser now, so it is never read. */
 const ANY = 'any answer';
-
-/** A link that answers by name, in the state given; the browser last chosen, else its first, is the one driven. */
-const linkIn = (state: BrowserState['state'], asked: string[], browsers?: readonly string[], older: readonly string[] = []): BrowserLink => ({
-  connection: () => {
-    const browser = asked.findLast((a) => a.startsWith('drive:'))?.slice('drive:'.length) ?? browsers?.[0] ?? 'Brave';
-    return { browser, started: undefined, acts: !older.includes(browser), downloads: !older.includes(browser) };
-  },
-  status: () => ({ state, tabs: 0, port: 0, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 }),
-  browsers: () => browsers ?? (state === 'connected' ? ['Brave'] : []),
-  drive: (name) => { asked.push(`drive:${name}`); return (browsers ?? ['Brave']).includes(name); },
-  key: () => Promise.resolve(ok({ port: 0, token: '' })),
-  pair: () => Promise.reject(new Error('nobody asked to pair')),
-  coming: () => false,
-  ask: (c: Asked): Promise<Result<Answer, string>> => {
-    asked.push(`extension:${c.type}`);
-    return Promise.resolve(ok({ of: 'error', code: 'test', text: 'extension' }));
-  },
-  onFact: () => () => undefined,
-  onRecorded: () => () => undefined,
-  recording: () => undefined,
-  refresh: () => undefined,
-  stop: () => Promise.resolve(),
-});
-
-/** A Chrome over the wire that answers by name and remembers whether it was asked headless. */
-const chromeIn = (name: string, asked: string[]): OwnChrome => ({
-  ask: (c, o) => {
-    asked.push(`${name}:${c.type}${o?.headless === true ? ':headless' : ''}`);
-    return Promise.resolve(ok({ of: 'error', code: 'test', text: name }));
-  },
-  onFact: () => () => undefined,
-  up: () => Promise.resolve(ok(undefined)),
-  tabs: () => 1,
-  wire: () => null,
-  browser: () => name,
-  reportsFiles: () => true,
-  stop: () => Promise.resolve(),
-});
 
 type Stood = { readonly b: Backends; readonly asked: string[]; readonly cfg: () => Config; readonly questions: string[]; readonly opened: number[]; readonly door: { open: boolean } };
 /** The picker on a link in the state given, an own Chrome or none, a door (open or shut) or none, and the kept

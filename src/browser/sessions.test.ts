@@ -132,6 +132,7 @@ describe('the tabs the extension records by origin', () => {
       windows: { getLastFocused: () => Promise.resolve(null), create: () => Promise.resolve({ tabs: [{ id: ours }] }) },
       tabs: { query: () => Promise.resolve(open), onRemoved: deaf },
       runtime: { onMessage: deaf },
+      storage: { session: { set: () => Promise.resolve() } },
       webNavigation: { onCreatedNavigationTarget: { addListener: (ear: (typeof ears.opened)[number]) => { ears.opened.push(ear); } }, onCommitted: { addListener: (ear: (typeof ears.committed)[number]) => { ears.committed.push(ear); } } },
     });
     const load = (name: string): Promise<Extension> => vi.importActual<Extension>(`../../extension/${name}.ts`);

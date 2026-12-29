@@ -200,7 +200,7 @@ describe('a file the page saves', () => {
 
   it('is told once: by the act it came with, or in the next message where it came later', async () => {
     const saved: string[] = [], came = '/d/a.pdf', later = '/d/b.pdf';
-    const { said } = await run({ steps: [], moves: ['e1', 'e2', 'e3'].map((ref) => ({ steps: [click(ref, 'reads')] })), reportsFiles: true, downloaded: saved, on: () => {
+    const { said } = await run({ steps: [], moves: ['e1', 'e2', 'e3'].map((ref) => ({ steps: [click(ref, 'reads')] })), reportsFiles: () => true, downloaded: saved, on: () => {
       if (saved.length === 0) { saved.push(came); return { outcome: 'changed', events: [{ kind: 'download', name: 'a.pdf', path: came }] }; }
       if (saved.length === 1) saved.push(later);
       return { outcome: 'changed' };
@@ -222,8 +222,20 @@ describe('a file the page saves', () => {
     expect((await goal(0, last)).ended.untold).toBe(false);
   });
 
+  it('is not denied once the browser was away, which is told once and only where it reported files', async () => {
+    const told = async (reports: (acts: number) => boolean): Promise<readonly boolean[]> => {
+      let acts = 0;
+      const moves = ['e1', 'e2', 'e3'].map((ref) => ({ steps: [click(ref, 'reads')] }));
+      const { said } = await run({ steps: [], moves, reportsFiles: () => reports(acts), on: () => { acts += 1; return { outcome: 'changed' }; } });
+      return said.map((text) => text.includes('do not answer that none was saved'));
+    };
+    expect(await told((acts) => acts === 0)).toEqual([false, true, false, false]);
+    expect(await told(() => true)).toEqual([false, false, false, false]);
+    expect(await told(() => false)).toEqual([false, false, false, false]);
+  });
+
   it('is asked after only where the browser would report it', async () => {
-    for (const reportsFiles of [true, false]) expect((await run({ steps: [click('e1', 'reads')], reportsFiles })).said[0]?.includes(FOUND)).toBe(reportsFiles);
+    for (const reportsFiles of [true, false]) expect((await run({ steps: [click('e1', 'reads')], reportsFiles: () => reportsFiles })).said[0]?.includes(FOUND)).toBe(reportsFiles);
   });
 });
 

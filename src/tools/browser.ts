@@ -31,9 +31,9 @@ const saying = (o: Once, said: string, tell: (text: string) => void): Once => (p
 };
 
 /** A goal that says what it is doing as it goes, where its call has a row to say it under. */
-const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void) | undefined): ReturnType<typeof handsSeed> & Pick<GoalDeps, 'stepping'> => {
+const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void) | undefined): ReturnType<typeof handsSeed> & Pick<GoalDeps, 'stepping' | 'waiting'> => {
   if (tell === undefined) return seed;
-  return { ...seed, once: saying(seed.once, PLANNING, tell), cheap: saying(seed.cheap, CHECKING, tell), stepping: (steps) => {
+  return { ...seed, once: saying(seed.once, PLANNING, tell), cheap: saying(seed.cheap, CHECKING, tell), waiting: tell, stepping: (steps) => {
     const said = captionOf(steps);
     if (said !== '') tell(said);
   } };

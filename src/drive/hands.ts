@@ -96,6 +96,8 @@ export type ActingHands = Omit<Hands, 'look'> & {
   readonly act: (steps: readonly ActStep[], basis: FullLook) => Promise<Result<Acted, string>>;
   /** `find`: only the lines that hold these words, those the cap left out among them. */
   readonly look: (o?: { readonly find?: string | undefined }) => Promise<Result<FullLook, string>>;
+  /** How long they waited so far for a browser that went away, which is no time of the goal's. */
+  readonly awayMs?: () => number;
 };
 
 /** The hands, telling `stepping` each batch before it runs. */

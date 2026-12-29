@@ -59,7 +59,7 @@ const keeping = (d: TalkDeps, ask: Ask, e: Ended, o: { readonly key: FlowKey; re
 const held = async (d: TalkDeps, ask: Ask, opened: ActingHands, talked: Talked): Promise<Result<Outcome, string>> => {
   const began = Date.now(), spentBefore = d.spent(), first = await opened.look();
   if (!first.ok) return first;
-  const clock = goalClock(), person = personWait(d), acted = actedIn(d.acted);
+  const clock = goalClock(), asked = personWait(d), person = { ...asked, ms: () => asked.ms() + (opened.awayMs?.() ?? 0) }, acted = actedIn(d.acted);
   const hands = acted.acting(telling(clock.acting(opened), d.stepping));
   const key = { hands: talkedBy(d.words.hands), origin: siteOf(ask.start), goal: ask.goal }, kept = mayRepeat(d, ask) ? d.flows.get(key) : null;
   const e = await runLoop({ ...d, card: person.card, question: person.question, talk: clock.talk(talked) }, ask, hands, { first: first.value, person, kept });
