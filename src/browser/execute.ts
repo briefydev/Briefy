@@ -17,7 +17,7 @@ import { createEye, namedLines, type Eye, type EyeSeed, type View } from './eye.
 import { foundIn, refsFor, tabActs, wholeOf, type Reading } from './act.js';
 import { openedNative } from './dialogs.js';
 import { factSaid, requestOf } from './fact-words.js';
-import { arrived, createFollow } from './follow.js';
+import { arrived, cameBack, createFollow } from './follow.js';
 import { debugOn, handsOn, paintAwaited } from './hand-tab.js';
 import { pageCode, type PageCode } from './page-code.js';
 import { capped, elsewhere, segments, wordsMerged, type Words } from './frames.js';
@@ -123,8 +123,8 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
     const snap = await whole();
     const back = snap.ok ? null : follow.back();
     // The tab the hands were on closed — a popup done with its sign-in: back on the one that opened it.
-    if (back !== null) {
-      said.push(`the tab closed — back on ${back.url}`);
+    if (!snap.ok && back !== null) {
+      said.push(cameBack(snap.error, back));
       ({ tabId, url } = back);
       return read();
     }
