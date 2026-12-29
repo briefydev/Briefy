@@ -6,13 +6,13 @@ import type { Allowance } from './allowance.js';
 import { answered } from './ask.js';
 import type { DriveDeps } from './drive.js';
 import type { ActingHands, ActStep, FullLook, Receipt } from './hands.js';
-import { leavesAll } from './gate.js';
+import { leavesAll, mayChangeNothing } from './gate.js';
 import { byWords } from './heal.js';
 import type { Holds } from './holds.js';
 import type { MoveStep } from './move.js';
 import { stepSaid, type PlanStep } from './plan.js';
 import type { Proof } from './proof.js';
-import { isPress, mayChange } from './simulate.js';
+import { mayChange } from './simulate.js';
 import { receiptSaid, type Notes } from './tells.js';
 
 /** `refused`: the user said no. `lost`: the hands or the conversation went. `unconfirmed`: the acts ran, and the page
@@ -46,7 +46,7 @@ const opened = (r: Receipt, kinds: readonly string[]): boolean => r.events.some(
 const halts = (acts: readonly Receipt[]): boolean => {
   const last = acts.at(-1);
   if (last === undefined || last.outcome === 'unknown' || acts.some((r) => opened(r, ['page', 'tab'])) || opened(last, ['dialog'])) return true;
-  return noEffect(last) && (last.outcome !== 'nothing changed' || (isPress(last.step) && !leavesAll(last.step)));
+  return noEffect(last) && (last.outcome !== 'nothing changed' || !mayChangeNothing(last.step));
 };
 
 export type ProgramOf = {

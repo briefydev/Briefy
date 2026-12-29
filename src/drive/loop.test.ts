@@ -208,6 +208,8 @@ describe('one goal as one conversation', () => {
     };
     expect(await read([1, 2, 3, 4].map(reads), () => 'empty')).toBe('enough');
     expect(await read([1, 1, 1, 1].map(reads), String)).toBe('enough');
+    // A step that waits for the user still goes out after it.
+    expect((await played({ moves: [{ steps: [reads(1), ADD] }, enough] })).sent).toHaveLength(2);
     expect(await read([1, 1, 1].map(reads), () => 'empty')).toContain('the same act had no effect 3 times');
   });
 });
