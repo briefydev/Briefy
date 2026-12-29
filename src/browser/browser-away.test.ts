@@ -135,6 +135,11 @@ describe('a browser that goes away under a goal', () => {
   });
 });
 
+/** The extension's modules anew, in a browser that has these APIs and kept these tabs as Briefy's. */
+const fresh = (ours: readonly number[], apis: object): void => {
+  vi.resetModules();
+  vi.stubGlobal('chrome', { storage: { session: { get: () => Promise.resolve({ ours }), set: () => Promise.resolve() } }, ...apis });
+};
 /** The extension's tabs, typed by its own project (`extension/tsconfig.json`). */
 type Tabs = { readonly isMine: (tabId: number) => boolean; readonly tabFor: (caller: string) => Promise<number>; readonly adoptTabs: () => Promise<void>; readonly keepFor: (inUse: readonly { readonly tabId: number; readonly caller: string }[]) => void };
 describe('the extension after its worker started anew', () => {
@@ -143,9 +148,7 @@ describe('the extension after its worker started anew', () => {
   /** A browser with these tabs open: some in Briefy's group, and what was kept of an earlier worker's. */
   const started = async (o: { readonly open: readonly number[]; readonly grouped: readonly number[]; readonly kept: readonly number[] }): Promise<Tabs> => {
     const tabs = (ids: readonly number[]): readonly { readonly id: number }[] => ids.map((id) => ({ id }));
-    vi.resetModules();
-    vi.stubGlobal('chrome', {
-      storage: { session: { get: () => Promise.resolve({ ours: o.kept }), set: () => Promise.resolve() } },
+    fresh(o.kept, {
       tabGroups: { query: () => Promise.resolve([{ id: 1 }]) },
       tabs: { query: () => Promise.resolve(tabs(o.grouped)), get: (id: number) => (o.open.includes(id) ? Promise.resolve({ id }) : Promise.reject(new Error('no tab'))) },
     });
@@ -181,8 +184,7 @@ describe('the debugger the extension holds a tab with', () => {
   const holding = async (o: { readonly earlier: number; readonly other: number }): Promise<{ readonly trusted: Trusted; readonly attaches: () => number }> => {
     const held = new Map([[o.earlier, 'ours'], [o.other, 'other']]);
     let attaches = 0;
-    vi.resetModules();
-    vi.stubGlobal('chrome', { debugger: {
+    fresh([], { debugger: {
       getTargets: () => Promise.resolve([...held.keys()].map((tabId) => ({ tabId, attached: true }))),
       detach: ({ tabId }: { readonly tabId: number }) => (held.get(tabId) === 'ours' && held.delete(tabId) ? Promise.resolve() : Promise.reject(new Error('Debugger is not attached'))),
       attach: ({ tabId }: { readonly tabId: number }) => {
@@ -217,9 +219,7 @@ describe('code sent to a tab before any read of it', () => {
   it('wakes a hidden tab of Briefy’s once, after the attach, and leaves the user’s as it is', async () => {
     const [ours, theirs] = [3, 4], sent: string[] = [];
     const tab = (id: number): { readonly id: number; readonly active: boolean } => ({ id, active: false });
-    vi.resetModules();
-    vi.stubGlobal('chrome', {
-      storage: { session: { get: () => Promise.resolve({ ours: [ours] }), set: () => Promise.resolve() } },
+    fresh([ours], {
       tabs: { get: (id: number) => Promise.resolve(tab(id)) },
       debugger: {
         attach: ({ tabId }: { readonly tabId: number }) => { sent.push(`${String(tabId)} attach`); return Promise.resolve(); },
