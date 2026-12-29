@@ -46,10 +46,12 @@ export const unfinishedSaid = (e: Unfinished, at: string): string => {
 export const endedSaid = ({ ended: how, ...told }: Outcome): Outcome =>
   how === undefined || how.by === 'done' ? told : { ...told, line: `not done: ${unfinishedSaid({ ...how, by: how.by }, told.at ?? '')}` };
 
+/** Said with the files where the goal's model wrote its note before it was told of them all. */
+export const NOTE_BEFORE = 'the note was written before this was known';
 /** The files a goal's page saved. None is said too, where one would have been reported: told nothing, its caller goes
  *  looking for one. */
-export const filesSaid = ({ downloaded, reportsFiles }: Pick<Hands, 'downloaded' | 'reportsFiles'>): Pick<Outcome, 'files'> => {
+export const filesSaid = ({ downloaded, reportsFiles, untold = false }: Pick<Hands, 'downloaded' | 'reportsFiles'> & { readonly untold?: boolean }): Pick<Outcome, 'files'> => {
   const saved = [...new Set(downloaded?.())];
-  if (saved.length > 0) return { files: `saved: ${saved.join(', ')}` };
+  if (saved.length > 0) return { files: `saved: ${saved.join(', ')}${untold ? ` · ${NOTE_BEFORE}` : ''}` };
   return reportsFiles?.() === true ? { files: 'the browser reported no saved file' } : {};
 };

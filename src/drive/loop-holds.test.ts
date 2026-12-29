@@ -210,6 +210,18 @@ describe('a file the page saves', () => {
     expect(said[2]).toContain(`a file was saved since: ${later}`);
   });
 
+  it('is untold where it came after the last message, with the answer\'s own act too', async () => {
+    const saved: string[] = [], last = [{ steps: [click('e1', 'reads')] }, STUCK];
+    const goal = (at: number, moves: readonly unknown[]): ReturnType<typeof run> => {
+      let acts = 0;
+      saved.length = 0;
+      return run({ steps: [], moves, downloaded: saved, on: (_s, page) => { acts += 1; page.lines.push('status "Stored"'); if (acts === at) saved.push('/d/a.pdf'); return { outcome: 'changed' }; } });
+    };
+    expect((await goal(1, last)).ended.untold).toBe(false);
+    expect((await goal(1, [{ steps: [click('e1', 'reads')], done: { answer: 'It is stored.', shows: ['Stored'] } }])).ended).toMatchObject({ by: 'done', untold: true });
+    expect((await goal(0, last)).ended.untold).toBe(false);
+  });
+
   it('is asked after only where the browser would report it', async () => {
     for (const reportsFiles of [true, false]) expect((await run({ steps: [click('e1', 'reads')], reportsFiles })).said[0]?.includes(FOUND)).toBe(reportsFiles);
   });

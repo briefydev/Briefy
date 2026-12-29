@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { goalClock } from '../drive/clock.js';
 import { outcomeOf } from '../drive/drive.js';
 import type { Took } from '../drive/took.js';
+import { filesSaid } from '../drive/unfinished.js';
 import { passedOn, passOn, replyOf } from './whole-answer.js';
 
 const NOTE = 'It is saved.';
@@ -25,6 +26,7 @@ describe('a goal’s answer as the reply', () => {
 
   it.each([
     ['an act may not have happened', saved, did('expected', 'unknown')],
+    ['a file came that its answer does not know of', { ...saved, ...filesSaid({ downloaded: () => ['/d/a.svg'], untold: true }) }, did('expected')],
     ['the goal was not reached', { ...saved, done: false }, did('expected')],
     ['it has no words of its own', { ...saved, note: ' ' }, did('expected')],
   ])('is left to the chat’s model where %s', (_why, outcome, took) => {
