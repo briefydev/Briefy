@@ -50,17 +50,20 @@ export const CURSOR_HOOK: Omit<LentEntry, 'file'> = {
 /** Asked for as it is used: a test's home is its own. */
 export const cursorHook = (): LentEntry => ({ ...CURSOR_HOOK, file: join(homedir(), '.cursor', 'hooks.json') });
 
-const YES = 'add it', NO = 'leave my Cursor as it is';
-const ASKS = 'May Briefy keep one entry in ~/.cursor/hooks.json while a Cursor chat is open here? With it Briefy can ask you before a command publishes, a secret is read or your files are deleted. It is taken out as the chat closes, or some minutes after you leave Briefy and nothing runs here any more. In a Cursor outside Briefy it does nothing, though it may start there too, and your sign-ins, settings and own hooks stay as they are. Asked once.';
+const YES = 'Add the entry', NO = 'Use it without the entry';
+const ADDS = 'Briefy adds one entry to ~/.cursor/hooks.json while a chat is open, so that it can ask you before something is published, your files are deleted or a secret is read.';
+const ASKS = `May Briefy add its entry to your Cursor?\n${ADDS}`;
 const answer = async (): Promise<string | undefined> => (await heldConfig(paths.config)).hookIn['cursor'];
+const keeps = async (said: 'yes' | 'no'): Promise<boolean> => {
+  const saved = await writeConfig(paths.config, (now) => ({ hookIn: { ...now.hookIn, cursor: said } }));
+  if (!saved.ok) log(`the answer on Briefy’s hook in Cursor was not saved: ${saved.error}`);
+  return saved.ok;
+};
 /** The user's answer, kept for this machine. Asked only of someone who typed here; until then it is a no for one session. */
 const settles = async (ask: Ask | null): Promise<boolean> => {
   if (await answer() !== undefined) return true;
   const said = await ask?.(ASKS, [YES, NO]);
-  if (said?.ok !== true || (said.value !== YES && said.value !== NO)) return false;
-  const saved = await writeConfig(paths.config, (now) => ({ hookIn: { ...now.hookIn, cursor: said.value === YES ? 'yes' : 'no' } }));
-  if (!saved.ok) log(`the answer on Briefy’s hook in Cursor was not saved: ${saved.error}`);
-  return saved.ok;
+  return said?.ok === true && (said.value === YES || said.value === NO) && keeps(said.value === YES ? 'yes' : 'no');
 };
 const enters = async (): Promise<Result<Lent, string>> => {
   const kept = await answer();
@@ -90,5 +93,5 @@ export const CURSOR_FIRST: First = {
     return [];
   },
   env: (home) => ({ [HOOK]: scriptIn(home) }),
-  settles, enters, cards: true, dialect: CURSOR_DIALECT, reads: { callsIn }, closed: () => false, allowing: [],
+  settles, joins: { says: ADDS, keeps }, enters, cards: true, dialect: CURSOR_DIALECT, reads: { callsIn }, closed: () => false, allowing: [],
 };

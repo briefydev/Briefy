@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { join } from 'node:path';
 import { acpAgents, callHookIn, type AcpMessage } from './acp-fixture.js';
 import { acpCandidates, acpProvider } from './acp.js';
+import { listedOn } from './acp-effort.js';
 import { CURSOR_TRUST } from './acp-trust.js';
 import * as bins from './cli-bins.js';
 import type { CandidateContext } from './index.js';
@@ -651,7 +652,7 @@ describe('Briefy’s hook in the user’s Cursor', () => {
   const working = (hookIn: Readonly<Record<string, string>>) => onFullAuto('acp:cursor', 'touch made', { decides: CURSORS, hookIn });
   /** A yes on the card, on which the line goes on with the hook in place. */
   const added = async (c: Awaited<ReturnType<typeof chat>>, card: Awaited<ReturnType<typeof cardUp>>, turn: Promise<readonly boolean[]>): Promise<void> => {
-    c.b.asker.answer(card.questionId, 'add it', 'here');
+    c.b.asker.answer(card.questionId, 'Add the entry', 'here');
     expect([await turn, c.notes(), lentNow() === undefined]).toEqual([[true], [], false]);
   };
 
@@ -708,7 +709,7 @@ describe('a folder the user has not trusted in Cursor yet', () => {
   beforeEach(() => { earlier = every().length; });
   /** What each start of the CLI in this test was given, the newest last. */
   const starts = (): readonly unknown[] => every().slice(earlier);
-  const PLAIN = ['acp'], TRUSTS = ['--trust', 'acp'], HOOK: unknown = expect.stringContaining('~/.cursor/hooks.json'), TRUST: unknown = expect.stringContaining('Do you trust the folder');
+  const PLAIN = ['acp'], TRUSTS = ['--trust', 'acp'], HOOK = '~/.cursor/hooks.json', TRUST: unknown = expect.stringMatching(/^Use Cursor in new\?\n/u);
   /** Cursor opens no session until one start says that the folder is trusted, and keeps that. */
   const wary = (then: NonNullable<Parameters<typeof acpAgents>[2]> = () => undefined): NonNullable<Parameters<typeof acpAgents>[2]> => (m, cli) => {
     const trusted = starts().some((args) => JSON.stringify(args) === JSON.stringify(TRUSTS));
@@ -724,31 +725,39 @@ describe('a folder the user has not trusted in Cursor yet', () => {
     return turn;
   };
 
-  it('is asked about on a card before the hook is, and a yes goes with that chat’s start alone', async () => {
+  it('is asked about on one card with the hook, and a yes to both goes with that chat’s start alone', async () => {
     const c = await chat('acp:cursor', { hookIn: {}, answers: wary() });
     // The check of the model just picked runs beside the chat, in a start of its own.
     await vi.waitFor(() => { expect(c.seen.some((e) => e.type === 'task.alert' && e.detail.includes('did not answer'))).toBe(true); }, { timeout: 10_000 });
     const before = starts().length;
-    expect(await answering(c, [FIRST, HERE], 'trust this folder', 'add it')).toEqual([true]);
-    expect([cards(c), errors(c), starts().slice(before)]).toEqual([[TRUST, HOOK], [], [PLAIN, TRUSTS]]);
-    expect(cards(c)[0]).toContain('/work/new');
+    expect(await answering(c, [FIRST, HERE], 'Use Cursor')).toEqual([true]);
+    expect([cards(c), errors(c), starts().slice(before), lentNow() === undefined]).toEqual([[TRUST], [], [PLAIN, TRUSTS], false]);
+    // Nothing is agreed to that the card does not say.
+    for (const said of ['/work/new', 'run code and change files', 'those in it, outside Briefy too', HOOK]) expect(cards(c)[0]).toContain(said);
     c.chats()[0]?.child.emit('close');
     expect(await c.says([SECOND, HERE])).toEqual([true]);
-    expect([cards(c).length, starts().at(-1)]).toEqual([2, PLAIN]);
+    expect([cards(c).length, starts().at(-1)]).toEqual([1, PLAIN]);
+  });
+
+  it('is trusted without the hook where the user says so, and the chat says what that means', async () => {
+    const c = await chat('acp:cursor', { hookIn: {}, answers: wary() });
+    expect(await answering(c, [FIRST, HERE], 'Use it without the entry')).toEqual([true]);
+    expect([cards(c), errors(c), lentNow(), c.notes()]).toEqual([[TRUST], [], undefined, [expect.stringContaining('so Briefy cannot ask before a command publishes')]]);
   });
 
   it('is asked about where the hook was settled before, and the line then goes on', async () => {
     const c = await chat('acp:cursor', { answers: wary() });
-    expect(await answering(c, [FIRST, HERE], 'trust this folder')).toEqual([true]);
+    expect(await answering(c, [FIRST, HERE], 'Use Cursor')).toEqual([true]);
     expect([cards(c), errors(c), c.heard(1, FIRST)]).toEqual([[TRUST], [], [1]]);
+    expect(cards(c)[0]).not.toContain(HOOK);
   });
 
   it('gets no session after a no, which says how to decide it in Cursor, and is asked about again on the next line', async () => {
     const c = await chat('acp:cursor', { hookIn: {}, answers: wary() });
-    expect(await answering(c, [FIRST, HERE], 'do not trust it')).toEqual([false]);
+    expect(await answering(c, [FIRST, HERE], 'Not now')).toEqual([false]);
     expect([cards(c), errors(c), lentNow()]).toEqual([[TRUST], [expect.stringContaining('run `agent` in that folder')], undefined]);
     expect(starts()).not.toContainEqual(TRUSTS);
-    expect(await answering(c, [SECOND, HERE], 'trust this folder', 'add it')).toEqual([true]);
+    expect(await answering(c, [SECOND, HERE], 'Use Cursor')).toEqual([true]);
   });
 
   it('is never trusted on a line from elsewhere, which says what it waits for', async () => {
@@ -760,7 +769,7 @@ describe('a folder the user has not trusted in Cursor yet', () => {
 
   it('is asked about before a saved chat goes on there, in the session it had', async () => {
     const { ids, c } = await restartedOn('acp:cursor', [[FIRST, HERE]], { after: wary() });
-    expect(await answering(c, [SECOND, HERE], 'trust this folder')).toEqual([true]);
+    expect(await answering(c, [SECOND, HERE], 'Use Cursor')).toEqual([true]);
     expect([cards(c), c.chats().flatMap(promptsOf).map(sessionIn)]).toEqual([[TRUST], ids]);
   });
 
@@ -800,6 +809,7 @@ describe.each(['acp:cursor', 'acp:copilot'])('the effort of a chat on %s', (id) 
     await c.b.front.run('/effort max');
     await c.says([FIRST, HERE], [SECOND, HERE]);
     expect([setsIn(c.chats()[0]), levels(c)]).toEqual([[], [expect.stringMatching(/does not offer effort max.*stays at medium.*medium, high/u)]]);
+    expect(listedOn(id)).toEqual(['medium', 'high']);
   });
 
   it('holds for both sessions', async () => {
@@ -814,6 +824,7 @@ describe.each(['acp:cursor', 'acp:copilot'])('the effort of a chat on %s', (id) 
     await c.b.front.run('/effort high');
     await c.says([FIRST, HERE], [SECOND, HERE]);
     expect([setsIn(c.chats()[0]), c.heard(0, PREFERENCE), levels(c)]).toEqual([[], [1], [expect.stringContaining('offers no effort setting')]]);
+    expect(listedOn(id)).toEqual([]);
   });
 
   it('is on the session its process’s end left behind, before the next line', async () => {
