@@ -4,7 +4,7 @@
 // there, said as the runner says a step it could not do, so the ladder reads it the same (`drive/heal.ts`). What an
 // act left to read is kept as the tab's words for the validator (`said` facts).
 import { err, ok, type Result } from '../core/result.js';
-import type { Debug } from './hand-acts.js';
+import { isRecord, type Debug } from './hand-acts.js';
 import { runHand } from './hand-run.js';
 import { isHand, type HandStep } from './hand-steps.js';
 import { untilPainted } from './painted.js';
@@ -35,6 +35,16 @@ export const debugOn = (link: Backend, tabId: () => number): Debug => async (met
 /** Whether the tab's page had to be waited for until it had painted, for a real press in a step's place: what was measured
  *  on it before may have moved. A hover only moves the pointer, which every page gets. */
 export const paintAwaited = async (link: Backend, tabId: number, step: Step | undefined): Promise<boolean> => step?.step !== 'hover' && untilPainted(debugOn(link, () => tabId), tabId);
+/** The size of the part of the page that is shown, asked as a point is used: the window may have changed since the page was
+ *  read, and the browser's own debugging bar takes some of its height. */
+const shownOf = async (debug: Debug): Promise<{ readonly w: number; readonly h: number } | null> => {
+  const got = await debug('Runtime.evaluate', { expression: '[innerWidth, innerHeight]', returnByValue: true }, undefined, { looks: true });
+  const answer = got.ok ? got.value.result['result'] : undefined;
+  const size = isRecord(answer) ? answer['value'] : undefined;
+  if (!Array.isArray(size)) return null;
+  const w: unknown = size[0], h: unknown = size[1];
+  return typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0 ? { w, h } : null;
+};
 /** The steps whose input a page that has not painted does not get. */
 const REAL_INPUT: ReadonlySet<HandStep['step']> = new Set(['pointer', 'drag', 'upload', 'paste', 'keys', 'wheel']);
 
@@ -59,6 +69,7 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
       const t = await o.tree(ref);
       return t.ok ? ok({ refs: t.value.refs, view: t.value.view }) : t;
     },
+    shown: () => shownOf(debug),
     scroll: async (ref: string) => {
       await o.onPage([{ step: 'scroll', ref }]);
     },
