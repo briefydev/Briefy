@@ -17,13 +17,13 @@ import { receiptSaid, type Notes } from './tells.js';
 
 /** `refused`: the user said no. `lost`: the hands or the conversation went. `unconfirmed`: the acts ran, and the page
  *  did not prove the result. */
-export type EndedBy = 'done' | 'limit' | 'stuck' | 'refused' | 'needs user' | 'stopped' | 'lost' | 'unconfirmed' | 'planned';
+type EndedBy = 'done' | 'limit' | 'stuck' | 'refused' | 'needs user' | 'stopped' | 'lost' | 'unconfirmed' | 'planned';
 /** `said`: what the user is told of a goal that is done, else what is missing. `proof`: a picture where the page is
  *  drawn and holds no text to check. */
 export type End = { readonly by: EndedBy; readonly said: string; readonly proof?: 'page' | 'picture' | undefined };
 
 /** An act as it went out, by the words the page had for it, and whether it may have left something changed. */
-export type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean };
+type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean };
 /** What the goal has done so far. */
 export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** A picture was taken since the last act. */ pictured: boolean };
 

@@ -44,18 +44,17 @@ export const goalClock = (): GoalClock => {
   const model = stopwatch();
   const browser = stopwatch();
   let made = (): number => 0;
+  const counts = (h: Pick<Hands, 'calls'>): void => { const from = h.calls?.() ?? 0; made = () => (h.calls?.() ?? 0) - from; };
   return {
     model: (once) => (...args) => model.timed(() => once(...args)),
     hands: (h) => {
-      const from = h.calls?.() ?? 0;
-      made = () => (h.calls?.() ?? 0) - from;
+      counts(h);
       const named = h.named;
       return { ...h, navigate: (url) => browser.timed(() => h.navigate(url)), look: () => browser.timed(() => h.look()), run: (steps, basis) => browser.timed(() => h.run(steps, basis)), ...(named === undefined ? {} : { named: (look) => browser.timed(() => named(look)) }) };
     },
     talk: (t) => ({ ...t, say: (said, ms) => model.timed(() => t.say(said, ms)) }),
     acting: (h) => {
-      const from = h.calls?.() ?? 0;
-      made = () => (h.calls?.() ?? 0) - from;
+      counts(h);
       return { ...h, act: (steps, basis) => browser.timed(() => h.act(steps, basis)), look: (o) => browser.timed(() => h.look(o)) };
     },
     read: () => ({ modelMs: model.ms(), handsMs: browser.ms(), calls: made() }),

@@ -408,7 +408,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
   const late = lateStart(d); if (late !== null) return err(late);
   const opened = await d.open(ask.start);
   if (!opened.ok) return opened;
-  const raw = opened.value;
+  const raw = opened.value, acted = actedIn(d.acted), over = (): void => { d.took?.(acted.took()); raw.close(); };
   try {
     // The first look is not on the clock (T49): the driver's seconds start after it, at the first planner call.
     const first = await raw.look();
@@ -417,7 +417,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     // The driver keeps the time, which progress moves, and its model doors are made before it is.
     const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
     const timed: DriveDeps = { ...d, card: person.card, question: person.question, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
-    const acted = actedIn(d.acted), hands = acted.on(told(clock.hands(raw), d.stepping));
+    const hands = acted.on(told(clock.hands(raw), d.stepping));
     const r = driver(timed, ask, hands, { first: first.value, kept, person, pressed: acted.said });
     clocked.time = r.allowed.time;
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;
@@ -426,6 +426,6 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     if (d.profile() === 'plan') return ok(outcomeOf({ done: false, line: `plan: ${String(r.s.steps.length)} steps for “${ask.goal}” — nothing run, the dial is on plan`, table: r.s.steps.map((x, i) => [String(i + 1), stepSaid(x)]), findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: '', clock: clock.read() }));
     return ok(acted.ending(await carried({ d: timed, r, ask, hands, filled: filled !== null && !filled.proven }, usd, clock.read)));
   } finally {
-    raw.close();
+    over();
   }
 };

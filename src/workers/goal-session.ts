@@ -25,11 +25,12 @@ export type GoalSessions = {
 const ON_THE_LOGIN = 'claude-code';
 
 type Used = Parameters<Store['addUsage']>[0];
+const UNSAID = { usage: { ...EMPTY_USAGE, cacheKnown: false }, model: '' } as const;
 /** What a turn used, on the user's plan. One that said nothing is booked as unknown, never as nothing used. */
 const usedBy = (end: StreamEvent | null): Pick<Used, 'model' | 'costUsd' | 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => {
   if (end?.type === 'done' && end.usageKnown !== false) return { ...end.usage, costUsd: 0, model: end.reading?.model ?? '' };
-  const { usage = null, model = '' } = end?.usageObservation ?? {};
-  return { ...(usage ?? { ...EMPTY_USAGE, cacheKnown: false }), costUsd: 0, model };
+  const seen = end?.usageObservation ?? UNSAID;
+  return { ...(seen.usage ?? UNSAID.usage), costUsd: 0, model: seen.model ?? '' };
 };
 
 type Deps = {

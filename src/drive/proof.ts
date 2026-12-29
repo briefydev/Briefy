@@ -24,7 +24,7 @@ const holds = (text: string, words: string): boolean => {
   return false;
 };
 
-export type Judged = { readonly ok: true; readonly by: 'page' | 'picture' } | { readonly ok: false; readonly why: string };
+type Judged = { readonly ok: true; readonly by: 'page' | 'picture' } | { readonly ok: false; readonly why: string };
 /** An act as it was made; `changes`: it may have left something changed. */
 type MadeAct = { readonly r: Receipt; readonly changes: boolean };
 export type Proof = {

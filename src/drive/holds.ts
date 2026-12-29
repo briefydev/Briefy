@@ -7,7 +7,7 @@ import { worldChangeReach } from '../workers/describe.js';
 import { given } from './addresses.js';
 import { goalCards, type CardSaid } from './cards.js';
 import type { Ask, DriveDeps } from './drive.js';
-import { barred, filesUnasked, gated, landsSame, paysOf, READS_ONLY, targetOf } from './gate.js';
+import { filesUnasked, gated, landsSame, onlyReads, paysOf, targetOf, unreading } from './gate.js';
 import type { FullLook } from './hands.js';
 import type { PersonWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type RunStep } from './plan.js';
@@ -17,7 +17,7 @@ import { stepConsequence } from './simulate.js';
 import { declaredOf } from './steps.js';
 
 /** Let through; said to the model, with nothing sent; or the goal's end. */
-export type Cleared =
+type Cleared =
   | { readonly as: 'go'; readonly mayPay: boolean }
   | { readonly as: 'told'; readonly why: string }
   | { readonly as: 'ended'; readonly why: string; readonly by: 'refused' | 'needs user' };
@@ -89,7 +89,8 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
     return allowed(held, at, { mayPay: pays || declaredOf(step) === 'pays' });
   };
   const act = async (step: RunStep, at: At, { pays }: { readonly pays: boolean }): Promise<Cleared> => {
-    if (barred(o.ask, at.steps, at.at, at.look) || (pays && o.ask.reads === true)) return said(`${stepSaid(step)} was not made: ${READS_ONLY}`);
+    const against = unreading(o.ask, at.steps, at.at, at.look) ?? (pays && o.ask.reads === true ? onlyReads(step) : null);
+    if (against !== null) return said(against);
     const named = unasked(at);
     if (named.length > 0) {
       const put = await files(step, named, at);
@@ -104,7 +105,7 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
       paid = held === null;
       return held === null ? null : ended(held);
     },
-    stops: ({ steps, at, look }) => steps[at]?.step === 'navigate' || nowhere({ steps, at, look }) || barred(o.ask, steps, at, look) || gated(steps, at, look, { own: isLoopbackUrl(look.where) }) || unasked({ steps, at }).length > 0,
+    stops: ({ steps, at, look }) => steps[at]?.step === 'navigate' || nowhere({ steps, at, look }) || unreading(o.ask, steps, at, look) !== null || gated(steps, at, look, { own: isLoopbackUrl(look.where) }) || unasked({ steps, at }).length > 0,
     clear: async (at, found) => {
       const step = at.steps[at.at];
       if (step === undefined || step.step === 'ask') return GO;
