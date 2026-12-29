@@ -15,6 +15,7 @@ import type { PermissionRequest } from './adapter.js';
 import type { BrowserSession } from './browser.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { Image } from '../providers/types.js';
+import type { HoldGoal, Holding } from './task-goals.js';
 import { browserReplySchema, type BrowserInput, type BrowserReply } from './browser-schema.js';
 import { observeWrites, writeOnce } from './browser-write.js';
 import { actionClock, type ActionClock, type BrowserTiming } from './browser-action-clock.js';
@@ -45,10 +46,12 @@ export const NO_BROWSER = 'this task holds no browser: the machine has none inst
  *  `read` on the user's own browser, with the cards on this worker's own channels; null on a daemon with no goals. */
 export type BrowserAccess = {
   readonly session: () => Promise<Result<BrowserSession, string> | null>;
-  readonly goals: (signal?: AbortSignal) => Goals | null;
-  readonly device: (signal?: AbortSignal) => DeviceGoals | null;
+  readonly goals: (signal?: AbortSignal, held?: Holding) => Goals | null;
+  readonly device: (signal?: AbortSignal, held?: Holding) => DeviceGoals | null;
   readonly gate: (signal?: AbortSignal) => Gate | null;
   readonly worker?: () => WorkerDrive | null;
+  /** Holds a goal in a session of its own, with no turn of the worker's. */
+  readonly hold?: HoldGoal;
   /** What a goal of the task pressed that was cut off before its answer, said once; null for none. */
   readonly cutOff?: () => string | null;
   readonly pairedScreenshot?: () => Promise<Result<Image, string>>;

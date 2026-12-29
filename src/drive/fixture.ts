@@ -11,6 +11,7 @@ import type { Acted } from './hands.js';
 import type { Backend } from '../browser/backend.js';
 import { createCalls } from '../browser/calls.js';
 import { inTurn, TURN_STOPPED } from '../browser/read.js';
+import type { WorkerDrive } from './worker.js';
 
 /** Immediate route facts, with a test-controlled load and answer for each recorded browser call. */
 export const scriptedBrowser = (tabId: number, answer: (call: Asked) => Result<Answer, string> | Promise<Result<Answer, string>>, options: { readonly loaded: () => boolean; readonly left?: () => void }): { readonly link: Backend; readonly asked: Asked[] } => {
@@ -47,6 +48,12 @@ export const finishCancelledTurn = async (stop: AbortController, caller: string,
 
 /** What came of each act of a batch, in order. */
 export const outcomes = (a: Acted): readonly string[] => a.receipts.map((r) => r.outcome);
+
+/** A conversation whose model answers each message with the move `next` makes of it. */
+export const conversing = (next: (text: string) => object): NonNullable<WorkerDrive['converse']> => (tool) => {
+  const never = new AbortController();
+  return Promise.resolve(ok({ say: ({ text }) => Promise.resolve(ok({ move: tool.shape.parse(next(text)) })), signal: () => never.signal, close: () => Promise.resolve() }));
+};
 
 /** A door that says `text` to every prompt, and keeps the prompts in `prompts`. */
 export const saying = (text: string, prompts: string[] = []): Once => (prompt: string): Promise<Result<string, string>> => {

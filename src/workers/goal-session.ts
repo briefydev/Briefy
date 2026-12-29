@@ -1,4 +1,4 @@
-// The small session a goal of the chat is held in, on a page or a phone: the user's installed CLI on its own sign-in and the model they
+// The small session a goal of the chat or of a task is held in, on a page or a phone: the user's installed CLI on its own sign-in and the model they
 // chose, with the goal's prompt and its one tool. It has no checkout, no commands and none of the user's CLI set-up.
 import { err, tryCatch, type Result } from '../core/result.js';
 import { goalTalk, openingOf, type Closing, type GoalTool, type TalkDeps } from '../drive/talk.js';
@@ -13,7 +13,9 @@ import { EMPTY_USAGE, type Dispatch, type Effort, type Provider, type StreamEven
 /** `model`: null for the CLI's own default. `effort`: null for a model that takes none. */
 type GoalOn = { readonly model: string | null; readonly effort: Effort | null };
 type Opening = Parameters<TalkDeps<Move>['open']>[0];
-type Goal = GoalOn & { readonly turnId: string; readonly signal?: AbortSignal | undefined };
+/** Who the goal is for: a turn of the chat, or a task and the worker that asked. */
+type For = { readonly turnId: string } | { readonly task: { readonly id: string; readonly workerId: string } };
+type Goal = GoalOn & For & { readonly signal?: AbortSignal | undefined };
 export type GoalSessions = {
   /** Whether goals on this worker's model are held here. */
   readonly takes: (adapter: string) => boolean;
@@ -34,6 +36,11 @@ const usedBy = (end: StreamEvent | null): Pick<Used, 'model' | 'costUsd' | 'inpu
   const seen = end?.usageObservation ?? UNSAID;
   return { ...(seen.usage ?? UNSAID.usage), costUsd: 0, model: seen.model ?? '' };
 };
+
+/** A task's goal is the task's own spend, on its worker's plan. */
+const bookedTo = (goal: For): Pick<Used, 'taskId' | 'workerId' | 'path' | 'role'> => 'task' in goal
+  ? { taskId: goal.task.id, workerId: goal.task.workerId, path: 'worker', role: 'browser' }
+  : { taskId: null, workerId: 'browser-goal', path: `chat-browse:${goal.turnId}`, role: 'chat' };
 
 type Deps = {
   readonly binary: () => string | null;
@@ -115,34 +122,35 @@ export const goalSessions = (d: Deps): GoalSessions => {
   };
   let running = 0, stopped = false;
   const ending = new Set<Promise<void>>();
-  /** What is left once a goal's result is given: its program's end, and the next goal's session where no goal has begun. */
-  const after = (on: GoalOn, { tool, gone }: Held): void => {
-    const left = gone().then(() => (running > 0 || stopped ? undefined : ready(on, tool)));
+  /** What is left once a goal's result is given: its program's end, and the next goal's session where no goal of the chat has begun. `on`: null keeps none ready. */
+  const after = (on: GoalOn | null, { tool, gone }: Held): void => {
+    const left = gone().then(() => (on === null || running > 0 || stopped ? undefined : ready(on, tool)));
     ending.add(left);
     void left.finally(() => ending.delete(left));
   };
   return {
     stop: async () => { stopped = true; await Promise.all(ending); await spare.drop(); },
     takes: (adapter) => adapter === ON_THE_LOGIN && d.binary() !== null,
-    hold: async ({ turnId, signal, model, effort }, work) => {
+    hold: async (goal, work) => {
+      const { signal, model, effort } = goal, waits = !('task' in goal);
       const unbooked: string[] = [];
       const book = (end: StreamEvent | null): void => {
-        const saved = d.store.addUsage({ taskId: null, workerId: 'browser-goal', path: `chat-browse:${turnId}`, role: 'chat', ...usedBy(end), askedModel: model });
-        if (!saved.ok) unbooked.push(`cannot count chat browse usage: ${saved.error.message}`);
+        const saved = d.store.addUsage({ ...bookedTo(goal), ...usedBy(end), askedModel: model });
+        if (!saved.ok) unbooked.push(`cannot count the goal's usage: ${saved.error.message}`);
       };
       const held: Held[] = [];
       const converse: NonNullable<WorkerDrive['converse']> = async (tool) => {
         const binary = d.binary();
         if (binary === null) return err('the CLI that drives a browser goal is not installed any more');
         const place = { model, effort, binary, cwd: d.cwd };
-        const waited = await spare.take(keyOf(place, tool), () => account(binary));
+        const waited = waits ? await spare.take(keyOf(place, tool), () => account(binary)) : null;
         const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, waited, o) })));
         if (opened.ok) held.push({ tool, gone: opened.value.gone });
         return opened.ok ? opened : err(opened.error.message);
       };
-      running += 1;
-      const result = await work({ ...workerDrive(), converse }).finally(() => { running -= 1; });
-      for (const each of held) after({ model, effort }, each);
+      if (waits) running += 1;
+      const result = await work({ ...workerDrive(), converse }).finally(() => { if (waits) running -= 1; });
+      for (const each of held) after(waits ? { model, effort } : null, each);
       return unbooked[0] === undefined ? result : err(unbooked[0]);
     },
   };

@@ -25,7 +25,7 @@ const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; 
     };
   } });
   const booked = () => { const rows = store.usage({ path: 'chat-browse:t1' }); return rows.ok ? rows.value.map((u) => [u.input, u.output, u.cacheKnown ?? true]) : rows; };
-  return { sessions, opened, ended, booked, gone };
+  return { sessions, opened, ended, booked, gone, store };
 };
 /** Sessions whose programs end only once `end` is called. */
 const slowToEnd = () => {
@@ -33,7 +33,7 @@ const slowToEnd = () => {
   return { r: rig({ last: USED, roomy: () => true, ends: ends.promise }), end: () => { ends.resolve(undefined); } };
 };
 /** One goal from its first message to its end. */
-const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL) => sessions.hold({ turnId: 't1', model, effort: 'low' }, async (drive) => {
+const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL, whose: { readonly turnId: string } | { readonly task: { readonly id: string; readonly workerId: string } } = { turnId: 't1' }) => sessions.hold({ ...whose, model, effort: 'low' }, async (drive) => {
   const talk = await drive.converse?.(tool);
   if (talk?.ok !== true) return err('no conversation');
   const said = await talk.value.say({ text: 'the page' });
@@ -98,6 +98,18 @@ describe('the small session of a browser goal', () => {
       counts.push([r.opened.length, r.ended.length]);
     }
     expect(counts).toEqual([[2, 1], [4, 3], [6, 5], [8, 7]]);
+  });
+
+  it('books a task’s goal on the task and its worker, and neither uses nor leaves a session that waits', async () => {
+    const r = rig({ last: USED, roomy: () => true }), chat = { turnId: 't1' }, task = { task: { id: '7', workerId: 'claude-code-3' } }, programs: number[][] = [];
+    for (const whose of [chat, task, chat]) {
+      await goalOn(r.sessions, 'chosen', BROWSER_GOAL, whose);
+      programs.push([r.opened.length, r.ended.length]);
+    }
+    // The chat's second goal takes the session its first one left, and leaves the next.
+    expect(programs).toEqual([[2, 1], [3, 2], [4, 3]]);
+    expect(r.store.usage({ taskId: '7' })).toMatchObject({ value: [{ workerId: 'claude-code-3', path: 'worker', role: 'browser', input: 31, output: 7, costUsd: 0 }] });
+    expect(r.booked()).toHaveLength(2);
   });
 
   it('leaves none behind once it is told to stop', async () => {
