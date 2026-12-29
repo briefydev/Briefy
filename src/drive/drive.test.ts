@@ -1332,7 +1332,8 @@ describe('driveGoal', () => {
     const r = rig({ page: page(), plans: [plan], press: true, run: (steps) => (++programs === 1 ? IGNORED : allDone(steps)) });
     const hovered = await outcomeOf(r);
     expect([hovered.done, hovered.cost.turns]).toEqual([true, 2]);
-    expect(r.asked.filter((c) => c.type === 'press' && c.box !== undefined)).toEqual([{ type: 'press', tabId: TAB, box: { x: 0, y: 0, w: 10, h: 10 }, hover: true }]);
+    // And the browser is told to let the tab go when the goal is over.
+    expect(r.asked.filter((c) => c.type === 'press')).toEqual([{ type: 'press', tabId: TAB, box: { x: 0, y: 0, w: 10, h: 10 }, hover: true }, { type: 'press', tabId: TAB }]);
     // The batch is cut after its wait; the real hover made, the wait alone runs again, then the next batch.
     expect(r.runs.map((b) => b.map((s) => s.step))).toEqual([['hover', 'wait'], ['wait'], ['click', 'wait']]);
     expect(r.cards).toEqual([]);
