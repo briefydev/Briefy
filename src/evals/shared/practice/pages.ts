@@ -179,7 +179,14 @@ const draw = () => { at('mugs').textContent = 'Loading…'; setTimeout(() => {
 }, 900); };
 at('colour').onchange = draw; at('sort').onchange = draw; draw();`);
 
-const PAGES = { combo, covered, scroll, virtual, shadow, wizard, board, canvas, calendar, busy, newtab, editor, flaky, longform, confirm: confirmed, hover, slider, shop };
+/** Rows with one button name. Once the row asked for is archived, the next visit finds one other row. */
+const rows = page('rows', 'Requests', `<div id="requests"></div>${SAID}`, `
+for (const name of localStorage.getItem('archived') === null ? ['Ann', 'Bob', 'Eve'] : ['Eve']) {
+  const card = made('div', { className: 'card' }, at('requests')); made('b', { textContent: name }, card);
+  made('button', { textContent: 'Archive', onclick: () => { localStorage.setItem('archived', name); card.remove(); void took({ archived: name }); say('Archived: ' + name); } }, card);
+}`);
+
+const PAGES = { combo, covered, scroll, virtual, shadow, wizard, board, canvas, calendar, busy, newtab, editor, flaky, longform, confirm: confirmed, hover, slider, shop, rows };
 export type PracticePage = keyof typeof PAGES;
 
 /** The pages served, and everything that was done on each, in order. */

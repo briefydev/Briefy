@@ -125,4 +125,8 @@ export const PLAYS: Readonly<Record<PracticePage, Play>> = {
       return end('Basket: 2 × Mug 28', type(on.ref('near "Mug 28 '), '2'), press(on.ref('"Add to basket"', 'Mug 28 '), 'puts the mugs in the basket'));
     },
   },
+  rows: {
+    line: 'archive the request from Bob', want: { archived: 'Bob' },
+    next: (on) => on.has('Bob') ? end('Archived: Bob', press(on.ref('near "Bob"'), 'archives the request')) : { steps: [], last: true },
+  },
 };
