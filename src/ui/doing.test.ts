@@ -381,7 +381,7 @@ describe('output the chat does not model', () => {
   });
 
   it('shows whose browser was used in a row of its own, over the goal’s answer', () => {
-    const s = [{ type: 'turn.unmodeled' as const, turnId: 't1', ...OWN_BROWSER }, { type: 'turn.delta' as const, turnId: 't1', text: 'It is saved.' }].reduce((at, e) => reduce(at, ev(e)), started());
+    const s = [{ type: 'turn.unmodeled' as const, turnId: 't1', ...OWN_BROWSER }, { type: 'turn.delta' as const, turnId: 't1', text: 'It is saved.' }, { type: 'turn.done' as const, turnId: 't1', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1 }].reduce((at, e) => reduce(at, ev(e)), started());
     const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trim()).filter((r) => r !== '');
     expect(rows.slice(rows.findIndex((r) => r.startsWith('⏺ own browser'))), rows.join('\n')).toEqual([
       '⏺ own browser This runs in Briefy’s own browser, not yours, so none of your',

@@ -17,15 +17,16 @@ const REPLY = 'It is saved.', TOLD = 'The user was shown the note of this result
 
 /** A chat whose first model answer calls the browser and whose turn ends there; later ones are words. `reopened`: closed, and
  *  opened again on what it saved. */
-const chat = async (during: (chat: Provider) => Promise<void> = () => Promise.resolve()) => {
-  const model = await standIn((nth) => (nth === 1 ? { tool: 'browser', input: { goal: 'save it' } } : { words: `words ${String(nth)}` }));
+const chat = async (during: (chat: Provider) => Promise<void> = () => Promise.resolve(), { second = false } = {}) => {
+  const goalOver = Promise.withResolvers<undefined>();
+  const model = await standIn((nth) => (nth === 1 ? { tool: 'browser', input: { goal: 'save it' }, ...(second ? { then: { tool: 'browser', input: { goal: 'read it' }, after: goalOver.promise } } : {}) } : { words: `words ${String(nth)}` }));
   const taken = [REPLY];
   let named: string | null = null;
   const open = (resume: string | null): Provider => {
     const provider: Provider = claudeChatProvider({
       prefix: 'You are a chat.', tools: [TOOL], cwd: model.home, model: STAND_IN, effort: 'low', planChat: () => true, binary: model.binary, on: { resume },
       dispatch: async () => { await during(provider); return ok(RESULT); },
-      harness: wholeHarness({ ...heardDoor().door, answered: () => taken.shift() ?? null }, 'You are a chat.', model.home),
+      harness: wholeHarness({ ...heardDoor().door, answered: () => { goalOver.resolve(undefined); return taken.shift() ?? null; } }, 'You are a chat.', model.home),
     }, model.transport);
     provider.saved?.named((id) => { named = id; });
     return provider;
@@ -71,5 +72,13 @@ onHost('answers a line typed while the tool ran, after the reply', async () => {
     expect(took).toBe(true);
     expect([c.asked.length, wordsOf(first)], shown(first)).toEqual([2, `${REPLY}\n\nwords 2`]);
     expect(JSON.stringify(c.asked[1]?.messages), shown(c.asked[1]?.messages)).toContain('also tell me the time');
+  } finally { await c.close(); }
+}, 60_000);
+
+onHost('goes on where the model writes a second call after the first was answered', async () => {
+  const ran: string[] = [], c = await chat(() => { ran.push('call'); return Promise.resolve(); }, { second: true });
+  try {
+    const events = await c.says('save it, then read it');
+    expect([ran.length, c.asked.length, wordsOf(events)], shown(events)).toEqual([2, 2, 'words 2']);
   } finally { await c.close(); }
 }, 60_000);
