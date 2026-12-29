@@ -4,7 +4,7 @@
 import { siteOf } from '../core/site.js';
 import type { Look } from '../drive/hands.js';
 import type { PlanStep } from '../drive/plan.js';
-import { failedKind } from '../drive/heal.js';
+import { failedKind, lineOf, wordsOn } from '../drive/heal.js';
 import type { Ref } from './protocol.js';
 
 /** While it is made, once it is, and where it could not be. */
@@ -36,7 +36,8 @@ const refIn = (s: PlanStep): string | undefined => (s.step === 'pointer' ? s.pat
 const elementOf = (s: PlanStep, on: Look | undefined): Element | undefined => {
   if ('name' in s && s.name !== undefined) return { role: s.role ?? '', name: s.name };
   const ref = refIn(s);
-  return ref === undefined ? undefined : on?.kept.refs.find((r: Ref) => r.ref === ref);
+  if (ref === undefined || on === undefined) return undefined;
+  return on.kept.refs.find((r: Ref) => r.ref === ref) ?? wordsOn(lineOf(on, ref)) ?? undefined;
 };
 
 const KINDS: ReadonlyMap<string, string> = new Map([['textbox', 'a field'], ['searchbox', 'a search field'], ['combobox', 'a list'], ['listbox', 'a list'], ['generic', 'a part of the page'], ['', 'a part of the page']]);

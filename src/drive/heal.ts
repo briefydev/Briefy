@@ -9,7 +9,7 @@
 // the same cover — re-read once, for a banner on its way out, then straight to the re-plan with the cover's line.
 // A target whose meaning changed needs a fresh plan. Reading it again refreshes the runner's guard, but
 // does not make the old choice valid. Never retry that choice through a locator or navigation fallback.
-import { REF_IN_LINE } from '../browser/frames.js';
+import { refOfLine } from '../browser/frames.js';
 import type { Result } from '../core/result.js';
 import type { Look, Ran } from './hands.js';
 import { isHand } from '../browser/hand-steps.js';
@@ -55,14 +55,21 @@ export type Obstacle = {
   readonly mayReplan: boolean;
 };
 
-const REF = REF_IN_LINE;
 const LINE = /^\s*(\S+) "([^"]*)"/u;
 
-/** The line the tree listed a ref under, or null. */
-export const lineOf = (look: Look, ref: string | undefined): string | null => (ref === undefined ? null : (look.kept.lines.find((l) => REF.exec(l)?.[1] === ref) ?? null));
+/** The rows of a screen that its list had no room for. A search lists them, so a step can name one. */
+export const unlisted = (look: Look): readonly string[] => {
+  const listed = new Set(look.kept.lines.map(refOfLine));
+  return (look.all ?? []).filter((l) => refOfLine(l) !== null && !listed.has(refOfLine(l)));
+};
+/** The line of a ref, listed or not, or null for one the screen does not have. */
+export const lineOf = (look: Look, ref: string | undefined): string | null => {
+  const isOf = (l: string): boolean => refOfLine(l) === ref;
+  return ref === undefined ? null : look.kept.lines.find(isOf) ?? unlisted(look).find(isOf) ?? null;
+};
 
 /** What the tree called the element on a line: its role and its name, or null for a line with no name. */
-const wordsOn = (line: string | null): { readonly role: string; readonly name: string } | null => {
+export const wordsOn = (line: string | null): { readonly role: string; readonly name: string } | null => {
   const named = line === null ? null : LINE.exec(line);
   const name = named?.[2];
   return named === null || name === undefined || name === '' ? null : { role: named[1] ?? '', name };

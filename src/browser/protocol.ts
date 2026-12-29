@@ -403,9 +403,8 @@ export const HEARTBEAT_MS = 20_000;
 export const MISSED_BEATS = 2;
 /** The token's bytes: this machine's own secret, minted once and kept in `config.json`. */
 export const TOKEN_BYTES = 32;
-/** A snapshot lists this many refs at most and says `+N more` of the rest (T4): three hundred lines is what a
- *  planner turn can read; a page with more has a virtual list or a table the text already summarises. Its text
- *  stops at two thousand tokens by the same count `core/tokens.ts` makes. */
+/** A snapshot lists this many refs at most and says `+N more` of the rest (T4), and its text stops at
+ *  `SNAPSHOT_CHARS`, whichever comes first. A step can search the rows left out. */
 export const SNAPSHOT_REFS = 900;
 /** The fields of a payment, by the autofill names the HTML standard gives them, each matched as a whole token: what
  *  both browsers read a press's payment fact from (`content-mirror.ts`, `workers/browser.ts`). */

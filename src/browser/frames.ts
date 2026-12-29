@@ -27,6 +27,11 @@ const HALF = 0.5;
 const leftOut = (n: number): readonly string[] => (n > 0 ? [`+${String(n)} more`] : []);
 /** The rows a line stands for: one, or as many as it says were left out. */
 export const saidLeftOut = (line: string): number | null => { const n = /^\s*\+(\d+) more$/u.exec(line)?.[1]; return n === undefined ? null : Number(n); };
+/** Counts that stand one after the other, as one: a frame says what it left out, and the page may be cut right there. */
+const asOneCount = (lines: readonly string[]): readonly string[] => lines.reduce<readonly string[]>((done, line) => {
+  const last = done.at(-1) ?? '', before = saidLeftOut(last), told = saidLeftOut(line);
+  return before === null || told === null ? [...done, line] : [...done.slice(0, -1), last.replace(String(before), String(before + told))];
+}, []);
 const moved = (b: Box, by: Box): Box => ({ x: b.x + by.x, y: b.y + by.y, w: b.w, h: b.h });
 const bodyLines = (s: Snapshot): readonly string[] => s.text.split('\n').filter((l) => l !== '');
 
@@ -113,7 +118,7 @@ export const capped = (s: Snapshot, caps: Room): Snapshot => {
       more += told === null ? 1 : 0;
     }
   }
-  return { ...s, refs: rows.flatMap((r) => (r.row !== undefined && kept.has(r) ? [r.row] : [])), text: [...lines, ...leftOut(out)].join('\n'), more };
+  return { ...s, refs: rows.flatMap((r) => (r.row !== undefined && kept.has(r) ? [r.row] : [])), text: asOneCount([...lines, ...leftOut(out)]).join('\n'), more };
 };
 
 /** The page's words with each frame's after them, under the iframe's name — the top's title and table stay

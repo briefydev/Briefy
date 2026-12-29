@@ -33,8 +33,9 @@ export type HandDeps = {
   readonly mac: boolean;
   /** Code run in the page (`page-code.ts`). */
   readonly code: (js: string) => Promise<Result<string, string>>;
-  /** The tab as it is now, kept as a file: its path. */
+  /** The rows of the page that hold a text, listed or not. */
   readonly find: (text: string) => Promise<Result<string, string>>;
+  /** The tab as it is now, kept as a file: its path. */
   readonly picture: () => Promise<Result<string, string>>;
 };
 
