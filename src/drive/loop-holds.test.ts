@@ -18,6 +18,23 @@ const withDateClock = async (test: () => Promise<void>): Promise<void> => {
   try { await test(); } finally { vi.useRealTimers(); }
 };
 
+describe('a tab that has not said its address', () => {
+  const opens: OnAct = (s, page) => { if (s.step === 'click' && s.ref === 'e2') page.url = 'about:blank'; return { outcome: 'changed' }; };
+  const moves = [{ steps: [click('e2', 'reads')] }, { steps: [click('e3', 'removes', { outcome: 'every item goes' })] }];
+
+  it('is read again before anything is pressed or typed there, and the press is judged where it is then', async () => {
+    const { sent, cards, said } = await run({ steps: [], on: opens, settled: (page) => { page.url = 'https://other.example/'; }, moves: [...moves, ...moves.slice(1), STUCK] });
+    expect(said[2]).toContain('the tab had not said its address yet');
+    expect(cards.map((c) => c.what).join()).toContain('at https://other.example');
+    expect(sent).toHaveLength(2);
+  });
+
+  it('gets no press while it names none', async () => {
+    const { sent, cards } = await run({ steps: [], on: opens, moves: [...moves, { steps: [{ step: 'type', ref: 'e1', text: 'x' }] }, STUCK] });
+    expect([sent.length, cards]).toEqual([1, []]);
+  });
+});
+
 describe('a press that is the user\'s', () => {
   const said = { goal: 'edit the list title; if it cannot be edited, delete the list', said: 'edit my list title to Groceries' };
   const removal = 'every item goes; it removes something, and only you can allow that; you asked: “edit my list title to Groceries”';

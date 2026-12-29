@@ -157,7 +157,8 @@ export const goalsOn = (d: GoalDeps): Goals => {
   };
   /** What every tab this caller opens builds its eye from (T6): the worker's own look and what it already knows. A
    *  seed with no eye still hands back the names a look found before — those cost nothing. */
-  const seed: EyeSeed = { zoom: d.zoom, store: d.looks, log: d.log };
+  // A goal's own conversation can take a picture, so nobody else is asked what an unnamed element is.
+  const seed: EyeSeed = { zoom: d.converse === undefined ? d.zoom : null, store: d.looks, log: d.log };
   const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, { acted, ...o }: GoalOptions & Pick<DriveDeps, 'acted'>): Promise<Result<Outcome, string>> => {
     const link = d.link();
     if (link === null) return Promise.resolve(err(NO_LINK));

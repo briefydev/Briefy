@@ -20,7 +20,7 @@ export type Page = { url: string; lines: string[]; readonly pays?: readonly stri
 /** What the page does with one act: it may change `page`, and says what it saw. */
 export type OnAct = (s: ActStep, page: Page) => Outcome | undefined;
 /** A move, or `late`: no answer came in time. */
-export type Script = { readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
+export type Script = { /** What the page has done by the time it is read again. */ readonly settled?: (page: Page) => void; readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
 
 const lookOf = (page: Page): FullLook => {
   const refs = page.lines.flatMap((l): Ref[] => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', ...(m[4] === undefined ? {} : { value: m[4] }), box: { x: 0, y: 0, w: 10, h: 10 }, ...(page.pays?.includes(m[3] ?? '') === true ? { pays: true as const } : {}) }]; });
@@ -43,7 +43,7 @@ export const played = async (script: Script): Promise<Played> => {
     facts: () => [],
     close: () => undefined,
     downloaded: () => script.downloaded ?? [],
-    look: () => Promise.resolve(ok(lookOf(page))),
+    look: () => { script.settled?.(page); return Promise.resolve(ok(lookOf(page))); },
     act: (steps) => {
       sent.push([...steps]);
       const receipts: Receipt[] = [], was = [...page.lines];

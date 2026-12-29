@@ -142,6 +142,14 @@ export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { r
   return !(o.own ?? isLoopbackUrl(look.where)) && pressChanges(s, { where: look.where, pays: paysOf(steps, at, look) });
 };
 
+/** Whether a step of a goal that only reads would change something: a press not declared to read, or one that pays. On
+ *  any page, the user's own app included. */
+export const barred = (ask: { readonly reads?: true }, steps: readonly PlanStep[], at: number, look: Look): boolean => {
+  const s = steps[at];
+  return ask.reads === true && s !== undefined && isPress(s) && (declaredOf(s) !== 'reads' || paysOf(steps, at, look));
+};
+export const READS_ONLY = 'this goal only reads, and that press changes, removes or pays';
+
 const HOME = homedir();
 /** What a word may carry around a file's name in a line: quotes, brackets, the sentence's own marks. The closing run
  *  goes from its first mark: tried from each, a word of 20k stops cost the square of them (row 41). */

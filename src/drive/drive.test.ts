@@ -934,6 +934,16 @@ describe('driveGoal', () => {
     expect([kept.prompts[1]?.includes('the login for this site is kept by the user'), kept.prompts[1]?.includes('never asked')]).toEqual([true, false]);
   });
 
+  it('presses nothing that changes for a goal that only reads, and tells the planner what earlier goals did', async () => {
+    const changes = { steps: [{ step: 'click', ref: 'e2', does: 'changes' }, { step: 'wait', signal: 'idle' }] };
+    const r = rig({ page: page(), plans: [changes], profile: () => 'full-auto' });
+    const ended = await outcomeOf(r, { ...ask(), reads: true, earlier: [{ what: 'click button "Send"', seen: 'expected' }] });
+    expect(ended.done).toBe(false);
+    expect(r.runs.flat().filter((s) => s.step === 'click')).toEqual([]);
+    expect(r.prompts[0]).toContain('Earlier goals for the same request already did this');
+    expect(r.prompts[0]).toContain('This goal only reads');
+  });
+
   it('a press declared to remove something is the person\'s on every dial and every page, their own words on its card (2026-09-24, LinkedIn)', async () => {
     const edit = ask({ goal: 'edit the list title; if it cannot be edited, delete the list', said: 'edit my list title to Groceries' });
     const press = { steps: [{ step: 'click', ref: 'e3', does: 'removes', outcome: 'every item goes' }, { step: 'wait', signal: 'idle' }] };

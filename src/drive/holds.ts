@@ -1,18 +1,19 @@
 // What stands before a step goes out: the sites the goal may write on, the files the user named, and the presses that
 // are theirs to allow. The loop sends nothing past `cleared`; a step none of these reads goes out with the batch.
+import { isBlank } from '../browser/protocol.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import { ok, type Result } from '../core/result.js';
 import { worldChangeReach } from '../workers/describe.js';
 import { given } from './addresses.js';
 import { goalCards, type CardSaid } from './cards.js';
 import type { Ask, DriveDeps } from './drive.js';
-import { filesUnasked, gated, landsSame, paysOf, targetOf } from './gate.js';
+import { barred, filesUnasked, gated, landsSame, paysOf, READS_ONLY, targetOf } from './gate.js';
 import type { FullLook } from './hands.js';
 import type { PersonWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type RunStep } from './plan.js';
 import { yourWords } from './removal.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter } from './scope.js';
-import { isPress, stepConsequence } from './simulate.js';
+import { stepConsequence } from './simulate.js';
 import { declaredOf } from './steps.js';
 
 /** Let through; said to the model, with nothing sent; or the goal's end. */
@@ -51,11 +52,8 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
   const said = (why: string): Cleared => { d.log(`${d.words.hands}: ${why}`); return { as: 'told', why }; };
   // On full-auto the dial says no, never the user.
   const ended = (why: string): Cleared => ({ as: 'ended', why, by: last === 'refused' && d.profile() !== 'full-auto' ? 'refused' : 'needs user' });
-  /** Whether a goal that only reads would change something here. On any page, the user's own app included. */
-  const barred = ({ steps, at, look }: At): boolean => {
-    const s = steps[at];
-    return o.ask.reads === true && s !== undefined && isPress(s) && (declaredOf(s) !== 'reads' || paysOf(steps, at, look));
-  };
+  /** A tab that has not said where it is: nothing can be judged there. */
+  const nowhere = ({ steps, at, look }: At): boolean => { const s = steps[at]; return s !== undefined && isBlank(look.where) && isWrite(s); };
   const unasked = ({ steps, at }: Omit<At, 'look'>): readonly string[] => { const s = steps[at]; return s === undefined ? [] : filesUnasked(o.ask, s, o.downloaded()); };
 
   const outside = async (url: string, { steps, at }: At): Promise<Cleared> => {
@@ -91,7 +89,7 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
     return allowed(held, at, { mayPay: pays || declaredOf(step) === 'pays' });
   };
   const act = async (step: RunStep, at: At, { pays }: { readonly pays: boolean }): Promise<Cleared> => {
-    if (barred(at) || (pays && o.ask.reads === true)) return said(`${stepSaid(step)} was not made: this goal only reads, and that press changes, removes or pays`);
+    if (barred(o.ask, at.steps, at.at, at.look) || (pays && o.ask.reads === true)) return said(`${stepSaid(step)} was not made: ${READS_ONLY}`);
     const named = unasked(at);
     if (named.length > 0) {
       const put = await files(step, named, at);
@@ -106,10 +104,14 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
       paid = held === null;
       return held === null ? null : ended(held);
     },
-    stops: ({ steps, at, look }) => steps[at]?.step === 'navigate' || barred({ steps, at, look }) || gated(steps, at, look, { own: isLoopbackUrl(look.where) }) || unasked({ steps, at }).length > 0,
+    stops: ({ steps, at, look }) => steps[at]?.step === 'navigate' || nowhere({ steps, at, look }) || barred(o.ask, steps, at, look) || gated(steps, at, look, { own: isLoopbackUrl(look.where) }) || unasked({ steps, at }).length > 0,
     clear: async (at, found) => {
       const step = at.steps[at.at];
       if (step === undefined || step.step === 'ask') return GO;
+      if (nowhere(at)) {
+        const now = await o.relook();
+        return said(now.ok ? `${stepSaid(step)} was not made: the tab had not said its address yet; it was read again` : now.error);
+      }
       return step.step === 'navigate' ? navigation(step.url, at) : act(step, at, found);
     },
   };
