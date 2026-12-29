@@ -8,6 +8,7 @@ import { namedLines } from './eye.js';
 import { frameOf } from './frames.js';
 import { isHand } from './hand-steps.js';
 import type { Answer, Fact, Ref, Step } from './protocol.js';
+import { UNSENT } from './older.js';
 
 export type { Reading };
 type RunAnswer = Extract<Answer, { of: 'run' }>;
@@ -22,6 +23,7 @@ export type ActDeps = Pick<Acting, 'read' | 'worded' | 'navigate' | 'heard'> & {
 };
 
 const TOP = 0;
+export const UNREAD = 'Briefy cannot read this page, so nothing was sent to it: go to another address';
 const frameOfStep = (s: ActStep): number => { const ref = aimsOf(s)[0]?.ref; return ref === undefined ? TOP : frameOf(ref); };
 
 /** Whether an act landed on a canvas, or keys went to a page that has one. */
@@ -54,20 +56,23 @@ export const wholeOf = (page: Extract<Answer, { of: 'snapshot' }>, kept: FullLoo
 });
 
 export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
-  /** An extension from before `sent` says no document either, and cannot say whether its input went out. */
-  let saysSent = false;
-  const sentOf = (ran: RunAnswer): boolean | undefined => ran.sent ?? (saysSent || ran.needsObservation === true ? false : undefined);
+  /** The page as last read named its document. One that names none came from an extension that cannot say what an act
+   *  changed: an act that worked would read as one that did not, and be made again. */
+  let named = false;
   return actsOn({
     ...d,
     read: async () => {
       const now = await d.read();
-      if (now.ok) saysSent = now.value.document !== undefined;
+      if (now.ok) named = now.value.document !== undefined;
       return now;
     },
     send: async (steps, basis, now) => {
+      if (!named) return ok({ error: UNSENT, sent: false });
+      // What stands on it is not known, a payment field too: only a look at it goes there.
+      if (now.unread === true && steps.some((s) => s.step !== 'picture')) return ok({ error: UNREAD, sent: false });
       // The browser's own hands act between the page's steps: the answer to their dialog stands before they do.
       const ran = await d.send(steps[0] !== undefined && isHand(steps[0]) ? steps.toReversed() : steps, basis, now);
-      return ran.ok ? ok({ error: ran.value.error, sent: sentOf(ran.value) }) : ran;
+      return ran.ok ? ok({ error: ran.value.error, sent: ran.value.sent ?? false }) : ran;
     },
     wait: (w, s) => d.wait({ step: 'wait', ...w, ...(s !== null && w.signal === 'idle' && isHand(s) ? { after: s.step } : {}) }, s === null ? TOP : frameOfStep(s)),
     since: (from) => { const facts = d.since(from); return { events: facts.flatMap(factEvent), notes: fileNotes(facts) }; },

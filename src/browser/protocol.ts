@@ -150,7 +150,7 @@ const whole = { all: z.array(z.string()).optional(), fields: z.array(field).opti
 
 export const answer = z.discriminatedUnion('of', [
   /** `view` (T6): the viewport the boxes are in, in CSS pixels — what a crop for the eye is cut against. */
-  z.object({ of: z.literal('snapshot'), refs: z.array(ref), text: z.string(), more: z.number(), view: z.object({ w: z.number(), h: z.number() }).optional(), /** What the page looks like, that no element's line says (`content-tree.ts page`). */ page: z.string().optional(), ...whole, /** The document, or a frame below it, holds a payment field, or a frame below it could not be read. */ payment: z.literal(true).optional() }),
+  z.object({ of: z.literal('snapshot'), refs: z.array(ref), text: z.string(), more: z.number(), view: z.object({ w: z.number(), h: z.number() }).optional(), /** What the page looks like, that no element's line says (`content-tree.ts page`). */ page: z.string().optional(), ...whole, /** Set where no script of ours answers: why the browser shows its own error page, in its word, or '' for a page that takes no scripts. */ unread: z.string().optional(), /** The document, or a frame below it, holds a payment field, or a frame below it could not be read. */ payment: z.literal(true).optional() }),
   /** `links`: each link's words and address, by the line of `text` it stands in, counted from 0, an
    *  address not to be opened, or too long, said by its scheme and length; an extension from before them has no `links`. */
   z.object({ of: z.literal('get_text'), title: z.string(), text: z.string(), table: z.array(z.array(z.string())).nullable(), links: z.array(z.object({ line: z.number(), text: z.string(), url: z.string() })).optional() }),
@@ -195,9 +195,9 @@ export type Answer = z.infer<typeof answer>;
 const errorMessage = z.object({ type: z.literal('error'), code: z.string(), text: z.string() });
 
 export const fromExtension = z.discriminatedUnion('type', [
-  /** `focused`: a window of this browser is the one in front (with Briefy in two browsers, the one in use is the one
+  /** `can`: what this extension answers that an earlier one does not (`browser/older.ts`). `focused`: a window of this browser is the one in front (with Briefy in two browsers, the one in use is the one
    *  driven); `browser`: its name, for the log and the line. */
-  z.object({ type: z.literal('hello'), proof: z.string(), version: z.string(), tabs: z.array(tab), focused: z.boolean().optional(), browser: z.string().optional(), started: z.number().optional() }),
+  z.object({ type: z.literal('hello'), proof: z.string(), version: z.string(), tabs: z.array(tab), focused: z.boolean().optional(), browser: z.string().optional(), started: z.number().optional(), can: z.array(z.string()).optional() }),
   /** The person brought a window of this browser to the front: it is the one in use from now. */
   z.object({ type: z.literal('focused'), tabs: z.array(tab) }),
   z.object({ type: z.literal('pong'), t: z.number(), tabs: z.array(tab) }),

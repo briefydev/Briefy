@@ -38,6 +38,7 @@ import type { PersonBrowser } from '../browser/default-browser.js';
 import { panelDoor } from './panel.js';
 import { handshake } from '../browser/handshake.js';
 import { newLink } from '../browser/link-version.js';
+import { ACTS, type Connection } from '../browser/older.js';
 
 export type BrowserDeps = {
   readonly config: () => Config;
@@ -92,6 +93,8 @@ export type BrowserLink = {
   readonly status: () => BrowserState;
   /** Every browser Briefy is connected in now, by name: the one driven first, then the ones waiting. */
   readonly browsers: () => readonly string[];
+  /** The browser driven now, as its hello described it; null while none is connected. */
+  readonly connection: () => Connection | null;
   /** The browser named driven from here on, and kept driven — bringing another to the front no longer moves it —
    *  until it goes; false when none by that name is connected. */
   readonly drive: (name: string) => boolean;
@@ -190,9 +193,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     const next = [...standby].at(-1);
     const grace = d.graceMs ?? 0;
     // The browser the person chose is theirs no longer once it is gone for good — not while a reload brings it back.
-    const gonePick = (): void => {
-      if (gone !== null && nameOf(gone) === kept) kept = '';
-    };
+    const gonePick = (): void => { if (gone !== null && nameOf(gone) === kept) kept = ''; };
     if (next !== undefined || grace === 0) {
       announce(why);
       gonePick();
@@ -232,19 +233,18 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
    *  each other off for ever — and waiting. The one the person brings to the front is driven (`focused`); the one
    *  driven is `live.peer`. */
   const standby = new Set<Peer>();
-  /** Each browser's name, as its hello said it: what the log calls it whenever it is driven. */
-  const names = new WeakMap<Peer, string>();
+  /** Each browser as its hello described it: its name is what the log calls it whenever it is driven, and a reconnect
+   *  from a worker just started is a reload. */
+  const known = new WeakMap<Peer, Connection>();
   /** The browser the person chose to drive, while it is connected; '' for the one in front. */
   let kept = '';
-  const nameOf = (p: Peer): string => [names.get(p) ?? '', p.origin].find((x) => x !== '') ?? 'a browser';
-  /** When each browser's worker started, as its hello said: a reconnect from a worker just started is a reload. */
-  const started = new WeakMap<Peer, number>();
+  const nameOf = (p: Peer): string => [known.get(p)?.browser ?? '', p.origin].find((x) => x !== '') ?? 'a browser';
   const bench = (peer: Peer): void => {
     standby.add(peer);
     peer.onText((text) => {
       const m = parsed(text);
       // A browser the person chose is kept driven: the one they bring to the front only waits (`drive`).
-      if (m?.type === 'focused' && (kept === '' || kept === names.get(peer))) promote(peer, m.tabs);
+      if (m?.type === 'focused' && (kept === '' || kept === known.get(peer)?.browser)) promote(peer, m.tabs);
       // A call it was asked before it stepped back is still answered.
       else if (m?.type === 'answer') calls.answered(m.id, m.answer);
     });
@@ -258,8 +258,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
   const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
-    names.set(peer, hello.browser ?? '');
-    if (hello.started !== undefined) started.set(peer, hello.started);
+    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true });
     if (live.peer !== null && hello.focused !== true) {
       bench(peer);
       d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);
@@ -289,12 +288,12 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A peer by its browser's name, else its origin. */
   const whoIs = (peer: Peer): string => {
-    const name = names.get(peer) ?? '';
+    const name = known.get(peer)?.browser ?? '';
     return name === '' ? peer.origin || 'this machine' : name;
   };
   /** How old the worker behind a peer is, as its hello said: a worker just started is a reload. */
   const workerAge = (peer: Peer): string => {
-    const at = started.get(peer);
+    const at = known.get(peer)?.started;
     return at === undefined ? '' : ` · its worker ${seconds(Date.now() - at)} old`;
   };
   /** Both doors open with the handshake (`browser/handshake.ts`): each side proves it knows the token, and neither
@@ -357,6 +356,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   return {
     status,
     browsers: () => [live.peer, ...standby].flatMap((p) => (p === null ? [] : [nameOf(p)])),
+    connection: () => (live.peer === null ? null : known.get(live.peer) ?? null),
     drive: (name) => {
       const peer = [live.peer, ...standby].find((p) => p !== null && nameOf(p) === name) ?? null;
       if (peer === null) return false;

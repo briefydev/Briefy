@@ -11,8 +11,12 @@ const TICK = doorStep('Brave Browser');
 /** What a person would answer a card: no card asks whose browser now, so it is never read. */
 const ANY = 'any answer';
 
-/** A link that answers by name, in the state given. */
-const linkIn = (state: BrowserState['state'], asked: string[], browsers?: readonly string[]): BrowserLink => ({
+/** A link that answers by name, in the state given; the browser last chosen, else its first, is the one driven. */
+const linkIn = (state: BrowserState['state'], asked: string[], browsers?: readonly string[], older: readonly string[] = []): BrowserLink => ({
+  connection: () => {
+    const browser = asked.findLast((a) => a.startsWith('drive:'))?.slice('drive:'.length) ?? browsers?.[0] ?? 'Brave';
+    return { browser, started: undefined, acts: !older.includes(browser) };
+  },
   status: () => ({ state, tabs: 0, port: 0, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 }),
   browsers: () => browsers ?? (state === 'connected' ? ['Brave'] : []),
   drive: (name) => { asked.push(`drive:${name}`); return (browsers ?? ['Brave']).includes(name); },
@@ -48,14 +52,14 @@ type Stood = { readonly b: Backends; readonly asked: string[]; readonly cfg: () 
 /** The picker on a link in the state given, an own Chrome or none, a door (open or shut) or none, and the kept
  *  door. `opened` is each time the inspect page was opened for the person; `door.open`
  *  is the toggle, flipped by a test. */
-const stand = (o: { readonly state: BrowserState['state']; readonly own: boolean; readonly door?: 'open' | 'shut'; readonly always?: Door; readonly browsers?: readonly string[] }): Stood => {
+const stand = (o: { readonly state: BrowserState['state']; readonly own: boolean; readonly door?: 'open' | 'shut'; readonly always?: Door; readonly browsers?: readonly string[]; readonly older?: readonly string[] }): Stood => {
   const asked: string[] = [];
   const questions: string[] = [];
   const opened: number[] = [];
   const toggle = { open: o.door === 'open' };
   let cfg: Config = { ...DEFAULT_CONFIG, browser: { ...DEFAULT_CONFIG.browser, always: o.always ?? '' } };
   const door = o.door === undefined ? null : { chrome: chromeIn('door', asked), open: () => Promise.resolve(toggle.open), step: (a: { readonly open: boolean }) => { if (a.open) opened.push(1); return TICK; } };
-  const b = startBackends({ extension: () => linkIn(o.state, asked, o.browsers), own: o.own ? chromeIn('own', asked) : null, door, config: () => cfg, save: (patch) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); } });
+  const b = startBackends({ extension: () => linkIn(o.state, asked, o.browsers, o.older ?? []), own: o.own ? chromeIn('own', asked) : null, door, config: () => cfg, save: (patch) => { cfg = { ...cfg, ...patch }; return Promise.resolve(); } });
   return { b, asked, cfg: () => cfg, questions, opened, door: toggle };
 };
 const NAV: Asked = { type: 'navigate', url: 'https://x' };
@@ -294,6 +298,17 @@ describe('the backend picked (T11, T33, T44)', () => {
     const callers = [{ choose: person(s, ANY), ...auto }, { choose: person(s, ANY), ...auto, present: true }, { choose: person(s, ANY), ...manual }, { choose: null, profile: null }];
     for (const caller of callers) expect(text(await s.b.for(caller).ask(NAV))).toBe('own');
     expect([s.asked, s.questions, s.cfg().browser.always]).toEqual([['own:navigate:headless', 'own:navigate', 'own:navigate', 'own:navigate'], [], '']);
+  });
+
+  it('says which browser is too old to say what an act changed: the one the goal gets, never another beside it', async () => {
+    const two = { state: 'connected', own: true, browsers: ['Brave', 'Google Chrome'], older: ['Google Chrome'] } as const;
+    const olderFor = async (s: Stood, choose: string): Promise<unknown> => {
+      const got = await s.b.for({ choose: person(s, choose), ...auto }).older?.();
+      return got?.ok === true ? got.value?.browser ?? null : got;
+    };
+    expect(await olderFor(stand(two), 'Google Chrome')).toBe('Google Chrome');
+    expect(await olderFor(stand(two), 'Brave')).toBeNull();
+    expect(await olderFor(stand({ ...two, always: 'own' }), 'Google Chrome')).toBeNull();
   });
 
   it('a stop ends the wait for the extension being loaded, at once and not three minutes on', async () => {

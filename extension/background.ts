@@ -278,7 +278,7 @@ const connect = async (): Promise<void> => {
     ws.onmessage = obey;
     void tabsNow().then((tabs) => {
       backoffMs = BACKOFF_MIN_MS;
-      void inFront().then((focused) => { send({ type: 'hello', proof: mine, version: chrome.runtime.getManifest().version, tabs, focused, browser: browserName(), started: STARTED }); });
+      void inFront().then((focused) => { send({ type: 'hello', proof: mine, version: chrome.runtime.getManifest().version, tabs, focused, browser: browserName(), started: STARTED, can: ['acts'] }); });
       return said('connected', tabs.length);
     });
   });

@@ -909,7 +909,10 @@ const thumb = document.querySelector('#thumb'), track = document.querySelector('
 thumb.addEventListener('pointerdown', (e) => { thumb.setPointerCapture(e.pointerId); });
 thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.pointerId)) return; const v = Math.round((e.clientX - track.getBoundingClientRect().left) / 4); thumb.setAttribute('aria-valuenow', String(v)); thumb.style.left = (v * 4 - 8) + 'px'; });`);
 
-const serveActs = () => serveApp({ routes: { '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
+const faresPage = (src: string): string => fixturePage('Fares', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="tablist" aria-label="Sort"><div role="tab" tabindex="0" aria-selected="false">Cheapest from 12,345 rupees</div></div><p>Best fares</p></main>`, `window.presses = [];
+for (const type of ['pointerdown', 'click']) document.addEventListener(type, (e) => { window.presses.push(type + ' on ' + e.target.tagName + ' ' + e.target.getAttribute('role')); }, true);
+document.querySelector('[role=tab]').addEventListener('click', (e) => { e.currentTarget.setAttribute('aria-selected', 'true'); document.querySelector('p').textContent = 'Cheapest fares'; });`);
+const serveActs = () => serveApp({ routes: { '/fares': faresPage('/widget'), '/fares-card': faresPage('/card'), '/widget': fixturePage('Widget', '<p>Unseen words</p>'), '/card': fixturePage('Card', '<form><input autocomplete="cc-number" aria-label="Card"></form>'), '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
 const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof serveActs>>> = (s, chrome, f) => [['acts', async () => {
     const { tab, page } = await openedFixture(s, chrome, f.origin, 'acts');
     try {
@@ -948,6 +951,17 @@ const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof 
       const left = await made((ref) => [{ step: 'click', ref: ref('Next') }, { step: 'click', ref: ref('Add') }]);
       expect([left.receipts.map((r) => r.outcome), left.receipts[0]?.events, left.page.full]).toEqual([['changed'], [{ kind: 'page', url: `${f.origin}/next` }], true]);
       expect(left.page.lines.join()).toContain('Arrived');
+
+      // A price in a control's name makes no payment of it: a hidden frame is asked what it holds.
+      const fares = async (path: string): Promise<readonly unknown[]> => {
+        await made(() => [{ step: 'navigate', url: `${f.origin}${path}` }]);
+        const did = await made((ref) => [{ step: 'click', ref: ref('Cheapest from 12,345 rupees') }]), { kept, all } = did.look;
+        return [did.receipts, await evaluate(chrome, page, 'window.presses.join()'), kept.payment === true, all];
+      };
+      const shown = await fares('/fares');
+      expect(shown).toEqual([[expect.objectContaining({ outcome: 'changed' })], 'pointerdown on DIV tab,click on DIV tab', false, expect.arrayContaining([expect.stringContaining('Cheapest fares')])]);
+      expect(JSON.stringify(shown)).not.toContain('Unseen words');
+      expect(await fares('/fares-card')).toEqual([[expect.objectContaining({ outcome: 'held' })], '', true, expect.not.arrayContaining([expect.stringContaining('Cheapest fares')])]);
       return held([['acts', true]]);
     } finally { tab.close(); }
   }]];
