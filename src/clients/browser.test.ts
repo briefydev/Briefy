@@ -456,7 +456,7 @@ describe('createBrowserLink', () => {
     const panel = await panelAt(s.port, token);
     await NEXT();
     expect(panel.heard).toEqual([{ type: 'line', text: 'merge?', options: ['y', 'n'], questionId: 'q1' }, { type: 'rows', rows: [] }]);
-    expect(calls).toEqual(['hello', 'status', 'board.list']);
+    expect(calls).toEqual(['hello', 'status', 'board.list', 'front.list']);
     expect(s.logged).toContain('panel: open');
     // A panel that cannot prove it knows the token is never seated.
     await expect(panelAt(s.port, 'wrong')).rejects.toThrow('refused');
