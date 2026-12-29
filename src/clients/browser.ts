@@ -37,7 +37,7 @@ import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
 import { panelDoor } from './panel.js';
 import { handshake } from '../browser/handshake.js';
-import { newLink } from '../browser/link-version.js';
+import { newLink, workedIn } from '../browser/link-version.js';
 import { ACTS, type Connection } from '../browser/older.js';
 
 export type BrowserDeps = {
@@ -258,7 +258,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
   const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
-    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true });
+    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
     if (live.peer !== null && hello.focused !== true) {
       bench(peer);
       d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);
@@ -282,7 +282,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
       if (live.peer === peer) drop('the extension closed the socket');
     });
     live.beat = setInterval(beat, d.heartbeatMs ?? HEARTBEAT_MS);
-    tell(peer, { type: 'welcome', ...NUMBERS });
+    tell(peer, { type: 'welcome', ...NUMBERS, inUse: [...workedIn()] });
     d.log(back === null ? `browser: connected from ${whoIs(peer)} · ${String(tabs.length)} tab${tabs.length === 1 ? '' : 's'}` : `browser: ${whoIs(peer)} reconnected in ${seconds(Date.now() - back.at)}${workerAge(peer)}`);
     tabsSeen(tabs);
   };
@@ -332,7 +332,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     say();
     return ok({ port, token: held });
   };
-  const coming = (): boolean => live.peer === null && Date.now() - Math.max(live.asked, scriptAsked()) < ASKED_RECENTLY_MS;
+  const coming = (): boolean => live.peer === null && (away !== null || Date.now() - Math.max(live.asked, scriptAsked()) < ASKED_RECENTLY_MS);
   /** What is on, or what to do — with the extensions page opened where `open` and there is a step to take. */
   const pairLine = (o: { readonly open: boolean }): string => {
     const s = status();

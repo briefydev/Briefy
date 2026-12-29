@@ -66,6 +66,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly signal?: AbortSignal;
   /** Hears a goal's presses in words before each run that makes them, and '' once the goal is done (`drive/acted.ts`). */
   readonly pressed?: (said: string) => void;
+  /** Told while a browser that went away is waited for, and once it is back. */
+  readonly waiting?: ((said: string) => void) | undefined;
   /** How long the worker that drives the goal took to be ready, in ms: said on the goal's line. */
   readonly borrowedMs?: number | undefined;
 };
@@ -131,7 +133,7 @@ export const learnSeed = (curator: Pick<Curator, 'propose'>): Required<Pick<Goal
 });
 
 /** The goals on the backend the daemon picks for this caller (T11): its question and its dial decide which Chrome. */
-export const goalsFor = (seed: Omit<GoalDeps, 'link'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }) });
+export const goalsFor = (seed: Omit<GoalDeps, 'link'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, waiting: (said) => { seed.log(`browser: ${said}`); seed.waiting?.(said); }, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }) });
 
 /** A goal's line, with where it ran when that was not the user's browser (T33 reopened): a page signed in to
  *  nothing is not an answer unless the line says whose window it was. */

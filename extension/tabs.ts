@@ -116,6 +116,16 @@ export const adoptGroups = async (): Promise<void> => {
   }
 };
 
+/** Tabs work was under way in when this worker started stay with their callers: none is given to another. */
+export const keepFor = (inUse: readonly { readonly tabId: number; readonly caller: string }[]): void => {
+  for (const { tabId, caller } of inUse) {
+    const at = spare.indexOf(tabId);
+    if (at < 0) continue;
+    spare.splice(at, 1);
+    if (caller !== '') readers.set(caller, tabId);
+  }
+};
+
 /** A tab that must be a size of its own (a replay's pictures, T7) is moved out to a window of its own first:
  *  sizing its window must never size the user's. */
 export const ownWindow = async (tabId: number): Promise<void> => {
