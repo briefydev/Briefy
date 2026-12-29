@@ -13,6 +13,7 @@ import { err, type Result } from '../core/result.js';
 import type { Outcome } from '../drive/drive.js';
 import { captionOf } from '../drive/plan.js';
 import { chatHands, handsSeed } from './hands.js';
+import { tookInTurn, type TurnTook } from '../drive/turn-took.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import { chatPictures } from '../workers/scratch.js';
 import { defineTool, type ToolContext } from './types.js';
@@ -40,7 +41,7 @@ const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void)
 /** The front's own caller (T42): the tab its reads and goals run in. */
 const FRONT_CALLER = 'front';
 
-const goalsFor = (ctx: ToolContext, worker?: WorkerDrive): Goals => goalsOnBackend({ ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
+const goalsFor = (ctx: ToolContext, worker?: WorkerDrive, turn?: TurnTook): Goals => goalsOnBackend({ ...(turn === undefined ? {} : { took: turn.add }), converse: worker?.converse, ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
 
 const ONE_OF = 'browser takes one of read, do or check';
 
@@ -48,8 +49,8 @@ export const browser = defineTool({
   name: 'browser',
   alwaysLoaded: true,
   description:
-    'The user’s own browser through your extension, signed in as they are. read: a URL — the page’s words without its own nav, header, footer and sidebars, tables among them, a part at a time: each part says its lines (`from`, `total`) and `next`, the `from` that reads on, and `links`, addresses by line; to report what a page or feed says (“read my feed”), read it and answer from its words. do: a goal on ONE site (“log in and open billing”, “open my feed and read the top 3 posts”) in the user’s own words — add no detail they did not say (a field, a project, a status) and no fallback they did not ask for (never “if it cannot be edited, delete it”: that is theirs to choose, on a card), with url where to start: a URL the user gave or a result returned, else the home of a site the user named — never a path guessed, and never a site guessed from a name (else the first site the goal names, else the page this browser was last left on) — a job across two sites is two goals, the second told what the first found; answers one line, whether it was done, findings, `said`: the screen’s words where it ended, to answer from, `at`: the URL it ended on, `pictures`: the files of the page pictures it took (absent: none taken), and `note`: the planner’s own words; never the steps. show: true when the user asked to watch or be shown it in their browser. check: a claim about a page (“the pricing page lists three plans”) — holds or does not, with why. A result with `where` ran somewhere else — say so, and never call it the user’s browser or their logins. Use it for docs, dashboards, issues, the app a task runs, anything the user could open in a tab; never guess what a page says or does — a thing one page lacks is not proof it is gone when another run saw it: say what each saw — and never answer from an earlier turn — not a page, not a failure, not a sign-in wall: call it again every time it is asked. NOT for: this repo’s code (delegate) · what the repo’s own files say (read them) · the phone (device).',
-  schema: z.object({ read: z.string().min(1).optional().describe('the URL to read (http or https; a bare host is taken as https)'), do: z.string().min(1).optional().describe('the goal to reach'), check: z.string().min(1).optional().describe('the claim to check'), url: z.string().min(1).optional().describe('where a goal or a check starts'), from: z.number().int().positive().optional().describe('read: the line to read from, a part’s `next`'), show: z.boolean().optional().describe('the user asked to watch: the goal runs in front of them') }),
+    'The user’s own browser through your extension, signed in as they are. read: a URL — the page’s words without its own nav, header, footer and sidebars, tables among them, a part at a time: each part says its lines (`from`, `total`) and `next`, the `from` that reads on, and `links`, addresses by line; to report what a page or feed says (“read my feed”), read it and answer from its words. do: a goal on ONE site (“log in and open billing”, “open my feed and read the top 3 posts”) in the user’s own words — add no detail they did not say (a field, a project, a status) and no fallback they did not ask for (never “if it cannot be edited, delete it”: that is theirs to choose, on a card), with url where to start: a URL the user gave or a result returned, else the home of a site the user named — never a path guessed, and never a site guessed from a name (else the first site the goal names, else the page this browser was last left on) — a job across two sites is two goals, the second told what the first found; answers one line, whether it was done, findings, `said`: the screen’s words where it ended, to answer from, `at`: the URL it ended on, `pictures`: the files of the page pictures it took (absent: none taken), and `note`: the planner’s own words; never the steps. reads: true for a goal that only looks (“report what the basket says”): it presses nothing that changes, removes or pays. show: true when the user asked to watch or be shown it in their browser. check: a claim about a page (“the pricing page lists three plans”) — holds or does not, with why. A result is already checked on the page: answer from it, and send no other goal to look again unless the user asked for that. A result with `where` ran somewhere else — say so, and never call it the user’s browser or their logins. Use it for docs, dashboards, issues, the app a task runs, anything the user could open in a tab; never guess what a page says or does — a thing one page lacks is not proof it is gone when another run saw it: say what each saw — and never answer from an earlier turn — not a page, not a failure, not a sign-in wall: call it again every time it is asked. NOT for: this repo’s code (delegate) · what the repo’s own files say (read them) · the phone (device).',
+  schema: z.object({ read: z.string().min(1).optional().describe('the URL to read (http or https; a bare host is taken as https)'), do: z.string().min(1).optional().describe('the goal to reach'), check: z.string().min(1).optional().describe('the claim to check'), url: z.string().min(1).optional().describe('where a goal or a check starts'), from: z.number().int().positive().optional().describe('read: the line to read from, a part’s `next`'), reads: z.boolean().optional().describe('the goal only looks: nothing on the page is changed'), show: z.boolean().optional().describe('the user asked to watch: the goal runs in front of them') }),
   permission: 'write',
   permissionOf: (input) => (input.read !== undefined ? 'read' : 'write'),
   cost: 'llm',
@@ -58,9 +59,10 @@ export const browser = defineTool({
     const named = [input.read, input.do, input.check].filter((v) => v !== undefined).length;
     if (named !== 1) return err(ONE_OF);
     if (input.read !== undefined) return goals.read(input.read, input.from);
+    const turn = tookInTurn(ctx);
     return chatHands(ctx, (worker) => {
-      const driven = goalsFor(ctx, worker);
-      return input.do === undefined ? driven.check(input.check ?? '', input.url) : driven.do(input.do, input.url, { show: input.show === true, ...(ctx.turnLine === undefined || ctx.turnLine === '' ? {} : { said: ctx.turnLine }) });
-    });
+      const driven = goalsFor(ctx, worker, turn);
+      return input.do === undefined ? driven.check(input.check ?? '', input.url) : driven.do(input.do, input.url, { show: input.show === true, earlier: turn.all, ...(input.reads === true ? { reads: true as const } : {}), ...(ctx.turnLine === undefined || ctx.turnLine === '' ? {} : { said: ctx.turnLine }) });
+    }, true);
   },
 });

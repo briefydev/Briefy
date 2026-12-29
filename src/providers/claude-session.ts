@@ -45,7 +45,7 @@ export type SessionOptions = {
    *  behind Briefy's dial, the developer's settings. Absent: none of it — an aside's session, which holds nothing. */
   readonly harness?: Harness;
   /** The chat's own conversation, which the CLI saves as it does its own. Absent: nothing is saved. */
-  readonly on?: OpenedOn; /** false: no guess at a next line, which costs an answer of its own. */ readonly guesses?: false;
+  readonly on?: OpenedOn; /** A tool call stays open for as long as the whole conversation takes (`drive/talk.ts`). */ readonly waits?: true;
 };
 
 const DRAIN_MS = 10_000;
@@ -384,7 +384,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
       persistSession: false,
       permissionMode: 'default',
       // The chat guesses your next line after each turn; an aside has no conversation of yours to guess from.
-      promptSuggestions: opts.tools.length > 0 && opts.guesses !== false,
+      promptSuggestions: opts.tools.length > 0 && opts.waits !== true,
   }));
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */

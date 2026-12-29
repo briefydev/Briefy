@@ -12,6 +12,7 @@ import { driveGoal, type Ask, type DriveDeps, type Outcome } from '../drive/driv
 import { flowsOn } from '../drive/flows.js';
 import { talkGoal, type Conversing } from '../drive/goal.js';
 import { originsIn } from '../drive/scope.js';
+import type { Took } from '../drive/took.js';
 import type { LookStore } from '../memory/store-looks.js';
 import { recallInContext, taskMemoryContext, type Store } from '../memory/store.js';
 import type { Curator } from '../memory/curator.js';
@@ -26,7 +27,7 @@ import { BROWSER_WORDS } from './words.js';
 
 /** `show`: the person asked to watch it happen — the goal's tab comes to the front of their screen. `said`: the
  *  line they typed, which rules over the goal a model wrote from it (`drive.ts Ask`). */
-type GoalOptions = { readonly show?: boolean } & Pick<Ask, 'said' | 'reads' | 'earlier'>;
+type GoalOptions = { readonly show?: boolean; /** Read as the goal gets its turn on the tab: one called beside another hears what that one did. */ readonly earlier?: () => readonly Took[] } & Pick<Ask, 'said' | 'reads'>;
 export type Goals = {
   readonly do: (goal: string, url?: string, o?: GoalOptions) => Promise<Result<Outcome, string>>;
   readonly check: (claim: string, url?: string) => Promise<Result<Outcome, string>>;
@@ -77,7 +78,7 @@ const startOf = (goal: string, url: string | undefined, caller: string): Result<
 };
 
 /** What the goal is asked with beside its words. */
-const toldOf = ({ said, reads, earlier }: GoalOptions): Pick<Ask, 'said' | 'reads' | 'earlier'> => ({ ...(said === undefined ? {} : { said }), ...(reads === undefined ? {} : { reads }), ...(earlier === undefined ? {} : { earlier }) });
+const toldOf = ({ said, reads, earlier }: GoalOptions): Pick<Ask, 'said' | 'reads' | 'earlier'> => ({ ...(said === undefined ? {} : { said }), ...(reads === undefined ? {} : { reads }), ...(earlier === undefined ? {} : { earlier: earlier() }) });
 
 const dollars = (rows: readonly { readonly costUsd: number }[]): number => rows.reduce((n, r) => n + r.costUsd, 0);
 
