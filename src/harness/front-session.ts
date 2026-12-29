@@ -34,7 +34,7 @@ import { fuller, shownLess } from '../workers/mask.js'; import { chatIs } from '
 import { picturesFull } from '../providers/picture.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
-  registry.list().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, shape: t.shape }));
+  registry.list().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, alwaysLoaded: t.alwaysLoaded, shape: t.shape }));
 
 /** The door a session's own tools call through (managed mode): each call under an id no other chat's has, and none answered
  *  while a closing thread writes its account of itself (`restart`), so it can draw no card and act on nothing. */

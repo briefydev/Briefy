@@ -276,6 +276,8 @@ export type ToolDef<S extends z.ZodRawShape, O> = {
   readonly name: string;
   readonly description: string;
   readonly schema: z.ZodObject<S>;
+  /** As `ToolSpec.alwaysLoaded`. */
+  readonly alwaysLoaded?: true;
   readonly permission: Permission;
   /** The permission this one call needs, where the input decides it — `git log` is a read and `git reset` is a
    *  write, and one tool holds both. The folder lets an impossible checkout edit refuse without a card.
@@ -311,6 +313,7 @@ export type Tool = {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: JsonSchema;
+  readonly alwaysLoaded: boolean;
   /** The zod shape survives for providers whose vendor loop builds its own schema (MCP). */
   readonly shape: z.ZodRawShape;
   readonly permission: Permission;
@@ -374,6 +377,7 @@ export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool
   name: def.name,
   description: def.description,
   inputSchema: toJsonSchema(def.schema),
+  alwaysLoaded: def.alwaysLoaded === true,
   shape: def.schema.shape,
   permission: def.permission,
   permissionOf: (raw, place) => {
