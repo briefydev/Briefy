@@ -7,6 +7,7 @@ import type { CommandAction } from '../providers/command-actions.js';
 import { transcriptLines } from './conversation.js';
 import { tailLines } from './screen-fixture.js';
 import { AS_YOU } from '../tools/as-you.js';
+import { OWN_BROWSER } from '../tools/own-browser.js';
 import { callDoing, frontLook, lookedAt, workerCallPhrases, type WorkerCall } from './doing-words.js';
 
 /** A call's phrases as its row reads them. */
@@ -377,6 +378,16 @@ describe('output the chat does not model', () => {
       expect(Math.max(...rows.map((r) => r.length))).toBeLessThanOrEqual(width);
       expect(rows.map((r) => r.trim()).join(' ')).toContain(`⏺ ${AS_YOU.kind} ${AS_YOU.text}`);
     }
+  });
+
+  it('shows whose browser was used in a row of its own, over the goal’s answer', () => {
+    const s = [{ type: 'turn.unmodeled' as const, turnId: 't1', ...OWN_BROWSER }, { type: 'turn.delta' as const, turnId: 't1', text: 'It is saved.' }].reduce((at, e) => reduce(at, ev(e)), started());
+    const rows = transcriptLines(s, 80, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trim()).filter((r) => r !== '');
+    expect(rows.slice(rows.findIndex((r) => r.startsWith('⏺ own browser'))), rows.join('\n')).toEqual([
+      '⏺ own browser This runs in Briefy’s own browser, not yours, so none of your',
+      'sign-ins are used. /browser pair says how to use yours.',
+      '⏺ It is saved.',
+    ]);
   });
 
   it('keeps every setup note of a turn, each in a row of its own, and counts one that comes again', () => {

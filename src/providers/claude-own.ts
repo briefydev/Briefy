@@ -154,7 +154,7 @@ const gate =
 /** The session's calls as its own messages wrote them, and the ones its hook has shown: a call the CLI's own input
  *  checks refuse — an edit whose text is not in the file, a file not read yet — never reaches a hook (measured on
  *  2.1.294, task row 100), so its row is drawn from these when its refusal comes back. */
-type Calls = { /** The reply a tool already gave, until the stream says it. */ reply: string | null; readonly written: Map<string, { /** The answer of the model it came in. */ readonly of: string; readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; /** The folder the CLI said each runs in, until it is answered. */ readonly folders: Map<string, string>; /** Why the CLI refused a call by itself, until its answer comes back. */ readonly denied: Map<string, string>; readonly cwd: string };
+type Calls = { /** The reply a tool already gave, until the stream says it. */ reply: string | null; /** The calls the model made in its last answer, whether or not they are answered yet. */ round: { readonly of: string; readonly ids: Set<string> }; readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; /** The folder the CLI said each runs in, until it is answered. */ readonly folders: Map<string, string>; /** Why the CLI refused a call by itself, until its answer comes back. */ readonly denied: Map<string, string>; readonly cwd: string };
 
 /** **A call Briefy decides goes to `gate` whatever the CLI's settings say**: an allow list lets a call run with no
  *  question, and `gate` never hears of it; this answer sends it there. */
@@ -191,8 +191,7 @@ const READ_BY_USER = 'The user was shown the note of this result as your reply, 
 /** Whether the turn is over with this call's result: it was the whole answer, and the only call the model made with it. */
 const endsOn = (own: OwnDoor, calls: Calls, id: string): boolean => {
   const text = own.answered?.() ?? null;
-  const mine = calls.written.get(id)?.of;
-  if (text === null || mine === undefined || [...calls.written.values()].filter(({ of }) => of === mine).length !== 1) return false;
+  if (text === null || calls.round.ids.size !== 1 || !calls.round.ids.has(id)) return false;
   calls.reply = text;
   return true;
 };
@@ -255,7 +254,13 @@ const factOfOwn = (v: unknown): Readonly<Record<string, number>> | null => {
 /** The calls the session's own messages write, kept until each one's answer comes back. */
 const wroteIn = (m: SDKMessage, calls: Calls): void => {
   if (m.type !== 'assistant' || m.parent_tool_use_id !== null) return;
-  for (const block of m.message.content) if (block.type === 'tool_use') calls.written.set(block.id, { of: m.message.id, tool: block.name, input: isObject(block.input) ? block.input : {} });
+  // One answer comes a block at a time, and a quick call of it can be answered before the last block is here.
+  if (calls.round.of !== m.message.id) calls.round = { of: m.message.id, ids: new Set() };
+  for (const block of m.message.content) {
+    if (block.type !== 'tool_use') continue;
+    calls.round.ids.add(block.id);
+    calls.written.set(block.id, { tool: block.name, input: isObject(block.input) ? block.input : {} });
+  }
 };
 
 /** An answer of a command that still runs, told before it is said: the CLI moves one past its time limit to the
@@ -300,7 +305,7 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
 export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; /** The reply a tool's result already was, taken once. */ readonly reply?: () => string | null; readonly hosts: (tool: string) => boolean; readonly shell?: (projects: readonly string[]) => Promise<Shell>; readonly done?: () => void };
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string, launch: Launch = 'sandbox'): Harness => {
-  const calls: Calls = { reply: null, written: new Map(), shown: new Set(), planning: new Set(), folders: new Map(), denied: new Map(), cwd };
+  const calls: Calls = { reply: null, round: { of: '', ids: new Set() }, written: new Map(), shown: new Set(), planning: new Set(), folders: new Map(), denied: new Map(), cwd };
   const asYou = launch === 'yours' ? own.asYou : undefined;
   if (launch === 'yours' && asYou === undefined) throw new Error('This chat has no launch outside the sandbox.');
   const state: Sandboxed = { jailed: false, done: () => undefined, opens: () => Promise.resolve(), asYou, cwd };
