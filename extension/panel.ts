@@ -16,6 +16,7 @@ import { isRecord, must } from './page.js';
 import { drawBoard } from './panel-board.js';
 import { installLines, type Line } from './panel-lines.js';
 import { showLink } from './panel-link.js';
+import { installModels, modelsIn } from './panel-model.js';
 import type { Step } from './panel-steps.js';
 import { installStop } from './panel-stop.js';
 import { openDoor } from './handshake.js';
@@ -57,6 +58,8 @@ const lines = installLines({
 const typed = (): string => (input instanceof HTMLTextAreaElement ? input.value.trim() : '');
 const stop = installStop({ onStop: (turnId) => { send({ type: 'stop', turnId }); }, empty: () => typed() === '' });
 
+const models = installModels({ onUse: (id) => { send({ type: 'use', id }); }, onEffort: (word) => { send({ type: 'effort', word }); } });
+
 const str = (p: Record<string, unknown>, key: string): string => (typeof p[key] === 'string' ? p[key] : '');
 const isRow = (v: unknown): v is { id: string; state: string; brief: string } => isRecord(v) && typeof v['id'] === 'string' && typeof v['state'] === 'string' && typeof v['brief'] === 'string';
 const isShare = (v: unknown): v is { shown: number; total: number } => isRecord(v) && typeof v['shown'] === 'number' && typeof v['total'] === 'number';
@@ -74,6 +77,7 @@ const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | nu
   doing: (p) => ({ type: 'doing', turnId: str(p, 'turnId'), text: str(p, 'text') }),
   unstopped: (p) => ({ type: 'unstopped', turnId: str(p, 'turnId') }),
   rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow), ...(isShare(p['finished']) ? { finished: p['finished'] } : {}) } : null),
+  models: modelsIn,
   error: (p) => ({ type: 'error', code: str(p, 'code'), text: str(p, 'text') }),
 };
 
@@ -182,6 +186,7 @@ const hear = (m: ToPanel): void => {
   if (m.type === 'line') card(m);
   else if (m.type === 'answered') taken(m.questionId, m.answer);
   else if (m.type === 'rows') drawBoard(m, (rows) => { send({ type: 'finished', rows }); });
+  else if (m.type === 'models') models.draw(m);
   else hearTurn(m);
 };
 
@@ -190,6 +195,7 @@ const cutOff = (): void => {
   lines.closeAll();
   turns.clear();
   stop.clear();
+  models.clear();
 };
 
 const schedule = (): void => {

@@ -327,7 +327,8 @@ export type TabContext = z.infer<typeof tabContext>;
 
 /** What the panel says. `hello` first, with its proof; `turn` is a line typed; `answer` is a card's button —
  *  the pair `clients/outbound.ts inboundAnswer` reads off a keyboard tap; `context` is "this tab", or null to
- *  let it go; `finished` asks for that many of the last finished tasks among the rows, from now on. */
+ *  let it go; `finished` asks for that many of the last finished tasks among the rows, from now on; `use` chooses the
+ *  chat's model by the id its row in `models` has, and `effort` the project's effort by its word there. */
 export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), proof: z.string() }),
   z.object({ type: z.literal('turn'), input: z.string().min(1) }),
@@ -335,6 +336,8 @@ export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('context'), tabId: z.number(), context: tabContext.nullable() }),
   z.object({ type: z.literal('finished'), rows: z.number().int().positive() }),
   z.object({ type: z.literal('stop'), turnId: z.string().min(1) }),
+  z.object({ type: z.literal('use'), id: z.string().min(1) }),
+  z.object({ type: z.literal('effort'), word: z.string().min(1) }),
 ]);
 export type FromPanel = z.infer<typeof fromPanel>;
 
@@ -342,12 +345,24 @@ export type FromPanel = z.infer<typeof fromPanel>;
 const panelRow = z.object({ id: z.string(), state: z.string(), brief: z.string() });
 export type PanelRow = z.infer<typeof panelRow>;
 
+/** One model the chat can be on: its name, the heading it stands under, and what is said beside it. `on` is the one that
+ *  answers now; `off` is one that cannot be chosen, `said` then says why. `agent` is what holds it: the id of an agent's
+ *  own row, which stands for the model that agent's settings name, or one word for all that no agent holds. */
+const panelModel = z.object({ id: z.string(), name: z.string(), group: z.string(), said: z.string(), agent: z.string().optional(), on: z.literal(true).optional(), off: z.literal(true).optional() });
+export type PanelModel = z.infer<typeof panelModel>;
+/** The effort for the model that answers: the levels to choose from, none where it takes none; `on`, the word of the marked
+ *  one; `asked`, the level it is asked at where one was chosen; `said`, what holds beyond the marked level, '' for nothing; `next`, a level that
+ *  counts from the next line, because an answer was running as it was chosen. */
+const panelEffort = z.object({ levels: z.array(z.object({ word: z.string(), name: z.string() })), on: z.string(), asked: z.string().optional(), said: z.string(), next: z.string().optional() });
+export type PanelEffort = z.infer<typeof panelEffort>;
+
 /** What the daemon says to the panel. `line` is one of `clients/outbound.ts outbound`'s — a card when it
  *  carries `options` and a `questionId`, and then the buttons; `answered` is a card taken, here or anywhere;
  *  `turn` is a turn begun, by whoever typed it — the panel draws the line as the user's, or as the daemon's
  *  news when its `kind` is `event`; `delta` and `done` are the reply as it streams; `step` is a call of the turn,
  *  sent again as it changes, and `doing` what the turn is at between them; `unstopped` answers a `stop` that
- *  stopped nothing; `rows` is the board, on hello and after every task event. */
+ *  stopped nothing; `rows` is the board, on hello and after every task event; `models` is what the chat can be on, on
+ *  hello and whenever it changes, `next` naming a choice still waiting for the answers before it. */
 export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), /** The options are ticked, and sent together. */ several: z.literal(true).optional(), questionId: z.string().optional() }),
   z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string() }),
@@ -360,6 +375,7 @@ export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('unstopped'), turnId: z.string() }),
   /** `finished`: how many finished tasks the rows hold and how many the board has, said where that is not all. */
   z.object({ type: z.literal('rows'), rows: z.array(panelRow), finished: z.object({ shown: z.number(), total: z.number() }).optional() }),
+  z.object({ type: z.literal('models'), models: z.array(panelModel), next: z.string().optional(), effort: panelEffort.optional() }),
   errorMessage,
 ]);
 export type ToPanel = z.infer<typeof toPanel>;

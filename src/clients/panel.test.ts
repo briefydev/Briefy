@@ -15,7 +15,8 @@ import { readLine, type Client } from '../ui/client.js';
 import { emptyTree, reduceTree, restoreTree } from '../ui/tree.js';
 import { served } from './mcp.js';
 import { panelDoor, panelOf, rowsOf } from './panel.js';
-import { scriptedClient as fakeClient } from './panel-fixture.js';
+import { modelList, scriptedClient as fakeClient } from './panel-fixture.js';
+import { modelsOf } from './panel-models.js';
 
 const stamp = { seq: 1, at: 0, repo: '' };
 const tick = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -58,6 +59,21 @@ const seated = async (front: () => Promise<Result<Client, string>>): Promise<Ret
 const onDaemon = async (answers: Readonly<Record<string, unknown>> = {}): Promise<{ readonly c: ReturnType<typeof fakeClient>; readonly p: ReturnType<typeof fakePeer> }> => {
   const c = fakeClient({ status: STATUS, 'board.list': [], ...answers });
   return { c, p: await seated(() => Promise.resolve(ok(c.client))) };
+};
+
+/** A panel on a chat whose front is `front`, in a project at an effort that `to` moves as any client would. */
+const atEffort = async (front: string, word: string, answers: Readonly<Record<string, unknown>> = {}) => {
+  const c = fakeClient({ status: STATUS, 'board.list': [], 'front.list': modelList(front), get 'settings.get'() { return { effort: word }; }, 'settings.set': '', ...answers });
+  const p = await seated(() => Promise.resolve(ok(c.client)));
+  return {
+    c, p, effort: (): unknown => p.said.findLast((m) => m['type'] === 'models')?.['effort'],
+    /** Kept, and said by the event given. */
+    to: async (next: string, e: Stamped = { type: 'settings.changed', what: '/effort', ...stamp }): Promise<void> => {
+      word = next;
+      c.emit(e);
+      await tick();
+    },
+  };
 };
 
 describe('panelOf', () => {
@@ -178,6 +194,19 @@ describe('rowsOf', () => {
   });
 });
 
+describe('modelsOf', () => {
+  it('says each row in the words of `/model`, a signed-out one with where to sign in, and none that only runs tasks', () => {
+    expect(modelsOf(modelList('acme:cli'))).toEqual([
+      { id: 'acme:cli', name: 'Acme', group: 'installed CLIs', said: 'Max plan', agent: 'acme:cli', on: true },
+      { id: 'acp:cursor', name: 'Cursor', group: 'installed CLIs', said: 'uses its own sign-in', agent: 'acp:cursor' },
+      { id: 'acp:copilot', name: 'Copilot', group: 'installed CLIs', said: 'sign in from the terminal', agent: 'acp:copilot', off: true },
+      { id: 'acme:big-1', name: 'big-1', group: 'Acme models', said: '', agent: 'acme:cli' },
+      { id: 'acp:cursor:a-model-with-a-very-long-name', name: 'a-model-with-a-very-long-name-that-goes-on', group: 'Cursor models', said: '', agent: 'acp:cursor' },
+      { id: 'openai:gpt-b', name: 'gpt-b', group: 'API keys', said: '', agent: 'api' },
+    ]);
+  });
+});
+
 describe('panelDoor', () => {
   it('says why when the daemon\'s socket does not answer, and closes', async () => {
     const p = await seated(() => Promise.resolve(err('ECONNREFUSED')));
@@ -251,10 +280,10 @@ describe('panelDoor', () => {
     p.speak({ type: 'turn', input: 'hello there' });
     p.speak({ type: 'answer', questionId: 'q1', answer: 'yes' });
     await tick();
-    expect(c.calls.map((x) => x.method)).toEqual(['hello', 'status', 'board.list', 'turn.run', 'question.answer']);
-    expect(c.calls[3]?.params).toMatchObject({ input: 'hello there' });
-    expect(c.calls[3]?.params).toHaveProperty('toolOwner', expect.any(String));
-    expect(c.calls[4]?.params).toEqual({ questionId: 'q1', answer: 'yes' });
+    expect(c.calls.map((x) => x.method)).toEqual(['hello', 'status', 'board.list', 'front.list', 'settings.get', 'turn.run', 'question.answer']);
+    expect(c.calls[5]?.params).toMatchObject({ input: 'hello there' });
+    expect(c.calls[5]?.params).toHaveProperty('toolOwner', expect.any(String));
+    expect(c.calls[6]?.params).toEqual({ questionId: 'q1', answer: 'yes' });
     expect(p.said.at(-1)).toEqual({ type: 'line', text: 'error: unknown method: question.answer' });
   });
 
@@ -285,7 +314,7 @@ describe('panelDoor', () => {
     p.speak({ type: 'stop', turnId: 't1' });
     p.speak({ type: 'stop' });
     await tick();
-    expect(c.calls.slice(3)).toEqual([{ method: 'turn.cancel', params: { turnId: 't1' } }]);
+    expect(c.calls.slice(5)).toEqual([{ method: 'turn.cancel', params: { turnId: 't1' } }]);
     expect(p.said).toHaveLength(before);
   });
 
@@ -372,6 +401,82 @@ describe('panelDoor', () => {
     expect(c.calls.filter((x) => x.method === 'turn.run').at(-1)?.params).not.toHaveProperty('context');
     const owners = c.calls.filter((x) => x.method === 'turn.run').map((x) => z.object({ toolOwner: z.string().min(32) }).parse(x.params).toolOwner);
     expect(new Set(owners).size).toBe(2);
+  });
+
+  it('lists what the chat can be on, and says it again as the chat moves, wherever that was chosen', async () => {
+    let on = 'acme:cli';
+    const c = fakeClient({ status: STATUS, 'board.list': [], get 'front.list'() { return modelList(on); } });
+    const p = await seated(() => Promise.resolve(ok(c.client)));
+    expect(p.said.at(-1)).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
+    on = 'acp:cursor';
+    c.emit({ type: 'front.selected', candidate: on, reason: 'chosen by the user', ...stamp });
+    await tick();
+    expect(p.said.at(-1)).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
+  });
+
+  it('chooses a model in its turn and with no line in the chat, and names it as next until then; a refused one is said and leaves the old name', async () => {
+    let on = 'acme:cli', answered = Promise.withResolvers<unknown>();
+    const c = fakeClient({ status: STATUS, 'board.list': [], get 'front.list'() { return modelList(on); }, get 'front.select'() { return answered.promise; } });
+    const p = await seated(() => Promise.resolve(ok(c.client)));
+    const models = (): unknown => p.said.findLast((m) => m['type'] === 'models');
+    const before = modelsOf(modelList(on)), opened = p.said.length;
+    const drawn = (): readonly unknown[] => p.said.slice(opened).flatMap((m) => (m['type'] === 'line' || m['type'] === 'turn' ? [m['text'] ?? m['input']] : []));
+    p.speak({ type: 'use', id: 'acme:big-1' });
+    await tick();
+    expect(c.calls.findLast((x) => x.method === 'front.select')?.params).toEqual({ id: 'acme:big-1', queued: true });
+    expect(models()).toEqual({ type: 'models', models: before, next: 'big-1' });
+    answered.reject(new Error('No chat model named that'));
+    await tick();
+    expect(drawn()).toEqual(['error: No chat model named that']);
+    expect(models()).toEqual({ type: 'models', models: before });
+
+    answered = Promise.withResolvers();
+    p.speak({ type: 'use', id: 'acme:big-1' });
+    p.speak({ type: 'use', id: 'acp:cursor' });
+    await tick();
+    expect(models()).toMatchObject({ next: 'Cursor' });
+    on = 'acp:cursor';
+    answered.resolve('Chat model is now Cursor');
+    await tick();
+    expect(models()).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
+    expect(drawn()).toHaveLength(1);
+    expect(c.calls.filter((x) => x.method === 'turn.run')).toEqual([]);
+  });
+
+  it('shows the project’s effort beside the models, sets it as a setting, and reads it anew wherever it changed', async () => {
+    const { c, p, effort, to } = await atEffort('acme:cli', 'own');
+    expect(effort()).toMatchObject({ on: 'own' });
+    p.speak({ type: 'effort', word: 'high' });
+    await to('high');
+    expect(effort()).toMatchObject({ on: 'high', asked: 'high' });
+    expect(effort()).not.toHaveProperty('next');
+    // Nothing but a level: the words after it could agree to what is billed.
+    p.speak({ type: 'effort', word: 'fast yes' });
+    await tick();
+    expect(c.calls.filter((x) => x.method === 'settings.set' || x.method === 'turn.run').map((x) => x.params)).toEqual([{ line: '/effort high' }]);
+  });
+
+  it('says a level chosen while an answer runs as the next line’s, and shows it before the question it raised is answered', async () => {
+    const answered = Promise.withResolvers<unknown>();
+    const { c, p, effort, to } = await atEffort('acme:cli', 'high', { 'settings.set': answered.promise });
+    c.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp });
+    p.speak({ type: 'effort', word: 'low' });
+    await to('low', { type: 'question.asked', questionId: 'q2', text: 'Fast mode?', options: ['yes', 'no'], ...stamp });
+    expect(effort()).toMatchObject({ on: 'low', next: 'low' });
+    expect(p.said).toContainEqual({ type: 'line', text: 'Fast mode?', options: ['yes', 'no'], questionId: 'q2' });
+    c.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp });
+    await tick();
+    expect(effort()).toMatchObject({ on: 'low' });
+    expect(effort()).not.toHaveProperty('next');
+    answered.resolve('');
+  });
+
+  it('gives a CLI’s own sentence on its level until the level or the model changes', async () => {
+    const { c, effort, to } = await atEffort('acp:cursor', 'max');
+    c.emit({ type: 'turn.unmodeled', turnId: 't1', kind: 'effort', text: 'Effort is high.', ...stamp });
+    expect(effort()).toMatchObject({ said: 'Effort is high.' });
+    await to('low');
+    expect(effort()).toMatchObject({ on: 'low', said: 'This CLI decides which of these its model takes' });
   });
 
   it('the panel hanging up closes its seat', async () => {

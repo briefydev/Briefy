@@ -5,7 +5,9 @@ body { display: flex; flex-direction: column; min-width: 0; }
 header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
 header h1 { flex: 1; }
 #link { font-size: var(--size-small); color: var(--quiet); }
-[data-link="connected"] header .dot { background: var(--good); }
+/* What works is not shown, and still read aloud when it comes back. */
+[data-link="connected"] header .dot { display: none; }
+[data-link="connected"] #link { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [data-link="unasked"] header .dot, [data-link="unpaired"] header .dot, [data-link="away"] header .dot { background: var(--wait); }
 [data-link="refused"] header .dot { background: var(--bad); }
 
@@ -32,10 +34,10 @@ header h1 { flex: 1; }
 .said #lines { display: block; }
 .line { margin: 0 0 var(--space-4); }
 .line.you, .line.daemon { white-space: pre-wrap; }
-.line.you { width: fit-content; max-width: 84%; margin-left: auto; padding: var(--space-2) var(--space-3); background: var(--bubble); color: var(--strong); border-radius: var(--radius-large) var(--radius-large) var(--space-1) var(--radius-large); }
+.line.you { width: fit-content; max-width: 84%; margin-left: auto; padding: var(--space-2) var(--space-3); background: var(--raise); color: var(--strong); border-radius: var(--radius); }
 .line.daemon { color: var(--quiet); font-size: var(--size-small); }
 
-.line.card { padding: var(--space-3); background: var(--raise); border: 1px solid var(--wait); border-radius: var(--radius-large); font-size: var(--size); }
+.line.card { padding: var(--space-3); background: var(--raise); border: 1px solid var(--wait); border-radius: var(--radius); font-size: var(--size); }
 .line.card .asked { color: var(--strong); font-weight: var(--weight); }
 .line.card .more { margin-top: var(--space-1); }
 .line.card .answers { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
@@ -80,16 +82,16 @@ header h1 { flex: 1; }
 .said #away h2 { font-size: var(--size); }
 .starts { display: flex; flex-direction: column; gap: var(--space-2); }
 .starts button { display: flex; flex-direction: column; align-items: flex-start; padding: var(--space-3); background: var(--raise); text-align: left; }
-.starts button:hover { background: var(--bubble); }
+.starts button:hover { background: var(--well); }
 .starts .quiet { font-size: var(--size-small); font-weight: 400; }
 .command + p { margin-top: var(--space-3); }
 
-#ask { display: flex; flex-direction: column; gap: var(--space-2); margin: auto var(--space-4) var(--space-4); padding: var(--space-2); background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius-large); }
+#ask { position: relative; display: flex; flex-direction: column; gap: var(--space-2); margin: auto var(--space-4) var(--space-4); padding: var(--space-2); background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius); }
 .said #ask { margin-top: var(--space-2); }
 /* One frame for the field: the composer's own. Its buttons keep their rings. */
 #ask:has(textarea:focus) { border-color: var(--strong); }
 textarea:focus-visible { outline: none; }
-#chip { display: flex; align-items: center; gap: var(--space-2); padding-left: var(--space-2); background: var(--bubble); border-radius: var(--radius-small); font-size: var(--size-small); color: var(--quiet); }
+#chip { display: flex; align-items: center; gap: var(--space-2); padding-left: var(--space-2); background: var(--well); border-radius: var(--radius-small); font-size: var(--size-small); color: var(--quiet); }
 #chip .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chip b { color: var(--strong); font-weight: var(--weight); }
 #chip button { padding: 0; border: 0; }
@@ -99,14 +101,57 @@ textarea:focus-visible { outline: none; }
 .field > textarea, .field::after { grid-area: 1 / 1; min-width: 0; min-height: var(--target); padding: calc((var(--target) - var(--size) * var(--leading)) / 2) var(--space-1); font: inherit; }
 textarea { width: 100%; resize: none; background: transparent; color: var(--strong); border: 0; }
 textarea::placeholder { color: var(--quiet); opacity: 1; }
-.tools { display: flex; justify-content: space-between; }
+.tools { display: flex; }
 .tools button { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
-#tab { padding: 0 var(--space-2); border: 0; color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
-#tab:hover { color: var(--strong); }
-#send, #stop { padding: 0; }
+#tab, #model { padding: 0 var(--space-2); border: 0; color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
+#tab:hover, #model:hover, #model[aria-expanded="true"] { color: var(--strong); }
+#tab, #send, #stop { flex: none; }
+/* Smaller to the eye than the place to press. */
+#send, #stop { position: relative; isolation: isolate; margin-left: auto; padding: 0; background: transparent; border-color: transparent; }
+#send::before, #stop::before { content: ""; position: absolute; z-index: -1; inset: 3px; border: 1px solid var(--line); border-radius: var(--radius-small); }
+#send::before { background: var(--accent); border-color: var(--accent); }
+#stop:hover::before { background: var(--well); }
+/* A long name gives way, never the buttons beside it. */
+#model { min-width: 0; }
+#model-name { min-width: 0; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#next { padding: 0 var(--space-2); font-size: var(--size-small); }
+#next:empty { display: none; }
+/* As wide as the composer's outer edge, so that nothing behind it shows beside it. */
+#models { position: absolute; z-index: 1; right: -1px; bottom: calc(100% + var(--space-2)); left: -1px; max-height: 60vh; overflow-y: auto; padding: 6px 0; background: var(--raise); border: 1px solid var(--line); border-radius: var(--radius); }
+#models button { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-1) var(--space-3); border: 0; color: var(--text); font-weight: 400; text-align: left; }
+#models button:focus-visible { outline-offset: calc(-1 * var(--ring)); }
+#models[data-pressed] button:focus-visible { outline: none; }
+#models .said, #models .more, #models .effort { color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
+#models .which { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#models .agent, #models [aria-checked="true"] { color: var(--strong); font-weight: var(--weight); }
+#models [aria-disabled="true"] { color: var(--quiet); font-weight: 400; cursor: default; }
+#models .fold { color: var(--quiet); }
+#models [aria-expanded="true"] .fold { transform: rotate(90deg); }
+#models .held button { min-height: 36px; padding-left: var(--space-5); }
+#models .more { color: var(--quiet); }
+#models [aria-checked="false"] .tick { visibility: hidden; }
+/* The levels stand beside their name, or under it where they do not fit. */
+#models .effort { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); padding: 0 var(--space-1) var(--space-2) var(--space-5); }
+#models .effort > .said { flex: 1 0 100%; }
+#models .agent + .effort, #models .later { padding-left: var(--space-3); }
+#models .later { padding-bottom: var(--space-2); }
+#models .levels { display: flex; flex-wrap: wrap; gap: 0 var(--space-1); }
+#models .levels button { width: auto; min-width: 0; min-height: 32px; padding: 0 6px; color: var(--quiet); font-size: var(--size-small); white-space: nowrap; }
+/* Filled, it would look chosen. */
+#models .levels [aria-checked="false"]:hover { background: transparent; color: var(--strong); }
+#models .levels [aria-checked="true"] { background: var(--well); color: var(--strong); }
+#model-effort { flex: none; }
+#model-effort:empty { display: none; }
 #send:disabled, #stop:disabled { background: transparent; border-color: var(--line); color: var(--quiet); opacity: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
   .line.briefy.open:empty::after, .line.briefy.open > p:last-child::after { animation: blink 1.2s steps(2, jump-none) infinite; }
   @keyframes blink { to { opacity: 0; } }
+}
+
+/* A narrow panel: the room goes to the model's name, and to six levels on one line. */
+@media (max-width: 360px) {
+  #tab span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #models .levels { gap: 0 2px; }
+  #models .levels button { padding: 0 3px; }
 }

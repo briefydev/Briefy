@@ -21,6 +21,7 @@ import { boardResult, statusResult, type BoardRow } from '../core/rpc.js';
 import { TERMINAL } from '../harness/landing.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
 import { card, outbound, type Outbound } from './outbound.js';
+import { chatModels } from './panel-models.js';
 import { turnSteps } from './panel-steps.js';
 import { greet } from '../engine/greet.js';
 import { runTurn } from '../ui/turn-wire.js';
@@ -151,10 +152,21 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     said('turn.cancel', stopped);
     if (!stopped.ok || stopped.value !== true) tell(peer, { type: 'unstopped', turnId });
   };
+  const models = chatModels(client, (m) => { tell(peer, m); });
+  /** A choice and no line of the chat. It waits its turn behind the lines before it, so it cuts no answer. */
+  const use = (id: string): Promise<void> => models.waits(id, async () => { said('front.select', await client.call('front.select', { id, queued: true })); });
+  /** A setting and no line of the chat: it cuts no answer and leaves none. */
+  const tune = (word: string): Promise<void> => models.tunes(word, async (line) => {
+    const set = await client.call('settings.set', { line });
+    said('settings.set', set);
+    return set.ok;
+  });
   const receive = async (m: FromPanel): Promise<void> => {
     if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));
     else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer, ...(m.picked === undefined ? {} : { picked: m.picked }) }));
     else if (m.type === 'stop') await stop(m.turnId);
+    else if (m.type === 'use') await use(m.id);
+    else if (m.type === 'effort') await tune(m.word);
     else if (m.type === 'context') context = m.context;
     else if (m.type === 'finished') {
       finished = m.rows;
@@ -172,6 +184,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     const m = steps(e) ?? panelOf(e);
     if (m !== null) tell(peer, m);
     if (movesBoard(e) && board === null) rowsSoon();
+    models.hear(e);
   });
   const hear = (text: string): void => {
     const m = parsed(text);
@@ -185,7 +198,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     log('panel: closed');
   });
   log('panel: open');
-  void greeted().then(pending).then(rows);
+  void greeted().then(pending).then(rows).then(models.read);
   return hear;
 };
 
