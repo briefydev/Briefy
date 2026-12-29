@@ -22,7 +22,7 @@ const played = (o: { readonly signal?: AbortSignal; readonly finishes?: false } 
   const talk: GoalTalk<Move> & { readonly close: () => Promise<void> } = goalTalk<Move>({ tool: TOOL, model: 'm', signal: o.signal, book: (end) => { booked.push(end); }, open: (opened) => { dispatch = opened.dispatch; return provider; } });
   return {
     talk, asked, booked, did,
-    call: (message: number, answer: unknown): Promise<ToolAnswer> => dispatch('next', { message, answer }),
+    call: (message: number, answer: unknown, signal?: AbortSignal): Promise<ToolAnswer> => dispatch('next', { message, answer }, signal),
     ends: (event: StreamEvent = DONE): void => { events.push(event); events.close(); },
   };
 };
@@ -50,6 +50,17 @@ describe('one goal as one conversation', () => {
     expect(await second).toEqual(move('b'));
   });
 
+  it('gives the model the next message, and uses no move again, where its call was given up on while it waited', async () => {
+    const p = played(), first = p.talk.say({ text: 'the page' }), cut = new AbortController(), one = p.call(1, { steps: ['a'] }, cut.signal);
+    expect(await first).toEqual(move('a'));
+    cut.abort();
+    expect(await one).toMatchObject({ ok: false });
+    const tried = p.call(1, { steps: ['a'] }), second = p.talk.say({ text: 'it changed' });
+    expect(await tried).toEqual(ok('Message 2.\nit changed'));
+    void p.call(2, { steps: ['b'] });
+    expect(await second).toEqual(move('b'));
+  });
+
   it('asks once more for an answer without the shape, and gives the message up at the second', async () => {
     const p = played(), first = p.talk.say({ text: 'the page' });
     expect(await p.call(1, { steps: 'a' })).toMatchObject({ ok: false });
@@ -61,12 +72,13 @@ describe('one goal as one conversation', () => {
   });
 
   it('is over after two turns in a row that end in words alone', async () => {
-    const p = played(), first = p.talk.say({ text: 'the page' });
-    p.ends();
-    expect(await first).toMatchObject({ ok: false, error: { over: false } });
-    const again = p.talk.say({ text: 'the page' });
-    p.ends();
-    expect(await again).toMatchObject({ ok: false, error: { over: true } });
+    const p = played(), over: unknown[] = [];
+    for (const text of ['the page', 'the page']) {
+      const said = p.talk.say({ text });
+      p.ends();
+      over.push(await said);
+    }
+    expect(over).toMatchObject([false, true].map((ended) => ({ ok: false, error: { over: ended } })));
     expect(await p.talk.say({ text: 'the page' })).toMatchObject({ ok: false, error: { over: true } });
     expect(p.asked).toHaveLength(2);
   });

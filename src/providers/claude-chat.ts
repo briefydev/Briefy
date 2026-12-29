@@ -44,10 +44,16 @@ const toolArguments = ({ harness }: ChatOptions): readonly string[] => {
   const off = harness?.options.disallowedTools ?? [];
   return ['--tools', harness === undefined ? '' : 'default', ...(off.length === 0 ? [] : ['--disallowedTools', off.join(',')])];
 };
+/** For a call that waits: no limit of the CLI's own, or of the user's environment, ends it or moves it to the background, and
+ *  the conversation is never shortened behind a call that still waits. A conversation past the model's size ends with an error. */
+const WAITS_MS = '3600000';
+const WAITS: Readonly<Record<string, string>> = { MCP_TOOL_TIMEOUT: WAITS_MS, CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT: WAITS_MS, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0', DISABLE_AUTO_COMPACT: '1' };
+const environment = ({ waits }: ChatOptions, { env }: Shell): Shell['env'] => (waits === true ? { ...env, ...WAITS } : env);
 /** The shell its commands run through, given as flag settings as well as in the environment, so both say the same; and the size
  *  the chat is compacted at, which an aside never reaches. */
-const flagSettings = ({ harness }: ChatOptions, { env }: Shell): readonly string[] => {
-  const flags = { ...(Object.keys(env).length === 0 ? {} : { env }), ...(harness === undefined ? {} : windowGiven()) };
+const flagSettings = (o: ChatOptions, shell: Shell): readonly string[] => {
+  const env = environment(o, shell);
+  const flags = { ...(Object.keys(env).length === 0 ? {} : { env }), ...(o.harness === undefined ? {} : windowGiven()) };
   return Object.keys(flags).length === 0 ? [] : ['--settings', JSON.stringify(flags)];
 };
 /** The person's own launch: the dial's mode, and Briefy's own tools past the CLI's check, since each asks by itself. */
@@ -64,7 +70,7 @@ const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; rea
   ...flagSettings(o, project.shell),
   ...(o.model === 'default' ? [] : ['--model', o.model]),
   ...thinkingArguments(o),
-  ...(o.tools.length === 0 || o.guesses === false ? [] : ['--prompt-suggestions']),
+  ...(o.tools.length === 0 || o.waits === true ? [] : ['--prompt-suggestions']),
 ];
 
 /** No shell of the harness's to start: an aside, or a door with no sandbox. */
@@ -96,7 +102,7 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
       ...claudeControls(o.harness?.options ?? {}),
       // The turn's own session at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
       mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => session.reply(message, signal) } },
-    } }, transport ?? installedWith(() => shell.env));
+    } }, transport ?? installedWith(() => environment(o, shell)));
     const start = async (): ReturnType<typeof driver.open> => {
       const projects = o.harness === undefined ? [] : await projectsRead(o.cwd);
       const started = await o.harness?.shell?.(projects) ?? NO_SHELL;
