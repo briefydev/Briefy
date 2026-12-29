@@ -7,25 +7,29 @@ import { onStand, type Cases, type Eyes } from '../evals/browser-stand.js';
 import { held } from '../evals/kit.js';
 import { onOwnChrome } from '../evals/own-stand.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { UNREAD } from './act.js';
 import { openTab, type Driven } from './execute.js';
 
 /** A frame whose document is long in coming holds a read of the page up for up to a second: the page leaves in it. */
 const HELD_MS = 3000, LEAVES_MS = 400;
-const page = (visit: number): string => `<!doctype html><title>Shop</title><main><h1>Visit ${String(visit)}</h1><button id="next">Next</button> <button id="later">Later</button> <button id="reload">Reload</button></main><script>
+const page = (visit: number, dead: string): string => `<!doctype html><title>Shop</title><main><h1>Visit ${String(visit)}</h1><button id="next">Next</button> <button id="later">Later</button> <button id="reload">Reload</button> <button id="drop">Drop</button> <a href="${dead}">Dead</a><iframe id="inner" src="/inner" title="Inner"></iframe></main><script>
 const leave = (how) => { const f = document.createElement('iframe'); f.src = '/held'; document.body.append(f); setTimeout(how, ${String(LEAVES_MS)}); };
 document.querySelector('#next').addEventListener('click', () => { location.href = '/next'; });
 document.querySelector('#later').addEventListener('click', () => { leave(() => { location.href = '/next'; }); });
 document.querySelector('#reload').addEventListener('click', () => { leave(() => { location.reload(); }); });
+document.querySelector('#drop').addEventListener('click', () => { leave(() => { document.querySelector('#inner').remove(); }); });
 </script>`;
 
-type Shop = Fixture & { readonly visits: () => number; readonly arrivals: () => number };
+type Shop = Fixture & { readonly visits: () => number; readonly arrivals: () => number; /** An address nobody answers at. */ readonly dead: string };
 const served = async (): Promise<Shop> => {
   let visits = 0, arrivals = 0;
+  const closed = await serveApp({ routes: {}, apis: {} }), dead = `${closed.origin}/`;
+  await closed.close();
   const app = await serveApp({
-    routes: { '/': () => { visits += 1; return page(visits); }, '/next': () => { arrivals += 1; return '<!doctype html><title>Next</title><h1>Arrived</h1>'; } },
+    routes: { '/': () => { visits += 1; return page(visits, dead); }, '/inner': () => '<!doctype html><button>Within</button>', '/next': () => { arrivals += 1; return '<!doctype html><title>Next</title><h1>Arrived</h1>'; } },
     apis: { '/held': { ms: HELD_MS, body: {} } },
   });
-  return { ...app, visits: () => visits, arrivals: () => arrivals };
+  return { ...app, visits: () => visits, arrivals: () => arrivals, dead };
 };
 
 const seen = async (tab: Driven): Promise<FullLook> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value; };
@@ -38,11 +42,11 @@ const made = async (tab: Driven, does: (look: FullLook) => ActStep): Promise<Act
 };
 
 /** A press after which the page leaves during the read that follows: the document that came is what is read, served once. */
-const leftUnder = async (tab: Driven, name: string, served: () => number, shows: (served: number) => string): Promise<void> => {
+const leftUnder = async (tab: Driven, name: string, { served, shows, times = 1 }: { readonly served: () => number; readonly shows: (served: number) => string; readonly times?: number }): Promise<void> => {
   const look = await seen(tab), before = served(), ran = await tab.run([{ step: 'click', ref: refOf(look, name) }], look);
   expect(ran).toMatchObject({ ok: true, value: { error: '' } });
   expect(linesOf(await seen(tab))).toContain(shows(before + 1));
-  expect(served() - before).toBe(1);
+  expect(served() - before).toBe(times);
 };
 
 const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
@@ -67,8 +71,23 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
       expect([did.receipts.map((r) => [r.outcome, r.events]), did.lost]).toEqual([[['changed', [arrival]]], undefined]);
       expect([did.page.lines.join().includes('Arrived'), f.arrivals() - before]).toEqual([true, 1]);
     })],
-    ['a page that leaves as it is read after a click', () => opened((tab) => leftUnder(tab, 'Later', f.arrivals, () => 'Arrived'))],
-    ['a page that loads itself again as it is read', () => opened((tab) => leftUnder(tab, 'Reload', f.visits, (visits) => `Visit ${String(visits)}`))],
+    ['a page that leaves as it is read after a click', () => opened((tab) => leftUnder(tab, 'Later', { served: f.arrivals, shows: () => 'Arrived' }))],
+    ['a page that loads itself again as it is read', () => opened((tab) => leftUnder(tab, 'Reload', { served: f.visits, shows: (visits) => `Visit ${String(visits)}` }))],
+    ['a frame that is removed as the page is read', () => opened(async (tab) => {
+      expect(linesOf(await seen(tab))).toContain('Within');
+      await leftUnder(tab, 'Drop', { served: f.visits, shows: () => 'Visit', times: 0 });
+      expect(linesOf(await seen(tab))).not.toContain('Within');
+    })],
+    ['an address that cannot be reached', () => opened(async (tab) => {
+      const did = await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Dead'), gone: 'Dead' })), before = f.arrivals();
+      expect(did.receipts).toMatchObject([{ outcome: 'changed', events: [{ kind: 'page', url: f.dead }] }]);
+      expect([did.lost, did.look.unread, did.look.where]).toEqual([undefined, true, f.dead]);
+      expect(did.page.lines.join()).toContain('ERR_CONNECTION_REFUSED');
+      const on = await tab.act([{ step: 'keys', text: 'Enter' }], did.look), away = await tab.act([{ step: 'navigate', url: `${f.origin}/next` }], did.look);
+      expect(on).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'failed', why: UNREAD }] } });
+      expect(away).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'changed', events: [arrival] }] } });
+      expect(f.arrivals() - before).toBe(1);
+    })],
     ['a tab that is closed', () => opened(async (tab) => {
       await seen(tab);
       expect(await s.link().ask({ type: 'close', tabId: tab.tabId })).toMatchObject({ ok: true, value: { of: 'closed' } });
@@ -84,6 +103,7 @@ onHost.each([
   const groups = await run();
   expect(groups.flatMap((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual([
     ['code that goes to another page', true], ['a click that goes to another page', true], ['a page that leaves as it is read after a click', true],
-    ['a page that loads itself again as it is read', true], ['a tab that is closed', true],
+    ['a page that loads itself again as it is read', true], ['a frame that is removed as the page is read', true],
+    ['an address that cannot be reached', true], ['a tab that is closed', true],
   ]);
 }, 180_000);

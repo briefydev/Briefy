@@ -156,6 +156,17 @@ describe('one goal as one conversation', () => {
     expect([ended.by, sent.flat().filter((s) => s.step === 'click').length]).toEqual(['done', 1]);
   });
 
+  it('takes nothing on a page that cannot be read as proof of a change', async () => {
+    const ERROR = 'This address could not be opened.', page = (): Page => ({ url: SITE, lines: ['button "Delete milk" [e1]'] });
+    const breaks: OnAct = (_s, at) => { at.lines = [ERROR]; at.unread = true; return undefined; };
+    for (const claim of [{ gone: ['Delete milk'] }, { shows: ['could not be opened'] }]) {
+      const { ended, said } = await played({ page: page(), on: breaks, moves: [{ steps: [{ step: 'click', ref: 'e1', does: 'removes' }], done: { answer: 'Gone.', ...claim } }, { steps: [], stuck: 'no' }] });
+      expect([ended.by === 'done', said[1]?.includes('this page cannot be read, so it proves nothing')]).toEqual([false, true]);
+    }
+    // A goal that only read may answer that the address does not open.
+    expect((await played({ page: { url: SITE, lines: [ERROR], unread: true }, moves: [{ steps: [], done: { answer: 'It does not open.', shows: ['could not be opened'] } }] })).ended.by).toBe('done');
+  });
+
   it('proves a removal by what is gone, and a value by the whole of it', async () => {
     const page = (): Page => ({ url: SITE, lines: ['button "Delete milk" [e1]', 'slider "Volume" [e2] = "10"'] });
     const removes: OnAct = (_s, at) => { at.lines = ['slider "Volume" [e2] = "140"']; return undefined; };

@@ -23,6 +23,7 @@ export type ActDeps = Pick<Acting, 'read' | 'worded' | 'navigate' | 'heard'> & {
 };
 
 const TOP = 0;
+export const UNREAD = 'Briefy cannot read this page, so nothing was sent to it: go to another address';
 const frameOfStep = (s: ActStep): number => { const ref = aimsOf(s)[0]?.ref; return ref === undefined ? TOP : frameOf(ref); };
 
 /** Whether an act landed on a canvas, or keys went to a page that has one. */
@@ -67,6 +68,8 @@ export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
     },
     send: async (steps, basis, now) => {
       if (!named) return ok({ error: UNSENT, sent: false });
+      // What stands on it is not known, a payment field too: only a look at it goes there.
+      if (now.unread === true && steps.some((s) => s.step !== 'picture')) return ok({ error: UNREAD, sent: false });
       // The browser's own hands act between the page's steps: the answer to their dialog stands before they do.
       const ran = await d.send(steps[0] !== undefined && isHand(steps[0]) ? steps.toReversed() : steps, basis, now);
       return ran.ok ? ok({ error: ran.value.error, sent: ran.value.sent ?? false }) : ran;

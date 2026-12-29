@@ -72,7 +72,9 @@ export const merged = (top: Snapshot, frames: ReadonlyMap<number, Snapshot | nul
     }
   }
   const payment = top.payment === true || [...frames.values()].some(paying);
-  return withFoot({ ...top, ...wholeOf(top, [...frames.values()].filter((f) => f !== null)), ...(payment ? { payment } : {}) }, refs, lines, more);
+  // A frame read only for its payment fact shows the user nothing, so none of its words are the page's.
+  const listed = top.refs.flatMap((r) => (under(r) ?? []));
+  return withFoot({ ...top, ...wholeOf(top, listed), ...(payment ? { payment } : {}) }, refs, lines, more);
 };
 
 /** The page's caps, once, over the merged tree (T38: `SNAPSHOT_REFS` and `SNAPSHOT_CHARS` are the page's, not a

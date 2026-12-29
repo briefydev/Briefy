@@ -675,6 +675,7 @@ customElements.define('x-pay', class extends HTMLElement { constructor() { super
 const plainCheckout = fixturePage('Plain checkout', '<main><form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form><a href="/home">Home</a></main>');
 const looseCheckout = fixturePage('Loose checkout', '<main><input autocomplete="cc-number" aria-label="Card"><button>Pay</button></main>');
 const looseFrame = fixturePage('Loose frame', '<main><div><iframe src="/card" title="Provider"></iframe></div><div role="button" tabindex="0">Pay by frame</div></main>');
+const hiddenFrame = (src: string): string => fixturePage('Hidden frame', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false">Round trip</div><button>Search</button></main>`);
 const looseShut = fixturePage('Loose shut frame', '<main><div><iframe src="http://127.0.0.1:9/" title="Shut"></iframe></div><button>Pay by shut frame</button></main>');
 const ownedCheckout = fixturePage('Owned checkout', '<main><form id="kept"><button>Pay by card</button></form><input form="kept" autocomplete="cc-number" aria-label="Card"><form><input autocomplete="cc-exp" aria-label="Expiry"><button>Renew</button></form><button>Help</button></main>');
 // A card form that shows no submit control is sent from outside it; one hidden for the Enter key alone is no control a
@@ -713,7 +714,7 @@ const mirrorAlone = async (chrome: Parameters<typeof attachTab>[0], url: string,
 };
 
 onHost('a press pays where its form or the frames inside it hold a payment field, and with no form where any that shows does', async () => {
-  const routes = { '/': checkoutPage, '/plain-checkout': plainCheckout, '/loose': looseCheckout, '/loose-frame': looseFrame, '/loose-shut': looseShut, '/owned': ownedCheckout, '/outside': outsidePay, '/enter-only': enterOnly, '/hidden-form': hiddenForm, '/loose-plain': loosePlain, '/component-plain': inComponent('/plain'), '/component-card': inComponent('/card'), '/written-plain': written('<input autocomplete="email">'), '/written-card': written('<input autocomplete="cc-number">'), '/extension-frame': extensionFrame, '/framed-form': framedForm, '/shut-form': shutForm, ...Object.fromEntries(ORDINARY_PAGES.map(({ page, body }, i) => [`/ordinary-${String(i)}`, fixturePage(page, body)])), '/no-frame': fixturePage('No frame', '<main><button>Continue</button></main>'), '/card': fixturePage('Card', '<input autocomplete="section-pay cc-csc" aria-label="CVC">'), '/plain': fixturePage('Plain', '<input autocomplete="email" aria-label="Email">') };
+  const routes = { '/': checkoutPage, '/plain-checkout': plainCheckout, '/loose': looseCheckout, '/loose-frame': looseFrame, '/loose-shut': looseShut, '/hidden-plain': hiddenFrame('/plain'), '/hidden-card': hiddenFrame('/card'), '/hidden-shut': hiddenFrame('http://127.0.0.1:9/'), '/owned': ownedCheckout, '/outside': outsidePay, '/enter-only': enterOnly, '/hidden-form': hiddenForm, '/loose-plain': loosePlain, '/component-plain': inComponent('/plain'), '/component-card': inComponent('/card'), '/written-plain': written('<input autocomplete="email">'), '/written-card': written('<input autocomplete="cc-number">'), '/extension-frame': extensionFrame, '/framed-form': framedForm, '/shut-form': shutForm, ...Object.fromEntries(ORDINARY_PAGES.map(({ page, body }, i) => [`/ordinary-${String(i)}`, fixturePage(page, body)])), '/no-frame': fixturePage('No frame', '<main><button>Continue</button></main>'), '/card': fixturePage('Card', '<input autocomplete="section-pay cc-csc" aria-label="CVC">'), '/plain': fixturePage('Plain', '<input autocomplete="email" aria-label="Email">') };
   const groups = await onStand('page-payment', () => serveApp({ routes }), (s, chrome, f) => [
     ['payment', async () => {
       const paid = async (path: string, listed = (role: string): boolean => role === 'button' || role === 'link'): Promise<readonly (readonly [string, boolean])[]> => {
@@ -731,6 +732,11 @@ onHost('a press pays where its form or the frames inside it hold a payment field
       expect(await paid('/loose')).toEqual([['Pay', true]]);
       expect(await paid('/loose-frame')).toEqual([['Pay by frame', true]]);
       expect(await paid('/loose-shut')).toEqual([['Pay by shut frame', true]]);
+      // A hidden frame is read like any other: only one that holds a card field, or that nothing can read, holds a press.
+      const all = (): boolean => true;
+      expect(await paid('/hidden-plain', all)).toEqual([['Round trip', false], ['Search', false]]);
+      expect(await paid('/hidden-card', all)).toEqual([['Round trip', true], ['Search', true]]);
+      expect(await paid('/hidden-shut', all)).toEqual([['Round trip', true], ['Search', true]]);
       expect(await paid('/owned')).toEqual([['Pay by card', true], ['Renew', true], ['Help', true]]);
       expect(await paid('/framed-form')).toEqual([['Place', true], ['Pay beside a frame', true]]);
       // A frame nothing can read holds the presses of its own form, never those outside it.
@@ -903,7 +909,10 @@ const thumb = document.querySelector('#thumb'), track = document.querySelector('
 thumb.addEventListener('pointerdown', (e) => { thumb.setPointerCapture(e.pointerId); });
 thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.pointerId)) return; const v = Math.round((e.clientX - track.getBoundingClientRect().left) / 4); thumb.setAttribute('aria-valuenow', String(v)); thumb.style.left = (v * 4 - 8) + 'px'; });`);
 
-const serveActs = () => serveApp({ routes: { '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
+const faresPage = (src: string): string => fixturePage('Fares', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="tablist" aria-label="Sort"><div role="tab" tabindex="0" aria-selected="false">Cheapest from 12,345 rupees</div></div><p>Best fares</p></main>`, `window.presses = [];
+for (const type of ['pointerdown', 'click']) document.addEventListener(type, (e) => { window.presses.push(type + ' on ' + e.target.tagName + ' ' + e.target.getAttribute('role')); }, true);
+document.querySelector('[role=tab]').addEventListener('click', (e) => { e.currentTarget.setAttribute('aria-selected', 'true'); document.querySelector('p').textContent = 'Cheapest fares'; });`);
+const serveActs = () => serveApp({ routes: { '/fares': faresPage('/widget'), '/fares-card': faresPage('/card'), '/widget': fixturePage('Widget', '<p>Unseen words</p>'), '/card': fixturePage('Card', '<form><input autocomplete="cc-number" aria-label="Card"></form>'), '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
 const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof serveActs>>> = (s, chrome, f) => [['acts', async () => {
     const { tab, page } = await openedFixture(s, chrome, f.origin, 'acts');
     try {
@@ -942,6 +951,17 @@ const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof 
       const left = await made((ref) => [{ step: 'click', ref: ref('Next') }, { step: 'click', ref: ref('Add') }]);
       expect([left.receipts.map((r) => r.outcome), left.receipts[0]?.events, left.page.full]).toEqual([['changed'], [{ kind: 'page', url: `${f.origin}/next` }], true]);
       expect(left.page.lines.join()).toContain('Arrived');
+
+      // A price in a control's name makes no payment of it: a hidden frame is asked what it holds.
+      const fares = async (path: string): Promise<readonly unknown[]> => {
+        await made(() => [{ step: 'navigate', url: `${f.origin}${path}` }]);
+        const did = await made((ref) => [{ step: 'click', ref: ref('Cheapest from 12,345 rupees') }]), { kept, all } = did.look;
+        return [did.receipts, await evaluate(chrome, page, 'window.presses.join()'), kept.payment === true, all];
+      };
+      const shown = await fares('/fares');
+      expect(shown).toEqual([[expect.objectContaining({ outcome: 'changed' })], 'pointerdown on DIV tab,click on DIV tab', false, expect.arrayContaining([expect.stringContaining('Cheapest fares')])]);
+      expect(JSON.stringify(shown)).not.toContain('Unseen words');
+      expect(await fares('/fares-card')).toEqual([[expect.objectContaining({ outcome: 'held' })], '', true, expect.not.arrayContaining([expect.stringContaining('Cheapest fares')])]);
       return held([['acts', true]]);
     } finally { tab.close(); }
   }]];
