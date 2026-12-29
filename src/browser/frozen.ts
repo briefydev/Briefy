@@ -42,6 +42,8 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   const tabs = new Map<string, number>(), under = new Map<number, Promise<State>>(), closed = new Set<number>();
   /** Calls still out on a tab: one that a stop let go of is among them. */
   const out = new Map<number, number>();
+  /** Tabs let go of since a call was last sent to them: nobody is left to drop what a question attaches there. */
+  const free = new Set<number>();
   const counted = async (tabId: number, go: () => Promise<Said>): Promise<Said> => {
     out.set(tabId, (out.get(tabId) ?? 0) + 1);
     return go().finally(() => {
@@ -89,6 +91,7 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   };
   const navigated = async (call: Extract<Asked, { type: 'navigate' }>, go: () => Promise<Said>): Promise<Said> => {
     const caller = call.caller ?? '', tabId = call.tabId ?? tabs.get(caller);
+    if (tabId !== undefined) free.delete(tabId);
     let gone: Promise<Said> | undefined;
     const going = (): Promise<Said> => (gone ??= go());
     if (tabId !== undefined && (await lost(tabId, going))) {
@@ -102,9 +105,11 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   const waited = async (call: Asked, go: () => Promise<Said>): Promise<Said> => {
     const tabId = waitedOn(call);
     if (tabId === undefined) return go();
+    free.delete(tabId);
     const got = await counted(tabId, go);
     if (!isSilent(got)) return got;
     const state = await thawed(tabId), why = WORDS[state];
+    if (free.has(tabId) && state !== 'closed') await brief({ type: 'press', tabId });
     if (onlyReads(call) && (state === 'ended' || state === 'unboxed')) return go();
     return why === undefined ? got : err(why);
   };
@@ -112,6 +117,7 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
     // What the tab was closed for, rather than that there is none.
     if ('tabId' in call && call.tabId !== undefined && closed.has(call.tabId)) return Promise.resolve(err(CLOSED));
     const go = (): Promise<Said> => ask(call, o);
+    if (call.type === 'press' && letsGo(call)) free.add(call.tabId);
     if (call.type === 'navigate') return navigated(call, go);
     if (call.type === 'close' && call.caller !== undefined) tabs.delete(call.caller);
     return waited(call, go);
