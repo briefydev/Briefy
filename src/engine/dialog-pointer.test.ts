@@ -211,7 +211,7 @@ describe('the pickers', () => {
     click(byClick, at.col, at.row);
 
     expect(askedFor(byClick, 'front.select')).toEqual(askedFor(byKey, 'front.select'));
-    expect(askedFor(byClick, 'front.select')).toEqual([{ id: 'b:two' }]);
+    expect(askedFor(byClick, 'front.select')).toEqual([{ id: 'b:two', queued: true }]);
   });
 
   it('previews the profile by click or digit and applies it only after confirmation', () => {

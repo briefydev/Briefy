@@ -38,7 +38,7 @@ describe('the model picker', () => {
     const byClick = mount({ fronts: MANY, repos: REPOS });
     keys(byClick, '/model\r');
     clickOn(byClick, 'model-10');
-    expect(agreed(byClick, byKey, 'front.select')).toEqual([{ id: 'v:m10' }]);
+    expect(agreed(byClick, byKey, 'front.select')).toEqual([{ id: 'v:m10', queued: true }]);
   });
 });
 

@@ -682,7 +682,8 @@ if you choose it, and count toward `/budget day` as all work on a key does. Brie
 you did not choose for it, once for each role in a folder, and the task stands paused until you answer. After a restart
 of Briefy, `/resume` puts the question up again. An installed CLI that only answers the chat, such as Cursor or Copilot,
 is named in one line on those tabs.
-`/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
+`/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. A
+choice for the chat made while it answers, in the picker or by its command, takes effect after that answer. In each,
 type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
 name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
 says so.

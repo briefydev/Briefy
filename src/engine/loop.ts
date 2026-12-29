@@ -101,7 +101,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
   const { client, there } = s.props;
   const say = createSay(s, painter);
   const { pick, refetch: frontsChanged } = createPicks({ client, say, changed: painter.schedule,
-    picked: () => { if (taskModelPicker(s.state().ui)) { s.patch(backToTask(s.state().ui)); painter.schedule(); } void tour.ready().then((moved) => { if (moved) painter.schedule(); }); }, fronts: () => s.state().extra.fronts, setFronts: (fronts) => { landFronts(s, fronts); } });
+    picked: () => { if (taskModelPicker(s.state().ui)) { s.patch(backToTask(s.state().ui)); painter.schedule(); } void tour.ready().then((moved) => { if (moved) painter.schedule(); }); }, fronts: () => s.state().extra.fronts, setFronts: (fronts) => { landFronts(s, fronts); }, busy: () => s.state().screen.busy });
   // A card answered from here closes here (row 10): one wrapper over the `call` the keys, a typed line and a
   // click all share, so no card is ever answered twice and the line typed next is the work it says it is.
   const call = reloadCall(s, closesCards(s, createCall(tellsSent(s, client, painter.schedule), say, keepsRefusedCards(s, say))), o.finish);
