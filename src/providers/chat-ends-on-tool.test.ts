@@ -11,27 +11,37 @@ import type { Provider, StreamEvent } from './types.js';
 const RESULT = 'the page says Saved', SHAPE = z.object({ goal: z.string() });
 const TOOL = { name: 'browser', description: 'Reach a goal in the browser.', inputSchema: { type: 'object', properties: { goal: { type: 'string' } }, required: ['goal'] }, shape: SHAPE.shape, alwaysLoaded: true as const };
 
-/** A chat whose first model answer calls the browser and whose turn ends there; later ones are words. */
+const TOLD = 'The user has read this result as the answer.';
+
+/** A chat whose first model answer calls the browser and whose turn ends there; later ones are words. `reopened`: closed, and
+ *  opened again on what it saved. */
 const chat = async (during: (chat: Provider) => Promise<void> = () => Promise.resolve()) => {
   const model = await standIn((nth) => (nth === 1 ? { tool: 'browser', input: { goal: 'save it' } } : { words: `words ${String(nth)}` }));
-  const provider: Provider = claudeChatProvider({
-    prefix: 'You are a chat.', tools: [TOOL], cwd: model.home, model: STAND_IN, effort: 'low', planChat: () => true, binary: model.binary,
-    dispatch: async () => { await during(provider); return ok(RESULT); },
-    harness: {
-      options: {
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: 'You are a chat.' }, settingSources: [], disallowedTools: [],
-        canUseTool: (_tool, input) => Promise.resolve({ behavior: 'allow', updatedInput: input }),
-        hooks: { PostToolUse: [{ hooks: [() => Promise.resolve({ continue: false, stopReason: 'The user has read this result as the answer.' })] }] },
+  let named: string | null = null;
+  const open = (resume: string | null): Provider => {
+    const provider: Provider = claudeChatProvider({
+      prefix: 'You are a chat.', tools: [TOOL], cwd: model.home, model: STAND_IN, effort: 'low', planChat: () => true, binary: model.binary, on: { resume },
+      dispatch: async () => { await during(provider); return ok(RESULT); },
+      harness: {
+        options: {
+          systemPrompt: { type: 'preset', preset: 'claude_code', append: 'You are a chat.' }, settingSources: [], disallowedTools: [],
+          canUseTool: (_tool, input) => Promise.resolve({ behavior: 'allow', updatedInput: input }),
+          hooks: { PostToolUse: [{ hooks: [() => Promise.resolve({ continue: false, stopReason: 'answered', hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: TOLD } })] }] },
+        },
+        heard: () => undefined, hosts: () => true,
       },
-      heard: () => undefined, hosts: () => true,
-    },
-  }, model.transport);
+    }, model.transport);
+    provider.saved?.named((id) => { named = id; });
+    return provider;
+  };
+  let provider = open(null);
   const says = async (content: string): Promise<readonly StreamEvent[]> => {
     const events: StreamEvent[] = [];
     for await (const event of provider.stream({ model: STAND_IN, prefix: 'You are a chat.', tools: [], maxOutputTokens: 1000, messages: [{ role: 'user', content }] })) events.push(event);
     return events;
   };
-  return { asked: model.asked, says, close: async () => { await provider.close(); model.close(); } };
+  const reopened = async (): Promise<string | null> => { await provider.close(); provider = open(named); return named; };
+  return { asked: model.asked, says, reopened, close: async () => { await provider.close(); model.close(); } };
 };
 const wordsOf = (events: readonly StreamEvent[]): string => events.flatMap((e) => (e.type === 'delta' ? [e.text] : [])).join('');
 /** Everything the CLI sent and said, for the reader of a red run. */
@@ -46,7 +56,7 @@ onHost('ends the turn on the result with no further request, books it, and goes 
     expect(end, shown(first)).toMatchObject({ type: 'done', usage: { input: 5, output: 3 } });
     const second = await c.says('and now?'), sent = JSON.stringify(c.asked[1]?.messages);
     expect([c.asked.length, wordsOf(second)], shown(second)).toEqual([2, 'words 2']);
-    expect([sent.includes(RESULT), sent.includes('and now?'), sent.includes('interrupted')], shown(c.asked[1]?.messages)).toEqual([true, true, false]);
+    expect([RESULT, TOLD, 'and now?', 'interrupted'].map((words) => sent.includes(words)), shown(c.asked[1]?.messages)).toEqual([true, true, true, false]);
   } finally { await c.close(); }
 }, 60_000);
 
@@ -58,5 +68,16 @@ onHost('answers a line typed while the tool ran', async () => {
     expect(took).toBe(true);
     expect([c.asked.length, wordsOf(first)], shown(first)).toEqual([2, 'words 2']);
     expect(JSON.stringify(c.asked[1]?.messages), shown(c.asked[1]?.messages)).toContain('also tell me the time');
+  } finally { await c.close(); }
+}, 60_000);
+
+onHost('goes on from the result in a chat closed after it and opened again', async () => {
+  const c = await chat();
+  try {
+    await c.says('save it');
+    expect(await c.reopened()).not.toBeNull();
+    const next = await c.says('and now?'), sent = JSON.stringify(c.asked[1]?.messages);
+    expect([c.asked.length, wordsOf(next)], shown(next)).toEqual([2, 'words 2']);
+    expect([RESULT, TOLD, 'and now?', 'interrupted'].map((words) => sent.includes(words)), shown(c.asked[1]?.messages)).toEqual([true, true, true, false]);
   } finally { await c.close(); }
 }, 60_000);
