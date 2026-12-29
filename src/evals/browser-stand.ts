@@ -38,12 +38,22 @@ const HOSTS_DIR = 'NativeMessagingHosts';
  *  on the Chrome's launch (E116: a resolver rule, so a fixture on loopback answers under a host of its own). */
 export type StandOptions = Pick<BrowserDeps, 'front'> & { readonly args?: readonly string[]; /** A build of the extension other than this checkout's. */ readonly extension?: string };
 
+const launchedOn = (s: Pick<Stand, 'register'>, o: StandOptions): ReturnType<typeof launchChrome> =>
+  launchChrome(o.extension ?? EXTENSION, write, { isolatedHost: true, prepare: (profile) => s.register(join(profile, HOSTS_DIR)), ...(o.args === undefined ? {} : { args: o.args }) });
+/** One more browser with the extension in it, agreed to, that pairs with the same stand. */
+export const anotherBrowser = async (s: Pick<Stand, 'register'>, o: StandOptions = {}): Promise<Chrome> => {
+  const up = await launchedOn(s, o);
+  if (!up.ok) throw new Error(up.error);
+  await firstRun(up.value);
+  return up.value;
+};
+
 /** The extension built, the stand up, and a Chrome up with the extension and the stand's host registered in its
  *  profile — the extension pairs itself from there (T33), and `pairedWithin` says how long it took. */
 const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{ readonly chrome: Chrome; readonly s: Stand & { readonly first: First } }> => {
   execFileSync(process.execPath, ['scripts/extension.mjs'], { stdio: 'ignore' });
   const s = await standUp(evalId, o);
-  const chrome = await launchChrome(o.extension ?? EXTENSION, write, { isolatedHost: true, prepare: (profile) => s.register(join(profile, HOSTS_DIR)), ...(o.args === undefined ? {} : { args: o.args }) });
+  const chrome = await launchedOn(s, o);
   if (!chrome.ok) {
     await s.link().stop();
     await s.close();
@@ -73,7 +83,7 @@ export const firstRun = async (chrome: Chrome): Promise<First> => {
 /** What a case's calls go out on: the link to the extension, or the daemon's own Chrome (E104) — a `Backend`
  *  either way, which is the point of T11. */
 export type Eyes = { readonly link: () => Backend };
-type Stand = { readonly link: () => BrowserLink; readonly restart: () => Promise<void>; readonly cfg: () => Config; readonly seen: Stamped[]; readonly screen: () => Screen; readonly logged: string[]; readonly bus: EventBus; /** The stand's home: its socket and its host script. */ readonly home: string; /** The host registered in a folder — the throwaway profile's, before its Chrome opens; and again where a case removed it. */ readonly register: (dir: string) => Promise<void>; /** The folders the host was registered in, for a case that takes it away. */ readonly registered: string[]; /** The stand down: the socket closed, the home gone. After the link and the Chrome. */ readonly close: () => Promise<void> };
+export type Stand = { readonly link: () => BrowserLink; readonly restart: () => Promise<void>; readonly cfg: () => Config; readonly seen: Stamped[]; readonly screen: () => Screen; readonly logged: string[]; readonly bus: EventBus; /** The stand's home: its socket and its host script. */ readonly home: string; /** The host registered in a folder — the throwaway profile's, before its Chrome opens; and again where a case removed it. */ readonly register: (dir: string) => Promise<void>; /** The folders the host was registered in, for a case that takes it away. */ readonly registered: string[]; /** The stand down: the socket closed, the home gone. After the link and the Chrome. */ readonly close: () => Promise<void> };
 
 /** The stand's socket: the daemon's own wire (`harness/serve.ts`) answering the one call the host makes. */
 const keyDoor = (home: string, link: () => BrowserLink): Promise<Server> =>
