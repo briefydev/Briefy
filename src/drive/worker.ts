@@ -7,6 +7,9 @@ import type { DriveDecision } from '../workers/browser-schema.js';
 import type { Image } from '../providers/types.js';
 import { BROWSER_STOPPED, goalToolReply, type BrowserReply } from '../workers/browser-tool.js';
 import { onAbort } from '../core/abort.js';
+import type { Conversing } from './goal.js';
+import type { Move } from './move.js';
+import type { GoalTool } from './talk.js';
 
 /** Ordinary model callers take the first three arguments. A worker also receives the requested kind. */
 export type DriveOnce = (prompt: string, tokens: number, ms?: number, kind?: DriveDecision['kind']) => Promise<Result<string, string>>;
@@ -23,14 +26,16 @@ export type WorkerDrive = {
   readonly pending: () => BrowserReply;
   readonly answer: (decision: string, text: string, signal?: AbortSignal) => Promise<BrowserReply>;
   readonly close: (why: string) => void;
+  /** Opens the conversation a goal is held in, with the tool of what it drives; without it the goal asks this worker for each decision. */
+  readonly converse?: (tool: GoalTool<Move>) => ReturnType<Conversing['converse']>;
   /** How long the chat waited for this worker once it had its place, in ms. */
   readonly borrowedMs?: number;
 };
 
 /** One chat tool call borrows a worker session while its original call owns the hands and result. `tell` hears what the
  *  call waits for until the worker has it; `callId` is that call's, which the cards the goal raises name; `by`: when
- *  the wait for a worker ends with nothing run, in ms. */
-export type DriveRoute = <T>(work: (drive: WorkerDrive) => Promise<Result<T, string>>, tell?: (text: string) => void, callId?: string, by?: number) => Promise<Result<T, string>>;
+ *  the wait for a worker ends with nothing run, in ms; `talks`: the work can be held in a conversation. */
+export type DriveRoute = <T>(work: (drive: WorkerDrive) => Promise<Result<T, string>>, tell?: (text: string) => void, callId?: string, o?: { readonly by?: number | undefined; readonly talks?: true | undefined }) => Promise<Result<T, string>>;
 
 const failure = (text: string): BrowserReply => ({ workerDrive: true, isError: true, content: [{ type: 'text', text }] });
 

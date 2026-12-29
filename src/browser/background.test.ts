@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { answer } from './protocol.js';
+import { answer, NUMBERS } from './protocol.js';
 
 /** Use the normal extension build, stopping before worker startup or browser listeners are installed. */
 const built = (file: string): string => readFileSync(join(process.env['BRIEFY_TEST_EXTENSION_DIST'] ?? fileURLToPath(new URL('../../extension/dist/', import.meta.url)), file), 'utf8');
@@ -14,6 +14,7 @@ const definitions = source.slice(0, startup).replace(/^import .*;\r?$/gmu, '');
 const parsed = (request: unknown): unknown => runInNewContext(`${definitions}\nmessageOf(raw)`, { raw: JSON.stringify(request) });
 const requests = [
   { type: 'snapshot', id: 1, tabId: 7, frame: 3, filter: 'interactive' },
+  { type: 'snapshot', id: 3, tabId: 7, filter: 'interactive', plain: true },
   { type: 'run', id: 2, tabId: 7, frame: 3, steps: [{ step: 'click', ref: 'f3.e2' }] },
 ];
 
@@ -39,6 +40,14 @@ describe('the extension worker observation parser', () => {
     for (const observations of [null, [], ['document-a:1'], 'document-a:1', 123, true, { e1: 123 }, { e1: 'document-a:1', 'f3.e2': null }]) {
       expect(parsed({ ...request, observations })).toBeNull();
     }
+  });
+});
+
+describe('the numbers a daemon says', () => {
+  it('are taken from one that does not say how long an unanswered act is watched, with no watch', () => {
+    const { answerMs, ...older } = { type: 'welcome', ...NUMBERS };
+    expect(parsed({ ...older, answerMs })).toEqual({ ...older, answerMs });
+    expect(parsed(older)).toEqual({ ...older, answerMs: 0 });
   });
 });
 

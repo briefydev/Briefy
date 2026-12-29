@@ -62,6 +62,7 @@ const TEST_ONLY = {
   'src/workers/keeper-fixture.ts': 'a disposable daemon-side owner killed by the source and compiled-holder containment proof; the product uses its real daemon',
   'src/workers/home-fixture.ts': 'gives each test of a file its own Briefy home, so an answer one test file keeps there (a secret committed anyway) never reaches another; the product has one home, the person\'s',
   'src/workers/tested-fixture.ts': 'reads a route\'s tested CLI range and a version just past it, so tests need not write a range down that a recorded run widens; the product reads TESTED_ON directly',
+  'src/drive/loop-fixture.ts': 'plays a goal\'s loop on a scripted page with a scripted model; the product runs it on a real page with the user\'s model',
   'src/engine/drive-fixture.ts': 'drives the cockpit loop for a test; nothing in the product constructs one',
   'src/engine/loop-fixture.ts': 'the same, one layer down: a loop a test can step by hand',
   'src/engine/room-drive-fixture.ts': 'an agent\'s room opened in that loop, so the card tray\'s and the terminal size\'s tests open the same one; the product opens rooms from the daemon\'s events',

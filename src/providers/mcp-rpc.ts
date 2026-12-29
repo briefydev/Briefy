@@ -8,7 +8,7 @@ import { isObject } from '../core/schema.js';
 import { randomBytes } from 'node:crypto';
 import type { FrontToolsCall } from '../core/rpc.js';
 import { err, type Result } from '../core/result.js';
-import { beside } from '../core/tool-text.js';
+import { beside, shownIn } from '../core/tool-text.js';
 import type { Dispatch, ToolAnswer, ToolSpec } from './types.js';
 
 export type FrontTools = {
@@ -145,7 +145,7 @@ const called = async (s: Served, params: unknown): Promise<Record<string, unknow
   if (!s.tools.some((t) => t.name === name)) return { content: [{ type: 'text', text: `no tool named ${name}` }], isError: true };
   const r = await s.dispatch(name, argumentsOf(s, params));
   const said = r.ok && s.result !== undefined ? s.result(r.value) : { content: [{ type: 'text', text: r.ok ? JSON.stringify(r.value) : r.error }], isError: !r.ok };
-  const extra = beside(r).map((text) => ({ type: 'text', text })), own: unknown = said['content'];
+  const extra = [...beside(r).map((text) => ({ type: 'text', text })), ...shownIn(r)], own: unknown = said['content'];
   return extra.length === 0 ? said : { ...said, content: (Array.isArray(own) ? own : []).concat(extra) };
 };
 

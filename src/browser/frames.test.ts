@@ -72,6 +72,12 @@ describe('capped (T38): the page\'s caps over the merged tree', () => {
     expect(tight.text.split('\n')).toEqual(['button "A" [e1]', '+3 more']);
     expect(capped(s, { refs: 300, chars: 1000 })).toEqual(s);
   });
+  it('gives the controls their room first and the plain rows what is left, in the order of the page', () => {
+    const plain = { plain: true } as const;
+    const s = snap([ref('e1', 'text', 'One', plain), ref('e2', 'text', 'Two', plain), ref('e3', 'button', 'A'), ref('e4', 'button', 'B')], ['text "One" [e1]', 'text "Two" [e2]', 'button "A" [e3]', 'button "B" [e4]']);
+    expect(capped(s, { refs: 3, chars: 1000 }).text.split('\n')).toEqual(['text "One" [e1]', 'button "A" [e3]', 'button "B" [e4]', '+1 more']);
+    expect(capped(s, { refs: 300, chars: 32 }).refs.map((r) => r.ref)).toEqual(['e3', 'e4']);
+  });
 });
 
 describe('wordsMerged (T38)', () => {

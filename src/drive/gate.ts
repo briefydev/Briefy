@@ -12,7 +12,7 @@ import { REF_IN_LINE, refOfLine } from '../browser/frames.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import type { Look } from './hands.js';
 import { lineOf } from './heal.js';
-import type { PlanStep } from './plan.js';
+import { stepSaid, type PlanStep } from './plan.js';
 import { askedWords } from './removal.js';
 import { isPress, pressChanges } from './simulate.js';
 import { declaredOf } from './steps.js';
@@ -97,6 +97,11 @@ const MOVES = /^(?:shift\+)?(?:tab|esc(?:ape)?|(?:arrow)?(?:up|down|left|right)|
 const keyOf = (s: PlanStep): string | null => (s.step === 'key' || s.step === 'keys' ? s.text : null);
 const onlyMoves = (s: PlanStep): boolean => MOVES.test(keyOf(s) ?? '');
 
+/** Every way to press select-all: it marks what a field holds and changes nothing. */
+const SELECTS_ALL: ReadonlySet<string> = new Set(['mod+a', 'ctrl+a', 'control+a', 'cmd+a', 'meta+a']);
+/** Whether a step is a key that only moves or selects: the page it leaves as it was is what it is for. */
+export const leavesAll = (s: PlanStep): boolean => onlyMoves(s) || SELECTS_ALL.has(keyOf(s)?.toLowerCase() ?? '');
+
 /** The lines a step will hit, as the tree lists them. */
 const targetLines = (steps: readonly PlanStep[], at: number, look: Look): readonly string[] => {
   const s = steps[at];
@@ -163,4 +168,13 @@ export const filesUnasked = (o: { readonly goal: string; readonly said?: string 
   const files = s.step === 'upload' || s.step === 'drop' || s.step === 'paste' ? (s.files ?? []) : [];
   const words = askedWords(o);
   return files.filter((f) => !downloaded.includes(pathOf(f)) && !named(words, f));
+};
+
+export const onlyReads = (s: PlanStep): string => `${stepSaid(s)} was not made: this goal only reads, and that press changes, removes or pays`;
+/** Why a goal that only reads does not make this step, or null: a press that is not declared to read, or that pays by the
+ *  page, on any page, the user's own app included. */
+export const unreading = ({ reads }: { readonly reads?: true }, steps: readonly PlanStep[], at: number, look: Look): string | null => {
+  const s = steps[at];
+  if (reads !== true || s === undefined || !isPress(s) || leavesAll(s) || (declaredOf(s) === 'reads' && !paysOf(steps, at, look))) return null;
+  return onlyReads(s);
 };

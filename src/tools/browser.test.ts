@@ -61,6 +61,22 @@ describe('browser tool', () => {
     } finally { onPage.mockRestore(); inApp.mockRestore(); }
   });
 
+  it('tells a goal what the goals before it in its turn did, those of no other turn, and that it only looks', async () => {
+    type Asked = Parameters<browserGoals.Goals['do']>[2];
+    const told: unknown[] = [], did = { what: 'click "Add to basket"', seen: 'expected' as const };
+    const onPage = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => ({
+      do: (goal: string, _url?: string, o?: Asked) => { told.push([goal, o?.reads, o?.earlier?.()]); seed.took?.([did]); return Promise.resolve(err('stopped')); },
+      check: () => Promise.resolve(err('')), read: () => Promise.resolve(err('')),
+    }));
+    try {
+      const drive: DriveRoute = (work) => work(workerDrive()), first = { ...toolCtx(), run: 'two-goals', drive }, url = 'https://app.example/';
+      await browser.invoke({ do: 'add it', url }, first);
+      await browser.invoke({ do: 'say what the basket holds', reads: true, url }, { ...first });
+      await browser.invoke({ do: 'add another', url }, { ...first, turnId: 't2' });
+      expect(told).toEqual([['add it', undefined, []], ['say what the basket holds', true, [did]], ['add another', undefined, []]]);
+    } finally { onPage.mockRestore(); }
+  });
+
   it('tells a goal’s card nobody answered from one the user refused', async () => {
     const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
     const said = (answer: string): Promise<string> => handsSeed({ ...toolCtx(), ask: () => Promise.resolve(answer) }).card(press);

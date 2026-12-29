@@ -34,7 +34,7 @@ export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape };
 
 /** `news`: Briefy's own words for the model, to go beside the answer in a block of their own (`core/tool-text.ts beside`). Read
  *  only as the answer is handed back: reading it marks it said. */
-export type ToolAnswer = Result<unknown, string> & { readonly news?: () => string | undefined };
+export type ToolAnswer = Result<unknown, string> & { readonly news?: () => string | undefined; /** Shown to the model after the answer's words, on a path that hosts our tools itself. */ readonly pictures?: readonly Image[] };
 export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<ToolAnswer>;
 
 /** A file deleted, or moved: from where, to where if its CLI says, and whether its text changes too. */
@@ -301,6 +301,11 @@ export type Provider = {
    *  one answer there may write (`models.ts roundRoom`). Absent on a vendor's API. */
   readonly windowSaid?: (model: string) => number | null;
   stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
+  /** Stops the model in the running turn, which is still read to its end, so what it used is said. Aborting `stream`
+   *  loses that. Absent on a path that cannot. */
+  readonly finish?: () => Promise<void>;
+  /** Whether the session behind it has ended by itself, so that nothing can be asked of it. */
+  readonly gone?: () => boolean;
   /** Set where the model thinks at a level its own CLI holds: with none chosen here, it is told none. */
   readonly ownEffort?: true;
   /** …and it is sent the word you chose, which it fits itself to the levels its CLI lists. */

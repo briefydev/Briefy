@@ -1,0 +1,79 @@
+// A tab's side of a batch of acts (`drive/acts.ts`): whether a step's input went out, what the browser's facts came to,
+// and what a page only draws. The tab's own hands (`execute.ts`) make the act, whichever browser it is in.
+import { ok, type Result } from '../core/result.js';
+import { actsOn, aimsOf, type Acting, type Reading } from '../drive/acts.js';
+import type { ActEvent, ActStep, FullLook } from '../drive/hands.js';
+import type { RunStep } from '../drive/plan.js';
+import { namedLines } from './eye.js';
+import { frameOf } from './frames.js';
+import { isHand } from './hand-steps.js';
+import type { Answer, Fact, Ref, Step } from './protocol.js';
+
+export type { Reading };
+type RunAnswer = Extract<Answer, { of: 'run' }>;
+export type ActDeps = Pick<Acting, 'read' | 'worded' | 'navigate' | 'heard'> & {
+  readonly send: (steps: readonly RunStep[], basis: FullLook, now: FullLook) => Promise<Result<RunAnswer, string>>;
+  readonly wait: (w: Step, frame: number) => Promise<Result<RunAnswer, string>>;
+  readonly since: (from: number) => readonly Fact[];
+  readonly said: readonly string[];
+  readonly pictures: readonly string[];
+  /** Whether the last press was made by the page's script and not by the browser. */
+  readonly scripted: () => boolean;
+};
+
+const TOP = 0;
+const frameOfStep = (s: ActStep): number => { const ref = aimsOf(s)[0]?.ref; return ref === undefined ? TOP : frameOf(ref); };
+
+/** Whether an act landed on a canvas, or keys went to a page that has one. */
+const drawnOn = (s: ActStep, { look }: Reading): boolean => {
+  const canvases = look.kept.refs.filter((r) => r.role === 'canvas');
+  if (s.step === 'keys' || s.step === 'key') return canvases.length > 0;
+  return aimsOf(s).some((a) => canvases.some(({ ref, box }) => ref === a.ref || (a.x !== undefined && a.y !== undefined && a.x >= box.x && a.x <= box.x + box.w && a.y >= box.y && a.y <= box.y + box.h)));
+};
+
+const factEvent = (f: Fact): readonly ActEvent[] => {
+  if (f.kind === 'dialog' && f.data.native === true && f.data.open) return [{ kind: 'dialog', type: f.data.kind ?? 'alert', text: f.data.text }];
+  if (f.kind === 'download' && f.data.state === 'done') return [{ kind: 'download', name: f.data.name, ...(f.data.path === undefined ? {} : { path: f.data.path }) }];
+  return [];
+};
+/** A file that has not arrived: started and not done, or failed. */
+const fileNotes = (facts: readonly Fact[]): readonly string[] => {
+  const last = new Map(facts.flatMap((f) => (f.kind === 'download' ? [[f.data.name, f.data.state] as const] : [])));
+  return [...last].flatMap(([name, state]) => (state === 'done' ? [] : [state === 'failed' ? `the download of ${name} failed` : `${name} is still being saved`]));
+};
+
+/** What each ref a step may name means: what it meant on the basis, with what its press pays with now. */
+export const refsFor = (known: ReadonlyMap<string, Ref>, basis: FullLook, now: FullLook): readonly Ref[] => {
+  const paying = new Set(now.kept.refs.filter((r) => r.pays === true).map((r) => r.ref));
+  return [...new Map([...known, ...basis.kept.refs.map((r) => [r.ref, r] as const)]).values()].map((r) => (paying.has(r.ref) ? { ...r, pays: true } : r));
+};
+/** Every row and field as code reads them; an extension from before that says what it listed. */
+export const wholeOf = (page: Extract<Answer, { of: 'snapshot' }>, kept: FullLook['kept']): Pick<FullLook, 'all' | 'fields'> => ({
+  all: page.all === undefined ? kept.lines : [...(page.page === undefined || page.page === '' ? [] : [page.page]), ...namedLines(page.all, page.refs)],
+  fields: page.fields ?? kept.refs.flatMap(({ ref, role, name, value }) => (value === undefined ? [] : [{ ref, role, name, value }])),
+});
+
+export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
+  /** An extension from before `sent` says no document either, and cannot say whether its input went out. */
+  let saysSent = false;
+  const sentOf = (ran: RunAnswer): boolean | undefined => ran.sent ?? (saysSent || ran.needsObservation === true ? false : undefined);
+  return actsOn({
+    ...d,
+    read: async () => {
+      const now = await d.read();
+      if (now.ok) saysSent = now.value.document !== undefined;
+      return now;
+    },
+    send: async (steps, basis, now) => {
+      // The browser's own hands act between the page's steps: the answer to their dialog stands before they do.
+      const ran = await d.send(steps[0] !== undefined && isHand(steps[0]) ? steps.toReversed() : steps, basis, now);
+      return ran.ok ? ok({ error: ran.value.error, sent: sentOf(ran.value) }) : ran;
+    },
+    wait: (w, s) => d.wait({ step: 'wait', ...w, ...(s !== null && w.signal === 'idle' && isHand(s) ? { after: s.step } : {}) }, s === null ? TOP : frameOfStep(s)),
+    since: (from) => { const facts = d.since(from); return { events: facts.flatMap(factEvent), notes: fileNotes(facts) }; },
+    said: () => d.said,
+    pictures: () => d.pictures,
+    drawn: drawnOn,
+    otherWay: (s) => (s.step === 'click' && s.ref !== undefined && d.scripted() ? [`the page's own script made this press; a pointer step on ${s.ref} is one the browser makes`] : []),
+  });
+};

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { createFlows } from '../drive/fixture.js';
+import type { Flows } from '../drive/flows.js';
 import type { Outcome } from '../drive/drive.js';
 import type { Result } from '../core/result.js';
 import type { Shell } from './channel.js';
@@ -21,22 +22,28 @@ const ANSWERS: readonly (readonly [part: string, answer: string])[] = [
 ];
 const LOOK = 'look at the page before doing any of them again';
 
+type Asked = Omit<Parameters<typeof deviceGoalsOn>[0], 'tools' | 'helper' | 'mode' | 'workflows' | 'choose' | 'profile' | 'memory' | 'card' | 'question' | 'spent' | 'log'>;
+/** The goals on a scripted emulator whose user allows everything. */
+const goalsWith = (o: Asked): ReturnType<typeof deviceGoalsOn> => deviceGoalsOn({
+  tools: { adb: 'adb', idb: 'idb' }, helper: 'never', mode: 'browse', workflows: null, choose: () => Promise.resolve(''),
+  profile: () => 'full-auto', memory: () => [], card: () => Promise.resolve('allowed'), question: () => Promise.resolve(''), spent: () => 0, log: () => undefined, ...o,
+});
+/** The emulator's answers, each line heard first; `heard` may answer in their place. */
+const emulator = (heard: (line: string) => string | undefined): Shell => (_file, args) => {
+  const line = args.join(' ');
+  return Promise.resolve(ok(heard(line) ?? ANSWERS.find(([part]) => line.includes(part))?.[1] ?? ''));
+};
+
 describe('a phone goal’s presses', () => {
   /** A goal of two presses on a scripted emulator, stopped as its first press lands where `stops`. */
   const goalOn = async ({ stops }: { readonly stops: boolean }): Promise<{ readonly ended: Result<Outcome, string>; readonly taps: () => number; readonly kept: readonly (readonly [taps: number, said: string])[] }> => {
     const stop = new AbortController(), kept: (readonly [number, string])[] = [];
     let taps = 0;
-    const sh: Shell = (_file, args) => {
-      const line = args.join(' ');
-      if (line.includes('input tap')) { taps += 1; if (stops) stop.abort(); }
-      return Promise.resolve(ok(ANSWERS.find(([part]) => line.includes(part))?.[1] ?? ''));
-    };
+    const sh = emulator((line) => { if (line.includes('input tap')) { taps += 1; if (stops) stop.abort(); } return undefined; });
     const plan = JSON.stringify({ steps: [{ step: 'tap', name: 'Send', does: 'changes' }, { step: 'tap', name: 'Add', does: 'changes' }] });
-    const goals = deviceGoalsOn({
-      sh, tools: { adb: 'adb', idb: 'idb' }, helper: 'never', mode: 'browse', signal: stop.signal, pressed: (said) => { kept.push([taps, said]); },
-      flows: createFlows(), workflows: null, choose: () => Promise.resolve(''),
+    const goals = goalsWith({
+      sh, signal: stop.signal, pressed: (said) => { kept.push([taps, said]); }, flows: createFlows(),
       once: () => Promise.resolve(stop.signal.aborted ? err('stopped') : ok(plan)), cheap: () => Promise.resolve(stop.signal.aborted ? err('stopped') : ok('{"pass": true}')),
-      profile: () => 'full-auto', memory: () => [], card: () => Promise.resolve('allowed'), question: () => Promise.resolve(''), spent: () => 0, log: () => undefined,
     });
     return { ended: await goals.do('send it', APP), taps: () => taps, kept };
   };
@@ -52,5 +59,46 @@ describe('a phone goal’s presses', () => {
   it('are no news once the goal is done', async () => {
     const g = await goalOn({ stops: false });
     expect([g.taps(), g.ended.ok && g.ended.value.done, g.kept.at(-1)]).toEqual([2, true, [2, '']]);
+  });
+});
+
+describe('a phone goal held as one conversation', () => {
+  const SEND = { steps: [{ step: 'tap', ref: 'e1', does: 'changes', outcome: 'sends it' }], done: { answer: 'Sent.', shows: ['Sent to Ann'] } };
+  /** One goal on a phone that shows "Sent to Ann" once Send was tapped; `moves` is what the model answers. */
+  const talked = async (moves: readonly unknown[], o: { readonly flows: Flows }) => {
+    const said: string[] = [], left = [...moves];
+    let taps = 0;
+    const sh = emulator((line) => {
+      if (line.includes('input tap')) taps += 1;
+      return taps > 0 && line.includes('cat /sdcard/briefy-tree.xml') ? SCREEN.replace('</node></hierarchy>', `${button('Sent to Ann', 600)}</node></hierarchy>`) : undefined;
+    });
+    const planned = (): Promise<Result<string, string>> => Promise.resolve(err('nothing is planned here'));
+    const goals = goalsWith({
+      sh, flows: o.flows, once: planned, cheap: planned,
+      converse: (tool) => Promise.resolve(ok({
+        signal: () => new AbortController().signal, close: () => Promise.resolve(),
+        say: ({ text }) => { said.push(text); const move = left.shift(); return Promise.resolve(move === undefined ? err({ why: 'no more', over: true }) : ok({ move: tool.shape.parse(move) })); },
+      })),
+    });
+    const ended = await goals.do('send it to Ann', APP);
+    return { done: ended.ok && ended.value.done, line: ended.ok ? ended.value.line : ended.error, taps, said };
+  };
+
+  it('taps, is proven by the screen, and is made again without the model the next time', async () => {
+    const flows = createFlows(), first = await talked([SEND], { flows });
+    expect(first.said[0]).toContain('button "Send" [e1]');
+    expect([first.done, first.taps], first.line).toEqual([true, 1]);
+    const again = await talked([], { flows });
+    expect([again.done, again.taps, again.said], again.line).toEqual([true, 1, []]);
+  });
+
+  it('and the planner find none of each other’s kept acts', async () => {
+    const flows = createFlows(), key = { hands: 'device', origin: APP, goal: 'send it to Ann' };
+    await talked([SEND], { flows });
+    expect([flows.get(key), flows.get({ ...key, hands: 'device acts' })?.steps.length]).toEqual([null, 2]);
+    const planned = createFlows();
+    planned.put(key, { start: APP, steps: [{ step: 'tap', name: 'Send', role: 'button', does: 'changes' }], prints: [null], requests: [] });
+    const asked = await talked([SEND], { flows: planned });
+    expect([asked.said.length, asked.taps, planned.get(key)?.steps.length], asked.line).toEqual([1, 1, 1]);
   });
 });

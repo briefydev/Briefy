@@ -4,6 +4,9 @@
 import { GOAL } from '../core/budgets.js';
 import type { Words } from '../drive/plan.js';
 import { DECLARE_RULE, wordsOf } from '../drive/plan.js';
+import type { Move } from '../drive/move.js';
+import { goalTool } from '../drive/prompt.js';
+import type { GoalTool } from '../drive/talk.js';
 import type { z } from 'zod';
 import type { askStep, navigateStep } from '../drive/steps.js';
 import { deviceStep, type DeviceStep } from './protocol.js';
@@ -31,3 +34,14 @@ const CHECK_RULE = 'This goal is a claim to check: read the screen, act only as 
 
 /** The phone's words: the app on the simulator or the emulator. */
 export const DEVICE_WORDS: Words = wordsOf({ hands: 'device', where: 'Screen', reach: 'the app on your phone simulator', rules: RULES, check: CHECK_RULE }, deviceStep);
+
+/** The phone's tool for a goal held as one conversation. */
+export const DEVICE_GOAL: GoalTool<Move> = goalTool({
+  on: 'an app on the user\'s phone simulator',
+  screen: 'screen',
+  acts: [
+    'Steps: tap {ref} · type {ref, text}, which replaces what the field holds · key {text}: Enter, Escape or Backspace · swipe {ref?, dir: "up"|"down"|"left"|"right"} · wait {signal: "text"|"screen"|"idle", value} · picture {}, which shows you the screen and is handed to the user · navigate {url, does}, only a link the goal or the screen gives.',
+    'Where the screen is drawn and lists no text, "picture":true in "done" stands for "shows", with a picture taken after the last act.',
+  ],
+  steps: { step: deviceStep, options: deviceStep.options },
+});

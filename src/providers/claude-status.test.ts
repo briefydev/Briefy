@@ -1,7 +1,7 @@
 // Claude Code's own word on its login (task row 106): `claude auth status --json`, read for two facts and nothing else.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as processes from 'node:child_process';
-import { claudeLogin, cliLogin, readClaudeLogin, readCliLogin } from './claude-status.js';
+import { claudeLogin, cliLogin, readClaudeAccount, readClaudeLogin, readCliLogin } from './claude-status.js';
 
 vi.mock('node:child_process', { spy: true });
 
@@ -148,5 +148,20 @@ describe('public installed CLI login facts', () => {
     const run = answers([row]);
     expect(await cliLogin('codex', '/selected/cli', {})).toEqual(unknown);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('whose sign-in a CLI runs on', () => {
+  const said = (o: Readonly<Record<string, unknown>>): string => JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'one@example.com', orgId: 'org-1', ...o });
+
+  it('tells two accounts and two organisations apart, and holds neither name', () => {
+    const one = readClaudeAccount(said({}));
+    expect(readClaudeAccount(said({ subscriptionType: 'max' }))).toBe(one);
+    expect(new Set([one, readClaudeAccount(said({ email: 'two@example.com' })), readClaudeAccount(said({ orgId: 'org-2' }))]).size).toBe(3);
+    expect(one).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it('is nobody’s where the CLI is signed out, names no account, or gives no answer', () => {
+    for (const text of [said({ loggedIn: false }), said({ email: null, orgId: null }), 'error: unknown command auth', '']) expect(readClaudeAccount(text)).toBeNull();
   });
 });

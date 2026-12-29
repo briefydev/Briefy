@@ -50,8 +50,9 @@ export const expectShape = { step: z.literal('expect'), value: z.string(), n: z.
 export const pictureStep = z.object({ step: z.literal('picture') });
 
 /** The daemon's two: `navigate` to a URL — the daemon holds the scope (D6) — and `ask`, when the goal needs
- *  something the screen and the goal do not hold. */
-export const navigateStep = z.object({ step: z.literal('navigate'), url: z.string() });
+ *  something the screen and the goal do not hold. Opening an address can change a site as a press can, so it carries
+ *  the same declaration. */
+export const navigateStep = z.object({ step: z.literal('navigate'), url: z.string(), ...foreseen });
 /** `for`: who answers it. `login` the site's sign-in, typed by Briefy where one is kept; `code` a code or CAPTCHA only the
  *  person holds; `page` a screen not drawn yet or a tree to read again, the driver's own to wait for; `choice` a decision
  *  the person's words leave open, made alone on full-auto. Left out, a choice. */
