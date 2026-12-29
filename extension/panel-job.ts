@@ -86,7 +86,7 @@ export const jobBox = (): JobBox => {
   show.type = 'button';
   more.type = 'button';
   show.hidden = true;
-  head.append(site, clock.node, show);
+  head.append(site, ' ', clock.node, ' ', show);
   fold.append(summary, whole);
 
   /** Offered only where this browser holds the tab as one of Briefy's. */

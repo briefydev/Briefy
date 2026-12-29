@@ -61,7 +61,8 @@ const listPart = (): Part => {
       const rows = steps.map((s) => rowOf(!open && s.state === 'running' ? 'left' : s.state, { did: open && s.now !== undefined && s.now !== '' ? `${s.text}, ${s.now}` : s.text }));
       const at = rowOf('running', { did: now });
       clock.from(since);
-      if (since !== null) at.firstElementChild?.append(clock.node);
+      // A space of its own: the margin between them is not read out, nor copied.
+      if (since !== null) at.firstElementChild?.append(' ', clock.node);
       list.replaceChildren(...rows, ...(now === '' ? [] : [at]));
     },
   };

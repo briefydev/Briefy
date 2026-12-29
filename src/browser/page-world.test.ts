@@ -603,7 +603,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await say('joo');
       // Nothing came back yet: the line stands, and what is under way beneath it with its time.
       await shows(['joo', 'Starting Cursor']);
-      expect(await panel.read(`/^\\d+\u00a0s$/u.test(document.querySelector('.step .clock').textContent)`)).toBe(true);
+      expect(await panel.read(`/\\S \\d+\u00a0s$/u.test(document.querySelector('.step .did').textContent)`)).toBe(true);
       await untilMs(() => refs().length === 1, SETTLE_MS);
       begins('l1', 0);
       await panel.until(`document.querySelector('#stop').checkVisibility()`);
@@ -662,6 +662,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       daemon.emit({ type: 'tool.called', turnId: 'g1', callId: 'g', name: 'browser', input: { do: 'find it' }, ...fromDaemon });
       goal({ now: { text: 'Getting ready' } });
       await shows(['app.example', null, [['running', 'Getting ready']]]);
+      expect(await panel.read(`document.querySelector('.jobhead').textContent.startsWith('app.example ')`)).toBe(true);
       await panel.until(`['26\u00a0s', '27\u00a0s', '28\u00a0s'].includes(document.querySelector('.clock').textContent)`);
 
       const six = [step(1, 'done'), step(2, 'failed', 'Something else was in front of it'), ...[3, 4, 5].map((n) => step(n, 'done')), step(6, 'unknown')];

@@ -84,7 +84,7 @@ header h1 { flex: 1; }
 .jobhead { display: flex; align-items: baseline; gap: var(--space-2); }
 .jobhead b { min-width: 0; overflow: hidden; color: var(--strong); font-weight: var(--weight); text-overflow: ellipsis; white-space: nowrap; }
 .clock { flex: 1 0 auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.step .clock { margin-left: var(--space-2); }
+.step .clock { margin-left: var(--space-1); }
 .job button { flex: none; min-height: 28px; padding: 0; background: none; border: 0; color: var(--quiet); font-size: var(--size-small); font-weight: 400; }
 .job button, .job summary { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
 .job .show { color: var(--text); }
