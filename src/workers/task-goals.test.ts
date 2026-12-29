@@ -118,8 +118,9 @@ onHost('a task’s goal reaches no site its goal does not name, and a write ther
       const answer = textOf(await call(browsers, { goal: 'find the price of milk', url: `${f.origin}/shop` }, { channels }));
       return { told, cards, answer };
     };
-    const read = await goal([{ steps: [{ step: 'navigate', url: OTHER, does: 'reads' }] }, { steps: [], done: { answer: 'Milk is 2 EUR.', shows: ['Milk 2 EUR'] } }]);
+    const read = await goal([{ steps: [{ step: 'navigate', url: OTHER, does: 'reads' }] }, { steps: [], done: { answer: 'Milk is 2 EUR.', shows: ['Milk 2 EUR'] } }, { steps: [], stuck: '{"asks":["the price"],"wrong":[],"unseen":[]}' }]);
     expect(read.told[1]).toContain(`navigate ${OTHER} was not made: it is outside the goal's sites`);
+    expect(read.told[2]).toContain('The answer: Milk is 2 EUR.');
     expect([read.cards, read.answer.includes('Milk is 2 EUR.')]).toEqual([[], true]);
     const write = await goal([{ steps: [{ step: 'navigate', url: OTHER, does: 'reads' }, { step: 'keys', text: 'hello', does: 'changes' }] }]);
     expect([write.told.length, write.cards]).toEqual([1, [expect.stringContaining('https://other.example')]]);

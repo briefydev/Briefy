@@ -5,6 +5,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { GOAL } from '../core/budgets.js';
 import type { Image } from '../providers/types.js';
 import { wholeLimits, type Allowance } from './allowance.js';
+import { answerAsked, answerCheck } from './answer-check.js';
 import type { Ask, DriveDeps } from './drive.js';
 import type { ActingHands, FullLook } from './hands.js';
 import { holdsOf } from './holds.js';
@@ -30,6 +31,8 @@ export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflo
   readonly talk: GoalTalk<Move>;
   /** A kept picture as the model is shown it. */
   readonly image: (path: string) => Promise<Image | null>;
+  /** The answer of a reached goal is held against what the conversation was shown before it is given. */
+  readonly checksAnswer?: true | undefined;
 };
 export type LoopOn = { readonly first: FullLook; readonly person: Pick<PersonWait, 'ms' | 'ends' | 'long'>; /** The acts that reached this goal before: made again first. */ readonly kept?: Kept | null };
 
@@ -41,15 +44,17 @@ const leftSaid = (allowed: Allowance): string | null => {
 
 const MS_PER_S = 1000;
 const NO_VERDICT = 'the goal is a claim to check, and "holds" does not say whether it holds';
+const UNREAD_VERDICT = 'the answer was to be checked once more against the page, and no verdict came';
 const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
   const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], changing: false, pictured: false, asked: false };
-  const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf(d.words.rest);
+  const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf(d.words.rest), check = answerCheck();
+  check.saw(o.first);
   const saw = (look: FullLook): void => {
     const where = hands.where();
     if (s.changing && !been.has(where)) held.led(where);
-    s.look = look; been.add(where); proof.saw(look);
+    s.look = look; been.add(where); proof.saw(look); check.saw(look);
   };
   const relook = async (): Promise<Result<FullLook, string>> => {
     const now = await hands.look();
@@ -86,13 +91,33 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     return null;
   };
 
+  let objected = false;
+  /** The end the page proved, once the answer is checked as well. One the page contradicts is told once; contradicted again,
+   *  the goal ends unconfirmed, as it does where no verdict came. */
+  const checked = async (done: Done, end: End): Promise<End | null> => {
+    const got = await d.talk.say({ text: answerAsked(ask, done) }, GOAL.plannerMs);
+    if (!got.ok && d.talk.signal().aborted) return { by: 'stopped', said: got.error.why };
+    if (got.ok) turns += 1;
+    const found = got.ok ? check.read(got.value.move.stuck ?? '', s.made.map(({ r }) => r)) : null;
+    if (found === null) return { by: 'unconfirmed', said: UNREAD_VERDICT };
+    if (found.wrong === '') return { ...end, said: [end.said, ...found.notes].join('\n') };
+    if (objected) return { by: 'unconfirmed', said: found.wrong };
+    objected = true;
+    notes.say(`not taken as done: ${found.wrong}. Look again, finish what is missing, and answer with what the page shows`);
+    return null;
+  };
+  const closing = async (done: Done): Promise<End | null> => {
+    const end = proven(done);
+    return end?.by === 'done' && d.checksAnswer === true ? checked(done, end) : end;
+  };
+
   const acted = async (move: Move): Promise<End | null> => {
     if (move.steps.length > 0) {
       const ran = await run(move.steps);
       if (ran.end !== null) return ran.end;
       if (!ran.whole) return null;
     }
-    if (move.done !== undefined) return proven(move.done);
+    if (move.done !== undefined) return closing(move.done);
     return move.steps.length > 0 ? null : { by: 'stuck', said: move.stuck ?? NO_MOVE };
   };
   const learned = (fact: string): void => { if (fact !== '') d.learn?.(siteOf(hands.where()), fact); };

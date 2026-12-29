@@ -181,7 +181,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
   const goalsFor = (taskId: string, channels: Channels, signal: AbortSignal | undefined, { pictures, held }: { readonly pictures: string | undefined; readonly held: Holding | undefined }): { readonly page: () => Goals; readonly phone: () => DeviceGoals } | null => {
     const seed = seedFor(taskId, channels, signal);
     if (seed === null) return null;
-    const { pressed, told } = pressing(taskId, seed.signal), kept = { ...seed, pressed, ...(held === undefined ? {} : { converse: held.converse, tooOld: held.tooOld, took: held.earlier.add }) };
+    const { pressed, told } = pressing(taskId, seed.signal), kept = { ...seed, pressed, ...(held === undefined ? {} : { converse: held.converse, checksAnswer: true as const, tooOld: held.tooOld, took: held.earlier.add }) };
     return {
       page: () => { const goals = goalsOnBackend(pictures === undefined ? kept : { ...kept, pictures }); return { ...goals, do: told((goal, url, how) => goals.do(goal, url, { ...how, ...(held === undefined ? {} : { earlier: held.earlier.all }) })), check: told(goals.check) }; },
       phone: () => { const goals = deviceGoalsOn({ ...kept, pictures, ...(held === undefined ? { eye: workerEye(seed.zoom) } : { earlier: held.earlier.all }) }); return { ...goals, do: told(goals.do), check: told(goals.check) }; },
