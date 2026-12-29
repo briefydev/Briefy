@@ -233,7 +233,7 @@ export type Numbers = z.infer<typeof numbers>;
 
 export const toExtension = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping'), t: z.number() }),
-  z.object({ type: z.literal('welcome'), ...numbers.shape }),
+  z.object({ type: z.literal('welcome'), ...numbers.shape, /** The tabs work is under way in, and whose each is. */ inUse: z.array(z.object({ tabId: z.number(), caller: z.string() })).optional() }),
   /** `frame` on the three asked of a document (T38): which frame's mirror or runner — absent, the top's. The
    *  daemon walks the frames itself (`browser/frames.ts`): a tab's tree is the top's rows with each frame's under
    *  its iframe's line, and a program is run frame by frame, in the frame each step's ref names. A frame with no

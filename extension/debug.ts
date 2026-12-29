@@ -5,6 +5,7 @@
 // (`src/browser/hand-acts.ts`), made once for this backend and the daemon's own Chrome alike. Only the four domains a
 // hand needs pass (`CDP_DOMAINS`): never the browser's cookies, storage or network.
 import type { Answer } from '../src/browser/protocol.js';
+import { wakeIfHidden } from './awake.js';
 import { hasDebugger } from './can.js';
 import { earFor } from './heard.js';
 import { attachFor } from './trusted.js';
@@ -35,6 +36,9 @@ export const debugCall = async (tabId: number, method: string, params: Params, w
   if (!hasDebugger()) return { of: 'error', code: 'no debugger', text: 'this browser has no debugger for Briefy\'s hands — the Chrome family has' };
   const failed = await attachFor(tabId);
   if (failed !== '') return { of: 'error', code: 'no debugger', text: failed };
+  // A hidden page's own timers may stand still, and code run in it with them; after a restart no read has woken it yet.
+  // The attach comes first: a page stopped by a dialog answers nothing until that is heard.
+  if (method.startsWith('Runtime.')) await wakeIfHidden(tabId);
   const ear = heard(tabId, wait);
   try {
     const result: unknown = await chrome.debugger.sendCommand({ tabId }, method, params);
