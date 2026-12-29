@@ -307,8 +307,9 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   });
   /** `words`: the plain rows too; `whole`: with what code reads besides; `find`: only the rows that hold these words. */
   type Asked = { readonly words: boolean; readonly whole: boolean; readonly find: string; /** Refs a step is about to act on: listed whatever the caps. */ readonly bound: ReadonlySet<string> };
+  const movedOf = (moved: unknown): { readonly moved?: 'place' | 'content' } => (moved === 'place' || moved === 'content' ? { moved } : {});
   const snapshot = (filter: 'interactive' | 'all', o: Asked): Answer => {
-    const { find, bound } = o, every = listed(filter, o), sought = collapse(find).toLowerCase(), moved = callOn('__briefySettle', 'looked', []) === true;
+    const { find, bound } = o, every = listed(filter, o), sought = collapse(find).toLowerCase(), moved = movedOf(callOn('__briefySettle', 'looked', []));
     const rows = rowsOf(sought === '' ? every : every.filter((el) => el.matches(FRAME) || said(el).toLowerCase().includes(sought)), bound), kept = fitting(rows, bound), more = rows.length - kept.length;
     const refs_: Ref[] = [];
     const lines: string[] = [];
@@ -324,7 +325,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     if (more > 0) lines.push(`+${String(more)} more`);
     const observation = callOn(GUARDS, 'remember', [guards, refs_]);
     if (typeof observation !== 'string') return { of: 'error', code: 'stale', text: 'the original observations are not available in this document' };
-    return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(o.whole ? { ...wholeOf(every, shown), document: observation.replace(/:\d+$/u, ''), ...(moved ? { moved } : {}) } : {}), ...(callOn(PAYMENT_MARK, 'payment', []) !== false ? { payment: true } : {}) };
+    return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(o.whole ? { ...wholeOf(every, shown), document: observation.replace(/:\d+$/u, ''), ...moved } : {}), ...(callOn(PAYMENT_MARK, 'payment', []) !== false ? { payment: true } : {}) };
   };
 
   /** The element a ref names, while it is in the document — any element ever given one, a cover (T37) among

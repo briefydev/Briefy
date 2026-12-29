@@ -118,7 +118,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     }
     if (!snap.ok) return snap;
     const page = eyed(snap.value.refs.some((ref) => ref.role === 'iframe') ? capped(snap.value, CAPS) : snap.value), took = trees.took(tabId, page);
-    return ok({ look: { ...took, text: '', title: '', where: url, ...wholeOf(page, took.kept) }, tabId, document: page.document, moved: page.moved === true });
+    return ok({ look: { ...took, text: '', title: '', where: url, ...wholeOf(page, took.kept) }, tabId, document: page.document, moved: page.moved });
   };
   /** A look handed out: its refs are known from here. */
   const worded = async (l: FullLook): Promise<Result<FullLook, string>> => {
