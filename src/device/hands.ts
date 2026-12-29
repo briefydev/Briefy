@@ -4,11 +4,13 @@
 // pushed to the ledger the validator reads, and a `screen` fact makes every ref from before it stale
 // (`tree.ts`), never guessed at; what the app logs to Metro, when Metro is up, is a fact too (`metro.ts`). The
 // app stays in front when the hands close — a phone keeps its apps open.
+import { refOfLine } from '../browser/frames.js';
 import { pictureInto } from '../browser/pixels.js';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { countedCalls } from '../drive/clock.js';
-import type { Hands, Look } from '../drive/hands.js';
+import type { ActingHands, FullLook } from '../drive/hands.js';
+import { phoneActs } from './act.js';
 import { createTrees, fingerprint, linesOf, type Snapshot } from '../drive/tree.js';
 import type { Eye } from './eye.js';
 import { factsBetween, factSaid, screenOf, type Screen } from './facts.js';
@@ -35,6 +37,8 @@ export type Reader = {
   readonly read: () => Promise<Result<Read, string>>;
   /** The last read, when it is fresh — younger than `IDLE_MS` and nothing done to the screen since — else a new one. */
   readonly fresh: () => Promise<Result<Read, string>>;
+  /** The last read, whatever came since. */
+  readonly latest: () => Read | null;
   /** The screen was acted on: the last read is no longer what it shows. */
   readonly touched: () => void;
   /** Until the screen has been the same for `IDLE_MS`, or `ms` pass: true when it went still; a crash is the error. */
@@ -59,7 +63,7 @@ const readerOn = (d: OpenDeps, began: number): Reader => {
     push({ kind: 'crash', data: { app: d.app, text: line } });
     return line;
   };
-  let latest: Read | null = null;
+  let latest: Read | null = null, isTouched = false;
   const read = async (): Promise<Result<Read, string>> => {
     const at = Date.now();
     const nodes = await d.platform.tree();
@@ -75,11 +79,12 @@ const readerOn = (d: OpenDeps, began: number): Reader => {
     last = screen;
     const snapshot = refs.snapshot(nodes.value);
     latest = { ...screen, snapshot, fingerprint: fingerprint(linesOf(snapshot.text)), at, done: Date.now() };
+    isTouched = false;
     return ok(latest);
   };
-  const fresh = (): Promise<Result<Read, string>> => (latest !== null && Date.now() - latest.done < IDLE_MS ? Promise.resolve(ok(latest)) : read());
+  const fresh = (): Promise<Result<Read, string>> => (latest !== null && !isTouched && Date.now() - latest.done < IDLE_MS ? Promise.resolve(ok(latest)) : read());
   const touched = (): void => {
-    latest = null;
+    isTouched = true;
   };
   const settled = async (ms: number): Promise<Result<boolean, string>> => {
     const until = Date.now() + ms;
@@ -106,7 +111,7 @@ const readerOn = (d: OpenDeps, began: number): Reader => {
     if (kept.ok) push({ kind: 'picture', data: { path: kept.value } });
     return kept;
   };
-  return { device: d.device, app: d.app, platform: d.platform, refs, eye: d.eye, picture, heard, push, read, fresh, touched, settled };
+  return { device: d.device, app: d.app, platform: d.platform, refs, eye: d.eye, picture, heard, push, read, fresh, latest: () => latest, touched, settled };
 };
 
 /** The launched app still, and in front: a screen can be still and another app's — the launcher's, for the
@@ -124,11 +129,14 @@ const inFront = async (d: OpenDeps, r: Reader): Promise<Result<boolean, string>>
 };
 
 /** The hands on the app: brought to the front, then the first still screen — or `GOAL.settleMs`, said. */
-export const openApp = async (o: OpenDeps): Promise<Result<Hands, string>> => {
+export const openApp = async (o: OpenDeps): Promise<Result<ActingHands, string>> => {
   const began = Date.now();
   // Every call to the device counted (T49): the platform's every method is one.
-  let made = 0;
-  const d: OpenDeps = { ...o, platform: countedCalls(o.platform, () => { made += 1; }) };
+  let made = 0, touches = 0;
+  const counted = countedCalls(o.platform, () => { made += 1; });
+  /** The calls that put input on the screen, counted: whether an act that broke off had begun. */
+  const touching = <A extends readonly unknown[], R>(call: (...a: A) => R) => (...a: A): R => { touches += 1; return call(...a); };
+  const d: OpenDeps = { ...o, platform: { ...counted, tap: touching(counted.tap), swipe: touching(counted.swipe), text: touching(counted.text), key: touching(counted.key), clear: touching(counted.clear), button: touching(counted.button) } };
   const launched = await d.platform.launch(d.app);
   if (!launched.ok) return err(`device: ${d.app} did not launch — ${launched.error}`);
   const r = readerOn(d, began);
@@ -137,24 +145,46 @@ export const openApp = async (o: OpenDeps): Promise<Result<Hands, string>> => {
   const still = await inFront(d, r);
   if (!still.ok) return still;
   if (!still.value) d.log(`device: ${d.app} never went still in front; read as it stands`);
-  const look = async (): Promise<Result<Look, string>> => {
+  const read = async (): Promise<Result<FullLook, string>> => {
     const heardBefore = r.heard.length;
     const now = await r.read();
     if (!now.ok) return now;
     for (const f of r.heard.slice(heardBefore)) if (f.kind === 'screen') trees.routed(ID);
     const took = trees.took(ID, now.value.snapshot);
-    return ok({ kept: took.kept, diff: took.diff, text: wordsOf(now.value.nodes), title: now.value.view, where: `${d.app} · ${now.value.view}` });
+    return ok({ all: took.kept.lines, fields: took.kept.refs.flatMap(({ ref, role, name, value }) => (value === undefined ? [] : [{ ref, role, name, value }])), kept: took.kept, diff: took.diff, text: wordsOf(now.value.nodes), title: now.value.view, where: `${d.app} · ${now.value.view}` });
   };
-  return ok({
-    where: () => d.app,
-    navigate: async (url) => {
-      const went = await d.platform.openUrl(url);
-      return went.ok ? r.settled(GOAL.settleMs) : went;
+  const look: ActingHands['look'] = async ({ find } = {}) => {
+    const now = await read(), sought = find?.trim().toLowerCase();
+    if (!now.ok || sought === undefined) return now;
+    const lines = now.value.kept.lines.filter((l) => l.toLowerCase().includes(sought)), refs = new Set(lines.map(refOfLine));
+    return ok({ ...now.value, kept: { ...now.value.kept, lines, refs: now.value.kept.refs.filter((x) => refs.has(x.ref)) } });
+  };
+  const navigate = async (url: string): Promise<Result<boolean, string>> => {
+    const went = await d.platform.openUrl(url);
+    return went.ok ? r.settled(GOAL.settleMs) : went;
+  };
+  const pictures = (): readonly string[] => r.heard.flatMap((f) => (f.kind === 'picture' ? [f.data.path] : []));
+  const act = phoneActs({
+    look: read, navigate, pictures, heard: r.heard, settled: r.settled,
+    now: () => r.latest() ?? { app: '', nodes: [] },
+    send: async (steps) => {
+      const before = touches, ran = await runSteps(r, steps, d.signal);
+      if (ran.ok) return ok({ error: ran.value.error, sent: touches > before });
+      return touches > before ? ran : ok({ error: ran.error, sent: false });
     },
+    text: async (value, timeoutMs) => {
+      const ran = await runSteps(r, [{ step: 'wait', signal: 'text', value, timeoutMs }], d.signal);
+      return ran.ok ? ok(ran.value.error) : ran;
+    },
+  });
+  return ok({
+    act,
+    where: () => d.app,
+    navigate,
     look,
     run: (steps) => runSteps(r, steps, d.signal),
     facts: () => r.heard.map(factSaid),
-    pictures: () => r.heard.flatMap((f) => (f.kind === 'picture' ? [f.data.path] : [])),
+    pictures,
     calls: () => made,
     close: quiet,
   });

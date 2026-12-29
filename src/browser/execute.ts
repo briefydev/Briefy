@@ -14,7 +14,8 @@ import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Backend } from './backend.js';
 import { createEye, namedLines, type Eye, type EyeSeed, type View } from './eye.js';
-import { actsOn, refsFor, wholeOf, type Reading } from './act.js';
+import type { Reading } from '../drive/acts.js';
+import { refsFor, tabActs, wholeOf } from './act.js';
 import { openedNative } from './dialogs.js';
 import { factSaid, requestOf } from './fact-words.js';
 import { createFollow } from './follow.js';
@@ -305,12 +306,11 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     }
     return ran;
   };
-  const act = actsOn({
+  const act = tabActs({
     read,
     worded: async (l) => { const words = await worded(l); return words.ok ? words.value : l; },
     send: (steps, basis, now) => {
-      pointer = { real: true };
-      scripted = true;
+      [pointer, scripted] = [{ real: true }, true];
       return made(steps, refsFor(known, basis, now));
     },
     wait: (w, frame) => runFrom([w], frame, {}),
