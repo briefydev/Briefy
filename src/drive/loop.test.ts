@@ -22,6 +22,11 @@ describe('the shape of an answer', () => {
     const press = { step: 'click', ref: 'e2', does: 'reads', expect: 'Saved' };
     expect(BROWSER_GOAL.shape.parse({ steps: [{ ...press, mayPay: true }] }).steps).toEqual([press]);
   });
+
+  it('is sent back where a press does not say what it does, and never read as a change the user is asked about', () => {
+    const answer = (does?: string) => BROWSER_GOAL.shape.safeParse({ steps: [TYPE, { step: 'pointer', path: [{ ref: 'e4' }], does }] });
+    expect([answer().error?.issues, answer('opens').success, answer('reads').success]).toEqual([[expect.objectContaining({ path: ['steps', 1, 'does'] })], false, true]);
+  });
 });
 
 describe('one goal as one conversation', () => {
