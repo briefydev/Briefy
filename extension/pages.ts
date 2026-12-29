@@ -156,8 +156,8 @@ const afterSegment = async (o: { readonly tabId: number; readonly at: number; re
   if (ran.got === 'frozen') return thawed(o.tabId, { at: o.at + ran.done, step: o.steps[o.at + ran.done], facts, began: ran.began });
   if (ran.got !== null) facts.push(...ran.got.facts);
   const done = o.at + ran.done;
-  // The refusal travels (T6 row 3): the daemon presses for real off this one word.
-  if (ran.got !== null && ran.got.error !== '') return { of: 'run', done, error: ran.got.error, facts, ...refusal(ran.got, o.at) };
+  // The refusal travels (T6 row 3): the daemon presses for real off this one word, a hover's with no error too.
+  if (ran.got !== null && (ran.got.error !== '' || ran.got.untrusted !== undefined)) return { of: 'run', done, error: ran.got.error, facts, ...refusal(ran.got, o.at) };
   if (ran.left) return { of: 'run', done, error: `step ${String(done)}: the page left and nothing loaded within ${String(LOAD_WAIT_MS)} ms`, facts, sent: true };
   const taken = done + (o.cut.dialog !== null && ran.done === o.cut.before.length ? 1 : 0);
   return boxesOn(o.tabId) > o.boxes ? { of: 'run', done: taken, error: '', facts } : taken;
