@@ -151,10 +151,10 @@ const apiOf = (adapter: string): Provider | null => {
   const on = ON_A_KEY.get(adapter), key = on?.key() ?? null;
   return on === undefined || key === null ? null : on.open(key);
 };
-/** Asks for the yes this key needs before a goal, where it needs one. */
+/** Asks for the yes this key needs before a goal, where it needs one: for the key the goal was opened on, as long as it stands. */
 const yesOf = ({ vendor, key, asks }: OnKey, model: string): ReturnType<typeof yesAsk> => {
-  const { name, words: [word = vendor] } = specOf(vendor), now = (): string => key() ?? '';
-  return asks !== true ? () => Promise.resolve(null) : yesAsk({ name, word, given: () => goalYes.given(vendor, now()), give: () => { goalYes.give(vendor, now()); } }, model);
+  const { name, words: [word = vendor] } = specOf(vendor), opened = key() ?? '';
+  return asks !== true ? () => Promise.resolve(null) : yesAsk({ name, word, stands: () => key() === opened, given: () => goalYes.given(vendor, opened), give: () => { goalYes.give(vendor, opened); } }, model);
 };
 
 export const goalSessions = (d: Deps): GoalSessions => {
@@ -208,10 +208,11 @@ export const goalSessions = (d: Deps): GoalSessions => {
   };
   /** On the user's API key: no CLI and no session that waits. Each request is booked by itself. */
   const onApi = async <T>({ turnId, signal, adapter, model, effort }: Goal & { readonly model: string }, on: OnKey, work: Work<T>): Promise<Result<T, string>> => {
-    const tally = costTally(model), { held, may } = dayAsk(d.day), yes = yesOf(on, model), { unbooked, book } = bookOn({ turnId, model }, tally.priced, adapter), ended: Held[] = [];
+    const tally = costTally(model), { held, may } = dayAsk(d.day), { unbooked, book } = bookOn({ turnId, model }, tally.priced, adapter), ended: Held[] = [];
     const result = await work({ ...workerDrive(), converse: (tool) => {
       const path = (d.onKey ?? apiOf)(adapter);
       if (path === null) return Promise.resolve(err(`your ${specOf(on.vendor).name} is gone or switched off, so this goal did not start`));
+      const yes = yesOf(on, model);
       const talk = goalTalk({ tool, model, signal, book: () => undefined, open: ({ tools, dispatch }) => keySession({ path, tools, dispatch, held, book, ...(effort === null ? {} : { effort }) }) });
       ended.push({ tool, gone: talk.gone });
       return Promise.resolve(ok({ ...talk, on: onSaid({ adapter, model, effort }), may: async (card) => (await held() === '' ? await yes(card) : null) ?? may(card), cost: tally.said }));

@@ -116,7 +116,7 @@ describe('the small session of a browser goal', () => {
   describe('on a key that needs the user’s yes', () => {
     const KEY = 'sk-a-made-up-key-0123456789';
     /** Goals on that key: the cards put up, and the requests sent. */
-    const asked = (answers: readonly ('allowed' | 'refused')[], kept: { key: string }) => {
+    const asked = (answers: readonly ('allowed' | 'refused')[], kept: { key: string; during?: () => void }) => {
       const [model = ''] = pricedIds(), store = seedStore([]), cards: string[] = [], sent: string[] = [], left = [...answers];
       vi.stubEnv('OPENAI_API_KEY', '');
       vi.stubEnv('OPENAI_BASE_URL', '');
@@ -130,7 +130,7 @@ describe('the small session of a browser goal', () => {
       const goal = () => sessions.hold({ adapter: 'raw-openai', turnId: 't1', model, effort: 'low' }, async (drive) => {
         const talk = await drive.converse?.(BROWSER_GOAL) ?? err('no conversation');
         if (!talk.ok) return talk;
-        const end = await talk.value.may?.((req) => { cards.push(req.what); return Promise.resolve(left.shift() ?? 'refused'); }) ?? null;
+        const end = await talk.value.may?.((req) => { cards.push(req.what); kept.during?.(); return Promise.resolve(left.shift() ?? 'refused'); }) ?? null;
         if (end === null) await talk.value.say({ text: 'the page' });
         await talk.value.close();
         return end === null ? ok('ran') : err(`${end.by}: ${end.said}`);
@@ -145,13 +145,13 @@ describe('the small session of a browser goal', () => {
       expect([r.cards.length, r.sent]).toEqual([2, []]);
     });
 
-    it('asks once for a key, with an estimate, and again for another key', async () => {
-      const kept = { key: KEY }, r = asked(['allowed', 'refused'], kept);
+    it('asks once for a key, with an estimate, again for another key, and ends a goal whose key changed', async () => {
+      const kept: Parameters<typeof asked>[1] = { key: KEY }, r = asked(['allowed', 'allowed'], kept), change = (key: string) => { kept.key = key; keysChanged(); };
       expect([await r.goal(), await r.goal()]).toEqual([ok('ran'), ok('ran')]);
       expect([r.cards, r.sent.length]).toEqual([[expect.stringMatching(/about \$\d+\.\d\d .*an estimate/u)], 2]);
-      kept.key = `${KEY}-another`;
-      keysChanged();
-      await r.goal();
+      change(`${KEY}-another`);
+      kept.during = () => { change(`${KEY}-a-third`); };
+      expect(await r.goal()).toEqual(err(expect.stringContaining('was changed or switched off')));
       expect([r.cards.length, r.sent.length]).toEqual([2, 2]);
     });
   });
