@@ -1,78 +1,7 @@
 // A goal on a scripted page, from its first message to its end: what the model is told, what goes out, and what the goal
 // may say of itself.
 import { describe, expect, it } from 'vitest';
-import { err, ok } from '../core/result.js';
-import { BROWSER_GOAL, BROWSER_WORDS } from '../browser/words.js';
-import type { Ref } from '../browser/protocol.js';
-import type { Profile } from '../harness/modes.js';
-import type { PermissionRequest } from '../workers/adapter.js';
-import type { CardSaid } from './cards.js';
-import type { ActingHands, ActStep, FullLook, Outcome, Receipt } from './hands.js';
-import { runLoop, type Ended, type LoopDeps } from './loop.js';
-import type { GoalSaid } from './move.js';
-import { fingerprint } from './tree.js';
-
-const SITE = 'https://app.example/list';
-const LINE = /^(\S+) "([^"]*)" \[(e\d+)\](?: = "([^"]*)")?/u;
-
-type Page = { url: string; lines: string[] };
-/** What the page does with one act: it may change `page`, and says what it saw. */
-type OnAct = (s: ActStep, page: Page) => Outcome | undefined;
-/** A move, or `late`: no answer came in time. */
-type Script = { readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean };
-
-const lookOf = (page: Page): FullLook => {
-  const refs = page.lines.flatMap((l): Ref[] => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', ...(m[4] === undefined ? {} : { value: m[4] }), box: { x: 0, y: 0, w: 10, h: 10 } }]; });
-  return { kept: { tabId: 1, route: 0, routes: {}, refs, lines: [...page.lines], fingerprint: fingerprint(page.lines) }, diff: [], text: page.lines.join('\n'), title: 'Fixture', where: page.url, all: [...page.lines] };
-};
-
-const played = async (script: Script): Promise<{ readonly ended: Ended; readonly said: readonly string[]; readonly sent: readonly (readonly ActStep[])[]; readonly cards: readonly PermissionRequest[]; readonly asked: readonly string[] }> => {
-  const page = script.page ?? { url: SITE, lines: ['textbox "New item" [e1]', 'button "Add" [e2]', 'text "nothing yet" [e3]'] };
-  const said: string[] = [], sent: ActStep[][] = [], cards: PermissionRequest[] = [], asked: string[] = [];
-  const receipt = (s: ActStep): Receipt => {
-    const before = JSON.stringify(page), r = script.on?.(s, page);
-    return { step: s, events: [], ...(r ?? { outcome: JSON.stringify(page) === before ? 'nothing changed' : 'changed' }) };
-  };
-  const stops = (r: Receipt): boolean => ['failed', 'held', 'not as expected'].includes(r.outcome) || (r.outcome === 'nothing changed' && r.step.step === 'click') || r.events.some((e) => ['page', 'tab', 'dialog'].includes(e.kind));
-  const hands: ActingHands = {
-    where: () => page.url,
-    navigate: () => Promise.resolve(err('the loop sends a navigate as a step')),
-    run: () => Promise.resolve(err('the loop sends acts')),
-    facts: () => [],
-    close: () => undefined,
-    look: () => Promise.resolve(ok(lookOf(page))),
-    act: (steps) => {
-      sent.push([...steps]);
-      const receipts: Receipt[] = [], was = [...page.lines];
-      for (const s of steps) {
-        const r = receipt(s);
-        receipts.push(r);
-        if (stops(r)) break;
-      }
-      return Promise.resolve(ok({ receipts, page: { full: false, lines: page.lines.filter((l) => !was.includes(l)).map((l) => `+ ${l}`) }, look: lookOf(page), pictures: [] }));
-    },
-  };
-  const moves = [...script.moves];
-  const d: LoopDeps = {
-    words: BROWSER_WORDS, workflows: null, memory: () => [], log: () => undefined,
-    profile: () => script.profile ?? 'manual',
-    login: () => script.login === true,
-    card: (req) => { cards.push(req); return Promise.resolve(script.card ?? 'allowed'); },
-    question: (what) => { asked.push(what); return Promise.resolve(script.answer ?? ''); },
-    image: () => Promise.resolve(null),
-    talk: {
-      signal: () => new AbortController().signal,
-      say: (now: GoalSaid) => {
-        said.push(now.text);
-        const move = moves.shift();
-        if (move === 'late') return Promise.resolve(err({ why: 'no answer in time', over: false }));
-        return Promise.resolve(move === undefined ? err({ why: 'the script ran out', over: true }) : ok({ move: BROWSER_GOAL.shape.parse(move) }));
-      },
-    },
-  };
-  const ended = await runLoop(d, { goal: 'add milk to the list', start: SITE, kind: 'do', mode: 'chat' }, hands, { first: lookOf(page), person: { ms: () => 0, ends: Date.now() + 600_000, long: () => false } });
-  return { ended, said, sent, cards, asked };
-};
+import { played, SITE, type OnAct, type Page } from './loop-fixture.js';
 
 /** The list app: a press on Add puts what was typed on the page. */
 const adds: OnAct = (s, page) => {
@@ -140,6 +69,9 @@ describe('one goal as one conversation', () => {
     const end = (shows: string): unknown => ({ steps: [TYPE, { step: 'click', ref: 'e2', does: 'changes' }], done: { answer: 'Saved.', shows: [shows] } });
     const typed = await played({ moves: [end('milk'), { steps: [], stuck: 'no' }], on: saves });
     expect(typed.said[1]).toContain('stands only in a field you filled yourself');
+    // Declared to only read, it is a press all the same.
+    const read = await played({ moves: [{ steps: [TYPE, { step: 'click', ref: 'e2', does: 'reads' }], done: { answer: 'Saved.', shows: ['milk'] } }, { steps: [], stuck: 'no' }], on: saves });
+    expect(read.said[1]).toContain('stands only in a field you filled yourself');
     expect((await played({ moves: [end('slider "Size" [e3] = "7"')], on: saves })).ended.by).toBe('done');
     expect((await played({ moves: [{ steps: [TYPE], done: { answer: 'Filled in.', shows: ['milk'] } }], on: saves })).ended.by).toBe('done');
   });

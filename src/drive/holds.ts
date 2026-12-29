@@ -49,7 +49,8 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
   const cards = goalCards({ ...d, card: async (req) => { last = await d.card(req); return last; } }, o.ask.goal);
   const scope = scopeOf({ goal: o.ask.goal, start: o.ask.start, mode: o.ask.mode });
   const said = (why: string): Cleared => { d.log(`${d.words.hands}: ${why}`); return { as: 'told', why }; };
-  const ended = (why: string): Cleared => ({ as: 'ended', why, by: last === 'refused' ? 'refused' : 'needs user' });
+  // On full-auto the dial says no, never the user.
+  const ended = (why: string): Cleared => ({ as: 'ended', why, by: last === 'refused' && d.profile() !== 'full-auto' ? 'refused' : 'needs user' });
   const unasked = ({ steps, at }: Omit<At, 'look'>): readonly string[] => { const s = steps[at]; return s === undefined ? [] : filesUnasked(o.ask, s, o.downloaded()); };
 
   const outside = async (url: string, { steps, at }: At): Promise<Cleared> => {

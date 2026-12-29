@@ -4,6 +4,7 @@
 import { REF_IN_LINE, refOfLine } from '../browser/frames.js';
 import type { FullLook, Receipt } from './hands.js';
 import type { Done } from './move.js';
+import { isPress } from './simulate.js';
 
 const LETTER = /[\p{L}\p{N}]/u;
 const inWord = (c: string | undefined): boolean => c !== undefined && LETTER.test(c);
@@ -38,12 +39,14 @@ export type Proof = {
 
 const quoted = (texts: readonly string[]): string => texts.map((t) => `"${t}"`).join(', ');
 
+/** As much of a value as a line shows before it is cut. */
+const VALUE_HEAD = 59;
 /** The controls an act of ours put a value in: the one it named, and any that holds what was sent and did not before. */
 const filledBy = ({ step }: Receipt, before: FullLook, after: FullLook): readonly string[] => {
   const put = step.step === 'select' ? step.value : step.step === 'type' || step.step === 'paste' || step.step === 'keys' ? step.text : undefined;
   if (put === undefined || put === '') return [];
-  const was = new Map(before.kept.refs.map((r) => [r.ref, r.value]));
-  return after.kept.refs.filter((r) => r.value !== undefined && (('ref' in step && step.ref === r.ref) || (r.value !== was.get(r.ref) && r.value.includes(put)))).map((r) => r.ref);
+  const head = put.slice(0, VALUE_HEAD), was = new Map(before.kept.refs.map((r) => [r.ref, r.value]));
+  return after.kept.refs.filter((r) => r.value !== undefined && (('ref' in step && step.ref === r.ref) || (r.value !== was.get(r.ref) && r.value.includes(head)))).map((r) => r.ref);
 };
 /** The values a goal put in controls itself. Once a press followed they show what was sent, not what was taken; in
  *  another document they are the site's own again. */
@@ -63,11 +66,12 @@ const filledOf = (): Filled => {
   let fresh: readonly string[] = [], sent: ReadonlySet<string> = new Set();
   return {
     after: (made, before, after) => {
-      for (const { r, changes } of made) {
+      for (const { r } of made) {
         const filled = filledBy(r, before, after);
         for (const [line, bare] of cut(after, new Set(filled))) typed.set(line, bare);
         if (filled.length > 0) fresh = [...fresh, ...filled];
-        else if (changes) { sent = new Set([...sent, ...fresh]); fresh = []; }
+        // Any press: what one is declared to do is the model's own word.
+        else if (isPress(r.step) && r.outcome !== 'failed' && r.outcome !== 'held') { sent = new Set([...sent, ...fresh]); fresh = []; }
         if (r.events.some((e) => e.kind === 'page' || e.kind === 'tab')) { fresh = []; sent = new Set(); }
       }
     },
@@ -89,7 +93,8 @@ export const proofOf = (first: FullLook): Proof => {
   };
   saw(first);
   const byPage = (): Texts => new Map([...pages].map(([where, lines]) => [where, textOf(lines)]));
-  const everSeen = (): string => [...byPage().values()].join(' ');
+  const everLines = (): readonly string[] => [...pages.values()].flatMap((lines) => [...lines]);
+  const everSeen = (): string => textOf(everLines());
   const untyped = (lines: Iterable<string>): string => textOf([...lines].map(filled.untyped));
   const shownNow = (): Texts => new Map([[look.where, textOf(look.all)]]);
 
@@ -102,10 +107,9 @@ export const proofOf = (first: FullLook): Proof => {
   };
   const showsWhy = (shows: readonly string[], { open }: Open): string | null => {
     const old = open ? priorShown : before;
-    if (old === null) return null;
-    const fresh = shows.filter((t) => !holds(old, t));
+    const fresh = old === null ? shows : shows.filter((t) => !holds(old, t));
     if (fresh.length === 0) return `${quoted(shows)} stood on the page before ${open ? 'your last change, which is not known to have worked' : 'anything was changed'}`;
-    const taken = textOf(filled.without(look));
+    const taken = `${textOf(filled.without(look))} ${old === null ? untyped(everLines()) : ''}`;
     return fresh.some((t) => holds(taken, t)) ? null : `${quoted(fresh)} stands only in a field you filled yourself, which does not show that it was taken`;
   };
   const refused = (done: Done, o: Open): string | null => {
@@ -118,7 +122,7 @@ export const proofOf = (first: FullLook): Proof => {
   const mark = (): void => { prior = shownNow(); priorShown = untyped(look.all); };
   return {
     saw,
-    changing: () => { before ??= untyped([...pages.values()].flatMap((lines) => [...lines])); known = byPage(); mark(); },
+    changing: () => { before ??= untyped(everLines()); known = byPage(); mark(); },
     acted: (made, was, after) => {
       filled.after(made, was, after);
       // Nothing tells which of several changes put a text there, so none stands in for the last.

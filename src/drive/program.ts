@@ -51,7 +51,7 @@ export type ProgramOf = {
   readonly holds: Holds;
   readonly proof: Pick<Proof, 'changing' | 'acted'>;
   readonly notes: Notes;
-  readonly allowed: Pick<Allowance, 'steps'>;
+  readonly allowed: Pick<Allowance, 'steps' | 'spent'>;
   /** The screen as an answer brought it. */
   readonly saw: (look: FullLook) => void;
   readonly relook: () => Promise<Result<FullLook, string>>;
@@ -95,6 +95,9 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
   const own = (step: ActStep): ActStep => (isLoopbackUrl(s.look.where) ? { ...step, mayPay: true } : step);
 
   const send = async (steps: readonly ActStep[]): Promise<Sent> => {
+    // A yes can come after the goal's own time.
+    const over = allowed.spent();
+    if (over !== null) return { end: { by: 'limit', said: over } };
     if (steps.some((x) => mayChange(x) || x.mayPay === true)) proof.changing();
     const before = s.look, from = s.made.length, got = await hands.act(steps.map(own), before);
     if (!got.ok) return lost(got.error);

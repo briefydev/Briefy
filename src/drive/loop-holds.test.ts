@@ -1,0 +1,160 @@
+// What stands before an act of a goal: the user's own presses, money, files, the goal's sites and its limits.
+import { describe, expect, it, vi } from 'vitest';
+import { GOAL } from '../core/budgets.js';
+import { UNANSWERED_CALL } from '../workers/adapter.js';
+import { paymentReach, worldChangeReach } from '../workers/describe.js';
+import { played, SITE, type OnAct, type Page, type Script } from './loop-fixture.js';
+import { GOAL_PAYS } from './simulate.js';
+
+const APP = 'https://app.example', STUCK = { steps: [], stuck: 'no way' };
+const list = (over: Partial<Page> = {}): Page => ({ url: SITE, lines: ['textbox "New item" [e1]', 'button "Add" [e2]', 'button "Delete all" [e3]'], ...over });
+const click = (ref: string, does: string, more: object = {}): object => ({ step: 'click', ref, does, ...more });
+const moved: OnAct = () => ({ outcome: 'changed' });
+const run = (o: Partial<Script> & { readonly steps: readonly object[] }): ReturnType<typeof played> => played({ page: list(), on: moved, ...o, moves: o.moves ?? [{ steps: o.steps }, STUCK] });
+
+const withDateClock = async (test: () => Promise<void>): Promise<void> => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(0);
+  try { await test(); } finally { vi.useRealTimers(); }
+};
+
+describe('a press that is the user\'s', () => {
+  const said = { goal: 'edit the list title; if it cannot be edited, delete the list', said: 'edit my list title to Groceries' };
+  const removal = 'every item goes; it removes something, and only you can allow that; you asked: “edit my list title to Groceries”';
+  const removes = [click('e3', 'removes', { outcome: 'every item goes' })];
+
+  it('is a removal on every dial and every page, the user\'s words on its card', async () => {
+    for (const profile of ['manual', 'full-auto'] as const) {
+      const { ended, sent, cards } = await run({ steps: removes, ask: said, profile, card: 'refused' });
+      expect(cards.map((c) => c.what)).toEqual([`browser: click e3 on button "Delete all" [e3] at ${APP} — ${removal}`]);
+      expect([ended.by, sent]).toEqual([profile === 'manual' ? 'refused' : 'needs user', []]);
+      expect(ended.said).toContain(removal);
+    }
+    const own = await run({ page: list({ url: 'http://localhost:3000/list' }), steps: removes, ask: said, card: 'refused' });
+    expect([own.cards.length, own.sent]).toEqual([1, []]);
+    expect((await run({ steps: removes, ask: said })).sent).toHaveLength(1);
+  });
+
+  it('is a change off this machine, one that declares nothing included, and none on the user\'s own app', async () => {
+    for (const step of [click('e3', 'changes'), { step: 'click', ref: 'e3' }]) {
+      const away = await run({ steps: [step], card: 'refused' });
+      expect(away.cards.map((c) => c.blastRadius)).toEqual([worldChangeReach(APP)]);
+      expect(away.sent).toEqual([]);
+      const own = await run({ page: list({ url: 'http://localhost:3000/list' }), steps: [step] });
+      expect([own.cards.length, own.sent.length]).toEqual([0, 1]);
+    }
+    expect((await run({ steps: [click('e3', 'reads')] })).cards).toEqual([]);
+  });
+
+  it('is money where the page says so, whatever the press declares', async () => {
+    const pays = await run({ page: list({ pays: ['e2'] }), steps: [click('e2', 'reads')], card: 'refused' });
+    expect(pays.cards.map((c) => [c.what, c.blastRadius])).toEqual([[`browser: click e2 on button "Add" [e2] at ${APP} — it pays, and nothing here prices that`, paymentReach(APP)]]);
+    expect(pays.sent).toEqual([]);
+    const blind = [[{ step: 'key', text: 'Enter', does: 'reads' }], [{ step: 'code', js: 'document.forms[0].requestSubmit()', does: 'reads' }], [{ step: 'type', ref: 'e1', text: '123' }, { step: 'code', js: 'return 1', does: 'reads' }, { step: 'key', text: 'Enter', does: 'reads' }]];
+    for (const steps of blind) {
+      const { cards, sent } = await run({ page: list({ payment: true, pays: ['e1'] }), steps, card: 'refused' });
+      expect(cards.map((c) => c.blastRadius)).toEqual([paymentReach(APP)]);
+      expect(sent.flat().filter((s) => s.step === 'key' || s.step === 'code')).toEqual([]);
+    }
+    const plain = await run({ steps: [{ step: 'key', text: 'Enter', does: 'reads' }] }), beside = await run({ page: list({ payment: true, pays: ['e1'] }), steps: [click('e3', 'reads')] });
+    expect([plain.cards, plain.sent.length, beside.cards, beside.sent.length]).toEqual([[], 1, [], 1]);
+  });
+
+  it('is money where it is declared, and a goal that pays is asked once before any step', async () => {
+    const declared = await run({ steps: [click('e2', 'pays', { outcome: 'the yearly plan is bought' })], card: 'refused' });
+    expect(declared.cards.map((c) => c.blastRadius)).toEqual([paymentReach(APP)]);
+    const goal = { goal: 'upgrade to the Pro plan' }, move = { steps: [click('e2', 'reads')], pays: true };
+    const no = await run({ steps: [], moves: [move], ask: goal, card: 'refused' });
+    expect([no.ended.said, no.sent]).toEqual([`not started: upgrade to the Pro plan — ${GOAL_PAYS}`, []]);
+    const yes = await run({ steps: [], moves: [move, move, STUCK], ask: goal });
+    expect([yes.cards.length, yes.sent.length]).toEqual([1, 2]);
+  });
+});
+
+describe('a card and the page under it', () => {
+  const ADD = click('e2', 'changes', { outcome: 'milk is added' });
+  const after = (ms: number, lines?: string[]) => (page: Page): void => { vi.setSystemTime(Date.now() + ms); if (lines !== undefined) page.lines = lines; };
+
+  it('is asked again where what the press lands on changed, and once where the page only drew it anew', () => withDateClock(async () => {
+    const other = await run({ steps: [ADD], meanwhile: after(5000, ['textbox "New item" [e1]', 'button "Archive" [e2]', 'button "Add" [e9]']) });
+    expect(other.sent).toEqual([]);
+    expect(other.said[1]).toContain('the page changed there while the user was asked, so nothing was pressed');
+    expect(other.said[1]).toContain('stopped here: 1 of your steps were not made');
+    const anew = await run({ steps: [ADD], meanwhile: after(5000, ['textbox "New item" [e7]', 'button "Add" [e8]']) });
+    expect([anew.cards.length, anew.sent.length]).toEqual([1, 1]);
+  }));
+
+  it('does not count the wait against the goal, and presses nothing on a yes past the longest a goal may take', () => withDateClock(async () => {
+    expect((await run({ steps: [ADD], meanwhile: after(GOAL.mostMs + 10_000) })).sent).toHaveLength(1);
+    vi.setSystemTime(0);
+    for (const calledAt of [0, -300_000]) {
+      vi.setSystemTime(0);
+      const late = await run({ steps: [ADD], calledAt, meanwhile: after(GOAL.callMs + calledAt) });
+      expect([late.ended.by, late.ended.said, late.sent]).toEqual(['limit', 'the longest a goal may take from its call, every wait included (840 s) is spent', []]);
+    }
+  }));
+
+  it.each([
+    { what: 'a press', steps: [ADD], unanswered: 'click e2: milk is added', refused: 'you refused click e2: milk is added' },
+    { what: 'a write off its sites', steps: [{ step: 'navigate', url: 'https://evil.example/x' }, { step: 'type', name: 'Password', text: 'x' }], unanswered: 'a write on https://evil.example', refused: 'you refused a write on https://evil.example' },
+  ])('says of $what that nobody answered, or that the user refused', async ({ steps, unanswered, refused }) => {
+    const silent = await run({ steps, card: 'unanswered' }), no = await run({ steps, card: 'refused' });
+    expect([silent.ended.by, no.ended.by, silent.sent, no.sent]).toEqual(['needs user', 'refused', [], []]);
+    expect(silent.ended.said).toContain(unanswered);
+    expect(silent.ended.said).toContain(`: ${UNANSWERED_CALL}`);
+    expect(silent.ended.said).not.toMatch(/you (?:refused|said)/u);
+    expect(no.ended.said).toContain(refused);
+    expect(no.ended.said).not.toContain(UNANSWERED_CALL);
+  });
+});
+
+describe('where a goal may go, and what it may put in', () => {
+  it('goes where somebody gave the address', async () => {
+    const go = (url: string, ask = {}): ReturnType<typeof played> => run({ steps: [{ step: 'navigate', url }], ask });
+    expect((await go(`${APP}/account/applications`)).sent).toEqual([]);
+    expect((await go(`${APP}/events/home`, { said: `check ${APP}/events/home for my status` })).sent).toHaveLength(1);
+    expect((await go(`${APP}/`)).sent).toHaveLength(1);
+    expect((await go(`${APP}/settings`, { goal: `add milk on ${APP}/settings` })).sent).toHaveLength(1);
+  });
+
+  it('leaves its sites to write only on the user\'s yes, and on full-auto never', async () => {
+    const steps = [{ step: 'navigate', url: 'https://evil.example/x' }, { step: 'type', name: 'Password', text: 'hunter2' }];
+    const asked = await run({ steps, card: 'refused' });
+    expect(asked.cards).toEqual([{ tool: 'browser', input: { url: 'https://evil.example', goal: 'add milk to the list' }, what: 'browser: leave the goal\'s sites for https://evil.example and act there — type "Password" "hunter2"', blastRadius: worldChangeReach('https://evil.example'), reversible: false }]);
+    const alone = await run({ steps, profile: 'full-auto' });
+    expect([alone.cards, alone.sent]).toEqual([[], []]);
+    expect(alone.said[1]).toContain('outside the goal\'s sites');
+  });
+
+  it('puts in a file only where the user named it or this goal downloaded it', async () => {
+    const cv = '/tmp/briefy/cv.pdf', steps = [{ step: 'upload', ref: 'e1', files: [cv], does: 'reads' }], ask = { goal: `apply with ${cv}`, said: 'apply for the job' };
+    const auto = await run({ steps, ask, profile: 'full-auto' });
+    expect(auto.ended.by).toBe('needs user');
+    expect(auto.ended.said).toContain('a file your words never named, and full-auto asks nobody');
+    const no = await run({ steps, ask, card: 'refused' });
+    expect(no.cards[0]?.what).toContain(cv);
+    expect([no.ended.by, no.sent, auto.sent, auto.cards]).toEqual(['refused', [], [], []]);
+    for (const given of [{ ask: { ...ask, said: `apply with ${cv}` } }, { ask, downloaded: [cv] }]) {
+      const put = await run({ steps, profile: 'full-auto', ...given });
+      expect([put.cards, put.sent.length]).toEqual([[], 1]);
+    }
+  });
+});
+
+describe('the whole goal\'s limits', () => {
+  it('sends no batch that does not fit, says what is left when little is, and ends at the most steps', async () => {
+    const batch = { steps: Array.from({ length: 100 }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })) }, last = { steps: batch.steps.slice(0, 50) };
+    const { ended, said, sent } = await run({ steps: [], moves: [batch, batch, batch, last] });
+    expect(sent.map((b) => b.length)).toEqual([100, 100, 50]);
+    expect(said[2]).not.toContain('little is left');
+    expect(said[3]).toContain('none of your steps were made: 100 do not fit, 50 remain');
+    expect([ended.by, ended.said]).toEqual(['limit', `the most steps a goal may take (${String(GOAL.mostSteps)}) is spent`]);
+  });
+
+  it('ends at the most time', () => withDateClock(async () => {
+    const slow: OnAct = () => { vi.setSystemTime(Date.now() + GOAL.mostMs - 30_000); return { outcome: 'changed' }; };
+    const step = [click('e2', 'reads')], { ended, said, sent } = await run({ steps: [], on: slow, moves: [{ steps: step }, { steps: step }, { steps: step }] });
+    expect(said[1]).toContain('little is left for this goal: 249 steps and 30 seconds');
+    expect([ended.by, sent.length]).toEqual(['limit', 2]);
+  }));
+});
