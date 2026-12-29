@@ -105,6 +105,14 @@ describe('a page that answers nothing', () => {
     expect(b.sent.filter((s) => s === 'close' || s === 'navigate')).toEqual(['navigate', 'close', 'navigate']);
   });
 
+  faked('is not looked for where a goal starts before the browser said that the last one let go of its tab', async () => {
+    const sent: string[] = [], ask = calling(sent, (call) => (call.type === 'navigate' ? { of: 'navigate', tabId: 1, url: call.url } : null));
+    await ask(TO);
+    const letGo = ask({ type: 'press', tabId: 1 }), next = await ask(TO);
+    await passed(letGo);
+    expect([next.ok, sent]).toEqual([true, ['navigate', 'press', 'navigate']]);
+  });
+
   faked('is said to be frozen where its tab is not Briefy\'s to close', async () => {
     const { got } = await passed(browser({ ends: false, closes: false }).ask(CODE));
     expect(got).toEqual(err(expect.stringContaining('its tab could not be closed')));
