@@ -14,6 +14,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Outcome } from '../drive/drive.js';
 import { captionOf } from '../drive/plan.js';
 import { chatHands, handsSeed } from './hands.js';
+import { saidOwnBrowser } from './own-browser.js';
 import { tookInTurn, type TurnTook } from '../drive/turn-took.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import { chatPictures } from '../workers/scratch.js';
@@ -42,7 +43,7 @@ const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void)
 /** The front's own caller (T42): the tab its reads and goals run in. */
 const FRONT_CALLER = 'front';
 
-const goalsFor = (ctx: ToolContext, worker?: WorkerDrive, turn?: TurnTook, tooOld?: GoalDeps['tooOld']): Goals => goalsOnBackend({ ...(turn === undefined ? {} : { took: turn.add }), converse: worker?.converse, tooOld, ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
+const goalsFor = (ctx: ToolContext, worker?: WorkerDrive, turn?: TurnTook, tooOld?: GoalDeps['tooOld']): Goals => goalsOnBackend({ ...(turn === undefined ? {} : { took: turn.add }), converse: worker?.converse, tooOld, inOwn: () => { saidOwnBrowser(ctx); }, ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
 
 const ONE_OF = 'browser takes one of read, do or check';
 

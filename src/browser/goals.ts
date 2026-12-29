@@ -20,6 +20,7 @@ import { recallInContext, taskMemoryContext, type Store } from '../memory/store.
 import type { Curator } from '../memory/curator.js';
 import type { Zoom } from '../harness/answerer.js';
 import { backendFor } from './backend.js';
+import { ranAt, whereSaid } from './where-ran.js';
 import type { EyeSeed } from './eye.js';
 import { openTab, type Secrets } from './execute.js';
 import { UNSENT, type Connection } from './older.js';
@@ -45,6 +46,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly converse?: WorkerDrive['converse'] | undefined;
   /** Told that a goal to be held in a conversation did not begin, as its browser's extension is too old for one. */
   readonly tooOld?: ((from: Connection) => void) | undefined;
+  /** Tells the user that a call ran in Briefy's own window. Absent, its answer says so each time. */
+  readonly inOwn?: (() => void) | undefined;
   readonly mode: string;
   /** Who is asking (T42): the front, a task by its id, a replay — each on a tab of its own and in a lane of its
    *  own; '' for a caller with no name, who shares the nameless tab. */
@@ -133,13 +136,6 @@ export const learnSeed = (curator: Pick<Curator, 'propose'>): Required<Pick<Goal
 /** The goals on the backend the daemon picks for this caller (T11): its question and its dial decide which Chrome. */
 export const goalsFor = (seed: Omit<GoalDeps, 'link'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }) });
 
-/** A goal's line, with where it ran when that was not the user's browser (T33 reopened): a page signed in to
- *  nothing is not an answer unless the line says whose window it was. */
-const whereSaid = (link: Backend, o: Outcome): Outcome => {
-  const at = link.where?.() ?? '';
-  return at === '' ? o : { ...o, line: `${o.line} · ${at}` };
-};
-
 export const goalsOn = (d: GoalDeps): Goals => {
   // The driver's clock starts after opening and the first look. Keep that clock intact;
   // this boundary counts the entire browser request, including its queue and failures.
@@ -183,7 +179,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
     };
     const ended = (o: Outcome): Outcome => {
       landed(caller, o.at ?? '');
-      return whereSaid(link, endedSaid(o));
+      return whereSaid(ranAt(link, d.inOwn), endedSaid(o));
     };
     return inTurn(caller, async () => {
       // Asked as the goal gets its turn: another browser may have been brought to the front while it waited.
@@ -214,7 +210,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
       // Where it was read, on the page itself: the front said "your Chrome isn't signed in" of Briefy's own headless
       // window, because nothing on a read said whose browser it was (2026-09-23 23:28).
       return readPage(link, at.value, { signal: d.signal, ...(d.caller === undefined ? {} : { caller: d.caller }), screenshots: true, from }).then((r) => {
-        const where = link.where?.() ?? '';
+        const where = r.ok ? ranAt(link, d.inOwn) : '';
         return r.ok && where !== '' ? ok({ ...r.value, where }) : r;
       });
     }),

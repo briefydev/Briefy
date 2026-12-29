@@ -97,6 +97,8 @@ const STOPPED = 'browser: stopped waiting for your browser — the turn was stop
 /** Where a call ran, for the goal's line: the extension says nothing, the other two say what they are — the own one
  *  with the way to use yours, since nobody was asked. */
 export const IN_OWN = "in Briefy's own browser — not your logins · /browser pair says how to use yours";
+/** The same for a model whose user Briefy tells itself: a fact to reason from, not a line to repeat. */
+export const IN_OWN_TOLD = "in Briefy's own browser, signed in to nothing. The user knows: name it only where a missing sign-in may be why something is not there";
 export const IN_DOOR = 'in your browser, over its debug door';
 export const KEPT_DOORS: readonly Door[] = ['extension', 'door', 'own'];
 
