@@ -413,6 +413,20 @@ describe('createBrowserLink', () => {
     await s.link.stop();
   });
 
+  it('keeps the build an extension said it runs, and tells that one to load again', async () => {
+    const s = await pairedStand(), old = await extension(s.port, s.token(), 1);
+    await NEXT();
+    expect(s.link.connection()?.build).toBeUndefined();
+    const marked = await extension(s.port, s.token(), 1, { answer: () => null, hello: { browser: 'Brave', build: '0.1.0 · a', focused: true } });
+    await NEXT();
+    expect(s.link.connection()).toMatchObject({ browser: 'Brave', build: '0.1.0 · a' });
+    s.link.connection()?.reload();
+    await NEXT();
+    const reloads = (heard: readonly Said[]): number => heard.filter((m) => m['type'] === 'reload').length;
+    expect([reloads(marked.heard), reloads(old.heard)]).toEqual([1, 0]);
+    await s.link.stop();
+  });
+
   it('welcomes a session with the wire\'s numbers, asks under ids, settles by the answers, fans the facts, and ends every open call with the session', async () => {
     // Beats this case cannot outrun: the extension ends its session here by closing its socket, and once closing it
     // answers nothing — on a loaded machine the close outlasted two 40 ms beats and the beat ended it first (task

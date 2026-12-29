@@ -193,6 +193,7 @@ const messageOf = (raw: unknown): ToExtension | null => {
   const parsed = parsedOf(raw);
   if (parsed === null) return null;
   if (parsed['type'] === 'ping' && typeof parsed['t'] === 'number') return { type: 'ping', t: parsed['t'] };
+  if (parsed['type'] === 'reload') return { type: 'reload' };
   if (parsed['type'] === 'welcome') return welcomeOf(parsed);
   if (parsed['type'] === 'error' && typeof parsed['code'] === 'string' && typeof parsed['text'] === 'string') return { type: 'error', code: parsed['code'], text: parsed['text'] };
   return typeof parsed['id'] === 'number' ? callOf(parsed, parsed['id']) : null;
@@ -238,6 +239,7 @@ const obey = (e: MessageEvent): void => {
   const m = messageOf(e.data);
   if (m === null) return;
   if (m.type === 'ping') void answer(m.t);
+  else if (m.type === 'reload') chrome.runtime.reload();
   else if (m.type === 'welcome') {
     welcomed(m);
     recording.welcomed(m);
@@ -278,7 +280,8 @@ const connect = async (): Promise<void> => {
     ws.onmessage = obey;
     void tabsNow().then((tabs) => {
       backoffMs = BACKOFF_MIN_MS;
-      void inFront().then((focused) => { send({ type: 'hello', proof: mine, version: chrome.runtime.getManifest().version, tabs, focused, browser: browserName(), started: STARTED, can: ['acts'] }); });
+      const { version, version_name: build } = chrome.runtime.getManifest();
+      void inFront().then((focused) => { send({ type: 'hello', proof: mine, version, ...(build === undefined ? {} : { build }), tabs, focused, browser: browserName(), started: STARTED, can: ['acts'] }); });
       return said('connected', tabs.length);
     });
   });

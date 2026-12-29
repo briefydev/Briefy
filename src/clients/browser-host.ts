@@ -85,11 +85,19 @@ const BRANDS: readonly Brand[] = [
 /** The id the Chrome Web Store gave the extension: its copy there has a key of the store's own. */
 export const STORE_ID = 'gohllfincikeoncfaakapmbbkcnollfg';
 
-/** The id of the build a person loads from a folder, from the `key` in its manifest — null where the build is not there to read. */
-export const extensionId = async (dir: string = EXTENSION_DIR): Promise<string | null> => {
+/** A word of the manifest in a build's folder; null where it has none, or there is no build to read. */
+const inManifest = async (dir: string, name: string): Promise<string | null> => {
   const read = await tryCatch(() => readFile(join(dir, 'manifest.json'), 'utf8'));
   const manifest = read.ok ? attempt((): unknown => JSON.parse(read.value)) : null;
-  const key = manifest?.ok === true && typeof manifest.value === 'object' && manifest.value !== null && 'key' in manifest.value && typeof manifest.value.key === 'string' ? manifest.value.key : null;
+  const word: unknown = manifest?.ok === true && typeof manifest.value === 'object' && manifest.value !== null ? Reflect.get(manifest.value, name) : null;
+  return typeof word === 'string' ? word : null;
+};
+/** The mark of the build in a folder, as an extension loaded from it says it in its hello. */
+export const buildIn = (dir: string): Promise<string | null> => inManifest(dir, 'version_name');
+
+/** The id of the build a person loads from a folder, from the `key` in its manifest — null where the build is not there to read. */
+export const extensionId = async (dir: string = EXTENSION_DIR): Promise<string | null> => {
+  const key = await inManifest(dir, 'key');
   if (key === null) return null;
   const hex = createHash('sha256').update(Buffer.from(key, 'base64')).digest().subarray(0, ID_BYTES).toString('hex');
   return hex.replace(/[0-9a-f]/gu, (c) => String.fromCharCode(A + parseInt(c, HEX)));

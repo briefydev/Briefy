@@ -258,7 +258,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
   const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
-    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true });
+    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true, origin: peer.origin, build: hello.build, reload: () => { tell(peer, { type: 'reload' }); } });
     if (live.peer !== null && hello.focused !== true) {
       bench(peer);
       d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);

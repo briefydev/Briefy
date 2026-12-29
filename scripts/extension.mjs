@@ -12,9 +12,10 @@
 // manifest is at least as new as the newest source — the extension's files, its vendored recorder, the files it
 // imports from `src` — is fresh; a build that died before the manifest landed is not.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -59,6 +60,15 @@ const copyModules = (build, out) => {
   cpSync(READER.file, join(out, 'markdown-it.js'));
 };
 
+/** The build's manifest with a mark of all its files beside the version: a running extension holds the one it was loaded
+ *  with, so Briefy can tell it from a newer build in the folder. */
+const marked = (out) => {
+  const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')), hash = createHash('sha256');
+  for (const file of filesUnder(out).sort()) hash.update(`${relative(out, file)}\0`).update(readFileSync(file)).update('\0');
+  return `${JSON.stringify({ ...manifest, version_name: `${manifest.version} · ${hash.digest('hex').slice(0, MARK_CHARS)}` }, null, 2)}\n`;
+};
+const MARK_CHARS = 12;
+
 export const buildExtension = ({ fallbackDir } = {}) => {
   const checkout = directories(ext);
   const sources = [...filesUnder(ext).filter((f) => ![checkout.out, checkout.firefox, checkout.safari].some((d) => f.startsWith(d + sep))), join(root, 'src', 'browser', 'protocol.ts'), ...SHARED.map((name) => join(root, 'src', `${name}.ts`)), READER.file];
@@ -100,6 +110,7 @@ export const buildExtension = ({ fallbackDir } = {}) => {
     // Safari loads no module as a service worker (26.5): a background page loads it, with the shim, as Firefox's does.
     for (const file of ['background.html', 'firefox-shim.js', 'options.html', 'panel.html']) cpSync(join(firefox, file), join(safari, file));
     cpSync(join(ext, 'manifest.json'), stamp);
+    writeFileSync(stamp, marked(out));
     const now = new Date();
     utimesSync(stamp, now, now);
   } finally {
@@ -108,7 +119,7 @@ export const buildExtension = ({ fallbackDir } = {}) => {
   return { out, firefox, safari, stamp, fresh: false };
 };
 
-/** The Chrome build as a zip the Chrome Web Store takes: without `key`, which the store sets itself, and under the
+/** The Chrome build as a zip the Chrome Web Store takes: without `key`, which the store sets itself, or the build's mark, and under the
  *  package's version, since every upload needs a higher one than the last. */
 const storePackage = (dist, file) => {
   const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -116,7 +127,7 @@ const storePackage = (dist, file) => {
   const staged = mkdtempSync(join(tmpdir(), 'briefy-store-'));
   try {
     cpSync(dist, staged, { recursive: true });
-    const { key: _, ...manifest } = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
+    const { key: _, version_name: __, ...manifest } = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
     writeFileSync(join(staged, 'manifest.json'), `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
     // `zip` adds to an archive that is there already.
     rmSync(file, { force: true });
