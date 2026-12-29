@@ -79,6 +79,13 @@ describe('one goal as one conversation', () => {
     expect(again.said[2]).toContain('before your last change');
   });
 
+  it('takes nothing for gone that the list had no room for', async () => {
+    const lines = ['button "Add" [e2]', 'text "milk" [e3]'], done = { answer: 'Milk is gone.', shows: [], gone: ['milk'] };
+    const pushed: OnAct = (_s, page) => { page.lines = ['button "Add" [e2]', 'text "eggs" [e4]', '+1 more']; page.past = ['text "milk" [e3]']; return undefined; };
+    const { said, ended } = await played({ page: { url: 'https://app.example/list', lines: [...lines, '+7 more'] }, moves: [{ steps: [ADD], done }, { steps: [], stuck: 'no' }], on: pushed });
+    expect([said[1]?.includes('the page still shows "milk"'), ended.by]).toEqual([true, 'stuck']);
+  });
+
   it('takes what is gone as proof only on the page that showed it', async () => {
     const page = (): Page => ({ url: SITE, lines: ['button "Delete milk" [e1]', 'link "Back" [e2]'] });
     const leaves: OnAct = (s, at) => {

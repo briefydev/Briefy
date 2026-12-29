@@ -11,7 +11,7 @@ import { isHand, pathOf, type HandStep, type Point } from '../browser/hand-steps
 import { REF_IN_LINE, refOfLine } from '../browser/frames.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import type { Look } from './hands.js';
-import { lineOf } from './heal.js';
+import { lineOf, unlisted } from './heal.js';
 import { stepSaid, type PlanStep } from './plan.js';
 import { askedWords } from './removal.js';
 import { isPress, pressChanges } from './simulate.js';
@@ -31,7 +31,7 @@ const found = (line: string | null): readonly string[] => (line === null ? [] : 
  *  screen that lists none yet. */
 const byWords = (look: Look, name: string, role: string | undefined): readonly string[] => {
   const words = name.toLowerCase().split(/\s+/u).filter((w) => w !== '');
-  const hits = look.kept.lines.filter((l) => REF_IN_LINE.test(l) && (role === undefined || elementOf(l).role === role) && words.every((w) => l.toLowerCase().includes(w)));
+  const hits = [...look.kept.lines, ...unlisted(look)].filter((l) => REF_IN_LINE.test(l) && (role === undefined || elementOf(l).role === role) && words.every((w) => l.toLowerCase().includes(w)));
   return hits.length === 0 ? [`${role ?? 'element'} "${name}"`] : hits;
 };
 
@@ -47,11 +47,12 @@ const atPoint = (look: Look, p: Point): readonly string[] => {
 
 /** Where a hand lands: a pointer at every point of its path, a drag where it takes hold and where it lets go, the rest
  *  at their one point, keys and code nowhere. */
-const handAt = (s: HandStep, look: Look): readonly string[] => {
-  if (s.step === 'pointer') return s.path.flatMap((p) => atPoint(look, p));
-  if (s.step === 'drag') return [s, s.to].flatMap((p) => atPoint(look, p));
-  return 'ref' in s || 'x' in s ? atPoint(look, s) : [];
+const pointsOf = (s: HandStep): readonly Point[] => {
+  if (s.step === 'pointer') return s.path;
+  if (s.step === 'drag') return [s, s.to];
+  return 'ref' in s || 'x' in s ? [s] : [];
 };
+const handAt = (s: HandStep, look: Look): readonly string[] => pointsOf(s).flatMap((p) => atPoint(look, p));
 
 /** The lines of what one step names itself: its ref's, else its words', else its hand's points. */
 const namedBy = (s: PlanStep, look: Look): readonly string[] => {
@@ -111,21 +112,29 @@ const targetLines = (steps: readonly PlanStep[], at: number, look: Look): readon
   if (s === undefined || onlyMoves(s)) return [];
   return keyOf(s) === null ? namedBy(s, look) : focusOf(steps, at, look);
 };
+/** How many rows a card names of those a step's words fit. */
+const CARD_ROWS = 5;
 /** The words a step will hit — null when it names nothing the screen or the plan can say. */
 export const targetOf = (steps: readonly PlanStep[], at: number, look: Look): string | null => {
   const lines = targetLines(steps, at, look);
-  return lines.length === 0 ? null : lines.join(' · ');
+  const more = lines.length - CARD_ROWS;
+  return lines.length === 0 ? null : [...lines.slice(0, CARD_ROWS), ...(more > 0 ? [`and ${String(more)} more`] : [])].join(' · ');
+};
+/** Whether a press may land on a row the list had no room for and not say so: such a row has no box to find by pixels. */
+const isBlind = (steps: readonly PlanStep[], at: number, look: Look): boolean => {
+  const s = steps[at], aimed = steps.slice(s === undefined || keyOf(s) === null ? at : 0, at + 1);
+  return unlisted(look).length > 0 && aimed.some((s) => isHand(s) && pointsOf(s).some((p) => p.ref === undefined && p.x !== undefined));
 };
 /** Whether a step's press submits a payment field, as the page itself was read (`protocol.ts` `pays`): any element it
  *  lands on. A press that lands on no element this screen lists — a key whose focus no step of the plan set, code in
- *  the page, a point over nothing, words not on this screen — has only the page's own fact: it pays where the page
- *  holds a payment field or a frame no script could read (`tree.ts payment`). A key that only moves submits nothing.
- *  A screen that carries no such fact — a phone's — says no. */
+ *  the page, a point over nothing, words not on this screen or on a row left out of the list — has only the page's own
+ *  fact: it pays where the page holds a payment field or a frame no script could read (`tree.ts payment`). A key that
+ *  only moves submits nothing. A screen that carries no such fact — a phone's — says no. */
 export const paysOf = (steps: readonly PlanStep[], at: number, look: Look): boolean => {
   const s = steps[at];
   if (s === undefined || onlyMoves(s)) return false;
   const hit = targetLines(steps, at, look).map((line) => look.kept.refs.find((r) => r.ref === refOfLine(line)));
-  return hit.length === 0 || hit.includes(undefined) ? look.kept.payment === true : hit.some((r) => r?.pays === true);
+  return hit.length === 0 || hit.includes(undefined) || isBlind(steps, at, look) ? look.kept.payment === true : hit.some((r) => r?.pays === true);
 };
 
 /** Whether the step at hand still lands on what its card named, on the page read again: the same address, the same
@@ -136,8 +145,8 @@ export const landsSame = (steps: readonly PlanStep[], at: number, { was, now }: 
   const said = (line: string): string => JSON.stringify(elementOf(line));
   const named = targetLines(steps, at, was).map(said), hit = targetLines(steps, at, now).map(said);
   if (hit.length > 0 || named.length === 0) return named.join() === hit.join();
-  const listed = now.kept.lines.map(said);
-  return named.every((el) => el !== said('') && listed.filter((l) => l === el).length === 1);
+  const rows = [...now.kept.lines, ...unlisted(now)].map(said);
+  return named.every((el) => el !== said('') && rows.filter((l) => l === el).length === 1);
 };
 
 /** Whether a step is read before it runs: a press its model declared to remove something, on any page, and — off this

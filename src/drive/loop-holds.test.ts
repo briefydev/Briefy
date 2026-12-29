@@ -87,6 +87,14 @@ describe('a card and the page under it', () => {
   const ADD = click('e2', 'changes', { outcome: 'milk is added' });
   const after = (ms: number, lines?: string[]) => (page: Page): void => { vi.setSystemTime(Date.now() + ms); if (lines !== undefined) page.lines = lines; };
 
+  it('names a row that the list had no room for, and presses it only while it is that row', () => withDateClock(async () => {
+    const past = (name: string): string[] => [`button "${name}" [e9]`], steps = [click('e9', 'removes', { outcome: 'the draft goes' })];
+    const other = await run({ page: list({ past: past('Delete draft') }), steps, meanwhile: (page) => { vi.setSystemTime(Date.now() + 5000); page.past = past('Delete account'); } });
+    expect([other.cards[0]?.what, other.sent]).toEqual([expect.stringContaining(`click e9 on button "Delete draft" [e9] at ${APP}`), []]);
+    const same = await run({ page: list({ past: past('Delete draft') }), steps, meanwhile: after(5000) });
+    expect([same.cards.length, same.sent.length]).toEqual([1, 1]);
+  }));
+
   it('is asked again where what the press lands on changed, and once where the page only drew it anew', () => withDateClock(async () => {
     const other = await run({ steps: [ADD], meanwhile: after(5000, ['textbox "New item" [e1]', 'button "Archive" [e2]', 'button "Add" [e9]']) });
     expect(other.sent).toEqual([]);

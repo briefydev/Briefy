@@ -10,7 +10,7 @@ import type { Trees } from './tree.js';
 
 /** A screen as the driver sees it after a look: the tree kept under its route, the diff from the look before,
  *  the words, and where it is — a URL, or an app and the view in front. */
-export type Look = { readonly kept: ReturnType<Trees['took']>['kept']; readonly diff: readonly string[]; readonly text: string; readonly title: string; readonly where: string };
+export type Look = { readonly kept: ReturnType<Trees['took']>['kept']; readonly diff: readonly string[]; readonly text: string; readonly title: string; readonly where: string; /** Every row of the screen, those the list had no room for among them, where the hands say it. */ readonly all?: readonly string[] };
 /** How a run ended: how many steps completed — every one, or the count before the one that failed — and why it
  *  stopped (`''` when it did not). */
 export type Ran = { readonly done: number; readonly error: string; /** The failed step's original target was refused before input. */ readonly needsObservation?: true | undefined; /** The failed step had begun, so its input may have reached the page. */ readonly sent?: true | undefined };
@@ -85,7 +85,7 @@ export type FullLook = Look & { readonly all: readonly string[]; readonly fields
  *  read. */
 export type Acted = {
   readonly receipts: readonly Receipt[];
-  readonly page: { readonly full: boolean; readonly lines: readonly string[]; /** How many more lines changed among those the caps left out of `lines`. */ readonly past?: number | undefined };
+  readonly page: { readonly full: boolean; readonly lines: readonly string[]; /** How many more lines changed among those the caps left out of `lines`. */ readonly past?: number | undefined; /** Rows that stood past the caps and are listed now, with nothing else changed on them. */ readonly risen?: number | undefined };
   readonly look: FullLook;
   readonly pictures: readonly string[];
   readonly lost?: string | undefined;

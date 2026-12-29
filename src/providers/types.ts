@@ -27,7 +27,7 @@ export type Effort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 
  *  machine ($0, D18). What the picker says beside a row, what the ladder orders by, what the ledger books. */
 export type Billing = 'plan' | 'api' | 'local';
 
-export type ToolSpec = { readonly name: string; readonly description: string; readonly inputSchema: JsonSchema; /** In the prompt from the start where a CLI would hold tools back until the model searches for them: that search is a model call. */ readonly alwaysLoaded?: boolean };
+export type ToolSpec = { readonly name: string; readonly description: string; readonly inputSchema: JsonSchema; /** In the prompt from the start where a CLI would hold tools back until the model searches for them: that search is a model call. */ readonly alwaysLoaded?: boolean; /** Its answers may be longer than a CLI hands its model whole. */ readonly longAnswers?: boolean };
 
 /** What a vendor-managed tool loop needs to host our tools itself (MCP): the zod shape and a way back into our dispatcher. */
 export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape };

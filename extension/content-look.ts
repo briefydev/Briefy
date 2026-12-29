@@ -150,7 +150,10 @@ export const installLook = (): void => {
   };
 
   // --- near ---------------------------------------------------------------------------------------------------
-  type Leaf = { readonly el: Element; readonly text: string; readonly r: DOMRect };
+  /** Plain numbers: a rectangle of the browser's answers each of its sides by a call, and they are read for every row. */
+  type Sides = { readonly x: number; readonly y: number; readonly right: number; readonly bottom: number; readonly width: number; readonly height: number };
+  const sidesOf = (el: Element): Sides => { const { x, y, right, bottom, width, height } = el.getBoundingClientRect(); return { x, y, right, bottom, width, height }; };
+  type Leaf = { readonly el: Element; readonly text: string; readonly said: string; readonly r: Sides };
   /** The page's texts and where they stand, for the one reading under way: the next may follow an act at once. */
   let leaves: readonly Leaf[] | null = null;
   /** The element's own words: its text nodes, not its children's. */
@@ -162,7 +165,7 @@ export const installLook = (): void => {
     tree.each(document.body, (el) => {
       if (el.matches(NOISE) || el.matches(CONTROL) || !shown(el)) return;
       const text = ownWords(el);
-      if (text !== '') out.push({ el, text: cut(text, NEAR_CHARS), r: el.getBoundingClientRect() });
+      if (text !== '') out.push({ el, text: cut(text, NEAR_CHARS), said: cut(text, NEAR_CHARS).toLowerCase(), r: sidesOf(el) });
     });
     leaves = out;
     // A reading runs in one go, so the list is gone before anything else on the page runs.
@@ -173,16 +176,17 @@ export const installLook = (): void => {
   const gap = (a0: number, a1: number, b0: number, b1: number): number => Math.max(0, Math.max(a0, b0) - Math.min(a1, b1));
   /** The nearest text on the element's row — else its column — within reach, and not the element's own name. */
   const nearOf = (el: Element, name: string): string => {
-    const r = el.getBoundingClientRect();
+    const r = sidesOf(el);
     const want = name.toLowerCase();
-    const others = index().filter((l) => !el.contains(l.el) && !l.el.contains(el) && l.text.toLowerCase() !== want);
+    // Asked only of a text that would be the nearest: a long page has thousands of them for each of its rows.
+    const isOther = (l: Leaf): boolean => l.said !== want && !el.contains(l.el) && !l.el.contains(el);
     const along = (axis: 'row' | 'column'): Leaf | null => {
       let best: Leaf | null = null;
       let bestGap = NEAR_MAX_PX;
-      for (const l of others) {
+      for (const l of index()) {
         const aligned = axis === 'row' ? overlap(r.y, r.bottom, l.r.y, l.r.bottom) >= Math.min(r.height, l.r.height) / HALF : overlap(r.x, r.right, l.r.x, l.r.right) >= Math.min(r.width, l.r.width) / HALF;
         const g = axis === 'row' ? gap(r.x, r.right, l.r.x, l.r.right) : gap(r.y, r.bottom, l.r.y, l.r.bottom);
-        if (aligned && g < bestGap) {
+        if (aligned && g < bestGap && isOther(l)) {
           best = l;
           bestGap = g;
         }

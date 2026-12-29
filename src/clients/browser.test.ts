@@ -452,7 +452,7 @@ describe('createBrowserLink', () => {
     // It answers the beats as the extension does: a stub that let them pass was dropped mid-case.
     const ext = await extension(s.port, s.token(), 1, (said) => (said['type'] === 'snapshot' ? { type: 'answer', id: said['id'], answer: { of: 'snapshot', refs: [], text: '', more: 0 } } : said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(1) } : null));
     await NEXT();
-    expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 300, snapshotChars: 8000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200, answerMs: 1300, paymentField: PAYMENT_FIELD, noPay: NO_PAY, inUse: [] });
+    expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 900, snapshotChars: 24_000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200, answerMs: 1300, paymentField: PAYMENT_FIELD, noPay: NO_PAY, inUse: [] });
     const snap = await s.link.ask({ type: 'snapshot', tabId: 7, filter: 'all' });
     expect(snap).toEqual({ ok: true, value: { of: 'snapshot', refs: [], text: '', more: 0 } });
     expect(ext.heard).toContainEqual({ type: 'snapshot', id: 1, tabId: 7, filter: 'all' });

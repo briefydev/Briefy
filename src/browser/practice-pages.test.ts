@@ -15,12 +15,11 @@ import { goalsOn } from './goals.js';
 
 /** Pages no goal finishes yet, and why. */
 const UNFINISHED: ReadonlyMap<string, string> = new Map([
-  ['scroll', 'the page tree reaches its length limit before the button of the story asked for'],
   ['hover', 'a planned hover with a wait after it is never made with the real pointer, and styles open the menu for no other'],
 ]);
 /** Second visits that need the model again. A pointer, wheel or keys step is good for one visit, so its goal keeps no steps;
  *  a kept step whose name several elements share is planned anew, and so is part of the calendar's way to its month. */
-const NOT_KEPT: ReadonlyMap<string, number> = new Map([['virtual', 2], ['board', 1], ['canvas', 1], ['editor', 1], ['slider', 1]]);
+const NOT_KEPT: ReadonlyMap<string, number> = new Map([['scroll', 4], ['virtual', 2], ['board', 1], ['canvas', 1], ['editor', 1], ['slider', 1]]);
 const HEALED: ReadonlyMap<string, number> = new Map([['calendar', 3], ['confirm', 2], ['shop', 2]]);
 /** What a second visit takes today where it should take nothing: a kept step names its element by role and name, so the
  *  one row left stands for the row that was asked for. */
