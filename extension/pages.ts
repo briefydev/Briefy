@@ -11,7 +11,7 @@
 // are for; the daemon walks the frames and merges what they answer.
 import type { Answer, Box, Call, Fact, Numbers, Step } from '../src/browser/protocol.js';
 import { boxesOn, boxStands, hearsDialogs, rememberDialogs, splitAtDialog, standFor } from './dialogs.js';
-import { forgetTab, frameCommitted, frameCompleted, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
+import { forgetTab, frameCommitted, frameCompleted, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, readOf, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
 import { replay } from './replay.js';
 import { closeTab, forgetOurs, NO_TAB, ownWindow, shown, tabFor } from './tabs.js';
 import { attachFor, pressesForReal, pressFor } from './trusted.js';
@@ -297,8 +297,8 @@ const capture = async (tabId: number, clips: readonly Box[]): Promise<Answer> =>
 /** The three calls about one document of a tab (T38): its frame's mirror or runner, the top's when none is named. */
 const onDocument = (call: Extract<Call, { type: 'snapshot' | 'get_text' | 'run' }>): Promise<Answer> => {
   const frame = call.frame ?? TOP_FRAME;
-  if (call.type === 'snapshot') return askMirror(call.tabId, frame, call);
-  return call.type === 'get_text' ? askMirror(call.tabId, frame, { type: 'get_text' }) : run(call.tabId, frame, call.steps, call.observations);
+  if (call.type === 'run') return run(call.tabId, frame, call.steps, call.observations);
+  return readOf(call.tabId, frame, () => askMirror(call.tabId, frame, call.type === 'snapshot' ? call : { type: 'get_text' }));
 };
 /** A press, or with no box the goal or read over: a woken tab sleeps after the burst (`awake.ts`), and a real
  *  press's attach lets go now. */

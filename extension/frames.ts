@@ -3,7 +3,7 @@
 // learns which `<iframe>` holds which; and what each frame did is kept by frame: when it last committed a
 // document and finished loading one, and which step its runner was on. The daemon asks by number
 // (`protocol.ts`: `frame` on `snapshot`, `get_text`, `run`); `pages.ts` answers from the frame named.
-import type { Numbers } from '../src/browser/protocol.js';
+import type { Answer, Numbers } from '../src/browser/protocol.js';
 import { installCode } from './content-code.js';
 import { installFacts } from './content-facts.js';
 import { installGuards } from './content-guards.js';
@@ -104,4 +104,27 @@ export const framesBelow = async (tabId: number): Promise<readonly number[]> => 
  *  not answer, and is nobody's: its iframe row stays without `holds`, and the daemon lists it `(closed)`. */
 export const nameFrames = async (tabId: number, frameIds: readonly number[]): Promise<void> => {
   await Promise.all(frameIds.map((frameId) => chrome.tabs.sendMessage(tabId, { type: 'frame', id: frameId }, { frameId }).catch(() => null)));
+};
+
+/** How long the commit of a frame's next document may be heard after the one before it stopped answering. */
+const LEFT_GRACE_MS = 1000;
+/** Whether the frame's document went for another since then. False at once where the tab or the frame itself is gone. */
+const replaced = async (tabId: number, frameId: number, since: number): Promise<boolean> => {
+  const until = Date.now() + LEFT_GRACE_MS;
+  for (;;) {
+    if ((committed.get(key(tabId, frameId)) ?? 0) >= since) return true;
+    const isThere = (await chrome.tabs.get(tabId).catch(() => null)) !== null && (frameId === TOP_FRAME || (await framesBelow(tabId)).includes(frameId));
+    if (!isThere || Date.now() >= until) return false;
+    await new Promise((r) => setTimeout(r, FRAMES_POLL_MS));
+  }
+};
+/** A question to a frame's document that changes nothing: one the document took with it as it left is asked of the
+ *  document that came, once that has loaded, for as long as a page is given to load. */
+export const readOf = async (tabId: number, frameId: number, ask: () => Promise<Answer>): Promise<Answer> => {
+  const until = Date.now() + LOAD_WAIT_MS;
+  for (;;) {
+    const since = Date.now(), got = await ask();
+    if (got.of !== 'error' || (got.code !== 'no tab' && got.code !== 'no frame') || Date.now() >= until || !(await replaced(tabId, frameId, since))) return got;
+    await loaded(tabId, frameId, since - 1);
+  }
 };

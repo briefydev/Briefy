@@ -11,7 +11,7 @@ const SECOND: Step = { step: 'click', ref: 'r2' };
 const PROGRAM: readonly Step[] = [FIRST, { step: 'dialog', answer: 'dismiss' }, SECOND];
 
 /** The real tab forwarder with an in-memory CDP wire; no browser or page scripts are launched. */
-const attached = async (failed?: RunAnswer, navigated: () => Params = () => ({}), pushed: (f: Fact) => void = () => undefined): Promise<{ readonly tab: CdpTab; readonly messages: Params[]; /** An event of the tab's. */ readonly say: (method: string, params: Params) => void }> => {
+const attached = async (failed?: RunAnswer, navigated: () => Params = () => ({}), pushed: (f: Fact) => void = () => undefined, asking: () => void = () => undefined): Promise<{ readonly tab: CdpTab; readonly messages: Params[]; /** An event of the tab's. */ readonly say: (method: string, params: Params) => void }> => {
   const hearing = new Set<Parameters<Cdp['on']>[0]>();
   const say = (method: string, params: Params): void => { for (const hear of hearing) hear(method, params, 'session'); };
   const messages: Params[] = [];
@@ -21,6 +21,7 @@ const attached = async (failed?: RunAnswer, navigated: () => Params = () => ({})
     const message: unknown = JSON.parse(expression.slice('__briefyAsk('.length, -1));
     if (!isRecord(message)) throw new Error('expected a page request');
     messages.push(message);
+    asking();
     const steps = message['steps'];
     const value = message['type'] === 'run' ? failed ?? { of: 'run', done: Array.isArray(steps) ? steps.length : 0, error: '', facts: [] } : SNAPSHOT;
     return { result: { value } };
@@ -30,7 +31,7 @@ const attached = async (failed?: RunAnswer, navigated: () => Params = () => ({})
       if (method === 'Target.attachToTarget') return Promise.resolve({ sessionId: 'session' });
       if (method === 'Page.getFrameTree') return Promise.resolve({ frameTree: { frame: { id: 'main', url: 'https://example.test/' } } });
       if (method === 'Page.navigate') return Promise.resolve(navigated());
-      return Promise.resolve(method === 'Runtime.evaluate' ? evaluated(params) : {});
+      return Promise.resolve().then(() => (method === 'Runtime.evaluate' ? evaluated(params) : {}));
     },
     on: (listener) => {
       hearing.add(listener);
@@ -67,6 +68,28 @@ describe('CDP observation forwarding', () => {
       { type: 'snapshot', filter: 'all', ...binding },
       { type: 'run', steps: [FIRST], ...binding },
     ]);
+  });
+
+  it('asks a read again of the document that came, and a program never', async () => {
+    let leaves = (): void => undefined;
+    const { tab, messages, say } = await attached(undefined, undefined, undefined, () => { leaves(); });
+    const next = (id: number): void => {
+      say('Runtime.executionContextDestroyed', { executionContextId: id - 1 });
+      say('Page.frameNavigated', { frame: { id: 'main', url: `https://example.test/${String(id)}` } });
+      say('Runtime.executionContextCreated', { context: { id, name: WORLD, auxData: { frameId: 'main' } } });
+      say('Page.loadEventFired', {});
+    };
+    const leaving = (id: number): (() => void) => () => {
+      leaves = () => undefined;
+      next(id);
+      throw new Error('Cannot find context with specified id');
+    };
+    leaves = leaving(2);
+    expect(await tab.askMirror({ type: 'get_text' })).toEqual(SNAPSHOT);
+    expect(messages.splice(0)).toEqual([{ type: 'get_text' }, { type: 'get_text' }]);
+    leaves = leaving(3);
+    await tab.run([FIRST]);
+    expect(messages).toEqual([{ type: 'run', steps: [FIRST] }]);
   });
 
   it('stops after a refused target without sending later segments', async () => {
