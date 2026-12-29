@@ -122,13 +122,16 @@ const observationFields = (p: Record<string, unknown>): Pick<Extract<Call, { typ
   return observations === undefined ? {} : isObservations(observations) ? { observations } : null;
 };
 
+/** What a snapshot is asked for besides the controls. */
+const wordsOf = (p: Record<string, unknown>): Pick<Extract<Call, { type: 'snapshot' }>, 'plain' | 'whole' | 'find'> => ({ ...(p['plain'] === true ? { plain: true } : {}), ...(p['whole'] === true ? { whole: true } : {}), ...(typeof p['find'] === 'string' ? { find: p['find'] } : {}) });
+
 /** The calls on a tab: `snapshot`, `get_text`, `run` (T5) — each needs the tab it is about. */
 const onTab = (p: Record<string, unknown>, id: number, tabId: number): Call | null => {
   // Which frame's mirror or runner (T38): the top document's when the call names none.
   const frame = typeof p['frame'] === 'number' ? { frame: p['frame'] } : {};
   const observations = observationFields(p);
   if (observations === null) return null;
-  if (p['type'] === 'snapshot' && (p['filter'] === 'interactive' || p['filter'] === 'all')) return { type: 'snapshot', id, tabId, filter: p['filter'], ...(p['plain'] === true ? { plain: true } : {}), ...frame, ...observations };
+  if (p['type'] === 'snapshot' && (p['filter'] === 'interactive' || p['filter'] === 'all')) return { type: 'snapshot', id, tabId, filter: p['filter'], ...wordsOf(p), ...frame, ...observations };
   if (p['type'] === 'get_text') return { type: 'get_text', id, tabId, ...frame };
   if (p['type'] === 'run' && Array.isArray(p['steps'])) return { type: 'run', id, tabId, steps: p['steps'].filter(isStep), ...frame, ...observations };
   return onPicture(p, id, tabId);

@@ -17,6 +17,8 @@ export type PlainMark = {
   readonly said: (el: Element) => { readonly role: string; readonly words?: string } | null;
   /** The control a plain row stands in, shown or not, whose press a press on the row is. */
   readonly controlOf: (el: Element) => Element | null;
+  /** A plain row's words, uncut. */
+  readonly wordsOf: (el: Element) => string;
 };
 
 export const installPlain = (): void => {
@@ -55,7 +57,8 @@ export const installPlain = (): void => {
   const isLinks = (el: Element): boolean => children(el).length > 0 && wordsOf(el) !== '' && wordsOf(el) !== wordsOf(el, { links: false }) && !/[\p{L}\p{N}]/u.test(wordsOf(el, { links: false }));
   const isPicture = (el: Element): boolean => el instanceof HTMLCanvasElement || (el instanceof HTMLImageElement && el.alt.trim() !== '');
   const plainRole = (el: Element): string => (isPicture(el) || /^H[1-6]$/u.test(el.tagName) ? el.tagName.toLowerCase() : TEXT);
-  const plainWords = (el: Element): string => cut(unref(el instanceof HTMLImageElement ? collapse(el.alt) : el instanceof HTMLCanvasElement ? collapse(el.getAttribute('aria-label') ?? '') : wordsOf(el)));
+  const allWords = (el: Element): string => unref(el instanceof HTMLImageElement ? collapse(el.alt) : el instanceof HTMLCanvasElement ? collapse(el.getAttribute('aria-label') ?? '') : wordsOf(el));
+  const plainWords = (el: Element): string => cut(allWords(el));
 
   /** What stands around an element: the control a press on it is, the row whose name may say its words already, whether
    *  the pointer is a control's from further up, whether nobody sees it, and whether the block around it took its words. */
@@ -110,6 +113,7 @@ export const installPlain = (): void => {
     rows,
     said: (el) => { const role = kinds.get(el); return role === undefined ? null : role === CLICKABLE ? { role } : { role, words: plainWords(el) }; },
     controlOf: (el) => controls.get(el) ?? null,
+    wordsOf: allWords,
   };
   Reflect.set(globalThis, MARK, mark);
 };

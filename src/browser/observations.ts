@@ -33,43 +33,54 @@ const forRef = (observations: Observations, ref: string): Observations => {
   return observation === undefined ? {} : { [ref]: observation };
 };
 
+/** A row a frame stands in, or goes with when it is pressed. */
+const framed = (r: Ref): boolean => r.role === 'iframe' || (r.form?.length ?? 0) > 0;
+
+type Reading = { readonly whole?: true; readonly find?: string };
+
 /** Reads share the tab's current identity; each call carries its own immutable bindings. */
 export const observationsOn = (link: Pick<Backend, 'ask'>, tabId: () => number): {
   readonly snapshot: (observations?: Observations, frame?: number) => Promise<Result<Snapshot, string>>;
-  readonly withFrames: (snapshot: Snapshot, observations?: Observations, seen?: ReadonlySet<number>) => Promise<Result<Snapshot, string>>;
+  /** The page and its frames with what code reads of them besides, or only the rows that hold some words. */
+  readonly whole: (find?: string) => Promise<Result<Snapshot, string>>;
   readonly treeFor: (ref: string, observations: Observations) => Promise<Result<Snapshot, string>>;
 } => {
   /** The tab's tree read now, the top document's: one call on the wire. */
-  const snapshot = async (observations: Observations = {}, frame: number = TOP): Promise<Result<Snapshot, string>> => {
-    const snap = await link.ask({ type: 'snapshot', tabId: tabId(), filter: 'interactive', plain: true, ...(frame === TOP ? {} : { frame }), ...inFrame(observations, frame) });
+  const ask = async (observations: Observations, frame: number, o: Reading = {}): Promise<Result<Snapshot, string>> => {
+    const snap = await link.ask({ type: 'snapshot', tabId: tabId(), filter: 'interactive', plain: true, ...o, ...(frame === TOP ? {} : { frame }), ...inFrame(observations, frame) });
     if (!snap.ok) return snap;
     return snap.value.of === 'snapshot' ? ok(snap.value) : err(snap.value.of === 'error' ? `browser: ${snap.value.text}` : 'browser: the wrong answer came back');
   };
   /** A document's tree with its frames' under their iframes' lines (T38), each frame asked by its number and
    *  walked the same way; a frame that answers nothing — none there, or one the scripts cannot go into — is
    *  null, and its iframe says `(closed)`. A document with no iframe is its own tree, nothing asked. */
-  const childTree = async (frame: number, observations: Observations, seen: ReadonlySet<number>): Promise<Result<Snapshot | null, string>> => {
-    const child = await snapshot(observations, frame);
-    if (child.ok) return withFrames(child.value, observations, new Set([...seen, frame]));
+  const childTree = async (frame: number, observations: Observations, seen: ReadonlySet<number>, o: Reading): Promise<Result<Snapshot | null, string>> => {
+    const child = await ask(observations, frame, o);
+    if (child.ok) return withFrames(child.value, observations, new Set([...seen, frame]), o);
     return inFrame(observations, frame).observations === undefined ? ok(null) : child;
   };
-  const withFrames = async (snap: Snapshot, observations: Observations = {}, seen: ReadonlySet<number> = new Set([TOP])): Promise<Result<Snapshot, string>> => {
+  const withFrames = async (snap: Snapshot, observations: Observations, seen: ReadonlySet<number>, o: Reading): Promise<Result<Snapshot, string>> => {
     const under = new Map<number, Snapshot | null>();
     for (const r of snap.refs) {
       // A frame is walked once: a backend that answered a frame with its parent's tree would loop for ever.
       if (r.role !== 'iframe' || r.holds === undefined || seen.has(r.holds)) continue;
-      const child = await childTree(r.holds, observations, seen);
+      const child = await childTree(r.holds, observations, seen, o);
       if (!child.ok) return child;
       under.set(r.holds, child.value);
     }
     // A press whose form holds a frame is read against that frame, even one the tree cut before its iframe's row.
-    return ok(under.size === 0 && !snap.refs.some((r) => r.role === 'iframe' || (r.form?.length ?? 0) > 0) ? snap : merged(snap, under));
+    return ok(under.size === 0 && !snap.refs.some(framed) ? snap : merged(snap, under));
   };
+  const snapshot = (observations: Observations = {}, frame: number = TOP): Promise<Result<Snapshot, string>> => ask(observations, frame);
   /** Geometry may be fresh; the one target's semantic basis stays the original observation. */
   const treeFor = async (ref: string, observations: Observations): Promise<Result<Snapshot, string>> => {
     const selected = forRef(observations, ref);
     const snap = await snapshot(selected);
-    return snap.ok ? withFrames(snap.value, selected) : snap;
+    return snap.ok ? withFrames(snap.value, selected, new Set([TOP]), {}) : snap;
   };
-  return { snapshot, withFrames, treeFor };
+  const whole = async (find?: string): Promise<Result<Snapshot, string>> => {
+    const o: Reading = { whole: true, ...(find === undefined ? {} : { find }) }, top = await ask({}, TOP, o);
+    return top.ok ? withFrames(top.value, {}, new Set([TOP]), o) : top;
+  };
+  return { snapshot, treeFor, whole };
 };

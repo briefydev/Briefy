@@ -25,6 +25,10 @@ export type TreeMark = {
   readonly parentOf: (el: Element) => Element | null;
   /** The element at a viewport point, the deepest open shadow root's — never a host standing for what is in it. */
   readonly at: (x: number, y: number) => Element | null;
+  /** What is over an element's centre (T37): the dialog the point hit into, else the whole of the thing over it — or
+   *  null when the point hits the element itself, something within it, or something around it, which is a press a
+   *  person could make. */
+  readonly cover: (el: Element) => Element | null;
   /** Whether `b` is `a` or within it, shadow roots crossed: what `Node.contains` cannot say across one. */
   readonly holds: (a: Element, b: Element) => boolean;
   /** The page's rendered words: the light tree's (`innerText`), and each open shadow root's, host by host. */
@@ -123,6 +127,17 @@ export const installTree = (): void => {
     return hops.join('>');
   };
 
-  const mark: TreeMark = { children: under, each, texts, parentOf, at, holds, text, page, path: hopsOf };
+  const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]', MIDDLE = 2;
+  const cover = (el: Element): Element | null => {
+    const r = el.getBoundingClientRect(), hit = at(r.x + r.width / MIDDLE, r.y + r.height / MIDDLE);
+    if (hit === null || holds(el, hit) || holds(hit, el)) return null;
+    const dialog = hit.closest(DIALOGS);
+    if (dialog !== null && !holds(dialog, el)) return dialog;
+    let over = hit;
+    for (let up = parentOf(over); up !== null && !holds(up, el); up = parentOf(up)) over = up;
+    return over;
+  };
+
+  const mark: TreeMark = { cover, children: under, each, texts, parentOf, at, holds, text, page, path: hopsOf };
   Reflect.set(globalThis, MARK, mark);
 };

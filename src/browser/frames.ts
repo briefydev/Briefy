@@ -37,6 +37,13 @@ const bodyLines = (s: Snapshot): readonly string[] => {
 const paying = (s: Snapshot | null | undefined): boolean => s === null || s === undefined || s.payment === true;
 const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true || r.beside?.some((n) => frames.get(n)?.payment === true) === true ? { ...r, pays: true } : r);
 
+/** What code reads besides, of the top and of its frames. */
+const wholeOf = (top: Snapshot, frames: readonly Snapshot[]): Pick<Snapshot, 'all' | 'fields' | 'moved'> => (top.all === undefined ? {} : {
+  all: [top, ...frames].flatMap((f) => f.all ?? []),
+  fields: [top, ...frames].flatMap((f) => f.fields ?? []),
+  ...([top, ...frames].some((f) => f.moved === true) ? { moved: true } : {}),
+});
+
 /** The top's rows with each frame's under its iframe's line: the frames' refs moved by the iframe's box, their
  *  lines indented one step deeper; an iframe with no frame under it — none named, or one that did not answer —
  *  says `(closed)`. `frames` holds each frame's tree already merged, by the number the iframe row `holds`. */
@@ -61,7 +68,7 @@ export const merged = (top: Snapshot, frames: ReadonlyMap<number, Snapshot | nul
     }
   }
   const payment = top.payment === true || [...frames.values()].some(paying);
-  return withFoot({ ...top, ...(payment ? { payment } : {}) }, refs, lines, more);
+  return withFoot({ ...top, ...wholeOf(top, [...frames.values()].filter((f) => f !== null)), ...(payment ? { payment } : {}) }, refs, lines, more);
 };
 
 /** The page's caps, once, over the merged tree (T38: `SNAPSHOT_REFS` and `SNAPSHOT_CHARS` are the page's, not a

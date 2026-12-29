@@ -17,7 +17,7 @@ import { createFrames, scripted, TOP, type Frames, type World } from './cdp-fram
 import { isRecord, text, until, type Cdp, type Params } from './cdp.js';
 import { answerFor, dialogAnswered, dialogOpened, kindOf, splitAtDialog, type DialogStep } from './dialogs.js';
 import { POST, type Scripts } from './page-scripts.js';
-import { answer, CDP_DOMAINS, fact, type Answer, type Box, type Fact, type Step } from './protocol.js';
+import { answer, CDP_DOMAINS, fact, type Answer, type Box, type Call, type Fact, type Step } from './protocol.js';
 
 /** How long a page that a step left is given to commit its next document and load it: a link to a slow site. */
 const LOAD_WAIT_MS = 10_000;
@@ -52,8 +52,8 @@ export type CdpTab = {
   readonly url: () => string;
   readonly navigate: (url: string) => Promise<Answer>;
   /** `frame` (T38): which frame's mirror or runner; the top document's when none. */
-  readonly askMirror: (m: { readonly type: 'snapshot'; readonly filter: 'interactive' | 'all'; readonly plain?: true; readonly observations?: Readonly<Record<string, string>> } | { readonly type: 'get_text' }, frame?: number) => Promise<Answer>;
-  readonly run: (steps: readonly Step[], frame?: number, observations?: Readonly<Record<string, string>>) => Promise<Answer>;
+  readonly askMirror: (m: Asking, frame?: number) => Promise<Answer>;
+  readonly run: (steps: readonly Step[], frame?: number, observations?: Readonly<Record<string, string>>, real?: true) => Promise<Answer>;
   readonly capture: (clips: readonly Box[]) => Promise<Answer>;
   readonly press: (box: Box | undefined, o: { readonly hover: boolean }) => Promise<Answer>;
   /** A command on the tab's own session for the hands (2026-09-24) — the domains a hand needs — and the event
@@ -63,6 +63,9 @@ export type CdpTab = {
   readonly close: () => Promise<void>;
 };
 
+/** What a document's own scripts are asked: a tree, as the call names it, or its words. */
+export type Asking = Omit<Extract<Call, { type: 'snapshot' }>, 'id' | 'tabId' | 'frame'> | { readonly type: 'get_text' };
+
 type TabDeps = { readonly cdp: Cdp; readonly scripts: Scripts; readonly tabId: number; readonly targetId: string; readonly pushed: (fact: Fact, frame?: number) => void };
 
 const typeOf = (mime: string): string => {
@@ -70,6 +73,12 @@ const typeOf = (mime: string): string => {
   return t.includes('json') ? 'json' : t.includes('html') ? 'html' : t.startsWith('text/') ? 'text' : 'other';
 };
 const errorOf = (e: unknown, code: string): Answer => ({ of: 'error', code, text: e instanceof Error ? e.message : String(e) });
+/** What a program goes to its runner with, where the call names it. */
+const programOf = (observations?: Readonly<Record<string, string>>, real?: true): object => ({ ...(observations === undefined ? {} : { observations }), ...(real === undefined ? {} : { real }) });
+/** A segment's answer, counted from where the segment began in its program. */
+const rebased = (ran: Answer, done: number): Answer => (ran.of === 'run' ? { ...ran, done: done + ran.done, ...(ran.untrusted === undefined ? {} : { untrusted: done + ran.untrusted }) } : ran);
+/** Whether a run stopped for the daemon to press: the dialog step after it stands for that press. */
+const isPressOwed = (ran: number | Answer): boolean => typeof ran !== 'number' && ran.of === 'run' && ran.real === true;
 const isRun = (a: Answer): a is Extract<Answer, { of: 'run' }> => a.of === 'run';
 
 /** What the page said up the binding: a fact of the facts script's, relayed by the mirror, or the runner's step. */
@@ -212,10 +221,10 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
   /** One segment of a program in a frame: how many steps the runner did, or the answer that ends the run — a
    *  step failed, the page left and nothing loaded, an error of the wire's. The step under way when the document
    *  left is taken as done — it is what left — once the document that came has loaded. */
-  const segment = async (steps: readonly Step[], n: number, facts: Fact[], observations?: Readonly<Record<string, string>>): Promise<number | Answer> => {
+  const segment = async (steps: readonly Step[], n: number, facts: Fact[], with_: object): Promise<number | Answer> => {
     const began = Date.now();
     s.stepped.set(n, 0);
-    const got = await asked({ type: 'run', steps, ...(observations === undefined ? {} : { observations }) }, n);
+    const got = await asked({ type: 'run', steps, ...with_ }, n);
     if (isRun(got)) {
       facts.push(...got.facts);
       // The refusal travels (T6 row 3): the daemon presses for real off this one word.
@@ -225,23 +234,23 @@ export const attachTab = async (d: TabDeps): Promise<Result<CdpTab, string>> => 
     if (s.gone) return { of: 'run', done: (s.stepped.get(n) ?? 0) + 1, error: '', facts };
     if (!(await left(n, began))) return got;
     const done = (s.stepped.get(n) ?? 0) + 1;
-    return (await loaded(n, began)) ? done : { of: 'run', done, error: `step ${String(done)}: the page left and nothing loaded within ${String(LOAD_WAIT_MS)} ms`, facts };
+    return (await loaded(n, began)) ? done : { of: 'run', done, error: `step ${String(done)}: the page left and nothing loaded within ${String(LOAD_WAIT_MS)} ms`, facts, sent: true };
   };
   /** A step program in one frame of the tab, run segment by segment at its `dialog` steps (T40): each step
    *  stands for the segment before it; a segment run whole takes its step as done; the act that opens a box
    *  ends the batch — the run answers there, a settle point, the step right after it taken with it. */
-  const run = async (steps: readonly Step[], n: number = TOP, observations?: Readonly<Record<string, string>>): Promise<Answer> => {
-    const facts: Fact[] = [];
+  const run = async (steps: readonly Step[], n: number = TOP, observations?: Readonly<Record<string, string>>, real?: true): Promise<Answer> => {
+    const facts: Fact[] = [], how = programOf(observations, real);
     let done = 0;
     while (done < steps.length) {
       const cut = splitAtDialog(steps.slice(done));
-      // A dialog step with nothing before it stands for no act: nothing to answer, and taken as done.
-      if (cut.before.length === 0) { done += 1; continue; }
       s.standing = cut.dialog;
+      // A dialog step with nothing before it stands for the act to come, which is the browser's own hands'.
+      if (cut.before.length === 0) { done += 1; continue; }
       const boxes = s.boxes;
-      const ran = await segment(cut.before, n, facts, observations);
-      s.standing = null;
-      if (typeof ran !== 'number') return ran.of === 'run' ? { ...ran, done: done + ran.done, ...(ran.untrusted === undefined ? {} : { untrusted: done + ran.untrusted }) } : ran;
+      const ran = await segment(cut.before, n, facts, how);
+      if (!isPressOwed(ran)) s.standing = null;
+      if (typeof ran !== 'number') return rebased(ran, done);
       done += ran + (cut.dialog !== null && ran === cut.before.length ? 1 : 0);
       if (s.boxes > boxes) return { of: 'run', done, error: '', facts };
     }

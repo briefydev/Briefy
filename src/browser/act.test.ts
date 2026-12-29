@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { err, ok } from '../core/result.js';
+import type { ActStep, Acted, FullLook } from '../drive/hands.js';
+import type { RunStep } from '../drive/plan.js';
+import { actsOn, type ActDeps, type Reading } from './act.js';
+import type { Answer, Ref } from './protocol.js';
+
+type RunAnswer = Extract<Answer, { of: 'run' }>;
+/** A page as a test writes it: its lines, one ref each, and what its document is. */
+type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly pays?: string };
+
+const refOf = (name: string): Ref => ({ ref: `e_${name}`, role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
+const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays }: Page): Reading => {
+  const refs = lines.map((l) => ({ ...refOf(l), ...(l === pays ? { pays: true as const } : {}) }));
+  const rows = refs.map((r) => `${r.role} "${r.name}" [${r.ref}]`);
+  const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs, lines: rows, fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: [] };
+  return { look, tabId: 1, document: doc ?? undefined, moved: false };
+};
+const RAN: RunAnswer = { of: 'run', done: 1, error: '', facts: [] };
+const press = (name: string, o: Pick<ActStep, 'expect' | 'gone' | 'mayPay'> = {}): ActStep => ({ step: 'click', ref: `e_${name}`, ...o });
+
+/** The acts over a scripted page: `does` is what each send answers and what the page is after it, `waits` what the page
+ *  is after each wait. */
+const acted = async (first: Page, steps: readonly ActStep[], o: { readonly does?: readonly (readonly [Page | null, RunAnswer | string])[]; readonly waits?: readonly Page[] } = {}): Promise<{ readonly did: Acted; readonly sent: readonly (readonly RunStep[])[] }> => {
+  let page: Page | null = first;
+  const sent: (readonly RunStep[])[] = [], does = [...(o.does ?? [])], waits = [...(o.waits ?? [])];
+  const deps: ActDeps = {
+    read: () => Promise.resolve(page === null ? err('the browser went') : ok(readingOf(page))),
+    worded: (l) => Promise.resolve(l),
+    send: (program) => {
+      sent.push(program);
+      const [next, answer] = does.shift() ?? [page, RAN];
+      page = next;
+      return Promise.resolve(typeof answer === 'string' ? err(answer) : ok(answer));
+    },
+    wait: () => { page = page === null ? null : waits.shift() ?? page; return Promise.resolve(ok(RAN)); },
+    navigate: () => Promise.resolve(ok(true)),
+    heard: () => 0, since: () => [], said: [], pictures: [], scripted: () => false,
+  };
+  const did = await actsOn(deps)(steps, readingOf(first).look);
+  if (!did.ok) throw new Error(did.error);
+  return { did: did.value, sent };
+};
+const outcomes = (a: Acted): readonly string[] => a.receipts.map((r) => r.outcome);
+const START: Page = { lines: ['Save', 'Delete'] };
+
+describe('a batch of acts', () => {
+  it('stops at a press that changed nothing, and sends nothing after it', async () => {
+    const { did, sent } = await acted(START, [press('Save'), press('Delete')]);
+    expect([outcomes(did), sent.length, did.page]).toEqual([['nothing changed'], 1, { full: false, lines: [] }]);
+  });
+
+  it('waits for an expected text that comes late, and never sends the act again for it', async () => {
+    const saved = { lines: [...START.lines, 'Saved'] };
+    const { did, sent } = await acted(START, [press('Save', { expect: 'saved' }), press('Delete', { expect: 'Gone' })], { waits: [START, START, saved] });
+    expect([outcomes(did), sent.length]).toEqual([['expected', 'not as expected'], 2]);
+  });
+
+  it('says an expected text proves nothing when it stood there before, and takes one more place as proof', async () => {
+    const { did } = await acted(START, [press('Save', { expect: 'Delete' }), press('Save', { gone: 'Undo' })], { does: [[{ lines: [...START.lines, 'Moved'] }, RAN], [{ lines: START.lines }, RAN]] });
+    expect(did.receipts.map((r) => [r.outcome, r.note])).toEqual([['changed', '"Delete" stood on the page before the act'], ['changed', '"Undo" was not on the page before the act']]);
+    const more = await acted(START, [press('Save', { expect: 'Delete' })], { does: [[{ lines: [...START.lines, 'Delete copy'] }, RAN]] });
+    expect(outcomes(more.did)).toEqual(['expected']);
+  });
+
+  it('holds a press that pays unless it was cleared, sending nothing', async () => {
+    const paying = { ...START, pays: 'Save' };
+    const held = await acted(paying, [press('Save')]), cleared = await acted(paying, [press('Save', { mayPay: true })]);
+    expect([outcomes(held.did), held.sent.length, cleared.sent.length]).toEqual([['held'], 0, 1]);
+  });
+
+  it('tells an act refused before its input from one that broke off after it', async () => {
+    const refused: RunAnswer = { ...RAN, done: 0, error: 'step 1 click: it is covered' };
+    const ends = async (doc: string | null, answer: RunAnswer | string): Promise<readonly string[]> => outcomes((await acted({ ...START, doc }, [press('Save'), press('Delete')], { does: [[{ ...START, doc }, answer]] })).did);
+    expect(await ends('one', refused)).toEqual(['failed']);
+    expect(await ends('one', { ...refused, sent: true })).toEqual(['unknown']);
+    expect(await ends('one', 'the link closed')).toEqual(['unknown']);
+    // An older extension cannot say whether its input went out.
+    expect(await ends(null, refused)).toEqual(['unknown']);
+    expect(await ends(null, { ...refused, needsObservation: true })).toEqual(['failed']);
+  });
+
+  it('keeps its receipts when the browser goes, and says why it went', async () => {
+    const { did } = await acted(START, [press('Save'), press('Delete')], { does: [[{ lines: ['Delete'] }, RAN], [null, RAN]] });
+    expect([outcomes(did), did.lost, did.look.all.length]).toEqual([['changed', 'unknown'], 'the browser went', 1]);
+  });
+
+  it('goes on over a changed route and ends at another document, whose every line is shown', async () => {
+    const route = { ...START, url: 'https://example.test/two' }, other = { lines: ['Welcome'], doc: 'two', url: 'https://example.test/three' };
+    const { did } = await acted(START, [press('Save'), press('Delete'), press('Save')], { does: [[route, RAN], [other, RAN]] });
+    expect(did.receipts.map((r) => r.events.map((e) => e.kind))).toEqual([['route'], ['page']]);
+    expect(did.page).toEqual({ full: true, lines: ['button "Welcome" [e_Welcome]'] });
+    // The same address loaded again is another document too.
+    const again = await acted(START, [press('Save'), press('Delete')], { does: [[{ ...START, doc: 'two' }, RAN]] });
+    expect(again.did.receipts.map((r) => r.events.map((e) => e.kind))).toEqual([['page']]);
+  });
+
+  it('knows nothing of what a press on a drawn picture did, and goes on', async () => {
+    const { did } = await acted({ lines: ['chart'] }, [press('chart'), press('chart')]);
+    expect(outcomes(did)).toEqual(['unknown', 'unknown']);
+  });
+
+  it('answers a dialog written after no act without sending it', async () => {
+    const { did, sent } = await acted(START, [{ step: 'dialog', answer: 'accept' }]);
+    expect([outcomes(did), sent.length]).toEqual([['failed'], 0]);
+  });
+});

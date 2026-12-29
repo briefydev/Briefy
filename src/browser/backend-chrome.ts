@@ -22,7 +22,7 @@ import { mkdirSync } from 'node:fs';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { createCalls } from './calls.js';
 import { adoptDoor, doorOf, exited, isRecord, launchCdp, listening, retirePort, text, type Cdp, type Launched } from './cdp.js';
-import { attachTab, type CdpTab } from './cdp-tab.js';
+import { attachTab, type Asking, type CdpTab } from './cdp-tab.js';
 import { allowDownloads, watchOpened } from './cdp-opened.js';
 import { toggleOn, type LiveProfile } from './chrome-find.js';
 import { bodyWords, pageScripts, type Scripts } from './page-scripts.js';
@@ -139,6 +139,9 @@ export const answeredOrClosed = async (act: () => Promise<Answer>): Promise<Answ
   const answered = await tryCatch(act);
   return answered.ok ? answered.value : { of: 'error', code: 'tab closed', text: answered.error.message };
 };
+
+/** A snapshot call as the document's own scripts are asked it. */
+const ofDocument = ({ type, filter, plain, whole, find, observations }: Extract<Call, { type: 'snapshot' }>): Asking => ({ type, filter, ...(plain === undefined ? {} : { plain }), ...(whole === undefined ? {} : { whole }), ...(find === undefined ? {} : { find }), ...(observations === undefined ? {} : { observations }) });
 
 /** The first of the person's browsers whose door is open: the toggle on in its `Local State`, and the port its
  *  file names answering on loopback — a file a closed browser left is no door. */
@@ -307,11 +310,11 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   const onNamedTab = (l: Live, call: Extract<Call, { tabId: number }>): Promise<Answer> => {
     switch (call.type) {
       case 'snapshot':
-        return onTab(l, call.tabId, (tab) => tab.askMirror({ type: 'snapshot', filter: call.filter, ...(call.plain === undefined ? {} : { plain: call.plain }), ...(call.observations === undefined ? {} : { observations: call.observations }) }, call.frame));
+        return onTab(l, call.tabId, (tab) => tab.askMirror(ofDocument(call), call.frame));
       case 'get_text':
         return onTab(l, call.tabId, (tab) => tab.askMirror({ type: 'get_text' }, call.frame));
       case 'run':
-        return onTab(l, call.tabId, (tab) => tab.run(call.steps, call.frame, call.observations));
+        return onTab(l, call.tabId, (tab) => tab.run(call.steps, call.frame, call.observations, call.real));
       case 'capture':
         return onTab(l, call.tabId, (tab) => tab.capture(call.clips ?? []));
       case 'press':

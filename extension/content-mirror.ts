@@ -47,8 +47,6 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   const LANDMARK = 'main, nav, header, footer, aside, form, dialog';
   const STRUCTURAL = `h1, h2, h3, h4, h5, h6, img[alt], ${LANDMARK}`;
   const NOISE = 'script, style, noscript, template, svg, [aria-hidden="true"], [hidden]';
-  /** What a cover is named by when it is in one (T37): the dialog, not the paragraph the point happened to hit. */
-  const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
   /** What an element stands in, for its guard (T46): the row, the form or the dialog whose words say which one
    *  it is — "the Delete in Alice's row" — read up to `GUARD_CHARS`. Nothing wider: a page's words are not one
    *  element's meaning. */
@@ -58,7 +56,6 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
    *  synchronous digest, and a hash that is not a secret needs none. */
   const FNV_OFFSET = 0x811c9dc5, FNV_PRIME = 0x01000193, RADIX = 36;
   const CLICKABLE = 'clickable';
-  const HALF = 2, SCROLL_FRACTION = 0.8;
   const INPUT_ROLE: Record<string, string> = { checkbox: 'checkbox', radio: 'radio', submit: 'button', button: 'button', reset: 'button', image: 'button', range: 'slider', number: 'spinbutton', search: 'searchbox' };
   const TAG_ROLE: Record<string, string> = { A: 'link', BUTTON: 'button', TEXTAREA: 'textbox', SELECT: 'combobox', IMG: 'img', MAIN: 'main', NAV: 'nav', HEADER: 'header', FOOTER: 'footer', ASIDE: 'aside', FORM: 'form', DIALOG: 'dialog' };
   const refs = new WeakMap<Element, string>();
@@ -121,7 +118,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   const asElement = (v: unknown): Element | null => (v instanceof Element ? v : null);
   const asNodes = (v: unknown): readonly Node[] => (Array.isArray(v) ? v.filter((n): n is Node => n instanceof Node) : []);
   const asTexts = (v: unknown): readonly Text[] => (Array.isArray(v) ? v.filter((n): n is Text => n instanceof Text) : []);
-  const tree: Omit<TreeMark, 'text'> = { children: (root) => asNodes(callOn(TREE_MARK, 'children', [root])), each: (root, on) => { callOn(TREE_MARK, 'each', [root, on]); }, texts: (root) => asTexts(callOn(TREE_MARK, 'texts', [root])), parentOf: (el) => asElement(callOn(TREE_MARK, 'parentOf', [el])), at: (x, y) => asElement(callOn(TREE_MARK, 'at', [x, y])), holds: (a, b) => callOn(TREE_MARK, 'holds', [a, b]) === true, page: () => { const p = callOn(TREE_MARK, 'page', []); return typeof p === 'string' ? p : ''; }, path: (el) => { const p = callOn(TREE_MARK, 'path', [el]); return typeof p === 'string' ? p : ''; } };
+  const tree: Omit<TreeMark, 'text' | 'holds' | 'at'> = { children: (root) => asNodes(callOn(TREE_MARK, 'children', [root])), each: (root, on) => { callOn(TREE_MARK, 'each', [root, on]); }, texts: (root) => asTexts(callOn(TREE_MARK, 'texts', [root])), parentOf: (el) => asElement(callOn(TREE_MARK, 'parentOf', [el])), cover: (el) => asElement(callOn(TREE_MARK, 'cover', [el])), page: () => { const p = callOn(TREE_MARK, 'page', []); return typeof p === 'string' ? p : ''; }, path: (el) => { const p = callOn(TREE_MARK, 'path', [el]); return typeof p === 'string' ? p : ''; } };
   /** The words under an element, text node by text node in composed order (T39: a slot's are the words put in
    *  it), the ones under `except` left out: a label's own words without the field it wraps — a select's
    *  options, a textarea's text are the field's, not its name. */
@@ -158,6 +155,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     rows: (o) => { const v = callOn(PLAIN_MARK, 'rows', [o]); return Array.isArray(v) ? v.filter((el): el is Element => el instanceof Element) : []; },
     said: (el) => { const v = el.matches(REFFED) ? null : callOn(PLAIN_MARK, 'said', [el]), words = got(v, 'words'); return field(v, 'role') === '' ? null : { role: field(v, 'role'), ...(typeof words === 'string' ? { words } : {}) }; },
     controlOf: (el) => asElement(callOn(PLAIN_MARK, 'controlOf', [el])),
+    wordsOf: (el) => field({ words: callOn(PLAIN_MARK, 'wordsOf', [el]) }, 'words'),
   };
   const isPlain = (el: Element): boolean => plain.said(el)?.words !== undefined;
   /** The name and where it came from: the page's own, else what the app's code left (T6 row 2), else ''. */
@@ -169,17 +167,22 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   };
   const nameOf = (el: Element): string => namedOf(el).name;
   const isTick = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio');
-  /** What a field holds, never a password; a select its chosen option's words. */
+  const drawnValue = (el: Element): string | undefined => {
+    const now = collapse(el.getAttribute('aria-valuetext') ?? el.getAttribute('aria-valuenow') ?? '');
+    return now === '' ? undefined : cut(now, VALUE_MAX);
+  };
+  /** What a field holds, never a password; a select its chosen option's words, a slider the page drew what it says. */
   const valueOf = (el: Element): string | undefined => {
     if (el instanceof HTMLSelectElement) return cut(collapse(el.selectedOptions[0]?.textContent ?? ''), VALUE_MAX);
-    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || isTick(el)) return undefined;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return drawnValue(el);
+    if (isTick(el)) return undefined;
     return (el instanceof HTMLInputElement && el.type === 'password') || el.value === '' ? undefined : cut(el.value, VALUE_MAX);
   };
   const isDisabled = (el: Element): boolean => ((el instanceof HTMLButtonElement || isField(el)) && el.disabled) || el.getAttribute('aria-disabled') === 'true';
   const stateOf = (el: Element): Pick<Ref, 'value' | 'checked' | 'disabled'> => { const value = valueOf(el); return { ...(value === undefined ? {} : { value }), ...(isTick(el) ? { checked: el.checked } : {}), ...(isDisabled(el) ? { disabled: true } : {}) }; };
   /** The look as words on the line: colour and kind, the place, the nearest text. */
-  const lookSaid = (r: Ref): string => (r.look === undefined ? '' : ` · ${r.look.colour} ${r.look.kind} · ${r.look.place}${r.look.near === '' ? '' : ` · near "${r.look.near}"`}`);
-  const refLine = (r: Ref, o: { readonly shown: boolean }): string => `${r.role} "${r.name}"${r.nameFrom === undefined ? '' : ` (${r.nameFrom} name)`} [${r.ref}]${r.value === undefined ? '' : ` = "${r.value}"`}${r.checked === undefined ? '' : r.checked ? ' checked' : ' unchecked'}${r.disabled === true ? ' disabled' : ''}${o.shown ? lookSaid(r) : ''}`;
+  const lookSaid = (r: Pick<Ref, 'look'>): string => (r.look === undefined ? '' : ` · ${r.look.colour} ${r.look.kind} · ${r.look.place}${r.look.near === '' ? '' : ` · near "${r.look.near}"`}`);
+  const refLine = (r: Omit<Ref, 'box'>, o: { readonly shown: boolean }): string => `${r.role} "${r.name}"${r.nameFrom === undefined ? '' : ` (${r.nameFrom} name)`} [${r.ref}]${r.value === undefined ? '' : ` = "${r.value}"`}${r.checked === undefined ? '' : r.checked ? ' checked' : ' unchecked'}${r.disabled === true ? ' disabled' : ''}${o.shown ? lookSaid(r) : ''}`;
   /** In a frame, the path starts with the frame (T38): the same words in two frames are two elements. */
   const pathOf = (el: Element): string => (frameNo() === 0 ? tree.path(el) : `f${String(frameNo())}>${tree.path(el)}`);
   const boxOf = (el: Element): Ref['box'] => {
@@ -247,11 +250,11 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
    *  app's code, or a name another ref on the page has too. */
   const lineOf = (row: Exclude<Row, 'skip' | 'more'>, dup: ReadonlySet<string>): string => (row.entry === null ? row.line : `${refLine(row.entry, { shown: row.entry.plain !== true && (row.entry.name === '' || row.entry.nameFrom !== undefined || dup.has(row.entry.name.toLowerCase())) })}${selectionHint(row.el)}`);
   /** Every element of the snapshot as a row, in document order: the ones past the cap as `more`. */
-  const rowsOf = (els: readonly Element[]): readonly Exclude<Row, 'skip'>[] => {
+  const rowsOf = (els: readonly Element[], bound: ReadonlySet<string>): readonly Exclude<Row, 'skip'>[] => {
     const rows: Exclude<Row, 'skip'>[] = [], controls = els.filter((el) => el.matches(REFFED) || plain.said(el)?.role === CLICKABLE).length;
     const room = { control: snapshotRefs, plain: Math.max(0, snapshotRefs - controls) };
     for (const el of els) {
-      const kind = isPlain(el) ? 'plain' : 'control', row = rowOf(el, { room: room[kind] > 0 });
+      const kind = isPlain(el) ? 'plain' : 'control', row = rowOf(el, { room: room[kind] > 0 || bound.has(refOf(el)) });
       if (row === 'skip') continue;
       if (row !== 'more' && row.entry !== null) room[kind] -= 1;
       rows.push(row);
@@ -283,25 +286,37 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   };
   /** The rows there is room for, each with its line: the controls first, and the plain rows in what they leave. */
   type Lined = { readonly row: Exclude<Row, 'skip' | 'more'>; readonly line: string };
-  const fitting = (rows: readonly Exclude<Row, 'skip'>[]): readonly Lined[] => {
+  const fitting = (rows: readonly Exclude<Row, 'skip'>[], bound: ReadonlySet<string>): readonly Lined[] => {
     const dup = duplicated(rows), lined = rows.flatMap((row): Lined[] => (row === 'more' ? [] : [{ row, line: lineOf(row, dup) }]));
-    const kept = new Set<Lined>(), isWords = ({ row }: Lined): boolean => row.entry?.plain === true;
+    const kept = new Set<Lined>(), isWords = ({ row }: Lined): boolean => row.entry?.plain === true, isBound = ({ row }: Lined): boolean => row.entry !== null && bound.has(row.entry.ref);
     let chars = 0;
     for (const one of [...lined.filter((l) => !isWords(l)), ...lined.filter(isWords)]) {
-      if (chars + one.line.length > textChars) continue;
+      if (chars + one.line.length > textChars && !isBound(one)) continue;
       kept.add(one);
       chars += one.line.length + 1;
     }
     return lined.filter((l) => kept.has(l));
   };
-  const snapshot = (filter: 'interactive' | 'all', o: { readonly words: boolean }): Answer => {
-    const rows = rowsOf(listed(filter, o)), kept = fitting(rows), more = rows.length - kept.length;
+  /** A row as code reads it: its line with no look, a plain one's words uncut. */
+  const said = (el: Element): string => refLine({ ref: refOf(el), role: roleOf(el), ...namedOf(el), ...(isPlain(el) ? { name: plain.wordsOf(el) } : {}), ...stateOf(el) }, { shown: false });
+  const isTyped = (el: Element): boolean => el instanceof HTMLElement && el.isContentEditable;
+  /** What code reads besides (`protocol.ts` `whole`): `lines` the rows the caps kept. */
+  const wholeOf = (els: readonly Element[], lines: ReadonlyMap<Element, string>): Omit<Extract<Answer, { of: 'snapshot' }>, 'of' | 'refs' | 'text' | 'more'> => ({
+    all: els.map((el) => { const line = lines.get(el); return line === undefined || isPlain(el) ? said(el) : line; }),
+    fields: els.filter((el) => isTyped(el) || valueOf(el) !== undefined).map((el) => { const value = valueOf(el); return { ref: refOf(el), role: roleOf(el), name: nameOf(el), ...(value === undefined ? {} : { value }), ...(isTyped(el) ? { typed: true as const } : {}) }; }),
+  });
+  /** `words`: the plain rows too; `whole`: with what code reads besides; `find`: only the rows that hold these words. */
+  type Asked = { readonly words: boolean; readonly whole: boolean; readonly find: string; /** Refs a step is about to act on: listed whatever the caps. */ readonly bound: ReadonlySet<string> };
+  const snapshot = (filter: 'interactive' | 'all', o: Asked): Answer => {
+    const { find, bound } = o, every = listed(filter, o), sought = collapse(find).toLowerCase(), moved = callOn('__briefySettle', 'looked', []) === true;
+    const rows = rowsOf(sought === '' ? every : every.filter((el) => el.matches(FRAME) || said(el).toLowerCase().includes(sought)), bound), kept = fitting(rows, bound), more = rows.length - kept.length;
     const refs_: Ref[] = [];
     const lines: string[] = [];
-    const guards = new Map<string, Guard>();
+    const guards = new Map<string, Guard>(), shown = new Map<Element, string>();
     for (const { row, line } of kept) {
       if (row.entry !== null) {
         refs_.push({ ...row.entry, ...paidOf(row.el) });
+        shown.set(row.el, line);
         guards.set(row.entry.ref, fields.get(row.el) ?? guardOf(row.el, row.entry));
       }
       lines.push(line);
@@ -309,7 +324,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     if (more > 0) lines.push(`+${String(more)} more`);
     const observation = callOn(GUARDS, 'remember', [guards, refs_]);
     if (typeof observation !== 'string') return { of: 'error', code: 'stale', text: 'the original observations are not available in this document' };
-    return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(callOn(PAYMENT_MARK, 'payment', []) !== false ? { payment: true } : {}) };
+    return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(o.whole ? { ...wholeOf(every, shown), document: observation.replace(/:\d+$/u, ''), ...(moved ? { moved } : {}) } : {}), ...(callOn(PAYMENT_MARK, 'payment', []) !== false ? { payment: true } : {}) };
   };
 
   /** The element a ref names, while it is in the document — any element ever given one, a cover (T37) among
@@ -321,19 +336,8 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   };
   /** An element as a step can name it: its role, its name, its ref — one given here if it had none. */
   const stepLine = (el: Element): string => `${roleOf(el)} "${nameOf(el)}" [${refOf(el)}]`;
-  /** What is over an element's centre (T37), as a line — `dialog "Cookies" [e12]`: the dialog the point hit
-   *  into, else the whole of the thing over it, given a ref here if it had none — or null when the point hits
-   *  the element itself, something within it, or something around it, which is a press a person could make. */
-  const coverOf = (el: Element): string | null => {
-    const r = el.getBoundingClientRect();
-    const hit = tree.at(r.x + r.width / HALF, r.y + r.height / HALF);
-    if (hit === null || tree.holds(el, hit) || tree.holds(hit, el)) return null;
-    const dialog = hit.closest(DIALOGS);
-    let cover = hit;
-    if (dialog !== null && !tree.holds(dialog, el)) cover = dialog;
-    else for (let up = tree.parentOf(cover); up !== null && !tree.holds(up, el); up = tree.parentOf(up)) cover = up;
-    return stepLine(cover);
-  };
+  /** What is over an element's centre (T37), as a line — `dialog "Cookies" [e12]`, given a ref here if it had none. */
+  const coverOf = (el: Element): string | null => { const over = tree.cover(el); return over === null ? null : stepLine(over); };
   const MIN_WORD = 3;
   const wordsIn = (s: string): readonly string[] => s.toLowerCase().split(/[^a-z0-9]+/u).filter((w) => w.length >= MIN_WORD);
   const lookWords = (el: Element): readonly string[] => { const e = entryOf(el); return wordsIn([e.name, e.look?.colour ?? '', e.look?.kind ?? '', e.look?.place ?? '', e.look?.near ?? ''].join(' ')); };
@@ -366,32 +370,23 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     const why = callOn(GUARDS, 'changed', [ref, currentGuard(el), observation]);
     return why === null || typeof why === 'string' ? why : 'the original observations are not available in this document';
   };
-  /** A plain scroll (2026-09-24: LinkedIn's "scroll down" moved nothing and said nothing): the box that scrolls under
-   *  the middle of the view — a feed, an app's main pane — else the page; one that moved nothing says so. */
-  const scrolled = (dir: 'up' | 'down' | undefined): string | null => {
-    let el = document.elementFromPoint(window.innerWidth / HALF, window.innerHeight / HALF);
-    while (el !== null && !(/auto|scroll|overlay/u.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight)) el = el.parentElement;
-    const box = el ?? document.scrollingElement ?? document.documentElement;
-    const was = box.scrollTop;
-    box.scrollBy({ top: (dir === 'up' ? -1 : 1) * Math.min(box.clientHeight, window.innerHeight) * SCROLL_FRACTION, behavior: 'instant' });
-    return box.scrollTop === was ? `scroll ${dir ?? 'down'} moved nothing: the page is at its ${dir === 'up' ? 'top' : 'end'} — scroll {ref} to an element instead` : null;
-  };
-  Reflect.set(globalThis, MARK, { elementOf, entryOf, find, coverOf, changed, scrolled, nameOf: accessibleName, currentGuard, heirOf: (ref: string, observation: string): unknown => callOn(GUARDS, 'heir', [ref, observation, listed('interactive', { words: true }).map((el) => ({ el, guard: currentGuard(el), paid: paidOf(el) }))]) });
+  Reflect.set(globalThis, MARK, { elementOf, entryOf, find, coverOf, changed, nameOf: accessibleName, currentGuard, heirOf: (ref: string, observation: string): unknown => callOn(GUARDS, 'heir', [ref, observation, listed('interactive', { words: true }).map((el) => ({ el, guard: currentGuard(el), paid: paidOf(el) }))]) });
 
   /** A geometry read may validate a planned target, but cannot replace the meaning it was chosen for. */
-  const observedSnapshot = (filter: 'interactive' | 'all', o: { readonly words: boolean }, bindings: unknown): Answer => {
-    if (typeof bindings === 'object' && bindings !== null) for (const [ref, observation] of Object.entries(bindings)) {
+  const observedSnapshot = (filter: 'interactive' | 'all', o: Omit<Asked, 'bound'>, bindings: unknown): Answer => {
+    const pairs: readonly (readonly [string, unknown])[] = typeof bindings === 'object' && bindings !== null ? Object.entries(bindings) : [];
+    for (const [ref, observation] of pairs) {
       const el = elementOf(ref);
       const why = el === null ? 'the original target is no longer in this document' : typeof observation !== 'string' ? 'the original observation is invalid' : changed(ref, el, observation);
       if (why !== null) return { of: 'error', code: 'stale', text: `${ref} changed since it was read: ${why}` };
     }
-    return snapshot(filter, o);
+    return snapshot(filter, { ...o, bound: new Set(pairs.map(([ref]) => ref)) });
   };
 
   /** The worker's question of the mirror, answered: a snapshot. */
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (a: Answer) => void) => {
     if (typeof m !== 'object' || m === null || !('type' in m)) return false;
-    if (m.type === 'snapshot') sendResponse(observedSnapshot('filter' in m && m.filter === 'all' ? 'all' : 'interactive', { words: got(m, 'plain') === true }, got(m, 'observations')));
+    if (m.type === 'snapshot') sendResponse(observedSnapshot('filter' in m && m.filter === 'all' ? 'all' : 'interactive', { words: got(m, 'plain') === true, whole: got(m, 'whole') === true, find: field(m, 'find') }, got(m, 'observations')));
     else if (m.type === 'watch' && 'selectors' in m) window.postMessage({ briefy: 'watch', selectors: m.selectors }, '*');
     return false;
   });

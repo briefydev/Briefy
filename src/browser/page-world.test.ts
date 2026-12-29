@@ -6,7 +6,7 @@ import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
 import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { Look } from '../drive/hands.js';
+import type { Acted, ActStep, FullLook, Look } from '../drive/hands.js';
 import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
 import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
@@ -828,6 +828,53 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
     ];
   });
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['paid', true], ['shown', true], ['wordy', true], ['late', true]]);
+}, 120_000);
+
+const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <p id="count">0 items</p>
+<label>City <input id="city"></label><button id="ask">Remove</button> <a href="/next">Next</a>
+<div id="track" style="position:relative;width:400px;height:20px;background:#ddd"><div id="thumb" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10" style="position:absolute;left:32px;width:16px;height:20px;background:#333"></div></div></main>`, `window.added = 0;
+document.querySelector('#add').addEventListener('click', () => { window.added += 1; setTimeout(() => { document.querySelector('#count').textContent = window.added + ' items'; }, 300); });
+document.querySelector('#ask').addEventListener('click', () => { document.querySelector('#count').textContent = confirm('Remove all?') ? 'none left' : 'kept'; });
+const thumb = document.querySelector('#thumb'), track = document.querySelector('#track');
+thumb.addEventListener('pointerdown', (e) => { thumb.setPointerCapture(e.pointerId); });
+thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.pointerId)) return; const v = Math.round((e.clientX - track.getBoundingClientRect().left) / 4); thumb.setAttribute('aria-valuenow', String(v)); thumb.style.left = (v * 4 - 8) + 'px'; });`);
+
+onHost('each act of a batch is answered with what the page did, and made once', async () => {
+  const groups = await onStand('page-acts', () => serveApp({ routes: { '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } }), (s, chrome, f) => [['acts', async () => {
+    const { tab, page } = await openedFixture(s, chrome, f.origin, 'acts');
+    try {
+      const seen = async (): Promise<FullLook> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value; };
+      const made = async (does: (ref: (name: string) => string, look: FullLook) => readonly ActStep[]): Promise<Acted> => {
+        const basis = await seen(), did = await tab.act(does((name) => basis.kept.refs.find((r) => r.name === name)?.ref ?? '', basis), basis);
+        if (!did.ok) throw new Error(did.error);
+        return did.value;
+      };
+      const first = await made((ref) => [{ step: 'type', ref: ref('City'), text: 'Lisbon' }, { step: 'click', ref: ref('Add'), expect: '1 items' }, { step: 'click', ref: ref('Dead') }, { step: 'click', ref: ref('Add') }]);
+      expect(first.receipts.map((r) => r.outcome)).toEqual(['changed', 'expected', 'nothing changed']);
+      expect(first.receipts[0]?.note).toContain('its value is "Lisbon" now');
+      expect(await evaluate(chrome, page, 'window.added')).toBe(1);
+      expect(first.look.fields).toContainEqual(expect.objectContaining({ name: 'City', value: 'Lisbon' }));
+
+      const slid = await made((ref, look) => {
+        const box = look.kept.refs.find((r) => r.name === 'Volume')?.box ?? { x: 0, y: 0, w: 0, h: 0 };
+        return [{ step: 'drag', ref: ref('Volume'), to: { x: box.x + box.w / 2 + 120, y: box.y + box.h / 2 } }];
+      });
+      expect(slid.receipts[0]?.note).toMatch(/^its value is "40" now, and it stands at x \d+, y \d+/u);
+
+      const boxed = await made((ref) => [{ step: 'click', ref: ref('Remove') }, { step: 'dialog', answer: 'accept' }, { step: 'click', ref: ref('Add') }]);
+      expect([boxed.receipts.map((r) => r.outcome), boxed.receipts[0]?.events]).toEqual([['changed', 'changed'], [{ kind: 'dialog', type: 'confirm', text: 'Remove all?' }]]);
+      expect(boxed.look.all.some((l) => l.includes('none left'))).toBe(true);
+
+      const found = await tab.look({ find: 'dead' });
+      expect(found.ok ? found.value.kept.refs.map((r) => r.name) : found.error).toEqual(['Dead']);
+
+      const left = await made((ref) => [{ step: 'click', ref: ref('Next') }, { step: 'click', ref: ref('Add') }]);
+      expect([left.receipts.map((r) => r.outcome), left.receipts[0]?.events, left.page.full]).toEqual([['changed'], [{ kind: 'page', url: `${f.origin}/next` }], true]);
+      expect(left.page.lines.join()).toContain('Arrived');
+      return held([['acts', true]]);
+    } finally { tab.close(); }
+  }]]);
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['acts', true]]);
 }, 120_000);
 
 const savePage = fixturePage('Save', `<main>

@@ -19,7 +19,19 @@
 // and run in the page, so it reaches nothing outside itself; types are erased and free.
 
 /** What the runner reads off the mark: the two waits, and the combobox's. */
-type SettleMark = { /** A step that acts begins, named: a scroll and a hover are watched otherwise than a press. */ readonly acting: (step: string) => void; readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null>; readonly options: (el: Element) => Promise<void> };
+type SettleMark = {
+  /** A step that acts begins, named: a scroll and a hover are watched otherwise than a press. */
+  readonly acting: (step: string) => void;
+  /** The browser's own hands made an act, named, since the page was last read. */
+  readonly acted: (step: string) => void;
+  /** Whether anything in the document moved, scrolled or took the focus since the last call. */
+  readonly looked: () => boolean;
+  /** Where the boxes around an element are scrolled to now: a scroll to there is ours, and no answer of the page's. */
+  readonly placed: (el: Element) => void;
+  /** The page moved by most of a view: null, or why it did not move. */
+  readonly scrolled: (dir: 'up' | 'down' | undefined) => string | null;
+  readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null>; readonly options: (el: Element) => Promise<void>;
+};
 
 /** The wire's numbers (`protocol.ts`, on `welcome`): `idleMs` is `IDLE_MS`, `frames` `SETTLE_FRAMES`, `ms`
  *  `SETTLE_MS`, `optionsMs` `OPTIONS_MS`, `answerMs` `ANSWER_MS`. */
@@ -40,15 +52,16 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   let ended: string[] = [];
   /** An act has begun that no wait has followed: a press the browser makes itself splits a batch in two. */
   let owed = false;
-  /** Whether the page has answered the last act. */
-  let answered = false;
+  /** Whether the page has answered the last act, and whether anything moved since it was last read. */
+  let answered = false, stirred = false;
   /** How long the last act is watched for an answer: a scroll is its own, and a menu opens under the pointer at once or
    *  after a small delay. An act before it with no answer yet keeps its own time. */
   const HOVER_MS = 300;
   let watchMs = 0;
+  const watchOf = (step: string): number => (step === 'scroll' ? 0 : step === 'hover' ? Math.min(HOVER_MS, n.answerMs) : n.answerMs);
   const acting = (step: string): void => {
     movedNow();
-    const mine = step === 'scroll' ? 0 : step === 'hover' ? Math.min(HOVER_MS, n.answerMs) : n.answerMs;
+    const mine = watchOf(step);
     watchMs = owed && !answered ? Math.max(watchMs, mine) : mine;
     answered = false;
     if (owed) return;
@@ -70,11 +83,13 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
     }
     open = now;
   };
-  const inflight = (): boolean => open.some((f) => (before === null ? !f.standing : !before.has(f.id)));
+  /** Another document is on its way here: the page stands still until it comes, and has not answered yet. */
+  let leavingTo = 0;
+  const inflight = (): boolean => performance.now() < leavingTo || open.some((f) => (before === null ? !f.standing : !before.has(f.id)));
   /** Who hears a fact, by its kind, or a `busy`. */
   const listeners = new Set<(kind: string) => void>();
   const hear = (kind: string): void => {
-    if (kind === 'route' || kind === 'dialog') answered = true;
+    if (kind === 'route' || kind === 'dialog') answered = stirred = true;
     for (const l of listeners) l(kind);
   };
   window.addEventListener('message', (e) => {
@@ -91,7 +106,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
    *  the callback is a microtask and a frame is asked whether anything moved before one runs. */
   const watchers = new Set<() => void>();
   const tell = (): void => {
-    answered = true;
+    answered = stirred = true;
     for (const w of watchers) w();
   };
   const observer = new MutationObserver(tell);
@@ -102,7 +117,76 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
     return taken;
   };
   /** A field's own value is no mutation: the event it fires is what says that it was filled or ticked. */
-  for (const type of ['input', 'change']) window.addEventListener(type, () => { answered = true; }, true);
+  for (const type of ['input', 'change']) window.addEventListener(type, () => { answered = stirred = true; }, true);
+
+  const navigation: unknown = Reflect.get(window, 'navigation');
+  const goesOut = (e: Event): boolean => {
+    const to: unknown = Reflect.get(e, 'destination');
+    return isRecord(Object(to)) && Reflect.get(Object(to), 'sameDocument') === false && Reflect.get(e, 'downloadRequest') === null && String(Reflect.get(Object(to), 'url')).startsWith('http');
+  };
+  if (navigation instanceof EventTarget) {
+    navigation.addEventListener('navigate', (e) => { if (goesOut(e)) leavingTo = performance.now() + n.answerMs; });
+    for (const type of ['navigateerror', 'navigatesuccess']) navigation.addEventListener(type, () => { leavingTo = 0; });
+  }
+
+  /** What had the focus and what was open when the page was last read, and what was pressed since. */
+  const focused = (): Element | null => {
+    let el = document.activeElement;
+    for (let deeper = el?.shadowRoot?.activeElement ?? null; deeper !== null; deeper = deeper.shadowRoot?.activeElement ?? null) el = deeper;
+    return el;
+  };
+  let focus = focused(), openThen: readonly number[] = [], pressed: Node | null = null;
+  window.addEventListener('mousedown', (e) => { const at = e.composedPath()[0]; pressed = at instanceof Node ? at : null; }, true);
+  /** A press leaves the focus on the control it hit, which says nothing; a field that took it is ready for typing. */
+  const focusMoved = (): boolean => {
+    const now = focused();
+    if (now === focus || now === null || now === document.body) return false;
+    return now.matches('input, textarea, select') || (now instanceof HTMLElement && now.isContentEditable) || pressed === null || !now.contains(pressed);
+  };
+  /** Where each box we scrolled, or were about to, stood. */
+  const stood = new Map<Element, string>();
+  const spot = (el: Element): string => `${String(el.scrollLeft)},${String(el.scrollTop)}`;
+  const page = (): Element => document.scrollingElement ?? document.documentElement;
+  const placed = (el: Element): void => {
+    stood.set(page(), spot(page()));
+    const above = (at: Element): Element | null => { const root = at.getRootNode(); return at.parentElement ?? (root instanceof ShadowRoot ? root.host : null); };
+    for (let up: Element | null = el; up !== null; up = above(up)) stood.set(up, spot(up));
+  };
+  window.addEventListener('scroll', (e) => {
+    const el = e.target instanceof Element ? e.target : page();
+    if (stood.get(el) !== spot(el)) stirred = true;
+  }, true);
+  const looked = (): boolean => {
+    movedNow();
+    const moved = focusMoved(), was = stirred ? true : moved;
+    stirred = false;
+    focus = focused();
+    pressed = null;
+    openThen = open.map((f) => f.id);
+    for (const el of [...stood.keys()]) if (el.isConnected) stood.set(el, spot(el)); else stood.delete(el);
+    return was;
+  };
+  const acted = (step: string): void => {
+    movedNow();
+    if (owed) return;
+    watchMs = watchOf(step);
+    answered = stirred;
+    owed = true;
+    before = new Set(openThen);
+    listening.clear();
+    ended = [];
+  };
+  /** The box that scrolls under the middle of the view, a feed or an app's main pane, else the page; one that moved
+   *  nothing says so. */
+  const HALF = 2, SCROLL_FRACTION = 0.8;
+  const scrolled = (dir: 'up' | 'down' | undefined): string | null => {
+    let el = document.elementFromPoint(window.innerWidth / HALF, window.innerHeight / HALF);
+    while (el !== null && !(/auto|scroll|overlay/u.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight)) el = el.parentElement;
+    const box = el ?? page(), was = box.scrollTop;
+    placed(box);
+    box.scrollBy({ top: (dir === 'up' ? -1 : 1) * Math.min(box.clientHeight, window.innerHeight) * SCROLL_FRACTION, behavior: 'instant' });
+    return box.scrollTop === was ? `scroll ${dir ?? 'down'} moved nothing: the page is at its ${dir === 'up' ? 'top' : 'end'} — scroll {ref} to an element instead` : null;
+  };
 
   /** The page settled by the frame rule, said as the fact the facts script would say `idleMs` later. */
   const settledSaid = (since: number): void => {
@@ -202,6 +286,10 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
 
   const mark: SettleMark = {
     acting,
+    acted,
+    looked,
+    placed,
+    scrolled,
     settled: (ms) => waiting({ ms, hushMs: n.ms, frames: n.frames, what: 'idle' }),
     quiet: (ms) => waiting({ ms, hushMs: n.idleMs, frames: 0, what: 'quiet' }),
     options,
