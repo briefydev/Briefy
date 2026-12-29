@@ -24,8 +24,9 @@ type SettleMark = {
   readonly acting: (step: string) => void;
   /** The browser's own hands made an act, named, since the page was last read. */
   readonly acted: (step: string) => void;
-  /** Whether anything in the document moved, scrolled or took the focus since the last call. */
-  readonly looked: () => boolean;
+  /** What moved since the last call: its `place` (a scroll, the focus, a field's value, a route, a dialog), or only its
+   *  `content`, which a clock does too; null for nothing. */
+  readonly looked: () => 'place' | 'content' | null;
   /** Where the boxes around an element are scrolled to now: a scroll to there is ours, and no answer of the page's. */
   readonly placed: (el: Element) => void;
   /** The page moved by most of a view: null, or why it did not move. */
@@ -53,7 +54,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   /** An act has begun that no wait has followed: a press the browser makes itself splits a batch in two. */
   let owed = false;
   /** Whether the page has answered the last act, and whether anything moved since it was last read. */
-  let answered = false, stirred = false;
+  let answered = false, stirred = false, shifted = false;
   /** How long the last act is watched for an answer: a scroll is its own, and a menu opens under the pointer at once or
    *  after a small delay. An act before it with no answer yet keeps its own time. */
   const HOVER_MS = 300;
@@ -89,7 +90,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   /** Who hears a fact, by its kind, or a `busy`. */
   const listeners = new Set<(kind: string) => void>();
   const hear = (kind: string): void => {
-    if (kind === 'route' || kind === 'dialog') answered = stirred = true;
+    if (kind === 'route' || kind === 'dialog') answered = shifted = true;
     for (const l of listeners) l(kind);
   };
   window.addEventListener('message', (e) => {
@@ -117,7 +118,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
     return taken;
   };
   /** A field's own value is no mutation: the event it fires is what says that it was filled or ticked. */
-  for (const type of ['input', 'change']) window.addEventListener(type, () => { answered = stirred = true; }, true);
+  for (const type of ['input', 'change']) window.addEventListener(type, () => { answered = shifted = true; }, true);
 
   const navigation: unknown = Reflect.get(window, 'navigation');
   const goesOut = (e: Event): boolean => {
@@ -154,12 +155,12 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   };
   window.addEventListener('scroll', (e) => {
     const el = e.target instanceof Element ? e.target : page();
-    if (stood.get(el) !== spot(el)) stirred = true;
+    if (stood.get(el) !== spot(el)) shifted = true;
   }, true);
-  const looked = (): boolean => {
+  const looked = (): 'place' | 'content' | null => {
     movedNow();
-    const moved = focusMoved(), was = stirred ? true : moved;
-    stirred = false;
+    const was = focusMoved() || shifted ? 'place' : stirred ? 'content' : null;
+    stirred = shifted = false;
     focus = focused();
     pressed = null;
     openThen = open.map((f) => f.id);
@@ -170,7 +171,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
     movedNow();
     if (owed) return;
     watchMs = watchOf(step);
-    answered = stirred;
+    answered = stirred || shifted;
     owed = true;
     before = new Set(openThen);
     listening.clear();

@@ -2,7 +2,8 @@
 // a "Sign in with Google" window — takes the hands to it once the batch that opened it is over, and a tab that closes
 // under them — the popup done with its sign-in — takes them back to the one that opened it. What moved is said, for the
 // validator and the next plan.
-import type { Ears } from './read.js';
+import { isBlank } from './protocol.js';
+import { landedOn, settled, type Ears } from './read.js';
 
 type Place = { readonly tabId: number; readonly url: string };
 
@@ -14,6 +15,19 @@ export type Follow = {
   /** The tab to come back to when the one the hands are on has closed, if any. */
   readonly back: () => Place | null;
   readonly off: () => void;
+};
+
+/** Where a tab that a page opened came to once it has loaded, or null when it did not say in `ms`: it stands at a blank
+ *  address until its own is committed. */
+export const arrived = async (ears: Ears, to: Place, o: { readonly ms: number; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
+  const until = Date.now() + o.ms;
+  let quiet = true, from = 0, url = '';
+  while (quiet && isBlank(url)) {
+    quiet = await settled(ears, to.tabId, { from, ms: until - Date.now(), routed: false, signal: o.signal });
+    from = ears.heard.length;
+    url = landedOn(ears, to.tabId, to.url);
+  }
+  return isBlank(url) ? null : url;
 };
 
 export const createFollow = (ears: Ears, first: number): Follow => {
