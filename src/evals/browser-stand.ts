@@ -36,14 +36,14 @@ const HOSTS_DIR = 'NativeMessagingHosts';
 
 /** What an eval may put on the link beyond the stand's own: a front door for the side panel (T10, E103) — and
  *  on the Chrome's launch (E116: a resolver rule, so a fixture on loopback answers under a host of its own). */
-export type StandOptions = Pick<BrowserDeps, 'front'> & { readonly args?: readonly string[] };
+export type StandOptions = Pick<BrowserDeps, 'front'> & { readonly args?: readonly string[]; /** A build of the extension other than this checkout's. */ readonly extension?: string };
 
 /** The extension built, the stand up, and a Chrome up with the extension and the stand's host registered in its
  *  profile — the extension pairs itself from there (T33), and `pairedWithin` says how long it took. */
 const browserUp = async (evalId: string, o: StandOptions = {}): Promise<{ readonly chrome: Chrome; readonly s: Stand & { readonly first: First } }> => {
   execFileSync(process.execPath, ['scripts/extension.mjs'], { stdio: 'ignore' });
   const s = await standUp(evalId, o);
-  const chrome = await launchChrome(EXTENSION, write, { isolatedHost: true, prepare: (profile) => s.register(join(profile, HOSTS_DIR)), ...(o.args === undefined ? {} : { args: o.args }) });
+  const chrome = await launchChrome(o.extension ?? EXTENSION, write, { isolatedHost: true, prepare: (profile) => s.register(join(profile, HOSTS_DIR)), ...(o.args === undefined ? {} : { args: o.args }) });
   if (!chrome.ok) {
     await s.link().stop();
     await s.close();

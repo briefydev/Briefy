@@ -8,8 +8,9 @@
 import { z } from 'zod';
 import { goalsFor as goalsOnBackend, type GoalDeps, type Goals } from '../browser/goals.js';
 import type { Once } from '../harness/answerer.js';
+import { olderSaid, type Connection } from '../browser/older.js';
 import type { Page } from '../browser/read.js';
-import { err, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import type { Outcome } from '../drive/drive.js';
 import { captionOf } from '../drive/plan.js';
 import { chatHands, handsSeed } from './hands.js';
@@ -41,7 +42,7 @@ const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void)
 /** The front's own caller (T42): the tab its reads and goals run in. */
 const FRONT_CALLER = 'front';
 
-const goalsFor = (ctx: ToolContext, worker?: WorkerDrive, turn?: TurnTook): Goals => goalsOnBackend({ ...(turn === undefined ? {} : { took: turn.add }), converse: worker?.converse, ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
+const goalsFor = (ctx: ToolContext, worker?: WorkerDrive, turn?: TurnTook, tooOld?: GoalDeps['tooOld']): Goals => goalsOnBackend({ ...(turn === undefined ? {} : { took: turn.add }), converse: worker?.converse, tooOld, ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
 
 const ONE_OF = 'browser takes one of read, do or check';
 
@@ -60,9 +61,15 @@ export const browser = defineTool({
     if (named !== 1) return err(ONE_OF);
     if (input.read !== undefined) return goals.read(input.read, input.from);
     const turn = tookInTurn(ctx);
-    return chatHands(ctx, (worker) => {
-      const driven = goalsFor(ctx, worker, turn);
+    const from: Connection[] = [];
+    const drive = (talks?: true): Promise<Result<Outcome, string>> => chatHands(ctx, (worker) => {
+      const driven = goalsFor(ctx, worker, turn, (older) => { from.push(older); });
       return input.do === undefined ? driven.check(input.check ?? '', input.url) : driven.do(input.do, input.url, { show: input.show === true, earlier: turn.all, ...(input.reads === true ? { reads: true as const } : {}), ...(ctx.turnLine === undefined || ctx.turnLine === '' ? {} : { said: ctx.turnLine }) });
-    }, true);
+    }, talks);
+    const held = await drive(true), [older] = from;
+    // Nothing ran: a conversation has nobody who plans the earlier way, and a browse worker does.
+    if (older === undefined) return held;
+    const planned = await drive();
+    return planned.ok ? ok(olderSaid(older, planned.value)) : planned;
   },
 });

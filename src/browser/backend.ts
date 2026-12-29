@@ -20,6 +20,7 @@ import type { Config } from '../core/config.js';
 import { NO_CHROME, type OwnChrome } from './backend-chrome.js';
 import type { Answer, Asked, Fact } from './protocol.js';
 import { linkVersion } from './link-version.js';
+import type { Connection } from './older.js';
 
 /** What every backend implements: the calls, and the facts. */
 export type Backend = {
@@ -30,6 +31,9 @@ export type Backend = {
   /** Where the last call ran, for the line that says so: '' in the user's own browser through the extension,
    *  else the words. A backend that is one Chrome and nothing else — the link itself, a test's — has no word to say. */
   readonly where?: () => string;
+  /** The browser this caller's calls go to now, where its extension is too old to say what an act changed; null where
+   *  it can. A backend that is one Chrome and nothing else leaves it out. */
+  readonly older?: () => Promise<Result<Connection | null, string>>;
 };
 
 /** The caller's question with options: a worker's ask channel, the front's question — or none, for a caller with
@@ -133,10 +137,10 @@ const backendsOn = (d: BackendDeps): Backends => {
   };
   /** The own Chrome, for a caller allowed it. */
   const ownChrome = (): Result<OwnChrome, string> => (d.own === null ? err(NO_CHROME) : ok(d.own));
-  type Picked = { readonly ask: Backend['ask']; readonly at: string; readonly release?: Backend['release'] };
+  type Picked = { readonly ask: Backend['ask']; readonly at: string; readonly older?: Connection | null; readonly release?: Backend['release'] };
   const fromExtension = (ext: BrowserLink): Picked => {
-    const version = linkVersion();
-    return { ask: ext.ask, at: '', release: async (tabId) => {
+    const version = linkVersion(), on = ext.connection();
+    return { ask: ext.ask, at: '', older: on?.acts === false ? on : null, release: async (tabId) => {
       // A tab number from an earlier connection must never address its replacement.
       if (version === linkVersion()) await ext.ask({ type: 'press', tabId });
     } };
@@ -238,6 +242,11 @@ const backendsOn = (d: BackendDeps): Backends => {
           };
         },
         where: () => where,
+        older: async () => {
+          if (stopped()) return err(STOPPED);
+          const picked = await pick();
+          return picked.ok ? ok(picked.value.older ?? null) : picked;
+        },
       };
     },
     open: async () => {

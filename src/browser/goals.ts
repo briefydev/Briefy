@@ -22,6 +22,7 @@ import type { Zoom } from '../harness/answerer.js';
 import { backendFor } from './backend.js';
 import type { EyeSeed } from './eye.js';
 import { openTab, type Secrets } from './execute.js';
+import { UNSENT, type Connection } from './older.js';
 import { keptPicture } from './pixels.js';
 import { forgetScreenshot, inTurn, keepScreenshot, landed, landedAt, readable, readPage, TURN_STOPPED, type Page } from './read.js';
 import { replayOn } from './record-net.js';
@@ -42,6 +43,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly link: () => Backend | null;
   /** Opens the conversation a goal is held in; absent, the goal is planned as before. */
   readonly converse?: WorkerDrive['converse'] | undefined;
+  /** Told that a goal to be held in a conversation did not begin, as its browser's extension is too old for one. */
+  readonly tooOld?: ((from: Connection) => void) | undefined;
   readonly mode: string;
   /** Who is asking (T42): the front, a task by its id, a replay — each on a tab of its own and in a lane of its
    *  own; '' for a caller with no name, who shares the nameless tab. */
@@ -182,7 +185,15 @@ export const goalsOn = (d: GoalDeps): Goals => {
       landed(caller, o.at ?? '');
       return whereSaid(link, endedSaid(o));
     };
-    return inTurn(caller, () => {
+    return inTurn(caller, async () => {
+      // Asked as the goal gets its turn: another browser may have been brought to the front while it waited.
+      const older = d.converse === undefined ? ok(null) : await link.older?.() ?? ok(null);
+      if (!older.ok) return older;
+      if (older.value !== null) {
+        d.log(`browser: the extension in ${older.value.browser === '' ? 'this browser' : older.value.browser} is older, so the goal is planned the earlier way`);
+        d.tooOld?.(older.value);
+        return err(UNSENT);
+      }
       forgetScreenshot(caller);
       keep = keepScreenshot(caller);
       const deps = { ...d, ...(acted === undefined ? {} : { acted }), open, words: BROWSER_WORDS };

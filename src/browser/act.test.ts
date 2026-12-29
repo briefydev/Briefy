@@ -5,6 +5,7 @@ import type { ActStep, Acted, FullLook } from '../drive/hands.js';
 import type { RunStep } from '../drive/plan.js';
 import type { Reading } from '../drive/acts.js';
 import { tabActs, type ActDeps } from './act.js';
+import { UNSENT } from './older.js';
 import type { Answer, Ref } from './protocol.js';
 
 type RunAnswer = Extract<Answer, { of: 'run' }>;
@@ -79,13 +80,18 @@ describe('a batch of acts', () => {
 
   it('tells an act refused before its input from one that broke off after it', async () => {
     const refused: RunAnswer = { ...RAN, done: 0, error: 'step 1 click: it is covered' };
-    const ends = async (doc: string | null, answer: RunAnswer | string): Promise<readonly string[]> => outcomes((await acted({ ...START, doc }, [press('Save'), press('Delete')], { does: [[{ ...START, doc }, answer]] })).did);
-    expect(await ends('one', refused)).toEqual(['failed']);
-    expect(await ends('one', { ...refused, sent: true })).toEqual(['unknown']);
-    expect(await ends('one', 'the link closed')).toEqual(['unknown']);
-    // An older extension cannot say whether its input went out.
-    expect(await ends(null, refused)).toEqual(['unknown']);
-    expect(await ends(null, { ...refused, needsObservation: true })).toEqual(['failed']);
+    const ends = async (answer: RunAnswer | string): Promise<readonly string[]> => outcomes((await acted(START, [press('Save'), press('Delete')], { does: [[START, answer]] })).did);
+    expect(await ends(refused)).toEqual(['failed']);
+    expect(await ends({ ...refused, sent: true })).toEqual(['unknown']);
+    expect(await ends('the link closed')).toEqual(['unknown']);
+  });
+
+  it('sends nothing to a page that names no document, which cannot say what an act changed', async () => {
+    const older = { ...START, doc: null }, { did, sent } = await acted(older, [press('Save'), press('Delete')]);
+    expect([did.receipts, sent]).toMatchObject([[{ outcome: 'failed', why: UNSENT }], []]);
+    // The page may be another browser's by the time the next act is due.
+    const moved = await acted(START, [press('Save'), press('Delete')], { does: [[{ ...older, lines: ['Delete'] }, RAN]] });
+    expect([moved.did.receipts.at(-1), moved.sent.length]).toMatchObject([{ why: UNSENT }, 1]);
   });
 
   it('keeps its receipts when the browser goes, and says why it went', async () => {
