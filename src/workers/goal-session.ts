@@ -8,6 +8,7 @@ import type { Store } from '../memory/store.js';
 import { ON_THE_PLAN } from '../providers/claude-binary.js';
 import { claudeChatProvider } from '../providers/claude-chat.js';
 import { claudeAccount } from '../providers/claude-status.js';
+import { costUsd } from '../providers/models.js';
 import { codexThreadProvider } from '../providers/codex-thread.js';
 import { EMPTY_USAGE, type Dispatch, type Effort, type Provider, type StreamEvent } from '../providers/types.js';
 import { codexBilling } from './openai-plan.js';
@@ -30,7 +31,7 @@ export type GoalSessions = {
 
 /** The sign-in of the user's own CLI. The same CLI on a key is a worker of its own, whose key a worker's proxy holds. */
 const ON_THE_LOGIN = 'claude-code';
-/** Its goals are booked as the plan's, so one that a key pays for is not held here. */
+/** Held here on the user's plan alone. */
 const ON_BRIEFYS_TOKEN = 'codex';
 
 type Used = Parameters<Store['addUsage']>[0];
@@ -41,6 +42,9 @@ const usedBy = (end: StreamEvent | null): Pick<Used, 'model' | 'costUsd' | 'inpu
   const seen = end?.usageObservation ?? UNSAID;
   return { ...(seen.usage ?? UNSAID.usage), costUsd: 0, model: seen.model ?? '' };
 };
+
+/** What a turn cost where a key may have paid for a part of it, at the model's price. */
+const onKey = (used: ReturnType<typeof usedBy>, asked: string | null): ReturnType<typeof usedBy> => ({ ...used, costUsd: costUsd((used.model ?? '') === '' ? asked ?? '' : used.model ?? '', used) ?? 0 });
 
 /** A task's goal is the task's own spend, on its worker's plan. */
 const bookedTo = (goal: For): Pick<Used, 'taskId' | 'workerId' | 'path' | 'role'> => 'task' in goal
@@ -145,13 +149,15 @@ export const goalSessions = (d: Deps): GoalSessions => {
       const { signal, adapter, model, effort } = goal, own = adapter === ON_THE_LOGIN, waits = own && !('task' in goal);
       const unbooked: string[] = [];
       const book = (end: StreamEvent | null): void => {
-        const saved = d.store.addUsage({ ...bookedTo(goal), ...usedBy(end), askedModel: model });
+        const used = usedBy(end), saved = d.store.addUsage({ ...bookedTo(goal), ...(own || onPlan() ? used : onKey(used, model)), askedModel: model });
         if (!saved.ok) unbooked.push(`cannot count the goal's usage: ${saved.error.message}`);
       };
       const held: Held[] = [];
       const converse: NonNullable<WorkerDrive['converse']> = async (tool) => {
         const binary = own ? d.binary() : null;
         if (own && binary === null) return err('the CLI that drives a browser goal is not installed any more');
+        // Asked again as it opens: the user may have left the plan since the goal was taken.
+        if (!own && !onPlan()) return err('your plan no longer pays for Codex, so this goal did not start. Send it again to run it on your key');
         const place = { adapter, model, effort, binary, cwd: d.cwd };
         const waited = waits && binary !== null ? await spare.take(keyOf(place, tool), () => account(binary)) : null;
         const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, waited, o) })));
