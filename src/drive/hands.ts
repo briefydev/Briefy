@@ -75,7 +75,7 @@ export type Receipt = Outcome & { readonly step: ActStep; readonly events: reado
 /** A look with every visible text and control value on the screen in `all`, uncut, its frames and open shadow roots
  *  among them and never what a password field holds: what code checks a claim against. `kept.lines` is what the reader
  *  is shown. `fields` is every one of them that holds a value or is typed into, none left out. */
-export type FullLook = Look & { readonly all: readonly string[]; readonly fields: readonly Field[] };
+export type FullLook = Look & { readonly all: readonly string[]; readonly fields: readonly Field[]; /** The browser's error page, or one nothing can be read of: the lines are Briefy's word on it. */ readonly unread?: true };
 
 /** A batch's answer. It stops at a `failed`, a `held`, an `unknown` that broke off, a `not as expected`, a press with
  *  `nothing changed`, another document or tab, and a dialog: the steps after the last receipt were not run. `page` is
