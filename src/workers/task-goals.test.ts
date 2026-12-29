@@ -1,4 +1,5 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
+import * as backends from '../browser/backend.js';
 import * as browserGoals from '../browser/goals.js';
 import type { GoalDeps, Goals } from '../browser/goals.js';
 import type { Connection } from '../browser/older.js';
@@ -23,12 +24,13 @@ const scripted = (moves: readonly object[], told: string[] = []): NonNullable<Wo
   told.push(text);
   return moves[told.length - 1] ?? { steps: [], stuck: 'the script ran out' };
 });
-/** The browsers of tasks whose worker runs on `adapter`, with sessions that take the one on the user's plan. */
-const browsersWith = (converse: NonNullable<WorkerDrive['converse']>, adapter = 'claude-code'): { readonly browsers: Browsers; readonly asked: Asked[] } => {
+/** The browsers of tasks whose worker runs on `adapter`, with sessions that take the one on the user's plan; `ended`: a
+ *  session let go of its goal. */
+const browsersWith = (converse: NonNullable<WorkerDrive['converse']>, adapter = 'claude-code', ended: () => void = () => undefined): { readonly browsers: Browsers; readonly asked: Asked[] } => {
   const asked: Asked[] = [];
   const browsers = createBrowsers({
     taskOf: () => ({ brief: 'check the shop', mode: 'implement', workerId: `${adapter}-3`, adapter, model: 'chosen' }), shotsFor: () => '', seed: seedOn('auto-edits'),
-    own: { effort: () => 'low', sessions: { takes: (id) => id === 'claude-code', hold: (goal, work) => { asked.push(goal); return work({ ...workerDrive(), converse }); } } },
+    own: { effort: () => 'low', sessions: { takes: (id) => id === 'claude-code', hold: (goal, work) => { asked.push(goal); return work({ ...workerDrive(), converse }).finally(ended); } } },
   });
   onTestFinished(() => browsers.closeAll());
   return { browsers, asked };
@@ -65,12 +67,15 @@ it('a worker on a key or another CLI plans its goals in its own turns, as before
   }
 });
 
-it('a goal in a browser with an older extension goes on in the worker’s own turns', async () => {
-  const older: Connection = { browser: 'Brave', started: undefined, acts: false, downloads: false };
-  goalsAre((seed) => { if (seed.converse === undefined) return byWorker(seed); seed.tooOld?.(older); return Promise.resolve(err('nothing was sent')); });
-  const { browsers, asked } = browsersWith(scripted([]));
-  expect(textOf(await call(browsers, { goal: 'add milk' }))).toContain('plan this page');
-  expect(asked).toHaveLength(1);
+it('a goal in a browser with an older extension goes on in the worker’s own turns, with nothing asked of the browser before', async () => {
+  const older: Connection = { browser: 'Brave', started: undefined, acts: false, downloads: false }, converse = vi.fn(scripted([]));
+  const ask = vi.fn(() => Promise.resolve(err('no page here'))), before: number[] = [];
+  const spy = vi.spyOn(backends, 'backendFor').mockReturnValue({ ask, onFact: () => () => undefined, older: () => Promise.resolve(ok(older)) });
+  onTestFinished(() => { spy.mockRestore(); });
+  const { browsers } = browsersWith(converse, 'claude-code', () => { before.push(ask.mock.calls.length); });
+  expect(textOf(await call(browsers, { goal: 'add milk', url: 'https://shop.example/' }))).toContain('no page here');
+  expect([before, converse.mock.calls.length]).toEqual([[0], 0]);
+  expect(ask).toHaveBeenCalled();
 });
 
 it('a goal hears what earlier goals of its task did, and nothing of another task’s or of one that ended', async () => {
