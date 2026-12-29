@@ -4,12 +4,14 @@ import type { ToPanel } from '../src/browser/protocol.js';
 import type { Line, Lines } from './panel-lines.js';
 import type { Stop } from './panel-stop.js';
 
-type Sent = { readonly ref: string; readonly input: string; readonly reply: Line; turnId?: string; /** The connection it went out on is gone. */ cut?: true; /** The card it waits on, and since when. */ asked?: { readonly id: string; readonly at: number } };
+type Sent = { readonly ref: string; readonly input: string; readonly reply: Line; /** The connection it went out on is gone. */ cut?: true; /** The card it waits on, and since when. */ asked?: { readonly id: string; readonly at: number } };
 type Options = { readonly lines: Lines; readonly stop: Stop; /** Who answers, as the model's list names them. */ readonly agent: () => string | undefined; /** Whether a turn is under way. */ readonly busy: () => boolean };
 
 export type Sents = {
   /** Draws the line and gives the name it goes out under. */
   readonly send: (input: string) => string;
+  /** The lines the session kept: the turn of one may still begin. */
+  readonly adopt: (kept: readonly Line[]) => void;
   readonly begins: (ref: string, turnId: string) => void;
   /** The reply of the line a begun turn answers, or null where the user sent none like it here. */
   readonly takes: (m: Extract<ToPanel, { type: 'turn' }>) => Line | null;
@@ -33,7 +35,7 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
   const waiting = (): readonly Sent[] => sents.filter((s) => s.cut !== true);
   const redraw = (): void => {
     for (const [i, s] of waiting().entries()) {
-      const behind = i > 0 || (busy() && s.turnId === undefined);
+      const behind = i > 0 || (busy() && s.reply.turnId === undefined);
       if (s.reply.behind === behind) continue;
       s.reply.behind = behind;
       lines.redraw(s.reply);
@@ -46,32 +48,35 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
   };
   const over = (s: Sent, why?: string): void => {
     drop(s);
-    if (s.turnId !== undefined) stop.ended(s.turnId);
+    if (s.reply.turnId !== undefined) stop.ended(s.reply.turnId);
     s.reply.open = false;
     if (why !== undefined) s.reply.text = `Not sent: ${why}`;
     lines.redraw(s.reply);
     redraw();
   };
+  /** One whose turn came on a connection before this. */
+  const byTurn = (m: Extract<ToPanel, { type: 'turn' }>): Sent | undefined => sents.find((s) => s.reply.turnId === m.turnId && s.input === m.input);
   const byRef = (ref: string | undefined): Sent | undefined => sents.find((s) => s.ref === ref);
   return {
     send: (input) => {
       const ref = crypto.randomUUID(), by = isCommand(input) ? undefined : agent();
-      const reply: Line = { who: 'briefy', text: '', open: true, sent: true, behind: busy() || waiting().length > 0, since: Date.now(), ...(by === undefined ? {} : { by }) };
+      const reply: Line = { who: 'briefy', text: '', open: true, sent: { ref, input }, behind: busy() || waiting().length > 0, since: Date.now(), ...(by === undefined ? {} : { by }) };
       lines.push({ who: 'you', text: input });
       lines.push(reply);
       sents.push({ ref, input, reply });
       return ref;
     },
+    adopt: (kept) => { sents = [...kept.flatMap((reply): Sent[] => (reply.sent === undefined ? [] : [{ ...reply.sent, reply, cut: true }])), ...sents]; },
     begins: (ref, turnId) => {
       named = true;
       const s = byRef(ref);
       if (s === undefined || s.cut === true) return;
-      s.turnId = turnId;
+      s.reply.turnId = turnId;
       stop.runs(turnId, s.input);
       redraw();
     },
     takes: (m) => {
-      const s = m.ref !== undefined ? byRef(m.ref) : m.kind === 'event' ? undefined : waiting().find((x) => x.turnId === undefined && x.input === m.input);
+      const s = m.kind === 'event' ? undefined : byRef(m.ref) ?? byTurn(m) ?? (m.ref === undefined ? waiting().find((x) => x.reply.turnId === undefined && x.input === m.input) : undefined);
       if (s === undefined) return null;
       drop(s);
       s.reply.open = true;

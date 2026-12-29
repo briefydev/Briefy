@@ -9,7 +9,7 @@ import { isRecord, made, must } from './page.js';
 import { stepsBox, type Step, type Steps } from './panel-steps.js';
 import { replyIn, type Reply } from './reply.js';
 
-export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; turnId?: string; open?: boolean; /** Its turn has not begun; `behind`: another is before it; `asks`: a card holds it up. */ sent?: true; behind?: boolean; asks?: true; /** Who answers it, and since when it is waited for. */ by?: string; since?: number; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; /** Taken down with nobody's answer. */ closed?: true; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
+export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; turnId?: string; open?: boolean; /** The line sent whose turn has not begun, and its name; `behind`: another is before it; `asks`: a card holds it up. */ sent?: { readonly ref: string; readonly input: string }; behind?: boolean; asks?: true; /** Who answers it, and since when it is waited for. */ by?: string; since?: number; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; /** Taken down with nobody's answer. */ closed?: true; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
 
 /** How much a session keeps: a day's chat, not a log. */
 const SCROLLBACK_LINES = 400;
@@ -32,8 +32,8 @@ export type Lines = {
   readonly redraw: (line: Line) => void;
   /** Every reply still open is closed, but for those whose turn has not begun. */
   readonly closeAll: () => void;
-  /** What the session kept, drawn again. */
-  readonly restore: () => Promise<void>;
+  /** What the session kept, drawn again; gives the lines. */
+  readonly restore: () => Promise<readonly Line[]>;
 };
 
 /** A line's place on the page; a reply is drawn on from where it was. */
@@ -46,7 +46,7 @@ const newlyDrawn = (line: Line): Drawn => {
   return line.who === 'briefy' ? { node, reply: replyIn(node), steps: stepsBox() } : { node };
 };
 
-const courseOf = (line: Line): Parameters<Steps['draw']>[0] => ({ steps: line.steps ?? [], now: line.now ?? '', open: line.open === true, worded: line.text !== '', sent: line.sent === true, behind: line.behind === true, asks: line.asks === true, by: line.by, since: line.since });
+const courseOf = (line: Line): Parameters<Steps['draw']>[0] => ({ steps: line.steps ?? [], now: line.now ?? '', open: line.open === true, worded: line.text !== '', sent: line.sent !== undefined, behind: line.behind === true, asks: line.asks === true, by: line.by, since: line.since });
 
 export const installLines = ({ onAnswer, onGone }: Said): Lines => {
   const main = must('lines');
@@ -173,10 +173,11 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     if (atBottom()) main.scrollTop = main.scrollHeight;
     keep(line);
   };
-  const restore = async (): Promise<void> => {
+  const restore = async (): Promise<readonly Line[]> => {
     const got: unknown = await chrome.storage.session.get(KEEP);
     const kept = isRecord(got) ? got[KEEP] : null;
     for (const line of Array.isArray(kept) ? kept.filter(isLine) : []) add({ ...line, open: false });
+    return [...lines];
   };
   return {
     push: (line, before) => { announce(line, add(line, before)); },
@@ -184,7 +185,7 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     holding: (callId) => lines.findLast((l) => l.steps?.some((s) => s.callId === callId) === true) ?? null,
     redraw,
     closeAll: () => {
-      for (const l of lines.filter((one) => one.open === true && one.sent !== true)) {
+      for (const l of lines.filter((one) => one.open === true && one.sent === undefined)) {
         l.open = false;
         redraw(l);
       }

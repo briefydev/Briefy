@@ -621,15 +621,30 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       late.emit({ type: 'turn.delta', turnId: 'l1', text: 'Hi.', ...fromDaemon });
       late.emit(turnDone('l1'));
       await shows(['joo', 'You chose: Use it', 'Hi.', 'joo', 'Starting Cursor']);
-      // Stop reaches a turn that has not begun, and a line that is over with none leaves nothing running.
+      // A line whose turn began only on the next connection is taken up again, and not drawn a second time.
       await untilMs(() => refs().length === 2, SETTLE_MS);
       begins('l2', 1);
       await panel.until(`document.querySelector('#stop').checkVisibility()`);
+      const token = await panel.read(`chrome.storage.local.get('token').then((kept) => kept.token)`), pairs = (as: unknown): Promise<unknown> => panel.read(`chrome.storage.local.set({ token: ${JSON.stringify(as)} }).then(() => true)`);
+      await pairs('another');
+      await panel.until(`!document.querySelector('#model').checkVisibility()`);
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo']);
+      await pairs(token);
+      await panel.until(`document.querySelector('#model').checkVisibility()`);
+      late.emit({ type: 'turn.started', turnId: 'l2', kind: 'chat', input: 'joo', ...fromDaemon });
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo', 'Waiting for Cursor']);
+      late.emit(turnDone('l2'));
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo']);
+      // Stop reaches a turn that has not begun, and a line that is over with none leaves nothing running.
+      await say('more');
+      await untilMs(() => refs().length === 3, SETTLE_MS);
+      begins('l3', 2);
+      await panel.until(`document.querySelector('#stop').checkVisibility()`);
       await panel.read(`document.querySelector('#stop').click()`);
       await untilMs(() => late.calls.some((c) => c.method === 'turn.cancel'), SETTLE_MS);
-      expect(late.calls.findLast((c) => c.method === 'turn.cancel')?.params).toEqual({ turnId: 'l2' });
+      expect(late.calls.findLast((c) => c.method === 'turn.cancel')?.params).toEqual({ turnId: 'l3' });
       answer();
-      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo']);
+      await shows(['joo', 'You chose: Use it', 'Hi.', 'joo', 'more']);
       expect(await panel.read(`document.querySelector('#send').checkVisibility()`)).toBe(true);
       await panel.close();
       front = ok(daemon.client);

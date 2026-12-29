@@ -319,6 +319,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 void lines
   .restore()
+  .then((kept) => { sents.adopt(kept); })
   .then(async () => chrome.storage.session.get('context'))
   .then((got: unknown) => {
     named = isRecord(got) && isNamed(got['context']) ? got['context'] : null;

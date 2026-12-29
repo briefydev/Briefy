@@ -35,6 +35,8 @@ const under = async (act: Act = (steps) => actedAs(steps.map((s) => did(s))), o:
   if (!opened.ok) throw new Error(opened.error);
   return { told, job, hands: opened.value };
 };
+/** The states of the steps after the one that opened the page. */
+const statesOf = (told: readonly Job[]): readonly string[] => (told.at(-1)?.steps ?? []).slice(1).map((s) => s.state);
 const said = (j: Job | undefined): readonly string[] => (j?.steps ?? []).map((s) => [`${s.state}: ${s.did} ${s.what}`.trim(), ...(s.note === undefined ? [] : [s.note])].join(' | '));
 const endedAs = (how: 'reached' | 'not reached'): Parameters<JobView['ended']>[0] => ok(outcomeOf({ done: how === 'reached', line: '', findings: [], turns: 1, usd: 0, ms: 1, why: '', clock: goalClock().read() }));
 
@@ -89,7 +91,7 @@ describe('a browser goal as it goes', () => {
     const press: ActStep = { step: 'click', ref: 'e2' };
     const { told, hands } = await under(() => actedAs([did(press, { outcome: 'unknown', why: 'the page went' })]));
     await hands.act([press, { step: 'dialog', answer: 'accept' }, press], lookAt());
-    expect((told.at(-1)?.steps ?? []).slice(1).map((s) => s.state)).toEqual(['unknown', 'unknown']);
+    expect(statesOf(told)).toEqual(['unknown', 'unknown']);
   });
 
   it('leaves every step of a script in doubt whose result never came', async () => {
@@ -97,7 +99,7 @@ describe('a browser goal as it goes', () => {
     const lost = jobOn({ tell: (j) => told.push(j), hide: (text) => text }, { start: START, theirs: () => true });
     const opened = await lost.open(() => Promise.resolve(ok({ ...hands, run: () => Promise.resolve(err('the browser went away')) })));
     if (opened.ok) await opened.value.run([{ step: 'click', ref: 'e2' }, { step: 'click', ref: 'e3' }], lookAt());
-    expect((told.at(-1)?.steps ?? []).slice(1).map((s) => s.state)).toEqual(['unknown', 'unknown']);
+    expect(statesOf(told)).toEqual(['unknown', 'unknown']);
   });
 
   it('never says what went into a password field, a kept login or a secret Briefy knows', async () => {
