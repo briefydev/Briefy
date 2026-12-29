@@ -82,6 +82,16 @@ describe('a browser that goes away under a goal', () => {
     expect(await a.backend.ask(PRESS)).toMatchObject({ ok: true, value: { done: 1 } });
   });
 
+  it('is waited for by a question to the page, which releases no act', async () => {
+    const a = await away(), question: Asked = { type: 'cdp', tabId: TAB, method: 'Runtime.evaluate', params: {} };
+    a.during('cdp', () => { a.go(); setTimeout(a.come, 0); });
+    expect((await a.backend.ask(question, { looks: true })).ok).toBe(true);
+    // Neither the same call without that word nor an act goes out before the page was read.
+    expect((await a.backend.ask(question)).ok).toBe(false);
+    expect(await a.backend.ask(PRESS)).toMatchObject({ value: { done: 0 } });
+    expect(a.asked).toEqual(['Brave: cdp', 'Brave: cdp']);
+  });
+
   it('ends the wait where it stays away, once for all calls, and no window of Briefy’s own is opened', async () => {
     const a = await away({}, 1);
     a.go();

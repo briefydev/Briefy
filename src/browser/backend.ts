@@ -21,11 +21,11 @@ import { NO_CHROME, type OwnChrome } from './backend-chrome.js';
 import type { Answer, Asked, Fact } from './protocol.js';
 import { linkVersion, workIn, workOver } from './link-version.js';
 import type { Connection } from './older.js';
-import { onTab, tieOn, type TabCall } from './tied.js';
+import { onTab, tieOn, type AskOptions, type TabCall } from './tied.js';
 
 /** What every backend implements: the calls, and the facts. */
 export type Backend = {
-  readonly ask: (call: Asked, o?: { readonly extraMs?: number }) => Promise<Result<Answer, string>>;
+  readonly ask: (call: Asked, o?: AskOptions) => Promise<Result<Answer, string>>;
   readonly onFact: (l: (tabId: number, fact: Fact, frame?: number) => void) => () => void;
   /** Detach temporary browser control after a turn, including a cancelled one; never selects or opens a browser. */
   readonly release?: (tabId: number) => Promise<void>;
@@ -209,7 +209,7 @@ const backendsOn = (d: BackendDeps): Backends => {
       let release: Backend['release'];
       const stopped = (): boolean => caller.signal?.aborted === true;
       const tie = tieOn({ link: d.extension, say: (said) => caller.waiting?.(said), signal: caller.signal, backMs: d.backMs, returned: () => { const ext = d.extension(); release = ext === null ? undefined : fromExtension(ext).release; } });
-      const tied = async (call: TabCall, o: { readonly extraMs?: number }): Promise<Result<Answer, string>> => {
+      const tied = async (call: TabCall, o: AskOptions): Promise<Result<Answer, string>> => {
         if (call.type === 'snapshot') workIn(call.tabId);
         const got = await tie.ask(call, o);
         return stopped() ? err(STOPPED) : got;

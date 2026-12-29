@@ -13,7 +13,8 @@ const POLL_MS = 100;
 const MS_PER_S = 1000;
 
 export type TabCall = Extract<Asked, { readonly tabId: number }> | (Extract<Asked, { type: 'navigate' }> & { readonly tabId: number });
-type Opts = { readonly extraMs?: number };
+/** `looks`: the caller's word that a call only asks, where its kind does not say so: a question to the page. */
+export type AskOptions = { readonly extraMs?: number; readonly looks?: boolean };
 type TieDeps = {
   readonly link: () => Pick<BrowserLink, 'connection' | 'browsers' | 'drive' | 'ask'> | null;
   /** Told that a wait begins, and that it is over. */
@@ -30,7 +31,7 @@ export type Tie = {
   readonly end: () => void;
   readonly holds: () => boolean;
   /** One call on the tab. */
-  readonly ask: (call: TabCall, o: Opts) => Promise<Result<Answer, string>>;
+  readonly ask: (call: TabCall, o: AskOptions) => Promise<Result<Answer, string>>;
   /** How long the browser was waited for so far. */
   readonly ms: () => number;
 };
@@ -81,7 +82,7 @@ export const tieOn = ({ link, say, returned, signal, backMs = BACK_MS }: TieDeps
     return lost;
   };
   const isCut = (from: Connection | null): boolean => signal?.aborted !== true && current() !== from;
-  const looked = async (call: TabCall, o: Opts, isLast = false): Promise<Result<Answer, string>> => {
+  const looked = async (call: TabCall, o: AskOptions, isLast = false): Promise<Result<Answer, string>> => {
     const at = link();
     if (at === null || on === null) return err('browser: no link in this process');
     const why = await back(on, call.tabId), from = on;
@@ -96,7 +97,7 @@ export const tieOn = ({ link, say, returned, signal, backMs = BACK_MS }: TieDeps
     end: () => { on = null; },
     holds: () => on !== null,
     ask: (call, o) => {
-      if (isLook(call)) return looked(call, o);
+      if (o.looks === true || isLook(call)) return looked(call, o);
       const at = link();
       return at !== null && read !== null && current() === read ? at.ask(call, o) : Promise.resolve(unsent(call, 'the browser went away before this, so it was not sent'));
     },
