@@ -13,6 +13,19 @@ export const made = <K extends keyof HTMLElementTagNameMap>(tag: K, className = 
   return el;
 };
 
+export const TICK = 'M5 12l5 5 9-10';
+const SVG = 'http://www.w3.org/2000/svg';
+/** A line drawing by its path, in the colour of the text beside it. */
+export const glyph = (d: string, name = ''): SVGElement => {
+  const svg = document.createElementNS(SVG, 'svg'), path = document.createElementNS(SVG, 'path');
+  svg.setAttribute('class', `glyph ${name}`.trim());
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.ariaHidden = 'true';
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+};
+
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
 /** A button that copies a command and says so. */

@@ -79,9 +79,9 @@ const atEffort = async (front: string, word: string, answers: Readonly<Record<st
 
 describe('panelOf', () => {
   it('maps a turn and its reply, a card taken, and the phone\'s lines; nothing else', () => {
-    expect(panelOf({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp })).toEqual({ type: 'turn', turnId: 't1', kind: 'chat', input: 'hi', stops: true });
+    expect(panelOf({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp })).toEqual({ type: 'turn', turnId: 't1', kind: 'chat', input: 'hi', stops: true, seq: 1 });
     // Front-door E2: another sender's line is never drawn as yours — the panel draws `kind: event` in the daemon's voice.
-    expect(panelOf({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'hi', from: 'briefy say', ...stamp })).toEqual({ type: 'turn', turnId: 't2', kind: 'event', input: 'the command line › hi', stops: true });
+    expect(panelOf({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'hi', from: 'briefy say', ...stamp })).toEqual({ type: 'turn', turnId: 't2', kind: 'event', input: 'the command line › hi', stops: true, seq: 1 });
     expect(panelOf({ type: 'turn.delta', turnId: 't1', text: 'he', ...stamp })).toEqual({ type: 'delta', turnId: 't1', text: 'he' });
     expect(panelOf({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp })).toEqual({ type: 'done', turnId: 't1' });
     expect(panelOf({ type: 'question.answered', questionId: 'q', answer: 'y', ...stamp })).toEqual({ type: 'answered', questionId: 'q', answer: 'y' });
@@ -435,7 +435,7 @@ describe('panelDoor', () => {
       { type: 'begins', ref: 'r1', turnId: 't1' },
       { type: 'line', text: 'reach it?', options: ['y', 'n'], questionId: 'q7', task: true },
       { type: 'answered', questionId: 'q7', answer: 'withdrawn: nothing is waiting on an answer', closed: true },
-      { type: 'turn', turnId: 't1', kind: 'chat', input: 'joo', stops: true, ref: 'r1' },
+      { type: 'turn', turnId: 't1', kind: 'chat', input: 'joo', stops: true, seq: 5, ref: 'r1' },
       { type: 'settled', ref: 'r1' },
     ]);
     const full = 'a turn is already running and 20 lines wait behind it', refusing = fakeClient({ status: STATUS, 'board.list': [] });

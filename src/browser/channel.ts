@@ -310,3 +310,11 @@ export const listenChannel = (o: ChannelOptions): Promise<Result<Channel, string
       opened(o.port);
     });
   });
+
+/** The door, for as long as its owner is there: one bound after the owner went is closed again. */
+export const listenWhile = async (there: () => boolean, o: ChannelOptions): Promise<Result<Channel, string>> => {
+  const bound = await listenChannel(o);
+  if (there()) return bound;
+  if (bound.ok) await bound.value.close();
+  return err('the browser link is stopped');
+};

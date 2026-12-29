@@ -211,6 +211,13 @@ describe('createBrowserLink', () => {
     await s.link.stop();
   });
 
+  it('opens no door for a key asked once it is stopped', async () => {
+    const s = await pairedStand(), logged = s.logged.length;
+    await s.link.stop();
+    expect(await s.link.key()).toEqual(err('the browser link is stopped'));
+    expect(s.logged.length).toBe(logged);
+  });
+
   it('answers nothing over plain HTTP: the pairing POST is not a door any more, and neither is anything else', async () => {
     const s = await pairedStand();
     expect(await post(s.port, JSON.stringify({ code: '000000' }), '/pair')).toEqual({ status: 404, body: '{"error":"not a door"}' });

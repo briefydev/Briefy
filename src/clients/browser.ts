@@ -20,9 +20,9 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createCalls, type Calls } from '../browser/calls.js';
 import { thawing } from '../browser/frozen.js';
-import { CLOSE, listenChannel, type Channel, type Peer } from '../browser/channel.js';
+import { CLOSE, listenWhile, type Channel, type Peer } from '../browser/channel.js';
 import { CALL_TIMEOUT_MS, DOORS, HEARTBEAT_MS, MISSED_BEATS, NUMBERS, toExtension, type Answer, type Asked, type BrowserState, type FromExtension, type Key, type Tab, type ToExtension } from '../browser/protocol.js';
-import { fromExtensionPage, newToken, onRequest, parsed, seconds } from './browser-wire.js';
+import { fromExtensionPage, newToken, onRequest, parsed, seconds, workerAge } from './browser-wire.js';
 import type { Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -128,10 +128,10 @@ export type BrowserLink = {
 const ASKED_RECENTLY_MS = 60_000;
 const MS_PER_S = 1000;
 
-type Live = { channel: Channel | null; peer: Peer | null; tabs: number; ours: number; asked: number; missed: number; beat: ReturnType<typeof setInterval> | null; said: string; recording: string };
+type Live = { channel: Channel | null; peer: Peer | null; tabs: number; ours: number; asked: number; missed: number; beat: ReturnType<typeof setInterval> | null; said: string; stopped: boolean; recording: string };
 
 export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> => {
-  const live: Live = { channel: null, peer: null, tabs: 0, ours: 0, asked: 0, missed: 0, beat: null, said: '', recording: '' };
+  const live: Live = { channel: null, peer: null, tabs: 0, ours: 0, asked: 0, missed: 0, beat: null, said: '', recording: '', stopped: false };
   const calls = createCalls();
   /** The token the extension proves it knows: the one sealed — or, where the store could not take it from an older
    *  build's config at boot, that one still — read once and held. */
@@ -284,18 +284,13 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     });
     live.beat = setInterval(beat, d.heartbeatMs ?? HEARTBEAT_MS);
     tell(peer, { type: 'welcome', ...NUMBERS, inUse: [...workedIn()] });
-    d.log(back === null ? `browser: connected from ${whoIs(peer)} · ${String(tabs.length)} tab${tabs.length === 1 ? '' : 's'}` : `browser: ${whoIs(peer)} reconnected in ${seconds(Date.now() - back.at)}${workerAge(peer)}`);
+    d.log(back === null ? `browser: connected from ${whoIs(peer)} · ${String(tabs.length)} tab${tabs.length === 1 ? '' : 's'}` : `browser: ${whoIs(peer)} reconnected in ${seconds(Date.now() - back.at)}${workerAge(known.get(peer))}`);
     tabsSeen(tabs);
   };
   /** A peer by its browser's name, else its origin. */
   const whoIs = (peer: Peer): string => {
     const name = known.get(peer)?.browser ?? '';
     return name === '' ? peer.origin || 'this machine' : name;
-  };
-  /** How old the worker behind a peer is, as its hello said: a worker just started is a reload. */
-  const workerAge = (peer: Peer): string => {
-    const { started: at, woke } = known.get(peer) ?? {};
-    return at === undefined ? '' : ` · its worker ${seconds(Date.now() - at)} old${woke === undefined ? '' : `, ${woke}`}`;
   };
   /** Both doors open with the handshake (`browser/handshake.ts`): each side proves it knows the token, and neither
    *  sends it. Then a hello at the front door (T10) is the side panel's, seated by `clients/panel.ts`. */
@@ -312,9 +307,10 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   const admit = (url: URL, origin: string): boolean => (url.pathname === DOORS.socket || url.pathname === DOORS.front) && token() !== '' && fromExtensionPage(origin);
   const listenOn = async (port: number): Promise<Result<Channel, string>> => {
-    const bound = await listenChannel({ port, admit, onPeer: greet, onRequest });
+    // The key asked for while the link stops must not leave a door open that nobody closes.
+    const bound = await listenWhile(() => !live.stopped, { port, admit, onPeer: greet, onRequest });
     if (bound.ok) live.channel = bound.value;
-    else d.log(`browser: cannot listen on 127.0.0.1:${String(port)} — ${bound.error}; the next ask for the key picks a port again`);
+    else if (!live.stopped) d.log(`browser: cannot listen on 127.0.0.1:${String(port)} — ${bound.error}; the next ask for the key picks a port again`);
     return bound;
   };
   /** The key, to the host that asked for the extension: the door bound on a free port if the kept one could not
@@ -381,6 +377,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
     },
     refresh: say,
     stop: async () => {
+      live.stopped = true;
       stopBeat();
       newLink();
       if (away !== null) clearTimeout(away.timer);

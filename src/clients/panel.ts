@@ -22,6 +22,7 @@ import { ownAnswer } from '../harness/ask.js';
 import { TERMINAL } from '../harness/landing.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
 import { card, outbound, type Outbound } from './outbound.js';
+import { clearing } from './panel-clear.js';
 import { chatModels } from './panel-models.js';
 import { turnSteps } from './panel-steps.js';
 import { greet } from '../engine/greet.js';
@@ -88,7 +89,7 @@ const asking = (q: Question): ToPanel => { const m = line(card(q, TICKS)); retur
 
 /** A line another sender typed (front-door E2: `briefy say`, an agent, the phone), as every panel draws it: in the
  *  daemon's voice under its sender's name, never as yours — a panel of any version reads `kind` and never `from`. */
-const startedOf = (e: Extract<Stamped, { type: 'turn.started' }>): ToPanel => ({ type: 'turn', turnId: e.turnId, stops: true, ...(e.from === undefined ? { kind: e.kind, input: e.input } : { kind: 'event', input: `${senderWords(e.from)} › ${e.input}` }) });
+const startedOf = (e: Extract<Stamped, { type: 'turn.started' }>): ToPanel => ({ type: 'turn', turnId: e.turnId, stops: true, seq: e.seq, ...(e.from === undefined ? { kind: e.kind, input: e.input } : { kind: 'event', input: `${senderWords(e.from)} › ${e.input}` }) });
 
 /** One bus event as the panel hears it, or nothing: a turn's start, its deltas and its end are the reply
  *  streaming; a card taken anywhere ends the card here; the rest is what the phone would be told. */
@@ -96,6 +97,7 @@ export const panelOf = (e: Stamped): ToPanel | null => {
   if (e.type === 'turn.started') return startedOf(e);
   if (e.type === 'turn.delta') return { type: 'delta', turnId: e.turnId, text: e.text };
   if (e.type === 'turn.done') return { type: 'done', turnId: e.turnId };
+  if (e.type === 'chat.cleared') return { type: 'cleared' };
   if (e.type === 'question.answered') return { type: 'answered', questionId: e.questionId, answer: e.answer, ...(ownAnswer(e.answer) ? {} : { closed: true }) };
   if (e.type === 'question.asked') return asking(e);
   const out = outbound(e, TICKS);
@@ -186,17 +188,23 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     refs.delete(e.turnId);
     return ref;
   };
-  const receive = async (m: FromPanel): Promise<void> => {
+  const chat = clearing(client, { tell: (m) => { tell(peer, m); }, said });
+  /** What changes the chat itself rather than speaks in it. */
+  const ofChat = async (m: Extract<FromPanel, { type: 'use' | 'effort' | 'held' | 'clear' }>): Promise<void> => {
+    if (m.type === 'use') await use(m.id);
+    else if (m.type === 'effort') await tune(m.word);
+    else if (m.type === 'held') await chat.held(m.seq);
+    else await chat.clear(m.stops === true);
+  };
+  const receive = async (m: Exclude<FromPanel, { type: 'hello' }>): Promise<void> => {
     if (m.type === 'turn') await run(m);
     else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer, ...(m.picked === undefined ? {} : { picked: m.picked }) }));
     else if (m.type === 'stop') await stop(m.turnId);
-    else if (m.type === 'use') await use(m.id);
-    else if (m.type === 'effort') await tune(m.word);
     else if (m.type === 'context') context = m.context;
     else if (m.type === 'finished') {
       finished = m.rows;
       await rows();
-    }
+    } else await ofChat(m);
   };
   const steps = turnSteps();
   const off = client.onEvent((e) => {

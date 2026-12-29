@@ -329,7 +329,9 @@ export type TabContext = z.infer<typeof tabContext>;
 /** What the panel says. `hello` first, with its proof; `turn` is a line typed; `answer` is a card's button —
  *  the pair `clients/outbound.ts inboundAnswer` reads off a keyboard tap; `context` is "this tab", or null to
  *  let it go; `finished` asks for that many of the last finished tasks among the rows, from now on; `use` chooses the
- *  chat's model by the id its row in `models` has, and `effort` the project's effort by its word there. */
+ *  chat's model by the id its row in `models` has, and `effort` the project's effort by its word there; `held` is
+ *  the newest turn a panel still shows, by its `seq`, 0 for none; `clear` starts the chat anew, and ends an answer that
+ *  runs only where it `stops`. */
 export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), proof: z.string() }),
   z.object({ type: z.literal('turn'), input: z.string().min(1), /** The panel's own name for the line. */ ref: z.string().min(1).optional() }),
@@ -339,6 +341,8 @@ export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stop'), turnId: z.string().min(1) }),
   z.object({ type: z.literal('use'), id: z.string().min(1) }),
   z.object({ type: z.literal('effort'), word: z.string().min(1) }),
+  z.object({ type: z.literal('held'), seq: z.number().nonnegative() }),
+  z.object({ type: z.literal('clear'), stops: z.literal(true).optional() }),
 ]);
 export type FromPanel = z.infer<typeof fromPanel>;
 
@@ -365,12 +369,14 @@ export type PanelEffort = z.infer<typeof panelEffort>;
  *  sent again as it changes, `job` how its browser goal stands and `joined` for one of a turn that began before this
  *  panel listened; and `doing` what the turn is at between them; `unstopped` answers a `stop` that
  *  stopped nothing; `rows` is the board, on hello and after every task event; `models` is what the chat can be on, on
- *  hello and whenever it changes, `next` naming a choice still waiting for the answers before it. */
+ *  hello and whenever it changes, `next` naming a choice still waiting for the answers before it;
+ *  `cleared` is the chat begun anew, by whoever did it, and `kept` answers `held` where it was not; `uncleared` answers a
+ *  `clear` that would have ended an answer. A turn's `seq` is its place in the conversation. */
 export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), /** The options are ticked, and sent together. */ several: z.literal(true).optional(), questionId: z.string().optional(), /** A task asks it, not the chat. */ task: z.literal(true).optional() }),
   z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string(), /** Closed with nobody's answer. */ closed: z.literal(true).optional() }),
   /** `stops`: this daemon takes a `stop` for the turn and says its end by id, however it ends. */
-  z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string(), stops: z.literal(true).optional(), /** The line it answers, where this panel sent it under a name. */ ref: z.string().optional() }),
+  z.object({ type: z.literal('turn'), turnId: z.string(), kind: z.string(), input: z.string(), stops: z.literal(true).optional(), /** The line it answers, where this panel sent it under a name. */ ref: z.string().optional(), seq: z.number().optional() }),
   /** The line's turn came: a `stop` for it holds from here, before its `turn`. */
   z.object({ type: z.literal('begins'), ref: z.string(), turnId: z.string() }),
   /** A line sent under a name is answered, or was not taken and `why`. */
@@ -383,6 +389,9 @@ export const toPanel = z.discriminatedUnion('type', [
   /** `finished`: how many finished tasks the rows hold and how many the board has, said where that is not all. */
   z.object({ type: z.literal('rows'), rows: z.array(panelRow), finished: z.object({ shown: z.number(), total: z.number() }).optional() }),
   z.object({ type: z.literal('models'), models: z.array(panelModel), next: z.string().optional(), effort: panelEffort.optional() }),
+  z.object({ type: z.literal('cleared') }),
+  z.object({ type: z.literal('kept') }),
+  z.object({ type: z.literal('uncleared') }),
   errorMessage,
 ]);
 export type ToPanel = z.infer<typeof toPanel>;

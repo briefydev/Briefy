@@ -1,6 +1,7 @@
 // What the daemon says to the panel, read off the wire.
 import type { ToPanel } from '../src/browser/protocol.js';
 import { isRecord } from './page.js';
+import { OF_CHAT } from './panel-clear.js';
 import { jobIn } from './panel-job.js';
 import { modelsIn } from './panel-agents.js';
 
@@ -16,7 +17,7 @@ const lineIn = (p: Record<string, unknown>): ToPanel => ({ type: 'line', text: s
 const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | null>> = {
   line: lineIn,
   answered: (p) => (typeof p['questionId'] === 'string' && typeof p['answer'] === 'string' ? { type: 'answered', questionId: p['questionId'], answer: p['answer'], ...(p['closed'] === true ? { closed: true } : {}) } : null),
-  turn: (p) => (typeof p['input'] === 'string' ? { type: 'turn', turnId: str(p, 'turnId'), kind: str(p, 'kind'), input: p['input'], ...(p['stops'] === true ? { stops: true } : {}), ...(typeof p['ref'] === 'string' ? { ref: p['ref'] } : {}) } : null),
+  turn: (p) => (typeof p['input'] === 'string' ? { type: 'turn', turnId: str(p, 'turnId'), kind: str(p, 'kind'), input: p['input'], ...(p['stops'] === true ? { stops: true } : {}), ...(typeof p['ref'] === 'string' ? { ref: p['ref'] } : {}), ...(typeof p['seq'] === 'number' ? { seq: p['seq'] } : {}) } : null),
   delta: (p) => ({ type: 'delta', turnId: str(p, 'turnId'), text: str(p, 'text') }),
   done: (p) => ({ type: 'done', turnId: str(p, 'turnId') }),
   begins: (p) => ({ type: 'begins', ref: str(p, 'ref'), turnId: str(p, 'turnId') }),
@@ -26,6 +27,7 @@ const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | nu
   unstopped: (p) => ({ type: 'unstopped', turnId: str(p, 'turnId') }),
   rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow), ...(isShare(p['finished']) ? { finished: p['finished'] } : {}) } : null),
   models: modelsIn,
+  ...OF_CHAT,
   error: (p) => ({ type: 'error', code: str(p, 'code'), text: str(p, 'text') }),
 };
 

@@ -21,7 +21,13 @@
       <h1>Briefy</h1>
       <span class="dot" aria-hidden="true"></span>
       <span id="link" role="status">Connecting…</span>
+      <button id="clear" type="button" title="Start a new chat, here and in the terminal. Tasks go on" hidden>New chat</button>
     </header>
+    <div id="clear-ask" role="group" aria-labelledby="clear-why" hidden>
+      <p id="clear-why" role="alert">An answer is running. A new chat stops it.</p>
+      <button id="clear-stop" type="button">Start new chat</button>
+      <button id="clear-keep" type="button">Keep going</button>
+    </div>
     <details id="board" open hidden>
       <summary><span id="count"></span><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg></summary>
       <ul id="rows"></ul>

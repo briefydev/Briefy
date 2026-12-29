@@ -166,6 +166,7 @@ const SCENES: Readonly<Record<string, Scene>> = {
   'effort-cli': { say: standing('acp:cursor:composer-2.5[fast=false]', 'max'), until: saidIs('This CLI decides'), after: listOpen },
   'effort-long-name': { say: (c) => { on.ids = LONG_NAMED; standing(LONG, 'xhigh')(c); }, until: `document.querySelector('#model-effort').textContent === 'Xhigh'` },
   'effort-next': { say: (c) => { stepping(c); standing(SONNET, 'high')(c); }, until: `${STEPS_UP} && document.querySelector('#model-effort').textContent === 'High'`, after: async (p) => { await p.read(`document.querySelector('[data-word="low"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },
+  'new-chat-asks': { say: stepping, until: `${STEPS_UP} && document.querySelector('#clear').checkVisibility()`, after: async (p) => { await p.press('#clear'); await p.until(`document.querySelector('#clear-ask').checkVisibility()`); } },
   connecting: { door: 'silent', until: `document.body.dataset.link === 'connecting'` },
   'not-connected': { door: 'closed', until: `document.body.dataset.link === 'away'` },
   'not-agreed': { door: 'unasked', until: `document.querySelector('#agree').checkVisibility()` },
@@ -183,7 +184,7 @@ const out = resolve(folder);
 mkdirSync(out, { recursive: true });
 
 const board = [boardRow(0, 'done'), boardRow(1, 'running'), { ...boardRow(2, 'done'), state: 'failed' }];
-const daemon: ScriptedClient = scriptedClient({ 'board.list': board, 'turn.cancel': true, get 'front.list'() { return fullList(on.front, on); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one, and a line sent waits. */ 'front.select': Promise.withResolvers().promise, 'turn.run': Promise.withResolvers().promise });
+const daemon: ScriptedClient = scriptedClient({ 'board.list': board, status: { candidate: 'c', prefixHash: 'h', busy: true, pending: [] }, 'turn.cancel': true, get 'front.list'() { return fullList(on.front, on); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one, and a line sent waits. */ 'front.select': Promise.withResolvers().promise, 'turn.run': Promise.withResolvers().promise });
 
 const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
   const scene = SCENES[name];
