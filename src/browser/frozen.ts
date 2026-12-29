@@ -10,6 +10,8 @@ import { CALL_TIMEOUT_MS, type Answer, type Asked } from './protocol.js';
 
 /** How long a page that is only slow gets for a question that needs nothing of it. */
 const ANSWER_MS = 5000;
+/** How long a page a call is still out on gets for a question its own scripts answer, which attaches no debugger. */
+const WORDS_MS = 2000;
 const ENDED = 'the page was kept busy without a pause and answered nothing, so what ran in it was ended where it stood: what it did before that stays';
 const CLOSED = 'the page was kept busy without a pause and answered nothing, so its tab was closed: what it did before that stays';
 const STUCK = 'the page is kept busy without a pause and answers nothing, and its tab could not be closed';
@@ -50,6 +52,11 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   };
   const brief = (call: Asked): Promise<Said> => ask(call, { extraMs: ANSWER_MS - CALL_TIMEOUT_MS });
   const command = (tabId: number, method: string, params: Record<string, unknown> = {}): Promise<Said> => brief({ type: 'cdp', tabId, method, params });
+  /** Whether a page answers without the debugger, whose bar would else stand over the user's browser for a whole goal. */
+  const speaks = async (tabId: number): Promise<boolean> => {
+    const got = await ask({ type: 'get_text', tabId }, { extraMs: WORDS_MS - CALL_TIMEOUT_MS });
+    return got.ok && got.value.of === 'get_text';
+  };
   const answers = async (tabId: number): Promise<Heard> => heardIn(await command(tabId, 'Runtime.evaluate', { expression: '0' }));
   const shut = async (tabId: number): Promise<State> => {
     const close = (): Promise<Said> => brief({ type: 'close', tabId }), first = await close();
@@ -77,7 +84,7 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   /** Whether a caller's tab had to go. Asked before the page is left where a call is still out on it: a browser may say
    *  at once that it goes, and never get there. */
   const lost = async (tabId: number, going: () => Promise<Said>): Promise<boolean> => {
-    if (out.has(tabId) && (await thawed(tabId)) === 'closed') return true;
+    if (out.has(tabId) && !(await speaks(tabId)) && (await thawed(tabId)) === 'closed') return true;
     return (await within(going(), ANSWER_MS)) === null && (await thawed(tabId)) === 'closed';
   };
   const navigated = async (call: Extract<Asked, { type: 'navigate' }>, go: () => Promise<Said>): Promise<Said> => {

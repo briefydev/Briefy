@@ -113,6 +113,14 @@ describe('a page that answers nothing', () => {
     expect([next.ok, sent]).toEqual([true, ['navigate', 'press', 'navigate']]);
   });
 
+  faked('is asked without the debugger where a step that was stopped is still out on a page that answers', async () => {
+    const sent: string[] = [], ask = calling(sent, (call) => (call.type === 'navigate' ? { of: 'navigate', tabId: 1, url: call.url } : call.type === 'get_text' ? { of: 'get_text', title: '', text: '', table: null } : null));
+    await ask(TO);
+    const step = ask({ type: 'run', tabId: 1, steps: [{ step: 'wait', signal: 'idle' }] }), next = await ask(TO);
+    expect([next.ok, sent]).toEqual([true, ['navigate', 'run', 'get_text', 'navigate']]);
+    await passed(step);
+  });
+
   faked('is said to be frozen where its tab is not Briefy\'s to close', async () => {
     const { got } = await passed(browser({ ends: false, closes: false }).ask(CODE));
     expect(got).toEqual(err(expect.stringContaining('its tab could not be closed')));
