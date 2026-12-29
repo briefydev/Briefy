@@ -6,7 +6,7 @@ import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
 import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { Acted, ActStep, FullLook, Look } from '../drive/hands.js';
+import type { Acted, ActingHands, ActStep, FullLook, Look } from '../drive/hands.js';
 import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs, type Cases } from '../evals/browser-stand.js';
 import { onOwnChrome } from '../evals/own-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
@@ -20,6 +20,7 @@ import { serveFixture } from '../evals/shared/page-read/pages.js';
 import type { Client } from '../ui/client.js';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { openTab, type Driven } from './execute.js';
 import { readPage } from './read.js';
 import { ORDINARY_PAGES } from './payment-fixture.js';
 
@@ -90,6 +91,8 @@ const linksPage = fixturePage('Links', `<main><p><a href="data:text/plain,${'x'.
 <pre>Index\n\n${Array.from({ length: FILES }, (_, i) => `<a href="/f${String(i)}">f${String(i)}</a>  ${String(i)} KB`).join('\n')}</pre></main>`);
 const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
+/** A tab the extension woke keeps the debugger for a while after its goal. */
+const BAR_MS = 25_000;
 /** How far, of 255 on average, a PNG icon may be from `icon.svg` as the browser draws it. */
 const ICON_EDGES = 6;
 
@@ -834,29 +837,61 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['paid', true], ['shown', true], ['wordy', true], ['late', true]]);
 }, 120_000);
 
-const rowsPage = fixturePage('Rows', `<style>#menu ul { display: none; margin: 0 } #menu:hover ul { display: block }</style><main>
-<div id="menu" style="display:inline-block"><button>Export</button><ul><li><button onclick="document.querySelector('#as').textContent = 'as SVG'">As SVG</button></li></ul></div> <p id="as">not exported</p>
-<div class="row"><span>11 items</span> <button>Archive</button></div><div class="row"><span>4 items</span> <button>Archive</button></div></main>`);
-onHost('a menu that styles open under the pointer opens for a hover, and a row is said by the words beside it now', async () => {
-  const groups = await onStand('page-rows', () => serveApp({ routes: { '/': rowsPage } }), (s, chrome, f) => [['rows', async () => {
-    const { tab, page, initial } = await openedFixture(s, chrome, f.origin, 'rows');
-    const read = async (): Promise<void> => {
-      const rows = async (): Promise<string[]> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value.kept.refs.filter((r) => r.name === 'Archive').map((r) => r.look?.near ?? ''); };
-      expect(await rows()).toEqual(['11 items', '4 items']);
-      await evaluate(chrome, page, `document.querySelector('.row').remove()`);
-      expect(await rows()).toEqual(['4 items']);
-
-      const over = await tab.act([{ step: 'hover', ref: initial.value.kept.refs.find((r) => r.name === 'Export')?.ref ?? '' }], initial.value);
-      if (!over.ok) throw new Error(over.error);
-      const item = over.value.look.kept.refs.find((r) => r.name === 'As SVG')?.ref ?? '';
-      expect([over.value.receipts.map((r) => r.outcome), item === '']).toEqual([['changed'], false]);
-      const pressed = await tab.act([{ step: 'click', ref: item, expect: 'as SVG' }], over.value.look);
-      expect(pressed.ok ? pressed.value.receipts.map((r) => r.outcome) : pressed.error).toEqual(['expected']);
-    };
-    await read().finally(() => { tab.close(); });
-    return held([['the menu opens and the row says its own words', true]]);
-  }]]);
-  expect(groups.flatMap((g) => g.samples).map((sample) => sample.ok)).toEqual([true]);
+const rowsPage = fixturePage('Rows', '<main><div class="row"><span>11 items</span> <button>Archive</button></div><div class="row"><span>4 items</span> <button>Archive</button></div></main>');
+const menuPage = fixturePage('Menu', `<style>#menu ul { display: none; margin: 0 } #menu:hover ul { display: block }</style><main>
+<div id="menu" style="display:inline-block"><button>Export</button><ul><li><button onclick="document.querySelector('#as').textContent = 'as SVG'">As SVG</button></li></ul></div> <p id="as">not exported</p></main>`);
+const hovered = (tab: Pick<ActingHands, 'act'>, basis: FullLook): Promise<Result<Acted, string>> => tab.act([{ step: 'hover', ref: basis.kept.refs.find((r) => r.name === 'Export')?.ref ?? '' }], basis);
+/** The menu's button hovered in a tab, and the item it opened. */
+const overMenu = async (tab: Pick<ActingHands, 'act'>, basis: FullLook): Promise<{ readonly look: FullLook; readonly item: string }> => {
+  const over = await hovered(tab, basis);
+  if (!over.ok) throw new Error(over.error);
+  expect(over.value.receipts.map((r) => r.outcome)).toEqual(['changed']);
+  return { look: over.value.look, item: over.value.look.kept.refs.find((r) => r.name === 'As SVG')?.ref ?? '' };
+};
+onHost('a row is said by the words beside it, and a menu that styles open is opened with no bar left behind', async () => {
+  const groups = await onStand('page-rows', () => serveApp({ routes: { '/rows': rowsPage, '/menu': menuPage } }), (s, chrome, f) => [
+    ['rows', async () => {
+      const { tab, page } = await openedFixture(s, chrome, `${f.origin}/rows`, 'rows');
+      const near = async (): Promise<string[]> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value.kept.refs.filter((r) => r.name === 'Archive').map((r) => r.look?.near ?? ''); };
+      const read = async (): Promise<readonly string[][]> => [await near(), await evaluate(chrome, page, `document.querySelector('.row').remove()`).then(near)];
+      expect(await read().finally(() => { tab.close(); })).toEqual([['11 items', '4 items'], ['4 items']]);
+      return held([['a row is said by the words beside it now', true]]);
+    }],
+    ['menu', async () => {
+      const { tab, initial } = await openedFixture(s, chrome, `${f.origin}/menu`, 'menu');
+      try {
+        const { look, item } = await overMenu(tab, initial.value);
+        const pressed = await tab.act([{ step: 'click', ref: item, expect: 'as SVG' }], look);
+        expect(pressed.ok ? pressed.value.receipts.map((r) => r.outcome) : pressed.error).toEqual(['expected']);
+        return held([['a menu that styles open is opened and used', true]]);
+      } finally { tab.close(); }
+    }],
+    // The browser's own pointer holds the tab's debugger, and shows its bar, for as long as the goal lasts.
+    ['bar', async () => {
+      const worker = await attachWorker(chrome);
+      if (worker === null) throw new Error('the extension has no worker to ask');
+      const isOn = (tabId: number): Promise<unknown> => evaluate(chrome, worker, `chrome.debugger.sendCommand({ tabId: ${String(tabId)} }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false)`);
+      const endings: Readonly<Record<string, (tab: Driven, stop: AbortController, look: FullLook) => Promise<unknown>>> = {
+        reached: (tab) => { tab.close(); return Promise.resolve(); },
+        failed: async (tab, _stop, look) => { const did = await tab.act([{ step: 'click', ref: 'e999' }], look); tab.close(); expect(did.ok && did.value.receipts.map((r) => r.outcome)).toEqual(['failed']); },
+        stopped: async (tab, stop, look) => { const under = hovered(tab, look); stop.abort(); await under; tab.close(); },
+        'the daemon went': () => s.restart(),
+      };
+      for (const [how, end] of Object.entries(endings)) {
+        const stop = new AbortController(), tab = await openTab(s.link(), `${f.origin}/menu`, { signal: stop.signal });
+        if (!tab.ok) throw new Error(tab.error);
+        const first = await tab.value.look();
+        if (!first.ok) throw new Error(first.error);
+        const { tabId } = first.value.kept;
+        await hovered(tab.value, first.value);
+        expect(await isOn(tabId), how).toBe(true);
+        await end(tab.value, stop, first.value);
+        expect(await untilMs(async () => (await isOn(tabId)) === false, BAR_MS), how).not.toBeNull();
+      }
+      return held([['the bar goes with the goal', true]]);
+    }],
+  ]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true], ['menu', true], ['bar', true]]);
 }, 120_000);
 
 const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <button id="again">Again</button> <p id="count">0 items</p>

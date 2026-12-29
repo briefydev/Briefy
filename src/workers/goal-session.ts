@@ -5,7 +5,9 @@ import { goalTalk, openingOf, type GoalTool, type TalkDeps } from '../drive/talk
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
 import type { Move } from '../drive/move.js';
 import type { Store } from '../memory/store.js';
+import { ON_THE_PLAN } from '../providers/claude-binary.js';
 import { claudeChatProvider } from '../providers/claude-chat.js';
+import { claudeAccount } from '../providers/claude-status.js';
 import { EMPTY_USAGE, type Dispatch, type Effort, type Provider, type StreamEvent } from '../providers/types.js';
 
 /** `model`: null for the CLI's own default. `effort`: null for a model that takes none. */
@@ -16,6 +18,8 @@ export type GoalSessions = {
   /** Whether goals on this worker's model are held here. */
   readonly takes: (adapter: string) => boolean;
   /** Runs `work` with a drive that opens the session as the goal starts. */
+  /** Gives the session back that waits: nothing runs on once the daemon stops. */
+  readonly stop: () => Promise<void>;
   readonly hold: <T>(goal: Goal, work: (drive: WorkerDrive) => Promise<Result<T, string>>) => Promise<Result<T, string>>;
 };
 
@@ -38,42 +42,51 @@ type Deps = {
   /** Whether the machine has room for a session that waits for the next goal. */
   readonly roomy: () => boolean;
   readonly open?: (o: Opening & Place) => Provider;
+  /** Whose sign-in the CLI runs on now, or null where it does not say. */
+  readonly account?: (binary: string) => Promise<string | null>;
   readonly spare?: Spare;
 };
 type Place = GoalOn & { readonly binary: string; readonly cwd: string };
 
 /** How long a session waits for the next goal before it is given back. */
 const IDLE_MS = 300_000;
-type Kept = { readonly key: string; readonly session: Provider; readonly serve: (dispatch: Dispatch) => void; readonly idle: NodeJS.Timeout };
+type Account = () => Promise<string | null>;
+type Kept = { readonly key: string; /** Whose sign-in it was opened on. */ readonly by: Promise<string | null>; readonly session: Provider; readonly serve: (dispatch: Dispatch) => void; readonly idle: NodeJS.Timeout };
 type Spare = {
-  /** The session that waits, where it was opened for just this and still runs. */
-  readonly take: (key: string) => Pick<Kept, 'session' | 'serve'> | null;
-  readonly keep: (key: string, open: (dispatch: Dispatch) => Provider) => void;
+  /** The session that waits, where it was opened for just this, still runs, and the user is on the same sign-in. */
+  readonly take: (key: string, account: Account) => Promise<Pick<Kept, 'session' | 'serve'> | null>;
+  readonly keep: (key: string, account: Account, open: (dispatch: Dispatch) => Provider) => void;
+  readonly drop: () => Promise<void>;
 };
 /** One session at most that is ready for the next goal. It has seen no page and no goal. */
 export const spareSession = (): Spare => {
   let kept: Kept | null = null;
-  const drop = (): void => {
+  const drop = async (): Promise<void> => {
     const was = kept;
     kept = null;
     if (was === null) return;
     clearTimeout(was.idle);
-    void tryCatch(() => was.session.close());
+    await tryCatch(() => was.session.close());
   };
   return {
-    take: (key) => {
+    drop,
+    take: async (key, account) => {
       const was = kept;
-      if (was?.key !== key || was.session.gone?.() === true) { drop(); return null; }
+      if (was?.key !== key) { void drop(); return null; }
       clearTimeout(was.idle);
       kept = null;
-      return was;
+      // A program reads its sign-in as it starts, so one from before the user changed theirs would bill the other account.
+      const [by, now] = await Promise.all([was.by, account()]);
+      if (by !== null && by === now && was.session.gone?.() !== true) return was;
+      void tryCatch(() => was.session.close());
+      return null;
     },
-    keep: (key, open) => {
-      drop();
+    keep: (key, account, open) => {
+      void drop();
       let to: Dispatch = () => Promise.resolve(err('no goal has started'));
-      const session = open((...call) => to(...call)), idle = setTimeout(drop, IDLE_MS);
+      const session = open((...call) => to(...call)), idle = setTimeout(() => { void drop(); }, IDLE_MS);
       idle.unref();
-      kept = { key, session, idle, serve: (dispatch) => { to = dispatch; } };
+      kept = { key, by: account().catch(() => null), session, idle, serve: (dispatch) => { to = dispatch; } };
     },
   };
 };
@@ -84,11 +97,10 @@ const installed: NonNullable<Deps['open']> = ({ model, effort, ...o }) =>
   claudeChatProvider({ ...o, model: model ?? 'default', effort: effort ?? 'none', ...(effort === null ? { thinks: true as const } : {}), planChat: () => true, waits: true });
 
 export const goalSessions = (d: Deps): GoalSessions => {
-  const spare = d.spare ?? SPARE, open = d.open ?? installed;
+  const spare = d.spare ?? SPARE, open = d.open ?? installed, account = d.account ?? ((binary) => claudeAccount(binary, { ...process.env, ...ON_THE_PLAN }));
   /** A session that waits was opened with one tool's prompt, so it serves goals on that tool alone. */
   const keyOf = (place: Place, tool: GoalTool<Move>): string => JSON.stringify([place, tool.prompt]);
-  const sessionAt = (place: Place, tool: GoalTool<Move>, o: Opening): Provider => {
-    const waited = spare.take(keyOf(place, tool));
+  const sessionAt = (place: Place, waited: Awaited<ReturnType<Spare['take']>>, o: Opening): Provider => {
     if (waited === null) return open({ ...o, ...place });
     waited.serve(o.dispatch);
     return waited.session;
@@ -98,9 +110,10 @@ export const goalSessions = (d: Deps): GoalSessions => {
     const binary = d.binary();
     if (binary === null || !d.roomy()) return;
     const place = { ...on, binary, cwd: d.cwd };
-    await tryCatch(async () => { spare.keep(keyOf(place, tool), (dispatch) => open({ ...openingOf(tool), dispatch, ...place })); return Promise.resolve(); });
+    await tryCatch(async () => { spare.keep(keyOf(place, tool), () => account(binary), (dispatch) => open({ ...openingOf(tool), dispatch, ...place })); return Promise.resolve(); });
   };
   return {
+    stop: spare.drop,
     takes: (adapter) => adapter === ON_THE_LOGIN && d.binary() !== null,
     hold: async ({ turnId, signal, model, effort }, work) => {
       const unbooked: string[] = [];
@@ -113,7 +126,8 @@ export const goalSessions = (d: Deps): GoalSessions => {
         const binary = d.binary();
         if (binary === null) return err('the CLI that drives a browser goal is not installed any more');
         const place = { model, effort, binary, cwd: d.cwd };
-        const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, tool, o) })));
+        const waited = await spare.take(keyOf(place, tool), () => account(binary));
+        const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, waited, o) })));
         if (opened.ok) held.push(tool);
         return opened.ok ? opened : err(opened.error.message);
       };

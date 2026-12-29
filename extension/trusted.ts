@@ -70,6 +70,9 @@ export const dropTrusted = async (tabId: number): Promise<void> => {
   await chrome.debugger.detach({ tabId }).catch(() => undefined);
 };
 
+/** Every attach dropped: nobody is left to say that a goal is over. */
+export const dropEvery = async (): Promise<void> => { await Promise.all([...attached].map(dropTrusted)); };
+
 /** The browser's own debugger on the tab, if it is not already: '' or why not. The `Page` domain is on from
  *  the attach, so a native dialog (T40) is heard from the first step after it. */
 export const attachFor = async (tabId: number): Promise<string> => {

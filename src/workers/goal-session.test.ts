@@ -9,10 +9,10 @@ import { goalSessions, spareSession, type GoalSessions } from './goal-session.js
 
 const USED: StreamEvent = { type: 'done', usage: { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 1 };
 /** The session of a goal, whose model answers every message with the same end; `last`: what its stopped turn says. */
-const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean } = {}) => {
+const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly account?: () => string | null } = {}) => {
   const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], gone = { now: false };
   onTestFinished(() => { store.close(); });
-  const sessions = goalSessions({ store, cwd: '/repo', spare: spareSession(), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
+  const sessions = goalSessions({ store, cwd: '/repo', spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
     opened.push({ model, effort, binary, cwd, tools: tools.map((t) => t.name) });
     const events = channel<StreamEvent>();
     const answer: Dispatch = dispatch;
@@ -73,6 +73,26 @@ describe('the small session of a browser goal', () => {
     // The one ready for a page is given back; the phone's goal and the next one on a phone open their own.
     await goalOn(r.sessions, 'chosen', DEVICE_GOAL);
     expect([r.opened.length, r.ended.length]).toEqual([4, 3]);
+  });
+
+  it('uses no session that waited since before the user changed their sign-in, or whose sign-in the CLI does not say', async () => {
+    let now: string | null = 'one';
+    const r = rig({ roomy: () => true, account: () => now }), counts: number[][] = [];
+    // Each goal but the first finds one waiting, gives it back unused, opens its own and leaves one for the next.
+    for (const by of ['one', 'another', null, null]) {
+      now = by;
+      await goalOn(r.sessions);
+      counts.push([r.opened.length, r.ended.length]);
+    }
+    expect(counts).toEqual([[2, 1], [4, 3], [6, 5], [8, 7]]);
+  });
+
+  it('leaves none behind once it is told to stop', async () => {
+    const { sessions, opened, ended } = rig({ roomy: () => true });
+    expect(await goalOn(sessions)).toEqual(ok('it is there'));
+    expect(ended.length).toBe(opened.length - 1);
+    await sessions.stop();
+    expect(ended.length).toBe(opened.length);
   });
 
   it('gives a session back that no goal came for, and never uses one that ended by itself', async () => {
