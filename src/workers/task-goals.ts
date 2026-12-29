@@ -39,11 +39,11 @@ export const taskGoals = (taskOf: (taskId: string) => Worked | null, own: OwnSes
     close: (taskId) => { lives.get(taskId)?.over.abort('the task ended'); lives.delete(taskId); },
     hold: async (taskId, work, called) => {
       const { workerId, adapter, model } = taskOf(taskId) ?? {};
-      if (own === undefined || !workerId || !adapter || !own.sessions.takes(adapter)) return null;
+      if (own === undefined || !workerId || !adapter || !own.sessions.takes(adapter, 'task')) return null;
       const life = lifeOf(taskId), signal = called === undefined ? life.over.signal : AbortSignal.any([called, life.over.signal]);
       const earlier: TurnTook = { add: (took) => { life.took = [...life.took, ...took]; }, all: () => life.took };
       const runs = model === undefined || model === '' ? null : model, old: Connection[] = [];
-      const held = await own.sessions.hold({ task: { id: taskId, workerId }, signal, model: runs, effort: own.effort(runs) }, async ({ converse }) => ok(await work({ signal, converse, earlier, tooOld: (from) => { old.push(from); } })));
+      const held = await own.sessions.hold({ task: { id: taskId, workerId }, signal, adapter, model: runs, effort: own.effort(runs) }, async ({ converse }) => ok(await work({ signal, converse, earlier, tooOld: (from) => { old.push(from); } })));
       return old.length > 0 ? null : saidOf(held);
     },
   };

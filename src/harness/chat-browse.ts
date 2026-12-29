@@ -142,7 +142,7 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
   }
 };
 
-/** Held in a small session of its own where the worker's model has one: its effort is the user's choice, else low. */ const chatAlone = <T>(job: ChatJob<T>): Promise<Result<T, string>> => job.o.sessions?.takes(job.pick.adapter) !== true ? chatOnLease(job) : job.o.sessions.hold({ ...job.turn, model: job.pick.model, effort: legEffort(job.d.effort?.() ?? 'low', job.pick.model) }, job.work);
+/** Held in a small session of its own where the worker's model has one: its effort is the user's choice, else low. */ const chatAlone = <T>(job: ChatJob<T>): Promise<Result<T, string>> => job.o.sessions?.takes(job.pick.adapter, 'chat') !== true ? chatOnLease(job) : job.o.sessions.hold({ ...job.turn, adapter: job.pick.adapter, model: job.pick.model, effort: legEffort(job.d.effort?.() ?? 'low', job.pick.model) }, job.work);
 
 /** Waits for a worker's place as `id`: null once it has one, else why it never will. The wait ends at `by`, in ms. */
 const placeFor = async ({ d, o, turn, id, pick, by }: ChatClaim & { readonly d: ChatDeps; readonly by: number | undefined }, tell: (text: string) => void): Promise<string | null> => {

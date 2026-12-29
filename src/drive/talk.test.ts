@@ -10,13 +10,13 @@ type Move = { steps: string[] };
 const DONE: StreamEvent = { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 1 };
 
 /** A conversation on a session the test plays: `call` is the model's call, `ends` the end of its turn. */
-const played = (o: { readonly signal?: AbortSignal; readonly finishes?: false } = {}) => {
+const played = (o: { readonly signal?: AbortSignal; readonly finishes?: false; /** How a stopped turn ends. */ readonly stopped?: readonly StreamEvent[] } = {}) => {
   const asked: string[] = [], booked: (StreamEvent | null)[] = [], did: string[] = [];
   let dispatch: Dispatch = () => Promise.reject(new Error('not open')), events = channel<StreamEvent>();
   const provider: Provider = {
     id: 'acp', toolMode: 'managed', keepsHistory: true,
     stream: (req: ChatRequest) => { asked.push(lastUserContent(req.messages)); events = channel<StreamEvent>(); return events; },
-    ...(o.finishes === false ? {} : { finish: () => { did.push('finish'); events.push(DONE); events.close(); return Promise.resolve(); } }),
+    ...(o.finishes === false ? {} : { finish: () => { did.push('finish'); (o.stopped ?? [DONE]).forEach((e) => { events.push(e); }); events.close(); return Promise.resolve(); } }),
     close: () => { did.push('close'); events.close(); return Promise.resolve(); },
   };
   const talk: GoalTalk<Move> & { readonly close: () => Promise<void> } = goalTalk<Move>({ tool: TOOL, model: 'm', signal: o.signal, book: (end) => { booked.push(end); }, open: (opened) => { dispatch = opened.dispatch; return provider; } });
@@ -98,6 +98,20 @@ describe('one goal as one conversation', () => {
     await p.talk.close();
     expect(p.did).toEqual(['finish', 'close']);
     expect(p.booked).toEqual([DONE]);
+  });
+
+  it('books a stopped turn on what it said on the way, marked as not whole where an answer was cut', async () => {
+    const usage = { input: 9, output: 2, cacheRead: 0, cacheWrite: 0 }, said = { usage, completeness: 'partial' } as const;
+    const stopped: StreamEvent[] = [{ type: 'alive', usageObservation: said }, { type: 'error', message: 'interrupted' }];
+    const waits = played({ stopped }), first = waits.talk.say({ text: 'the page' });
+    void waits.call(1, { steps: ['press'] });
+    await first;
+    await waits.talk.close();
+    expect(waits.booked).toEqual([{ type: 'error', message: 'interrupted', usageObservation: said }]);
+    const cut = played({ stopped });
+    void cut.talk.say({ text: 'the page' });
+    await cut.talk.close();
+    expect(cut.booked).toEqual([{ type: 'error', message: 'interrupted', usageObservation: { ...said, usage: { ...usage, cacheKnown: false } } }]);
   });
 
   it('closes a session that cannot be stopped, and books its turn as unknown', async () => {

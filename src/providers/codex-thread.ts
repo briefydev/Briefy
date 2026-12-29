@@ -18,7 +18,7 @@ import type { Answerer, AppServer, Notice } from './codex-app.js';
 import type { Jailing } from './codex-jail.js';
 import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED } from './codex-heard.js';
-import { inputOf } from './codex-input.js';
+import { finishing, inputOf, steered, type Active } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
 import { modelOf, type Asks } from './codex-models.js';
 import { leftPlanning, planningOn, turnOf, type Dial, type Planning } from './codex-plan.js';
@@ -33,7 +33,7 @@ import { toolsAlone } from './codex-servers.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { serversTold } from './codex-told.js';
 import { codexDynamicAnswer, codexDynamicSettings } from './codex-dynamic.js';
-import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type ManagedTool, type OpenedOn, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
+import { fixedToolsRefusal, lastUserContent, lastUserImages, type ChatRequest, type CliTurnOptions, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type OwnDoor, type Provider, type StreamEvent, type Usage } from './types.js';
 
 /** `tools` and `dispatch`: the front's own, served to the thread over MCP (`mcp-http.ts`) — none for a thread that
  *  only talks. `sealed`: the aside (B7) — no tool of ours, none of the CLI's, no MCP server of the person's. */
@@ -47,6 +47,10 @@ export type CodexOptions = CliTurnOptions & {
   readonly tools?: readonly ManagedTool[];
   readonly dispatch?: Dispatch;
   readonly sealed?: boolean;
+  /** A sealed thread that holds `tools`, each call asked on its connection, and nothing else. */
+  readonly holds?: true;
+  /** The reasoning it is opened with, where the caller chose one. */
+  readonly effort?: Effort | undefined;
   /** The door its own tools reach Briefy through (task row 99, `codex-own.ts`): given, the thread keeps its own shell,
    *  edits and web search, writes in its folder, and asks of every call. Never on a sealed thread. */
   readonly own?: OwnDoor | undefined;
@@ -109,11 +113,6 @@ const launched = (bin: string, made: Result<Sealed, string>, o: { readonly seale
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** The turn running on a thread, which a line typed while it answers is steered into (`turn/steer`). */
-type Active = { current: { readonly t: Thread; readonly turnId: string } | null };
-const steered = async ({ current: on }: Active, input: readonly unknown[], ref?: string): Promise<boolean> =>
-  on !== null && (await on.t.server.call('turn/steer', { threadId: on.t.id, input, expectedTurnId: on.turnId, ...(ref === undefined ? {} : { clientUserMessageId: ref }) })).ok;
-
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
 async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly told: () => readonly string[]; /** Codex took the turn; and again at its end, with its usage. */ readonly ran: () => void; readonly asks: () => Promise<Asks>; readonly said: (line: string) => Promise<Said> }): AsyncGenerator<StreamEvent> {
@@ -172,7 +171,8 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
 
 const installedOn = ({ native }: CodexOptions): NonNullable<CodexOptions['native']> | null => (native?.mcp === true ? native : null);
 const installedMcp = (opts: CodexOptions): boolean => installedOn(opts) !== null;
-const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined && !installedMcp(opts);
+/** Its tools are declared as it opens, and each call is asked on its connection. */
+const dynamicNative = (opts: CodexOptions): boolean => opts.holds === true || (opts.native !== undefined && !installedMcp(opts));
 /** Tables merge recursively: the person's servers as the thread's harness runs them (`codex-servers.ts`), and a random
  *  name reserved for the thread's bridge. Inspect all layers on start/resume; refuse a collision rather than inherit
  *  launch fields or rename resumed tools.
@@ -200,7 +200,7 @@ const BRIDGED = { sandbox: 'read-only', approvalPolicy: 'untrusted', webSearch: 
 const LOOKING = { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'disabled', said: [] } as const;
 const modelEffort = (opts: CodexOptions): string => zeroReasoning(opts.answersOn ?? opts.model ?? undefined);
 /** None for the login's own default where its model is not known here: it keeps its own. */
-const namedEffort = (opts: CodexOptions): string | undefined => (opts.model === null && opts.answersOn === undefined ? undefined : modelEffort(opts));
+const namedEffort = (opts: CodexOptions): string | undefined => opts.effort ?? (opts.model === null && opts.answersOn === undefined ? undefined : modelEffort(opts));
 
 const mcpServersOf = (config: Settings): Settings => (isObject(config['mcp_servers']) ? config['mcp_servers'] : {});
 /** A thread in its own harness, whose asks its door answers. */
@@ -278,7 +278,7 @@ const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Openin
   const started = await o.jailing.start(launch.value, o.connection); if (!started.ok) return started; const { server, said } = started.value;
   const settings = await baseFor(opts, hosting, launch.value, { ...o, connection: server, said }); if (!settings.ok) return settings;
   const base = settings.value, { r, kept } = await begun(server, opts, { base: limited(base), gone: o.gone });
-  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', way: o.way, gone: installedMcp(opts) ? o.gone : null, was: o.gone }) : r;
+  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', way: o.way, gone: installedMcp(opts) ? o.gone : null, was: o.gone, holds: opts.holds }) : r;
   const answerer = answererFor(opts, hosting, o.harness, server);
   if (thread.ok && answerer !== null) thread.value.unasked = server.asks(thread.value.id, answerer);
   return thread;
@@ -380,6 +380,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
     // On Codex's own tools with no ask, one waits for a turn of its own: that turn reads who sent it.
     steer: async (said, ref) => active.current?.t.way.joins !== false && steered(active, [{ type: 'text', text: said, text_elements: [] }], ref),
+    ...finishing(active, opts),
     show: (images) => steered(active, images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` }))),
     // The process and the thread are warm before the first line (task row 81): their boot is paid while nobody waits.
     // The thread opens on the provider's own prefix, which is the front's.

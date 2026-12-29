@@ -8,17 +8,20 @@ import type { Store } from '../memory/store.js';
 import { ON_THE_PLAN } from '../providers/claude-binary.js';
 import { claudeChatProvider } from '../providers/claude-chat.js';
 import { claudeAccount } from '../providers/claude-status.js';
+import { codexThreadProvider } from '../providers/codex-thread.js';
 import { EMPTY_USAGE, type Dispatch, type Effort, type Provider, type StreamEvent } from '../providers/types.js';
+import { codexBilling } from './openai-plan.js';
 
-/** `model`: null for the CLI's own default. `effort`: null for a model that takes none. */
-type GoalOn = { readonly model: string | null; readonly effort: Effort | null };
+/** `adapter`: the worker whose CLI and sign-in the goal is on. `model`: null for the CLI's own default. `effort`: null for a
+ *  model that takes none. */
+type GoalOn = { readonly adapter: string; readonly model: string | null; readonly effort: Effort | null };
 type Opening = Parameters<TalkDeps<Move>['open']>[0];
 /** Who the goal is for: a turn of the chat, or a task and the worker that asked. */
 type For = { readonly turnId: string } | { readonly task: { readonly id: string; readonly workerId: string } };
 type Goal = GoalOn & For & { readonly signal?: AbortSignal | undefined };
 export type GoalSessions = {
-  /** Whether goals on this worker's model are held here. */
-  readonly takes: (adapter: string) => boolean;
+  /** Whether goals of the chat, or of a task, on this worker's model are held here. */
+  readonly takes: (adapter: string, whose: 'chat' | 'task') => boolean;
   /** Gives the session back that waits, and waits for those that still end: nothing runs on once the daemon stops. */
   readonly stop: () => Promise<void>;
   /** Runs `work` with a drive that opens the session as the goal starts. The result does not wait for its program to end. */
@@ -27,6 +30,8 @@ export type GoalSessions = {
 
 /** The sign-in of the user's own CLI. The same CLI on a key is a worker of its own, whose key a worker's proxy holds. */
 const ON_THE_LOGIN = 'claude-code';
+/** Its goals are booked as the plan's, so one that a key pays for is not held here. */
+const ON_BRIEFYS_TOKEN = 'codex';
 
 type Used = Parameters<Store['addUsage']>[0];
 const UNSAID = { usage: { ...EMPTY_USAGE, cacheKnown: false }, model: '' } as const;
@@ -44,6 +49,8 @@ const bookedTo = (goal: For): Pick<Used, 'taskId' | 'workerId' | 'path' | 'role'
 
 type Deps = {
   readonly binary: () => string | null;
+  /** Whether the user's plan pays for Codex now. */
+  readonly codexOnPlan?: () => boolean;
   readonly cwd: string;
   readonly store: Pick<Store, 'addUsage'>;
   /** Whether the machine has room for a session that waits for the next goal. */
@@ -54,7 +61,7 @@ type Deps = {
   readonly spare?: Spare;
 };
 type Held = { readonly tool: GoalTool<Move>; readonly gone: Closing['gone'] };
-type Place = GoalOn & { readonly binary: string; readonly cwd: string };
+type Place = GoalOn & { /** Null where the session finds its own. */ readonly binary: string | null; readonly cwd: string };
 
 /** How long a session waits for the next goal before it is given back. */
 const IDLE_MS = 300_000;
@@ -101,11 +108,12 @@ export const spareSession = (): Spare => {
 /** The daemon's one, for every folder it serves. */
 const SPARE = spareSession();
 
-const installed: NonNullable<Deps['open']> = ({ model, effort, ...o }) =>
-  claudeChatProvider({ ...o, model: model ?? 'default', effort: effort ?? 'none', ...(effort === null ? { thinks: true as const } : {}), planChat: () => true, waits: true });
+const installed: NonNullable<Deps['open']> = ({ adapter, model, effort, binary, ...o }) => binary === null || adapter === ON_BRIEFYS_TOKEN
+  ? codexThreadProvider({ ...o, model, ...(effort === null ? {} : { effort }), sealed: true, holds: true })
+  : claudeChatProvider({ ...o, binary, model: model ?? 'default', effort: effort ?? 'none', ...(effort === null ? { thinks: true as const } : {}), planChat: () => true, waits: true });
 
 export const goalSessions = (d: Deps): GoalSessions => {
-  const spare = d.spare ?? SPARE, open = d.open ?? installed, account = d.account ?? ((binary) => claudeAccount(binary, { ...process.env, ...ON_THE_PLAN }));
+  const onPlan = d.codexOnPlan ?? (() => codexBilling() === 'plan'), spare = d.spare ?? SPARE, open = d.open ?? installed, account = d.account ?? ((binary) => claudeAccount(binary, { ...process.env, ...ON_THE_PLAN }));
   /** A session that waits was opened with one tool's prompt, so it serves goals on that tool alone. */
   const keyOf = (place: Place, tool: GoalTool<Move>): string => JSON.stringify([place, tool.prompt]);
   const sessionAt = (place: Place, waited: Awaited<ReturnType<Spare['take']>>, o: Opening): Provider => {
@@ -130,9 +138,11 @@ export const goalSessions = (d: Deps): GoalSessions => {
   };
   return {
     stop: async () => { stopped = true; await Promise.all(ending); await spare.drop(); },
-    takes: (adapter) => adapter === ON_THE_LOGIN && d.binary() !== null,
+    // How long a Codex worker's own call may stay open is not known, so a task's goals stay with its worker there.
+    takes: (adapter, whose) => (adapter === ON_THE_LOGIN ? d.binary() !== null : adapter === ON_BRIEFYS_TOKEN && whose === 'chat' && onPlan()),
     hold: async (goal, work) => {
-      const { signal, model, effort } = goal, waits = !('task' in goal);
+      // Codex's program stays up between goals and opens a thread for each, so no session of it waits.
+      const { signal, adapter, model, effort } = goal, own = adapter === ON_THE_LOGIN, waits = own && !('task' in goal);
       const unbooked: string[] = [];
       const book = (end: StreamEvent | null): void => {
         const saved = d.store.addUsage({ ...bookedTo(goal), ...usedBy(end), askedModel: model });
@@ -140,17 +150,17 @@ export const goalSessions = (d: Deps): GoalSessions => {
       };
       const held: Held[] = [];
       const converse: NonNullable<WorkerDrive['converse']> = async (tool) => {
-        const binary = d.binary();
-        if (binary === null) return err('the CLI that drives a browser goal is not installed any more');
-        const place = { model, effort, binary, cwd: d.cwd };
-        const waited = waits ? await spare.take(keyOf(place, tool), () => account(binary)) : null;
+        const binary = own ? d.binary() : null;
+        if (own && binary === null) return err('the CLI that drives a browser goal is not installed any more');
+        const place = { adapter, model, effort, binary, cwd: d.cwd };
+        const waited = waits && binary !== null ? await spare.take(keyOf(place, tool), () => account(binary)) : null;
         const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, waited, o) })));
         if (opened.ok) held.push({ tool, gone: opened.value.gone });
         return opened.ok ? opened : err(opened.error.message);
       };
       if (waits) running += 1;
       const result = await work({ ...workerDrive(), converse }).finally(() => { if (waits) running -= 1; });
-      for (const each of held) after(waits ? { model, effort } : null, each);
+      for (const each of held) after(waits ? { adapter, model, effort } : null, each);
       return unbooked[0] === undefined ? result : err(unbooked[0]);
     },
   };

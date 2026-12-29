@@ -198,6 +198,12 @@ describe('a sealed thread lists no tool of the CLI’s', () => {
     expect(listed(await sent({ model: MODEL, cwd, ephemeral: true, config }, 'hi'))).toEqual([]);
   }, 60_000);
 
+  onHost('and the tools it is given alone, on that process', async () => {
+    const { cwd } = emptyHome(), next: ManagedTool = { name: 'next', description: 'the next move', inputSchema: { type: 'object', properties: {} }, shape: {} };
+    const { config, sent } = await sealedProcess();
+    expect(listed(await sent({ ...codexDynamicSettings({ cwd, prefix: '', tools: [next], effort: 'low', config }), model: MODEL, ephemeral: true }, 'hi'))).toEqual(['functions.next']);
+  }, 60_000);
+
   // The native owner's catalog is its workers' too, and no thread takes back what it names for them outright: its clock,
   // and its async question, which 0.160.0 still lists with the question switched off (the pinned 0.163.0 lists only the
   // clock, 2026-11-16). Anything else — its shell, its sleep, the question — is the thread's to turn off. Its patch tool

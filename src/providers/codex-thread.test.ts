@@ -1303,6 +1303,20 @@ describe('a sealed codex thread is the aside the planner is put to (2026-09-24)'
     expect(processes).toEqual([{ model_catalog_json: '/tmp/briefy-sealed-x/models.json' }]);
   });
 
+  it('holds the tools it is given and nothing else, answers their calls with words and pictures, and is stopped without its caller leaving', async () => {
+    fresh();
+    const next = { name: 'next', description: 'the next move', inputSchema: { type: 'object' }, shape: { message: z.number() } };
+    const p = codexThreadProvider({ model: 'gpt-x', prefix: 'p', cwd: '/tmp', effort: 'low', sealed: true, holds: true, tools: [next], dispatch: () => Promise.resolve({ ...ok('the page'), pictures: [{ mediaType: 'image/png', data: 'AAAA' }] }) });
+    const { turn } = await answering(p);
+    expect(sent('thread/start')[0]).toMatchObject({ ephemeral: true, environments: [], dynamicTools: [{ name: 'next' }], config: { model_reasoning_effort: 'low', features: { shell_tool: false } } });
+    expect(processes).toEqual([{ model_catalog_json: '/tmp/briefy-sealed-x/models.json' }]);
+    expect(await answerers.get('th1')?.('item/tool/call', { tool: 'next', arguments: { message: 1 } })).toEqual({ success: true, contentItems: [{ type: 'inputText', text: 'the page' }, { type: 'inputImage', imageUrl: 'data:image/png;base64,AAAA' }] });
+    await p.finish?.();
+    expect((await turn).at(-1)).toMatchObject({ type: 'error', message: 'interrupted' });
+    expect(sent('turn/interrupt')).toEqual([{ threadId: 'th1', turnId: 'tu1' }]);
+    await p.close();
+  });
+
   it('still refuses a turn that brings tools', async () => {
     const r = await collectText(codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', sealed: true }), request('x', { tools: [TOOL] }), AbortSignal.timeout(HANG_MS));
     expect(r.ok ? '' : r.error).toContain('a request cannot bring any');

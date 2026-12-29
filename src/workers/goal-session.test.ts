@@ -9,10 +9,10 @@ import { goalSessions, spareSession, type GoalSessions } from './goal-session.js
 
 const USED: StreamEvent = { type: 'done', usage: { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 1 };
 /** The session of a goal, whose model answers every message with the same end; `last`: what its stopped turn says. */
-const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly account?: () => string | null; readonly ends?: Promise<void> } = {}) => {
+const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly codexOnPlan?: boolean; readonly account?: () => string | null; readonly ends?: Promise<void> } = {}) => {
   const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], gone = { now: false };
   onTestFinished(() => { store.close(); });
-  const sessions = goalSessions({ store, cwd: '/repo', spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
+  const sessions = goalSessions({ store, cwd: '/repo', codexOnPlan: () => o.codexOnPlan === true, spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
     opened.push({ model, effort, binary, cwd, tools: tools.map((t) => t.name) });
     const events = channel<StreamEvent>();
     const answer: Dispatch = dispatch;
@@ -33,7 +33,7 @@ const slowToEnd = () => {
   return { r: rig({ last: USED, roomy: () => true, ends: ends.promise }), end: () => { ends.resolve(undefined); } };
 };
 /** One goal from its first message to its end. */
-const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL, whose: { readonly turnId: string } | { readonly task: { readonly id: string; readonly workerId: string } } = { turnId: 't1' }) => sessions.hold({ ...whose, model, effort: 'low' }, async (drive) => {
+const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL, whose: ({ readonly turnId: string } | { readonly task: { readonly id: string; readonly workerId: string } }) & { readonly adapter?: string } = { turnId: 't1' }) => sessions.hold({ adapter: 'claude-code', ...whose, model, effort: 'low' }, async (drive) => {
   const talk = await drive.converse?.(tool);
   if (talk?.ok !== true) return err('no conversation');
   const said = await talk.value.say({ text: 'the page' });
@@ -51,8 +51,19 @@ const goalOn = async (...on: Parameters<typeof heldOn>): ReturnType<typeof heldO
 
 describe('the small session of a browser goal', () => {
   it('takes the CLI on the user’s own sign-in alone, and only where it is installed', () => {
-    expect(['claude-code', 'claude-code-key', 'codex'].map(rig().sessions.takes)).toEqual([true, false, false]);
-    expect(rig({ binary: null }).sessions.takes('claude-code')).toBe(false);
+    expect(['claude-code', 'claude-code-key'].map((a) => rig().sessions.takes(a, 'chat'))).toEqual([true, false]);
+    expect(rig({ binary: null }).sessions.takes('claude-code', 'chat')).toBe(false);
+  });
+
+  it('takes Codex for a goal of the chat alone, while the user’s plan pays for it', () => {
+    const { takes } = rig({ codexOnPlan: true }).sessions;
+    expect([takes('codex', 'chat'), takes('codex', 'task'), takes('codex-native', 'chat'), rig().sessions.takes('codex', 'chat')]).toEqual([true, false, false, false]);
+  });
+
+  it('opens Codex with no other CLI installed, and leaves no session of it waiting', async () => {
+    const r = rig({ last: USED, binary: null, codexOnPlan: true, roomy: () => true });
+    expect(await goalOn(r.sessions, 'chosen', BROWSER_GOAL, { turnId: 't1', adapter: 'codex' })).toEqual(ok('it is there'));
+    expect([r.opened, r.ended, r.booked()]).toEqual([[{ model: 'chosen', effort: 'low', binary: null, cwd: '/repo', tools: ['next'] }], ['closed'], [[31, 7, true]]]);
   });
 
   it.each([['what its last turn used', USED, [[31, 7, true]]], ['a turn that said nothing as unknown', undefined, [[0, 0, false]]]] as const)('opens on the user’s model with one tool, and books %s', async (_what, last, rows) => {
@@ -80,7 +91,7 @@ describe('the small session of a browser goal', () => {
 
   it('keeps a page’s session from a phone’s goal, and opens none behind work that held no conversation', async () => {
     const r = rig({ roomy: () => true });
-    await r.sessions.hold({ turnId: 't1', model: 'chosen', effort: 'low' }, () => Promise.resolve(ok('')));
+    await r.sessions.hold({ turnId: 't1', adapter: 'claude-code', model: 'chosen', effort: 'low' }, () => Promise.resolve(ok('')));
     expect(r.opened).toHaveLength(0);
     await goalOn(r.sessions);
     // The one ready for a page is given back; the phone's goal and the next one on a phone open their own.
