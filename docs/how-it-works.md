@@ -1556,7 +1556,10 @@ When you open a CLI yourself, more of it is yours:
   uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are
   dollars of billed money: per planned work and per day. `/budget <usd>` sets the first and `/budget day <usd>` the
   second, as settings, and a task a limit holds names the command that lifts it. The board's details show a task's
-  tokens over every run it has had, once a leg has spent: `Tokens 1.2M`.
+  tokens over every run it has had, once a leg has spent: `Tokens 1.2M`. A chat on your plan's own CLI is booked as that
+  CLI's workers are: nothing on the plan, and the CLI's own dollars where it says that an API account pays or that the
+  plan draws its extra usage. A turn cut off before its end is booked at the price of the requests it made. The chat
+  says once which of the two pays, and those dollars count toward the day.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
   `/resume`, or the open card, that lifts it. Until then it does not finish, its spending

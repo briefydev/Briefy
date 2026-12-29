@@ -30,8 +30,8 @@ const observationOf = (event: StreamEvent): InvocationObservation | null => {
   if (event.type !== 'done') return null;
   return { ...(event.others === undefined ? {} : { others: event.others }), usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' : 'complete', terminal: true, ...readingModel(event) };
 };
-const priced = (options: Options, observation: InvocationObservation): InvocationObservation => {
-  const cost = observation.usage === null ? null : options.cost?.(observation.usage);
+const priced = (options: Options, observation: InvocationObservation, billed?: number): InvocationObservation => {
+  const cost = observation.usage === null ? null : billed ?? options.cost?.(observation.usage);
   return { ...observation, ...(cost === undefined || cost === null ? {} : { costUsd: cost }), ...(observation.others === undefined ? {} : { others: observation.others.map((o) => ({ ...o, costUsd: options.cost?.(o.usage) ?? 0 })) }) };
 };
 const counted = (tries: number | null | undefined): number => (tries !== null && tries !== undefined && Number.isSafeInteger(tries) && tries > 0 ? tries : 0);
@@ -79,7 +79,7 @@ const recordEvent = (options: Options, event: StreamEvent, state: Observed): voi
   if (!marked.ok) { state.failure = marked.error.message; return; }
   const observation = observationOf(event);
   if (observation === null) return;
-  const saved = options.store.observeInvocation(options.start.id, priced(options, observation));
+  const saved = options.store.observeInvocation(options.start.id, priced(options, observation, event.billedUsd));
   if (!saved.ok) state.failure = saved.error.message;
 };
 const end = (options: Options, sent: { readonly provider: Provider; readonly request: ChatRequest }, state: Observed): void => {

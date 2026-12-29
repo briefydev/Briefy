@@ -21,7 +21,10 @@ import { heardDoor } from './own-fixture.js';
 import { ok, err } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { onPlanLimit } from './plan-limits.js';
+import { freshStore } from '../harness/fixture.js';
 import { createFrontTools } from '../harness/front-tools.js';
+import { invocationProvider } from '../harness/invocation-stream.js';
+import { costUsd } from './models.js';
 import { z } from 'zod';
 import * as binaryLookup from './cli-bins.js';
 import * as childProcess from 'node:child_process';
@@ -1379,6 +1382,40 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     expect((await second).at(-1)).toEqual({ ...BINARY_DONE, providerTtftMs: 1, usage: { input: 10, output: 6, cacheRead: 0, cacheWrite: 0 } });
     expect(fixture.transport.start).toHaveBeenCalledOnce();
     await provider.close();
+  });
+
+  const payers = [
+    ['nothing on a plan', 'none', false, null],
+    ['a plan’s paid extra usage', 'none', true, 'extra usage'],
+    ['an API account', '/login managed key', false, 'an API account'],
+  ] as const;
+  it.each(payers)('books what the CLI bills for a turn, a cut one by its requests, and says so once: %s', async (_, apiKeySource, isUsingOverage, who) => {
+    const store = freshStore(), taken = store.takeRequest(ctx.cwd, 'root', 'one');
+    if (!taken.ok) throw taken.error;
+    const fixture = binaryFixture(), { provider } = binarySession(fixture), model = 'claude-sonnet-5', heard: StreamEvent[] = [];
+    const metered = invocationProvider(provider, { store, parent: { repo: ctx.cwd, ref: 'root', at: taken.value.request.at }, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: 'claude-binary:cli', role: 'front', model: 'default', cost: () => 0 });
+    const turn = async (frames: (run: BinaryRun) => void): Promise<void> => {
+      const events = binaryEvents(metered.stream(asked('auto', 'typed')));
+      run ??= await fixture.next();
+      await binaryWrite(run, 'user');
+      run.emit({ type: 'system', subtype: 'init', apiKeySource, session_id: BINARY_SESSION });
+      frames(run);
+      heard.push(...await events);
+    };
+    let run: BinaryRun | undefined;
+    await turn((on) => {
+      on.emit({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', isUsingOverage } });
+      on.emit({ ...binaryResult('one', 1), uuid: 'r1', total_cost_usd: 0.5 });
+    });
+    await turn((on) => { on.emit({ ...binaryResult('two', 2), uuid: 'r2', total_cost_usd: 0.75 }); });
+    const request = { type: 'assistant', parent_tool_use_id: null, session_id: BINARY_SESSION, message: { id: 'm3', model, content: [], usage: usageOf(1000, 0, 100) } };
+    await turn((on) => { on.emit(request); on.finish(); });
+    const rows = store.usage({}), cut = costUsd(model, { input: 1000, output: 100, cacheRead: 0 }) ?? 0;
+    expect(cut).toBeGreaterThan(0);
+    expect(rows.ok && rows.value.map((r) => r.costUsd)).toEqual(who === null ? [0, 0] : [0.5, 0.25, cut]);
+    expect(heard.flatMap((e) => (e.type === 'unmodeled' && e.text.includes('/budget day') ? [e.text.includes(who ?? '')] : []))).toEqual(who === null ? [] : [true]);
+    await provider.close();
+    store.close();
   });
 
   it('opens the production whole harness, caches its MCP handshake and enforces owned permissions and turn tokens', async () => {
