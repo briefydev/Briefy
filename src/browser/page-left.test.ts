@@ -1,6 +1,7 @@
 // A page that goes to its next document while an act runs in it or while it is read: the goal goes on in the document
 // that came, a read is made again there, and nothing that was sent is sent twice.
 import { expect } from 'vitest';
+import { err } from '../core/result.js';
 import type { Acted, ActStep, FullLook } from '../drive/hands.js';
 import { serveApp, type Fixture } from '../evals/app-fixture.js';
 import { onStand, type Cases, type Eyes } from '../evals/browser-stand.js';
@@ -66,6 +67,28 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
       expect(did.page.lines.join('\n')).toContain('Arrived');
       expect(f.arrivals() - before).toBe(1);
     })],
+    ['code whose answer was lost', async () => {
+      const link = s.link();
+      let lost = 0, loses = 0;
+      const losing: typeof link = { ...link, ask: (call, o) => {
+        const got = link.ask(call, o);
+        if (loses === 0 || call.type !== 'cdp' || call.method !== 'Runtime.evaluate') return got;
+        [lost, loses] = [lost + 1, 0];
+        return Promise.resolve(err('the answer was lost'));
+      } };
+      const tab = await openTab(losing, `${f.origin}/`);
+      if (!tab.ok) throw new Error(tab.error);
+      try {
+        // The answer is lost of a program that went out: the debugger is on the tab by then.
+        await made(tab.value, () => ({ step: 'code', js: 'return 1' }));
+        loses = 1;
+        const js = `await new Promise((r) => setTimeout(r, ${String(LEAVES_MS)})); document.querySelector("h1").after(Object.assign(document.createElement("button"), { textContent: "Added" })); return document.querySelectorAll("button").length;`;
+        const before = linesOf(await seen(tab.value)).split('"Added"').length, did = await made(tab.value, () => ({ step: 'code', js }));
+        expect(did.receipts.map((r) => [r.outcome, /^the code returned: \d+$/u.test(r.said ?? '')])).toEqual([['changed', true]]);
+        expect([before, did.look.all.join('\n').split('"Added"').length, lost]).toEqual([1, 2, 1]);
+      } finally { tab.value.close(); }
+      return held([['the code ran once', true]]);
+    }],
     ['a click that goes to another page', () => opened(async (tab) => {
       const before = f.arrivals(), did = await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Next') }));
       expect([did.receipts.map((r) => [r.outcome, r.events]), did.lost]).toEqual([[['changed', [arrival]]], undefined]);
@@ -102,7 +125,7 @@ onHost.each([
 ])('a page that leaves while it is worked in or read is gone on with in the one that came, in $backend', async ({ run }) => {
   const groups = await run();
   expect(groups.flatMap((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual([
-    ['code that goes to another page', true], ['a click that goes to another page', true], ['a page that leaves as it is read after a click', true],
+    ['code that goes to another page', true], ['code whose answer was lost', true], ['a click that goes to another page', true], ['a page that leaves as it is read after a click', true],
     ['a page that loads itself again as it is read', true], ['a frame that is removed as the page is read', true],
     ['an address that cannot be reached', true], ['a tab that is closed', true],
   ]);

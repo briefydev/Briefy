@@ -69,7 +69,7 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly signal?: AbortSignal;
   /** Hears a goal's presses in words before each run that makes them, and '' once the goal is done (`drive/acted.ts`). */
   readonly pressed?: (said: string) => void;
-  /** Told while a browser that went away is waited for, and once it is back. */
+  /** Told what the goal waits for where that is not its own next step: code still running, a browser that went away. */
   readonly waiting?: ((said: string) => void) | undefined;
   /** How long the worker that drives the goal took to be ready, in ms: said on the goal's line. */
   readonly borrowedMs?: number | undefined;
@@ -171,7 +171,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
     if (!start.ok) return Promise.resolve(start);
     let keep: ReturnType<typeof keepScreenshot> | undefined;
     const open: Conversing['open'] = async (url) => {
-      const tab = await openTab(link, url, { seed, caller, pictures: d.pictures, secrets: d.secrets ?? null, log: d.log, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
+      const tab = await openTab(link, url, { seed, caller, pictures: d.pictures, secrets: d.secrets ?? null, log: d.log, waiting: d.waiting, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
       if (d.signal?.aborted === true) {
         if (tab.ok) tab.value.close();
         return err(TURN_STOPPED);

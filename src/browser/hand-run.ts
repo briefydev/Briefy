@@ -7,7 +7,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import { keptFromWorkers } from '../workers/jail.js';
-import { codeAct, dropAct, pasteAct, pointerAct, uploadAct, wheelAct, type At, type Debug, type FileData } from './hand-acts.js';
+import { dropAct, pasteAct, pointerAct, uploadAct, wheelAct, type At, type Debug, type FileData } from './hand-acts.js';
 import { keysAct } from './hand-keys.js';
 import { pathOf, type HandStep, type Point } from './hand-steps.js';
 import type { Box } from './protocol.js';
@@ -31,6 +31,8 @@ export type HandDeps = {
   readonly scroll: (ref: string) => Promise<void>;
   /** Where the keys come from: the command key is ⌘ on a Mac. */
   readonly mac: boolean;
+  /** Code run in the page (`page-code.ts`). */
+  readonly code: (js: string) => Promise<Result<string, string>>;
   /** The tab as it is now, kept as a file: its path. */
   readonly picture: () => Promise<Result<string, string>>;
 };
@@ -169,7 +171,7 @@ export const runHand = (d: HandDeps, s: HandStep): Promise<Result<string, string
     case 'wheel':
       return wheelThen(d, s);
     case 'code':
-      return codeAct(d.debug, s.js);
+      return d.code(s.js);
     case 'picture':
       return pictureThen(d);
   }
