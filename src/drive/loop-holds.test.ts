@@ -123,6 +123,15 @@ describe('a goal and the user\'s line it is for', () => {
     expect([pays.sent, pays.cards]).toEqual([[], []]);
   });
 
+  it('tells what it did once as it ends, and what it had sent as unknown where it broke off', async () => {
+    const took = vi.fn(), press = click('e2', 'changes');
+    await run({ steps: [press], took });
+    expect(took.mock.calls).toEqual([[[{ what: 'click "Add"', seen: 'changed' }]]]);
+    const broke = vi.fn(), breaks: OnAct = (s) => { if (s.step === 'click' && s.ref === 'e3') throw new Error('the page went'); return { outcome: 'changed' }; };
+    await expect(run({ steps: [press, click('e3', 'changes')], on: breaks, took: broke })).rejects.toThrow('the page went');
+    expect(broke.mock.calls).toEqual([[[{ what: 'click "Add"', seen: 'changed' }, { what: 'click "Delete all"', seen: 'unknown' }]]]);
+  });
+
   it('is told what earlier goals for the line did, and that the goal alone is the task', async () => {
     const first = await run({ steps: [click('e2', 'changes')] });
     expect(first.ended.took).toEqual([{ what: 'click "Add"', seen: 'changed' }]);

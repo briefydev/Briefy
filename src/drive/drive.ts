@@ -91,6 +91,8 @@ export type DriveDeps = {
   readonly stepping?: (steps: readonly PlanStep[]) => void;
   /** What the goal's presses are kept in, for a caller that says them itself when it cuts the goal off. */
   readonly acted?: Acted;
+  /** Told once as the goal ends, however it ends, what it may have done to the site. */
+  readonly took?: (took: readonly Took[]) => void;
   readonly log: (line: string) => void;
   /** When the call that asked for the goal came in, in ms: the CLI behind it waits only so long (`GOAL.callMs`). */
   readonly calledAt?: number | undefined;

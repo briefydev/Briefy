@@ -20,7 +20,7 @@ import { tookOf, type Took } from './took.js';
 
 export type Ended = End & { readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[] };
 
-export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflows' | 'learn' | 'login' | 'log' | 'card' | 'question'> & {
+export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflows' | 'learn' | 'login' | 'log' | 'card' | 'question' | 'took'> & {
   readonly talk: GoalTalk<Move>;
   /** A kept picture as the model is shown it. */
   readonly image: (path: string) => Promise<Image | null>;
@@ -37,7 +37,7 @@ const MS_PER_S = 1000;
 const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
-  const s: Tally = { look: o.first, ran: [], executed: 0, made: [], pictured: false };
+  const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], pictured: false };
   const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf();
   const saw = (look: FullLook): void => { s.look = look; been.add(hands.where()); proof.saw(look); };
   const relook = async (): Promise<Result<FullLook, string>> => {
@@ -102,9 +102,14 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
 
   const site = siteOf(hands.where());
   let say: GoalSaid = { text: goalSaid({ ask, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: o.first.kept.lines, hands: d.words.where }) };
-  for (;;) {
-    const move = await next(say), end = move.ok ? await taken(move.value) : move.error;
-    if (end !== null) return { ...end, took: tookOf(s.made.filter(({ changes }) => changes)), at: hands.where(), steps: s.ran };
-    say = await message();
+  const took = (): readonly Took[] => tookOf(s.made.filter(({ changes }) => changes), s.flying);
+  try {
+    for (;;) {
+      const move = await next(say), end = move.ok ? await taken(move.value) : move.error;
+      if (end !== null) return { ...end, took: took(), at: hands.where(), steps: s.ran };
+      say = await message();
+    }
+  } finally {
+    d.took?.(took());
   }
 };

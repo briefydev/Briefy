@@ -25,7 +25,7 @@ export type End = { readonly by: EndedBy; readonly said: string; readonly proof?
 /** An act as it went out, by the words the page had for it, and whether it may have left something changed. */
 export type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean };
 /** What the goal has done so far. */
-export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** A picture was taken since the last act. */ pictured: boolean };
+export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** A picture was taken since the last act. */ pictured: boolean };
 
 /** The same act this often with no effect, and the goal is going nowhere. */
 const SAME_ACT = 3;
@@ -34,6 +34,9 @@ const NO_EFFECT: ReadonlySet<Receipt['outcome']> = new Set(['failed', 'held', 'n
 export const noEffect = (r: Receipt): boolean => NO_EFFECT.has(r.outcome);
 /** Whether an act may leave something changed: a press not declared to read, and a value chosen, which a page may save. */
 const mayChange = (s: PlanStep): boolean => (isPress(s) || s.step === 'select') && declaredOf(s) !== 'reads';
+
+/** A press cleared to pay changes something, whatever it was declared to do; this machine's own app is cleared as a whole. */
+const changesOn = (look: FullLook) => (s: ActStep): boolean => mayChange(s) || (s.mayPay === true && !isLoopbackUrl(look.where));
 
 const opened = (r: Receipt, kinds: readonly string[]): boolean => r.events.some((e) => kinds.includes(e.kind));
 /** Whether the steps after this one were written for a page that is not there. A box the model foresaw is answered by
@@ -76,8 +79,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
   };
   const counted = (r: Receipt, before: FullLook): End | null => {
     const named = byWords(r.step, before) ?? r.step;
-    // A press cleared to pay changes something, whatever it was declared to do; this machine's own app is cleared as a whole.
-    s.made.push({ r, named, changes: mayChange(r.step) || (r.step.mayPay === true && !isLoopbackUrl(before.where)) });
+    s.made.push({ r, named, changes: changesOn(before)(r.step) });
     s.executed += 1;
     if (r.outcome !== 'failed' && r.outcome !== 'held') s.ran.push(r.step);
     s.pictured = r.step.step === 'picture' || (s.pictured && LOOKS.has(r.step.step));
@@ -99,7 +101,10 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     const over = allowed.spent();
     if (over !== null) return { end: { by: 'limit', said: over } };
     if (steps.some((x) => mayChange(x) || x.mayPay === true)) proof.changing();
-    const before = s.look, from = s.made.length, got = await hands.act(steps.map(own), before);
+    const before = s.look, from = s.made.length, out = steps.map(own);
+    s.flying = out.filter(changesOn(before)).map((x) => byWords(x, before) ?? x);
+    const got = await hands.act(out, before);
+    s.flying = [];
     if (!got.ok) return lost(got.error);
     const { receipts, look, page, pictures, lost: gone } = got.value;
     saw(look);

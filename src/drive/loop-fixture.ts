@@ -20,7 +20,7 @@ export type Page = { url: string; lines: string[]; readonly pays?: readonly stri
 /** What the page does with one act: it may change `page`, and says what it saw. */
 export type OnAct = (s: ActStep, page: Page) => Outcome | undefined;
 /** A move, or `late`: no answer came in time. */
-export type Script = { readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
+export type Script = { readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
 
 const lookOf = (page: Page): FullLook => {
   const refs = page.lines.flatMap((l): Ref[] => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', ...(m[4] === undefined ? {} : { value: m[4] }), box: { x: 0, y: 0, w: 10, h: 10 }, ...(page.pays?.includes(m[3] ?? '') === true ? { pays: true as const } : {}) }]; });
@@ -63,6 +63,7 @@ export const played = async (script: Script): Promise<Played> => {
     card: (req) => { cards.push(req); script.meanwhile?.(page); return Promise.resolve(script.card ?? 'allowed'); },
     question: (what) => { asked.push(what); return Promise.resolve(script.answer ?? ''); },
     image: () => Promise.resolve(null),
+    ...(script.took === undefined ? {} : { took: script.took }),
     talk: {
       signal: () => new AbortController().signal,
       say: (now: GoalSaid) => {

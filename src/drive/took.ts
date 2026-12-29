@@ -18,5 +18,8 @@ const seenOf = (r: Receipt): Took['seen'] | null => {
   return r.outcome === 'expected' || r.outcome === 'changed' ? r.outcome : 'unknown';
 };
 
-export const tookOf = (made: readonly { readonly r: Receipt; readonly named: PlanStep }[]): readonly Took[] =>
-  made.flatMap(({ r, named }) => { const seen = seenOf(r); return seen === null ? [] : [{ what: whatOf(named), seen }]; });
+/** `flying`: sent, and never answered. */
+export const tookOf = (made: readonly { readonly r: Receipt; readonly named: PlanStep }[], flying: readonly PlanStep[]): readonly Took[] => [
+  ...made.flatMap(({ r, named }) => { const seen = seenOf(r); return seen === null ? [] : [{ what: whatOf(named), seen }]; }),
+  ...flying.map((s) => ({ what: whatOf(s), seen: 'unknown' as const })),
+];
