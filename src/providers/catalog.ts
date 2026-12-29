@@ -18,7 +18,8 @@ const FAMILIES = ['claude-session', 'codex-thread', 'anthropic-api', 'openai-api
 /** An endpoint of the developer's own (D18) is a family per name — `openai-compat:<name>` — so what each one
  *  serves is kept and refreshed the way a sign-in's list is, and a candidate id reads `openai-compat:<name>:<model>`. */
 export const COMPAT = 'openai-compat';
-/** An agent CLI's own models are a family per CLI, told by its chat's session and by no sign-in (`acp-models.ts`). */
+/** An agent CLI's own models are a family per CLI, told by its chat's session and by no sign-in (`acp-models.ts`);
+ *  Codex's by its own catalog too, before the chat has opened (`discover.ts`). */
 const AGENT = 'acp';
 export type Family = (typeof FAMILIES)[number] | `${typeof COMPAT | typeof AGENT}:${string}`;
 export const compatFamily = (name: string): Family => `${COMPAT}:${name}`;
