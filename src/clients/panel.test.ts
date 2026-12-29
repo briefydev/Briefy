@@ -15,7 +15,8 @@ import { readLine, type Client } from '../ui/client.js';
 import { emptyTree, reduceTree, restoreTree } from '../ui/tree.js';
 import { served } from './mcp.js';
 import { panelDoor, panelOf, rowsOf } from './panel.js';
-import { scriptedClient as fakeClient } from './panel-fixture.js';
+import { modelList, scriptedClient as fakeClient } from './panel-fixture.js';
+import { modelsOf } from './panel-models.js';
 
 const stamp = { seq: 1, at: 0, repo: '' };
 const tick = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -178,6 +179,19 @@ describe('rowsOf', () => {
   });
 });
 
+describe('modelsOf', () => {
+  it('says each row in the words of `/model`, a signed-out one with where to sign in, and none that only runs tasks', () => {
+    expect(modelsOf(modelList('acme:cli'))).toEqual([
+      { id: 'acme:cli', name: 'Acme', group: 'installed CLIs', said: 'Max plan', on: true },
+      { id: 'acp:cursor', name: 'Cursor', group: 'installed CLIs', said: 'uses its own sign-in' },
+      { id: 'acp:copilot', name: 'Copilot', group: 'installed CLIs', said: 'signed out · sign in from the terminal', off: true },
+      { id: 'acme:big-1', name: 'big-1', group: 'Acme models', said: '' },
+      { id: 'acp:cursor:a-model-with-a-very-long-name', name: 'a-model-with-a-very-long-name-that-goes-on', group: 'Cursor models', said: '' },
+      { id: 'openai:gpt-b', name: 'gpt-b', group: 'API keys', said: '' },
+    ]);
+  });
+});
+
 describe('panelDoor', () => {
   it('says why when the daemon\'s socket does not answer, and closes', async () => {
     const p = await seated(() => Promise.resolve(err('ECONNREFUSED')));
@@ -251,10 +265,10 @@ describe('panelDoor', () => {
     p.speak({ type: 'turn', input: 'hello there' });
     p.speak({ type: 'answer', questionId: 'q1', answer: 'yes' });
     await tick();
-    expect(c.calls.map((x) => x.method)).toEqual(['hello', 'status', 'board.list', 'turn.run', 'question.answer']);
-    expect(c.calls[3]?.params).toMatchObject({ input: 'hello there' });
-    expect(c.calls[3]?.params).toHaveProperty('toolOwner', expect.any(String));
-    expect(c.calls[4]?.params).toEqual({ questionId: 'q1', answer: 'yes' });
+    expect(c.calls.map((x) => x.method)).toEqual(['hello', 'status', 'board.list', 'front.list', 'turn.run', 'question.answer']);
+    expect(c.calls[4]?.params).toMatchObject({ input: 'hello there' });
+    expect(c.calls[4]?.params).toHaveProperty('toolOwner', expect.any(String));
+    expect(c.calls[5]?.params).toEqual({ questionId: 'q1', answer: 'yes' });
     expect(p.said.at(-1)).toEqual({ type: 'line', text: 'error: unknown method: question.answer' });
   });
 
@@ -285,7 +299,7 @@ describe('panelDoor', () => {
     p.speak({ type: 'stop', turnId: 't1' });
     p.speak({ type: 'stop' });
     await tick();
-    expect(c.calls.slice(3)).toEqual([{ method: 'turn.cancel', params: { turnId: 't1' } }]);
+    expect(c.calls.slice(4)).toEqual([{ method: 'turn.cancel', params: { turnId: 't1' } }]);
     expect(p.said).toHaveLength(before);
   });
 
@@ -372,6 +386,42 @@ describe('panelDoor', () => {
     expect(c.calls.filter((x) => x.method === 'turn.run').at(-1)?.params).not.toHaveProperty('context');
     const owners = c.calls.filter((x) => x.method === 'turn.run').map((x) => z.object({ toolOwner: z.string().min(32) }).parse(x.params).toolOwner);
     expect(new Set(owners).size).toBe(2);
+  });
+
+  it('lists what the chat can be on, and says it again as the chat moves, wherever that was chosen', async () => {
+    let on = 'acme:cli';
+    const c = fakeClient({ status: STATUS, 'board.list': [], get 'front.list'() { return modelList(on); } });
+    const p = await seated(() => Promise.resolve(ok(c.client)));
+    expect(p.said.at(-1)).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
+    on = 'acp:cursor';
+    c.emit({ type: 'front.selected', candidate: on, reason: 'chosen by the user', ...stamp });
+    await tick();
+    expect(p.said.at(-1)).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
+  });
+
+  it('chooses a model as `/use` does, and names it as next until the line is answered; a refused one leaves the old name', async () => {
+    let on = 'acme:cli', answered = Promise.withResolvers<unknown>();
+    const c = fakeClient({ status: STATUS, 'board.list': [], get 'front.list'() { return modelList(on); }, get 'turn.run'() { return answered.promise; } });
+    const p = await seated(() => Promise.resolve(ok(c.client)));
+    const models = (): unknown => p.said.findLast((m) => m['type'] === 'models');
+    const before = modelsOf(modelList(on));
+    p.speak({ type: 'use', id: 'acme:big-1' });
+    await tick();
+    expect(c.calls.findLast((x) => x.method === 'turn.run')?.params).toMatchObject({ input: '/use acme:big-1' });
+    expect(models()).toEqual({ type: 'models', models: before, next: 'big-1' });
+    answered.resolve({ text: 'No chat model named that' });
+    await tick();
+    expect(models()).toEqual({ type: 'models', models: before });
+
+    answered = Promise.withResolvers();
+    p.speak({ type: 'use', id: 'acme:big-1' });
+    p.speak({ type: 'use', id: 'acp:cursor' });
+    await tick();
+    expect(models()).toMatchObject({ next: 'Cursor' });
+    on = 'acp:cursor';
+    answered.resolve({ text: 'ok' });
+    await tick();
+    expect(models()).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
   });
 
   it('the panel hanging up closes its seat', async () => {

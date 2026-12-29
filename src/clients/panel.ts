@@ -21,6 +21,7 @@ import { boardResult, statusResult, type BoardRow } from '../core/rpc.js';
 import { TERMINAL } from '../harness/landing.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
 import { card, outbound, type Outbound } from './outbound.js';
+import { chatModels } from './panel-models.js';
 import { turnSteps } from './panel-steps.js';
 import { greet } from '../engine/greet.js';
 import { runTurn } from '../ui/turn-wire.js';
@@ -100,6 +101,9 @@ export const panelOf = (e: Stamped): ToPanel | null => {
 /** A task event is a board that moved. */
 const movesBoard = (e: Stamped): boolean => e.type.startsWith('task.') || e.type.startsWith('goal.');
 
+/** The chat moved to another model, or what it can be on changed. */
+const movesModels = (e: Stamped): boolean => e.type === 'front.selected' || e.type === 'models.discovered';
+
 /** The panel's session, once it said hello: the daemon's events forwarded, the panel's words made calls. What
  *  comes back is the hearing, so words that arrived while the seat was being taken can be heard too. */
 const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text: string) => void) => {
@@ -151,10 +155,14 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     said('turn.cancel', stopped);
     if (!stopped.ok || stopped.value !== true) tell(peer, { type: 'unstopped', turnId });
   };
+  const models = chatModels(client, (m) => { tell(peer, m); });
+  /** Typed as `/use`, so it waits its turn behind the answers before it and cuts none. */
+  const use = (id: string): Promise<void> => models.waits(id, async () => { said('turn.run', await runTurn(client, { input: `/use ${id}` })); });
   const receive = async (m: FromPanel): Promise<void> => {
     if (m.type === 'turn') said('turn.run', await runTurn(client, { input: m.input, ...(context === null ? {} : { context }) }));
     else if (m.type === 'answer') said('question.answer', await client.call('question.answer', { questionId: m.questionId, answer: m.answer, ...(m.picked === undefined ? {} : { picked: m.picked }) }));
     else if (m.type === 'stop') await stop(m.turnId);
+    else if (m.type === 'use') await use(m.id);
     else if (m.type === 'context') context = m.context;
     else if (m.type === 'finished') {
       finished = m.rows;
@@ -172,6 +180,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     const m = steps(e) ?? panelOf(e);
     if (m !== null) tell(peer, m);
     if (movesBoard(e) && board === null) rowsSoon();
+    if (movesModels(e)) void models.read();
   });
   const hear = (text: string): void => {
     const m = parsed(text);
@@ -185,7 +194,7 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
     log('panel: closed');
   });
   log('panel: open');
-  void greeted().then(pending).then(rows);
+  void greeted().then(pending).then(rows).then(models.read);
   return hear;
 };
 

@@ -61,6 +61,7 @@ onHost('the side panel pairs with a running daemon, streams a reply, stops a tur
     const panel = await openPanel(chrome.value, { width: 400 });
     const until = (expression: string): Promise<void> => expect.poll(() => panel.read(expression), SLOW).toBe(true);
     await until(CONNECTED);
+    await until(`document.querySelector('#model').checkVisibility() && document.querySelector('#model-name').textContent !== 'Choose a model'`);
 
     await send(panel, 'Say something in two pieces');
     await until(`${REPLIES}.some((text) => text.includes('First piece, second piece.'))`);

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
-import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
+import { modelList, scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Acted, ActingHands, ActStep, FullLook, Look } from '../drive/hands.js';
@@ -122,6 +122,9 @@ const turnDone = (turnId: string): Stamped => ({ type: 'turn.done', turnId, usag
 const STOP = `(() => { const stop = document.querySelector('#stop'); return [stop.checkVisibility(), document.querySelector('#send').checkVisibility(), stop.disabled, stop.ariaLabel]; })()`;
 /** The last reply's steps: whether they show, the line they fold into, and each with its state. */
 const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
+/** The model's button: its name and whether its list is open; the line under it; and what has the keyboard, a row by its id. */
+const MODEL = `[document.querySelector('#model-name').textContent, document.querySelector('#models').checkVisibility(), document.querySelector('#next').textContent, document.activeElement.dataset.id ?? document.activeElement.id]`;
+const keyed = (...keys: readonly string[]): string => `(() => { for (const key of ${JSON.stringify(keys)}) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); return ${MODEL}; })()`;
 /** The panel's own tab in front, as a browser with no page beside it; and a page's, once it is loaded, by its id. */
 const NO_PAGE = `chrome.tabs.getCurrent().then((t) => chrome.tabs.update(t.id, { active: true })).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => true)`;
 const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(async (t) => { await chrome.windows.update(t.windowId, { focused: true }); while ((await chrome.tabs.get(t.id)).status !== 'complete') await new Promise((r) => setTimeout(r, 50)); return t.id; })`;
@@ -279,12 +282,63 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       return held([['each PNG icon is the mark of icon.svg at its size', true]]);
     }],
+    ['panel model', async () => {
+      let on = '', answered = Promise.withResolvers<unknown>();
+      const chat = scriptedClient({ 'board.list': [], get 'front.list'() { return modelList(on); }, get 'turn.run'() { return answered.promise; } });
+      const uses = (): readonly unknown[] => chat.calls.filter((c) => c.method === 'turn.run').map((c) => c.params);
+      front = ok(chat.client);
+      const panel = await openPanel(chrome, { width: 320 });
+      await panel.until(`document.querySelector('#model').checkVisibility()`);
+      expect(await panel.read(MODEL)).toEqual(['Choose a model', false, '', 'input']);
+      on = 'acp:cursor:a-model-with-a-very-long-name';
+      chat.emit({ type: 'front.selected', candidate: on, reason: 'chosen by the user', ...fromDaemon });
+      const long = 'a-model-with-a-very-long-name-that-goes-on';
+      await panel.until(`document.querySelector('#model-name').textContent === ${JSON.stringify(long)}`);
+      // A long name is cut short; the buttons beside it keep their size and place.
+      expect(await panel.read(`(() => { const at = (id) => document.getElementById(id).getBoundingClientRect(); const name = document.querySelector('#model-name'); return [name.scrollWidth > name.clientWidth, at('send').width, at('tab').right <= at('model').left, at('model').right <= at('send').left, at('send').right <= at('ask').right]; })()`)).toEqual([true, 44, true, true, true]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+
+      await panel.read(`document.querySelector('#model').click()`);
+      expect(await panel.read(MODEL)).toEqual([long, true, '', on]);
+      expect(await panel.read(`[...document.querySelectorAll('#models .group')].map((g) => g.textContent)`)).toEqual(['installed CLIs', 'Acme models', 'Cursor models', 'API keys']);
+      expect(await panel.read(`[...document.querySelectorAll('#models button')].filter((b) => b.ariaChecked === 'true').map((b) => b.dataset.id)`)).toEqual([on]);
+      expect(await panel.read(`(() => { const box = document.querySelector('#models').getBoundingClientRect(); return [box.top >= 0, box.left >= 0, box.right <= innerWidth, ...[...document.querySelectorAll('#models button')].map((b) => b.getBoundingClientRect().height >= 44)]; })()`)).toEqual(Array.from({ length: 9 }, () => true));
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+      expect(await panel.read(keyed('Escape'))).toEqual([long, false, '', 'model']);
+      expect(await panel.read(keyed('ArrowDown', 'ArrowDown', 'ArrowDown'))).toEqual([long, true, '', 'acme:cli']);
+      // A signed-out row can be reached and read; pressed, it chooses nothing.
+      expect(await panel.read(keyed('ArrowDown', 'ArrowDown'))).toEqual([long, true, '', 'acp:copilot']);
+      await panel.read(`document.activeElement.click()`);
+      expect([await panel.read(MODEL), uses()]).toEqual([[long, true, '', 'acp:copilot'], []]);
+      await panel.read(`document.querySelector('#lines').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+      expect(await panel.read(`document.querySelector('#models').hidden`)).toBe(true);
+
+      // Chosen while an answer runs, it stands as next, and the name changes once the chat has moved.
+      const choose = `(() => { document.querySelector('#model').click(); document.querySelector('#models [data-id="acme:cli"]').click(); return document.querySelector('#models').hidden; })()`;
+      expect(await panel.read(choose)).toBe(true);
+      await panel.until(`document.querySelector('#next').textContent === 'Acme answers from your next line'`);
+      expect(await panel.read(MODEL)).toEqual([long, false, 'Acme answers from your next line', 'input']);
+      expect(uses()).toEqual([expect.objectContaining({ input: '/use acme:cli' })]);
+      answered.resolve({ text: 'refused' });
+      await panel.until(`document.querySelector('#next').textContent === ''`);
+      expect(await panel.read(MODEL)).toEqual([long, false, '', 'input']);
+      answered = Promise.withResolvers();
+      await panel.read(choose);
+      on = 'acme:cli';
+      answered.resolve({ text: 'ok' });
+      await panel.until(`document.querySelector('#model-name').textContent === 'Acme' && document.querySelector('#next').textContent === ''`);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['the panel shows the chat\'s model and chooses another', true]]);
+    }],
     ['panel', async () => {
       const panel = await openPanel(chrome, { width: 320 });
       const drawn = (rows: number): Promise<unknown> => panel.until(`document.querySelectorAll('#rows .row').length === ${String(rows)}`).then(() => panel.read(`[...document.querySelectorAll('#rows .row')].map((r) => r.classList.contains('older') ? r.querySelector('.state').textContent : r.querySelector('.brief').textContent)`));
       expect(await drawn(4)).toEqual(['3 of 5 finished tasks shown', 'finished 2', 'finished 3', 'finished 4']);
       await panel.read(`document.querySelector('#rows .older button').click()`);
       expect(await drawn(5)).toEqual(Array.from({ length: 5 }, (_, i) => `finished ${String(i)}`));
+      // A daemon that says nothing of models leaves no button for them.
+      expect(await panel.read(`document.querySelector('#model').checkVisibility()`)).toBe(false);
       const folds = `(() => { const at = [document.querySelector('#rows').checkVisibility()]; for (let i = 0; i < 2; i += 1) { document.querySelector('#board summary').click(); at.push(document.querySelector('#rows').checkVisibility()); } return [document.querySelector('#count').textContent, ...at]; })()`;
       expect(await panel.read(folds)).toEqual(['5 tasks', true, false, true]);
 

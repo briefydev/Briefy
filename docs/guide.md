@@ -812,7 +812,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
   shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
   beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
-  send and adds the page beside it, as **This tab** does. While a turn runs, its steps stand under the reply and fold into
+  send and adds the page beside it, as **This tab** does. Beside **This tab** stands the model that answers. Press it for
+  the models the chat can be on, as `/model` lists them, and press one to switch, as `/use` does. A choice made while an
+  answer runs counts from your next line, and a choice in the terminal shows here too. While a turn runs, its steps stand under the reply and fold into
   one line when it ends; press that line to open them again. **Stop** ends the turn it names, and stands in the send
   button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
   to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
