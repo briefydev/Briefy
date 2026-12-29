@@ -2,20 +2,17 @@
 // may say of itself.
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../core/result.js';
-import { BROWSER_WORDS } from '../browser/words.js';
-import { handStep } from '../browser/hand-steps.js';
-import { step, type Ref } from '../browser/protocol.js';
+import { BROWSER_GOAL, BROWSER_WORDS } from '../browser/words.js';
+import type { Ref } from '../browser/protocol.js';
 import type { Profile } from '../harness/modes.js';
 import type { PermissionRequest } from '../workers/adapter.js';
-import { z } from 'zod';
 import type { CardSaid } from './cards.js';
 import type { ActingHands, ActStep, FullLook, Outcome, Receipt } from './hands.js';
 import { runLoop, type Ended, type LoopDeps } from './loop.js';
-import { moveOf, type GoalSaid } from './move.js';
+import type { GoalSaid } from './move.js';
 import { fingerprint } from './tree.js';
 
 const SITE = 'https://app.example/list';
-const MOVE = moveOf(z.union([step, handStep]));
 const LINE = /^(\S+) "([^"]*)" \[(e\d+)\]/u;
 
 type Page = { url: string; lines: string[] };
@@ -67,7 +64,7 @@ const played = async (script: Script): Promise<{ readonly ended: Ended; readonly
       say: (now: GoalSaid) => {
         said.push(now.text);
         const move = moves.shift();
-        return Promise.resolve(move === undefined ? err({ why: 'the script ran out', over: true }) : ok({ move: MOVE.parse(move) }));
+        return Promise.resolve(move === undefined ? err({ why: 'the script ran out', over: true }) : ok({ move: BROWSER_GOAL.shape.parse(move) }));
       },
     },
   };

@@ -4,6 +4,7 @@
 import { GOAL } from '../core/budgets.js';
 import type { Words } from '../drive/plan.js';
 import { DECLARE_RULE, wordsOf } from '../drive/plan.js';
+import { goalTool, type GoalTool } from '../drive/prompt.js';
 import type { z } from 'zod';
 import type { askStep, navigateStep } from '../drive/steps.js';
 import { deviceStep, type DeviceStep } from './protocol.js';
@@ -14,9 +15,11 @@ export type DevicePlanStep = DeviceStep | z.output<typeof navigateStep> | z.outp
 
 const SHAPE = '{"steps":[{"step":"tap","ref":"e7","does":"reads"},{"step":"wait","signal":"idle"},{"step":"expect","fact":"text","value":"Saved"}],"note":""}';
 
+const STEP_RULE = 'Steps, in order: tap {ref, does} · type {ref, text} — taps the field and replaces what it holds · key {text, does} — one key on what has focus: Enter, Escape, Backspace · swipe {ref, dir?, does} or swipe {dir: "up"|"down"|"left"|"right", does} — a drag across an element, or across the screen · wait {signal: "screen"|"idle"|"text", value?, timeoutMs?} — the screen changed to another, the screen quiet, words on the screen; at most 10000 ms · expect {fact: "screen"|"text"|"dialog"|"count"|"keyboard", value, n?} — a check that must hold: a screen by its name, words, an alert by its words or "open"/"closed", how many elements are called so, the keyboard "up" or "down" · picture {} — the screen as it is now, kept as a file that is handed over with the answer: the only way a picture of the screen reaches whoever asked for the goal, so a goal that asks for one has this step where the screen shows what they want to see · navigate {url} — a link the goal names · ask {what}.';
+
 const RULES: readonly string[] = [
   'You drive an app on the user\'s phone simulator to reach one goal. Answer with one JSON object and nothing else: a step program the phone runs by itself, with no round trip.',
-  'Steps, in order: tap {ref, does} · type {ref, text} — taps the field and replaces what it holds · key {text, does} — one key on what has focus: Enter, Escape, Backspace · swipe {ref, dir?, does} or swipe {dir: "up"|"down"|"left"|"right", does} — a drag across an element, or across the screen · wait {signal: "screen"|"idle"|"text", value?, timeoutMs?} — the screen changed to another, the screen quiet, words on the screen; at most 10000 ms · expect {fact: "screen"|"text"|"dialog"|"count"|"keyboard", value, n?} — a check that must hold: a screen by its name, words, an alert by its words or "open"/"closed", how many elements are called so, the keyboard "up" or "down" · picture {} — the screen as it is now, kept as a file that is handed over with the answer: the only way a picture of the screen reaches whoever asked for the goal, so a goal that asks for one has this step where the screen shows what they want to see · navigate {url} — a link the goal names · ask {what}.',
+  STEP_RULE,
   'The screen is listed below as a tree, one element a line: role "name" [ref]. Name an element on this screen by its ref. For a screen you cannot see yet — the one after a tap that opens another — name the element instead: {"step":"tap","name":"Continue","role":"button"}; the phone finds it by its words.',
   'After a tap or a key that changes the screen, wait — "idle" for a screen that stays, "screen" for one that moves — before the next act. End with expect steps that prove the goal was reached: a text, a screen.',
   DECLARE_RULE,
@@ -31,3 +34,12 @@ const CHECK_RULE = 'This goal is a claim to check: read the screen, act only as 
 
 /** The phone's words: the app on the simulator or the emulator. */
 export const DEVICE_WORDS: Words = wordsOf({ hands: 'device', where: 'Screen', reach: 'the app on your phone simulator', rules: RULES, check: CHECK_RULE }, deviceStep);
+
+/** The phone's tool for a goal held as one conversation. */
+export const DEVICE_GOAL: GoalTool = goalTool({
+  on: 'an app on the user\'s phone simulator',
+  screen: 'screen',
+  acts: [STEP_RULE, 'Navigate only to a link the goal or the screen gives.'],
+  declares: DECLARE_RULE,
+  steps: deviceStep,
+});
