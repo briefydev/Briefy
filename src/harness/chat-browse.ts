@@ -41,9 +41,9 @@ type UsageEvent = Extract<WorkerEvent, { type: 'usage' }>;
 type ChatDeps = { readonly repo: string; readonly store: Store; readonly effort?: () => Effort | null };
 const chatStopped = (turn: ChatTurn): boolean => turn.signal?.aborted === true, stopLine = 'the originating turn stopped';
 
-/** One model chosen by the existing browse role, limited to worker transports that can see images, or why there is none. */
-const chatPick = (o: BrowseWorkers, id: string): Result<Placement, string> => {
-  const pick = o.assign.rank({ taskId: id, mode: 'browse' }).find((p) => o.adapters().some((a) => a.capability.id === p.adapter && browseRefusal(a.capability) === null));
+/** One model chosen by the existing browse role, limited to those that can see images, or why there is none. */
+const chatPick = (o: BrowseWorkers, id: string, talks: true | undefined): Result<Placement, string> => {
+  const pick = o.assign.rank({ taskId: id, mode: 'browse' }).find((p) => o.adapters().some((a) => a.capability.id === p.adapter && (browseRefusal(a.capability) === null || (talks === true && o.sessions?.takes(p.adapter, p.model) === true))));
   if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
   const paid = o.assign.onKey?.({ taskId: id, mode: 'browse' }, pick.adapter) ?? null;
   return paid === null ? ok(pick) : err(`${paid.why}: \`/role ${paid.role} ${pick.adapter}\` chooses it`);
@@ -164,7 +164,7 @@ const placeFor = async ({ d, o, turn, id, start, by }: Omit<ChatClaim, 'pick'> &
 /** A chat goal borrows the browse pool and a worker's continuation while the chat call owns its result. */
 const runChat = async <T>({ d, o, turn, work, by, talks }: Omit<ChatJob<T>, 'id' | 'pick'> & { readonly by: number | undefined; readonly talks: true | undefined }, tell: (text: string) => void): Promise<Result<T, string>> => {
   if (chatStopped(turn)) return err(stopLine);
-  const id = `chat-${randomUUID()}`, own = ownChat(d, o, talks), pick = chatPick(o, id), start = own === null ? pick : ok(own);
+  const id = `chat-${randomUUID()}`, own = ownChat(d, o, talks), pick = chatPick(o, id, talks), start = own === null ? pick : ok(own);
   if (!start.ok) return start;
   const slot = `chat-browse:${id}`;
   const none = await placeFor({ d, o, turn, id: slot, start: start.value, by }, tell);

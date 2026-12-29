@@ -5,6 +5,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import { DEVICE_GOAL } from '../device/words.js';
 import { seedStore } from '../memory/fixture.js';
+import { keysChanged, useKeyRing } from '../providers/keys.js';
 import { pricedIds } from '../providers/models-fixture.js';
 import type { Dispatch, Provider, StreamEvent } from '../providers/types.js';
 import { goalSessions, spareSession, type GoalSessions } from './goal-session.js';
@@ -110,6 +111,49 @@ describe('the small session of a browser goal', () => {
     });
     const rows = store.usage({ path: 'chat-browse:t1' });
     expect(rows.ok ? rows.value.map((u) => [u.workerId, u.costUsd > 0]) : rows).toEqual([['claude-code-key', true]]);
+  });
+
+  describe('on a key that needs the user’s yes', () => {
+    const KEY = 'sk-a-made-up-key-0123456789';
+    /** Goals on that key: the cards put up, and the requests sent. */
+    const asked = (answers: readonly ('allowed' | 'refused')[], kept: { key: string }) => {
+      const [model = ''] = pricedIds(), store = seedStore([]), cards: string[] = [], sent: string[] = [], left = [...answers];
+      vi.stubEnv('OPENAI_API_KEY', '');
+      vi.stubEnv('OPENAI_BASE_URL', '');
+      useKeyRing({ sealed: (door) => (door === 'api-key:openai' ? kept.key : null), off: () => false, plan: () => false });
+      onTestFinished(() => { store.close(); useKeyRing(null); vi.unstubAllEnvs(); });
+      const path: Provider = {
+        id: 'openai', toolMode: 'dispatch', keepsHistory: false, close: () => Promise.resolve(),
+        stream: async function* () { sent.push('request'); await Promise.resolve(); yield { type: 'tool_call', call: { id: 'c1', name: 'next', input: { message: 1, answer: { done: { answer: 'it is there' } } } } }; yield USED; },
+      };
+      const sessions = goalSessions({ day: () => ({ over: '', own: false }), onKey: () => path, store, cwd: '/repo', binary: () => null, roomy: () => false });
+      const goal = () => sessions.hold({ adapter: 'raw-openai', turnId: 't1', model, effort: 'low' }, async (drive) => {
+        const talk = await drive.converse?.(BROWSER_GOAL) ?? err('no conversation');
+        if (!talk.ok) return talk;
+        const end = await talk.value.may?.((req) => { cards.push(req.what); return Promise.resolve(left.shift() ?? 'refused'); }) ?? null;
+        if (end === null) await talk.value.say({ text: 'the page' });
+        await talk.value.close();
+        return end === null ? ok('ran') : err(`${end.by}: ${end.said}`);
+      });
+      return { goal, cards, sent };
+    };
+
+    it('sends nothing before a no, says how to allow it, and asks the next goal again', async () => {
+      const r = asked(['refused', 'refused'], { key: KEY });
+      expect(await r.goal()).toEqual(err(expect.stringMatching(/^refused: .*send the goal again and allow it$/u)));
+      await r.goal();
+      expect([r.cards.length, r.sent]).toEqual([2, []]);
+    });
+
+    it('asks once for a key, with an estimate, and again for another key', async () => {
+      const kept = { key: KEY }, r = asked(['allowed', 'refused'], kept);
+      expect([await r.goal(), await r.goal()]).toEqual([ok('ran'), ok('ran')]);
+      expect([r.cards, r.sent.length]).toEqual([[expect.stringMatching(/about \$\d+\.\d\d .*an estimate/u)], 2]);
+      kept.key = `${KEY}-another`;
+      keysChanged();
+      await r.goal();
+      expect([r.cards.length, r.sent.length]).toEqual([2, 2]);
+    });
   });
 
   it('names the CLI, the model and the effort asked for', async () => {
