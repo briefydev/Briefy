@@ -130,3 +130,10 @@ export const PLAYS: Readonly<Record<PracticePage, Play>> = {
     next: (on) => on.has('Bob') ? end('Archived: Bob', press(on.ref('near "Bob"'), 'archives the request')) : { steps: [], last: true },
   },
 };
+
+/** One line of a user that a chat may send as two goals, the second only to look. The page starts fresh at every load, so
+ *  what the first goal did is not to be seen on it. */
+export const LOOKED_AGAIN = {
+  page: 'shop', line: `${PLAYS.shop.line}, and tell me what the basket says`,
+  goals: [PLAYS.shop.line, 'without adding or changing anything, report what the basket says'],
+} as const;
