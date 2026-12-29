@@ -77,6 +77,8 @@ const TEST_ONLY = {
   'src/evals/shared/browser-hands/pages.ts': 'the pages those cases open; the product never serves them',
   'src/evals/shared/page-read/cases.ts': 'the retired E97 cases that page-world.test.ts runs; the product reads live pages',
   'src/evals/shared/page-read/pages.ts': 'the pages those cases open; the product never serves them',
+  'src/evals/shared/practice/pages.ts': 'the pages practice-pages.test.ts drives a goal on; the product never serves them',
+  'src/evals/shared/practice/plays.ts': 'what the scripted model of that test answers on each page; the product asks a real one',
   'src/evals/shared/capture-oracle.ts': 'compares a recorded room screen step by step for room-terminal.test.ts; the product draws live rooms',
   'src/evals/shared/cockpit-stand.ts': 'mounts the cockpit for the anchor and chat-scroll tests; the product mounts it on a real terminal',
   'src/evals/shared/hook-contracts.ts': 'asks the installed CLI which hooks it trusts, for codex-hooks.test.ts; the product reads that answer as it starts a worker',
