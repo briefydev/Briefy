@@ -909,7 +909,7 @@ const thumb = document.querySelector('#thumb'), track = document.querySelector('
 thumb.addEventListener('pointerdown', (e) => { thumb.setPointerCapture(e.pointerId); });
 thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.pointerId)) return; const v = Math.round((e.clientX - track.getBoundingClientRect().left) / 4); thumb.setAttribute('aria-valuenow', String(v)); thumb.style.left = (v * 4 - 8) + 'px'; });`);
 
-const faresPage = (src: string): string => fixturePage('Fares', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="tablist"><div role="tab" tabindex="0" aria-selected="false">Cheapest from 12,345 rupees</div></div><p>Best fares</p></main>`, `window.presses = [];
+const faresPage = (src: string): string => fixturePage('Fares', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="tablist" aria-label="Sort"><div role="tab" tabindex="0" aria-selected="false">Cheapest from 12,345 rupees</div></div><p>Best fares</p></main>`, `window.presses = [];
 for (const type of ['pointerdown', 'click']) document.addEventListener(type, (e) => { window.presses.push(type + ' on ' + e.target.tagName + ' ' + e.target.getAttribute('role')); }, true);
 document.querySelector('[role=tab]').addEventListener('click', (e) => { e.currentTarget.setAttribute('aria-selected', 'true'); document.querySelector('p').textContent = 'Cheapest fares'; });`);
 const serveActs = () => serveApp({ routes: { '/fares': faresPage('/widget'), '/fares-card': faresPage('/card'), '/widget': fixturePage('Widget', '<p>Unseen words</p>'), '/card': fixturePage('Card', '<form><input autocomplete="cc-number" aria-label="Card"></form>'), '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
