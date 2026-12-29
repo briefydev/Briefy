@@ -10,7 +10,7 @@ import { cancellationSignal, cardStop, onAbort, withinStop, withoutCancellation 
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Role } from './roles.js';
 import { rowsNamed, taskIn } from '../memory/store.js';
-import { calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
+import { answersChoice, calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
 import { onSandboxed, refitOnKeys, stopPlanChat } from './front-refit.js';
 import { asYouIn, candidates, keyGate, keysIn, legacyCandidates, type Candidate, type CandidateContext } from '../providers/index.js';
 import { acpInstallation } from '../providers/acp.js';
@@ -211,7 +211,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // A key kept, switched or forgotten (task row 109): the chat settles on a model it can run, at its next quiet moment.
   const unkeyed = refitOnKeys({ available, current: () => session.candidate.id, preferred: () => exact() ? (o.roles().front ?? null) : preferred(), keepChat, setup: { planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) }, run: (work) => lane.run(work), apply: async (fit) => { await session.provider.close(); open(session, fit.to, o.keys?.because() ?? fit.reason); } });
   const selection = { cancelled: () => inFlight?.signal.aborted === true, current: () => session.candidate.id, available, keep: (id: string) => exact() ? o.chooseRole('front', id) : o.remember(id), apply: (next: Candidate, reason: string) => moved(session, next, reason) };
-  const transport = cliChoice({ ...selection, ready, saved: () => o.roles().front, preferred, lent: () => o.keys?.lent() ?? null, ...(o.chat === undefined ? {} : { chat: { ...o.chat, legacy, planOff: () => o.auth.sessionLogin && !planChatChoice(o.chat, o.preferred)() } }), ask: (text, options) => inFlight?.signal.aborted === true ? Promise.reject(new Error('Chat choice cancelled')) : asker.ask(text, options, { turnId, stopsWithTurn: turnKey(turnId) }).then((answer) => {
+  const transport = cliChoice({ ...selection, ready, saved: () => o.roles().front, preferred, lent: () => o.keys?.lent() ?? null, ...(o.chat === undefined ? {} : { chat: { ...o.chat, legacy, planOff: () => o.auth.sessionLogin && !planChatChoice(o.chat, o.preferred)() } }), answers: (id, answer) => asker.answer(id, answer), ask: (text, options, id) => inFlight?.signal.aborted === true ? Promise.reject(new Error('Chat choice cancelled')) : asker.ask(text, options, { turnId, stopsWithTurn: turnKey(turnId), ...(id === undefined ? {} : { id }) }).then((answer) => {
     if (!ownAnswer(answer) || inFlight?.signal.aborted === true) throw new Error('Chat choice cancelled');
     return answer;
   }), select: (id) => front.select(id) });
@@ -389,7 +389,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // **A pick answers at once**; the one word that proves it is asked behind it (`providers/answers.ts`). A row that does
     // not answer is kept and said in its CLI's words, with a sign-in offered only where the CLI whose own row signs in with
     // the same command says, asked then, that it is signed out: a model its plan refuses is no sign-in.
-    select: async (id, opts) => { if (opts?.queued === true) return lane.run(() => front.select(id)); await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
+    select: async (id, opts) => { if (opts?.queued === true) return answersChoice(selection, id) ?? lane.run(() => front.select(id)); await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
     idle: () => Promise.all([lane.drained(), actions.drained()]).then(() => undefined),
     waiting: lane.waiting,
     close: async () => {

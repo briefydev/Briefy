@@ -43,7 +43,7 @@ describe('the entry in the user’s Cursor', () => {
   });
 });
 
-const YES = 'add it', NO = 'leave my Cursor as it is';
+const YES = 'Add the entry', NO = 'Use it without the entry';
 const { enters, settles } = z.object({ enters: z.custom<NonNullable<First['enters']>>(), settles: z.custom<NonNullable<First['settles']>>() }).parse(CURSOR_FIRST);
 const answering = (said: Awaited<ReturnType<Ask>>) => vi.fn<Ask>(() => Promise.resolve(said));
 const kept = async (): Promise<string | undefined> => (await heldConfig(paths.config)).hookIn['cursor'];

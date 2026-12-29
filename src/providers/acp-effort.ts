@@ -27,10 +27,20 @@ const moved = async (at: Live, { option, on, models }: Offer, chosen: string | n
   if (set.ok) at.stands = { ...at.stands, configOptions: set.value['configOptions'] };
 };
 
+/** The levels each row's CLI last listed for its model, by the row's id: none listed is an empty list. */
+const listed = new Map<string, readonly string[]>();
+/** The levels a row's CLI lists; undefined until it has said, with the first line of a chat on it. */
+export const listedOn = (row: string): readonly string[] | undefined => listed.get(row);
+type Row = { readonly front?: string | undefined; readonly pick?: string | undefined };
+const lists = ({ front, pick }: Row, offer: Offer | null): void => {
+  if (front !== undefined) listed.set(['acp', front, ...(pick === undefined ? [] : [pick])].join(':'), offer?.models ?? []);
+};
+
 /** The session put on the effort you chose, before its line, and what to say of the level in force: null where that was
  *  said last, and where none was ever chosen. */
-export const levelled = async (at: Live, effort: ChatRequest['effort'], shown: { effort: string | null }): Promise<string | null> => {
+export const levelled = async (at: Live, effort: ChatRequest['effort'], { shown, ...row }: Row & { readonly shown: { effort: string | null } }): Promise<string | null> => {
   const chosen = effort === undefined || effort === 'none' ? null : effort, offer = offerIn(at.stands, CATEGORY);
+  lists(row, offer);
   if (offer !== null) await moved(at, offer, chosen);
   if (chosen === null && shown.effort === null) return null;
   const said = offer === null ? NONE : saidOf({ now: levelOf(at.stands) ?? offer.on, own: at.ownLevel, offered: offer.models }, chosen);

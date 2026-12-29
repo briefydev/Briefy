@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as listed from '../providers/acp-effort.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { effortOn } from './panel-effort.js';
 import { modelList } from './panel-fixture.js';
 
-afterEach(() => { setCatalog(EMPTY_CATALOG); });
+afterEach(() => { setCatalog(EMPTY_CATALOG); vi.restoreAllMocks(); });
 
 const known = (efforts: readonly string[]): void => { setCatalog({ ...EMPTY_CATALOG, facts: { 'big-1': { efforts: [...efforts], fast: false }, 'gpt-b': { efforts: [...efforts], fast: false } } }); };
 /** The effort of one row of the list at the project's word: the words to choose from, the marked one, the level asked, and the line. */
@@ -42,5 +43,14 @@ describe('the effort of the model that answers', () => {
   it('leaves the level to a CLI that is handed the word as it is, and gives its own sentence once it said one', () => {
     expect(at('acp:cursor', 'max')).toEqual(['own low medium high xhigh max', 'max', 'max', 'This CLI decides which of these its model takes']);
     expect(at('acp:cursor', 'max', 'Effort is high.')[3]).toBe('Effort is high.');
+  });
+
+  it('offers what a CLI listed for its model once it has, and nothing where it listed none', () => {
+    const lists = vi.spyOn(listed, 'listedOn').mockReturnValue(['low', 'high', 'ultra']);
+    expect(at('acp:cursor', 'high')).toEqual(['own low high', 'high', 'high', '']);
+    expect(at('acp:cursor', 'max')).toEqual(['own low high', 'own', undefined, 'Max is chosen for this project · this CLI does not offer it for its model']);
+    lists.mockReturnValue([]);
+    expect(at('acp:cursor', 'own', 'its own sentence')).toEqual(['', 'own', undefined, 'This CLI offers no effort for its model']);
+    expect(at('acp:cursor', 'max')).toEqual(['', 'own', undefined, 'This CLI offers no effort for its model · this project’s tasks are asked at max']);
   });
 });
