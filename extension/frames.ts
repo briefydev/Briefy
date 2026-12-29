@@ -132,13 +132,21 @@ const unread = async (tabId: number, failure: Answer): Promise<Answer> => {
   if (top === undefined) return failure;
   return { of: 'snapshot', refs: [], text: '', more: 0, url: top.url, document: `unread ${top.documentId}`, unread: top.errorOccurred ? (reasons.get(key(tabId, TOP_FRAME)) ?? 'no reason given') : '' };
 };
+/** The page read, with the browser's own name for the load it is of. Loading the extension again starts its scripts anew
+ *  in the same page and leaves that name as it was. None is said where another document came meanwhile. */
+const ofLoad = async (tabId: number, since: number, got: Extract<Answer, { of: 'snapshot' }>): Promise<Answer> => {
+  const top = await chrome.webNavigation.getFrame({ tabId, frameId: TOP_FRAME }).catch(() => null);
+  const isAnother = (committed.get(key(tabId, TOP_FRAME)) ?? 0) >= since;
+  return top?.documentId === undefined || isAnother ? got : { ...got, load: top.documentId };
+};
+const isGone = (a: Answer): boolean => a.of === 'error' && (a.code === 'no tab' || a.code === 'no frame');
 /** A question to a frame's document that changes nothing: one the document took with it as it left is asked of the
  *  document that came, once that has loaded, for as long as a page is given to load. */
 export const readOf = async (call: { readonly type: 'snapshot' | 'get_text'; readonly tabId: number; readonly frame?: number | undefined }, ask: () => Promise<Answer>): Promise<Answer> => {
   const until = Date.now() + LOAD_WAIT_MS, { tabId, frame = TOP_FRAME } = call;
   for (;;) {
     const since = Date.now(), got = await ask();
-    if (got.of !== 'error' || (got.code !== 'no tab' && got.code !== 'no frame')) return got;
+    if (!isGone(got)) return got.of === 'snapshot' && frame === TOP_FRAME ? ofLoad(tabId, since, got) : got;
     if (Date.now() >= until || !(await replaced(tabId, frame, since))) return frame === TOP_FRAME && call.type === 'snapshot' ? unread(tabId, got) : got;
     await loaded(tabId, frame, since - 1);
   }

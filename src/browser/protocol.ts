@@ -146,7 +146,7 @@ export type Field = z.infer<typeof field>;
 /** What a snapshot asked `whole` says besides: every row past the caps too, its words uncut, and every field; the
  *  document, by an id of its own; and what moved in it since it was last read: its
  *  `place` (a scroll, the focus, a field's value, a route, a dialog), or only its `content`, which a clock does too. */
-const whole = { all: z.array(z.string()).optional(), fields: z.array(field).optional(), document: z.string().optional(), url: z.string().optional(), moved: z.enum(['place', 'content']).optional() };
+const whole = { all: z.array(z.string()).optional(), fields: z.array(field).optional(), document: z.string().optional(), /** The browser's own name for this load of the page, the same after the extension was loaded again. */ load: z.string().optional(), url: z.string().optional(), moved: z.enum(['place', 'content']).optional() };
 
 export const answer = z.discriminatedUnion('of', [
   /** `view` (T6): the viewport the boxes are in, in CSS pixels — what a crop for the eye is cut against. */

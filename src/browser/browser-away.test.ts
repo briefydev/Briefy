@@ -281,12 +281,20 @@ const unreturned = async (s: OnStand[0], chrome: Chrome): Promise<string> => JSO
 /** What came of each act, or why none was made. */
 const toldOf = (did: Result<Acted, string>): readonly (string | undefined)[] => (did.ok ? did.value.receipts.map((r) => ('why' in r ? r.why : r.said)) : [did.error]);
 
+/** How the browser and Briefy's own scripts name the document in a tab. */
+const namesOf = async (link: Backend, tabId: number): Promise<{ readonly load: string | undefined; readonly document: string | undefined }> => {
+  const got = await link.ask({ type: 'snapshot', tabId, filter: 'interactive', whole: true });
+  if (!got.ok || got.value.of !== 'snapshot') throw new Error(got.ok ? got.value.of : got.error);
+  return { load: got.value.load, document: got.value.document };
+};
+
 /** An order is made once while `ends` starts the extension anew under it; the goal's hands go on in its tab. */
 const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends: (page: Page) => Promise<unknown>, from: () => Promise<Page | null>): Promise<ReturnType<typeof held>> => {
-  const page = await from(), url = `${f.origin}/`, tab = await openTab(eyes().link(), url, { caller: 't1' });
+  const page = await from(), url = `${f.origin}/`, link = eyes().link(), tab = await openTab(link, url, { caller: 't1' });
   const look = tab.ok ? await tab.value.look() : tab;
   if (!tab.ok || !look.ok || page === null) throw new Error(`no page or no extension: ${look.ok ? '' : look.error}`);
   expect(await evaluate(chrome, page, `chrome.tabs.query({}).then((tabs) => tabs.filter((t) => t.url === ${JSON.stringify(url)}).map((t) => t.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE ? 'alone' : 'grouped'))`)).toEqual([where]);
+  const before = await namesOf(link, tab.value.tabId);
   const acting = tab.value.act([ORDER], look.value);
   expect(await untilMs(() => f.made() > 0, GONE_MS)).not.toBeNull();
   await ends(page);
@@ -298,6 +306,12 @@ const ordered = async ([s, chrome, f]: OnStand, where: 'grouped' | 'alone', ends
   // The debugger is this worker's again: without it no code, key or real press reaches the page.
   const next = did.ok ? await tab.value.act([{ step: 'code', js: 'return document.title' }], did.value.look) : did;
   expect(toldOf(next)).toEqual(['the code returned: Orders']);
+  // The page stayed; Briefy's scripts in it are new only where the extension itself was loaded again.
+  const after = await namesOf(link, tab.value.tabId);
+  expect(before.load).toMatch(/\S/u);
+  expect([after.load === before.load, after.document === before.document]).toEqual([true, where === 'alone']);
+  expect(await link.ask({ type: 'navigate', tabId: tab.value.tabId, url })).toMatchObject({ ok: true, value: { of: 'navigate' } });
+  expect([before.load, undefined]).not.toContain((await namesOf(link, tab.value.tabId)).load);
   tab.value.close();
   return held([['the act was made once', true]]);
 };
