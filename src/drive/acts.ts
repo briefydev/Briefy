@@ -264,12 +264,12 @@ export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook)
   };
 
   /** What the reader is shown: every line of another page, else what changed among the listed ones and how much of the
-   *  rest did, which a look for its words lists. */
+   *  rest did. */
   const shown = (basis: FullLook, look: FullLook, { full }: { readonly full: boolean }): Acted['page'] => {
     if (full) return { full, lines: look.kept.lines };
     const listed = new Set(look.kept.lines.map(refOfLine));
     const past = diffTrees(basis.all, look.all).filter((l) => !l.startsWith('-') && refOfLine(l) !== null && !listed.has(refOfLine(l))).length;
-    return { full, lines: [...diffTrees(basis.kept.lines, look.kept.lines), ...(past === 0 ? [] : [`${String(past)} more changed lines are past what is listed: look with find for their words`])] };
+    return { full, lines: diffTrees(basis.kept.lines, look.kept.lines), ...(past === 0 ? {} : { past }) };
   };
 
   return async (steps, basis) => {
