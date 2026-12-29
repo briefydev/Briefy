@@ -1,6 +1,6 @@
 import type { Guard } from './content-guards.js';
 /** Type-only contracts between the runner and the other injected scripts. */
-export type Mirror = { readonly nameOf: (el: Element) => string; readonly currentGuard: (el: Element) => Guard | null; readonly elementOf: (ref: string) => Element | null; readonly heirOf: (n: Named) => Element | null; readonly find: (role: string, name: string) => Element | Candidates; readonly coverOf: (el: Element) => string | null; readonly changed: (ref: string, el: Element, observation?: string) => string | null};
+export type Mirror = { readonly nameOf: (el: Element) => string; readonly currentGuard: (el: Element) => Guard | null; readonly elementOf: (ref: string) => Element | null; readonly heirOf: (n: Named) => Element | null; /** Another control stands under the ref than the one the user's word was for. */ readonly replaced: (n: Named) => boolean; readonly find: (role: string, name: string) => Element | Candidates; readonly coverOf: (el: Element) => string | null; readonly changed: (ref: string, el: Element, observation?: string) => string | null};
 /** What a name could mean when it is no one element's exact name, as lines with refs: the several called exactly
  *  that, counted (`same`), else the ones near it — '' for none. */
 type Candidates = { readonly same: boolean; readonly said: string };
