@@ -41,7 +41,7 @@ export const observationsOn = (link: Pick<Backend, 'ask'>, tabId: () => number):
 } => {
   /** The tab's tree read now, the top document's: one call on the wire. */
   const snapshot = async (observations: Observations = {}, frame: number = TOP): Promise<Result<Snapshot, string>> => {
-    const snap = await link.ask({ type: 'snapshot', tabId: tabId(), filter: 'interactive', ...(frame === TOP ? {} : { frame }), ...inFrame(observations, frame) });
+    const snap = await link.ask({ type: 'snapshot', tabId: tabId(), filter: 'interactive', plain: true, ...(frame === TOP ? {} : { frame }), ...inFrame(observations, frame) });
     if (!snap.ok) return snap;
     return snap.value.of === 'snapshot' ? ok(snap.value) : err(snap.value.of === 'error' ? `browser: ${snap.value.text}` : 'browser: the wrong answer came back');
   };

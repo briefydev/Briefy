@@ -307,7 +307,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   const onNamedTab = (l: Live, call: Extract<Call, { tabId: number }>): Promise<Answer> => {
     switch (call.type) {
       case 'snapshot':
-        return onTab(l, call.tabId, (tab) => tab.askMirror({ type: 'snapshot', filter: call.filter, ...(call.observations === undefined ? {} : { observations: call.observations }) }, call.frame));
+        return onTab(l, call.tabId, (tab) => tab.askMirror({ type: 'snapshot', filter: call.filter, ...(call.plain === undefined ? {} : { plain: call.plain }), ...(call.observations === undefined ? {} : { observations: call.observations }) }, call.frame));
       case 'get_text':
         return onTab(l, call.tabId, (tab) => tab.askMirror({ type: 'get_text' }, call.frame));
       case 'run':

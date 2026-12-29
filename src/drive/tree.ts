@@ -54,8 +54,12 @@ export const diffTrees = (before: readonly string[], after: readonly string[]): 
   return [...changed, ...plainNew, ...gone, ...plainGone];
 };
 
-/** The tree without what numbering and layout put there: the same page in the same state fingerprints the same. */
-export const fingerprint = (lines: readonly string[]): string => createHash('sha256').update(lines.map((l) => l.replace(REF, '')).join('\n')).digest('hex').slice(0, FINGERPRINT_CHARS);
+/** The tree without what numbering and layout put there: the same page in the same state fingerprints the same. Its
+ *  plain rows are left out: a clock or a price that ticks is no other state. */
+export const fingerprint = (lines: readonly string[], refs: readonly Ref[] = []): string => {
+  const plain = new Set(refs.filter((r) => r.plain === true).map((r) => r.ref));
+  return createHash('sha256').update(lines.filter((l) => !plain.has(REF.exec(l)?.[1] ?? '')).map((l) => l.replace(REF, '')).join('\n')).digest('hex').slice(0, FINGERPRINT_CHARS);
+};
 
 export type Trees = {
   /** A `route` fact on a tab — in its top document, or in one frame of it (T38): every ref of that document
@@ -88,7 +92,7 @@ export const createTrees = (): Trees => {
       // What the page looks like leads the lines (`content-tree.ts page`): read with the rest, diffed with the rest, and in
       // the fingerprint — a theme toggled or a sidebar collapsed is a screen that changed, never "stuck" (proof run 13).
       const lines = [...(s.page === undefined || s.page === '' ? [] : [s.page]), ...linesOf(s.text)];
-      const now: Kept = { tabId, route: routeOf(tabId, TOP), routes: routesOf(tabId), refs: s.refs, lines, fingerprint: fingerprint(lines), ...(s.payment === true ? { payment: true } : {}) };
+      const now: Kept = { tabId, route: routeOf(tabId, TOP), routes: routesOf(tabId), refs: s.refs, lines, fingerprint: fingerprint(lines, s.refs), ...(s.payment === true ? { payment: true } : {}) };
       kept.set(tabId, now);
       return { kept: now, diff: diffTrees(before?.lines ?? [], now.lines) };
     },
@@ -101,7 +105,7 @@ export const createTrees = (): Trees => {
     },
     named: (tabId, refs, lines) => {
       const before = kept.get(tabId);
-      const now: Kept = { tabId, route: before?.route ?? routeOf(tabId, TOP), routes: before?.routes ?? routesOf(tabId), refs, lines, fingerprint: fingerprint(lines), ...(before?.payment === true ? { payment: true } : {}) };
+      const now: Kept = { tabId, route: before?.route ?? routeOf(tabId, TOP), routes: before?.routes ?? routesOf(tabId), refs, lines, fingerprint: fingerprint(lines, refs), ...(before?.payment === true ? { payment: true } : {}) };
       kept.set(tabId, now);
       return now;
     },

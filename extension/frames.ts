@@ -11,6 +11,7 @@ import { installFrame } from './content-frame.js';
 import { installLook } from './content-look.js';
 import { installMirror } from './content-mirror.js';
 import { installPayment } from './content-payment.js';
+import { installPlain } from './content-plain.js';
 import { installRunner } from './content-runner.js';
 import { installSettle } from './content-settle.js';
 import { installTree } from './content-tree.js';
@@ -67,7 +68,7 @@ export const loaded = async (tabId: number, frameId: number, since: number): Pro
 
 /** The page scripts into the frames named — every frame of the tab, or the ones listed: the facts script first, which counts
  *  a page's requests from the moment it is in and keeps what it says until its second call, the last here; the tree script (T39)
- *  and the frame script (T38), the look (T6), the payment script and the mirror first so no fact is posted before anyone listens, the words script (T46), the
+ *  and the frame script (T38), the look (T6), the payment script, the plain rows and the mirror first so no fact is posted before anyone listens, the words script (T46), the
  *  settle script (T45), the typing script (T41) and the runner beside them in the same world; the code names' half (T6) in the page's own.
  *  Each script installs itself once; a second injection into the same document leaves. A frame that takes no
  *  script — a `chrome://` page, a blank one — is an error the caller reads. `real` (T6 row 3): a site known to
@@ -81,9 +82,10 @@ export const scriptsInto = async (tabId: number, frames: { readonly allFrames: t
   await chrome.scripting.executeScript({ target, func: installLook, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installGuards, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installPayment, args: [n.paymentField, n.noPay], injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installPlain, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installMirror, args: [n.snapshotRefs, n.snapshotChars], injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installWords, injectImmediately: true });
-  await chrome.scripting.executeScript({ target, func: installSettle, args: [{ idleMs: n.idleMs, frames: n.settleFrames, ms: n.settleMs, optionsMs: n.optionsMs }], injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installSettle, args: [{ idleMs: n.idleMs, frames: n.settleFrames, ms: n.settleMs, optionsMs: n.optionsMs, answerMs: n.answerMs }], injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installTyping, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installRunner, args: [n.waitMs, { ms: n.trustMs, real }], injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installCode, world: 'MAIN', injectImmediately: true });

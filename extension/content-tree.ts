@@ -31,6 +31,8 @@ export type TreeMark = {
   readonly text: () => string;
   /** What the page looks like that no element's line says: `page: dark · aside 64px`. */
   readonly page: () => string;
+  /** Where an element stands in the document, as a selector a hop (`x-form::shadow>…` through a root). */
+  readonly path: (el: Element) => string;
 };
 
 export const installTree = (): void => {
@@ -99,6 +101,28 @@ export const installTree = (): void => {
     return ['page:', luma < DARK_BELOW ? 'dark' : 'light', ...sides].join(' · ').replace(': ·', ':');
   };
 
-  const mark: TreeMark = { children: under, each, texts, parentOf, at, holds, text, page };
+  /** Where the element stands (T8, D15): from the nearest ancestor with an id — or the body — down to it, a tag a
+   *  hop, numbered among its same-tag siblings only when it has any, `PATH_HOPS` at most; a host is passed as
+   *  `x-form::shadow` (T39). Words that match on a different path are an element that moved; the print says so,
+   *  the flow stands. */
+  const PATH_HOPS = 8;
+  const hop = (el: Element): string => {
+    const tag = el.tagName.toLowerCase();
+    const alike = [...(el.parentNode?.children ?? [])].filter((c) => c.tagName === el.tagName);
+    return alike.length > 1 ? `${tag}:nth-of-type(${String(alike.indexOf(el) + 1)})` : tag;
+  };
+  const hopsOf = (el: Element): string => {
+    const hops: string[] = [];
+    let below = '';
+    for (let at: Element | null = el; at !== null && at !== document.body && hops.length < PATH_HOPS; at = parentOf(at)) {
+      const named = at !== el && at.id !== '';
+      hops.unshift(`${named ? `#${at.id}` : hop(at)}${below}`);
+      if (named) return hops.join('>');
+      below = at.parentNode instanceof ShadowRoot ? '::shadow' : '';
+    }
+    return hops.join('>');
+  };
+
+  const mark: TreeMark = { children: under, each, texts, parentOf, at, holds, text, page, path: hopsOf };
   Reflect.set(globalThis, MARK, mark);
 };

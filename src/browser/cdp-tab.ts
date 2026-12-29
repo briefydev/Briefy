@@ -52,7 +52,7 @@ export type CdpTab = {
   readonly url: () => string;
   readonly navigate: (url: string) => Promise<Answer>;
   /** `frame` (T38): which frame's mirror or runner; the top document's when none. */
-  readonly askMirror: (m: { readonly type: 'snapshot'; readonly filter: 'interactive' | 'all'; readonly observations?: Readonly<Record<string, string>> } | { readonly type: 'get_text' }, frame?: number) => Promise<Answer>;
+  readonly askMirror: (m: { readonly type: 'snapshot'; readonly filter: 'interactive' | 'all'; readonly plain?: true; readonly observations?: Readonly<Record<string, string>> } | { readonly type: 'get_text' }, frame?: number) => Promise<Answer>;
   readonly run: (steps: readonly Step[], frame?: number, observations?: Readonly<Record<string, string>>) => Promise<Answer>;
   readonly capture: (clips: readonly Box[]) => Promise<Answer>;
   readonly press: (box: Box | undefined, o: { readonly hover: boolean }) => Promise<Answer>;
