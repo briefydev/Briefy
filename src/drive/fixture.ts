@@ -7,6 +7,7 @@ import type { DriveDeps } from './drive.js';
 import type { FlowKey, Flows, Kept } from './flows.js';
 import { goalKey } from '../memory/store-flows.js';
 import type { Answer, Asked } from '../browser/protocol.js';
+import type { Acted } from './hands.js';
 import type { Backend } from '../browser/backend.js';
 import { createCalls } from '../browser/calls.js';
 import { inTurn, TURN_STOPPED } from '../browser/read.js';
@@ -43,6 +44,9 @@ export const finishCancelledTurn = async (stop: AbortController, caller: string,
   release?.();
   try { await inTurn(caller, () => Promise.resolve()); } finally { vi.useRealTimers(); }
 };
+
+/** What came of each act of a batch, in order. */
+export const outcomes = (a: Acted): readonly string[] => a.receipts.map((r) => r.outcome);
 
 /** A door that says `text` to every prompt, and keeps the prompts in `prompts`. */
 export const saying = (text: string, prompts: string[] = []): Once => (prompt: string): Promise<Result<string, string>> => {

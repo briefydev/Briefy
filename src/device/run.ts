@@ -13,7 +13,7 @@ import { NO_EYE } from './eye.js';
 import type { Read, Reader } from './hands.js';
 import type { Ref } from '../browser/protocol.js';
 import type { Point } from './platform.js';
-import type { DeviceStep } from './protocol.js';
+import { deviceStep, type DeviceStep } from './protocol.js';
 import { centre, findNamed, treeless } from './tree.js';
 
 type Target = { readonly ref?: string | undefined; readonly name?: string | undefined; readonly role?: string | undefined };
@@ -187,8 +187,7 @@ const acted = async (o: On, s: Act): Promise<string | null> => {
 };
 
 /** The phone's own steps, and none of the page's: a `click` is what a planner told the page's words would say. */
-const PAGE_ONLY: ReadonlySet<string> = new Set(['click', 'scroll', 'select', 'route', 'quiet', 'selector']);
-const isDeviceStep = (s: RunStep): s is DeviceStep => !PAGE_ONLY.has(s.step) && !(s.step === 'wait' && PAGE_ONLY.has(s.signal)) && !(s.step === 'expect' && PAGE_ONLY.has(s.fact));
+const isDeviceStep = (s: RunStep): s is DeviceStep => deviceStep.safeParse(s).success;
 
 const CRASH = /^the app crashed|^the app is no longer running/u;
 

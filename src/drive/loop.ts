@@ -22,7 +22,7 @@ import { tookOf, triedOf, type Took } from './took.js';
 
 /** What the goal leaves for the next time it is asked for. `flow`: null where it was not reached, or an act went wrong on
  *  the way. `differed`: the acts kept for it did not lead there any more. */
-export type Left = { readonly flow: ReturnType<typeof keepable>; readonly askedFor: boolean; readonly pays: boolean; readonly differed: boolean };
+type Left = { readonly flow: ReturnType<typeof keepable>; readonly askedFor: boolean; readonly pays: boolean; readonly differed: boolean };
 /** `holds`: of a claim to check, what the page showed. `text`: the page's words where the goal ended. */
 export type Ended = End & { readonly holds?: boolean | undefined; readonly text: string; readonly turns: number; readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[]; readonly left: Left };
 
@@ -52,7 +52,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     if (now.ok) saw(now.value);
     return now;
   };
-  const held = holdsOf(d, { ask, person: o.person, been, downloaded: () => hands.downloaded?.() ?? [], relook });
+  const held = holdsOf(d, { ask, where: hands.where, person: o.person, been, downloaded: () => hands.downloaded?.() ?? [], relook });
   const run = programOf({ d, hands, s, holds: held, proof, notes, allowed, saw, relook });
 
   /** The goal's end where the page proves it. A claim not proven is told once; made again with nothing done since, the
@@ -142,7 +142,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     return { text: goalSaid({ ask, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, ...(s.made.length === 0 ? {} : { made }) }) };
   };
   const goal = { reached: false };
-  const took = (): readonly Took[] => tookOf(s.made.filter(({ changes }) => changes), s.flying);
+  const took = (): readonly Took[] => [...tookOf(s.made.filter(({ changes }) => changes), s.flying), ...(goal.reached ? [] : triedOf(s.made))];
   const ended = (end: End): Ended => {
     goal.reached = end.by === 'done';
     const by = proved.at(-1), flow = goal.reached && by !== undefined ? keepable(s.made, by) : null;
@@ -158,6 +158,6 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
       say = await message();
     }
   } finally {
-    d.took?.([...took(), ...(goal.reached ? [] : triedOf(s.made))]);
+    d.took?.(took());
   }
 };

@@ -1,5 +1,6 @@
 // What the caller of a goal that ended unfinished is told: what already took effect, what is missing, and how to go on from
 // there. A goal started again from the beginning would do its first acts twice.
+import type { Outcome } from './drive.js';
 import type { End } from './program.js';
 import type { Took } from './took.js';
 
@@ -38,3 +39,8 @@ export const unfinishedSaid = (e: Unfinished, at: string): string => {
     onward(e),
   ].join(' ');
 };
+
+/** An outcome as its caller reads it: an unfinished one's line says how to go on. A claim that does not hold ended as it
+ *  should, and its line says so. */
+export const endedSaid = ({ ended: how, ...told }: Outcome): Outcome =>
+  how === undefined || how.by === 'done' ? told : { ...told, line: `not done: ${unfinishedSaid({ ...how, by: how.by }, told.at ?? '')}` };

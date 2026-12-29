@@ -41,7 +41,7 @@ const answerOf = (d: TalkDeps, ask: Ask, e: Ended, o: { readonly ms: number; rea
   return {
     ...outcomeOf({ done, line: lineOf(e, ask, { ms: o.ms, clock: o.clock, hands }), findings: [{ check: ask.goal, ok: done, ...(done ? {} : { why }) }], turns: e.turns, usd: o.usd, ms: o.ms, why, clock: o.clock }),
     said: saidOf(e.text), at: e.at, ended: { by: e.by, said: e.said, took: e.took },
-    ...(e.by === 'done' ? { note: e.said } : {}), ...(o.pictures.length === 0 ? {} : { pictures: o.pictures }),
+    ...(e.by === 'done' && e.said !== '' ? { note: e.said } : {}), ...(o.pictures.length === 0 ? {} : { pictures: o.pictures }),
   };
 };
 

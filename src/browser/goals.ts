@@ -13,7 +13,7 @@ import { flowsOn } from '../drive/flows.js';
 import { talkGoal, type Conversing } from '../drive/goal.js';
 import { originsIn } from '../drive/scope.js';
 import type { Took } from '../drive/took.js';
-import { unfinishedSaid } from '../drive/unfinished.js';
+import { endedSaid } from '../drive/unfinished.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { LookStore } from '../memory/store-looks.js';
 import { recallInContext, taskMemoryContext, type Store } from '../memory/store.js';
@@ -180,9 +180,7 @@ export const goalsOn = (d: GoalDeps): Goals => {
     };
     const ended = (o: Outcome): Outcome => {
       landed(caller, o.at ?? '');
-      const { ended: how, ...told } = o;
-      // A claim that does not hold ended as it should, and its line says so.
-      return whereSaid(link, how === undefined || how.by === 'done' ? told : { ...told, line: `not done: ${unfinishedSaid({ ...how, by: how.by }, o.at ?? '')}` });
+      return whereSaid(link, endedSaid(o));
     };
     return inTurn(caller, () => {
       forgetScreenshot(caller);

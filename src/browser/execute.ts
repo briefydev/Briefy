@@ -14,7 +14,7 @@ import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Backend } from './backend.js';
 import { createEye, namedLines, type Eye, type EyeSeed, type View } from './eye.js';
-import { actsOn, refsFor, wholeOf, type Reading } from './act.js';
+import { refsFor, tabActs, wholeOf, type Reading } from './act.js';
 import { openedNative } from './dialogs.js';
 import { factSaid, requestOf } from './fact-words.js';
 import { arrived, createFollow } from './follow.js';
@@ -307,7 +307,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     if (stopped(o.signal)) return err(TURN_STOPPED);
     return (await followed()) ? ran : err(TURN_STOPPED);
   };
-  const act = actsOn({
+  const act = tabActs({
     read,
     worded: async (l) => { const words = await worded(l); return words.ok ? words.value : l; },
     send: (steps, basis, now) => {
