@@ -52,6 +52,14 @@ let connecting = false;
 let greeted: WebSocket | null = null;
 /** When this worker started: said in `hello`, so the daemon's log tells a restarted worker from a reconnect. */
 const STARTED = Date.now();
+/** What started it, for the same log line: a plain start unless the browser says otherwise, which it does before the
+ *  daemon's door has answered. */
+let woke = 'started anew';
+/** An extension loaded by hand and loaded again is an update to the version it had. */
+const wokeBy = ({ reason, previousVersion }: chrome.runtime.InstalledDetails): string => {
+  if (reason === 'update') return previousVersion === chrome.runtime.getManifest().version ? 'loaded again' : 'updated';
+  return reason === 'install' ? 'installed' : 'the browser was updated';
+};
 let backoffMs = BACKOFF_MIN_MS;
 let retry: ReturnType<typeof setTimeout> | null = null;
 let push: ReturnType<typeof setTimeout> | null = null;
@@ -281,7 +289,7 @@ const connect = async (): Promise<void> => {
     void tabsNow().then((tabs) => {
       backoffMs = BACKOFF_MIN_MS;
       const { version, version_name: build } = chrome.runtime.getManifest();
-      void inFront().then((focused) => { send({ type: 'hello', proof: mine, version, ...(build === undefined ? {} : { build }), tabs, focused, browser: browserName(), started: STARTED, can: ['acts'] }); });
+      void inFront().then((focused) => { send({ type: 'hello', proof: mine, version, ...(build === undefined ? {} : { build }), tabs, focused, browser: browserName(), started: STARTED, woke, can: ['acts'] }); });
       return said('connected', tabs.length);
     });
   });
@@ -326,9 +334,11 @@ const firstRun = async (installed: chrome.runtime.InstalledDetails): Promise<voi
   await connect();
 };
 chrome.runtime.onInstalled.addListener((installed) => {
+  woke = wokeBy(installed);
   void firstRun(installed);
 });
 chrome.runtime.onStartup.addListener(() => {
+  woke = 'the browser started';
   void connect();
 });
 chrome.storage.onChanged.addListener((changes, area) => {

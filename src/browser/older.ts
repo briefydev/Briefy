@@ -7,7 +7,7 @@ import type { Outcome } from '../drive/drive.js';
 export const ACTS = 'acts';
 
 /** One connection of a browser, as its hello described it. */
-export type Connection = { readonly browser: string; readonly started: number | undefined; readonly acts: boolean; readonly origin: string; /** The build it was loaded from; none from one that cannot be told to load again. */ readonly build: string | undefined; readonly reload: () => void };
+export type Connection = { readonly browser: string; readonly started: number | undefined; /** What started its worker, where it said. */ readonly woke: string | undefined; readonly acts: boolean; readonly origin: string; /** The build it was loaded from; none from one that cannot be told to load again. */ readonly build: string | undefined; readonly reload: () => void };
 
 export const UNSENT = 'the extension in this browser is older and cannot say what an act changed, so nothing was sent';
 const OLDER = 'Your browser has an older Briefy extension, so this ran the earlier way. The store updates it by itself; if you loaded it by hand, press Reload.';

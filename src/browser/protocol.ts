@@ -197,7 +197,7 @@ const errorMessage = z.object({ type: z.literal('error'), code: z.string(), text
 export const fromExtension = z.discriminatedUnion('type', [
   /** `can`: what this extension answers that an earlier one does not (`browser/older.ts`). `focused`: a window of this browser is the one in front (with Briefy in two browsers, the one in use is the one
    *  driven); `browser`: its name, for the log and the line. */
-  z.object({ type: z.literal('hello'), proof: z.string(), version: z.string(), tabs: z.array(tab), focused: z.boolean().optional(), browser: z.string().optional(), started: z.number().optional(), can: z.array(z.string()).optional(), /** The mark of the build it was loaded from (`/browser reload`): none on the store's copy, Firefox's and Safari's. */ build: z.string().optional() }),
+  z.object({ type: z.literal('hello'), proof: z.string(), version: z.string(), tabs: z.array(tab), focused: z.boolean().optional(), browser: z.string().optional(), started: z.number().optional(), can: z.array(z.string()).optional(), /** The mark of the build it was loaded from (`/browser reload`): none on the store's copy, Firefox's and Safari's. */ build: z.string().optional(), /** What started its worker, where the browser said. */ woke: z.string().optional() }),
   /** The person brought a window of this browser to the front: it is the one in use from now. */
   z.object({ type: z.literal('focused'), tabs: z.array(tab) }),
   z.object({ type: z.literal('pong'), t: z.number(), tabs: z.array(tab) }),

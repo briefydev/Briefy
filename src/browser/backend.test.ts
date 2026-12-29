@@ -15,7 +15,7 @@ const ANY = 'any answer';
 const linkIn = (state: BrowserState['state'], asked: string[], browsers?: readonly string[], older: readonly string[] = []): BrowserLink => ({
   connection: () => {
     const browser = asked.findLast((a) => a.startsWith('drive:'))?.slice('drive:'.length) ?? browsers?.[0] ?? 'Brave';
-    return { browser, started: undefined, origin: 'chrome-extension://x', build: undefined, reload: () => undefined, acts: !older.includes(browser) };
+    return { browser, started: undefined, woke: undefined, origin: 'chrome-extension://x', build: undefined, reload: () => undefined, acts: !older.includes(browser) };
   },
   status: () => ({ state, tabs: 0, port: 0, recording: '', own: 0, door: '', doorTabs: 0, ours: 0, waiting: 0 }),
   browsers: () => browsers ?? (state === 'connected' ? ['Brave'] : []),

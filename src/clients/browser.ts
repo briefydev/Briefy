@@ -258,7 +258,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
   const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
-    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true, origin: peer.origin, build: hello.build, reload: () => { tell(peer, { type: 'reload' }); } });
+    known.set(peer, { browser: hello.browser ?? '', started: hello.started, woke: hello.woke, acts: hello.can?.includes(ACTS) === true, origin: peer.origin, build: hello.build, reload: () => { tell(peer, { type: 'reload' }); } });
     if (live.peer !== null && hello.focused !== true) {
       bench(peer);
       d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);
@@ -293,8 +293,8 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** How old the worker behind a peer is, as its hello said: a worker just started is a reload. */
   const workerAge = (peer: Peer): string => {
-    const at = known.get(peer)?.started;
-    return at === undefined ? '' : ` · its worker ${seconds(Date.now() - at)} old`;
+    const { started: at, woke } = known.get(peer) ?? {};
+    return at === undefined ? '' : ` · its worker ${seconds(Date.now() - at)} old${woke === undefined ? '' : `, ${woke}`}`;
   };
   /** Both doors open with the handshake (`browser/handshake.ts`): each side proves it knows the token, and neither
    *  sends it. Then a hello at the front door (T10) is the side panel's, seated by `clients/panel.ts`. */

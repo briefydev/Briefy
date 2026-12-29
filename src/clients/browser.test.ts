@@ -398,13 +398,13 @@ describe('createBrowserLink', () => {
     await NEXT();
     before.ws.close();
     await before.closed;
-    const after = await extension(key.value.port, token, 3, { answer: pong, hello: { browser: 'Brave', started: Date.now() } });
+    const after = await extension(key.value.port, token, 3, { answer: pong, hello: { browser: 'Brave', started: Date.now(), woke: 'loaded again' } });
     await NEXT(GRACE_MS * 2);
     expect(s.link.status().state).toBe('connected');
     // The cockpit never heard of a disconnect; the log says it once, as what it was.
     expect(changes(s.seen)).toEqual(['disconnected:0', 'connected:3']);
     expect(s.logged.filter((l) => l.includes('disconnected'))).toEqual([]);
-    expect(s.logged.at(-1)).toMatch(/^browser: Brave reconnected in \d\.\d s · its worker \d\.\d s old$/u);
+    expect(s.logged.at(-1)).toMatch(/^browser: Brave reconnected in \d\.\d s · its worker \d\.\d s old, loaded again$/u);
     // A browser really gone is still said — once the grace is over.
     after.ws.close();
     await after.closed;

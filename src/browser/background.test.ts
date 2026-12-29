@@ -51,6 +51,16 @@ describe('the numbers a daemon says', () => {
   });
 });
 
+describe('what started the extension worker', () => {
+  it.each([
+    [{ reason: 'install' }, 'installed'], [{ reason: 'chrome_update' }, 'the browser was updated'],
+    [{ reason: 'update', previousVersion: '1.0.0' }, 'updated'], [{ reason: 'update', previousVersion: '1.0.1' }, 'loaded again'],
+  ])('is read off the browser: %j is "%s"', (installed, said) => {
+    const chrome = { runtime: { getManifest: () => ({ version: '1.0.1' }) } };
+    expect(runInNewContext(`${definitions}\nwokeBy(installed)`, { chrome, installed })).toBe(said);
+  });
+});
+
 describe('the extension worker before the user agreed', () => {
   const agreement = built('agreed.js').replace(/^import .*;\r?$/gmu, '').replace(/^export /gmu, '');
   /** What the worker does, as it tries to connect or on this call, on a profile that keeps this. */
