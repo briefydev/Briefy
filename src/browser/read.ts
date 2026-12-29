@@ -29,7 +29,7 @@ const WORDS_POLL_MS = 500;
 const READ_SETTLE_MS = 10_000;
 const SCHEMES = new Set(['http:', 'https:']);
 export const TURN_STOPPED = 'browser: the turn was stopped';
-const stopped = (signal?: AbortSignal): boolean => signal?.aborted === true;
+export const stopped = (signal?: AbortSignal): boolean => signal?.aborted === true;
 
 /** The URL a read may go to: the web, and nothing of the browser's own (`chrome://`, `file:`, `javascript:`). */
 export const readable = (text: string): Result<string, string> => {
@@ -169,6 +169,8 @@ export const counting = (link: Backend, signal?: AbortSignal): Counted => {
 };
 const navigatedTab = (answer: Result<Answer, string>): number | undefined => answer.ok && answer.value.of === 'navigate' ? answer.value.tabId : undefined;
 
+export const wrong = (a: Answer): string => (a.of === 'error' ? `browser: ${a.text}` : 'browser: the wrong answer came back');
+
 /** Where the tab landed: the last route its own document committed, else what the navigate said — the address it
  *  went to; an extension from before 2026-09-30 said the tab's URL *before* it went, `about:blank` on a new tab (the
  *  Hacker News read, 2026-09-24). */
@@ -184,14 +186,13 @@ const readOnce = async (link: Backend, url: string, o: Options, keep?: KeepScree
     const went = await reach(link, url, o);
     opened = navigatedTab(went);
     if (stopped(o.signal)) return err(TURN_STOPPED);
-    if (!went.ok) return went;
-    if (went.value.of !== 'navigate') return err(went.value.of === 'error' ? `browser: ${went.value.text}` : 'browser: the wrong answer came back');
+    if (!went.ok || went.value.of !== 'navigate') return went.ok ? err(wrong(went.value)) : went;
     const tabId = went.value.tabId;
     const quiet = await settled(ears, tabId, { from: 0, ms: settleOf(o), routed: false, signal: o.signal });
     const text = await wordsOf(link, tabId, o);
     if (stopped(o.signal)) return err(TURN_STOPPED);
     if (!text.ok) return text;
-    if (text.value.of !== 'get_text') return err(text.value.of === 'error' ? `browser: ${text.value.text}` : 'browser: the wrong answer came back');
+    if (text.value.of !== 'get_text') return err(wrong(text.value));
     const head = { url: landedOn(ears, tabId, went.value.url), title: text.value.title, settled: quiet };
     rememberPage(link, tabId, head.url, { ...o, keep });
     return ok(pageOf(text.value, head, o.from ?? 1));
