@@ -189,6 +189,8 @@ const schema = z.object({
   /** Folders of yours workers and the chat's commands may read, whole (`workers/named-folders.ts`): `["~/sdks/kit"]`. Your
    *  hand alone writes it. */
   workerReads: z.array(z.string()).default([]),
+  /** The API keys the user lets browser goals run on, by vendor: a mark of the key, never the key (`providers/key-goals.ts`). */
+  keyGoals: z.record(z.string(), z.string()).default({}),
   /** API refusals survive a restart: reset times only; null waits for an explicit provider fix. */
   keyLimits: z.record(z.string(), z.number().int().positive().nullable()).default({}),
   /** What you said once to do when a plan or a credit runs out (task row 125): `<vendor>.plan` → `key`, `<vendor>.credit` → `plan`. */

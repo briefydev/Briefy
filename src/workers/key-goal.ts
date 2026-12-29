@@ -22,6 +22,31 @@ export const costTally = (asked: string): { readonly priced: <U extends Usage & 
   };
 };
 
+/** About what a goal uses, in round figures: an estimate, never a bound. */
+const TYPICAL = { input: 0, output: 2_000, cacheRead: 50_000, cacheWrite: 20_000 } as const;
+const TENS = 10;
+/** Rounded up to one figure, as an estimate knows no more. */
+const aboutUsd = (model: string): string => {
+  const usd = costUsd(model, TYPICAL);
+  if (usd === null) return 'price unknown';
+  const step = Math.max(CENT, TENS ** Math.floor(Math.log10(Math.max(usd, CENT))));
+  return `about $${(Math.ceil(usd / step) * step).toFixed(CENTS)} for a typical goal, an estimate: a long one costs more`;
+};
+
+/** A key's yes, as it stands: `given` is read afresh each time, so a yes taken back is asked for again. */
+export type Yes = { readonly name: string; readonly word: string; /** Whether the key is still the one the goal was opened on. */ readonly stands: () => boolean; readonly given: () => boolean; readonly give: () => void };
+/** Asked before each message of a goal: whether its key still stands, and for the user's yes where that key has none. */
+export const yesAsk = (yes: Yes, model: string) => async (card: DriveDeps['card']): Promise<End | null> => {
+  const gone: End = { by: 'needs user', said: `your ${yes.name} was changed or switched off, so this goal stopped. Send it again to go on` };
+  if (!yes.stands()) return gone;
+  if (yes.given()) return null;
+  const said = await card({ tool: 'mcp__briefy__browser', input: { model }, what: `run browser goals on your ${yes.name}, ${model}: ${aboutUsd(model)}`, blastRadius: `it spends money on your key. Each answer says what its goal cost. Briefy keeps a yes for this key; /key ${yes.word} ask takes it back`, reversible: false });
+  if (said === 'allowed' && !yes.stands()) return gone;
+  if (said === 'allowed') { yes.give(); return null; }
+  const how = `browser goals on your ${yes.name} need your yes: send the goal again and allow it`;
+  return { by: said === 'refused' ? 'refused' : 'needs user', said: how };
+};
+
 /** What the user can do about it, as the goal's caller is told: another goal would only stop there again. */
 const lift = (over: string): string => `raise the day’s limit with “/budget day <usd>”, or wait: ${over}`;
 /** Read afresh each time, as other work spends beside the goal. `held`: before every request, the user's own limit alone,

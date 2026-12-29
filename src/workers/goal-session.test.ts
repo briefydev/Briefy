@@ -5,6 +5,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import { DEVICE_GOAL } from '../device/words.js';
 import { seedStore } from '../memory/fixture.js';
+import { keysChanged, useKeyRing } from '../providers/keys.js';
 import { pricedIds } from '../providers/models-fixture.js';
 import type { Dispatch, Provider, StreamEvent } from '../providers/types.js';
 import { goalSessions, spareSession, type GoalSessions } from './goal-session.js';
@@ -44,6 +45,12 @@ const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL, a
   await talk.value.close();
   return said.ok ? ok(said.value.move.done?.answer) : err(said.error.why);
 });
+/** The user's API keys, each of them the one in `kept`. */
+const keyRing = (kept: { key: string }) => {
+  for (const name of ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'ANTHROPIC_API_KEY']) vi.stubEnv(name, '');
+  useKeyRing({ sealed: () => kept.key, off: () => false, plan: () => false });
+  onTestFinished(() => { useKeyRing(null); vi.unstubAllEnvs(); });
+};
 /** What a goal leaves behind its result has had its moment. */
 const settled = (): Promise<void> => new Promise((done) => { setImmediate(done); });
 /** The same, with what a goal leaves behind its result done as well. */
@@ -80,7 +87,7 @@ describe('the small session of a browser goal', () => {
     expect(rows.ok ? rows.value.map((u) => u.costUsd > 0) : rows).toEqual([true]);
   });
 
-  it('holds a goal on a key whose model was named: booked to the key, its cost said, ended at the user’s own limit and asked about once at the default', async () => {
+  it('holds a goal on a key whose model was named: booked to the key, its cost said, ended at the user’s own limit or on another key, and asked about once at the default', async () => {
     const [model = ''] = pricedIds(), store = seedStore([]), day = { over: '', own: false }, cards: string[] = [];
     onTestFinished(() => { store.close(); });
     let n = 0;
@@ -95,6 +102,8 @@ describe('the small session of a browser goal', () => {
     const sessions = goalSessions({ day: () => day, onKey: () => path, store, cwd: '/repo', binary: () => null, roomy: () => false });
     expect([sessions.takes('claude-code-key', model), sessions.takes('claude-code-key', null)]).toEqual([true, false]);
     const card = (req: { readonly what: string }) => { cards.push(req.what); return Promise.resolve('allowed' as const); };
+    const kept = { key: 'the first key' };
+    keyRing(kept);
     await sessions.hold({ adapter: 'claude-code-key', turnId: 't1', model, effort: 'low' }, async (drive) => {
       const talk = await drive.converse?.(BROWSER_GOAL);
       if (talk?.ok !== true) return err('no conversation');
@@ -105,11 +114,56 @@ describe('the small session of a browser goal', () => {
       expect([await may?.(card), await may?.(card), cards]).toEqual([null, null, [expect.stringContaining(day.over)]]);
       day.own = true;
       expect(await may?.(card)).toEqual({ by: 'needs user', said: `raise the day’s limit with “/budget day <usd>”, or wait: ${day.over}` });
+      Object.assign(day, { over: '', own: false });
+      kept.key = 'the second key';
+      keysChanged();
+      expect(JSON.stringify(await may?.(card))).toMatch(/"needs user".*was changed or switched off/u);
       await close();
       return ok('');
     });
     const rows = store.usage({ path: 'chat-browse:t1' });
     expect(rows.ok ? rows.value.map((u) => [u.workerId, u.costUsd > 0]) : rows).toEqual([['claude-code-key', true]]);
+  });
+
+  describe('on a key that needs the user’s yes', () => {
+    const KEY = 'sk-a-made-up-key-0123456789';
+    /** Goals on that key: the cards put up, and the requests sent. */
+    const asked = (answers: readonly ('allowed' | 'refused')[], kept: { key: string; during?: () => void }) => {
+      const [model = ''] = pricedIds(), store = seedStore([]), cards: string[] = [], sent: string[] = [], left = [...answers];
+      keyRing(kept);
+      onTestFinished(() => { store.close(); });
+      const path: Provider = {
+        id: 'openai', toolMode: 'dispatch', keepsHistory: false, close: () => Promise.resolve(),
+        stream: async function* () { sent.push('request'); await Promise.resolve(); yield { type: 'tool_call', call: { id: 'c1', name: 'next', input: { message: 1, answer: { done: { answer: 'it is there' } } } } }; yield USED; },
+      };
+      const sessions = goalSessions({ day: () => ({ over: '', own: false }), onKey: () => path, store, cwd: '/repo', binary: () => null, roomy: () => false });
+      const goal = () => sessions.hold({ adapter: 'raw-openai', turnId: 't1', model, effort: 'low' }, async (drive) => {
+        const talk = await drive.converse?.(BROWSER_GOAL) ?? err('no conversation');
+        if (!talk.ok) return talk;
+        const end = await talk.value.may?.((req) => { cards.push(req.what); kept.during?.(); return Promise.resolve(left.shift() ?? 'refused'); }) ?? null;
+        if (end === null) await talk.value.say({ text: 'the page' });
+        await talk.value.close();
+        return end === null ? ok('ran') : err(`${end.by}: ${end.said}`);
+      });
+      return { goal, cards, sent };
+    };
+
+    it('sends nothing before a no, says how to allow it, and asks the next goal again', async () => {
+      const r = asked(['refused', 'refused'], { key: KEY });
+      expect(await r.goal()).toEqual(err(expect.stringMatching(/^refused: .*send the goal again and allow it$/u)));
+      await r.goal();
+      expect([r.cards.length, r.sent]).toEqual([2, []]);
+    });
+
+    it('asks once for a key, with an estimate, again for another key, and ends a goal whose key changed', async () => {
+      const kept: Parameters<typeof asked>[1] = { key: KEY }, r = asked(['allowed', 'allowed'], kept), change = (key: string) => { kept.key = key; keysChanged(); };
+      expect([await r.goal(), await r.goal()]).toEqual([ok('ran'), ok('ran')]);
+      expect([r.cards, r.sent.length]).toEqual([[expect.stringMatching(/about \$\d+\.\d\d .*an estimate/u)], 2]);
+      change(`${KEY}-another`);
+      kept.during = () => { change(`${KEY}-a-third`); };
+      expect(await r.goal()).toEqual(err(expect.stringContaining('was changed or switched off')));
+      expect([r.cards.length, r.sent.length]).toEqual([2, 2]);
+    });
   });
 
   it('names the CLI, the model and the effort asked for', async () => {

@@ -258,11 +258,11 @@ export const keyAuth = (vendor: KeyVendor, key: string): AuthStatus => ({ ...NOT
 /** The key a status holds for one vendor (task row 109): the field each vendor's key lives in. */
 export const keyIn = (auth: Pick<AuthStatus, 'messagesKey' | 'responsesKey'>, vendor: KeyVendor): string | null => (vendor === 'openai' ? auth.responsesKey : auth.messagesKey);
 
-/** The keys as the ring has them now (`keys.ts`): your shell's, else the one Briefy keeps. With the base URL set, your shell's
- *  key is that server's (`envEndpoint`); a key you gave Briefy is still the vendor's. */
+/** With the base URL set, your shell's key is that server's (`envEndpoint`); a key you gave Briefy is still the vendor's. */
+export const responsesKeyNow = (): string | null => (envEndpoint() === null ? keyNow('openai') : keptKeyNow('openai'));
+/** The keys as the ring has them now (`keys.ts`): your shell's, else the one Briefy keeps. */
 const keysNow = (o: { readonly plan: boolean }): Pick<AuthStatus, 'messagesKey' | 'responsesKey' | 'codexLogin'> => {
-  const openai = keyNow('openai');
-  return { messagesKey: keyNow('anthropic'), responsesKey: envEndpoint() === null ? openai : keptKeyNow('openai'), codexLogin: o.plan || openai !== null };
+  return { messagesKey: keyNow('anthropic'), responsesKey: responsesKeyNow(), codexLogin: o.plan || keyNow('openai') !== null };
 };
 
 /** The three logins a key or a plan can change while the daemon runs, as they stand now (task row 109) — `auth`'s own where
