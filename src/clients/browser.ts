@@ -32,13 +32,13 @@ import { browserBackends } from '../browser/backend.js';
 import { browserLine } from './browser-line.js';
 import type { Client } from '../ui/client.js';
 import { ASKED_FILE, KEY_FILE } from './browser-host.js';
-import { stepFor, withTwice } from './browser-steps.js';
+import { inPlace, stepFor, withTwice, type Registered } from './browser-steps.js';
 import type { Installed } from '../browser/chrome-find.js';
 import type { PersonBrowser } from '../browser/default-browser.js';
 import { panelDoor } from './panel.js';
 import { handshake } from '../browser/handshake.js';
 import { newLink, workedIn } from '../browser/link-version.js';
-import { ACTS, type Connection } from '../browser/older.js';
+import { ACTS, DOWNLOADS, type Connection } from '../browser/older.js';
 
 export type BrowserDeps = {
   readonly config: () => Config;
@@ -47,7 +47,7 @@ export type BrowserDeps = {
   readonly log: (line: string) => void;
   /** The host the browser runs to reach this daemon, registered: an extension loaded without it finds no Briefy, so
    *  nobody is told how to load one before this ran. */
-  readonly register: () => Promise<Result<string, string>>;
+  readonly register: () => Promise<Result<Registered, string>>;
   /** A test's beat; the daemon's is `HEARTBEAT_MS`. */
   readonly heartbeatMs?: number;
   /** How long a session gone may take to say hello again and be a reconnect, not a disconnect (2026-09-24: a
@@ -258,7 +258,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
   const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
-    known.set(peer, { browser: hello.browser ?? '', started: hello.started, woke: hello.woke, acts: hello.can?.includes(ACTS) === true, origin: peer.origin, build: hello.build, reload: () => { tell(peer, { type: 'reload' }); }, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
+    known.set(peer, { browser: hello.browser ?? '', started: hello.started, woke: hello.woke, acts: hello.can?.includes(ACTS) === true, downloads: hello.can?.includes(DOWNLOADS) === true, origin: peer.origin, build: hello.build, reload: () => { tell(peer, { type: 'reload' }); }, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
     if (live.peer !== null && hello.focused !== true) {
       bench(peer);
       d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);
@@ -334,15 +334,15 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   const coming = (): boolean => live.peer === null && (away !== null || Date.now() - Math.max(live.asked, scriptAsked()) < ASKED_RECENTLY_MS);
   /** What is on, or what to do — with the extensions page opened where `open` and there is a step to take. */
-  const pairLine = (o: { readonly open: boolean }): string => {
+  const pairLine = (o: { readonly open: boolean; readonly found: Registered | null }): string => {
     const s = status();
-    if (s.state === 'connected') return withTwice(browserLine(s, browserBackends()?.kept() ?? ''), d.installed?.() ?? null);
+    if (s.state === 'connected') return withTwice([browserLine(s, browserBackends()?.kept() ?? ''), inPlace(o.found)].filter((line) => line !== '').join('\n'), d.installed?.() ?? null);
     if (coming()) return `browser: the extension asked for the key ${String(Math.round((Date.now() - Math.max(live.asked, scriptAsked())) / MS_PER_S))} s ago and is not on the socket yet — it connects on its own; if it never does, its options page says why`;
     return stepFor(d, o);
   };
   const pair = async (): Promise<Result<string, string>> => {
     const host = await d.register();
-    return host.ok ? ok(pairLine({ open: true })) : err(`${host.error}\n${pairLine({ open: false })}`);
+    return host.ok ? ok(pairLine({ open: true, found: host.value })) : err(`${host.error}\n${pairLine({ open: false, found: null })}`);
   };
   // A paired machine listens from boot: the extension reconnects on its own, and nobody touches Chrome. The key
   // file says the door as it is — bound, or gone, as it is on a machine not paired.

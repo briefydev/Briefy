@@ -38,7 +38,7 @@ describe('a call on a tab of our own Chrome', () => {
 describe('the downloads of our own Chrome', () => {
   /** A stand-in on the debugging pipe that takes every call, and the downloads one only where `takes` holds: the calls it
    *  took, in order, and what was logged, once a page was opened in it. */
-  const opened = async (takes: string): Promise<{ readonly took: readonly string[]; readonly said: readonly string[] }> => {
+  const opened = async (takes: string): Promise<{ readonly took: readonly string[]; readonly said: readonly string[]; readonly reports: boolean }> => {
     const dir = await mkdtemp(join(tmpdir(), 'own-downloads-')), program = join(dir, 'browser'), calls = join(dir, 'calls'), said: string[] = [];
     await writeFile(program, `#!/usr/bin/env node
 const { appendFileSync, writeSync } = require('node:fs');
@@ -60,7 +60,7 @@ from.on('end', () => process.exit(0));
     const own = createOwnChrome({ binary: () => Promise.resolve(program), profile: join(dir, 'chrome'), log: (line) => said.push(line) });
     try {
       expect(await own.ask({ type: 'navigate', url: 'https://x', caller: 'a' })).toMatchObject({ ok: true, value: { of: 'navigate' } });
-      return { took: (await readFile(calls, 'utf8')).split('\n').filter((m) => ['Target.createTarget', 'Browser.setDownloadBehavior', 'Page.navigate'].includes(m)), said };
+      return { took: (await readFile(calls, 'utf8')).split('\n').filter((m) => ['Target.createTarget', 'Browser.setDownloadBehavior', 'Page.navigate'].includes(m)), said, reports: own.reportsFiles() };
     } finally {
       await own.stop();
       await rm(dir, { recursive: true, force: true });
@@ -68,13 +68,15 @@ from.on('end', () => process.exit(0));
   };
 
   it('are asked for once a page is open, before it goes anywhere: a browser still loading its profile refuses them', async () => {
-    const { took, said } = await opened('page');
+    const { took, said, reports } = await opened('page');
+    expect(reports).toBe(true);
     expect(took).toEqual(['Target.createTarget', 'Browser.setDownloadBehavior', 'Page.navigate']);
     expect(said.filter((line) => line.includes('will not save'))).toEqual([]);
   });
 
   it('are said to be off where the browser refuses them, and its pages still open', async () => {
-    const { took, said } = await opened('false');
+    const { took, said, reports } = await opened('false');
+    expect(reports).toBe(false);
     expect(took).toEqual(['Target.createTarget', 'Page.navigate']);
     expect(said.filter((line) => line.includes('will not save or report downloads — not supported'))).toHaveLength(1);
   });

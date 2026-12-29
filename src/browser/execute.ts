@@ -334,7 +334,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     facts: () => [...mine().map((h) => factSaid(h.fact, h.frame)), ...said],
     requests: () => mine().flatMap((h) => { const r = requestOf(h.fact); return r === null ? [] : [r]; }),
     downloaded: () => mine().flatMap((h) => (h.fact.kind === 'download' && h.fact.data.path !== undefined ? [h.fact.data.path] : [])),
-    pictures: () => pictures,
+    reportsFiles: () => link.reportsFiles?.() === true, pictures: () => pictures,
     named,
     calls: link.made, awayMs: () => link.awayMs?.() ?? 0,
     close: () => {

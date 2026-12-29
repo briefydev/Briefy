@@ -264,6 +264,18 @@ describe('the backend picked (T11, T33, T44)', () => {
     expect([s.asked, s.questions, s.cfg().browser.always]).toEqual([['own:navigate:headless', 'own:navigate', 'own:navigate', 'own:navigate'], [], '']);
   });
 
+  it('says whether the browser a call ran in reports the files its pages save, and nothing before one ran', async () => {
+    const reports = async (o: Parameters<typeof stand>[0]): Promise<readonly unknown[]> => {
+      const hands = stand(o).b.for({ choose: null, ...auto }), before = hands.reportsFiles?.();
+      await hands.ask(NAV);
+      return [before, hands.reportsFiles?.()];
+    };
+    const on = { state: 'connected', own: true, browsers: ['Safari'] } as const;
+    expect(await reports({ ...on, older: ['Safari'] })).toEqual([false, false]);
+    expect(await reports(on)).toEqual([false, true]);
+    expect(await reports({ ...on, older: ['Safari'], always: 'own' })).toEqual([false, true]);
+  });
+
   it('says which browser is too old to say what an act changed: the one the goal gets, never another beside it', async () => {
     const two = { state: 'connected', own: true, browsers: ['Brave', 'Google Chrome'], older: ['Google Chrome'] } as const;
     const olderFor = async (s: Stood, choose: string): Promise<unknown> => {

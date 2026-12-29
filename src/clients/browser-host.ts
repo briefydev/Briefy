@@ -20,8 +20,8 @@ import { access, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { personChromes } from '../browser/chrome-find.js';
-import { defaultBrowser } from '../browser/default-browser.js';
+import { findChrome, personChromes } from '../browser/chrome-find.js';
+import { browserOf, defaultBrowser } from '../browser/default-browser.js';
 import { fromHost, HOST_NAME, toHost, type FromHost } from '../browser/protocol.js';
 import { DIST } from '../browser/page-scripts.js';
 import { compiled, self } from '../core/runtime.js';
@@ -30,6 +30,7 @@ import { HOST_PROGRAM_SOURCE } from './host-program.js';
 import { paths, TOKEN_FILES } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';
+import type { Registered } from './browser-steps.js';
 
 /** The folder the extension is loaded from, said in the one hand step. */
 export const EXTENSION_DIR = fileURLToPath(DIST);
@@ -161,6 +162,13 @@ const firefoxHostDirs = (home: string = homedir(), platform: NodeJS.Platform = p
 /** The browsers a person has here: every brand of the Chrome family found, the evals' Chrome for Testing left out. */
 const usersBrowsers = (): readonly string[] => personChromes().filter((b) => !BRANDS[0]?.word.test(b));
 
+/** A browser's name as its user knows it: its app's on macOS, the one its program's name stands for on Linux. */
+export const browserNamed = (binary: string, platform: NodeJS.Platform = process.platform): string => (platform === 'darwin' ? null : browserOf(basename(binary)))?.name ?? basename(binary);
+
+/** Those browsers, each once. A browser for Briefy's own window is looked for only when the user asked: the look can load
+ *  the browser installer, which a start does without. */
+const registeredIn = async (names: readonly string[], o: { readonly asked?: boolean }): Promise<Registered> => ({ browsers: [...new Set(names)], opens: o.asked === true && (await findChrome()) !== null });
+
 /** The home a person's Briefy lives in when nothing moved it: the one that speaks for their browsers. */
 const personsHome = (): string => join(homedir(), '.briefy');
 
@@ -178,10 +186,10 @@ export const unregisteredAtStart = (home: string, o: { readonly persons: string;
  *  the person's own home registers on its own — a browser has one host by this name, and a throwaway home (an
  *  eval, a test, the dev loop) that took it pointed the person's browser at a home deleted a minute later
  *  (measured 2026-09-24: E127's daemon had, and the loaded extension said "host not found" all night). `asked`
- *  is `/browser pair`: the person naming this daemon, whatever its home. What was registered is said back, or why
- *  nothing was; both are in the log too. */
-export const registerForThisMachine = async (home: string, log: (line: string) => void, o: { readonly asked?: boolean } = {}): Promise<Result<string, string>> => {
-  const refused = (line: string): Result<string, string> => {
+ *  is `/browser pair`: the person naming this daemon, whatever its home. The browsers it was registered in are said
+ *  back, or why nothing was; both are in the log too. */
+export const registerForThisMachine = async (home: string, log: (line: string) => void, o: { readonly asked?: boolean } = {}): Promise<Result<Registered, string>> => {
+  const refused = (line: string): Result<Registered, string> => {
     log(line);
     return err(line);
   };
@@ -191,14 +199,14 @@ export const registerForThisMachine = async (home: string, log: (line: string) =
   if (why !== null) return refused(why);
   const id = await extensionId();
   if (id === null) return refused(`browser: no extension build at ${EXTENSION_DIR} — \`npm run build:extension\`; the host is not registered`);
-  const dirs = usersBrowsers().flatMap((b) => hostDirsFor(b));
+  const found = usersBrowsers(), dirs = found.flatMap((b) => hostDirsFor(b));
   const firefox = firefoxHostDirs();
   const wrote = await registerHost({ home, dirs, ids: [id, STORE_ID], firefox });
   if (!wrote.ok) return refused(wrote.error);
   const all = dirs.length + firefox.length;
   const line = `browser: host registered in ${String(all)} folder${all === 1 ? '' : 's'} · extension ${id}, store copy ${STORE_ID}${firefox.length === 0 ? '' : ` · Firefox add-on ${FIREFOX_ADDON}`}`;
   log(line);
-  return ok(line);
+  return ok(await registeredIn([...found.map((b) => browserNamed(b)), ...firefox.map(() => 'Firefox')], o));
 };
 
 /** A page of the browser's own opened in the first browser of the user's — by the app on macOS, so a closed one

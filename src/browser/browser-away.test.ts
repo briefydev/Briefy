@@ -28,7 +28,7 @@ type Away = { readonly backend: Backend; readonly asked: string[]; readonly said
 /** Brave with a goal's tab open in it, and what a caller's calls came to: by the browser that heard each. */
 const away = async (caller: Partial<Caller> = {}, backMs?: number): Promise<Away> => {
   const asked: string[] = [], said: string[] = [], cuts = new Map<Asked['type'], () => void>();
-  const at = (browser: string, ours: readonly number[]): Connection => ({ browser, started: undefined, woke: undefined, origin: 'chrome-extension://x', build: undefined, reload: () => undefined, acts: true, ours });
+  const at = (browser: string, ours: readonly number[]): Connection => ({ browser, started: undefined, woke: undefined, origin: 'chrome-extension://x', build: undefined, reload: () => undefined, acts: true, downloads: true, ours });
   let live: Connection[] = [at('Brave', [])];
   const link: BrowserLink = {
     ...linkIn('connected', []),
@@ -62,7 +62,9 @@ describe('a browser that goes away under a goal', () => {
   it('is waited for by a look that was cut off, which is asked once more, and the wait is said', async () => {
     const a = await away();
     a.during('snapshot', () => { a.go(); setTimeout(a.come, 0); });
+    const reported = a.backend.reportsFiles?.();
     expect(await a.backend.ask(LOOK)).toEqual(ok(PAGE));
+    expect([reported, a.backend.reportsFiles?.()]).toEqual([true, false]);
     expect([a.asked, a.said]).toEqual([['Brave: snapshot', 'Brave: snapshot'], ['waiting for Brave to come back', 'Brave is back']]);
     expect(a.backend.awayMs?.()).toBeGreaterThan(0);
   });
@@ -97,7 +99,7 @@ describe('a browser that goes away under a goal', () => {
     a.go();
     for (const call of [LOOK, LOOK, PRESS]) await a.backend.ask(call);
     expect(await a.backend.ask(LOOK)).toEqual(err('browser: Brave did not come back within 0.001 s'));
-    expect([a.asked, a.said]).toEqual([[], ['waiting for Brave to come back']]);
+    expect([a.asked, a.said, a.backend.reportsFiles?.()]).toEqual([[], ['waiting for Brave to come back'], false]);
   });
 
   it('is waited for no longer than the turn lasts', async () => {

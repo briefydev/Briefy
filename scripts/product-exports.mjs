@@ -131,6 +131,7 @@ const TEST_ONLY = {
   'src/workers/raw-model-fixture.ts': 'the stand-in put in place of the providers the shipped raw adapters open; the product opens the real ones',
   'src/tools/open-run-fixture.ts': 'runs a scripted model\'s commands in an open worker behind the real permission gate, for the tests of its launch and of each adapter that has one; the product runs real models',
   'src/tools/fixture.ts': 'the ToolContext every tool test needs; it says so on its first line',
+  'src/providers/stand-in-fixture.ts': 'a scripted model on this machine for the real installed CLI, with no sign-in, for the tests of what that CLI itself does; the product\'s CLI speaks to its own vendor',
   'src/providers/own-fixture.ts': 'the door a model\'s own harness reaches Briefy through, faked once for both chat paths\' tests (task row 99); the product\'s door is the front\'s own',
   'src/workers/fixture.ts': 'a worker with no rules, for the tests that only care what the harness does with one',
   'src/memory/zstd-fixture.ts': 'counts the tapes this process compressed or decompressed, for the tests that prove a tape is made and read on the jobs thread (scale step 1); no product path counts them',

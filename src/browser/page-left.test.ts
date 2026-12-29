@@ -79,8 +79,8 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
       expect(linesOf(await seen(tab))).not.toContain('Within');
     })],
     ['an address that cannot be reached', () => opened(async (tab) => {
-      const did = await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Dead') })), before = f.arrivals();
-      expect(did.receipts).toMatchObject([{ events: [{ kind: 'page', url: f.dead }] }]);
+      const did = await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Dead'), gone: 'Dead' })), before = f.arrivals();
+      expect(did.receipts).toMatchObject([{ outcome: 'changed', events: [{ kind: 'page', url: f.dead }] }]);
       expect([did.lost, did.look.unread, did.look.where]).toEqual([undefined, true, f.dead]);
       expect(did.page.lines.join()).toContain('ERR_CONNECTION_REFUSED');
       const on = await tab.act([{ step: 'keys', text: 'Enter' }], did.look), away = await tab.act([{ step: 'navigate', url: `${f.origin}/next` }], did.look);
