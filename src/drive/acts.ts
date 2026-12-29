@@ -5,7 +5,7 @@
 // on a canvas) is said as not known.
 import { fit } from '../core/fit.js';
 import { ok, type Result } from '../core/result.js';
-import { refOfLine } from '../browser/frames.js';
+import { refOfLine, saidLeftOut } from '../browser/frames.js';
 import type { Answer } from '../browser/protocol.js';
 import { leavesAll, paysOf } from './gate.js';
 import type { Acted, ActEvent, ActStep, FullLook, Outcome, Receipt } from './hands.js';
@@ -93,6 +93,23 @@ const placeEvent = (before: Reading, after: Reading): readonly ActEvent[] => {
 const endsBatch = (e: ActEvent): boolean => e.kind === 'page' || e.kind === 'tab' || e.kind === 'dialog';
 const rowsChanged = (a: Reading, b: Reading): readonly string[] => diffTrees(a.look.all, b.look.all);
 const changedIn = ({ before, after, events, moved, own }: Seen): boolean => own !== true && (moved !== undefined || events.length > 0 || rowsChanged(before, after).length > 0);
+/** Whether two lines say the same of a row: a listed one may say its look besides, after a dot. */
+const sameRow = (a: string, b: string): boolean => a === b || a.startsWith(`${b} · `) || b.startsWith(`${a} · `);
+/** What changed among the listed rows. One that only came past the caps, or from there, is neither gone nor new. */
+const crossed = (basis: FullLook, look: FullLook): { readonly lines: readonly string[]; readonly risen: number } => {
+  const byRef = (l: FullLook): ReadonlyMap<string, string> => new Map(l.all.flatMap((line) => { const ref = refOfLine(line); return ref === null ? [] : [[ref, line]]; }));
+  const rows = (l: FullLook): readonly string[] => l.kept.lines.filter((line) => saidLeftOut(line) === null), was = byRef(basis), is = byRef(look);
+  let risen = 0;
+  const lines = diffTrees(rows(basis), rows(look)).flatMap((line) => {
+    const ref = refOfLine(line) ?? '', before = was.get(ref), now = is.get(ref);
+    if (line.startsWith('-')) return now === undefined ? [line] : [];
+    if (!line.startsWith('+') || before === undefined || now === undefined) return [line];
+    if (!sameRow(before, now)) return [`~${line.slice(1)}`];
+    risen += 1;
+    return [];
+  });
+  return { lines, risen };
+};
 /** A row as the difference between two reads names it, whichever way it changed; one with no ref is its own words. */
 const rowOf = (line: string): string => refOfLine(line) ?? line;
 /** What a page showed to move before an act: the rows, and whether anything did. */
@@ -126,7 +143,7 @@ const noted = (notes: readonly string[]): { readonly note?: string } => (notes.l
 const heardOf = (lines: readonly string[]): { readonly said?: string } => (lines.length === 0 ? {} : { said: lines.join('\n') });
 
 /** Steps that send nothing: a read, or a wait the model wrote itself. */
-const onlyReads = (s: ActStep): boolean => s.step === 'wait' || s.step === 'expect' || s.step === 'picture';
+const onlyReads = (s: ActStep): boolean => s.step === 'wait' || s.step === 'expect' || s.step === 'find' || s.step === 'picture';
 /** Why a step did not run through: its input was not sent, or may have been. */
 const brokeOff = (s: ActStep, ran: Ended): Pick<Receipt, 'note'> & Outcome => {
   const why = ran.error.replace(/^step \d+ \w+: /u, '');
@@ -290,7 +307,8 @@ export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook)
     if (full) return { full, lines: look.kept.lines };
     const listed = new Set(look.kept.lines.map(refOfLine));
     const past = diffTrees(basis.all, look.all).filter((l) => !l.startsWith('-') && refOfLine(l) !== null && !listed.has(refOfLine(l))).length;
-    return { full, lines: diffTrees(basis.kept.lines, look.kept.lines), ...(past === 0 ? {} : { past }) };
+    const { lines, risen } = crossed(basis, look);
+    return { full, lines, ...(past === 0 ? {} : { past }), ...(risen === 0 ? {} : { risen }) };
   };
 
   return async (steps, basis) => {

@@ -11,10 +11,9 @@ import { toolCtx } from '../../../tools/fixture.js';
 import { evaluate, type Chrome, type Page } from '../../browser-fixture.js';
 import { attachTab, untilMs, type Eyes } from '../../browser-stand.js';
 import { held, type Checks } from '../../kit.js';
-import type { Fixture } from './pages.js';
+import { MANY, type Fixture } from './pages.js';
 
-const SNAPSHOT_TOKENS = 2000;
-const MANY_MORE = 100;
+const SNAPSHOT_TOKENS = 6000;
 const DIFF_LINES = 20;
 const IDLE_WITHIN_MS = 700;
 /** How long a fact is waited for: a wait for it to come, never a claim on how fast (speed is the scale eval's to prove).
@@ -106,7 +105,7 @@ const LANDMARKS = [/^h1 "Home"$/u, /^nav "Site"$/u, /^form "Profile"$/u];
 
 /** A snapshot of the app: the form as refs with names, roles and state — never a password — the rendered rows
  *  of the virtual list and not the rest, nothing from a hidden panel; `all` adds the headings and landmarks; a
- *  page of four hundred buttons lists three hundred and says `+100 more`, under two thousand tokens. */
+ *  page of a thousand buttons lists nine hundred at most and says how many more there are, under six thousand tokens. */
 const snapshot = async (s: Eyes, ears: Ears, f: Fixture): Promise<Case> => {
   const tab = await opened(s, ears, `${f.origin}/app`);
   const some = await snapshotOf(s, tab, 'interactive');
@@ -121,7 +120,7 @@ const snapshot = async (s: Eyes, ears: Ears, f: Fixture): Promise<Case> => {
     ['nothing from a hidden panel, nothing from the closed dialog', all([!some.text.includes('"Theme"'), !some.text.includes('"Yes"')])],
     ['every ref has a box', some.refs.every((r) => r.box.w > 0 && r.box.h > 0)],
     [`all: the heading, the nav, the form as landmarks too: ${String(linesOf(every.text) - linesOf(some.text))} more lines`, all([...LANDMARKS.map((re) => lineWith(every.text, re)), linesOf(every.text) > linesOf(some.text)])],
-    [`four hundred buttons: ${String(many.refs.length)} refs, +${String(many.more)} more, ${String(approxTokens(many.text))} tokens`, all([many.refs.length === SNAPSHOT_REFS, many.more === MANY_MORE, many.text.endsWith(`+${String(MANY_MORE)} more`), approxTokens(many.text) <= SNAPSHOT_TOKENS])],
+    [`a thousand buttons: ${String(many.refs.length)} refs, +${String(many.more)} more, ${String(approxTokens(many.text))} tokens`, all([many.refs.length <= SNAPSHOT_REFS, many.refs.length + many.more === MANY, many.text.endsWith(`+${String(many.more)} more`), approxTokens(many.text) <= SNAPSHOT_TOKENS])],
   ]);
 };
 

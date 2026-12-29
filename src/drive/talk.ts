@@ -49,7 +49,7 @@ const inputOf = <A>(tool: GoalTool<A>): Input<A> => z.object({ message: z.number
 /** What a session of this tool is opened on. It is the same for every goal, so a session can be open before there is one. */
 export const openingOf = <A>(tool: GoalTool<A>): { readonly prefix: string; readonly tools: readonly ManagedTool[] } => {
   const input = inputOf(tool);
-  return { prefix: `${tool.prompt}\n\n${RULE}`, tools: [{ name: MOVE_TOOL, description: tool.description, inputSchema: toJsonSchema(input), shape: input.shape, alwaysLoaded: true }] };
+  return { prefix: `${tool.prompt}\n\n${RULE}`, tools: [{ name: MOVE_TOOL, description: tool.description, inputSchema: toJsonSchema(input), shape: input.shape, alwaysLoaded: true, longAnswers: true }] };
 };
 
 /** `close`: settles once the model has stopped and its usage is booked. `gone`: once its program has ended too, which a

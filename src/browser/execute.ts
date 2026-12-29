@@ -14,7 +14,7 @@ import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Backend } from './backend.js';
 import { createEye, namedLines, type Eye, type EyeSeed, type View } from './eye.js';
-import { refsFor, tabActs, wholeOf, type Reading } from './act.js';
+import { foundIn, refsFor, tabActs, wholeOf, type Reading } from './act.js';
 import { openedNative } from './dialogs.js';
 import { factSaid, requestOf } from './fact-words.js';
 import { arrived, createFollow } from './follow.js';
@@ -306,7 +306,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
     if (!steps.success) return err(`browser: a step the page cannot run — ${asked.find((x) => !pageSteps.element.safeParse(x).success)?.step ?? 'unknown'}`);
     const observations = observationsOf(refs, asked);
     // Each invocation owns its bindings, including hand-created snapshots and off-screen geometry rereads.
-    const hands = handsOn({ link, tabId: () => tabId, code: code.run, pictures: o.pictures, view: () => view, say: (line) => { said.push(line); }, keep: (path) => { pictures.push(path); }, tree: (ref) => treeFor(ref, observations), onPage: (page) => onPage(page, observations) });
+    const hands = handsOn({ link, tabId: () => tabId, code: code.run, find: async (text) => foundIn(await whole(text), text, known), pictures: o.pictures, view: () => view, say: (line) => { said.push(line); }, keep: (path) => { pictures.push(path); }, tree: (ref) => treeFor(ref, observations), onPage: (page) => onPage(page, observations) });
     const ran = await hands.run(steps.data);
     if (stopped(o.signal)) return err(TURN_STOPPED);
     return (await followed()) ? ran : err(TURN_STOPPED);

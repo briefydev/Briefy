@@ -10,15 +10,15 @@ import type { Answer, Ref } from './protocol.js';
 
 type RunAnswer = Extract<Answer, { of: 'run' }>;
 /** A page as a test writes it: its lines, one ref each, and what its document is. */
-type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>> };
+type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>>; /** How many of its rows there is room for. */ readonly room?: number };
 
 const NAMES = ['Save', 'Delete', 'chart', 'Saved', 'Moved', 'Delete copy', 'Welcome', 'Clock'];
 const numbered = (name: string): string => `e${String(NAMES.indexOf(name) + 1)}`;
 const refOf = (name: string): Ref => ({ ref: numbered(name), role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
-const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays, moved, values = {} }: Page): Reading => {
+const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays, moved, values = {}, room = lines.length }: Page): Reading => {
   const refs = lines.map((l) => ({ ...refOf(l), ...(l === pays ? { pays: true as const } : {}) }));
   const rows = refs.map((r) => `${r.role} "${r.name}" [${r.ref}]${values[r.name] === undefined ? '' : ` = "${values[r.name] ?? ''}"`}`);
-  const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs, lines: rows, fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: [] };
+  const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs: refs.slice(0, room), lines: [...rows.slice(0, room), ...(room < rows.length ? [`+${String(rows.length - room)} more`] : [])], fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: [] };
   return { look, tabId: 1, document: doc ?? undefined, moved };
 };
 const RAN: RunAnswer = { of: 'run', done: 1, error: '', facts: [] };
@@ -52,6 +52,17 @@ describe('a batch of acts', () => {
   it('stops at a press that changed nothing, and sends nothing after it', async () => {
     const { did, sent } = await acted(START, [press('Save'), press('Delete')]);
     expect([outcomes(did), sent.length, did.page]).toEqual([['nothing changed'], 1, { full: false, lines: [] }]);
+  });
+
+  it('takes no row for gone or new that only came past the room for the list, or from there', async () => {
+    const page = async (from: Page, to: Page): Promise<Acted['page']> => (await acted({ ...from, room: 2 }, [press('Save')], { does: [[{ ...to, room: 2 }, RAN]] })).did.page;
+    const long: Page = { lines: ['Save', 'Delete', 'Moved'] }, pushed: Page = { lines: ['Welcome', 'Save', 'Delete', 'Moved'] };
+    expect(await page(long, pushed)).toEqual({ full: false, lines: ['+ button "Welcome" [e7]'] });
+    expect(await page(pushed, long)).toEqual({ full: false, lines: ['- button "Welcome" [e7]'], risen: 1 });
+    // One that changed as it crossed is shown, or counted where it is not listed now.
+    expect(await page(pushed, { ...long, values: { Delete: 'all' } })).toEqual({ full: false, lines: ['~ button "Delete" [e2] = "all"', '- button "Welcome" [e7]'] });
+    expect(await page(long, { ...pushed, values: { Delete: 'all' } })).toEqual({ full: false, lines: ['+ button "Welcome" [e7]'], past: 1 });
+    expect(await page(long, { lines: ['Save', 'Moved'] })).toEqual({ full: false, lines: ['- button "Delete" [e2]'], risen: 1 });
   });
 
   it('goes on after a key that only selects or moves, which leaves the page as it was', async () => {

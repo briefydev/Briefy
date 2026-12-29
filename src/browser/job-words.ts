@@ -18,6 +18,7 @@ const TICK: Verb = { doing: 'Ticking', did: 'Ticked', not: 'Could not tick' }, U
 const VERBS: Readonly<Record<Exclude<PlanStep['step'], 'wait' | 'ask'>, Verb>> = {
   click: PRESS, tap: PRESS, pointer: PRESS, key: PRESS, keys: PRESS, hover: POINT, scroll: SCROLL, swipe: SCROLL, wheel: SCROLL, select: CHOOSE, drag: MOVE, upload: ADD, drop: ADD,
   type: { doing: 'Filling in', did: 'Filled in', not: 'Could not fill in' }, paste: { doing: 'Pasting', did: 'Pasted', not: 'Could not paste' }, dialog: { doing: 'Answering', did: 'Answered', not: 'Could not answer' },
+  find: { doing: 'Looking for', did: 'Looked for', not: 'Could not look for' },
   navigate: { doing: 'Opening', did: 'Opened', not: 'Could not open' }, code: { doing: 'Running', did: 'Ran', not: 'Could not run' }, picture: { doing: 'Taking', did: 'Took', not: 'Could not take' }, expect: { doing: 'Checking', did: 'Checked', not: 'Checked' },
 };
 /** The kinds with one object, whatever they are on. */
@@ -60,9 +61,15 @@ const filesSaid = (files: readonly string[]): string => files.map((f) => f.split
 const LONE = /^.$/su;
 /** One character pressed can be a piece of something typed, so it is not said. */
 const keySaid = (key: string): string => (LONE.test(key) ? 'a key' : key);
-const whatOf = (s: PlanStep, el: Element | undefined): string => {
+/** What a step names itself, whatever element it is on. */
+const ownWords = (s: PlanStep): string | null => {
   if (s.step === 'navigate') return siteSaid(s.url);
   if (s.step === 'select') return s.value;
+  return s.step === 'find' ? s.text : null;
+};
+const whatOf = (s: PlanStep, el: Element | undefined): string => {
+  const own = ownWords(s);
+  if (own !== null) return own;
   if (s.step === 'key' || s.step === 'keys') return keySaid(s.text);
   if ('files' in s && s.files !== undefined) return filesSaid(s.files);
   if (s.step === 'paste') return 'text';

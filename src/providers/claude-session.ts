@@ -27,6 +27,7 @@ import { planHeard, planLimitOf, planWindowsOf } from './plan-limits.js';
 import { plainIn, working } from './claude-plain.js';
 import { answeredBy, askedCompact, lastOf, type Answered, type Last } from './claude-compacted.js';
 import { turnUse } from './claude-used.js';
+import { toolMeta } from './mcp-rpc.js';
 import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, tokensIn, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent } from './types.js';
 
 export type SessionOptions = {
@@ -72,12 +73,11 @@ const mcpTools = (opts: SessionOptions, { createSdkMcpServer, tool }: typeof imp
   if (hosted.length === 0) return {};
   const server = createSdkMcpServer({
     name: MCP_NAME,
-    tools: hosted.map((t) =>
-      tool(t.name, t.description, t.shape, async (args) => {
-        const r = await opts.dispatch(t.name, args);
-        return { content: [...[r.ok ? toolText(r.value) : r.error, ...beside(r)].map((text) => ({ type: 'text' as const, text })), ...shownIn(r)], isError: !r.ok };
-      }, t.alwaysLoaded === true ? { alwaysLoad: true } : {}),
-    ),
+    // Declared here, not through the SDK's own options: they know the first of the two facts alone.
+    tools: hosted.map((t) => Object.assign(tool(t.name, t.description, t.shape, async (args) => {
+      const r = await opts.dispatch(t.name, args);
+      return { content: [...[r.ok ? toolText(r.value) : r.error, ...beside(r)].map((text) => ({ type: 'text' as const, text })), ...shownIn(r)], isError: !r.ok };
+    }), toolMeta(t))),
   });
   // In the whole harness they reach its permission callback, which lets them through (`claude-own.ts`): allowed by name
   // as well, the SDK warns on every session that the callback is shadowed for them.

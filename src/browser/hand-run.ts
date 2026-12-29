@@ -9,7 +9,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { keptFromWorkers } from '../workers/jail.js';
 import { dropAct, pasteAct, pointerAct, uploadAct, wheelAct, type At, type Debug, type FileData } from './hand-acts.js';
 import { keysAct } from './hand-keys.js';
-import { pathOf, type HandStep, type Point } from './hand-steps.js';
+import { isLook, pathOf, type HandStep, type LookStep, type Point } from './hand-steps.js';
 import type { Box } from './protocol.js';
 
 const HALF = 0.5;
@@ -34,6 +34,7 @@ export type HandDeps = {
   /** Code run in the page (`page-code.ts`). */
   readonly code: (js: string) => Promise<Result<string, string>>;
   /** The tab as it is now, kept as a file: its path. */
+  readonly find: (text: string) => Promise<Result<string, string>>;
   readonly picture: () => Promise<Result<string, string>>;
 };
 
@@ -154,8 +155,11 @@ const pictureThen = async (d: HandDeps): Promise<Result<string, string>> => {
   return kept.ok ? ok(`a picture of the page was taken → ${kept.value}`) : kept;
 };
 
+const lookThen = (d: HandDeps, s: LookStep): Promise<Result<string, string>> => (s.step === 'find' ? d.find(s.text) : pictureThen(d));
+
 /** One hand step made: the words it left, '' when none. */
 export const runHand = (d: HandDeps, s: HandStep): Promise<Result<string, string>> => {
+  if (isLook(s)) return lookThen(d, s);
   switch (s.step) {
     case 'pointer':
       return clickThen(d, s);
@@ -172,7 +176,5 @@ export const runHand = (d: HandDeps, s: HandStep): Promise<Result<string, string
       return wheelThen(d, s);
     case 'code':
       return d.code(s.js);
-    case 'picture':
-      return pictureThen(d);
   }
 };

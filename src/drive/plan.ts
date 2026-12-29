@@ -37,7 +37,7 @@ export type Planned = { readonly steps: readonly PlanStep[]; readonly note: stri
 /** What the driver says to the planner and about the hands: their name in a log line, what the state line is
  *  called (`Page`, `Screen`), what a card says they reach, the rules, the rule a check adds, and the parse of an
  *  answer into the hands' own grammar. */
-export type Words = { readonly hands: string; readonly where: string; readonly reach: string; readonly rules: readonly string[]; readonly check: string; readonly planned: (text: string) => Planned | null };
+export type Words = { /** How to read the rows a list had no room for. */ readonly rest: string; readonly hands: string; readonly where: string; readonly reach: string; readonly rules: readonly string[]; readonly check: string; readonly planned: (text: string) => Planned | null };
 
 /** The hands' words, with the parse of an answer made from their step union — the daemon's two steps added —
  *  so a hands' file says its rules and its grammar and nothing about parsing. */

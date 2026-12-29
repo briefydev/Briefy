@@ -8,7 +8,7 @@ import { serveApp, type Fixture } from '../../app-fixture.js';
 const SLOW_MS = 1500;
 const ROWS = 1000;
 const WINDOW = 30;
-const MANY = 400;
+export const MANY = 1000;
 const TABLE_ROWS = 6;
 const PRICE_STEP = 10;
 const SEAT_STEP = 5;

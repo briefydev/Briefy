@@ -21,14 +21,14 @@ export const refOfLine = (line: string): string | null => REF_IN_LINE.exec(line)
 
 const INDENT = '  ';
 const CLOSED = ' (closed)';
-/** A tree's text: its lines, and `+N more` at the foot when rows were left out. */
-const withFoot = (s: Snapshot, refs: readonly Ref[], lines: readonly string[], more: number): Snapshot => ({ ...s, refs: [...refs], text: [...lines, ...(more > 0 ? [`+${String(more)} more`] : [])].join('\n'), more });
+/** What stands on top takes this much of the room before the page under it does. */
+const HALF = 0.5;
+/** Where rows were left out, and how many. */
+const leftOut = (n: number): readonly string[] => (n > 0 ? [`+${String(n)} more`] : []);
+/** The rows a line stands for: one, or as many as it says were left out. */
+export const saidLeftOut = (line: string): number | null => { const n = /^\s*\+(\d+) more$/u.exec(line)?.[1]; return n === undefined ? null : Number(n); };
 const moved = (b: Box, by: Box): Box => ({ x: b.x + by.x, y: b.y + by.y, w: b.w, h: b.h });
-/** A frame's lines without its own `+N more` foot: the page says one, at the end. */
-const bodyLines = (s: Snapshot): readonly string[] => {
-  const lines = s.text.split('\n').filter((l) => l !== '');
-  return s.more > 0 ? lines.slice(0, -1) : lines;
-};
+const bodyLines = (s: Snapshot): readonly string[] => s.text.split('\n').filter((l) => l !== '');
 
 /** A press's payment fact with its frames' (`protocol.ts` `pays`): one that submits a form pays where a frame inside
  *  that form holds a payment field, or could not be read — none answered, or none was asked — as the worker's own
@@ -67,34 +67,53 @@ export const merged = (top: Snapshot, frames: ReadonlyMap<number, Snapshot | nul
     else if (tree === null) lines.push(`${line}${CLOSED}`);
     else {
       lines.push(line, ...bodyLines(tree).map((l) => `${INDENT}${l}`));
-      refs.push(...tree.refs.map((r) => ({ ...r, box: moved(r.box, row.box) })));
+      refs.push(...tree.refs.map((r) => ({ ...r, ...(row.onTop === true ? { onTop: true as const } : {}), box: moved(r.box, row.box) })));
       more += tree.more;
     }
   }
   const payment = top.payment === true || [...frames.values()].some(paying);
   // A frame read only for its payment fact shows the user nothing, so none of its words are the page's.
   const listed = top.refs.flatMap((r) => (under(r) ?? []));
-  return withFoot({ ...top, ...wholeOf(top, listed), ...(payment ? { payment } : {}) }, refs, lines, more);
+  return { ...top, ...wholeOf(top, listed), ...(payment ? { payment } : {}), refs, text: lines.join('\n'), more };
 };
 
+type Room = { readonly refs: number; readonly chars: number };
 /** The page's caps, once, over the merged tree (T38: `SNAPSHOT_REFS` and `SNAPSHOT_CHARS` are the page's, not a
- *  frame's): rows past either are counted into `more`, refs and lines alike. The plain rows get what the page's
- *  controls leave of both. */
-export const capped = (s: Snapshot, caps: { readonly refs: number; readonly chars: number }): Snapshot => {
+ *  frame's), by the rule each document was cut by (`extension/content-plain.ts` `fit`): every frame's row, then what
+ *  stands on top in up to half the room, then the page from its start to the first row that does not fit. How many rows
+ *  were left out is said where they stood. */
+export const capped = (s: Snapshot, caps: Room): Snapshot => {
   const byRef = new Map(s.refs.map((r) => [r.ref, r] as const));
-  const rows = bodyLines(s).map((line) => { const ref = refOfLine(line); return { line, ref, row: ref === null ? undefined : byRef.get(ref) }; });
-  const isPlain = (r: (typeof rows)[number]): boolean => r.row?.plain === true;
-  const kept = new Set<(typeof rows)[number]>();
-  let refs = 0;
-  let chars = 0;
-  for (const r of [...rows.filter((x) => !isPlain(x)), ...rows.filter(isPlain)]) {
-    if ((r.ref !== null && refs >= caps.refs) || chars + r.line.length > caps.chars) continue;
-    kept.add(r);
-    if (r.row !== undefined) refs += 1;
-    chars += r.line.length + 1;
+  const rows = bodyLines(s).map((line) => { const ref = refOfLine(line), row = ref === null ? undefined : byRef.get(ref); return { line, row, cost: { refs: row === undefined ? 0 : 1, chars: line.length + 1 } }; });
+  const less = (a: Room, b: Room): Room => ({ refs: a.refs - b.refs, chars: a.chars - b.chars });
+  const kept = new Set(rows.filter((r) => r.row?.role === 'iframe'));
+  let left: Room = [...kept].reduce<Room>((room, r) => less(room, r.cost), caps);
+  const fill = (among: typeof rows, share: Room): void => {
+    let own = share;
+    for (const r of among) {
+      if (kept.has(r)) continue;
+      own = less(own, r.cost);
+      if (own.refs < 0 || own.chars < 0) return;
+      kept.add(r);
+      left = less(left, r.cost);
+    }
+  };
+  fill(rows.filter((r) => r.row?.onTop === true), { refs: Math.min(left.refs, caps.refs * HALF), chars: Math.min(left.chars, caps.chars * HALF) });
+  fill(rows, left);
+  if (kept.size === rows.length) return s;
+  const lines: string[] = [];
+  let out = 0, more = s.more;
+  for (const r of rows) {
+    if (kept.has(r)) {
+      lines.push(...leftOut(out), r.line);
+      out = 0;
+    } else {
+      const told = saidLeftOut(r.line);
+      out += told ?? 1;
+      more += told === null ? 1 : 0;
+    }
   }
-  const out = rows.filter((r) => kept.has(r));
-  return withFoot(s, out.flatMap((r) => (r.row === undefined ? [] : [r.row])), out.map((r) => r.line), s.more + rows.length - out.length);
+  return { ...s, refs: rows.flatMap((r) => (r.row !== undefined && kept.has(r) ? [r.row] : [])), text: [...lines, ...leftOut(out)].join('\n'), more };
 };
 
 /** The page's words with each frame's after them, under the iframe's name — the top's title and table stay

@@ -84,7 +84,7 @@ export type FullLook = Look & { readonly all: readonly string[]; readonly fields
  *  went during the batch: the receipts still stand, and `look` is the last one read. */
 export type Acted = {
   readonly receipts: readonly Receipt[];
-  readonly page: { readonly full: boolean; readonly lines: readonly string[]; /** How many more lines changed among those the caps left out of `lines`. */ readonly past?: number | undefined };
+  readonly page: { readonly full: boolean; readonly lines: readonly string[]; /** How many more lines changed among those the caps left out of `lines`. */ readonly past?: number | undefined; /** Rows that stood past the caps and are listed now, with nothing else changed on them. */ readonly risen?: number | undefined };
   readonly look: FullLook;
   readonly pictures: readonly string[];
   readonly lost?: string | undefined;
