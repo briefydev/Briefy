@@ -1382,7 +1382,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
 
   it('opens the production whole harness, caches its MCP handshake and enforces owned permissions and turn tokens', async () => {
     const fixture = binaryFixture();
-    const board: ManagedTool = { name: 'board', description: 'Read the board', inputSchema: { type: 'object' }, shape: {} };
+    const board: ManagedTool = { name: 'board', description: 'Read the board', inputSchema: { type: 'object' }, alwaysLoaded: true, shape: {} };
     const tools = [TOOL, board];
     let turn: { id: string; owner: string } | null = { id: 'one', owner: 'front-owner-one' };
     const over: unknown = expect.stringContaining('say in your report what you wanted from this tool');
@@ -1397,7 +1397,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       hooks: { PreToolUse: [{ hookCallbackIds: ['worker-0-0', 'worker-0-1', 'worker-0-2'] }] },
       sdkMcpServerManifests: { briefy: {
         initializeResult: { protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'briefy', version: '1' } },
-        toolsListResult: { tools: [{ name: 'board', description: 'Read the board', inputSchema: { type: 'object' } }] },
+        toolsListResult: { tools: [{ name: 'board', description: 'Read the board', inputSchema: { type: 'object' }, _meta: { 'anthropic/alwaysLoad': true } }] },
       } },
     } });
     expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('user');

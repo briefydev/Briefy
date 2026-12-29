@@ -149,7 +149,9 @@ const called = async (s: Served, params: unknown): Promise<Record<string, unknow
   return extra.length === 0 ? said : { ...said, content: (Array.isArray(own) ? own : []).concat(extra) };
 };
 
-const listed = (s: Served): Record<string, unknown> => ({ tools: s.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
+/** What Claude Code reads on a listed tool to keep it out of its tool search. */
+const ALWAYS_LOADED = 'anthropic/alwaysLoad';
+const listed = (s: Served): Record<string, unknown> => ({ tools: s.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, ...(t.alwaysLoaded === true ? { _meta: { [ALWAYS_LOADED]: true } } : {}) })) });
 const said = (s: Served): Record<string, unknown> => (s.instructions === undefined ? {} : { instructions: s.instructions });
 const initialized = (s: Served, asked: string): Record<string, unknown> => ({ protocolVersion: LEGACY.includes(asked) ? asked : LATEST_LEGACY, capabilities: { tools: { listChanged: false } }, serverInfo: { name: s.name, version: SERVER_VERSION }, ...said(s) });
 

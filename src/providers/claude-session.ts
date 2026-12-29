@@ -75,7 +75,7 @@ const mcpTools = (opts: SessionOptions, { createSdkMcpServer, tool }: typeof imp
       tool(t.name, t.description, t.shape, async (args) => {
         const r = await opts.dispatch(t.name, args);
         return { content: [r.ok ? toolText(r.value) : r.error, ...beside(r)].map((text) => ({ type: 'text' as const, text })), isError: !r.ok };
-      }),
+      }, t.alwaysLoaded === true ? { alwaysLoad: true } : {}),
     ),
   });
   // In the whole harness they reach its permission callback, which lets them through (`claude-own.ts`): allowed by name
