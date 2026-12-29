@@ -1012,8 +1012,8 @@ describe('the repo’s explicit CLI chat choice', () => {
     const requests: ChatRequest[] = [];
     const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const;
     vi.spyOn(providers, 'candidates').mockReturnValue([first, second].map((id) => ({ ...offlineCandidate(), id, model: 'test-model', open: () => model(requests), sealed: null, signIn: { command: 'vendor', args: ['login'] } })));
-    const asked: string[] = [];
-    const answers = (c: providers.Candidate): Promise<Result<number, string>> => { asked.push(c.id); return Promise.resolve(c.id === second ? err('Not logged in · Please run /login') : ok(5)); };
+    const asked: string[] = [], bothAsked = Promise.withResolvers<undefined>();
+    const answers = (c: providers.Candidate): Promise<Result<number, string>> => { asked.push(c.id); return bothAsked.promise.then(() => (c.id === second ? err('Not logged in · Please run /login') : ok(5))); };
     const { front, h } = picking(first, answers);
     // Read when the answer fails, and matched by the sign-in command: `first` is the row whose CLI the status names.
     const status = vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValueOnce({ [first]: { signedIn: true, billing: 'plan', plan: null } }).mockResolvedValueOnce({ [first]: { signedIn: false, billing: null, plan: null } });
@@ -1021,6 +1021,8 @@ describe('the repo’s explicit CLI chat choice', () => {
     const unanswered = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
     // Two clients can pick the row at once: its failure is one line.
     expect(await Promise.all([front.select(second), front.select(second)])).toContainEqual(ok('Chat model is now test-model'));
+    expect(asked).toEqual([second, second]);
+    bothAsked.resolve(undefined);
     await vi.waitFor(() => { expect(unanswered()).toEqual(['test-model did not answer: Not logged in · Please run /login']); }, { timeout: HANG_MS });
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([]);
     expect(await front.select(second)).toEqual(ok('Chat model: test-model'));

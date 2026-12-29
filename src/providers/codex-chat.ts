@@ -3,7 +3,7 @@
 // and so whose work its turns file. Each has a process, a bridge and an owner file of its own.
 import { isDeepStrictEqual } from 'node:util';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { inTime, releaseServer, warmServer } from './codex-app.js';
+import { inTime, releaseServer, warmServer, type AppServer } from './codex-app.js';
 import { folderAlone, folderOf } from './codex-folder.js';
 import { modelsOn, unlisted } from './codex-models.js';
 import { skillCommands } from './codex-skills.js';
@@ -36,10 +36,11 @@ const listedOn = (ctx: CandidateContext, bin: string): { readonly commands: NonN
 /** A thread and what lets go of its process, at once where the thread is still being opened. */
 const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, folder, unlearnt, on, plans, process, ...o }: Given): CodexThread & { readonly release: () => void; readonly strays: () => Promise<boolean> } => {
   const owner = {}, release = (): void => { releaseServer(owner); };
+  let reached: AppServer | null = null;
   const connect = async (): ReturnType<typeof warmServer> => {
     const server = await warmServer(bin, {}, { ownLogin: true, owner, ...(process === undefined ? {} : { name: process }) });
     // Learned for the picker while the line goes on.
-    if (server.ok) void tryCatch(() => modelsOn(server.value));
+    if (server.ok) { reached = server.value; void tryCatch(() => modelsOn(server.value)); }
     return server;
   };
   const thread = codexThreadProvider({
@@ -49,7 +50,7 @@ const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, folder, unlea
       ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(folder === undefined ? {} : { folder }), ...(unlearnt === undefined ? {} : { unlearnt }), ...(on === undefined ? {} : { on }), ...(plans === undefined ? {} : { plans }),
     },
   });
-  const strays = async (): Promise<boolean> => { const server = await connect(); return server.ok && unlisted(server.value, ctx.cwd); };
+  const strays = async (): Promise<boolean> => reached !== null && unlisted(reached, ctx.cwd);
   return { ...thread, release, strays, close: async () => { try { await thread.close(); } finally { release(); } } };
 };
 
