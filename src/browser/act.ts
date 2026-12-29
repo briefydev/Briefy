@@ -9,6 +9,7 @@ import { frameOf } from './frames.js';
 import { isHand } from './hand-steps.js';
 import type { Answer, Fact, Ref, Step } from './protocol.js';
 
+export type { Reading };
 type RunAnswer = Extract<Answer, { of: 'run' }>;
 export type ActDeps = Pick<Acting, 'read' | 'worded' | 'navigate' | 'heard'> & {
   readonly send: (steps: readonly RunStep[], basis: FullLook, now: FullLook) => Promise<Result<RunAnswer, string>>;

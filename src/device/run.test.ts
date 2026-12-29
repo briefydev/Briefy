@@ -1,10 +1,9 @@
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { err, ok, type Result } from '../core/result.js';
-import type { RunStep } from '../drive/plan.js';
-import { NO_EYE, workerEye, type Eye } from './eye.js';
-import { ADD, app, CANVAS, device, HOME, opened, scripted, type Scripted } from './fixture.js';
+import { err, ok } from '../core/result.js';
+import { NO_EYE, workerEye } from './eye.js';
+import { ADD, app, CANVAS, device, HOME, opened, scripted } from './fixture.js';
 import { openApp } from './hands.js';
 import { DEVICE_WORDS } from './words.js';
 import { driveGoal, type Outcome } from '../drive/drive.js';
