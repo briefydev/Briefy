@@ -55,3 +55,25 @@ onHost('a session that waits ends by itself once whoever started it is gone', as
   for (const pipe of [alone.stdin, alone.stdout, alone.stderr]) pipe.destroy();
   expect((await ended)[1]).toBeNull();
 }, 60_000);
+
+onHost('says where the time of a goal’s end goes', async () => {
+  const parts: string[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const { home, binary, transport, close } = await standIn((nth) => ({ tool: 'next', input: { message: nth, answer: { go: 'on' } } }));
+    const at: Record<string, number> = {};
+    const mark = (name: string): void => { at[name] ??= performance.now(); };
+    const talk = goalTalk({ tool: TOOL, model: STAND_IN, book: () => { mark('booked'); }, open: (o) => {
+      const session = claudeChatProvider({ ...o, cwd: home, model: STAND_IN, effort: 'low', planChat: () => true, binary, waits: true }, transport);
+      return { ...session, finish: async () => { await session.finish?.(); mark('stopped'); }, close: async () => { mark('closing'); await session.close(); } };
+    } });
+    expect((await talk.say({ text: 'the page' })).ok).toBe(true);
+    mark('end');
+    await talk.close();
+    mark('gone');
+    close();
+    const since = (name: string): number => Math.round((at[name] ?? 0) - (at['end'] ?? 0));
+    parts.push(['booked', 'stopped', 'closing', 'gone'].map((name) => `${name} ${String(since(name))}`).join(' · '));
+  }
+  process.stderr.write(`goal-end-parts\n${parts.map((line) => `goal-end ${line}`).join('\n')}\n`);
+  expect(parts).toHaveLength(6);
+}, 120_000);
