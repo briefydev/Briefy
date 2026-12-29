@@ -226,6 +226,16 @@ describe('fast mode, changed after its card', () => {
   });
 });
 
+it('sets an effort by itself with no question about fast mode, says so on the bus, and goes back to the CLI’s own', async () => {
+  const b = await bootScripted(quietWorker(), await tempRepo()), said: string[] = [];
+  b.bus.subscribe((e) => { if (e.type === 'question.asked' || e.type === 'settings.changed') said.push(e.type); });
+  const set = new Map(settingsHandlers(b)).get('settings.set');
+  expect([(await set?.({ effort: 'low' }))?.ok, b.tasks.effort(), said]).toEqual([true, 'low', ['settings.changed']]);
+  expect([(await set?.({ effort: null }))?.ok, b.tasks.effort()]).toEqual([true, null]);
+  expect((await set?.({ effort: 'fast yes' }))?.ok).toBe(false);
+  await b.stop();
+});
+
 /** The dialog's two calls on an offline front, as the client reaches them. */
 type Answer = ReturnType<typeof settingsHandlers>[number][1];
 const dialogDoor = async (): Promise<{ readonly table: Map<string, Answer>; readonly set: Answer | undefined }> => {

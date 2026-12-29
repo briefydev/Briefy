@@ -156,7 +156,7 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
   const readied = async (line: AbortSignal): Promise<Error | null> => {
     const no = await opens.before(line);
     if (no !== null) return no;
-    await cleared(o, line);
+    await cleared(o, opens.agreed() ? undefined : line);
     const failed = line.aborted ? null : await ahead(line);
     if (failed === null) return null;
     const still = await opens.asked(failed, line);

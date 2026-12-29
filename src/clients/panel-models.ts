@@ -3,7 +3,7 @@
 import type { PanelModel, ToPanel } from '../browser/protocol.js';
 import type { Stamped } from '../core/events.js';
 import { frontListResult, settingsView, type FrontListResult } from '../core/rpc.js';
-import { asEffort, OWN_EFFORT } from '../harness/effort.js';
+import { asEffort, OWN_EFFORT, type Effort } from '../harness/effort.js';
 import type { Client } from '../ui/client.js';
 import { capital } from '../ui/doing-words.js';
 import { cliRowOf, groupOf, rideOf, rowName } from '../ui/screens/model-words.js';
@@ -32,12 +32,12 @@ type ChatModels = {
   readonly hear: (e: Stamped) => void;
   readonly waits: (id: string, chosen: () => Promise<void>) => Promise<void>;
   /** The project's effort set by its word, `set` making the call and saying whether it held; a word that names no level is dropped. */
-  readonly tunes: (word: string, set: (line: string) => Promise<boolean>) => Promise<void>;
+  readonly tunes: (word: string, set: (effort: Effort | null) => Promise<boolean>) => Promise<void>;
 };
 
 /** The list and the effort as the daemon last said them, and the choices still waiting for the answers before them. */
 export const chatModels = (client: Pick<Client, 'call'>, tell: (m: Models) => void): ChatModels => {
-  let fronts: FrontListResult['fronts'] = [], word: string | null = null, reads = 0, setting = 0, later = false;
+  let fronts: FrontListResult['fronts'] = [], word: string | null = null, reads = 0, later = false;
   /** What a CLI said of its level, while the same one answers at the same word. */
   let heard: { readonly on: string; readonly said: string } | null = null;
   const waiting: string[] = [], running = new Set<string>();
@@ -65,7 +65,8 @@ export const chatModels = (client: Pick<Client, 'call'>, tell: (m: Models) => vo
   };
   const over = (turnId: string): void => {
     running.delete(turnId);
-    if (running.size > 0 || !later) return;
+    // An agent CLI lists its levels with its answer.
+    if (running.size > 0 || (!later && answering()?.id.startsWith('acp:') !== true)) return;
     later = false;
     say();
   };
@@ -78,8 +79,7 @@ export const chatModels = (client: Pick<Client, 'call'>, tell: (m: Models) => vo
         heard = { on: standing(), said: e.text };
         say();
       }
-      // `low` can ask a question before the change is said; the level is kept by then.
-      else if (MOVES.has(e.type) || (e.type === 'question.asked' && setting > 0)) void read();
+      else if (MOVES.has(e.type)) void read();
     },
     waits: async (id, chosen) => {
       waiting.push(id);
@@ -89,12 +89,10 @@ export const chatModels = (client: Pick<Client, 'call'>, tell: (m: Models) => vo
       await read();
     },
     tunes: async (wanted, set) => {
-      const level = wanted === OWN_EFFORT ? OWN_EFFORT : asEffort(wanted);
-      if (level === null) return;
+      const level = asEffort(wanted);
+      if (level === null && wanted !== OWN_EFFORT) return;
       later = running.size > 0;
-      setting += 1;
-      if (!(await set(`/effort ${level}`))) later = false;
-      setting -= 1;
+      if (!(await set(level))) later = false;
     },
   };
 };

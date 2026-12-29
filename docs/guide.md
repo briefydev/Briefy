@@ -819,10 +819,11 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   send and adds the page beside it, as **This tab** does. Beside **This tab** stands the model that answers. Press it for
   the agents the chat can be on, each with its models folded under it, and press a model to switch; the chat gets no line of it. A CLI
   that has told no models yet is chosen by its own row; those it offers show there after its first answer. A choice made
-  while an answer runs counts from your next line, and a choice in the terminal shows here too. The effort you chose for
+  while an answer runs counts from your next line; one made while Briefy asks which CLI answers is the answer to that, and a choice in the terminal shows here too. The effort you chose for
   the project stands beside the model's name. The line of levels under the model that answers changes it, as `/effort`
   does, for the chat's next line and the next step of this project's tasks. It offers the levels that model takes, and
-  **Auto** leaves it to the CLI. Where a CLI decides itself, the line under it says so. While a turn runs, its steps stand under the reply and fold into
+  **Auto** leaves it to the CLI. A CLI that offers no effort shows no levels once it has answered a line. **Low** here
+  asks nothing about fast mode; `/effort low` in the terminal does. Where a CLI decides itself, the line under it says so. While a turn runs, its steps stand under the reply and fold into
   one line when it ends; press that line to open them again. **Stop** ends the turn it names, and stands in the send
   button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
   to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
@@ -1784,7 +1785,8 @@ in the sandbox too:
     before your first line, and Copilot's own questions are the only ones: Briefy then starts it without
     `COPILOT_ALLOW_ALL`. A Copilot older than 1.0.129 is started without Briefy's hook, and the chat says so too.
   - **Cursor** reads such a hook from your own `~/.cursor/hooks.json` alone, so Briefy asks once, before a chat on it
-    starts or goes on from a line you type at this computer, whether it may keep one entry there while the chat is open.
+    starts or goes on from a line you type at this computer, whether it may keep one entry there while the chat is open:
+    **Add the entry**, or **Use it without the entry**.
     With it the card comes whatever Cursor's settings allow. After a no, Cursor's own questions are the only ones, and
     the chat says so. The answer is `hookIn` in `~/.briefy/config.json`. In a Cursor outside Briefy the entry does
     nothing, and it is taken out when the chat closes, at the latest 15 minutes after you leave Briefy or once the work
@@ -1792,7 +1794,8 @@ in the sandbox too:
   - **What Briefy does not hear.** Briefy asks about the calls that the CLI reports to its hook. Where Briefy notices that
     a call ran without such a report, the chat says so once, after it.
 - **Cursor answers only in a folder you trust.** Where it says that it does not know a folder yet, the first line you type
-  there brings its question on a card, before anything else. A yes starts that chat with Cursor's own `--trust`. Cursor
+  there brings its question on a card, before anything else. Where the entry above is still to be asked about, that one card asks
+  both: **Use Cursor** agrees to both, **Use it without the entry** to the folder alone, and **Not now** to neither. A yes starts that chat with Cursor's own `--trust`. Cursor
   keeps it for that folder and the folders in it, outside Briefy too, and goes by the project's own settings there. After
   a no, and on a line from elsewhere, the chat says how to decide it in Cursor.
 - **A line you run yourself, `!npm test`, reaches the chat too.** It runs at once, as you, with no turn of the model. The

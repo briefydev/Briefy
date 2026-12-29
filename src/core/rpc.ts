@@ -524,7 +524,7 @@ export const settingsView = z.object({
 export type SettingsView = z.infer<typeof settingsView>;
 /** `settings.set`: one settings line, run as the command it is and never as a turn, or a change to the settings the
  *  dialog keeps, for this project or every project (`harness/settings-handlers.ts`). */
-export const settingsSetParams = z.union([z.object({ line: z.string().min(1) }), z.object({ setting: settingPatchSchema, here: z.boolean().default(false) })]);
+export const settingsSetParams = z.union([z.object({ line: z.string().min(1) }), /** The project's effort, null for the CLI's own, set without the fast-mode question. */ z.object({ effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).nullable() }), z.object({ setting: settingPatchSchema, here: z.boolean().default(false) })]);
 export type SettingsKeep = z.input<typeof settingsSetParams>;
 
 /** `tour.offer` (task row 54): whether the welcome card goes up — to a first run only — and what this machine

@@ -3,6 +3,7 @@
 import type { PanelEffort } from '../browser/protocol.js';
 import type { FrontListResult } from '../core/rpc.js';
 import { asEffort, EFFORTS, KEY_EFFORT, levelFor, OWN_EFFORT, OWN_SAID } from '../harness/effort.js';
+import { listedOn } from '../providers/acp-effort.js';
 import { factsOf } from '../providers/catalog.js';
 import { OWN_CLI_CHAT } from '../providers/index.js';
 import { capabilityOf } from '../providers/models.js';
@@ -14,7 +15,9 @@ const named = (word: string): PanelEffort['levels'][number] => ({ word, name: ca
 /** With none chosen, what runs the model picks the level. */
 const OWN = { word: OWN_EFFORT, name: 'Auto' };
 const NO_LEVELS = 'This model takes no effort';
-const CLI_DECIDES = 'This CLI decides which of these its model takes';
+const CLI_DECIDES = 'This CLI decides which of these its model takes', CLI_NONE = 'This CLI offers no effort for its model';
+
+const tasksAt = (chosen: string | null): string => (chosen === null ? '' : ` · this project’s tasks are asked at ${chosen}`);
 
 /** A CLI that is handed the word as it was chosen, and says itself which level it took. */
 const fits = (f: Front): boolean => f.id.startsWith('acp:');
@@ -25,15 +28,20 @@ const offeredBy = (f: Front): readonly string[] | null => factsOf(f.model)?.effo
 
 type On = { readonly front: Front; /** The project's word, `own` for none chosen. */ readonly word: string; /** What the CLI said of its level since. */ readonly heard: string | null };
 
-const ofCli = ({ word, heard }: On): PanelEffort => {
-  const chosen = asEffort(word);
-  return { levels: [OWN, ...EFFORTS.map(named)], on: chosen ?? OWN_EFFORT, ...(chosen === null ? {} : { asked: chosen }), said: heard ?? (chosen === null ? capital(OWN_SAID) : CLI_DECIDES) };
+const ofCli = ({ front, word, heard }: On): PanelEffort => {
+  const chosen = asEffort(word), listed = listedOn(front.id), levels = EFFORTS.filter((e) => listed?.includes(e) !== false);
+  if (levels.length === 0) return { levels: [], on: OWN_EFFORT, said: `${CLI_NONE}${tasksAt(chosen)}` };
+  const offers = [OWN, ...levels.map(named)];
+  if (chosen === null) return { levels: offers, on: OWN_EFFORT, said: heard ?? capital(OWN_SAID) };
+  return levels.includes(chosen)
+    ? { levels: offers, on: chosen, asked: chosen, said: heard ?? (listed === undefined ? CLI_DECIDES : '') }
+    : { levels: offers, on: OWN_EFFORT, said: heard ?? `${capital(chosen)} is chosen for this project · this CLI does not offer it for its model` };
 };
 
 export const effortOn = (o: On): PanelEffort => {
   if (fits(o.front)) return ofCli(o);
   const chosen = asEffort(o.word), offered = offeredBy(o.front), asked = levelFor(chosen ?? KEY_EFFORT, offered);
-  if (asked === null) return { levels: [], on: OWN_EFFORT, said: chosen === null ? NO_LEVELS : `${NO_LEVELS} · this project’s tasks are asked at ${chosen}` };
+  if (asked === null) return { levels: [], on: OWN_EFFORT, said: `${NO_LEVELS}${tasksAt(chosen)}` };
   const levels = [OWN, ...EFFORTS.filter((e) => levelFor(e, offered) === e).map(named)];
   if (chosen === null) return { levels, on: OWN_EFFORT, said: called(o.front) ? `None chosen · Briefy asks this model at ${asked}` : capital(OWN_SAID) };
   return { levels, on: asked, asked, said: chosen === asked ? '' : `${capital(chosen)} is chosen for this project · this model is asked at ${asked}` };
