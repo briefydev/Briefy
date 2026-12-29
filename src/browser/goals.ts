@@ -14,6 +14,7 @@ import { talkGoal, type Conversing } from '../drive/goal.js';
 import { originsIn } from '../drive/scope.js';
 import type { Took } from '../drive/took.js';
 import { unfinishedSaid } from '../drive/unfinished.js';
+import type { WorkerDrive } from '../drive/worker.js';
 import type { LookStore } from '../memory/store-looks.js';
 import { recallInContext, taskMemoryContext, type Store } from '../memory/store.js';
 import type { Curator } from '../memory/curator.js';
@@ -24,7 +25,7 @@ import { openTab, type Secrets } from './execute.js';
 import { keptPicture } from './pixels.js';
 import { forgetScreenshot, inTurn, keepScreenshot, landed, landedAt, readable, readPage, TURN_STOPPED, type Page } from './read.js';
 import { replayOn } from './record-net.js';
-import { BROWSER_WORDS } from './words.js';
+import { BROWSER_GOAL, BROWSER_WORDS } from './words.js';
 
 /** `show`: the person asked to watch it happen — the goal's tab comes to the front of their screen. `said`: the
  *  line they typed, which rules over the goal a model wrote from it (`drive.ts Ask`). */
@@ -40,7 +41,7 @@ export type Goals = {
 export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly link: () => Backend | null;
   /** Opens the conversation a goal is held in; absent, the goal is planned as before. */
-  readonly converse?: Conversing['converse'] | undefined;
+  readonly converse?: WorkerDrive['converse'] | undefined;
   readonly mode: string;
   /** Who is asking (T42): the front, a task by its id, a replay — each on a tab of its own and in a lane of its
    *  own; '' for a caller with no name, who shares the nameless tab. */
@@ -188,7 +189,8 @@ export const goalsOn = (d: GoalDeps): Goals => {
       keep = keepScreenshot(caller);
       const deps = { ...d, ...(acted === undefined ? {} : { acted }), open, words: BROWSER_WORDS };
       const ask = { goal, start: start.value, kind, mode: d.mode, ...toldOf(o) };
-      const driven = d.converse === undefined ? driveGoal({ ...deps, replay: replayOn(link, start.value) }, ask) : talkGoal({ ...deps, converse: d.converse, image: keptPicture }, ask);
+      const { converse } = d;
+      const driven = converse === undefined ? driveGoal({ ...deps, replay: replayOn(link, start.value) }, ask) : talkGoal({ ...deps, converse: () => converse(BROWSER_GOAL), image: keptPicture }, ask);
       return driven.then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
     }, d.signal);
   };

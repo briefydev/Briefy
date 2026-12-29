@@ -1,6 +1,8 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { channel } from '../core/channel.js';
+import { BROWSER_GOAL } from '../browser/words.js';
 import { err, ok } from '../core/result.js';
+import { DEVICE_GOAL } from '../device/words.js';
 import { seedStore } from '../memory/fixture.js';
 import type { Dispatch, Provider, StreamEvent } from '../providers/types.js';
 import { goalSessions, spareSession, type GoalSessions } from './goal-session.js';
@@ -26,8 +28,8 @@ const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; 
   return { sessions, opened, ended, booked, gone };
 };
 /** One goal from its first message to its end. */
-const goalOn = (sessions: GoalSessions, model = 'chosen') => sessions.hold({ turnId: 't1', model, effort: 'low' }, async (drive) => {
-  const talk = await drive.converse?.();
+const goalOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL) => sessions.hold({ turnId: 't1', model, effort: 'low' }, async (drive) => {
+  const talk = await drive.converse?.(tool);
   if (talk?.ok !== true) return err('no conversation');
   const said = await talk.value.say({ text: 'the page' });
   await talk.value.close();
@@ -61,6 +63,16 @@ describe('the small session of a browser goal', () => {
     await goalOn(r.sessions, 'another');
     expect([r.opened.length, r.ended.length]).toEqual([4, 4]);
     expect(r.opened.at(-1)).toMatchObject({ model: 'another' });
+  });
+
+  it('keeps a page’s session from a phone’s goal, and opens none behind work that held no conversation', async () => {
+    const r = rig({ roomy: () => true });
+    await r.sessions.hold({ turnId: 't1', model: 'chosen', effort: 'low' }, () => Promise.resolve(ok('')));
+    expect(r.opened).toHaveLength(0);
+    await goalOn(r.sessions);
+    // The one ready for a page is given back; the phone's goal and the next one on a phone open their own.
+    await goalOn(r.sessions, 'chosen', DEVICE_GOAL);
+    expect([r.opened.length, r.ended.length]).toEqual([4, 3]);
   });
 
   it('gives a session back that no goal came for, and never uses one that ended by itself', async () => {

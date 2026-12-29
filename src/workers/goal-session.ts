@@ -1,9 +1,7 @@
-// The small session a browser goal of the chat is held in: the user's installed CLI on its own sign-in and the model they
+// The small session a goal of the chat is held in, on a page or a phone: the user's installed CLI on its own sign-in and the model they
 // chose, with the goal's prompt and its one tool. It has no checkout, no commands and none of the user's CLI set-up.
-import { BROWSER_GOAL } from '../browser/words.js';
 import { err, tryCatch, type Result } from '../core/result.js';
-import type { Conversing } from '../drive/goal.js';
-import { goalTalk, openingOf, type TalkDeps } from '../drive/talk.js';
+import { goalTalk, openingOf, type GoalTool, type TalkDeps } from '../drive/talk.js';
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
 import type { Move } from '../drive/move.js';
 import type { Store } from '../memory/store.js';
@@ -87,18 +85,20 @@ const installed: NonNullable<Deps['open']> = ({ model, effort, ...o }) =>
 
 export const goalSessions = (d: Deps): GoalSessions => {
   const spare = d.spare ?? SPARE, open = d.open ?? installed;
-  const sessionAt = (place: Place, o: Opening): Provider => {
-    const waited = spare.take(JSON.stringify(place));
+  /** A session that waits was opened with one tool's prompt, so it serves goals on that tool alone. */
+  const keyOf = (place: Place, tool: GoalTool<Move>): string => JSON.stringify([place, tool.prompt]);
+  const sessionAt = (place: Place, tool: GoalTool<Move>, o: Opening): Provider => {
+    const waited = spare.take(keyOf(place, tool));
     if (waited === null) return open({ ...o, ...place });
     waited.serve(o.dispatch);
     return waited.session;
   };
   /** The next goal's session, opened as this one ends: a user who sent one browser goal often sends another. */
-  const ready = async (on: GoalOn): Promise<void> => {
+  const ready = async (on: GoalOn, tool: GoalTool<Move>): Promise<void> => {
     const binary = d.binary();
     if (binary === null || !d.roomy()) return;
     const place = { ...on, binary, cwd: d.cwd };
-    await tryCatch(async () => { spare.keep(JSON.stringify(place), (dispatch) => open({ ...openingOf(BROWSER_GOAL), dispatch, ...place })); return Promise.resolve(); });
+    await tryCatch(async () => { spare.keep(keyOf(place, tool), (dispatch) => open({ ...openingOf(tool), dispatch, ...place })); return Promise.resolve(); });
   };
   return {
     takes: (adapter) => adapter === ON_THE_LOGIN && d.binary() !== null,
@@ -108,15 +108,17 @@ export const goalSessions = (d: Deps): GoalSessions => {
         const saved = d.store.addUsage({ taskId: null, workerId: 'browser-goal', path: `chat-browse:${turnId}`, role: 'chat', ...usedBy(end), askedModel: model });
         if (!saved.ok) unbooked.push(`cannot count chat browse usage: ${saved.error.message}`);
       };
-      const converse: Conversing['converse'] = async () => {
+      const held: GoalTool<Move>[] = [];
+      const converse: NonNullable<WorkerDrive['converse']> = async (tool) => {
         const binary = d.binary();
         if (binary === null) return err('the CLI that drives a browser goal is not installed any more');
         const place = { model, effort, binary, cwd: d.cwd };
-        const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool: BROWSER_GOAL, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, o) })));
+        const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, tool, o) })));
+        if (opened.ok) held.push(tool);
         return opened.ok ? opened : err(opened.error.message);
       };
-      const result = await work({ ...workerDrive(), converse });
-      await ready({ model, effort });
+      const result = await work({ ...workerDrive(), converse }), last = held.at(-1);
+      if (last !== undefined) await ready({ model, effort }, last);
       return unbooked[0] === undefined ? result : err(unbooked[0]);
     },
   };

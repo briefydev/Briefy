@@ -8,6 +8,8 @@ import type { Image } from '../providers/types.js';
 import { BROWSER_STOPPED, goalToolReply, type BrowserReply } from '../workers/browser-tool.js';
 import { onAbort } from '../core/abort.js';
 import type { Conversing } from './goal.js';
+import type { Move } from './move.js';
+import type { GoalTool } from './talk.js';
 
 /** Ordinary model callers take the first three arguments. A worker also receives the requested kind. */
 export type DriveOnce = (prompt: string, tokens: number, ms?: number, kind?: DriveDecision['kind']) => Promise<Result<string, string>>;
@@ -24,8 +26,8 @@ export type WorkerDrive = {
   readonly pending: () => BrowserReply;
   readonly answer: (decision: string, text: string, signal?: AbortSignal) => Promise<BrowserReply>;
   readonly close: (why: string) => void;
-  /** Opens the conversation a browser goal is held in; without it the goal asks this worker for each decision. */
-  readonly converse?: Conversing['converse'];
+  /** Opens the conversation a goal is held in, with the tool of what it drives; without it the goal asks this worker for each decision. */
+  readonly converse?: (tool: GoalTool<Move>) => ReturnType<Conversing['converse']>;
   /** How long the chat waited for this worker once it had its place, in ms. */
   readonly borrowedMs?: number;
 };
