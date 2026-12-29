@@ -34,6 +34,8 @@ export type Tie = {
   readonly ask: (call: TabCall, o: AskOptions) => Promise<Result<Answer, string>>;
   /** How long the browser was waited for so far. */
   readonly ms: () => number;
+  /** Whether it was gone at any time, for however short. */
+  readonly wasAway: () => boolean;
 };
 
 /** A call on a tab by its number: one browser's own. */
@@ -47,7 +49,7 @@ const unsent = (call: TabCall, why: string): Result<Answer, string> => (call.typ
 
 export const tieOn = ({ link, say, returned, signal, backMs = BACK_MS }: TieDeps): Tie => {
   /** `on`: the connection the tab was last found on. `read`: the one its page was last read on. */
-  let on: Connection | null = null, read: Connection | null = null, lost: string | null = null, ms = 0;
+  let on: Connection | null = null, read: Connection | null = null, lost: string | null = null, ms = 0, wasAway = false;
   /** The connection of the tab's browser now: that one is driven where another was brought to the front or came first. */
   const current = (): Connection | null => {
     const at = link(), now = at?.connection() ?? null;
@@ -72,6 +74,7 @@ export const tieOn = ({ link, say, returned, signal, backMs = BACK_MS }: TieDeps
     say(`waiting for ${name} to come back`);
     const now = await awaited();
     if (now === was) return null;
+    wasAway = true;
     if (now === null) lost = signal?.aborted === true ? 'the turn was stopped' : `${name} did not come back within ${String(backMs / MS_PER_S)} s`;
     else if (!now.ours.includes(tabId)) lost = `${name} came back, but its tab is no longer known as one of Briefy's`;
     else {
@@ -101,6 +104,6 @@ export const tieOn = ({ link, say, returned, signal, backMs = BACK_MS }: TieDeps
       const at = link();
       return at !== null && read !== null && current() === read ? at.ask(call, o) : Promise.resolve(unsent(call, 'the browser went away before this, so it was not sent'));
     },
-    ms: () => ms,
+    ms: () => ms, wasAway: () => wasAway,
   };
 };

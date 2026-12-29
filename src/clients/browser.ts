@@ -38,7 +38,7 @@ import type { PersonBrowser } from '../browser/default-browser.js';
 import { panelDoor } from './panel.js';
 import { handshake } from '../browser/handshake.js';
 import { newLink, workedIn } from '../browser/link-version.js';
-import { ACTS, type Connection } from '../browser/older.js';
+import { ACTS, DOWNLOADS, type Connection } from '../browser/older.js';
 
 export type BrowserDeps = {
   readonly config: () => Config;
@@ -258,7 +258,7 @@ export const createBrowserLink = async (d: BrowserDeps): Promise<BrowserLink> =>
   };
   /** A session that said hello: driven when no other is, or when its browser is the one in front; else it waits. */
   const adopt = (peer: Peer, hello: Extract<FromExtension, { type: 'hello' }>): void => {
-    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
+    known.set(peer, { browser: hello.browser ?? '', started: hello.started, acts: hello.can?.includes(ACTS) === true, downloads: hello.can?.includes(DOWNLOADS) === true, ours: hello.tabs.flatMap((t) => (t.briefy ? [t.id] : [])) });
     if (live.peer !== null && hello.focused !== true) {
       bench(peer);
       d.log(`browser: ${hello.browser ?? 'another browser'} paired too — waiting until it is the one in front`);

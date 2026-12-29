@@ -141,6 +141,8 @@ export type OwnDoor = {
   readonly said: (id: string, output: unknown, failed: boolean, refused?: boolean) => void;
   /** An edit that went through, measured (`harness/made-here.ts`): one line of facts for the model's answer, or null. */
   readonly measured?: (id: string) => Promise<string | null>;
+  /** What a tool of this turn answered in full for the user (`tools/whole-answer.ts`), taken once; null for nothing. */
+  readonly answered?: () => string | null;
   /** What a command's model is told of a card for a site that held it (`tools/site-cards.ts`), or null. */
   readonly waited?: (id: string) => string | null;
   /** A command's harness moved it to the background by itself: it runs on past the answer that comes next. */

@@ -1,7 +1,7 @@
 // The small session a goal of the chat is held in, on a page or a phone: the user's installed CLI on its own sign-in and the model they
 // chose, with the goal's prompt and its one tool. It has no checkout, no commands and none of the user's CLI set-up.
 import { err, tryCatch, type Result } from '../core/result.js';
-import { goalTalk, openingOf, type GoalTool, type TalkDeps } from '../drive/talk.js';
+import { goalTalk, openingOf, type Closing, type GoalTool, type TalkDeps } from '../drive/talk.js';
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
 import type { Move } from '../drive/move.js';
 import type { Store } from '../memory/store.js';
@@ -17,9 +17,9 @@ type Goal = GoalOn & { readonly turnId: string; readonly signal?: AbortSignal | 
 export type GoalSessions = {
   /** Whether goals on this worker's model are held here. */
   readonly takes: (adapter: string) => boolean;
-  /** Runs `work` with a drive that opens the session as the goal starts. */
-  /** Gives the session back that waits: nothing runs on once the daemon stops. */
+  /** Gives the session back that waits, and waits for those that still end: nothing runs on once the daemon stops. */
   readonly stop: () => Promise<void>;
+  /** Runs `work` with a drive that opens the session as the goal starts. The result does not wait for its program to end. */
   readonly hold: <T>(goal: Goal, work: (drive: WorkerDrive) => Promise<Result<T, string>>) => Promise<Result<T, string>>;
 };
 
@@ -46,6 +46,7 @@ type Deps = {
   readonly account?: (binary: string) => Promise<string | null>;
   readonly spare?: Spare;
 };
+type Held = { readonly tool: GoalTool<Move>; readonly gone: Closing['gone'] };
 type Place = GoalOn & { readonly binary: string; readonly cwd: string };
 
 /** How long a session waits for the next goal before it is given back. */
@@ -112,8 +113,16 @@ export const goalSessions = (d: Deps): GoalSessions => {
     const place = { ...on, binary, cwd: d.cwd };
     await tryCatch(async () => { spare.keep(keyOf(place, tool), () => account(binary), (dispatch) => open({ ...openingOf(tool), dispatch, ...place })); return Promise.resolve(); });
   };
+  let running = 0, stopped = false;
+  const ending = new Set<Promise<void>>();
+  /** What is left once a goal's result is given: its program's end, and the next goal's session where no goal has begun. */
+  const after = (on: GoalOn, { tool, gone }: Held): void => {
+    const left = gone().then(() => (running > 0 || stopped ? undefined : ready(on, tool)));
+    ending.add(left);
+    void left.finally(() => ending.delete(left));
+  };
   return {
-    stop: spare.drop,
+    stop: async () => { stopped = true; await Promise.all(ending); await spare.drop(); },
     takes: (adapter) => adapter === ON_THE_LOGIN && d.binary() !== null,
     hold: async ({ turnId, signal, model, effort }, work) => {
       const unbooked: string[] = [];
@@ -121,18 +130,19 @@ export const goalSessions = (d: Deps): GoalSessions => {
         const saved = d.store.addUsage({ taskId: null, workerId: 'browser-goal', path: `chat-browse:${turnId}`, role: 'chat', ...usedBy(end), askedModel: model });
         if (!saved.ok) unbooked.push(`cannot count chat browse usage: ${saved.error.message}`);
       };
-      const held: GoalTool<Move>[] = [];
+      const held: Held[] = [];
       const converse: NonNullable<WorkerDrive['converse']> = async (tool) => {
         const binary = d.binary();
         if (binary === null) return err('the CLI that drives a browser goal is not installed any more');
         const place = { model, effort, binary, cwd: d.cwd };
         const waited = await spare.take(keyOf(place, tool), () => account(binary));
         const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, waited, o) })));
-        if (opened.ok) held.push(tool);
+        if (opened.ok) held.push({ tool, gone: opened.value.gone });
         return opened.ok ? opened : err(opened.error.message);
       };
-      const result = await work({ ...workerDrive(), converse }), last = held.at(-1);
-      if (last !== undefined) await ready({ model, effort }, last);
+      running += 1;
+      const result = await work({ ...workerDrive(), converse }).finally(() => { running -= 1; });
+      for (const each of held) after({ model, effort }, each);
       return unbooked[0] === undefined ? result : err(unbooked[0]);
     },
   };
