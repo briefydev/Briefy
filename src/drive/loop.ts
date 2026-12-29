@@ -8,7 +8,9 @@ import { wholeLimits, type Allowance } from './allowance.js';
 import type { Ask, DriveDeps } from './drive.js';
 import type { ActingHands, FullLook } from './hands.js';
 import { holdsOf } from './holds.js';
-import type { Move } from './move.js';
+import type { Kept } from './flows.js';
+import type { Done, Move } from './move.js';
+import { keepable, replay } from './replay.js';
 import type { GoalSaid, GoalTalk } from './talk.js';
 import type { PersonWait } from './person-wait.js';
 import { stepSaid, type PlanStep } from './plan.js';
@@ -16,17 +18,20 @@ import { noEffect, programOf, type End, type Tally } from './program.js';
 import { proofOf } from './proof.js';
 import { siteOf } from './scope.js';
 import { goalSaid, notesOf } from './tells.js';
-import { tookOf, type Took } from './took.js';
+import { tookOf, triedOf, type Took } from './took.js';
 
+/** What the goal leaves for the next time it is asked for. `flow`: null where it was not reached, or an act went wrong on
+ *  the way. `differed`: the acts kept for it did not lead there any more. */
+export type Left = { readonly flow: ReturnType<typeof keepable>; readonly askedFor: boolean; readonly pays: boolean; readonly differed: boolean };
 /** `holds`: of a claim to check, what the page showed. `text`: the page's words where the goal ended. */
-export type Ended = End & { readonly holds?: boolean | undefined; readonly text: string; readonly turns: number; readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[] };
+export type Ended = End & { readonly holds?: boolean | undefined; readonly text: string; readonly turns: number; readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[]; readonly left: Left };
 
 export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflows' | 'learn' | 'login' | 'log' | 'card' | 'question' | 'took'> & {
   readonly talk: GoalTalk<Move>;
   /** A kept picture as the model is shown it. */
   readonly image: (path: string) => Promise<Image | null>;
 };
-export type LoopOn = { readonly first: FullLook; readonly person: Pick<PersonWait, 'ms' | 'ends' | 'long'> };
+export type LoopOn = { readonly first: FullLook; readonly person: Pick<PersonWait, 'ms' | 'ends' | 'long'>; /** The acts that reached this goal before: made again first. */ readonly kept?: Kept | null };
 
 /** The model hears what is left only when little is: what one stretch without progress may take. */
 const leftSaid = (allowed: Allowance): string | null => {
@@ -39,7 +44,7 @@ const NO_VERDICT = 'the goal is a claim to check, and "holds" does not say wheth
 const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
-  const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], pictured: false };
+  const s: Tally = { look: o.first, ran: [], executed: 0, made: [], flying: [], pictured: false, asked: false };
   const been = new Set([ask.start, hands.where()]), allowed = wholeLimits(s, o.person), proof = proofOf(o.first), notes = notesOf();
   const saw = (look: FullLook): void => { s.look = look; been.add(hands.where()); proof.saw(look); };
   const relook = async (): Promise<Result<FullLook, string>> => {
@@ -52,10 +57,16 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
 
   /** The goal's end where the page proves it. A claim not proven is told once; made again with nothing done since, the
    *  goal ends saying so. */
-  let doubted = false, holds: boolean | undefined, turns = 0;
-  const proven = (done: NonNullable<Move['done']>): End | null => {
+  let doubted = false, holds: boolean | undefined, turns = 0, pays = false, differed = false;
+  const proved: Done[] = [];
+  const judge = (done: Done): ReturnType<typeof proof.judge> => {
     const last = s.made.findLast(({ changes }) => changes)?.r;
-    const judged = ask.kind === 'check' && done.holds === undefined ? { ok: false as const, why: NO_VERDICT } : proof.judge(done, { pictured: s.pictured, open: last !== undefined && (noEffect(last) || last.outcome === 'unknown') });
+    const judged = proof.judge(done, { pictured: s.pictured, open: last !== undefined && (noEffect(last) || last.outcome === 'unknown') });
+    if (judged.ok) proved.push(done);
+    return judged;
+  };
+  const proven = (done: Done): End | null => {
+    const judged = ask.kind === 'check' && done.holds === undefined ? { ok: false as const, why: NO_VERDICT } : judge(done);
     if (judged.ok) {
       holds = ask.kind === 'check' ? done.holds : undefined;
       return { by: 'done', said: done.answer, proof: judged.by };
@@ -77,11 +88,30 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     return move.steps.length > 0 ? null : { by: 'stuck', said: move.stuck ?? NO_MOVE };
   };
   const learned = (fact: string): void => { if (fact !== '') d.learn?.(siteOf(hands.where()), fact); };
+  const paying = async (): Promise<End | null> => {
+    pays = true;
+    const money = await held.money(hands.where());
+    return money?.as === 'ended' ? { by: money.by, said: money.why } : null;
+  };
   const taken = async (move: Move): Promise<End | null> => {
     learned(move.learned?.trim() ?? '');
     if (d.profile() === 'plan') return { by: 'planned', said: move.steps.map(stepSaid).join(' · ') };
-    const money = move.pays === true ? await held.money(hands.where()) : null;
-    return money?.as === 'ended' ? { by: money.by, said: money.why } : acted(move);
+    return (move.pays === true ? await paying() : null) ?? acted(move);
+  };
+  /** The acts kept for this goal made again: its end where they reached it, else null, and the model goes on. A goal that
+   *  only read is answered by the model from what the page shows now. */
+  const again = async (kept: Kept): Promise<End | null> => {
+    const refused = kept.pays === true ? await paying() : null;
+    if (refused !== null) return refused;
+    notes.say('These acts reached this goal before, and were made again just now:');
+    const { end, shows } = await replay<End>(kept, { look: () => s.look, relook, made: s.made, run });
+    differed = shows === null;
+    if (end !== null) return end;
+    const judged = shows !== null && s.made.some(({ changes }) => changes) ? judge({ answer: '', shows: [...shows], gone: [] }) : null;
+    if (judged?.ok === true) return { by: 'done', said: '', proof: judged.by };
+    notes.say(differed ? 'There the page differed from that time, so the rest was not made. Go on from what it shows.' : 'All of them were made. Read the page: finish what is missing, or say that the goal is reached.');
+    notes.page({ full: true, lines: s.look.kept.lines });
+    return null;
   };
 
   /** The model's next move. An answer that was only late, or had no shape, is asked for again while there is time. */
@@ -107,15 +137,27 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
   };
 
   const site = siteOf(hands.where());
-  let say: GoalSaid = { text: goalSaid({ ask, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: o.first.kept.lines, hands: d.words.where }) };
+  const firstSaid = (): GoalSaid => {
+    const made = notes.take(hands.where()).text;
+    return { text: goalSaid({ ask, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, ...(s.made.length === 0 ? {} : { made }) }) };
+  };
+  const goal = { reached: false };
   const took = (): readonly Took[] => tookOf(s.made.filter(({ changes }) => changes), s.flying);
+  const ended = (end: End): Ended => {
+    goal.reached = end.by === 'done';
+    const by = proved.at(-1), flow = goal.reached && by !== undefined ? keepable(s.made, by) : null;
+    return { ...end, holds, text: s.look.text, turns, took: took(), at: hands.where(), steps: s.ran, left: { flow, askedFor: s.asked, pays, differed } };
+  };
   try {
+    const known = o.kept === undefined || o.kept === null ? null : await again(o.kept);
+    if (known !== null) return ended(known);
+    let say = firstSaid();
     for (;;) {
       const move = await next(say), end = move.ok ? await taken(move.value) : move.error;
-      if (end !== null) return { ...end, holds, text: s.look.text, turns, took: took(), at: hands.where(), steps: s.ran };
+      if (end !== null) return ended(end);
       say = await message();
     }
   } finally {
-    d.took?.(took());
+    d.took?.([...took(), ...(goal.reached ? [] : triedOf(s.made))]);
   }
 };

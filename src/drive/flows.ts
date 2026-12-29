@@ -17,7 +17,9 @@ import { askStep, navigateStep } from './steps.js';
 
 /** One step's print: the words its element was found under and where in the document it stood — null for a
  *  step that names no element (a wait, a check, a key, a navigate). */
-export type Print = { readonly text: string; readonly path: string } | null;
+/** `row`: what told it from another element of its role and name. `expect`, `gone`: the text the step was to bring or take
+ *  away. */
+export type Print = { readonly text: string; readonly path: string; readonly row?: string | undefined; readonly expect?: string | undefined; readonly gone?: string | undefined } | null;
 /** A request the page made while the goal ran: what rung B replays (`browser/record-net.ts`). */
 export type Request = { readonly method: string; readonly url: string; readonly type: string };
 export type FlowKey = { readonly hands: string; readonly origin: string; readonly goal: string };
@@ -47,7 +49,7 @@ export type Flows = {
 /** The one place a kept flow's JSON becomes steps again: the two hands' grammars and the daemon's two (B7). */
 const planStep = z.union([browserStep, deviceStep, navigateStep, askStep]);
 const steps = z.array(planStep);
-const print = z.object({ text: z.string(), path: z.string() }).nullable();
+const print = z.object({ text: z.string(), path: z.string(), row: z.string().optional(), expect: z.string().optional(), gone: z.string().optional() }).nullable();
 const prints = z.array(print);
 const request = z.object({ method: z.string(), url: z.string(), type: z.string() });
 const requests = z.array(request);

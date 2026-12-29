@@ -4,6 +4,9 @@ import { err, ok, type Result } from '../core/result.js';
 import { actedIn } from './acted.js';
 import { clockSaid, goalClock, type Clock } from './clock.js';
 import { counted, HEAD, outcomeOf, saidOf, type Ask, type DriveDeps, type Outcome } from './drive.js';
+import type { FlowKey, Kept } from './flows.js';
+import { keepFlow } from './keep.js';
+import { siteOf } from './scope.js';
 import type { ActingHands } from './hands.js';
 import { runLoop, type Ended, type LoopDeps } from './loop.js';
 import type { Move } from './move.js';
@@ -18,7 +21,7 @@ export type Conversing = {
   readonly converse: () => Promise<Result<Talked, string>>;
   readonly image: LoopDeps['image'];
 };
-export type TalkDeps = Conversing & Omit<LoopDeps, 'talk' | 'image'> & Pick<DriveDeps, 'spent' | 'stepping' | 'acted' | 'calledAt'>;
+export type TalkDeps = Conversing & Omit<LoopDeps, 'talk' | 'image'> & Pick<DriveDeps, 'flows' | 'spent' | 'stepping' | 'acted' | 'calledAt'>;
 
 /** The hands, telling `stepping` each batch before it goes out. */
 const telling = (h: ActingHands, tell: DriveDeps['stepping']): ActingHands => (tell === undefined ? h : { ...h, act: (steps, basis) => { tell(steps); return h.act(steps, basis); } });
@@ -42,12 +45,24 @@ const answerOf = (d: TalkDeps, ask: Ask, e: Ended, o: { readonly ms: number; rea
   };
 };
 
+/** Whether acts kept for this goal may be made again: never where an earlier goal of the same request may have done them. */
+const mayRepeat = (d: TalkDeps, ask: Ask): boolean => ask.kind === 'do' && d.profile() !== 'plan' && !(ask.earlier ?? []).some((t) => t.seen !== 'tried');
+const NOT_ITS_FAULT: ReadonlySet<Ended['by']> = new Set(['refused', 'needs user', 'stopped', 'lost']);
+/** The acts of a reached goal kept for the next time; those that led there no more are let go. */
+const keeping = (d: TalkDeps, ask: Ask, e: Ended, o: { readonly key: FlowKey; readonly kept: Kept | null }): void => {
+  const { flow, ...left } = e.left;
+  if (ask.kind === 'do' && flow !== null) keepFlow({ flows: d.flows, sites: null, workflows: d.workflows, hands: d.words.hands, log: d.log }, o.key, { flow, ...left }, { kept: o.kept, start: ask.start, requests: [], ended: e.at });
+  else if (o.kept !== null && e.left.differed && !NOT_ITS_FAULT.has(e.by)) d.flows.drop(o.kept.id);
+};
+
 const held = async (d: TalkDeps, ask: Ask, opened: ActingHands, talked: Talked): Promise<Result<Outcome, string>> => {
   const began = Date.now(), spentBefore = d.spent(), first = await opened.look();
   if (!first.ok) return first;
   const clock = goalClock(), person = personWait(d), acted = actedIn(d.acted);
   const hands = acted.acting(telling(clock.acting(opened), d.stepping));
-  const e = await runLoop({ ...d, card: person.card, question: person.question, talk: clock.talk(talked) }, ask, hands, { first: first.value, person });
+  const key = { hands: d.words.hands, origin: siteOf(ask.start), goal: ask.goal }, kept = mayRepeat(d, ask) ? d.flows.get(key) : null;
+  const e = await runLoop({ ...d, card: person.card, question: person.question, talk: clock.talk(talked) }, ask, hands, { first: first.value, person, kept });
+  keeping(d, ask, e, { key, kept });
   return ok(acted.ending(answerOf(d, ask, e, { ms: Date.now() - began, usd: d.spent() - spentBefore, clock: clock.read(), pictures: hands.pictures?.() ?? [] })));
 };
 

@@ -135,3 +135,10 @@ export const createFlows = (): Flows => {
     },
   };
 };
+
+/** Advance the goal's clock while browser and model timeout timers still run normally. */
+export const withDateClock = async (run: () => Promise<void>): Promise<void> => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(0);
+  try { await run(); } finally { vi.useRealTimers(); }
+};

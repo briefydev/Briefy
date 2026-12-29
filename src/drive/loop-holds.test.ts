@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GOAL } from '../core/budgets.js';
 import { UNANSWERED_CALL } from '../workers/adapter.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
+import { withDateClock } from './fixture.js';
 import { played, SITE, type OnAct, type Page, type Script } from './loop-fixture.js';
 import { GOAL_PAYS } from './simulate.js';
 
@@ -11,12 +12,6 @@ const list = (over: Partial<Page> = {}): Page => ({ url: SITE, lines: ['textbox 
 const click = (ref: string, does: string, more: object = {}): object => ({ step: 'click', ref, does, ...more });
 const moved: OnAct = () => ({ outcome: 'changed' });
 const run = (o: Partial<Script> & { readonly steps: readonly object[] }): ReturnType<typeof played> => played({ page: list(), on: moved, ...o, moves: o.moves ?? [{ steps: o.steps }, STUCK] });
-
-const withDateClock = async (test: () => Promise<void>): Promise<void> => {
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(0);
-  try { await test(); } finally { vi.useRealTimers(); }
-};
 
 describe('a tab that has not said its address', () => {
   const opens: OnAct = (s, page) => { if (s.step === 'click' && s.ref === 'e2') page.url = 'about:blank'; return { outcome: 'changed' }; };

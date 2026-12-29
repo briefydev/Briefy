@@ -5,6 +5,7 @@ import { BROWSER_GOAL } from '../browser/words.js';
 import { toJsonSchema } from '../core/schema.js';
 import { DEVICE_GOAL } from '../device/words.js';
 import { played, SITE, type OnAct, type Page, type Script } from './loop-fixture.js';
+import type { Took } from './took.js';
 
 /** The list app: a press on Add puts what was typed on the page. */
 const adds: OnAct = (s, page) => {
@@ -105,6 +106,23 @@ describe('one goal as one conversation', () => {
   it('takes what it typed as proof where the page shows it outside the field', async () => {
     const lists: OnAct = (s, page) => { adds(s, page); if (s.step === 'click') page.lines[2] = 'listitem "milk" [e3]'; return undefined; };
     expect((await played({ moves: [{ steps: [TYPE, { ...ADD, expect: undefined }], done: { answer: 'Added.', shows: ['milk'] } }], on: lists })).ended.by).toBe('done');
+  });
+
+  it('tells the next goal what an unreached one tried, once each with the fields filled before it, and nothing of a reached one', async () => {
+    const heard: Took[] = [], took = (made: readonly Took[]): void => { heard.push(...made); };
+    const go = { steps: [{ step: 'type', ref: 'e1', text: 'Skagen' }, { step: 'click', ref: 'e2', does: 'reads', expect: 'Distance' }] };
+    const on: OnAct = (s) => (s.step === 'click' ? { outcome: 'not as expected' } : { outcome: 'changed' });
+    await played({ on, took, moves: [go, go, { steps: [], stuck: 'no route' }] });
+    expect(heard).toEqual([{ what: 'type "New item" "Skagen", click "Add": waited for "Distance" to come, and it did not', seen: 'tried' }]);
+    const next = await played({ moves: [{ steps: [], stuck: 'no' }], ask: { earlier: heard } });
+    expect(next.said[0]).toContain('tried this and did not reach it. Do something else:\n- type "New item" "Skagen"');
+    const many = Array.from({ length: 14 }, (_, i): Took => ({ what: `click "${String(i)}": nothing changed`, seen: 'tried' }));
+    const capped = (await played({ moves: [{ steps: [], stuck: 'no' }], ask: { earlier: many } })).said[0];
+    expect(capped).toContain('(2 older tries are left out)');
+    expect(capped).not.toContain('click "1":');
+    heard.length = 0;
+    await played({ took, moves: [{ steps: [], done: { answer: 'Nothing yet.', shows: ['nothing yet'] } }] });
+    expect(heard).toEqual([]);
   });
 
   it('lets no earlier act of a batch stand in for a last one that did nothing', async () => {
