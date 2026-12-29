@@ -20,8 +20,6 @@ export const installLook = (): void => {
   const MARK = '__briefyLook';
   if (Reflect.has(globalThis, MARK)) return;
   const TREE_MARK = '__briefyTree';
-  /** The text index is rebuilt when older than this: one snapshot reads it many times, the next reads a new one. */
-  const FRESH_MS = 100;
   const NEAR_MAX_PX = 240;
   const NEAR_CHARS = 40;
   const NAME_CHARS = 40;
@@ -153,13 +151,13 @@ export const installLook = (): void => {
 
   // --- near ---------------------------------------------------------------------------------------------------
   type Leaf = { readonly el: Element; readonly text: string; readonly r: DOMRect };
-  let leaves: readonly Leaf[] = [];
-  let builtAt = -Infinity;
+  /** The page's texts and where they stand, for the one reading under way: the next may follow an act at once. */
+  let leaves: readonly Leaf[] | null = null;
   /** The element's own words: its text nodes, not its children's. */
   const ownWords = (el: Element): string => collapse([...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.nodeValue ?? '').join(' '));
   const shown = (el: Element): boolean => el instanceof HTMLElement && el.checkVisibility();
   const index = (): readonly Leaf[] => {
-    if (performance.now() - builtAt < FRESH_MS) return leaves;
+    if (leaves !== null) return leaves;
     const out: Leaf[] = [];
     tree.each(document.body, (el) => {
       if (el.matches(NOISE) || el.matches(CONTROL) || !shown(el)) return;
@@ -167,8 +165,9 @@ export const installLook = (): void => {
       if (text !== '') out.push({ el, text: cut(text, NEAR_CHARS), r: el.getBoundingClientRect() });
     });
     leaves = out;
-    builtAt = performance.now();
-    return leaves;
+    // A reading runs in one go, so the list is gone before anything else on the page runs.
+    void Promise.resolve().then(() => { leaves = null; });
+    return out;
   };
   const overlap = (a0: number, a1: number, b0: number, b1: number): number => Math.min(a1, b1) - Math.max(a0, b0);
   const gap = (a0: number, a1: number, b0: number, b1: number): number => Math.max(0, Math.max(a0, b0) - Math.min(a1, b1));
