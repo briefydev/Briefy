@@ -7,6 +7,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Debug } from './hand-acts.js';
 import { runHand } from './hand-run.js';
 import { isHand, type HandStep } from './hand-steps.js';
+import { untilPainted } from './painted.js';
 import type { PageCode } from './page-code.js';
 import { pictureInto } from './pixels.js';
 import { captureScreen } from './read.js';
@@ -30,6 +31,12 @@ export const debugOn = (link: Backend, tabId: () => number): Debug => async (met
   if (got.value.of === 'cdp') return ok({ result: got.value.result, event: got.value.event });
   return err(got.value.of === 'error' ? `browser: ${got.value.text}` : 'browser: the wrong answer came back');
 };
+
+/** Whether the tab's page had to be waited for until it had painted, for a real press in a step's place: what was measured
+ *  on it before may have moved. A hover only moves the pointer, which every page gets. */
+export const paintAwaited = async (link: Backend, tabId: number, step: Step | undefined): Promise<boolean> => step?.step !== 'hover' && untilPainted(debugOn(link, () => tabId), tabId);
+/** The steps whose input a page that has not painted does not get. */
+const REAL_INPUT: ReadonlySet<HandStep['step']> = new Set(['pointer', 'drag', 'upload', 'paste', 'keys', 'wheel']);
 
 /** A runner's word on a run of steps, re-counted from where that run began in the whole program. */
 const rebased = (r: RunAnswer, base: number): RunAnswer => ({
@@ -67,6 +74,8 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
   /** One hand step at `at` of the program: nothing on success, else the runner's answer that stops it — or the error that ends the goal. */
   const hand = async (s: HandStep, at: number, facts: readonly Fact[]): Promise<Result<RunAnswer | null, string>> => {
     sent = false;
+    // Before a point is read off the page: one that has not painted may still move what stands there.
+    if (REAL_INPUT.has(s.step)) await untilPainted(debug, o.tabId());
     const made = await runHand(deps, s);
     // A picture is what was asked for, not a way to it: no other plan makes up for one, so the goal ends here.
     if (!made.ok && s.step === 'picture') return err(`${s.step}: ${made.error}`);
