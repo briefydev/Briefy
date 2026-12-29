@@ -23,9 +23,9 @@ type EndedBy = 'done' | 'limit' | 'stuck' | 'refused' | 'needs user' | 'stopped'
 export type End = { readonly by: EndedBy; readonly said: string; readonly proof?: 'page' | 'picture' | undefined };
 
 /** An act as it went out, by the words the page had for it, and whether it may have left something changed. */
-type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean };
+type Made = { readonly r: Receipt; readonly named: PlanStep; readonly changes: boolean; readonly before: FullLook };
 /** What the goal has done so far. */
-export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** A picture was taken since the last act. */ pictured: boolean };
+export type Tally = { look: FullLook; readonly ran: PlanStep[]; executed: number; readonly made: Made[]; /** Sent and not answered yet. */ flying: readonly PlanStep[]; /** A picture was taken since the last act. */ pictured: boolean; /** The user answered something: what they said is kept nowhere. */ asked: boolean };
 
 /** The same act this often with no effect, and the goal is going nowhere. */
 const SAME_ACT = 3;
@@ -79,7 +79,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
   };
   const counted = (r: Receipt, before: FullLook): End | null => {
     const named = byWords(r.step, before) ?? r.step;
-    s.made.push({ r, named, changes: changesOn(before)(r.step) });
+    s.made.push({ r, named, changes: changesOn(before)(r.step), before });
     s.executed += 1;
     if (r.outcome !== 'failed' && r.outcome !== 'held') s.ran.push(r.step);
     s.pictured = r.step.step === 'picture' || (s.pictured && LOOKS.has(r.step.step));
@@ -120,6 +120,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
   const asked = async (step: Extract<PlanStep, { step: 'ask' }>): Promise<Sent> => {
     const answer = await answered(d, step, hands.where());
     if (answer === null) return { end: { by: 'needs user', said: step.what } };
+    s.asked ||= answer.byUser;
     notes.say(`you asked: ${step.what}; ${answer.told}`);
     const now = await relook();
     if (!now.ok) return lost(now.error);

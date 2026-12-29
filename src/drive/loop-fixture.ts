@@ -6,6 +6,7 @@ import type { Profile } from '../harness/modes.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import type { CardSaid } from './cards.js';
 import type { Ask } from './drive.js';
+import type { Kept } from './flows.js';
 import type { ActingHands, ActStep, FullLook, Outcome, Receipt } from './hands.js';
 import { runLoop, type Ended, type LoopDeps } from './loop.js';
 import { personWait } from './person-wait.js';
@@ -16,14 +17,20 @@ export const SITE = 'https://app.example/list';
 const LINE = /^(\S+) "([^"]*)" \[(e\d+)\](?: = "([^"]*)")?/u;
 
 /** `pays`: the refs whose press submits a payment field; `payment`: the page holds one. */
-export type Page = { url: string; lines: string[]; readonly pays?: readonly string[]; readonly payment?: true; /** The refs of rows inside an editor. */ readonly typed?: readonly string[] };
+export type Page = { url: string; lines: string[]; readonly pays?: readonly string[]; readonly payment?: true; /** The refs of rows inside an editor. */ readonly typed?: readonly string[]; /** The words of the row each ref stands in. */ rows?: Readonly<Record<string, string>> };
 /** What the page does with one act: it may change `page`, and says what it saw. */
 export type OnAct = (s: ActStep, page: Page) => Outcome | undefined;
 /** A move, or `late`: no answer came in time. */
-export type Script = { /** What the page has done by the time it is read again. */ readonly settled?: (page: Page) => void; readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
+export type Script = { /** The acts that reached the goal before. */ readonly kept?: Kept; /** What the page has done by the time it is read again. */ readonly settled?: (page: Page) => void; readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean; readonly ask?: Partial<Ask>; readonly calledAt?: number; readonly downloaded?: readonly string[]; readonly took?: LoopDeps['took']; /** What happens while the user looks at a card. */ readonly meanwhile?: (page: Page) => void };
 
+const refsIn = (line: string, page: Page): readonly Ref[] => {
+  const [, role = '', name = '', ref = '', value] = LINE.exec(line) ?? [];
+  if (ref === '') return [];
+  const guard = [role, name, value, page.rows?.[ref]].join('|');
+  return [{ ref, role, name, ...(value === undefined ? {} : { value }), box: { x: 0, y: 0, w: 10, h: 10 }, guard, ...(page.pays?.includes(ref) === true ? { pays: true as const } : {}) }];
+};
 const lookOf = (page: Page): FullLook => {
-  const refs = page.lines.flatMap((l): Ref[] => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', ...(m[4] === undefined ? {} : { value: m[4] }), box: { x: 0, y: 0, w: 10, h: 10 }, ...(page.pays?.includes(m[3] ?? '') === true ? { pays: true as const } : {}) }]; });
+  const refs = page.lines.flatMap((l) => refsIn(l, page));
   return { kept: { tabId: 1, route: 0, routes: {}, refs, lines: [...page.lines], fingerprint: fingerprint(page.lines), ...(page.payment === undefined ? {} : { payment: page.payment }) }, diff: [], text: page.lines.join('\n'), title: 'Fixture', where: page.url, all: [...page.lines], fields: refs.flatMap(({ ref, role, name, value }): Field[] => (page.typed?.includes(ref) === true ? [{ ref, role, name, typed: true as const }] : value === undefined ? [] : [{ ref, role, name, value }])) };
 };
 
@@ -75,6 +82,6 @@ export const played = async (script: Script): Promise<Played> => {
     },
   };
   const person = personWait({ ...d, calledAt: script.calledAt });
-  const ended = await runLoop({ ...d, card: person.card, question: person.question }, { goal: 'add milk to the list', start: page.url, kind: 'do', mode: 'chat', ...script.ask }, hands, { first: lookOf(page), person });
+  const ended = await runLoop({ ...d, card: person.card, question: person.question }, { goal: 'add milk to the list', start: page.url, kind: 'do', mode: 'chat', ...script.ask }, hands, { first: lookOf(page), person, kept: script.kept ?? null });
   return { ended, said, sent, cards, asked };
 };

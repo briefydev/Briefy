@@ -62,10 +62,10 @@ const askSaid = ({ goal, kind, said, start, reads, earlier }: Ask): string => [
 ].join('');
 
 /** The first thing said: the goal in the user's words, what is known of the site, and the page. */
-export const goalSaid = (o: { readonly ask: Ask; readonly memory: readonly string[]; readonly workflows: readonly string[]; readonly where: string; readonly lines: readonly string[]; readonly hands: string }): string =>
+export const goalSaid = (o: { readonly ask: Ask; readonly memory: readonly string[]; readonly workflows: readonly string[]; readonly where: string; readonly lines: readonly string[]; readonly hands: string; /** What was made before the model was asked, and the page after it. */ readonly made?: string }): string =>
   [
     `${askSaid(o.ask)}${memoryBlock(o.memory)}${workflowBlock(o.hands, o.workflows)}`,
-    pageSaid(o.where, { full: true, lines: o.lines }),
+    o.made ?? pageSaid(o.where, { full: true, lines: o.lines }),
   ].join('\n\n');
 
 /** What is still to be said, gathered while steps run and taken whole for the next message. */

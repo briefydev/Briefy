@@ -14,7 +14,7 @@ import type { Flows, Kept } from './flows.js';
 import type { Took } from './took.js';
 import { TOO_LATE } from './person-wait.js';
 import { GOAL_PAYS } from './simulate.js';
-import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
+import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withDateClock, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
@@ -235,13 +235,6 @@ const withDecisionWorker = async (run: (worker: WorkerDrive, outcomes: Result<st
 const expectDecisionExpired = async (outcomes: readonly Result<string, string>[]): Promise<void> => {
   await vi.advanceTimersByTimeAsync(10);
   expect(outcomes).toEqual([err('the browser decision did not answer within 10 ms')]);
-};
-
-/** Advance the goal's clock while browser and model timeout timers still run normally. */
-const withDateClock = async (run: () => Promise<void>): Promise<void> => {
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(0);
-  try { await run(); } finally { vi.useRealTimers(); }
 };
 
 /** Advance request time without changing the browser's timers, then restore the real clock. */
