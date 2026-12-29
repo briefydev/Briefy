@@ -59,7 +59,7 @@ const beforeTree = async (tabId: number): Promise<void> => {
   await wakeIfHidden(tabId);
   await framesSettled(tabId);
 };
-const askMirror = async (tabId: number, frameId: number, m: { readonly type: 'snapshot'; readonly filter: 'interactive' | 'all'; readonly observations?: Readonly<Record<string, string>> } | { readonly type: 'get_text' }): Promise<Answer> => {
+const askMirror = async (tabId: number, frameId: number, m: { readonly type: 'snapshot'; readonly filter: 'interactive' | 'all'; readonly plain?: true; readonly observations?: Readonly<Record<string, string>> } | { readonly type: 'get_text' }): Promise<Answer> => {
   work(tabId);
   const top = frameId === TOP_FRAME;
   if (top && m.type === 'snapshot') await beforeTree(tabId);
@@ -294,7 +294,7 @@ const capture = async (tabId: number, clips: readonly Box[]): Promise<Answer> =>
 /** The three calls about one document of a tab (T38): its frame's mirror or runner, the top's when none is named. */
 const onDocument = (call: Extract<Call, { type: 'snapshot' | 'get_text' | 'run' }>): Promise<Answer> => {
   const frame = call.frame ?? TOP_FRAME;
-  if (call.type === 'snapshot') return askMirror(call.tabId, frame, { type: 'snapshot', filter: call.filter, ...(call.observations === undefined ? {} : { observations: call.observations }) });
+  if (call.type === 'snapshot') return askMirror(call.tabId, frame, { type: 'snapshot', filter: call.filter, ...(call.plain === undefined ? {} : { plain: call.plain }), ...(call.observations === undefined ? {} : { observations: call.observations }) });
   return call.type === 'get_text' ? askMirror(call.tabId, frame, { type: 'get_text' }) : run(call.tabId, frame, call.steps, call.observations);
 };
 /** A press, or with no box the goal or read over: a woken tab sleeps after the burst (`awake.ts`), and a real

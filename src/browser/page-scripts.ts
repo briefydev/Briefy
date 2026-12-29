@@ -49,7 +49,7 @@ export const POST = '__briefyPost';
 /** The isolated world the mirror and the runner live in, named so a binding and a script can find it. */
 export const WORLD = 'briefy';
 
-const FILES = { tree: ['content-tree.js', 'installTree'], frame: ['content-frame.js', 'installFrame'], look: ['content-look.js', 'installLook'], guards: ['content-guards.js', 'installGuards'], payment: ['content-payment.js', 'installPayment'], mirror: ['content-mirror.js', 'installMirror'], words: ['content-words.js', 'installWords'], settle: ['content-settle.js', 'installSettle'], typing: ['content-typing.js', 'installTyping'], runner: ['content-runner.js', 'installRunner'], code: ['content-code.js', 'installCode'], facts: ['content-facts.js', 'installFacts'] } as const;
+const FILES = { tree: ['content-tree.js', 'installTree'], frame: ['content-frame.js', 'installFrame'], look: ['content-look.js', 'installLook'], guards: ['content-guards.js', 'installGuards'], payment: ['content-payment.js', 'installPayment'], plain: ['content-plain.js', 'installPlain'], mirror: ['content-mirror.js', 'installMirror'], words: ['content-words.js', 'installWords'], settle: ['content-settle.js', 'installSettle'], typing: ['content-typing.js', 'installTyping'], runner: ['content-runner.js', 'installRunner'], code: ['content-code.js', 'installCode'], facts: ['content-facts.js', 'installFacts'] } as const;
 
 /** `chrome.runtime` for a page with no extension: what the mirror and the runner call, and no more. */
 const SHIM = `(() => {
@@ -99,7 +99,7 @@ export const bodyWords = async (): Promise<Result<(type: string, body: string) =
 };
 
 /** The two scripts a document gets: the isolated world's — the shim, the tree script (T39), the frame script (T38), the look (T6), the
- *  payment script, the mirror, the words script (T46), the settle script (T45), the typing script (T41), the runner — and the page's
+ *  payment script, the plain rows, the mirror, the words script (T46), the settle script (T45), the typing script (T41), the runner — and the page's
  *  own world's, the code names' half (T6) and the facts script. The wire's numbers are the arguments, as
  *  `welcome` carries them to the extension. */
 export type Scripts = { readonly world: string; readonly main: string };
@@ -113,7 +113,7 @@ export const lookScript = async (): Promise<Result<string, string>> => {
 };
 
 /** The scripts in the order they install: the tree (T39) and the frame (T38) before anything reads them. */
-const ORDER = ['tree', 'frame', 'look', 'guards', 'payment', 'mirror', 'words', 'settle', 'typing', 'runner', 'code', 'facts'] as const;
+const ORDER = ['tree', 'frame', 'look', 'guards', 'payment', 'plain', 'mirror', 'words', 'settle', 'typing', 'runner', 'code', 'facts'] as const;
 type Key = (typeof ORDER)[number];
 
 /** Every script's text, read at once, by its key — or the first that could not be read. */
@@ -134,9 +134,9 @@ export const pageScripts = async (n: Numbers, o: { readonly real: boolean } = { 
   const read = await scriptTexts();
   if (!read.ok) return read;
   const t = read.value;
-  const settleArgs = JSON.stringify({ idleMs: n.idleMs, frames: n.settleFrames, ms: n.settleMs, optionsMs: n.optionsMs });
+  const settleArgs = JSON.stringify({ idleMs: n.idleMs, frames: n.settleFrames, ms: n.settleMs, optionsMs: n.optionsMs, answerMs: n.answerMs });
   return ok({
-    world: `${SHIM}\n(${t('tree')})();\n(${t('frame')})();\n(${t('look')})();\n(${t('guards')})();\n(${t('payment')})(${JSON.stringify(n.paymentField)}, ${JSON.stringify(n.noPay)});\n(${t('mirror')})(${String(n.snapshotRefs)}, ${String(n.snapshotChars)});\n(${t('words')})();\n(${t('settle')})(${settleArgs});\n(${t('typing')})();\n(${t('runner')})(${String(n.waitMs)}, { ms: ${String(n.trustMs)}, real: ${String(o.real)} });`,
+    world: `${SHIM}\n(${t('tree')})();\n(${t('frame')})();\n(${t('look')})();\n(${t('guards')})();\n(${t('payment')})(${JSON.stringify(n.paymentField)}, ${JSON.stringify(n.noPay)});\n(${t('plain')})();\n(${t('mirror')})(${String(n.snapshotRefs)}, ${String(n.snapshotChars)});\n(${t('words')})();\n(${t('settle')})(${settleArgs});\n(${t('typing')})();\n(${t('runner')})(${String(n.waitMs)}, { ms: ${String(n.trustMs)}, real: ${String(o.real)} });`,
     main: `(${t('code')})();\n(${t('facts')})(${String(n.idleMs)}, ${String(n.settleMs)});`,
   });
 };

@@ -10,17 +10,20 @@
 // — and the facts themselves as activity. A request the page had open before the last act is not waited for: a chat
 // keeps one open for news and it never ends. A wait the frame rule ended is said as an `idle` fact of its own, on
 // the window like the facts script's, so the daemon, the validator and a recording (T7) hear the page settle
-// the moment it did and not half a second later. Beside the mirror in the isolated world; the runner reads the mark.
+// the moment it did and not half a second later. An act the page has not answered yet is watched for `ANSWER_MS`
+// before either wait may end: a page that answers from a timer stands still for a while first, and two still frames
+// after the press said that nothing had happened. An answer is something that moved or a field that took a value; a
+// request alone is none, it only keeps the wait open while it runs. Beside the mirror in the isolated world; the runner reads the mark.
 //
 // **Injected as a function** (`chrome.scripting.executeScript({ func })`, `pages.ts`): the body is serialised
 // and run in the page, so it reaches nothing outside itself; types are erased and free.
 
 /** What the runner reads off the mark: the two waits, and the combobox's. */
-type SettleMark = { /** A step that acts begins. */ readonly acting: () => void; readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null>; readonly options: (el: Element) => Promise<void> };
+type SettleMark = { /** A step that acts begins, named: a scroll and a hover are watched otherwise than a press. */ readonly acting: (step: string) => void; readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null>; readonly options: (el: Element) => Promise<void> };
 
 /** The wire's numbers (`protocol.ts`, on `welcome`): `idleMs` is `IDLE_MS`, `frames` `SETTLE_FRAMES`, `ms`
- *  `SETTLE_MS`, `optionsMs` `OPTIONS_MS`. */
-export const installSettle = (n: { readonly idleMs: number; readonly frames: number; readonly ms: number; readonly optionsMs: number }): void => {
+ *  `SETTLE_MS`, `optionsMs` `OPTIONS_MS`, `answerMs` `ANSWER_MS`. */
+export const installSettle = (n: { readonly idleMs: number; readonly frames: number; readonly ms: number; readonly optionsMs: number; readonly answerMs: number }): void => {
   const MARK = '__briefySettle';
   if (Reflect.has(globalThis, MARK)) return;
   const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -37,7 +40,17 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   let ended: string[] = [];
   /** An act has begun that no wait has followed: a press the browser makes itself splits a batch in two. */
   let owed = false;
-  const acting = (): void => {
+  /** Whether the page has answered the last act. */
+  let answered = false;
+  /** How long the last act is watched for an answer: a scroll is its own, and a menu opens under the pointer at once or
+   *  after a small delay. An act before it with no answer yet keeps its own time. */
+  const HOVER_MS = 300;
+  let watchMs = 0;
+  const acting = (step: string): void => {
+    movedNow();
+    const mine = step === 'scroll' ? 0 : step === 'hover' ? Math.min(HOVER_MS, n.answerMs) : n.answerMs;
+    watchMs = owed && !answered ? Math.max(watchMs, mine) : mine;
+    answered = false;
     if (owed) return;
     owed = true;
     before = new Set(open.map((f) => f.id));
@@ -61,6 +74,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   /** Who hears a fact, by its kind, or a `busy`. */
   const listeners = new Set<(kind: string) => void>();
   const hear = (kind: string): void => {
+    if (kind === 'route' || kind === 'dialog') answered = true;
     for (const l of listeners) l(kind);
   };
   window.addEventListener('message', (e) => {
@@ -77,6 +91,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
    *  the callback is a microtask and a frame is asked whether anything moved before one runs. */
   const watchers = new Set<() => void>();
   const tell = (): void => {
+    answered = true;
     for (const w of watchers) w();
   };
   const observer = new MutationObserver(tell);
@@ -86,6 +101,8 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
     if (taken) tell();
     return taken;
   };
+  /** A field's own value is no mutation: the event it fires is what says that it was filled or ticked. */
+  for (const type of ['input', 'change']) window.addEventListener(type, () => { answered = true; }, true);
 
   /** The page settled by the frame rule, said as the fact the facts script would say `idleMs` later. */
   const settledSaid = (since: number): void => {
@@ -99,6 +116,9 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
       let quiet = 0;
       let frame = 0;
       let since = performance.now();
+      const watchedTo = since + watchMs;
+      /** The last act has had no answer, and its time for one is not over. */
+      const unanswered = (): boolean => owed && !answered && performance.now() < watchedTo;
       let hush: ReturnType<typeof setTimeout> | null = null;
       const done = (error: string | null): void => {
         owed = false;
@@ -117,7 +137,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
       const arm = (): void => {
         if (hush !== null) clearTimeout(hush);
         hush = setTimeout(() => {
-          if (!inflight()) settled();
+          if (!inflight() && !unanswered()) settled();
           else arm();
         }, o.hushMs);
       };
@@ -128,18 +148,18 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
         arm();
       };
       const heard = (kind: string): void => {
-        if (kind === 'idle') done(null);
-        else restart();
+        if (kind !== 'idle') restart();
+        else if (!unanswered()) done(null);
       };
       const tick = (): void => {
         quiet = movedNow() || inflight() ? 0 : quiet + 1;
-        if (quiet >= o.frames) {
+        if (quiet >= o.frames && !unanswered()) {
           settled();
           return;
         }
         frame = requestAnimationFrame(tick);
       };
-      const timer = setTimeout(() => { done(`${o.what} did not come within ${String(o.ms)} ms`); }, o.ms);
+      const timer = setTimeout(() => { done(unanswered() && !inflight() ? null : `${o.what} did not come within ${String(o.ms)} ms`); }, o.ms);
       watchers.add(restart);
       listeners.add(heard);
       arm();

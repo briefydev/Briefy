@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { fact, IDLE_MS, NUMBERS, OPTIONS_MS, SETTLE_FRAMES, SETTLE_MS, step, toExtension } from './protocol.js';
+import { ANSWER_MS, fact, IDLE_MS, NUMBERS, OPTIONS_MS, SETTLE_FRAMES, SETTLE_MS, step, toExtension } from './protocol.js';
 
 describe('the wire\'s numbers (T45)', () => {
   it('carries the settle rule to the extension in one welcome: two frames, fifty ms, two hundred for a combobox, the old half second as the ceiling', () => {
-    expect(NUMBERS).toMatchObject({ idleMs: IDLE_MS, settleFrames: SETTLE_FRAMES, settleMs: SETTLE_MS, optionsMs: OPTIONS_MS });
+    expect(NUMBERS).toMatchObject({ idleMs: IDLE_MS, settleFrames: SETTLE_FRAMES, settleMs: SETTLE_MS, optionsMs: OPTIONS_MS, answerMs: ANSWER_MS });
     expect([SETTLE_FRAMES, SETTLE_MS, OPTIONS_MS, IDLE_MS]).toEqual([2, 50, 200, 500]);
     expect(toExtension.safeParse({ type: 'welcome', ...NUMBERS }).success).toBe(true);
     expect(toExtension.safeParse({ type: 'welcome', ...NUMBERS, settleMs: undefined }).success).toBe(false);

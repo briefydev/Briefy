@@ -43,6 +43,7 @@ export type LookWords = z.infer<typeof look>;
  *  `holds` the frame inside it, when that frame's own mirror has said which it is; an iframe with no `holds` is
  *  one Briefy cannot script — listed `(closed)`, never guessed into. A frame's boxes are the page's (T38: the
  *  daemon adds the iframe's own box, frame by frame), so the eye and a real press land where the element is. */
+/** `plain`: words, a heading or a picture, listed because the page shows it and not because it is a control. */
 /** `observation` binds an action to the full guard retained for this document's original snapshot. */
 /** `pays`: pressing the element can submit a payment field (`PAYMENT_FIELD`). Its form is its form owner — its
  *  `form=` attribute, else the form around a form-associated control — or, with none, the form it stands in, whose
@@ -55,7 +56,7 @@ export type LookWords = z.infer<typeof look>;
  *  were read and hold a payment field. A document's mirror says what it can
  *  see, and an element it could not read pays; the daemon adds what its frames hold (`frames.ts merged`), and a frame
  *  nothing could read counts as one that pays, unless it is a browser extension's own page. */
-const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional() });
+const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional(), plain: z.literal(true).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;
 
@@ -204,7 +205,8 @@ export type FromExtension = z.infer<typeof fromExtension>;
 
 /** What the daemon says: a `ping` every `HEARTBEAT_MS` — `t` is the daemon's clock, echoed back — an `error`
  *  before it closes a session it will not keep, and the calls (T4), each under an `id` its answer carries back:
- *  `snapshot` a tab's tree (`interactive`: what can be acted on; `all`: headings and landmarks too), `get_text`
+ *  `snapshot` a tab's tree (`interactive`: what can be acted on; `all`: headings and landmarks too; `plain`: with a
+ *  ref for everything else the page shows, which an extension that does not know the word leaves out), `get_text`
  *  its words, `navigate` a tab to a URL — with no `tabId`, the extension's own reader tab, opened in the window
  *  Briefy keeps inside the user's Chrome. */
 /** The wire's numbers, said to the extension once per session — right after its `hello` — so the extension
@@ -212,9 +214,9 @@ export type FromExtension = z.infer<typeof fromExtension>;
  *  twice is two numbers. `idleMs` is `IDLE_MS`; `snapshotRefs` and `snapshotChars` cap a snapshot; `waitMs` is
  *  `WAIT_DEFAULT_MS`, what a `wait` step waits when it names no `timeoutMs`. */
 /** `recordBatchMs` and `recordSplitMs` (T7) are `RECORD_BATCH_MS` and `RECORD_SPLIT_MS`. `settleFrames`,
- *  `settleMs` and `optionsMs` (T45) are `SETTLE_FRAMES`, `SETTLE_MS` and `OPTIONS_MS`. `paymentField` is
+ *  `settleMs`, `optionsMs` and `answerMs` (T45) are `SETTLE_FRAMES`, `SETTLE_MS`, `OPTIONS_MS` and `ANSWER_MS`. `paymentField` is
  *  `PAYMENT_FIELD` and `noPay` `NO_PAY`, the two selectors that are no numbers. */
-const numbers = z.object({ idleMs: z.number(), snapshotRefs: z.number(), snapshotChars: z.number(), waitMs: z.number(), replayChars: z.number(), recordBatchMs: z.number(), recordSplitMs: z.number(), trustMs: z.number(), settleFrames: z.number(), settleMs: z.number(), optionsMs: z.number(), paymentField: z.string(), noPay: z.string() });
+const numbers = z.object({ idleMs: z.number(), snapshotRefs: z.number(), snapshotChars: z.number(), waitMs: z.number(), replayChars: z.number(), recordBatchMs: z.number(), recordSplitMs: z.number(), trustMs: z.number(), settleFrames: z.number(), settleMs: z.number(), optionsMs: z.number(), answerMs: z.number(), paymentField: z.string(), noPay: z.string() });
 export type Numbers = z.infer<typeof numbers>;
 
 export const toExtension = z.discriminatedUnion('type', [
@@ -224,7 +226,7 @@ export const toExtension = z.discriminatedUnion('type', [
    *  daemon walks the frames itself (`browser/frames.ts`): a tab's tree is the top's rows with each frame's under
    *  its iframe's line, and a program is run frame by frame, in the frame each step's ref names. A frame with no
    *  mirror answers `error` `no frame`. */
-  z.object({ type: z.literal('snapshot'), id: z.number(), tabId: z.number(), filter: z.enum(['interactive', 'all']), frame: z.number().optional(), observations: z.record(z.string(), z.string()).optional() }),
+  z.object({ type: z.literal('snapshot'), id: z.number(), tabId: z.number(), filter: z.enum(['interactive', 'all']), plain: z.literal(true).optional(), frame: z.number().optional(), observations: z.record(z.string(), z.string()).optional() }),
   z.object({ type: z.literal('get_text'), id: z.number(), tabId: z.number(), frame: z.number().optional() }),
   /** `caller` (T42): whose tab a navigate with no `tabId` lands in — the front, a task, a replay — one tab per
    *  caller in Briefy's window, opened on the first navigate, reused after; `close` shuts a tab of Briefy's when
@@ -388,6 +390,9 @@ export const IDLE_MS = 500;
  *  their Flights run: the browser's share of a step is 30–175 ms; ours was ≥ `IDLE_MS` of silence per act. */
 export const SETTLE_FRAMES = 2;
 export const SETTLE_MS = 50;
+/** An act the page has not answered at all is watched this long before its silence is taken for one: a list filled
+ *  or a month drawn from a timer comes well after two still frames. */
+export const ANSWER_MS = 1300;
 /** A combobox typed into is given this long to show an option (T45): the suggestion is then clickable in the
  *  next step with no wait written; a field that shows none costs this much once, not a planner turn. */
 export const OPTIONS_MS = 200;
@@ -414,4 +419,4 @@ export const CDP_DOMAINS: readonly string[] = ['Input', 'DOM', 'Page', 'Runtime'
 
 /** The wire's numbers as one object: what `welcome` carries to the extension and what the daemon's own Chrome
  *  (T11) puts into its pages — one place, so the two backends never hold two copies (R29). */
-export const NUMBERS: Numbers = { idleMs: IDLE_MS, snapshotRefs: SNAPSHOT_REFS, snapshotChars: SNAPSHOT_CHARS, waitMs: WAIT_DEFAULT_MS, replayChars: REPLAY_CHARS, recordBatchMs: RECORD_BATCH_MS, recordSplitMs: RECORD_SPLIT_MS, trustMs: TRUST_MS, settleFrames: SETTLE_FRAMES, settleMs: SETTLE_MS, optionsMs: OPTIONS_MS, paymentField: PAYMENT_FIELD, noPay: NO_PAY };
+export const NUMBERS: Numbers = { idleMs: IDLE_MS, snapshotRefs: SNAPSHOT_REFS, snapshotChars: SNAPSHOT_CHARS, waitMs: WAIT_DEFAULT_MS, replayChars: REPLAY_CHARS, recordBatchMs: RECORD_BATCH_MS, recordSplitMs: RECORD_SPLIT_MS, trustMs: TRUST_MS, settleFrames: SETTLE_FRAMES, settleMs: SETTLE_MS, optionsMs: OPTIONS_MS, answerMs: ANSWER_MS, paymentField: PAYMENT_FIELD, noPay: NO_PAY };

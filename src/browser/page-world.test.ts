@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NUMBERS, type Fact } from './protocol.js';
+import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
 import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -696,7 +696,7 @@ const mirrorAlone = async (chrome: Parameters<typeof attachTab>[0], url: string,
   };
   const shim = 'const asked = []; globalThis.chrome = { runtime: { onMessage: { addListener: (l) => { asked.push(l); } }, sendMessage: () => Promise.resolve() } };';
   const payment = o.payment ? `(${await source('content-payment.js', 'installPayment')})(${JSON.stringify(NUMBERS.paymentField)}, ${JSON.stringify(NUMBERS.noPay)});` : '';
-  const scripts = `(${await source('content-tree.js', 'installTree')})(); (${await source('content-guards.js', 'installGuards')})(); ${payment} (${await source('content-mirror.js', 'installMirror')})(${String(NUMBERS.snapshotRefs)}, ${String(NUMBERS.snapshotChars)});`;
+  const scripts = `(${await source('content-tree.js', 'installTree')})(); (${await source('content-guards.js', 'installGuards')})(); ${payment} (${await source('content-plain.js', 'installPlain')})(); (${await source('content-mirror.js', 'installMirror')})(${String(NUMBERS.snapshotRefs)}, ${String(NUMBERS.snapshotChars)});`;
   const read = "let said = null; for (const l of asked) l({ type: 'snapshot' }, {}, (a) => { said = a; }); return { payment: said.payment === true, presses: said.refs.filter((r) => r.role === 'button').map((r) => [r.name, r.pays === true]) };";
   const tree = await chrome.cdp.call('Page.getFrameTree', {}, page.sessionId);
   const frameId: unknown = Reflect.get(Object(Reflect.get(Object(tree['frameTree']), 'frame')), 'id');
@@ -758,6 +758,76 @@ onHost('a press pays where its form or the frames inside it hold a payment field
     }],
   ]);
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['payment', true], ['no payment script', true]]);
+}, 120_000);
+
+// What a page shows and calls no control is a row too, once, with a ref a step can press; a control that only its pointer
+// or its handler gives away is one of the controls.
+const shownPage = fixturePage('Shown', `<main><h2>Groceries</h2><p>Read <a href="/more">the rules</a> before you order.</p>
+<ul><li><a href="/home">Home</a> · <a href="/help">Help</a></li></ul>
+<div id="ana" style="cursor:pointer"><span>Ana</span> <b>Reis</b></div><div onclick="window.heard.push('bruno')">Bruno</div>
+<div style="cursor:pointer"><button>Save</button></div><label>Your name <input></label>
+<table><tr><td>SKU-1</td><td id="count">42</td></tr></table>
+<p aria-hidden="true">Never</p><p hidden>Gone</p><p style="visibility:hidden">Unseen</p><p>Row [e1]</p>
+<img alt="A lamp" width="20" height="20"><x-note></x-note><iframe src="/inside" title="Inside"></iframe></main>`, `window.heard = [];
+for (const id of ['ana', 'count']) document.querySelector('#' + id).addEventListener('click', () => { window.heard.push(id); });
+customElements.define('x-note', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<p>In a component</p>'; } });`);
+const SHOWN = [
+  ['h2', 'Groceries'], ['text', 'Read the rules before you order.'], ['link', 'the rules'], ['link', 'Home'], ['link', 'Help'], ['clickable', 'Ana Reis'], ['clickable', 'Bruno'], ['button', 'Save'],
+  ['textbox', 'Your name'], ['text', 'SKU-1'], ['text', '42'], ['text', 'Row (e1]'], ['img', 'A lamp'], ['text', 'In a component'], ['iframe', 'Inside'], ['text', 'In a frame'],
+];
+// A word is pressed with the control it stands in, though that control has no box of its own to be a row by.
+const paidWords = fixturePage('Paid words', `<main><form id="card"><input autocomplete="cc-number" aria-label="Card"><p>Total 30</p></form>
+<form><input autocomplete="email" aria-label="Email"><p>We write once</p><button form="card" style="display:contents"><span style="display:block">Order now</span></button></form>
+<p>Beside it</p><p><a href="/home">Home</a> is here</p></main>`);
+const PLAIN_ROWS = 320, BUTTONS = 20;
+const wordyPage = fixturePage('Wordy', `<main>${Array.from({ length: PLAIN_ROWS }, (_, i) => `<p>Line ${String(i)}</p>`).join('')}${Array.from({ length: BUTTONS }, (_, i) => `<button>Act ${String(i)}</button>`).join('')}</main>`);
+const latePage = fixturePage('Late', '<main><button id="late">Choose</button> <button>Silent</button><div id="menu" role="button" tabindex="0">Export</div><ul></ul><p id="end" style="margin-top:3000px">End</p></main>', `document.querySelector('#menu').addEventListener('mouseover', () => { setTimeout(() => { document.querySelector('#end').textContent = 'As PNG'; }, 200); }, { once: true });
+document.querySelector('#late').addEventListener('click', () => { setTimeout(() => { document.querySelector('ul').innerHTML = '<li>Lisbon</li>'; }, 700); });`);
+
+onHost('everything a page shows has a ref, what a press on it pays with is said, and a late answer is waited for', async () => {
+  const routes = { '/': shownPage, '/inside': fixturePage('Inside', '<p>In a frame</p>'), '/paid': paidWords, '/wordy': wordyPage, '/late': latePage };
+  const groups = await onStand('page-shown', () => serveApp({ routes }), (s, chrome, f) => {
+    const on = async (path: string, does: (o: Awaited<ReturnType<typeof openedFixture>>) => Promise<void>): Promise<ReturnType<typeof held>> => {
+      const opened = await openedFixture(s, chrome, `${f.origin}${path}`, path);
+      try { await does(opened); } finally { opened.tab.close(); }
+      return held([[path, true]]);
+    };
+    const refsOf = (o: Awaited<ReturnType<typeof openedFixture>>) => o.initial.value.kept.refs;
+    return [
+      ['paid', () => on('/paid', (o) => {
+        expect(refsOf(o).filter((r) => r.plain === true).map((r) => [r.name, r.pays === true])).toEqual([['Total 30', true], ['We write once', false], ['Order now', true], ['Beside it', true], ['Home is here', true]]);
+        return Promise.resolve();
+      })],
+      ['shown', () => on('/', async (o) => {
+        expect(refsOf(o).map((r) => [r.role, r.name])).toEqual(SHOWN);
+        const press = async (name: string): Promise<string> => ranError(await o.tab.run([{ step: 'click', ref: refsOf(o).find((r) => r.name === name)?.ref ?? '' }]));
+        expect([await press('42'), await press('Ana Reis')]).toEqual(['', '']);
+        expect(await evaluate(chrome, o.page, 'window.heard')).toEqual(['count', 'ana']);
+      })],
+      ['wordy', () => on('/wordy', (o) => {
+        const { refs, lines } = o.initial.value.kept;
+        expect([refs.length, refs.filter((r) => r.role === 'button').length, refs[0]?.name, lines.at(-1)]).toEqual([NUMBERS.snapshotRefs, BUTTONS, 'Line 0', `+${String(PLAIN_ROWS + BUTTONS - NUMBERS.snapshotRefs)} more`]);
+        return Promise.resolve();
+      })],
+      ['late', () => on('/late', async (o) => {
+        const idle = { step: 'wait', signal: 'idle' } as const;
+        expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Choose' }, idle]))).toBe('');
+        const after = await o.tab.look();
+        expect(after.ok ? after.value.diff.map((l) => l.replace(/ \[.*/u, '')) : after.error).toEqual(['+ text "Lisbon"']);
+        // A menu that opens a little after the pointer comes is waited for too; a scroll needs no answer.
+        expect(ranError(await o.tab.run([{ step: 'hover', role: 'button', name: 'Export' }, idle]))).toBe('');
+        const hovered = await o.tab.look();
+        expect(hovered.ok ? hovered.value.diff.filter((l) => l.includes('As PNG')).length : hovered.error).toBe(1);
+        await evaluate(chrome, o.page, `scrollTo(0, 0); window.overdue = false`);
+        await evaluate(chrome, o.page, `requestAnimationFrame(() => { addEventListener('scroll', () => { setTimeout(() => { window.overdue = true; }, ${String(ANSWER_MS)}); }, { once: true }); }); void 0`);
+        expect(ranError(await o.tab.run([{ step: 'scroll', dir: 'down' }, idle]))).toBe('');
+        expect(await evaluate(chrome, o.page, 'window.overdue')).toBe(false);
+        // A page that never answers is no failure, whatever the wait allows it.
+        expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Silent' }, { ...idle, timeoutMs: 400 }]))).toBe('');
+      })],
+    ];
+  });
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['paid', true], ['shown', true], ['wordy', true], ['late', true]]);
 }, 120_000);
 
 const savePage = fixturePage('Save', `<main>

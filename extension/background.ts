@@ -128,7 +128,7 @@ const onTab = (p: Record<string, unknown>, id: number, tabId: number): Call | nu
   const frame = typeof p['frame'] === 'number' ? { frame: p['frame'] } : {};
   const observations = observationFields(p);
   if (observations === null) return null;
-  if (p['type'] === 'snapshot' && (p['filter'] === 'interactive' || p['filter'] === 'all')) return { type: 'snapshot', id, tabId, filter: p['filter'], ...frame, ...observations };
+  if (p['type'] === 'snapshot' && (p['filter'] === 'interactive' || p['filter'] === 'all')) return { type: 'snapshot', id, tabId, filter: p['filter'], ...(p['plain'] === true ? { plain: true } : {}), ...frame, ...observations };
   if (p['type'] === 'get_text') return { type: 'get_text', id, tabId, ...frame };
   if (p['type'] === 'run' && Array.isArray(p['steps'])) return { type: 'run', id, tabId, steps: p['steps'].filter(isStep), ...frame, ...observations };
   return onPicture(p, id, tabId);
@@ -169,9 +169,10 @@ const welcomeOf = (p: Record<string, unknown>): ToExtension | null => {
     read[k] = v;
   }
   const n = (k: (typeof NUMBERS)[number]): number => read[k] ?? 0;
-  const { paymentField, noPay } = p;
-  if (typeof paymentField !== 'string' || typeof noPay !== 'string') return null;
-  return { type: 'welcome', paymentField, noPay, idleMs: n('idleMs'), snapshotRefs: n('snapshotRefs'), snapshotChars: n('snapshotChars'), waitMs: n('waitMs'), replayChars: n('replayChars'), recordBatchMs: n('recordBatchMs'), recordSplitMs: n('recordSplitMs'), trustMs: n('trustMs'), settleFrames: n('settleFrames'), settleMs: n('settleMs'), optionsMs: n('optionsMs') };
+  // A Briefy from before this number says none, and its waits stay as they were.
+  const { paymentField, noPay, answerMs = 0 } = p;
+  if (typeof paymentField !== 'string' || typeof noPay !== 'string' || typeof answerMs !== 'number') return null;
+  return { type: 'welcome', paymentField, noPay, idleMs: n('idleMs'), snapshotRefs: n('snapshotRefs'), snapshotChars: n('snapshotChars'), waitMs: n('waitMs'), replayChars: n('replayChars'), recordBatchMs: n('recordBatchMs'), recordSplitMs: n('recordSplitMs'), trustMs: n('trustMs'), settleFrames: n('settleFrames'), settleMs: n('settleMs'), optionsMs: n('optionsMs'), answerMs };
 };
 
 const parsedOf = (raw: unknown): Record<string, unknown> | null => {
