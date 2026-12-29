@@ -64,6 +64,11 @@ const configured = async (server: AppServer, cwd: string): Promise<string | unde
   const read = await configLayers(server, cwd);
   return (read.ok ? named(read.value.config['model']) : null) ?? (await modelsOn(server)).find((m) => m.isDefault)?.model;
 };
+/** Whether the model a chat row with none runs on is one this sign-in's Codex does not list. */
+export const unlisted = async (server: AppServer, cwd: string): Promise<boolean> => {
+  const model = await configured(server, cwd), listed = await modelsOn(server);
+  return model !== undefined && listed.length > 0 && !listed.some((m) => m.model === model);
+};
 /** The level where `model` lists it, else the model's own. One Codex does not list is sent the level as it is. */
 const effortOn = async (server: AppServer, model: string, level: string | null): Promise<Asks> => {
   const of = (await modelsOn(server)).find((m) => m.model === model);

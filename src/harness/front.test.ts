@@ -1019,7 +1019,8 @@ describe('the repo’s explicit CLI chat choice', () => {
     const status = vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValueOnce({ [first]: { signedIn: true, billing: 'plan', plan: null } }).mockResolvedValueOnce({ [first]: { signedIn: false, billing: null, plan: null } });
     // The pick answers at once, before the model has (2026-12-13: switching was "very laggy"); what it said follows.
     const unanswered = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
-    expect(await front.select(second)).toEqual(ok('Chat model is now test-model'));
+    // Two clients can pick the row at once: its failure is one line.
+    expect(await Promise.all([front.select(second), front.select(second)])).toContainEqual(ok('Chat model is now test-model'));
     await vi.waitFor(() => { expect(unanswered()).toEqual(['test-model did not answer: Not logged in · Please run /login']); }, { timeout: HANG_MS });
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([]);
     expect(await front.select(second)).toEqual(ok('Chat model: test-model'));
@@ -1029,7 +1030,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(front.candidate).toBe(second);
     expect(await front.select(first, { fresh: true })).toEqual(ok('Chat model is now test-model'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toHaveLength(1);
-    expect(asked).toEqual([second, second, first]);
+    expect(asked).toEqual([second, second, second, first]);
     expect(status).toHaveBeenCalledTimes(2);
     expect(requests).toEqual([]);
     // A server `/model add` wrote that did not answer is a failed line, not an answer (`briefy say` exited 0 on it).

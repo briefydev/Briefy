@@ -206,7 +206,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let turnParent: RequestIdentity | undefined;
   // **One asker a turn** (`onModel`): its cards come down at its end from the asker they went up on, even where the folder
   // grew into a repo meanwhile and the repo's own asker answers from then on.
-  let asker = o.asker, closed = false;
+  let asker = o.asker, closed = false, asks = 0;
   const seated = onSandboxed(o, { sits: () => seat() === 'yours', stop: () => { inFlight?.abort(SET_TO_SANDBOX); }, unseat: () => { void session.provider.unseats?.(); } }), unheld = o.bus.subscribe((e) => { if (e.type === 'settings.changed') stopPlanChat(session.candidate.id, ctx.planChat, inFlight); });
   // A key kept, switched or forgotten (task row 109): the chat settles on a model it can run, at its next quiet moment.
   const unkeyed = refitOnKeys({ available, current: () => session.candidate.id, preferred: () => exact() ? (o.roles().front ?? null) : preferred(), keepChat, setup: { planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) }, run: (work) => lane.run(work), apply: async (fit) => { await session.provider.close(); open(session, fit.to, o.keys?.because() ?? fit.reason); } });
@@ -285,9 +285,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
   const proved = async (c: Candidate): Promise<void> => {
-    const proof = await o.answers?.(c, (said) => { if (session.candidate.id === c.id) o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${calledOf(c)} ${said}` }); });
-    // The person may have moved on while it was asked: nothing is said of a row no longer picked.
-    if (proof === undefined || proof.ok || session.candidate.id !== c.id) return;
+    const nth = asks += 1, still = (): boolean => nth === asks && session.candidate.id === c.id, proof = await o.answers?.(c, (said) => { if (still()) o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${calledOf(c)} ${said}` }); });
+    // Nothing is said of a row no longer picked, nor twice of one picked again while it was asked.
+    if (proof === undefined || proof.ok || !still()) return;
     const logins = c.signIn === undefined ? {} : await cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
     const signIn = available().some((f) => f.signIn?.command === c.signIn?.command && logins[f.id]?.signedIn === false) ? c.signIn : undefined;
     if (signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: signIn.command, args: [...signIn.args] }, alternative: null });
