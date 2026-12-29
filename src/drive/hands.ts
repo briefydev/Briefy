@@ -5,6 +5,7 @@
 import type { Result } from '../core/result.js';
 import type { Request } from './flows.js';
 import type { PlanStep, RunStep } from './plan.js';
+import type { DialogKind } from '../browser/protocol.js';
 import type { Trees } from './tree.js';
 
 /** A screen as the driver sees it after a look: the tree kept under its route, the diff from the look before,
@@ -38,6 +39,52 @@ export type Hands = {
    *  per call to the device. Hands that count nothing leave it out. */
   readonly calls?: () => number;
   readonly close: () => void;
+};
+
+/** One act of a batch. `expect` is a text the screen shows once the act worked. */
+export type ActStep = (RunStep | Extract<PlanStep, { step: 'navigate' }>) & { readonly expect?: string | undefined };
+
+/** What an act was seen to do, as facts of the screen and never a reading of them:
+ *  - `changed`, `nothing changed`: whether anything moved, focus, a field's value and a scroll included;
+ *  - `expected`: the expected text came, or stands in more places than before the act; `not as expected`: it did not;
+ *  - `held`: a press found to submit a payment field just before it, which the look it was judged on did not say;
+ *    nothing was sent;
+ *  - `failed`: the act could not be made; `sent` says whether any input had gone out;
+ *  - `unknown`: it may have run, and nothing can say so: the connection went, or the screen is drawn and lists no
+ *    element that could change. */
+export type Outcome =
+  | { readonly outcome: 'changed' | 'nothing changed' | 'expected' | 'not as expected' }
+  | { readonly outcome: 'held' | 'unknown'; readonly why: string }
+  | { readonly outcome: 'failed'; readonly why: string; readonly sent: boolean };
+
+/** What came with an act: another document or tab, which ends the batch as a dialog does; a route changed inside the
+ *  document and a file saved, which do not. */
+export type ActEvent =
+  | { readonly kind: 'page' | 'tab' | 'route'; readonly url: string }
+  | { readonly kind: 'dialog'; readonly type: DialogKind; readonly text: string }
+  | { readonly kind: 'download'; readonly name: string; readonly path?: string | undefined };
+
+/** `note`: what else the reader of the receipt needs, such as a screen still moving when the wait ended. */
+export type Receipt = Outcome & { readonly step: ActStep; readonly events: readonly ActEvent[]; readonly note?: string | undefined };
+
+/** A batch's answer. It stops at a `failed`, a `held`, a `not as expected`, a press with `nothing changed`, another
+ *  document or tab, and a dialog: the steps after the last receipt were not run. `page` is for the reader, every line
+ *  after a new document or tab and else only what changed; `look` is the same screen for the code that holds presses.
+ *  `lost` says why the hands went during the batch: the receipts still stand, and `look` is the last one read. */
+export type Acted = {
+  readonly receipts: readonly Receipt[];
+  readonly page: { readonly full: boolean; readonly lines: readonly string[] };
+  readonly look: Look;
+  readonly pictures: readonly string[];
+  readonly lost?: string | undefined;
+};
+
+/** Hands that answer each act. `basis` is the look the steps were judged on: a ref means what it meant there. An error
+ *  is a batch of which nothing was sent. */
+export type ActingHands = Hands & {
+  readonly act: (steps: readonly ActStep[], basis: Look) => Promise<Result<Acted, string>>;
+  /** `find`: only the lines that hold these words, those the cap left out among them. */
+  readonly look: (o?: { readonly find?: string | undefined }) => Promise<Result<Look, string>>;
 };
 
 /** The hands, telling `stepping` each batch before it runs. */
