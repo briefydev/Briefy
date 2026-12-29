@@ -13,9 +13,9 @@ type Ran = Pick<UsageRow, 'path' | 'workerId' | 'claimed'>;
 /** The adapter a worker's ledger row ran on: its id less the pool's count (`workers/pool.ts` names `codex-3`). */
 export const adapterOfRow = (r: Pick<Ran, 'workerId'>): string => r.workerId.replace(/-\d+$/u, '');
 
-/** A ledger row that ran on this key, by the row's own billing: a chat call of the key's family, one of its workers, or a
- *  leg of the plan's own CLI that a key paid for (`claimed`). */
-const onKey = (spec: KeySpec, u: Ran): boolean => u.path.startsWith(`${spec.family}:`) || (u.path === 'worker' && (workersOn(spec).includes(adapterOfRow(u)) || (u.claimed === true && spec.plan.adapter === adapterOfRow(u))));
+/** A ledger row that ran on this key, by the row's own billing: a chat call of the key's family, one of its workers (a
+ *  browser goal of the chat's runs on one, `chat-browse.ts`), or a leg of the plan's own CLI that a key paid for (`claimed`). */
+const onKey = (spec: KeySpec, u: Ran): boolean => u.path.startsWith(`${spec.family}:`) || ((u.path === 'worker' || u.path.startsWith('chat-browse:')) && (workersOn(spec).includes(adapterOfRow(u)) || (u.claimed === true && spec.plan.adapter === adapterOfRow(u))));
 
 /** A ledger row that billed a key of any kind: either vendor's, an installed CLI's own, or an endpoint of the developer's (S115). What the
  *  day's token line counts (`spend.ts overDay`); a plan's row, or this machine's, is none of them. */

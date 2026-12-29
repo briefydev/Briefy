@@ -25,14 +25,8 @@ export const browserToolShape = {
 
 export type BrowserInput = z.infer<z.ZodObject<typeof browserToolShape>>;
 
-/** The caller can read the required answer even if it shortens the page evidence. */
-const driveDecision = z.discriminatedUnion('kind', [
-  z.object({ decision: z.string().min(1), kind: z.literal('plan'), requiredAnswer: z.object({ steps: z.literal('array') }) }),
-  z.object({ decision: z.string().min(1), kind: z.literal('verify'), requiredAnswer: z.object({ pass: z.literal('boolean') }) }),
-]);
-export type DriveDecision = z.infer<typeof driveDecision>;
-
-/** MCP's existing text/image result, also carried by the worker's existing file relay. */
+/** MCP's existing text/image result, also carried by the worker's existing file relay. Its text is all there is: beside a
+ *  `structuredContent` a CLI may show its model that alone, and the text goes unread. */
 export const browserReplySchema = z.object({
   content: z.array(z.discriminatedUnion('type', [
     z.object({ type: z.literal('text'), text: z.string() }),
@@ -40,7 +34,6 @@ export const browserReplySchema = z.object({
   ])).min(1),
   isError: z.boolean().optional(),
   workerDrive: z.literal(true).optional(),
-  structuredContent: driveDecision.optional(),
 });
 export type BrowserReply = z.infer<typeof browserReplySchema>;
 
