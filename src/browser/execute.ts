@@ -57,7 +57,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
   let tabId = o.tabId;
   const { snapshot, whole, treeFor } = observationsOn(link, () => tabId);
   // A program stays in the tab it was started in, whichever tab the hands go on to.
-  const code = pageCode({ tab: () => tabId, debug: (at) => debugOn(link, () => at), waiting: (what) => { o.waiting?.(what); }, stopped: () => stopped(o.signal) });
+  const code = pageCode({ tab: () => tabId, debug: (at) => debugOn(link, () => at), waiting: (what) => { o.waiting?.(what); }, signal: o.signal });
   const eye = o.eye, trees = createTrees(), follow = createFollow(ears, o.tabId), said: string[] = [], pictures: string[] = [];
   // Where the tab is: the route its navigate committed, when that was heard before these hands listened — the
   // navigate's own word is the tab's URL before it went, `about:blank` on a new tab (E149, 2026-09-26).

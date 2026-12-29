@@ -2,6 +2,7 @@
 // wait for its answer ends, so its promise is kept there under a name of its own: the page is asked for that same end,
 // and the code is never run again. The name is gone once the end is read, or a while after it came.
 import { randomUUID } from 'node:crypto';
+import { withAbort } from '../core/abort.js';
 import { GOAL } from '../core/budgets.js';
 import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -13,6 +14,7 @@ const HOLD_MS = 30_000;
 const ROUND_MS = 3000;
 /** An end nobody asked for is kept in the page this long. */
 const KEPT_MS = 120_000;
+const CUT = 'the stop came before its answer';
 export const RUNNING = 'the code in the page has not ended';
 export const STILL = 'the code has not ended: it goes on in the page and may still change it';
 
@@ -88,22 +90,27 @@ export type PageCode = {
   /** Whether a program these hands started may go on in its page. */
   readonly runs: () => boolean;
 };
-/** `waiting`: told once a wait begins. */
-export const pageCode = (o: { readonly tab: () => number; readonly debug: (tabId: number) => Debug; readonly waiting: (said: string) => void; readonly stopped: () => boolean; readonly holdMs?: number }): PageCode => {
+/** `waiting`: told once a wait begins. A stop lets go of an answer at once: the program is known by its tab. */
+export const pageCode = (o: { readonly tab: () => number; readonly debug: (tabId: number) => Debug; readonly waiting: (said: string) => void; readonly signal?: AbortSignal | undefined; readonly holdMs?: number }): PageCode => {
   const { holdMs = HOLD_MS } = o, mine = new Set<string>(), tabs = new Set<number>();
+  const debugOf = (tabId: number): Debug => (...call) => withAbort(o.debug(tabId)(...call), o.signal).catch((cause: unknown) => { if (o.signal?.aborted === true) return err(CUT); throw cause; });
   /** How a program ended, waited for up to `ms`; one that is over is forgotten. */
   const endOf = async (p: Program, ms: number): Promise<End> => {
     const by = Date.now() + ms;
     let end = await asked(p, 0);
     if (end.is === 'running' && ms > 0) o.waiting(RUNNING);
-    while (end.is === 'running' && Date.now() < by && !o.stopped()) end = await asked(p, Math.min(ROUND_MS, by - Date.now()));
+    while (end.is === 'running' && Date.now() < by && o.signal?.aborted !== true) end = await asked(p, Math.min(ROUND_MS, by - Date.now()));
     if (end.is === 'ended') await forget(p);
     if (isOver(end)) drop(p.tabId, p.name);
     return end;
   };
   return {
     run: async (js) => {
-      const tabId = o.tab(), p: Program = { name: `__briefy_${randomUUID()}`, tabId, debug: o.debug(tabId) };
+      const tabId = o.tab(), p: Program = { name: `__briefy_${randomUUID()}`, tabId, debug: debugOf(tabId) };
+      // With the debugger on the tab first, the code goes out at once: let go of before that, it could start in the next goal's page.
+      const on = await o.debug(tabId)('Runtime.evaluate', { expression: '0' });
+      if (!on.ok) return on;
+      if (o.signal?.aborted === true) return err(CUT);
       mine.add(p.name);
       tabs.add(tabId);
       put(tabId, p.name, []);
@@ -122,7 +129,7 @@ export const pageCode = (o: { readonly tab: () => number; readonly debug: (tabId
       const lines: string[] = [];
       for (const tabId of new Set([...tabs, o.tab()])) {
         for (const { name, held } of leftIn.get(tabId) ?? []) {
-          const waited = !held.includes(who), end = await endOf({ name, tabId, debug: o.debug(tabId) }, waited ? holdMs : 0);
+          const waited = !held.includes(who), end = await endOf({ name, tabId, debug: debugOf(tabId) }, waited ? holdMs : 0);
           lines.push(...tellingOf(end, who, { waited }));
           // A goal that was told of it at its start need not be held for it again at its first act.
           if (end.is === 'running') put(tabId, name, who === 'goal' ? ['goal', 'act'] : [...held, who]);

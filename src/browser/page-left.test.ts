@@ -10,7 +10,8 @@ import { onOwnChrome } from '../evals/own-stand.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { UNREAD } from './act.js';
 import { openTab, type Driven } from './execute.js';
-import { TURN_STOPPED } from './read.js';
+import { RUNNING } from './page-code.js';
+import { stopped, TURN_STOPPED } from './read.js';
 
 /** A frame whose document is long in coming holds a read of the page up for up to a second: the page leaves in it. */
 const HELD_MS = 3000, LEAVES_MS = 400;
@@ -62,24 +63,25 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
     return held([['the page left', true]]);
   };
   /** Tabs of one caller whose next answer from code is lost once `loses` was called, the program itself gone out. */
-  const cutOff = async (does: (o: { readonly open: (path: string, signal: AbortSignal) => Promise<Driven>; readonly loses: (then?: () => void) => void }) => Promise<void>): Promise<ReturnType<typeof held>> => {
-    const link = s.link(), tabs: Driven[] = [];
+  const cutOff = async (does: (o: { readonly open: (path: string, signal: AbortSignal) => Promise<Driven>; readonly loses: (then?: () => void) => void; readonly waited: readonly string[] }) => Promise<void>): Promise<ReturnType<typeof held>> => {
+    const link = s.link(), tabs: Driven[] = [], waited: string[] = [];
     let losing: (() => void) | null = null;
     const open = async (path: string, signal: AbortSignal): Promise<Driven> => {
       const tab = await openTab({ ...link, ask: (call, o) => {
         const got = link.ask(call, o), then = losing;
-        if (then === null || call.type !== 'cdp') return got;
+        if (then === null || call.type !== 'cdp' || call.params?.['awaitPromise'] !== true) return got;
         losing = null;
         then();
-        return Promise.resolve(err('the answer was lost'));
-      } }, `${f.origin}${path}`, { caller: 'cut-off', signal });
+        // A stop lets go of an answer that is still to come.
+        return stopped(signal) ? got : Promise.resolve(err('the answer was lost'));
+      } }, `${f.origin}${path}`, { caller: 'cut-off', signal, waiting: (said) => { waited.push(said); } });
       if (!tab.ok) throw new Error(tab.error);
       tabs.push(tab.value);
       return tab.value;
     };
     // The debugger is on the tab before an answer is lost.
     const first = async (path: string, signal: AbortSignal): Promise<Driven> => { const tab = await open(path, signal); if (tabs.length === 1) await made(tab, () => ({ step: 'code', js: 'return 1' })); return tab; };
-    try { await does({ open: first, loses: (then = () => undefined) => { losing = then; } }); } finally { for (const tab of tabs) tab.close(); }
+    try { await does({ open: first, waited, loses: (then = () => undefined) => { losing = then; } }); } finally { for (const tab of tabs) tab.close(); }
     return held([['the code ran once', true]]);
   };
   const arrival = { kind: 'page', url: `${f.origin}/next` };
@@ -99,13 +101,14 @@ const cases: Cases<Eyes, Shop> = (s, _chrome, f) => {
       expect(did.receipts.map((r) => [r.outcome, /^the code returned: \d+$/u.test(r.said ?? '')])).toEqual([['changed', true]]);
       expect([before, addedIn(did.look)]).toEqual([0, 1]);
     })],
-    ['code of a stopped goal, for the next goal in its tab', () => cutOff(async ({ open, loses }) => {
+    ['code of a stopped goal, for the next goal in its tab', () => cutOff(async ({ open, loses, waited }) => {
       const stop = new AbortController(), first = await open('/#one', stop.signal), basis = await seen(first);
       loses(() => { stop.abort(); });
       expect(await first.act([{ step: 'code', js: adding(HELD_MS) }], basis)).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }], lost: TURN_STOPPED } });
-      expect(first.code.runs()).toBe(true);
+      expect([first.code.runs(), waited]).toEqual([true, []]);
       const next = await open('/#two', new AbortController().signal);
       expect(next.left).toMatch(/^code that an earlier goal ran in this page has ended since: the code returned: \d+$/u);
+      expect(waited).toEqual([RUNNING]);
       expect(addedIn(await seen(next))).toBe(addedIn(basis) + 1);
       const other = await open('/next', new AbortController().signal);
       expect(other.left).toBeUndefined();

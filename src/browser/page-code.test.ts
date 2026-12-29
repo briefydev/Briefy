@@ -1,15 +1,15 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createContext, runInContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
+import { describe, expect, it, vi } from 'vitest';
 import { isRecord, type Debug } from './hand-acts.js';
 import { pageCode, RUNNING, STILL, type PageCode } from './page-code.js';
 
 const LOST = 'the browser went away';
 let tabs = 0;
 /** A page that runs what it is sent as a browser does. `loses`: how many answers never arrive, while what was sent runs on. */
-const pageOf = ({ loses = 0 }: { readonly loses?: number } = {}) => {
+const pageOf = ({ loses = 0, leaves = false }: { readonly loses?: number; /** The page moves on as an answer is lost. */ readonly leaves?: boolean } = {}) => {
   const fresh = (): Record<string, unknown> => createContext({ setTimeout, added: 0 });
   let page = fresh(), left = loses;
   const told: string[] = [];
@@ -18,8 +18,9 @@ const pageOf = ({ loses = 0 }: { readonly loses?: number } = {}) => {
       (value: unknown) => ({ result: { value } }),
       (e: unknown) => ({ exceptionDetails: { exception: { description: `Error: ${isRecord(e) ? String(e['message']) : ''}\n    at …` } } }),
     );
-    if (left > 0) {
+    if (left > 0 && params['awaitPromise'] === true) {
       left -= 1;
+      if (leaves) page = fresh();
       return err(LOST);
     }
     return ok({ result: await ran, event: null });
@@ -27,7 +28,7 @@ const pageOf = ({ loses = 0 }: { readonly loses?: number } = {}) => {
   const read = (expression: string): unknown => runInContext(expression, page);
   tabs += 1;
   const tabId = tabs;
-  const code = (holdMs: number): PageCode => pageCode({ tab: () => tabId, debug: () => debug, waiting: (said) => { told.push(said); }, stopped: () => false, holdMs });
+  const code = (holdMs: number, signal?: AbortSignal): PageCode => pageCode({ tab: () => tabId, debug: () => debug, waiting: (said) => { told.push(said); }, signal, holdMs });
   return { code, debug, told, added: () => read('added'), kept: () => read('Object.getOwnPropertyNames(globalThis).filter((n) => n.startsWith("__briefy")).length'), moves: () => { page = fresh(); } };
 };
 const adds = (ms: number, answer = 'added'): string => `await new Promise((r) => setTimeout(r, ${String(ms)})); added += 1; return ${JSON.stringify(answer)};`;
@@ -72,10 +73,8 @@ describe('code run in the page', () => {
   });
 
   it('knows nothing of a program whose page has moved on', async () => {
-    const page = pageOf({ loses: 1 }), code = page.code(SHORT_MS);
-    const ran = code.run(adds(PROGRAM_MS));
-    page.moves();
-    expect(await ran).toEqual(err(LOST));
+    const code = pageOf({ loses: 1, leaves: true }).code(SHORT_MS);
+    expect(await code.run(adds(PROGRAM_MS))).toEqual(err(LOST));
     expect(await code.since('act')).toBeNull();
   });
 
@@ -84,7 +83,7 @@ describe('code run in the page', () => {
       const left = [...errors];
       tabs += 1;
       const tabId = tabs;
-      return pageCode({ tab: () => tabId, debug: () => () => Promise.resolve(err(left.shift() ?? LOST)), waiting: () => undefined, stopped: () => false });
+      return pageCode({ tab: () => tabId, debug: () => (_method, params) => Promise.resolve(params?.['awaitPromise'] === true ? err(left.shift() ?? LOST) : ok({ result: {}, event: null })), waiting: () => undefined });
     };
     expect(await answers([LOST, 'no debugger']).run('return 1')).toEqual(err(`${LOST}, and the page could not be asked what became of it: no debugger`));
     expect(await answers([]).run('return 1')).toEqual(err(LOST));
@@ -106,6 +105,28 @@ describe('code run in the page', () => {
     const next = page.code(ANSWERS_MS);
     expect(await next.since('goal')).toBe('code that an earlier goal ran in this page has ended since: the code returned: added');
     expect([page.added(), page.kept(), next.runs(), before.runs(), await next.since('act')]).toEqual([1, 0, false, false, null]);
+  });
+
+  it('lets go of the answer at a stop, and the next goal waits for the end', async () => {
+    const page = pageOf(), stop = new AbortController(), before = page.code(ANSWERS_MS, stop.signal), ran = before.run(adds(PROGRAM_MS));
+    setTimeout(() => { stop.abort(); }, SHORT_MS);
+    expect((await ran).ok).toBe(false);
+    expect([page.added(), page.told, before.runs()]).toEqual([0, [], true]);
+    expect(await page.code(ANSWERS_MS).since('goal')).toContain('has ended since: the code returned: added');
+    expect([page.added(), page.told]).toEqual([1, [RUNNING]]);
+  });
+
+  it('sends no code once a stop came while the debugger was put on the tab', async () => {
+    const page = pageOf(), stop = new AbortController(), code = page.code(ANSWERS_MS, stop.signal), ran = code.run('added += 1');
+    stop.abort();
+    expect((await ran).ok).toBe(false);
+    expect([page.added(), page.kept(), code.runs(), await page.code(ANSWERS_MS).since('goal')]).toEqual([0, 0, false, null]);
+  });
+
+  it('sends no code to a tab the debugger cannot be on', async () => {
+    const sent = vi.fn<Debug>(() => Promise.resolve(err('another debugger is on it')));
+    const code = pageCode({ tab: () => 0, debug: () => sent, waiting: () => undefined });
+    expect([await code.run('return 1'), sent.mock.calls.length, code.runs()]).toEqual([err('another debugger is on it'), 1, false]);
   });
 
   it('holds the next goal once for a program that never ends, and forgets it with its page', async () => {
