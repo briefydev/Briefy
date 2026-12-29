@@ -11,9 +11,10 @@ import { BROWSER_WORDS } from '../browser/words.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
 import type { Flows, Kept } from './flows.js';
+import type { Took } from './took.js';
 import { TOO_LATE } from './person-wait.js';
 import { GOAL_PAYS } from './simulate.js';
-import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
+import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withDateClock, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
@@ -185,6 +186,8 @@ const outcomeOf = async (r: Rig, a: Ask = ask()): Promise<Outcome> => {
   if (!got.ok) throw new Error(got.error);
   return got.value;
 };
+/** A goal that only reads, whose planner answers the page's own act. */
+const READS = { goal: 'say what the list holds', said: 'add milk to the list and say what it holds', reads: true } as const;
 const expectUnfinished = async (r: Rig, reason: string): Promise<void> => {
   const outcome = await outcomeOf(r);
   expect(outcome.done).toBe(false);
@@ -232,13 +235,6 @@ const withDecisionWorker = async (run: (worker: WorkerDrive, outcomes: Result<st
 const expectDecisionExpired = async (outcomes: readonly Result<string, string>[]): Promise<void> => {
   await vi.advanceTimersByTimeAsync(10);
   expect(outcomes).toEqual([err('the browser decision did not answer within 10 ms')]);
-};
-
-/** Advance the goal's clock while browser and model timeout timers still run normally. */
-const withDateClock = async (run: () => Promise<void>): Promise<void> => {
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(0);
-  try { await run(); } finally { vi.useRealTimers(); }
 };
 
 /** Advance request time without changing the browser's timers, then restore the real clock. */
@@ -522,6 +518,16 @@ describe('the existing driver in its worker’s next turn', () => {
     expect(on.runs.flat().find((step) => step.step === 'type')).toMatchObject({ text: 'eggs' });
     expect(on.prompts).toHaveLength(0);
     expect(on.judged).toHaveLength(0);
+  });
+
+  it.each(['full-auto', 'manual'] as const)('makes no press that changes the page for a goal that only reads, and asks nobody, on %s', async (profile) => {
+    const reading = { step: 'click', ref: 'e1', does: 'reads' }, r = rig({ page: page(), profile: () => profile, plans: [{ steps: [reading, { step: 'click', ref: 'e2', does: 'changes' }] }] });
+    const got = await outcomeOf(r, ask(READS));
+    expect(got.done).toBe(false);
+    expect(got.why).toContain('this goal only reads');
+    expect(r.prompts[0]).toContain('This goal only reads');
+    expect(r.cards).toEqual([]);
+    expect(r.runs.flat().flatMap((step) => ('ref' in step ? [step.ref] : []))).toEqual(['e1']);
   });
 
   it('cancels pending decisions and refuses an overlapping drive without starting it', async () => {
@@ -934,6 +940,14 @@ describe('driveGoal', () => {
     expect([kept.prompts[1]?.includes('the login for this site is kept by the user'), kept.prompts[1]?.includes('never asked')]).toEqual([true, false]);
   });
 
+  it('tells the planner what earlier goals did, and reports what this one did', async () => {
+    const took: (readonly Took[])[] = [], r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'changes' }, { step: 'wait', signal: 'idle' }] }] });
+    await driveGoal({ ...r.deps, took: (made) => { took.push(made); } }, ask({ earlier: [{ what: 'click button "Send"', seen: 'expected' }] }));
+    expect(r.prompts[0]).toContain('already did this, even where the page no longer shows it. Never do it again unless this goal says so: click button "Send"');
+    expect(took[0]?.[0]?.what).toContain('"Add"');
+    expect(took[0]?.[0]?.seen).toBe('changed');
+  });
+
   it('a press declared to remove something is the person\'s on every dial and every page, their own words on its card (2026-09-24, LinkedIn)', async () => {
     const edit = ask({ goal: 'edit the list title; if it cannot be edited, delete the list', said: 'edit my list title to Groceries' });
     const press = { steps: [{ step: 'click', ref: 'e3', does: 'removes', outcome: 'every item goes' }, { step: 'wait', signal: 'idle' }] };
@@ -1332,7 +1346,8 @@ describe('driveGoal', () => {
     const r = rig({ page: page(), plans: [plan], press: true, run: (steps) => (++programs === 1 ? IGNORED : allDone(steps)) });
     const hovered = await outcomeOf(r);
     expect([hovered.done, hovered.cost.turns]).toEqual([true, 2]);
-    expect(r.asked.filter((c) => c.type === 'press' && c.box !== undefined)).toEqual([{ type: 'press', tabId: TAB, box: { x: 0, y: 0, w: 10, h: 10 }, hover: true }]);
+    // And the browser is told to let the tab go when the goal is over.
+    expect(r.asked.filter((c) => c.type === 'press')).toEqual([{ type: 'press', tabId: TAB, box: { x: 0, y: 0, w: 10, h: 10 }, hover: true }, { type: 'press', tabId: TAB }]);
     // The batch is cut after its wait; the real hover made, the wait alone runs again, then the next batch.
     expect(r.runs.map((b) => b.map((s) => s.step))).toEqual([['hover', 'wait'], ['wait'], ['click', 'wait']]);
     expect(r.cards).toEqual([]);

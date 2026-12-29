@@ -99,7 +99,7 @@ const unnamed = (refs: readonly Ref[]): readonly Ref[] => {
   const prints = new Set<string>();
   for (const r of refs) {
     const print = printOf(r);
-    if (r.name !== '' || NOT_A_CONTROL.has(r.role) || r.box.w === 0 || r.box.h === 0 || prints.has(print)) continue;
+    if (r.name !== '' || r.plain === true || NOT_A_CONTROL.has(r.role) || r.box.w === 0 || r.box.h === 0 || prints.has(print)) continue;
     prints.add(print);
     out.push(r);
     if (out.length >= EYE.refs) break;

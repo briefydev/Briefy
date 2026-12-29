@@ -1,19 +1,19 @@
 // A chat's browser goal, on a leased worker and the continuation its CLI was given at spawn (`BrowserAccess`).
 import { randomUUID } from 'node:crypto';
-import { access } from 'node:fs/promises';
 import { freeWhileAsked } from '../core/card-slot.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Semaphore } from '../core/semaphore.js';
 import { takeAloud } from '../core/slot-wait.js';
 import { TOO_LATE } from '../drive/person-wait.js';
-import { driveInSession, type DriveRoute, type WorkerDrive } from '../drive/worker.js';
+import { driveInSession, turnEnd, type DriveRoute, type TurnEnd, type WorkerDrive } from '../drive/worker.js';
 import type { Store } from '../memory/store.js';
 import { taskRequest } from '../memory/task-completion.js';
-import type { Capability, NativeRequestAuthority, SpawnOptions, WorkerAdapter, WorkerRef } from '../workers/adapter.js';
+import type { Capability, NativeRequestAuthority, SpawnOptions, WorkerAdapter, WorkerEvent, WorkerRef } from '../workers/adapter.js';
+import { EMPTY_USAGE } from '../providers/types.js';
 import type { Browsers } from '../workers/browsers.js';
-import type { Leased, Pool } from '../workers/pool.js';
-import { gitIn } from '../workers/worktree.js';
+import type { Leased, Pool } from '../workers/pool.js'; import type { GoalSessions } from '../workers/goal-session.js';
+import { dropMergedBranch } from '../workers/slots.js';
 import type { Assign, Placement } from './assign.js';
 import { ownedChatBrowse, type ChatTurn } from './chat-browse-owner.js';
 import { nativeRequestAuthority } from './native-authority.js';
@@ -27,7 +27,7 @@ export type BrowseWorkers = {
   readonly browsers: Pick<Browsers, 'accessFor' | 'close' | 'bind'>;
   readonly assign: Pick<Assign, 'rank' | 'onKey'>;
   readonly adapters: () => readonly WorkerAdapter[];
-  readonly bus: EventBus;
+  readonly bus: EventBus; /** Holds a browser goal in a session of its own, with no worker. */ readonly sessions?: GoalSessions;
   readonly channels: (ref: WorkerRef) => Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 };
 
@@ -37,9 +37,9 @@ export const browseRefusal = (c: Pick<Capability, 'id' | 'hostsTools' | 'roomOnl
   return c.hostsTools === true || c.id === 'codex' || c.id === 'codex-native' ? null : `cannot browse in ${c.id}: its tool loop cannot receive screenshots and answer drive continuations; use a worker CLI with those tools`;
 };
 
+type UsageEvent = Extract<WorkerEvent, { type: 'usage' }>;
 type ChatDeps = { readonly repo: string; readonly store: Store; readonly effort?: () => Effort | null };
-const chatStopped = (turn: ChatTurn): boolean => turn.signal?.aborted === true;
-const stopLine = 'the originating turn stopped';
+const chatStopped = (turn: ChatTurn): boolean => turn.signal?.aborted === true, stopLine = 'the originating turn stopped';
 
 /** One model chosen by the existing browse role, limited to worker transports that can see images. */
 const chatPick = (o: BrowseWorkers, id: string): Placement | undefined =>
@@ -53,34 +53,30 @@ const tuneChat = async (d: ChatDeps, lease: Leased): Promise<void> => {
   if (chosen !== null) await lease.worker.tune?.({ effort: legEffort(chosen, lease.model) });
 };
 
-/** Book worker usage against the chat; native supervision retains its separate request evidence. */
-const chatTurn = (d: ChatDeps, turn: ChatTurn, lease: Leased, nativeRequest?: NativeRequestAuthority): ((input: string) => Promise<Result<void, string>>) => {
-  let tools = 0;
-  const options = nativeRequest === undefined ? undefined : { nativeRequest };
+/** Book worker usage against the chat; native supervision retains its separate request evidence. A turn ended early that
+ *  says no usage is booked as unknown: its cache not known, which the usage report says of the whole. */
+const chatTurn = (d: ChatDeps, turn: ChatTurn, lease: Leased, o: { readonly over: TurnEnd; readonly nativeRequest: NativeRequestAuthority | undefined }): ((input: string) => Promise<Result<void, string>>) => {
+  let tools = 0, whole = false, kept: Result<void, string> = ok(undefined);
+  const { over, nativeRequest } = o, signal = turn.signal === undefined ? over.signal : AbortSignal.any([turn.signal, over.signal]);
+  const book = (event: Pick<UsageEvent, 'usage' | 'costUsd' | 'model'> & Partial<Pick<UsageEvent, 'sourceKey' | 'settlement'>>): Result<void, string> => {
+    const saved = d.store.addUsage({ taskId: null, workerId: lease.worker.id, path: `chat-browse:${turn.turnId}`, role: 'chat', ...event.usage, ...(event.sourceKey === undefined ? {} : { sourceKey: event.sourceKey }), ...(event.settlement === undefined ? {} : { settlement: event.settlement }), costUsd: event.costUsd, model: event.model ?? '', askedModel: lease.model, toolCalls: tools });
+    tools = 0; whole = event.settlement?.final !== false;
+    return kept = saved.ok ? kept : err(`cannot count chat browse usage: ${saved.error.message}`);
+  };
   return async (input) => {
     const ran = await tryCatch(async () => {
       await tuneChat(d, lease);
-      for await (const event of lease.worker.send(input, turn.signal, undefined, options)) {
-        if (event.type === 'error') return err(event.message);
+      for await (const event of lease.worker.send(input, signal, undefined, nativeRequest === undefined ? undefined : { nativeRequest })) {
+        if (event.type === 'error' && !over.ended()) return err(event.message);
         if (event.type === 'tool') tools += 1;
-        if (event.type === 'usage') {
-          const booked = d.store.addUsage({ taskId: null, workerId: lease.worker.id, path: `chat-browse:${turn.turnId}`, role: 'chat', ...event.usage, ...(event.sourceKey === undefined ? {} : { sourceKey: event.sourceKey }), ...(event.settlement === undefined ? {} : { settlement: event.settlement }), costUsd: event.costUsd, model: event.model ?? '', askedModel: lease.model, toolCalls: tools });
-          if (!booked.ok) return err(`cannot count chat browse usage: ${booked.error.message}`);
-          tools = 0;
-        }
+        const saved = event.type === 'usage' ? book(event) : ok(undefined);
+        if (!saved.ok) return saved;
       }
       return chatStopped(turn) ? err(stopLine) : ok(undefined);
     });
+    if (over.ended()) return whole ? kept : book({ usage: { ...EMPTY_USAGE, cacheKnown: false }, costUsd: 0, model: null });
     return ran.ok ? ran.value : err(ran.error.message);
   };
-};
-
-const dropChatBranch = async (lease: Leased, id: string): Promise<void> => {
-  const branch = lease.worktree.branch;
-  if (branch !== `briefy/${id}`) return;
-  if (await access(lease.worktree.path).then(() => true, () => false)) throw new Error(`chat browse branch ${branch} remains: its checkout still holds work`);
-  const removed = await gitIn(lease.worktree.repo, ['branch', '-d', branch]);
-  if (!removed.ok) throw new Error(`chat browse branch ${branch} remains: ${removed.error.message}`);
 };
 
 const releaseChat = async (o: BrowseWorkers, id: string, lease: Leased | null, policy: { readonly native: boolean }): Promise<void> => {
@@ -95,7 +91,7 @@ const releaseChat = async (o: BrowseWorkers, id: string, lease: Leased | null, p
         } finally {
           o.bus.emit({ type: 'worker.ended', taskId: id, workerId: lease.worker.id });
         }
-        await dropChatBranch(lease, id);
+        if (lease.worktree.branch === `briefy/${id}`) await dropMergedBranch(lease.worktree);
       }
     }
   });
@@ -136,12 +132,17 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
     if (drive === null || drive === undefined) return err('this browse worker cannot receive drive continuations');
     const request = requestForChat(d.store, id, lease);
     if (!request.ok) return request;
-    const result = await driveInSession(drive, () => work({ ...drive, borrowedMs }), chatTurn(d, turn, lease, request.value), turn.signal);
-    return result.ok ? result.value : result;
+    const { worker } = lease, over = turnEnd(() => worker.interrupt());
+    try {
+      const result = await driveInSession(drive, () => work({ ...drive, borrowedMs }), chatTurn(d, turn, lease, { over, nativeRequest: request.value }), { signal: turn.signal, ...(worker.capability.interruptedUsage === true ? { end: over.end } : {}) });
+      return result.ok ? result.value : result;
+    } finally { over.close(); }
   } finally {
     await releaseChat(o, id, lease, { native: pick.adapter === 'codex-native' });
   }
 };
+
+/** Held in a small session of its own where the worker's model has one: its effort is the user's choice, else low. */ const chatAlone = <T>(job: ChatJob<T>): Promise<Result<T, string>> => job.o.sessions?.takes(job.pick.adapter) !== true ? chatOnLease(job) : job.o.sessions.hold({ ...job.turn, model: job.pick.model, effort: legEffort(job.d.effort?.() ?? 'low', job.pick.model) }, job.work);
 
 /** Waits for a worker's place as `id`: null once it has one, else why it never will. The wait ends at `by`, in ms. */
 const placeFor = async ({ d, o, turn, id, pick, by }: ChatClaim & { readonly d: ChatDeps; readonly by: number | undefined }, tell: (text: string) => void): Promise<string | null> => {
@@ -158,7 +159,7 @@ const placeFor = async ({ d, o, turn, id, pick, by }: ChatClaim & { readonly d: 
 };
 
 /** A chat goal borrows the browse pool and a worker's continuation while the chat call owns its result. */
-const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pick'> & { readonly by: number | undefined }, tell: (text: string) => void): Promise<Result<T, string>> => {
+const runChat = async <T>({ d, o, turn, work, by, talks }: Omit<ChatJob<T>, 'id' | 'pick'> & { readonly by: number | undefined; readonly talks: true | undefined }, tell: (text: string) => void): Promise<Result<T, string>> => {
   if (chatStopped(turn)) return err(stopLine);
   const id = `chat-${randomUUID()}`;
   const pick = chatPick(o, id);
@@ -170,8 +171,8 @@ const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pic
   if (none !== null) return err(none);
   const unwatch = freeWhileAsked(o, slot, (card) => card.taskId === id || (card.callId !== undefined && card.callId === turn.callId));
   try {
-    const run = () => chatOnLease({ d, o, turn, id, pick, work });
-    return await (pick.adapter === 'codex-native' ? ownedChatBrowse({ ...d, bus: o.bus }, id, turn, run) : run());
+    const job = { d, o, turn, id, pick, work };
+    return await (pick.adapter === 'codex-native' ? ownedChatBrowse({ ...d, bus: o.bus }, id, turn, () => chatOnLease(job)) : talks === true ? chatAlone(job) : chatOnLease(job));
   } finally {
     unwatch();
     o.slots.release(d.repo, slot);
@@ -179,7 +180,6 @@ const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pic
 };
 
 export const chatBrowseOn = (d: ChatDeps, o: BrowseWorkers): ((turn: ChatTurn) => DriveRoute) =>
-  (turn) => (work, tell = () => undefined, callId, by) => runChat({ d, o, turn: { ...turn, ...(callId === undefined ? {} : { callId }) }, work, by }, tell);
+  (turn) => (work, tell = () => undefined, callId, { by, talks } = {}) => runChat({ d, o, turn: { ...turn, ...(callId === undefined ? {} : { callId }) }, work, by, talks }, tell);
 
-export const chatBrowseOption = (d: ChatDeps, o?: BrowseWorkers): { readonly chatDrive?: (turn: ChatTurn) => DriveRoute } =>
-  o === undefined ? {} : { chatDrive: chatBrowseOn(d, o) };
+export const chatBrowseOption = (d: ChatDeps, o?: BrowseWorkers): { readonly chatDrive?: (turn: ChatTurn) => DriveRoute } => o === undefined ? {} : { chatDrive: chatBrowseOn(d, o) };

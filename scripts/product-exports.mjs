@@ -25,6 +25,7 @@ const say = (line) => process.stdout.write(`${line}\n`);
  *  what silences findings, so a line left behind after a delete or a rename would quietly swallow every finding
  *  in whatever module is written at that path next. */
 const TEST_ONLY = {
+  'src/browser/backend-fixture.ts': 'answers for each browser by its name and keeps what it was asked, for the tests of which one a call goes to; the product drives real browsers',
   'src/workers/hook-proof-fixture.ts': 'runs a real CLI with a model and a tool server stood in, for the case that proves its hook hears each call; the product runs CLIs on their own models',
   'src/workers/pi-proof-fixture.ts': 'sets up the real Pi on a stand-in model, for the cases that prove its hook hears each call; the product opens the user\'s Pi on their own models',
   'src/workers/own-starts-fixture.ts': 'starts tasks of one repository at once as a pool does, for the cases of what such a start ends on; the product starts them through its pool',
@@ -62,6 +63,7 @@ const TEST_ONLY = {
   'src/workers/keeper-fixture.ts': 'a disposable daemon-side owner killed by the source and compiled-holder containment proof; the product uses its real daemon',
   'src/workers/home-fixture.ts': 'gives each test of a file its own Briefy home, so an answer one test file keeps there (a secret committed anyway) never reaches another; the product has one home, the person\'s',
   'src/workers/tested-fixture.ts': 'reads a route\'s tested CLI range and a version just past it, so tests need not write a range down that a recorded run widens; the product reads TESTED_ON directly',
+  'src/drive/loop-fixture.ts': 'plays a goal\'s loop on a scripted page with a scripted model; the product runs it on a real page with the user\'s model',
   'src/engine/drive-fixture.ts': 'drives the cockpit loop for a test; nothing in the product constructs one',
   'src/engine/loop-fixture.ts': 'the same, one layer down: a loop a test can step by hand',
   'src/engine/room-drive-fixture.ts': 'an agent\'s room opened in that loop, so the card tray\'s and the terminal size\'s tests open the same one; the product opens rooms from the daemon\'s events',
@@ -77,6 +79,8 @@ const TEST_ONLY = {
   'src/evals/shared/browser-hands/pages.ts': 'the pages those cases open; the product never serves them',
   'src/evals/shared/page-read/cases.ts': 'the retired E97 cases that page-world.test.ts runs; the product reads live pages',
   'src/evals/shared/page-read/pages.ts': 'the pages those cases open; the product never serves them',
+  'src/evals/shared/practice/pages.ts': 'the pages practice-pages.test.ts drives a goal on; the product never serves them',
+  'src/evals/shared/practice/plays.ts': 'what the scripted model of that test answers on each page; the product asks a real one',
   'src/evals/shared/capture-oracle.ts': 'compares a recorded room screen step by step for room-terminal.test.ts; the product draws live rooms',
   'src/evals/shared/cockpit-stand.ts': 'mounts the cockpit for the anchor and chat-scroll tests; the product mounts it on a real terminal',
   'src/evals/shared/hook-contracts.ts': 'asks the installed CLI which hooks it trusts, for codex-hooks.test.ts; the product reads that answer as it starts a worker',

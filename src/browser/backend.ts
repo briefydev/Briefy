@@ -19,17 +19,24 @@ import type { BrowserDeps, BrowserLink } from '../clients/browser.js';
 import type { Config } from '../core/config.js';
 import { NO_CHROME, type OwnChrome } from './backend-chrome.js';
 import type { Answer, Asked, Fact } from './protocol.js';
-import { linkVersion } from './link-version.js';
+import { linkVersion, workIn, workOver } from './link-version.js';
+import type { Connection } from './older.js';
+import { onTab, tieOn, type AskOptions, type TabCall } from './tied.js';
 
 /** What every backend implements: the calls, and the facts. */
 export type Backend = {
-  readonly ask: (call: Asked, o?: { readonly extraMs?: number }) => Promise<Result<Answer, string>>;
+  readonly ask: (call: Asked, o?: AskOptions) => Promise<Result<Answer, string>>;
   readonly onFact: (l: (tabId: number, fact: Fact, frame?: number) => void) => () => void;
   /** Detach temporary browser control after a turn, including a cancelled one; never selects or opens a browser. */
   readonly release?: (tabId: number) => Promise<void>;
   /** Where the last call ran, for the line that says so: '' in the user's own browser through the extension,
    *  else the words. A backend that is one Chrome and nothing else — the link itself, a test's — has no word to say. */
   readonly where?: () => string;
+  /** The browser this caller's calls go to now, where its extension is too old to say what an act changed; null where
+   *  it can. A backend that is one Chrome and nothing else leaves it out. */
+  readonly older?: () => Promise<Result<Connection | null, string>>;
+  /** How long calls waited for a browser that went away, so far: no time of the work's own. */
+  readonly awayMs?: () => number;
 };
 
 /** The caller's question with options: a worker's ask channel, the front's question — or none, for a caller with
@@ -53,12 +60,14 @@ export type BackendDeps = Pick<BrowserDeps, 'config' | 'save'> & {
   readonly own: OwnChrome | null;
   /** The person's browser through its door; null in a process that keeps none. */
   readonly door: DoorDeps | null;
+  /** How long a browser that went away is waited for; a test's own. */
+  readonly backMs?: number;
 };
 
 /** Who the caller is: the question it can ask (which of two connected browsers), and the dial it is on. `present`:
  *  somebody typed the line this call serves, so the own window is headed for them on every dial, full-auto too:
  *  headless, they could not sign in by hand. `signal`: the caller's stop — a wait gives up on it. */
-export type Caller = { readonly choose: Choose | null; readonly profile: (() => Profile) | null; readonly present?: boolean; readonly signal?: AbortSignal };
+export type Caller = { readonly choose: Choose | null; readonly profile: (() => Profile) | null; readonly present?: boolean; readonly signal?: AbortSignal; /** Told while a browser that went away is waited for, and once it is back. */ readonly waiting?: ((said: string) => void) | undefined };
 
 /** The three doors, as `config.json` keeps one. */
 export type Door = Exclude<Config['browser']['always'], ''>;
@@ -133,10 +142,10 @@ const backendsOn = (d: BackendDeps): Backends => {
   };
   /** The own Chrome, for a caller allowed it. */
   const ownChrome = (): Result<OwnChrome, string> => (d.own === null ? err(NO_CHROME) : ok(d.own));
-  type Picked = { readonly ask: Backend['ask']; readonly at: string; readonly release?: Backend['release'] };
+  type Picked = { readonly ask: Backend['ask']; readonly at: string; readonly older?: Connection | null; readonly release?: Backend['release'] };
   const fromExtension = (ext: BrowserLink): Picked => {
-    const version = linkVersion();
-    return { ask: ext.ask, at: '', release: async (tabId) => {
+    const version = linkVersion(), on = ext.connection();
+    return { ask: ext.ask, at: '', older: on?.acts === false ? on : null, release: async (tabId) => {
       // A tab number from an earlier connection must never address its replacement.
       if (version === linkVersion()) await ext.ask({ type: 'press', tabId });
     } };
@@ -199,6 +208,19 @@ const backendsOn = (d: BackendDeps): Backends => {
       let where = '';
       let release: Backend['release'];
       const stopped = (): boolean => caller.signal?.aborted === true;
+      const tie = tieOn({ link: d.extension, say: (said) => caller.waiting?.(said), signal: caller.signal, backMs: d.backMs, returned: () => { const ext = d.extension(); release = ext === null ? undefined : fromExtension(ext).release; } });
+      const tied = async (call: TabCall, o: AskOptions): Promise<Result<Answer, string>> => {
+        if (call.type === 'snapshot') workIn(call.tabId);
+        const got = await tie.ask(call, o);
+        return stopped() ? err(STOPPED) : got;
+      };
+      /** A tab the caller got by its name: where it is, and that work goes on in it. */
+      const opened = (call: Asked, got: Result<Answer, string>, from: Picked): void => {
+        if (call.type !== 'navigate' || !got.ok || got.value.of !== 'navigate') return;
+        if (from.at !== '') { tie.end(); return; }
+        tie.begin();
+        workIn(got.value.tabId, call.caller);
+      };
       /** The hands for one call: the extension, the door, or the own Chrome — and where that is, for the line. */
       const pick = async (): Promise<Result<Picked, string>> => {
         // A door the person kept is their word, used even while the extension is connected (2026-12-12): the settings
@@ -222,15 +244,22 @@ const backendsOn = (d: BackendDeps): Backends => {
           if (stopped()) return err(STOPPED);
           // A tab's number is one browser's own, so only a close by caller is asked of them all.
           if (call.type === 'close' && call.tabId === undefined) return shut(call);
+          if (tie.holds() && onTab(call)) return tied(call, o);
           const picked = await pick();
           if (stopped()) return err(STOPPED);
           if (!picked.ok) return picked;
           where = picked.value.at;
           release = picked.value.release;
-          return picked.value.ask(call, o);
+          const got = await picked.value.ask(call, o);
+          opened(call, got, picked.value);
+          return got;
         },
         // A no-box press only releases the extension's debugger. CDP backends have nothing to release.
-        release: async (tabId) => { await release?.(tabId); },
+        release: async (tabId) => {
+          workOver(tabId);
+          await release?.(tabId);
+        },
+        awayMs: tie.ms,
         onFact: (l) => {
           const offs = [d.extension()?.onFact(l), d.door?.chrome.onFact(l), d.own?.onFact(l)];
           return () => {
@@ -238,6 +267,11 @@ const backendsOn = (d: BackendDeps): Backends => {
           };
         },
         where: () => where,
+        older: async () => {
+          if (stopped()) return err(STOPPED);
+          const picked = await pick();
+          return picked.ok ? ok(picked.value.older ?? null) : picked;
+        },
       };
     },
     open: async () => {

@@ -34,10 +34,9 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const HALF = 2, OPTION_MS = 2000, KEPT = new Set(['pays', 'removes']);
   /** The pointer over an element, as a page hears it (T41): over and enter, then a move at its centre. */
   const HOVER = ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'];
-  const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
   /** The mark the facts script leaves on the document when a native box is called (T40): read and cleared
    *  after every step, and the step it was set during ends the program — the batch's settle point. */
-  const BOX = 'data-briefy-box';
+  const DIALOGS = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]', BOX = 'data-briefy-box';
 
 
   const facts: Fact[] = [];
@@ -67,12 +66,12 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const mirror = (): Mirror | null => {
     const call = markOf(MIRROR, ['elementOf', 'find', 'coverOf', 'changed']);
     const guard = (v: unknown): Guard | null => isRecord(v) && Object.values(v).every((x) => typeof x === 'string') ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) : null;
-    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), heirOf: (n) => (n.observation === undefined || KEPT.has(n.does ?? '') ? null : asElement(call('heirOf', [n.ref, n.observation]))), find: (role, name) => { const v = call('find', [role, name]); return asElement(v) ?? { same: isRecord(v) && v['same'] === true, said: isRecord(v) ? asLine(v['said']) ?? '' : '' }; }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])), scrolled: (dir) => asLine(call('scrolled', [dir])) };
+    return call === null ? null : { nameOf: (el) => asLine(call('nameOf', [el])) ?? '', currentGuard: (el) => guard(call('currentGuard', [el])), elementOf: (ref) => asElement(call('elementOf', [ref])), heirOf: (n) => (n.observation === undefined || KEPT.has(n.does ?? '') ? null : asElement(call('heirOf', [n.ref, n.observation]))), replaced: (n) => n.observation !== undefined && KEPT.has(n.does ?? '') && call('tookOver', [n.ref, n.observation]) === true, find: (role, name) => { const v = call('find', [role, name]); return asElement(v) ?? { same: isRecord(v) && v['same'] === true, said: isRecord(v) ? asLine(v['said']) ?? '' : '' }; }, coverOf: (el) => asLine(call('coverOf', [el])), changed: (ref, el, observation) => asLine(call('changed', [ref, el, observation])) };
   };
   const settle = (): Settle | null => {
-    const call = markOf(SETTLE, ['acting', 'settled', 'quiet']);
+    const call = markOf(SETTLE, ['acting', 'acted', 'placed', 'scrolled', 'settled', 'quiet']);
     const word = async (v: unknown): Promise<string | null> => { const said: unknown = await v; return typeof said === 'string' ? said : null; };
-    return call === null ? null : { acting: () => { call('acting', []); }, settled: (ms) => word(call('settled', [ms])), quiet: (ms) => word(call('quiet', [ms])) };
+    return call === null ? null : { acting: (step) => { call('acting', [step]); }, acted: (step) => { call('acted', [step]); }, placed: (el) => { call('placed', [el]); }, scrolled: (dir) => asLine(call('scrolled', [dir])), settled: (ms) => word(call('settled', [ms])), quiet: (ms) => word(call('quiet', [ms])) };
   };
   const typing = (): Typing | null => {
     const call = markOf(TYPING, ['text', 'key', 'inDialog', 'keysGo']);
@@ -85,7 +84,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   /** The element a step's ref names, while the page still has it — and, for an act on it, while it still means
    *  what the snapshot listed (T46): one that means something else now is nobody's, and the error says what moved. */
   const byRef = (ref: string, m: Mirror, o: { readonly guarded: boolean }, { observation, ...n }: Named): Found | null => {
-    const el = m.elementOf(ref) ?? m.heirOf({ ...n, ref, observation });
+    const el = m.replaced({ ...n, ref, observation }) ? null : m.elementOf(ref) ?? m.heirOf({ ...n, ref, observation });
     if (el === null && observation !== undefined) return { el: null, error: `${ref}${CHANGED}the original target is no longer in this document` };
     const moved = el === null || (!o.guarded && observation === undefined) ? null : m.changed(ref, el, observation);
     if (moved !== null) return { el: null, error: `${ref}${CHANGED}${moved}` };
@@ -126,26 +125,36 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     return null;
   };
 
-  /** What a click asks for when the page is known to ignore one (T6 row 3): the element's box, so the daemon
-   *  can have the browser itself press there. Told apart from every other failure by this word. */
-  const UNTRUSTED = 'the page ignored the click';
   /** On a door where every press is the browser's own (T44), a click is not made by script at all: said so, and
    *  the daemon presses it — and the next one, and the next. */
   const REAL = "the click is the browser's to make";
   /** Where that press goes (T44): the element's box once scrolled into view — the snapshot's is from before the
    *  scroll — read as the mirror reads one. */
   let realBox: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null = null;
+  /** Whether this program's presses are the browser's, as on such a door or where the daemon asked; and whether the step
+   *  under way has sent its input, or part of it. */
+  let real = trust.real, sent = false;
+  const wasSent = (): boolean => sent;
   const boxNow = (el: Element): typeof realBox => {
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
   };
   /** A click refused because something is over the element (T37): the word the ladder reads (`drive/heal.ts`). */
   const COVERED = ' is covered by ';
+  const brought = (el: Element): void => { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); settle()?.placed(el); };
+  /** Why the script puts no pointer on an element, brought into view first: something covers it, or the press is the
+   *  browser's, at the box kept here; a site known to refuse a script's click is not clicked by script at all. */
+  const unmade = (n: Named, { el, m }: Extract<Found, { error: null }>): string | null => {
+    brought(el);
+    const cover = m.coverOf(el);
+    if (cover === null && real) realBox = boxNow(el);
+    return cover !== null ? `${say(n)}${COVERED}${cover}` : real ? REAL : null;
+  };
   /** The last click this program made and what the page had done up to it: which step it was, how much had
    *  moved, how many facts had arrived. What a *later* failure is read against — a click is never judged on
    *  its own, because a page that answers a press in three hundred milliseconds looks exactly like a page
    *  that refused it in one, and pressing again for real would be a second press nobody asked for. */
-  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number } | null = null;
+  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number; /** Nothing pressed: made for real with no failure after it. */ readonly over?: true } | null = null;
   /** The facts that are a page's answer to something: an `idle` or a `loaded` says only that nothing is. */
   const answered = (): number => facts.filter((f) => f.kind !== 'idle' && f.kind !== 'loaded').length;
   /** Everything the page has changed since the runner was installed: one observer, counted, so a click can be
@@ -167,14 +176,8 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     const found = targetOf(n);
     if (found.el === null) return found.error;
     if (found.el.matches(':disabled') || found.el.getAttribute('aria-disabled') === 'true') return `${say(n)} is disabled`;
-    found.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    const cover = found.m.coverOf(found.el);
-    if (cover !== null) return `${say(n)}${COVERED}${cover}`;
-    // A site known to refuse a script's click is not clicked by script at all: the daemon presses for real.
-    if (trust.real) {
-      realBox = boxNow(found.el);
-      return REAL;
-    }
+    const off = unmade(n, found);
+    if (off !== null) return off;
     lastPress = editable(found.el) ? null : { index: at, moved: movedNow(), facts: answered() };
     return press(found.el);
   };
@@ -192,6 +195,9 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     return el !== null && editable(el) && (typing()?.inDialog(el) ?? null) !== null ? null : first;
   };
 
+  /** The click or hover right before the end or the failure. With no failure only a hover is asked about: a second one
+   *  presses nothing twice. A covered element explains its own failure, so the click before it is not made again. */
+  const pressBefore = (error: string, done: number): typeof lastPress => (lastPress?.index === done - 1 && !error.includes(COVERED) && (error !== '' || lastPress.over === true) ? lastPress : null);
   /** The click this program made that the page never answered, when the failure points straight at it (T6
    *  row 3): the step that failed is the one right after the click, and between them the page changed nothing
    *  and fetched nothing — after one last `trustMs` of grace, which is paid only by a program already
@@ -199,9 +205,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
    *  made for. */
   const ignored = async (error: string, done: number): Promise<{ readonly untrusted?: number; readonly real?: boolean; readonly box?: NonNullable<typeof realBox> }> => {
     if (error === REAL) return { untrusted: done, real: true, ...(realBox === null ? {} : { box: realBox }) };
-    if (error === UNTRUSTED) return { untrusted: done };
-    // A covered element explains its own failure: the click before it is not the one to press again.
-    const p = lastPress?.index === done - 1 && !error.includes(COVERED) ? lastPress : null;
+    const p = pressBefore(error, done);
     if (p === null) return {};
     await sleep(trust.ms);
     return movedNow() === p.moved && answered() === p.facts ? { untrusted: p.index } : {};
@@ -218,7 +222,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     if (el.matches(':disabled') || (isField(el) && el.readOnly)) return `${say(n)} cannot be typed into`;
     const t = typing();
     if (t === null) return 'the typing script is not in this page';
-    el.scrollIntoView({ block: 'center' });
+    brought(el);
     el.focus();
     await t.text(el, text);
     return null;
@@ -239,23 +243,19 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const hover = (n: Named, at: number): string | null => {
     const found = targetOf(n);
     if (found.el === null) return found.error;
-    found.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    const cover = found.m.coverOf(found.el);
-    if (cover !== null) return `${say(n)}${COVERED}${cover}`;
-    if (trust.real) {
-      realBox = boxNow(found.el);
-      return REAL;
-    }
-    lastPress = { index: at, moved: movedNow(), facts: answered() };
+    const off = unmade(n, found);
+    if (off !== null) return off;
+    lastPress = { index: at, moved: movedNow(), facts: answered(), over: true };
     for (const type of HOVER) mouse(found.el, type);
     return null;
   };
 
   const scroll = (n: Named, dir: 'up' | 'down' | undefined): string | null => {
-    const m = mirror();
-    if (n.ref === undefined && n.name === undefined) return m === null ? 'scroll: the page is not read yet' : m.scrolled(dir);
+    const page = settle();
+    if (n.ref === undefined && n.name === undefined) return page === null ? 'scroll: the page is not read yet' : page.scrolled(dir);
     const found = targetOf(n, { guarded: false });
     if (found.el === null) return found.error;
+    page?.placed(found.el);
     found.el.scrollIntoView({ block: 'center', behavior: 'instant' });
     return null;
   };
@@ -265,7 +265,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     if (n.ref === undefined) return 'ARIA selection needs an observed control ref';
     const input = markOf(TYPING, ['select']);
     if (input === null || found.m.currentGuard(found.el) === null) return 'ARIA selection helpers are unavailable; reload this page';
-    const result: unknown = await input('select', [found.el, value, { mirror: found.m, original: () => targetOf(n).error, same: () => found.m.elementOf(n.ref ?? '') === found.el, press, ms: OPTION_MS }]);
+    const result: unknown = await input('select', [found.el, value, { mirror: found.m, original: () => targetOf(n).error, same: () => found.m.elementOf(n.ref ?? '') === found.el, press: (el: Element) => { sent = true; press(el); }, ms: OPTION_MS }]);
     return typeof result === 'string' || result === null ? result : 'ARIA selection returned no result';
   };
   /** An option by its words or its value; ARIA choices stay inside their observed combobox. */
@@ -337,17 +337,17 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     });
   /** The settle script's word (T45): `idle` by the frame rule, `quiet` by the old one. */
   const untilSettled = (how: 'settled' | 'quiet', ms: number): Promise<string | null> => settle()?.[how](ms) ?? Promise.resolve('the settle script is not in this page');
+  const idled = (after: string | undefined, ms: number): Promise<string | null> => { if (after !== undefined) settle()?.acted(after); return untilSettled('settled', ms); };
   /** `since` is where the facts stood before the last act: a route the act caused counts for the wait after it. A
    *  named route the page is on already holds too (T44): the press that took it there was the daemon's, between
    *  programs — the browser's own click on a door where every press is — so its route fact predates this one. */
   const wait = (w: Extract<Step, { step: 'wait' }>, since: number): Promise<string | null> => {
-    const ms = w.timeoutMs ?? waitMs;
-    const value = w.value ?? '';
+    const ms = w.timeoutMs ?? waitMs, value = w.value ?? '';
     switch (w.signal) {
       case 'route':
         return until(() => (value !== '' && location.href.includes(value)) || facts.slice(since).some((f) => f.kind === 'route' && f.data.url.includes(value)), ms, `a route${value === '' ? '' : ` to ${value}`}`);
       case 'idle':
-        return untilSettled('settled', ms);
+        return idled(w.after, ms);
       case 'quiet':
         return untilSettled('quiet', ms);
       case 'selector':
@@ -388,24 +388,26 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   const run = async (steps: readonly Step[], observations: unknown): Promise<Answer> => {
     const from = facts.length;
     let since = from, done = 0;
-    boxed();
+    lastPress = null; boxed();
     for (const s of steps) {
       const { step, changed } = preflight(s, observations);
       if (changed !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${changed}`, facts: facts.slice(from), needsObservation: true };
       // Said before the step, so the worker knows which one left the page when this runner goes with it.
       void chrome.runtime.sendMessage({ type: 'stepped', done }).catch(() => undefined);
-      if (s.step !== 'wait' && s.step !== 'expect') { settle()?.acting(); since = facts.length; }
+      if (s.step !== 'wait' && s.step !== 'expect') { settle()?.acting(s.step); since = facts.length; }
+      sent = false;
       const error = await act(step, since, done);
-      if (error !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${error}`, facts: facts.slice(from), ...(await ignored(error, done)) };
+      if (error !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${error}`, facts: facts.slice(from), ...(wasSent() ? { sent: true } : {}), ...(await ignored(error, done)) };
       done += 1;
       // A native box opened during the step (T40 row 4): the program ends here, and the batch with it.
       if (boxed()) break;
     }
-    return { of: 'run', done, error: '', facts: facts.slice(from) };
+    return { of: 'run', done, error: '', facts: facts.slice(from), ...(await ignored('', done)) };
   };
 
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (a: Answer) => void) => {
     if (!isRecord(m) || m['type'] !== 'run' || !Array.isArray(m['steps'])) return false;
+    real = trust.real || m['real'] === true;
     void run(m['steps'].filter(isStep), m['observations']).then(sendResponse);
     return true;
   });

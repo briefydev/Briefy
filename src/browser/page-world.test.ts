@@ -2,12 +2,13 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NUMBERS, type Fact } from './protocol.js';
+import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
 import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { Look } from '../drive/hands.js';
-import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs } from '../evals/browser-stand.js';
+import type { Acted, ActingHands, ActStep, FullLook, Look } from '../drive/hands.js';
+import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs, type Cases } from '../evals/browser-stand.js';
+import { onOwnChrome } from '../evals/own-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
 import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
 import { serveApp } from '../evals/app-fixture.js';
@@ -19,6 +20,7 @@ import { serveFixture } from '../evals/shared/page-read/pages.js';
 import type { Client } from '../ui/client.js';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { openTab, type Driven } from './execute.js';
 import { readPage } from './read.js';
 import { ORDINARY_PAGES } from './payment-fixture.js';
 
@@ -89,6 +91,8 @@ const linksPage = fixturePage('Links', `<main><p><a href="data:text/plain,${'x'.
 <pre>Index\n\n${Array.from({ length: FILES }, (_, i) => `<a href="/f${String(i)}">f${String(i)}</a>  ${String(i)} KB`).join('\n')}</pre></main>`);
 const LONG = 'word '.repeat(5000).trim();
 const SETTLE_MS = 10_000;
+/** A tab the extension woke keeps the debugger for a while after its goal. */
+const BAR_MS = 25_000;
 /** How far, of 255 on average, a PNG icon may be from `icon.svg` as the browser draws it. */
 const ICON_EDGES = 6;
 
@@ -615,6 +619,9 @@ onHost('descendant names preserve content order, composed children and stale-cli
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(3);
         expect(await pressOwn()).toMatchObject({ ok: true, value: { done: 1 } });
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
+        // The control goes by the old one's ref from then on, and is still not the one the user's word was for.
+        for (const does of ['pays', 'removes'] as const) expect(ranError(await pressOwn({ does }))).toContain('original target is no longer in this document');
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
         await drawnAgain("const twin = next.cloneNode(true); twin.id = 'twin'; next.after(twin);");
         expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
         await drawnAgain("document.querySelector('#twin').remove(); next.setAttribute('aria-label', 'Another label');");
@@ -625,7 +632,7 @@ onHost('descendant names preserve content order, composed children and stale-cli
         expect(ranError(await pressOwn())).toContain('original target is no longer in this document');
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(4);
         // Expiry is bounded and safe, even when the original target's words have not changed.
-        for (let read = 0; read < 32; read += 1) expect((await tab.look()).ok).toBe(true);
+        for (let read = 0; read < 128; read += 1) expect((await tab.look()).ok).toBe(true);
         const expired = await tab.run([{ step: 'click', ref: named('ordered').ref }], initial.value);
         expect(expired).toMatchObject({ ok: true, value: { done: 0 } });
         expect(ranError(expired)).toContain('original observation is missing, expired, or belongs to another document');
@@ -668,6 +675,7 @@ customElements.define('x-pay', class extends HTMLElement { constructor() { super
 const plainCheckout = fixturePage('Plain checkout', '<main><form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form><a href="/home">Home</a></main>');
 const looseCheckout = fixturePage('Loose checkout', '<main><input autocomplete="cc-number" aria-label="Card"><button>Pay</button></main>');
 const looseFrame = fixturePage('Loose frame', '<main><div><iframe src="/card" title="Provider"></iframe></div><div role="button" tabindex="0">Pay by frame</div></main>');
+const hiddenFrame = (src: string): string => fixturePage('Hidden frame', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false">Round trip</div><button>Search</button></main>`);
 const looseShut = fixturePage('Loose shut frame', '<main><div><iframe src="http://127.0.0.1:9/" title="Shut"></iframe></div><button>Pay by shut frame</button></main>');
 const ownedCheckout = fixturePage('Owned checkout', '<main><form id="kept"><button>Pay by card</button></form><input form="kept" autocomplete="cc-number" aria-label="Card"><form><input autocomplete="cc-exp" aria-label="Expiry"><button>Renew</button></form><button>Help</button></main>');
 // A card form that shows no submit control is sent from outside it; one hidden for the Enter key alone is no control a
@@ -696,7 +704,7 @@ const mirrorAlone = async (chrome: Parameters<typeof attachTab>[0], url: string,
   };
   const shim = 'const asked = []; globalThis.chrome = { runtime: { onMessage: { addListener: (l) => { asked.push(l); } }, sendMessage: () => Promise.resolve() } };';
   const payment = o.payment ? `(${await source('content-payment.js', 'installPayment')})(${JSON.stringify(NUMBERS.paymentField)}, ${JSON.stringify(NUMBERS.noPay)});` : '';
-  const scripts = `(${await source('content-tree.js', 'installTree')})(); (${await source('content-guards.js', 'installGuards')})(); ${payment} (${await source('content-mirror.js', 'installMirror')})(${String(NUMBERS.snapshotRefs)}, ${String(NUMBERS.snapshotChars)});`;
+  const scripts = `(${await source('content-tree.js', 'installTree')})(); (${await source('content-guards.js', 'installGuards')})(); ${payment} (${await source('content-plain.js', 'installPlain')})(); (${await source('content-mirror.js', 'installMirror')})(${String(NUMBERS.snapshotRefs)}, ${String(NUMBERS.snapshotChars)});`;
   const read = "let said = null; for (const l of asked) l({ type: 'snapshot' }, {}, (a) => { said = a; }); return { payment: said.payment === true, presses: said.refs.filter((r) => r.role === 'button').map((r) => [r.name, r.pays === true]) };";
   const tree = await chrome.cdp.call('Page.getFrameTree', {}, page.sessionId);
   const frameId: unknown = Reflect.get(Object(Reflect.get(Object(tree['frameTree']), 'frame')), 'id');
@@ -706,7 +714,7 @@ const mirrorAlone = async (chrome: Parameters<typeof attachTab>[0], url: string,
 };
 
 onHost('a press pays where its form or the frames inside it hold a payment field, and with no form where any that shows does', async () => {
-  const routes = { '/': checkoutPage, '/plain-checkout': plainCheckout, '/loose': looseCheckout, '/loose-frame': looseFrame, '/loose-shut': looseShut, '/owned': ownedCheckout, '/outside': outsidePay, '/enter-only': enterOnly, '/hidden-form': hiddenForm, '/loose-plain': loosePlain, '/component-plain': inComponent('/plain'), '/component-card': inComponent('/card'), '/written-plain': written('<input autocomplete="email">'), '/written-card': written('<input autocomplete="cc-number">'), '/extension-frame': extensionFrame, '/framed-form': framedForm, '/shut-form': shutForm, ...Object.fromEntries(ORDINARY_PAGES.map(({ page, body }, i) => [`/ordinary-${String(i)}`, fixturePage(page, body)])), '/no-frame': fixturePage('No frame', '<main><button>Continue</button></main>'), '/card': fixturePage('Card', '<input autocomplete="section-pay cc-csc" aria-label="CVC">'), '/plain': fixturePage('Plain', '<input autocomplete="email" aria-label="Email">') };
+  const routes = { '/': checkoutPage, '/plain-checkout': plainCheckout, '/loose': looseCheckout, '/loose-frame': looseFrame, '/loose-shut': looseShut, '/hidden-plain': hiddenFrame('/plain'), '/hidden-card': hiddenFrame('/card'), '/hidden-shut': hiddenFrame('http://127.0.0.1:9/'), '/owned': ownedCheckout, '/outside': outsidePay, '/enter-only': enterOnly, '/hidden-form': hiddenForm, '/loose-plain': loosePlain, '/component-plain': inComponent('/plain'), '/component-card': inComponent('/card'), '/written-plain': written('<input autocomplete="email">'), '/written-card': written('<input autocomplete="cc-number">'), '/extension-frame': extensionFrame, '/framed-form': framedForm, '/shut-form': shutForm, ...Object.fromEntries(ORDINARY_PAGES.map(({ page, body }, i) => [`/ordinary-${String(i)}`, fixturePage(page, body)])), '/no-frame': fixturePage('No frame', '<main><button>Continue</button></main>'), '/card': fixturePage('Card', '<input autocomplete="section-pay cc-csc" aria-label="CVC">'), '/plain': fixturePage('Plain', '<input autocomplete="email" aria-label="Email">') };
   const groups = await onStand('page-payment', () => serveApp({ routes }), (s, chrome, f) => [
     ['payment', async () => {
       const paid = async (path: string, listed = (role: string): boolean => role === 'button' || role === 'link'): Promise<readonly (readonly [string, boolean])[]> => {
@@ -724,6 +732,11 @@ onHost('a press pays where its form or the frames inside it hold a payment field
       expect(await paid('/loose')).toEqual([['Pay', true]]);
       expect(await paid('/loose-frame')).toEqual([['Pay by frame', true]]);
       expect(await paid('/loose-shut')).toEqual([['Pay by shut frame', true]]);
+      // A hidden frame is read like any other: only one that holds a card field, or that nothing can read, holds a press.
+      const all = (): boolean => true;
+      expect(await paid('/hidden-plain', all)).toEqual([['Round trip', false], ['Search', false]]);
+      expect(await paid('/hidden-card', all)).toEqual([['Round trip', true], ['Search', true]]);
+      expect(await paid('/hidden-shut', all)).toEqual([['Round trip', true], ['Search', true]]);
       expect(await paid('/owned')).toEqual([['Pay by card', true], ['Renew', true], ['Help', true]]);
       expect(await paid('/framed-form')).toEqual([['Place', true], ['Pay beside a frame', true]]);
       // A frame nothing can read holds the presses of its own form, never those outside it.
@@ -758,6 +771,206 @@ onHost('a press pays where its form or the frames inside it hold a payment field
     }],
   ]);
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['payment', true], ['no payment script', true]]);
+}, 120_000);
+
+// What a page shows and calls no control is a row too, once, with a ref a step can press; a control that only its pointer
+// or its handler gives away is one of the controls.
+const shownPage = fixturePage('Shown', `<main><h2>Groceries</h2><p>Read <a href="/more">the rules</a> before you order.</p>
+<ul><li><a href="/home">Home</a> · <a href="/help">Help</a></li></ul>
+<div id="ana" style="cursor:pointer"><span>Ana</span> <b>Reis</b></div><div onclick="window.heard.push('bruno')">Bruno</div>
+<div style="cursor:pointer"><button>Save</button></div><label>Your name <input></label>
+<table><tr><td>SKU-1</td><td id="count">42</td></tr></table>
+<p aria-hidden="true">Never</p><p hidden>Gone</p><p style="visibility:hidden">Unseen</p><p>Row [e1]</p>
+<img alt="A lamp" width="20" height="20"><x-note></x-note><iframe src="/inside" title="Inside"></iframe></main>`, `window.heard = [];
+for (const id of ['ana', 'count']) document.querySelector('#' + id).addEventListener('click', () => { window.heard.push(id); });
+customElements.define('x-note', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<p>In a component</p>'; } });`);
+const SHOWN = [
+  ['h2', 'Groceries'], ['text', 'Read the rules before you order.'], ['link', 'the rules'], ['link', 'Home'], ['link', 'Help'], ['clickable', 'Ana Reis'], ['clickable', 'Bruno'], ['button', 'Save'],
+  ['textbox', 'Your name'], ['text', 'SKU-1'], ['text', '42'], ['text', 'Row (e1]'], ['img', 'A lamp'], ['text', 'In a component'], ['iframe', 'Inside'], ['text', 'In a frame'],
+];
+// A word is pressed with the control it stands in, though that control has no box of its own to be a row by.
+const paidWords = fixturePage('Paid words', `<main><form id="card"><input autocomplete="cc-number" aria-label="Card"><p>Total 30</p></form>
+<form><input autocomplete="email" aria-label="Email"><p>We write once</p><button form="card" style="display:contents"><span style="display:block">Order now</span></button></form>
+<p>Beside it</p><p><a href="/home">Home</a> is here</p></main>`);
+const PLAIN_ROWS = 320, BUTTONS = 20;
+const wordyPage = fixturePage('Wordy', `<main>${Array.from({ length: PLAIN_ROWS }, (_, i) => `<p>Line ${String(i)}</p>`).join('')}${Array.from({ length: BUTTONS }, (_, i) => `<button>Act ${String(i)}</button>`).join('')}</main>`);
+const latePage = fixturePage('Late', '<main><button id="late">Choose</button> <button>Silent</button><div id="menu" role="button" tabindex="0">Export</div><ul></ul><p id="end" style="margin-top:3000px">End</p></main>', `document.querySelector('#menu').addEventListener('mouseover', () => { setTimeout(() => { document.querySelector('#end').textContent = 'As PNG'; }, 200); }, { once: true });
+document.querySelector('#late').addEventListener('click', () => { setTimeout(() => { document.querySelector('ul').innerHTML = '<li>Lisbon</li>'; }, 700); });`);
+
+onHost('everything a page shows has a ref, what a press on it pays with is said, and a late answer is waited for', async () => {
+  const routes = { '/': shownPage, '/inside': fixturePage('Inside', '<p>In a frame</p>'), '/paid': paidWords, '/wordy': wordyPage, '/late': latePage };
+  const groups = await onStand('page-shown', () => serveApp({ routes }), (s, chrome, f) => {
+    const on = async (path: string, does: (o: Awaited<ReturnType<typeof openedFixture>>) => Promise<void>): Promise<ReturnType<typeof held>> => {
+      const opened = await openedFixture(s, chrome, `${f.origin}${path}`, path);
+      try { await does(opened); } finally { opened.tab.close(); }
+      return held([[path, true]]);
+    };
+    const refsOf = (o: Awaited<ReturnType<typeof openedFixture>>) => o.initial.value.kept.refs;
+    return [
+      ['paid', () => on('/paid', (o) => {
+        expect(refsOf(o).filter((r) => r.plain === true).map((r) => [r.name, r.pays === true])).toEqual([['Total 30', true], ['We write once', false], ['Order now', true], ['Beside it', true], ['Home is here', true]]);
+        return Promise.resolve();
+      })],
+      ['shown', () => on('/', async (o) => {
+        expect(refsOf(o).map((r) => [r.role, r.name])).toEqual(SHOWN);
+        const press = async (name: string): Promise<string> => ranError(await o.tab.run([{ step: 'click', ref: refsOf(o).find((r) => r.name === name)?.ref ?? '' }]));
+        expect([await press('42'), await press('Ana Reis')]).toEqual(['', '']);
+        expect(await evaluate(chrome, o.page, 'window.heard')).toEqual(['count', 'ana']);
+      })],
+      ['wordy', () => on('/wordy', (o) => {
+        const { refs, lines } = o.initial.value.kept;
+        expect([refs.length, refs.filter((r) => r.role === 'button').length, refs[0]?.name, lines.at(-1)]).toEqual([NUMBERS.snapshotRefs, BUTTONS, 'Line 0', `+${String(PLAIN_ROWS + BUTTONS - NUMBERS.snapshotRefs)} more`]);
+        return Promise.resolve();
+      })],
+      ['late', () => on('/late', async (o) => {
+        const idle = { step: 'wait', signal: 'idle' } as const;
+        expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Choose' }, idle]))).toBe('');
+        const after = await o.tab.look();
+        expect(after.ok ? after.value.diff.map((l) => l.replace(/ \[.*/u, '')) : after.error).toEqual(['+ text "Lisbon"']);
+        // A menu that opens a little after the pointer comes is waited for too; a scroll needs no answer.
+        expect(ranError(await o.tab.run([{ step: 'hover', role: 'button', name: 'Export' }, idle]))).toBe('');
+        const hovered = await o.tab.look();
+        expect(hovered.ok ? hovered.value.diff.filter((l) => l.includes('As PNG')).length : hovered.error).toBe(1);
+        await evaluate(chrome, o.page, `scrollTo(0, 0); window.overdue = false`);
+        await evaluate(chrome, o.page, `requestAnimationFrame(() => { addEventListener('scroll', () => { setTimeout(() => { window.overdue = true; }, ${String(ANSWER_MS)}); }, { once: true }); }); void 0`);
+        expect(ranError(await o.tab.run([{ step: 'scroll', dir: 'down' }, idle]))).toBe('');
+        expect(await evaluate(chrome, o.page, 'window.overdue')).toBe(false);
+        // A page that never answers is no failure, whatever the wait allows it.
+        expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Silent' }, { ...idle, timeoutMs: 400 }]))).toBe('');
+      })],
+    ];
+  });
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['paid', true], ['shown', true], ['wordy', true], ['late', true]]);
+}, 120_000);
+
+const rowsPage = fixturePage('Rows', '<main><div class="row"><span>11 items</span> <button>Archive</button></div><div class="row"><span>4 items</span> <button>Archive</button></div></main>');
+const menuPage = fixturePage('Menu', `<style>#menu ul { display: none; margin: 0 } #menu:hover ul { display: block }</style><main>
+<div id="menu" style="display:inline-block"><button>Export</button><ul><li><button onclick="document.querySelector('#as').textContent = 'as SVG'">As SVG</button></li></ul></div> <p id="as">not exported</p></main>`);
+const hovered = (tab: Pick<ActingHands, 'act'>, basis: FullLook): Promise<Result<Acted, string>> => tab.act([{ step: 'hover', ref: basis.kept.refs.find((r) => r.name === 'Export')?.ref ?? '' }], basis);
+/** The menu's button hovered in a tab, and the item it opened. */
+const overMenu = async (tab: Pick<ActingHands, 'act'>, basis: FullLook): Promise<{ readonly look: FullLook; readonly item: string }> => {
+  const over = await hovered(tab, basis);
+  if (!over.ok) throw new Error(over.error);
+  expect(over.value.receipts.map((r) => r.outcome)).toEqual(['changed']);
+  return { look: over.value.look, item: over.value.look.kept.refs.find((r) => r.name === 'As SVG')?.ref ?? '' };
+};
+onHost('a row is said by the words beside it, and a menu that styles open is opened with no bar left behind', async () => {
+  const groups = await onStand('page-rows', () => serveApp({ routes: { '/rows': rowsPage, '/menu': menuPage } }), (s, chrome, f) => [
+    ['rows', async () => {
+      const { tab, page } = await openedFixture(s, chrome, `${f.origin}/rows`, 'rows');
+      const near = async (): Promise<string[]> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value.kept.refs.filter((r) => r.name === 'Archive').map((r) => r.look?.near ?? ''); };
+      const read = async (): Promise<readonly string[][]> => [await near(), await evaluate(chrome, page, `document.querySelector('.row').remove()`).then(near)];
+      expect(await read().finally(() => { tab.close(); })).toEqual([['11 items', '4 items'], ['4 items']]);
+      return held([['a row is said by the words beside it now', true]]);
+    }],
+    ['menu', async () => {
+      const { tab, initial } = await openedFixture(s, chrome, `${f.origin}/menu`, 'menu');
+      try {
+        const { look, item } = await overMenu(tab, initial.value);
+        const pressed = await tab.act([{ step: 'click', ref: item, expect: 'as SVG' }], look);
+        expect(pressed.ok ? pressed.value.receipts.map((r) => r.outcome) : pressed.error).toEqual(['expected']);
+        return held([['a menu that styles open is opened and used', true]]);
+      } finally { tab.close(); }
+    }],
+    // The browser's own pointer holds the tab's debugger, and shows its bar, for as long as the goal lasts.
+    ['bar', async () => {
+      const worker = await attachWorker(chrome);
+      if (worker === null) throw new Error('the extension has no worker to ask');
+      const isOn = (tabId: number): Promise<unknown> => evaluate(chrome, worker, `chrome.debugger.sendCommand({ tabId: ${String(tabId)} }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false)`);
+      const endings: Readonly<Record<string, (tab: Driven, stop: AbortController, look: FullLook) => Promise<unknown>>> = {
+        reached: (tab) => { tab.close(); return Promise.resolve(); },
+        failed: async (tab, _stop, look) => { const did = await tab.act([{ step: 'click', ref: 'e999' }], look); tab.close(); expect(did.ok && did.value.receipts.map((r) => r.outcome)).toEqual(['failed']); },
+        stopped: async (tab, stop, look) => { const under = hovered(tab, look); stop.abort(); await under; tab.close(); },
+        'the daemon went': () => s.restart(),
+      };
+      for (const [how, end] of Object.entries(endings)) {
+        const stop = new AbortController(), tab = await openTab(s.link(), `${f.origin}/menu`, { signal: stop.signal });
+        if (!tab.ok) throw new Error(tab.error);
+        const first = await tab.value.look();
+        if (!first.ok) throw new Error(first.error);
+        const { tabId } = first.value.kept;
+        await hovered(tab.value, first.value);
+        expect(await isOn(tabId), how).toBe(true);
+        await end(tab.value, stop, first.value);
+        expect(await untilMs(async () => (await isOn(tabId)) === false, BAR_MS), how).not.toBeNull();
+      }
+      return held([['the bar goes with the goal', true]]);
+    }],
+  ]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true], ['menu', true], ['bar', true]]);
+}, 120_000);
+
+const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <button id="again">Again</button> <p id="count">0 items</p>
+<label>City <input id="city"></label><button id="ask">Remove</button> <a href="/next">Next</a>
+<div id="track" style="position:relative;width:400px;height:20px;background:#ddd"><div id="thumb" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10" style="position:absolute;left:32px;width:16px;height:20px;background:#333"></div></div></main>`, `window.added = 0;
+document.querySelector('#add').addEventListener('click', () => { window.added += 1; setTimeout(() => { document.querySelector('#count').textContent = window.added + ' items'; }, 300); });
+document.querySelector('#ask').addEventListener('click', () => { document.querySelector('#count').textContent = confirm('Remove all?') ? 'none left' : 'kept'; });
+const thumb = document.querySelector('#thumb'), track = document.querySelector('#track');
+thumb.addEventListener('pointerdown', (e) => { thumb.setPointerCapture(e.pointerId); });
+thumb.addEventListener('pointermove', (e) => { if (!thumb.hasPointerCapture(e.pointerId)) return; const v = Math.round((e.clientX - track.getBoundingClientRect().left) / 4); thumb.setAttribute('aria-valuenow', String(v)); thumb.style.left = (v * 4 - 8) + 'px'; });`);
+
+const faresPage = (src: string): string => fixturePage('Fares', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="tablist" aria-label="Sort"><div role="tab" tabindex="0" aria-selected="false">Cheapest from 12,345 rupees</div></div><p>Best fares</p></main>`, `window.presses = [];
+for (const type of ['pointerdown', 'click']) document.addEventListener(type, (e) => { window.presses.push(type + ' on ' + e.target.tagName + ' ' + e.target.getAttribute('role')); }, true);
+document.querySelector('[role=tab]').addEventListener('click', (e) => { e.currentTarget.setAttribute('aria-selected', 'true'); document.querySelector('p').textContent = 'Cheapest fares'; });`);
+const serveActs = () => serveApp({ routes: { '/fares': faresPage('/widget'), '/fares-card': faresPage('/card'), '/widget': fixturePage('Widget', '<p>Unseen words</p>'), '/card': fixturePage('Card', '<form><input autocomplete="cc-number" aria-label="Card"></form>'), '/': actsPage, '/next': fixturePage('Next', '<p>Arrived</p>') } });
+const actsCases: Cases<Parameters<typeof tabRead>[0], Awaited<ReturnType<typeof serveActs>>> = (s, chrome, f) => [['acts', async () => {
+    const { tab, page } = await openedFixture(s, chrome, f.origin, 'acts');
+    try {
+      const seen = async (): Promise<FullLook> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value; };
+      const made = async (does: (ref: (name: string) => string, look: FullLook) => readonly ActStep[]): Promise<Acted> => {
+        const basis = await seen(), did = await tab.act(does((name) => basis.kept.refs.find((r) => r.name === name)?.ref ?? '', basis), basis);
+        if (!did.ok) throw new Error(did.error);
+        return did.value;
+      };
+      const first = await made((ref) => [{ step: 'type', ref: ref('City'), text: 'Lisbon' }, { step: 'click', ref: ref('Add'), expect: '1 items' }, { step: 'click', ref: ref('Dead') }, { step: 'click', ref: ref('Add') }]);
+      expect(first.receipts.map((r) => r.outcome)).toEqual(['changed', 'expected', 'nothing changed']);
+      expect(first.receipts[0]?.note).toContain('its value is "Lisbon" now');
+      expect(await evaluate(chrome, page, 'window.added')).toBe(1);
+      expect(first.look.fields).toContainEqual(expect.objectContaining({ name: 'City', value: 'Lisbon' }));
+
+      const slid = await made((ref, look) => {
+        const box = look.kept.refs.find((r) => r.name === 'Volume')?.box ?? { x: 0, y: 0, w: 0, h: 0 };
+        return [{ step: 'drag', ref: ref('Volume'), to: { x: box.x + box.w / 2 + 120, y: box.y + box.h / 2 } }];
+      });
+      expect(slid.receipts[0]?.note).toMatch(/^its value is "40" now, and it stands at x \d+, y \d+/u);
+
+      // A page that draws a control again while the act is thought over leaves the one it drew, however often it was read since.
+      const before = await seen(), again = before.kept.refs.find((r) => r.name === 'Again')?.ref ?? '';
+      for (let read = 0; read < 40; read += 1) await seen();
+      await evaluate(chrome, page, `(() => { const old = document.querySelector('#again'), next = old.cloneNode(true); next.onclick = () => { window.pressedAgain = (window.pressedAgain ?? 0) + 1; next.textContent = 'Again, done'; }; old.replaceWith(next); })()`);
+      const redrawn = await tab.act([{ step: 'click', ref: again }], before);
+      expect([redrawn.ok ? redrawn.value.receipts.map((r) => [r.outcome, 'why' in r ? r.why : '']) : redrawn.error, await evaluate(chrome, page, 'window.pressedAgain')]).toEqual([[['changed', '']], 1]);
+
+      const boxed = await made((ref) => [{ step: 'click', ref: ref('Remove') }, { step: 'dialog', answer: 'accept' }, { step: 'click', ref: ref('Add') }]);
+      expect([boxed.receipts.map((r) => r.outcome), boxed.receipts[0]?.events]).toEqual([['changed', 'changed'], [{ kind: 'dialog', type: 'confirm', text: 'Remove all?' }]]);
+      expect(boxed.look.all.some((l) => l.includes('none left'))).toBe(true);
+
+      const found = await tab.look({ find: 'dead' });
+      expect(found.ok ? found.value.kept.refs.map((r) => r.name) : found.error).toEqual(['Dead']);
+
+      const left = await made((ref) => [{ step: 'click', ref: ref('Next') }, { step: 'click', ref: ref('Add') }]);
+      expect([left.receipts.map((r) => r.outcome), left.receipts[0]?.events, left.page.full]).toEqual([['changed'], [{ kind: 'page', url: `${f.origin}/next` }], true]);
+      expect(left.page.lines.join()).toContain('Arrived');
+
+      // A price in a control's name makes no payment of it: a hidden frame is asked what it holds.
+      const fares = async (path: string): Promise<readonly unknown[]> => {
+        await made(() => [{ step: 'navigate', url: `${f.origin}${path}` }]);
+        const did = await made((ref) => [{ step: 'click', ref: ref('Cheapest from 12,345 rupees') }]), { kept, all } = did.look;
+        return [did.receipts, await evaluate(chrome, page, 'window.presses.join()'), kept.payment === true, all];
+      };
+      const shown = await fares('/fares');
+      expect(shown).toEqual([[expect.objectContaining({ outcome: 'changed' })], 'pointerdown on DIV tab,click on DIV tab', false, expect.arrayContaining([expect.stringContaining('Cheapest fares')])]);
+      expect(JSON.stringify(shown)).not.toContain('Unseen words');
+      expect(await fares('/fares-card')).toEqual([[expect.objectContaining({ outcome: 'held' })], '', true, expect.not.arrayContaining([expect.stringContaining('Cheapest fares')])]);
+      return held([['acts', true]]);
+    } finally { tab.close(); }
+  }]];
+onHost.each([
+  { backend: 'the extension', run: () => onStand('page-acts', serveActs, actsCases) },
+  { backend: 'Briefy\'s own window', run: () => onOwnChrome('page-acts', serveActs, actsCases) },
+])('each act of a batch is answered with what the page did, and made once, in $backend', async ({ run }) => {
+  const groups = await run();
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['acts', true]]);
 }, 120_000);
 
 const savePage = fixturePage('Save', `<main>

@@ -8,9 +8,13 @@ import { GOAL } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { actedOn, type Acted } from '../drive/acted.js';
-import { driveGoal, type DriveDeps, type Outcome } from '../drive/drive.js';
+import { driveGoal, type Ask, type DriveDeps, type Outcome } from '../drive/drive.js';
 import { flowsOn } from '../drive/flows.js';
+import { talkGoal, type Conversing } from '../drive/goal.js';
 import { originsIn } from '../drive/scope.js';
+import type { Took } from '../drive/took.js';
+import { endedSaid } from '../drive/unfinished.js';
+import type { WorkerDrive } from '../drive/worker.js';
 import type { LookStore } from '../memory/store-looks.js';
 import { recallInContext, taskMemoryContext, type Store } from '../memory/store.js';
 import type { Curator } from '../memory/curator.js';
@@ -18,13 +22,15 @@ import type { Zoom } from '../harness/answerer.js';
 import { backendFor } from './backend.js';
 import type { EyeSeed } from './eye.js';
 import { openTab, type Secrets } from './execute.js';
+import { UNSENT, type Connection } from './older.js';
+import { keptPicture } from './pixels.js';
 import { forgetScreenshot, inTurn, keepScreenshot, landed, landedAt, readable, readPage, TURN_STOPPED, type Page } from './read.js';
 import { replayOn } from './record-net.js';
-import { BROWSER_WORDS } from './words.js';
+import { BROWSER_GOAL, BROWSER_WORDS } from './words.js';
 
 /** `show`: the person asked to watch it happen — the goal's tab comes to the front of their screen. `said`: the
  *  line they typed, which rules over the goal a model wrote from it (`drive.ts Ask`). */
-type GoalOptions = { readonly show?: boolean; readonly said?: string };
+type GoalOptions = { readonly show?: boolean; /** Read as the goal gets its turn on the tab: one called beside another hears what that one did. */ readonly earlier?: () => readonly Took[] } & Pick<Ask, 'said' | 'reads'>;
 export type Goals = {
   readonly do: (goal: string, url?: string, o?: GoalOptions) => Promise<Result<Outcome, string>>;
   readonly check: (claim: string, url?: string) => Promise<Result<Outcome, string>>;
@@ -35,6 +41,10 @@ export type Goals = {
  *  the mode of the task the goal serves, which decides its scope (D6). The replay (T8, rung B) is the link's. */
 export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly link: () => Backend | null;
+  /** Opens the conversation a goal is held in; absent, the goal is planned as before. */
+  readonly converse?: WorkerDrive['converse'] | undefined;
+  /** Told that a goal to be held in a conversation did not begin, as its browser's extension is too old for one. */
+  readonly tooOld?: ((from: Connection) => void) | undefined;
   readonly mode: string;
   /** Who is asking (T42): the front, a task by its id, a replay — each on a tab of its own and in a lane of its
    *  own; '' for a caller with no name, who shares the nameless tab. */
@@ -56,6 +66,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly signal?: AbortSignal;
   /** Hears a goal's presses in words before each run that makes them, and '' once the goal is done (`drive/acted.ts`). */
   readonly pressed?: (said: string) => void;
+  /** Told while a browser that went away is waited for, and once it is back. */
+  readonly waiting?: ((said: string) => void) | undefined;
   /** How long the worker that drives the goal took to be ready, in ms: said on the goal's line. */
   readonly borrowedMs?: number | undefined;
 };
@@ -71,6 +83,9 @@ const startOf = (goal: string, url: string | undefined, caller: string): Result<
   const named = url ?? originsIn(goal)[0] ?? landedAt(caller);
   return named === undefined ? err('browser: say where to start — a URL with the goal, or a site named in it; nothing is open for this caller yet') : readable(named);
 };
+
+/** What the goal is asked with beside its words. */
+const toldOf = ({ said, reads, earlier }: GoalOptions): Pick<Ask, 'said' | 'reads' | 'earlier'> => ({ ...(said === undefined ? {} : { said }), ...(reads === undefined ? {} : { reads }), ...(earlier === undefined ? {} : { earlier: earlier() }) });
 
 const dollars = (rows: readonly { readonly costUsd: number }[]): number => rows.reduce((n, r) => n + r.costUsd, 0);
 
@@ -118,7 +133,7 @@ export const learnSeed = (curator: Pick<Curator, 'propose'>): Required<Pick<Goal
 });
 
 /** The goals on the backend the daemon picks for this caller (T11): its question and its dial decide which Chrome. */
-export const goalsFor = (seed: Omit<GoalDeps, 'link'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }) });
+export const goalsFor = (seed: Omit<GoalDeps, 'link'>): Goals => goalsOn({ ...seed, link: () => backendFor({ choose: seed.choose ?? null, profile: seed.profile, present: seed.present === true, waiting: (said) => { seed.log(`browser: ${said}`); seed.waiting?.(said); }, ...(seed.signal === undefined ? {} : { signal: seed.signal }) }) });
 
 /** A goal's line, with where it ran when that was not the user's browser (T33 reopened): a page signed in to
  *  nothing is not an answer unless the line says whose window it was. */
@@ -150,15 +165,16 @@ export const goalsOn = (d: GoalDeps): Goals => {
   };
   /** What every tab this caller opens builds its eye from (T6): the worker's own look and what it already knows. A
    *  seed with no eye still hands back the names a look found before — those cost nothing. */
-  const seed: EyeSeed = { zoom: d.zoom, store: d.looks, log: d.log };
-  const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, o: GoalOptions & Pick<DriveDeps, 'acted'>): Promise<Result<Outcome, string>> => {
+  // A goal's own conversation can take a picture, so nobody else is asked what an unnamed element is.
+  const seed: EyeSeed = { zoom: d.converse === undefined ? d.zoom : null, store: d.looks, log: d.log };
+  const drive = (kind: 'do' | 'check', goal: string, url: string | undefined, { acted, ...o }: GoalOptions & Pick<DriveDeps, 'acted'>): Promise<Result<Outcome, string>> => {
     const link = d.link();
     if (link === null) return Promise.resolve(err(NO_LINK));
     const caller = d.caller ?? '';
     const start = startOf(goal, url, caller);
     if (!start.ok) return Promise.resolve(start);
     let keep: ReturnType<typeof keepScreenshot> | undefined;
-    const open: DriveDeps['open'] = async (url) => {
+    const open: Conversing['open'] = async (url) => {
       const tab = await openTab(link, url, { seed, caller, pictures: d.pictures, secrets: d.secrets ?? null, log: d.log, signal: d.signal, ...(o.show === true ? { show: true } : {}) });
       if (d.signal?.aborted === true) {
         if (tab.ok) tab.value.close();
@@ -169,12 +185,24 @@ export const goalsOn = (d: GoalDeps): Goals => {
     };
     const ended = (o: Outcome): Outcome => {
       landed(caller, o.at ?? '');
-      return whereSaid(link, o);
+      return whereSaid(link, endedSaid(o));
     };
-    return inTurn(caller, () => {
+    return inTurn(caller, async () => {
+      // Asked as the goal gets its turn: another browser may have been brought to the front while it waited.
+      const older = d.converse === undefined ? ok(null) : await link.older?.() ?? ok(null);
+      if (!older.ok) return older;
+      if (older.value !== null) {
+        d.log(`browser: the extension in ${older.value.browser === '' ? 'this browser' : older.value.browser} is older, so the goal is planned the earlier way`);
+        d.tooOld?.(older.value);
+        return err(UNSENT);
+      }
       forgetScreenshot(caller);
       keep = keepScreenshot(caller);
-      return driveGoal({ ...d, ...(o.acted === undefined ? {} : { acted: o.acted }), open, words: BROWSER_WORDS, replay: replayOn(link, start.value) }, { goal, start: start.value, kind, mode: d.mode, ...(o.said === undefined ? {} : { said: o.said }) }).then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
+      const deps = { ...d, ...(acted === undefined ? {} : { acted }), open, words: BROWSER_WORDS };
+      const ask = { goal, start: start.value, kind, mode: d.mode, ...toldOf(o) };
+      const { converse } = d;
+      const driven = converse === undefined ? driveGoal({ ...deps, replay: replayOn(link, start.value) }, ask) : talkGoal({ ...deps, converse: () => converse(BROWSER_GOAL), image: keptPicture }, ask);
+      return driven.then((r) => d.signal?.aborted === true ? err(TURN_STOPPED) : r.ok ? ok(ended(r.value)) : r);
     }, d.signal);
   };
   return {

@@ -5,6 +5,7 @@
 import type { Result } from '../core/result.js';
 import type { Request } from './flows.js';
 import type { PlanStep, RunStep } from './plan.js';
+import type { DialogKind, Field } from '../browser/protocol.js';
 import type { Trees } from './tree.js';
 
 /** A screen as the driver sees it after a look: the tree kept under its route, the diff from the look before,
@@ -38,6 +39,63 @@ export type Hands = {
    *  per call to the device. Hands that count nothing leave it out. */
   readonly calls?: () => number;
   readonly close: () => void;
+};
+
+/** One act of a batch. `expect` is a text the screen shows once the act worked, `gone` one it no longer shows.
+ *  `mayPay` is the caller's own word that this press was cleared to pay, never the model's: without it a press found
+ *  to submit a payment field is held. */
+export type ActStep = (RunStep | Extract<PlanStep, { step: 'navigate' }>) & { readonly expect?: string | undefined; readonly gone?: string | undefined; readonly mayPay?: true | undefined };
+
+/** What an act was seen to do, as facts of the screen and never a reading of them:
+ *  - `changed`, `nothing changed`: whether anything moved, focus, a field's value and a scroll included. Also the
+ *    answer where the expectation proved nothing, its text there before the act or, for `gone`, not there; `note` says so;
+ *  - `expected`: the text came, or stands in more places than before the act; for `gone`, it was there and is not now;
+ *    `not as expected`: it could have been met and was not;
+ *  - `held`: a press found to submit a payment field that was not cleared to pay. Nothing was sent;
+ *  - `failed`: the act could not be made. Nothing was sent;
+ *  - `unknown`: input went out, or may have, and nothing can say what came of it: the act broke off half way, the
+ *    connection went, or the screen is drawn and lists no element that could change. Never sent again unasked. */
+export type Outcome =
+  | { readonly outcome: 'changed' | 'nothing changed' | 'expected' | 'not as expected' }
+  | { readonly outcome: 'held' | 'failed' | 'unknown'; readonly why: string };
+
+/** What came with an act: another document or tab, which ends the batch as a dialog does; a route changed inside the
+ *  document and a file saved, which do not. */
+export type ActEvent =
+  | { readonly kind: 'page' | 'tab' | 'route'; readonly url: string }
+  | { readonly kind: 'dialog'; readonly type: DialogKind; readonly text: string }
+  | { readonly kind: 'download'; readonly name: string; readonly path?: string | undefined };
+
+/** `said`: what the step answered, such as the value of code run in the page. `note`: what else the reader needs, such
+ *  as a screen still moving when the wait ended. */
+export type Receipt = Outcome & { readonly step: ActStep; readonly events: readonly ActEvent[]; readonly said?: string | undefined; readonly note?: string | undefined; /** How long a slow act took and what for, for the log alone. */ readonly slow?: string | undefined };
+
+/** A look with every visible text and control value on the screen in `all`, uncut, its frames and open shadow roots
+ *  among them and never what a password field holds: what code checks a claim against. `kept.lines` is what the reader
+ *  is shown. `fields` is every one of them that holds a value or is typed into, none left out. */
+export type FullLook = Look & { readonly all: readonly string[]; readonly fields: readonly Field[]; /** The browser's error page, or one nothing can be read of: the lines are Briefy's word on it. */ readonly unread?: true };
+
+/** A batch's answer. It stops at a `failed`, a `held`, an `unknown` that broke off, a `not as expected`, a press with
+ *  `nothing changed`, another document or tab, and a dialog: the steps after the last receipt were not run. `page` is
+ *  for the reader, every line after a new document or tab and else only what changed; `look` is the same screen for
+ *  code. `pictures` are kept files, whose x and y are the CSS pixels a pointer step takes. `lost` says why the hands
+ *  went during the batch: the receipts still stand, and `look` is the last one read. */
+export type Acted = {
+  readonly receipts: readonly Receipt[];
+  readonly page: { readonly full: boolean; readonly lines: readonly string[]; /** How many more lines changed among those the caps left out of `lines`. */ readonly past?: number | undefined };
+  readonly look: FullLook;
+  readonly pictures: readonly string[];
+  readonly lost?: string | undefined;
+};
+
+/** Hands that answer each act. `basis` is the look the steps were judged on: a ref means what it meant there. An error
+ *  is a batch of which nothing was sent; one that ran in part is always an answer, with `lost`. */
+export type ActingHands = Omit<Hands, 'look'> & {
+  readonly act: (steps: readonly ActStep[], basis: FullLook) => Promise<Result<Acted, string>>;
+  /** `find`: only the lines that hold these words, those the cap left out among them. */
+  readonly look: (o?: { readonly find?: string | undefined }) => Promise<Result<FullLook, string>>;
+  /** How long they waited so far for a browser that went away, which is no time of the goal's. */
+  readonly awayMs?: () => number;
 };
 
 /** The hands, telling `stepping` each batch before it runs. */

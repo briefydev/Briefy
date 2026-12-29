@@ -7,7 +7,8 @@
 // call to the device (`device/hands.ts`).
 import type { DriveOnce } from './worker.js';
 import { plural } from '../core/words.js';
-import type { Hands } from './hands.js';
+import type { ActingHands, Hands } from './hands.js';
+import type { GoalTalk } from './talk.js';
 
 /** What a goal's clock says: the model's milliseconds, the hands', and the wire calls the goal made. */
 export type Clock = { readonly modelMs: number; readonly handsMs: number; readonly calls: number };
@@ -33,19 +34,28 @@ const stopwatch = (): Stopwatch => {
 };
 
 /** The goal's clock, started: the model doors and the hands wrapped so every await is on it, and read at the end. */
-export type GoalClock = { readonly model: (once: DriveOnce) => DriveOnce; readonly hands: (h: Hands) => Hands; readonly read: () => Clock };
+export type GoalClock = {
+  /** The same for a goal held as one conversation. */
+  readonly talk: <A>(t: GoalTalk<A>) => GoalTalk<A>;
+  readonly acting: (h: ActingHands) => ActingHands;
+  readonly model: (once: DriveOnce) => DriveOnce; readonly hands: (h: Hands) => Hands; readonly read: () => Clock };
 
 export const goalClock = (): GoalClock => {
   const model = stopwatch();
   const browser = stopwatch();
   let made = (): number => 0;
+  const counts = (h: Pick<Hands, 'calls'>): void => { const from = h.calls?.() ?? 0; made = () => (h.calls?.() ?? 0) - from; };
   return {
     model: (once) => (...args) => model.timed(() => once(...args)),
     hands: (h) => {
-      const from = h.calls?.() ?? 0;
-      made = () => (h.calls?.() ?? 0) - from;
+      counts(h);
       const named = h.named;
       return { ...h, navigate: (url) => browser.timed(() => h.navigate(url)), look: () => browser.timed(() => h.look()), run: (steps, basis) => browser.timed(() => h.run(steps, basis)), ...(named === undefined ? {} : { named: (look) => browser.timed(() => named(look)) }) };
+    },
+    talk: (t) => ({ ...t, say: (said, ms) => model.timed(() => t.say(said, ms)) }),
+    acting: (h) => {
+      counts(h);
+      return { ...h, act: (steps, basis) => browser.timed(() => h.act(steps, basis)), look: (o) => browser.timed(() => h.look(o)) };
     },
     read: () => ({ modelMs: model.ms(), handsMs: browser.ms(), calls: made() }),
   };

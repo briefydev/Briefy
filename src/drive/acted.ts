@@ -1,11 +1,11 @@
 // What a goal's runs may have done to the site, for a goal that ends unfinished: whoever asked for it reads which presses
 // ran before asking again, or a message goes out twice. It is read off the steps and how each run ended, never off the
 // page: a press counts unless its plan declared that it only reads, and a run whose end nobody heard may have pressed.
-import type { Hands, Look, Ran } from './hands.js';
+import type { ActingHands, Hands, Look, Ran, Receipt } from './hands.js';
 import { byWords, failedKind } from './heal.js';
 import { stepSaid, type PlanStep, type RunStep } from './plan.js';
-import { isPress, outcomeOf } from './simulate.js';
-import { declaredOf } from './steps.js';
+import { mayChange, outcomeOf } from './simulate.js';
+import type { Took } from './took.js';
 
 /** `meant`: what its plan meant it to do, '' where it gave none. */
 type Press = { readonly said: string; readonly meant: string; readonly ran: boolean };
@@ -13,6 +13,10 @@ type Ending = { readonly done: boolean; readonly line: string };
 export type Acted = {
   /** The hands, each run's presses kept in order. */
   readonly on: (h: Hands) => Hands;
+  /** The same of hands that answer each act. */
+  readonly acting: (h: ActingHands) => ActingHands;
+  /** The presses for a later goal of the same request. */
+  readonly took: () => readonly Took[];
   /** The presses in words, '' for none. */
   readonly said: () => string;
   /** An unfinished ending with the presses in its line; a finished one as it is. */
@@ -25,13 +29,11 @@ export type Acted = {
 const NAMED = 10;
 const listed = (presses: readonly string[]): string => `${presses.length > NAMED ? `(the last ${String(NAMED)} of ${String(presses.length)}; the ones before are not kept) ` : ''}${presses.slice(-NAMED).join('; ')}`;
 
-/** Choosing a value counts as a press here: a page may save it as it is chosen. */
-const mayChange = (s: RunStep): boolean => (isPress(s) || s.step === 'select') && declaredOf(s) !== 'reads';
 /** Steps that put something of the user's in: said by where, never by what. */
 const FILLS: ReadonlySet<PlanStep['step']> = new Set(['select', 'paste', 'keys']);
 const whereSaid = (s: PlanStep): string => [s.step, 'ref' in s ? s.ref : undefined, 'name' in s && s.name !== undefined ? `"${s.name}"` : undefined].filter((x) => x !== undefined).join(' ');
 /** A press by the words the screen had for it. */
-const pressOf = (s: RunStep, basis?: Look): Omit<Press, 'ran'> => {
+const pressOf = (s: PlanStep, basis?: Look): Omit<Press, 'ran'> => {
   const step = (basis === undefined ? null : byWords(s, basis)) ?? s;
   return { said: FILLS.has(step.step) ? whereSaid(step) : stepSaid(step), meant: outcomeOf(s) };
 };
@@ -40,6 +42,9 @@ const withMeaning = ({ said, meant }: Press): string => (meant === '' ? said : `
 const alone = ({ said }: Press): string => said;
 /** Whether the step that failed was refused before anything was sent to the page. */
 const refused = (ran: Ran): boolean => ran.needsObservation === true || failedKind(ran.error) !== 'failed';
+
+const answered = (receipts: readonly Receipt[], basis: Look): readonly Press[] =>
+  receipts.flatMap(({ step, outcome }) => (mayChange(step) && outcome !== 'failed' && outcome !== 'held' ? [{ ...pressOf(step, basis), ran: outcome !== 'unknown' }] : []));
 
 const kept = (steps: readonly RunStep[], ran: Ran, basis?: Look): readonly Press[] => {
   const failedAt = ran.error === '' || refused(ran) ? -1 : ran.done;
@@ -67,20 +72,36 @@ export const actedOn = (keep: (said: string) => void = () => undefined): Acted =
     last = now;
     keep(now);
   };
+  /** Kept as unknown until the run says how it ended, so a goal cut off in the middle of one still names them. Gives where
+   *  they stand. */
+  const sent = (steps: readonly PlanStep[], basis: Look | undefined): number => {
+    const from = presses.length;
+    presses.push(...steps.filter(mayChange).map((s) => ({ ...pressOf(s, basis), ran: false })));
+    tell();
+    return from;
+  };
   return {
     on: (h) => ({
       ...h,
       run: async (steps, basis) => {
-        const from = presses.length;
-        // Kept as unknown until the run says how it ended, so a goal cut off in the middle of one still names them.
-        presses.push(...steps.filter(mayChange).map((s) => ({ ...pressOf(s, basis), ran: false })));
-        tell();
+        const from = sent(steps, basis);
         const ran = await h.run(steps, basis);
         if (ran.ok) presses.splice(from, presses.length, ...kept(steps, ran.value, basis));
         tell();
         return ran;
       },
     }),
+    acting: (h) => ({
+      ...h,
+      act: async (steps, basis) => {
+        const from = sent(steps, basis);
+        const did = await h.act(steps, basis);
+        presses.splice(from, presses.length, ...(did.ok ? answered(did.value.receipts, basis) : []));
+        tell();
+        return did;
+      },
+    }),
+    took: () => presses.map((p) => ({ what: p.said, seen: p.ran ? 'changed' : 'unknown' })),
     said,
     ending: (o) => (o.done || presses.length === 0 ? o : { ...o, line: `${o.line} · ${said()}` }),
     over: () => { presses.length = 0; tell(); },

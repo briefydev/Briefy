@@ -62,7 +62,7 @@ import { reviveRooms, withRooms } from './room-controls.js';
 import { offersOf } from './switch-door.js';
 import { absentReason, closeInOrder, closeWorkers, dropGoalCheckouts, goalsOf, type BootOptions, type RoleDeps, type WorkerDeps, type Workers } from './booted.js';
 import { goalFilesOfTask } from './goal-waits.js'; import type { AskChat } from './front-follow.js';
-import { chatBrowseOption, type BrowseWorkers } from './chat-browse.js'; import { planInstallation } from '../providers/cli-bins.js';
+import { chatBrowseOption, type BrowseWorkers } from './chat-browse.js'; import { planInstallation } from '../providers/cli-bins.js'; import { goalSessions } from '../workers/goal-session.js';
 import { taskControls, type Dial } from './task-controls.js';
 import type { Shared } from './boot.js';
 
@@ -142,7 +142,7 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // The socket must answer before the CLIs have booted (R1): warming runs behind the first turn, never before it.
     if ((o.workers ?? 'none') === 'warm') void pool.warm();
     const runner = createTaskRunner({ ...workerLoginCheck(o, auth, deps), config: deps.config, save: deps.keep, slots: deps.slots, store: deps.store, bus: deps.bus, pool, asker: deps.asker, answerer, curator: deps.curator, assign, quota, repo: deps.repo, limits: () => deps.limits.of(deps.repo), holds: deps.limits.holds, slowed: deps.limits.slowed, judge, nobodyAsked, commandsUnasked: ({ open }) => open !== true && (deps.profile() !== 'manual' || nobodyAsked()), effort: deps.effort, turnMs: o.turnMs, net: o.net, doors: o.doors, ownContext: deps.ownContext, traced: deps.traced, compile: createCompiler({ store: deps.store, bus: deps.bus, repo: deps.repo, ownContext: deps.ownContext }), browse: browseChecksOn(browsers, (ref) => ({ onPermission: (req) => gate(ref, req), onAsk: (question, options) => answerer.ask(ref, question, options) }), deps.repo) });
-    return ok({ noPool: '', browse: { pool, browsers, slots: deps.slots, limits: deps.limits, assign, adapters, bus: deps.bus, channels: (ref) => ({ onPermission: (req, signal) => gate(ref, req, signal), onAsk: (question, options, signal, how) => answerer.ask({ ...ref, ...how }, question, options, signal) }) }, workers: { pool, ...withRooms({ store: deps.store, bus: deps.bus, asker: deps.asker, pool, adapters: roomAdapters(adapters()), repo: deps.repo, traced: deps.traced, quota }, runner), quota, assign, judge, ids: () => adapters().map((a) => a.capability.id), offers: () => offersOf(adapters()), terminals: adapters().filter((a) => a.capability.screen === 'pty' || a.capability.attach).map((a) => a.capability.id), jail: jail.value, browser: async () => adapters().some((a) => a.capability.hostsTools === true) && (await browsers.offered()) } });
+    return ok({ noPool: '', browse: { sessions: goalSessions({ binary: planInstallation.binary, cwd: deps.repo, store: deps.store, roomy: () => deps.limits.slowed() === '' }), pool, browsers, slots: deps.slots, limits: deps.limits, assign, adapters, bus: deps.bus, channels: (ref) => ({ onPermission: (req, signal) => gate(ref, req, signal), onAsk: (question, options, signal, how) => answerer.ask({ ...ref, ...how }, question, options, signal) }) }, workers: { pool, ...withRooms({ store: deps.store, bus: deps.bus, asker: deps.asker, pool, adapters: roomAdapters(adapters()), repo: deps.repo, traced: deps.traced, quota }, runner), quota, assign, judge, ids: () => adapters().map((a) => a.capability.id), offers: () => offersOf(adapters()), terminals: adapters().filter((a) => a.capability.screen === 'pty' || a.capability.attach).map((a) => a.capability.id), jail: jail.value, browser: async () => adapters().some((a) => a.capability.hostsTools === true) && (await browsers.offered()) } });
   } catch (cause) {
     // A boot that fails after the quota was made lets it go: a growth retried would leave one more listener each time.
     quota.stop?.();
@@ -279,7 +279,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   const stop = (): Promise<void> => stopping ??= (async () => {
     quiet();
     await closeInOrder([
-      () => closeWorkers(workers), () => late?.review.drain(), () => late?.goals.whenIdle?.(), () => late?.road.drain(),
+      () => booted.browse?.sessions?.stop(), () => closeWorkers(workers), () => late?.review.drain(), () => late?.goals.whenIdle?.(), () => late?.road.drain(),
       dropAsker, async () => { if (o.db === ':memory:') await dropGoalCheckouts(store); },
     ], 'attachment shutdown failed');
   })();

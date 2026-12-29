@@ -14,75 +14,35 @@ import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Backend } from './backend.js';
 import { createEye, namedLines, type Eye, type EyeSeed, type View } from './eye.js';
-import { nativeSaid, openedNative } from './dialogs.js';
-import { createFollow } from './follow.js';
+import { refsFor, tabActs, wholeOf, type Reading } from './act.js';
+import { openedNative } from './dialogs.js';
+import { factSaid, requestOf } from './fact-words.js';
+import { arrived, createFollow } from './follow.js';
 import { handsOn } from './hand-tab.js';
 import { capped, elsewhere, segments, wordsMerged, type Words } from './frames.js';
 import { inFrame, observationsOf, observationsOn, payingSaid, type Observations } from './observations.js';
-import type { Request } from '../drive/flows.js';
-import type { Hands, Look, Ran } from '../drive/hands.js';
+import type { ActingHands, FullLook, Look, Ran } from '../drive/hands.js';
 import type { RunStep } from '../drive/plan.js';
 import { runExtraMs } from '../drive/steps.js';
 import { siteOf } from '../drive/scope.js';
 import { createTrees, linesOf } from '../drive/tree.js';
 import { handStep } from './hand-steps.js';
-import { NUMBERS, step, type Answer, type Box, type Fact, type Ref, type Step } from './protocol.js';
-import { captureScreen, counting, landedOn, listenFacts, reach, settled, TURN_STOPPED, wordsOf as wordsFilled, type Counted, type Ears } from './read.js';
+import { linkVersion } from './link-version.js';
+import { isBlank, NUMBERS, step, type Answer, type Box, type Fact, type Ref, type Step } from './protocol.js';
+import { captureScreen, counting, cropsOn, landedOn, listenFacts, reach, settled, stopped, TURN_STOPPED, wordsOf as wordsFilled, wrong, type Counted, type Ears } from './read.js';
 import type { Image } from '../providers/types.js';
 
 /** The tab's hands, and which tab. */
-export type Driven = Hands & { readonly tabId: number; readonly screenshot: () => Promise<Result<Image, string>> };
+export type Driven = ActingHands & { readonly tabId: number; readonly screenshot: () => Promise<Result<Image, string>> };
 
 /** The page's own steps and the browser's own hands (`hand-steps.ts`), whole — a step of the other hands' grammar
  *  (a `tap`) is the planner's mistake, said. */
 const pageSteps = z.array(z.union([step, handStep]));
 
-const STATUS_FAILED = 0;
-
-/** A request as the flow records it (T8): only a fact that carries its verb — an extension from before T8
- *  says none, and a request with no verb is not one to replay. */
-const requestOf = (f: Fact): Request | null => (f.kind === 'network' && f.data.method !== undefined ? { method: f.data.method, url: f.data.url, type: f.data.type ?? 'other' } : null);
-
-const TOP = 0;
+const TOP = 0, BLANK = 'about:blank';
 const CAPS = { refs: NUMBERS.snapshotRefs, chars: NUMBERS.snapshotChars };
 
-/** A fact as the validator reads it; one of a frame's says the frame first. */
-const factSaid = (f: Fact, frame?: number): string => `${frame === undefined ? '' : `f${String(frame)}: `}${factWords(f)}`;
-/** A page's own dialog as the validator reads it; a native box (T40) is `nativeSaid`'s. */
-const dialogSaid = (d: Extract<Fact, { kind: 'dialog' }>['data']): string => (d.native === true ? nativeSaid(d) : d.open ? `dialog opened: "${d.text}"` : 'dialog closed');
-type HandFact = Extract<Fact, { kind: 'said' | 'opened' | 'download' }>;
-const isHandFact = (f: Fact): f is HandFact => f.kind === 'said' || f.kind === 'opened' || f.kind === 'download';
-const factWords = (f: Fact): string => (isHandFact(f) ? handsSaid(f) : pageFactWords(f));
-const pageFactWords = (f: Exclude<Fact, HandFact>): string => {
-  switch (f.kind) {
-    case 'route':
-      return `route → ${f.data.url}`;
-    case 'dialog':
-      return dialogSaid(f.data);
-    case 'idle':
-      return 'idle';
-    case 'loaded':
-      return 'loaded';
-    case 'count':
-      return `count ${f.data.selector} = ${String(f.data.n)}`;
-    case 'console':
-      return `console ${f.data.level}: ${f.data.text}`;
-    case 'network':
-      return `${f.data.status === STATUS_FAILED ? 'request failed' : String(f.data.status)} ${f.data.url}`;
-  }
-};
-
-/** What the browser's own hands left (2026-09-24): an act's words, a tab opened, a file saved. */
-const handsSaid = (f: HandFact): string => {
-  if (f.kind === 'said') return f.data.text;
-  if (f.kind === 'opened') return `a new tab opened: ${f.data.url}`;
-  return `download ${f.data.state}: ${f.data.name}${f.data.path === undefined ? '' : ` → ${f.data.path}`}`;
-};
-
-const wrong = (a: Answer): string => (a.of === 'error' ? `browser: ${a.text}` : 'browser: the wrong answer came back');
-
 export type Link = Backend;
-const stopped = (signal?: AbortSignal): boolean => signal?.aborted === true;
 
 /** A step program's answer as the wire has it: the hands' `Ran` and the facts and the refusal beside it. */
 type RunAnswer = Extract<Answer, { of: 'run' }>;
@@ -94,15 +54,16 @@ const NO_LOGIN = (origin: string): string => `no login is kept for ${origin} —
 const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & { readonly tabId: number; readonly url: string; readonly eye: Eye | null; readonly secrets: Secrets | null; readonly log: (line: string) => void; readonly signal?: AbortSignal | undefined }): Driven => {
   // The tab the hands are on: the one opened first, then whichever a click opened (`follow.ts`).
   let tabId = o.tabId;
-  const { snapshot, withFrames, treeFor } = observationsOn(link, () => tabId);
-  const eye = o.eye;
-  const trees = createTrees();
-  const follow = createFollow(ears, o.tabId);
-  const said: string[] = [], pictures: string[] = [];
+  const { snapshot, whole, treeFor } = observationsOn(link, () => tabId);
+  const eye = o.eye, trees = createTrees(), follow = createFollow(ears, o.tabId), said: string[] = [], pictures: string[] = [];
   // Where the tab is: the route its navigate committed, when that was heard before these hands listened — the
   // navigate's own word is the tab's URL before it went, `about:blank` on a new tab (E149, 2026-09-26).
-  let url = landedOn(ears, tabId, o.url);
+  let url = landedOn(ears, tabId, o.url), linked = linkVersion();
   let view: View = { w: 0, h: 0 };
+  /** Every ref a look showed, as it was last shown: one found by its words is acted on as the listed ones are. */
+  const known = new Map<string, Ref>();
+  /** Hands that answer each act press with the browser's own pointer wherever that shows the user nothing. */
+  let pointer: { readonly real?: true } = {}, scripted = true;
   const off = ears.onMore((h) => {
     if (h.tabId !== tabId || h.fact.kind !== 'route') return;
     if (h.frame === undefined) url = h.fact.data.url;
@@ -140,23 +101,56 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     }
     return ok(wordsMerged(top.value, frames));
   };
-  const look = async (): Promise<Result<Look, string>> => {
-    const snap = await snapshot();
+  /** A tab or a popup a page opened: the hands go to it, as a person's eyes do, once it has loaded. False when the
+   *  turn was stopped meanwhile. */
+  const followed = async (): Promise<boolean> => {
+    const to = follow.opened({ tabId, url });
+    if (to === null) return true;
+    ({ tabId, url } = to);
+    const at = await arrived(ears, to, { ms: GOAL.settleMs, signal: o.signal });
+    url = at ?? BLANK;
+    said.push(`a new tab opened — the hands are on it: ${at ?? 'it has not said where it is yet, so look again before acting there'}`);
+    return !stopped(o.signal);
+  };
+  /** Whether the tab may be elsewhere than its last commit said. */
+  const isUnheard = (snap: { readonly unread?: string | undefined }): boolean => isBlank(url) || snap.unread !== undefined || linked !== linkVersion();
+  /** The page read now, its frames with it, and not yet its words. */
+  const read = async (): Promise<Result<Reading, string>> => {
+    if (!(await followed())) return err(TURN_STOPPED);
+    const snap = await whole();
     const back = snap.ok ? null : follow.back();
     // The tab the hands were on closed — a popup done with its sign-in: back on the one that opened it.
     if (back !== null) {
       said.push(`the tab closed — back on ${back.url}`);
       ({ tabId, url } = back);
-      return look();
+      return read();
     }
     if (!snap.ok) return snap;
-    const full = await withFrames(snap.value);
-    if (!full.ok) return full;
-    const tree = snap.value.refs.some((ref) => ref.role === 'iframe') ? capped(full.value, CAPS) : full.value;
-    const words = await wordsOf(tree.refs);
+    // The page's own word, where no commit was heard, or one may have been missed while the browser was away.
+    if (isUnheard(snap.value)) [url, linked] = [snap.value.url ?? BLANK, linkVersion()];
+    const page = eyed(snap.value.refs.some((ref) => ref.role === 'iframe') ? capped(snap.value, CAPS) : snap.value), took = trees.took(tabId, page);
+    return ok({ look: { ...took, text: '', title: '', where: url, ...wholeOf(page, took.kept), ...(page.unread === undefined ? {} : { unread: true as const }) }, tabId, document: page.document, moved: page.moved });
+  };
+  /** A look handed out: its refs are known from here. */
+  const worded = async (l: FullLook): Promise<Result<FullLook, string>> => {
+    const words = l.unread === true ? ok({ text: l.kept.lines.join('\n'), title: '' }) : await wordsOf(l.kept.refs);
     if (!words.ok) return words;
-    const took = trees.took(tabId, eyed(tree));
-    return ok({ kept: took.kept, diff: took.diff, text: words.value.text, title: words.value.title, where: url });
+    for (const r of l.kept.refs) known.set(r.ref, r);
+    return ok({ ...l, text: words.value.text, title: words.value.title });
+  };
+  /** The rows that hold some words, those past the caps too: the page itself is not read anew by it. */
+  const sought = async (find: string): Promise<Result<FullLook, string>> => {
+    const now = await read();
+    if (!now.ok) return now;
+    const got = await whole(find);
+    if (!got.ok) return got;
+    const rows = capped(got.value, CAPS);
+    return worded({ ...now.value.look, kept: { ...now.value.look.kept, refs: rows.refs, lines: linesOf(rows.text) } });
+  };
+  const look = async (o: { readonly find?: string | undefined } = {}): Promise<Result<FullLook, string>> => {
+    if (o.find !== undefined) return sought(o.find);
+    const now = await read();
+    return now.ok ? worded(now.value.look) : now;
   };
   /** The same screen once the looks started on it have landed (T6): what a step that names a nameless element
    *  waits for, and the only wait the eye ever costs a goal. */
@@ -191,7 +185,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
   const told = async (steps: readonly Step[], frame: number, observations: Observations): Promise<Result<RunAnswer, string>> => {
     const wired = filled(steps);
     if (!wired.ok) return ok({ of: 'run', done: 0, error: `step 1 type: ${wired.error}`, facts: [] });
-    const ran = await link.ask({ type: 'run', tabId, steps: [...wired.value], ...(frame === TOP ? {} : { frame }), ...inFrame(observations, frame) }, { extraMs: runExtraMs(steps) });
+    const ran = await link.ask({ type: 'run', tabId, steps: [...wired.value], ...pointer, ...(frame === TOP ? {} : { frame }), ...inFrame(observations, frame) }, { extraMs: runExtraMs(steps) });
     return ran.ok ? asRun(ran.value) : ran;
   };
   /** Whether a run ended on a native box (T40): answered short of its steps with nothing wrong, a box heard since. */
@@ -217,14 +211,14 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     const now = await snapshot();
     return now.ok ? tryIn(framesIn(now.value.refs)) : null;
   };
+  const isThrough = (ran: RunAnswer): boolean => ran.error === '' && ran.untrusted === undefined;
   /** A program run frame by frame (T38), as one: the steps cut into runs by the frame their refs name, each
    *  run's count and facts added up, a stop at the first failure — unless the step is one another frame may
    *  have, and one does. `from` is the frame a first step with no ref runs in. A native box (T40) ends the
    *  batch: a run the backend answered short of its steps with nothing wrong is the act that opened one, and
    *  the rest waits for the screen to be read again. */
   const runFrom = async (steps: readonly Step[], from: number, observations: Observations): Promise<Result<RunAnswer, string>> => {
-    let done = 0;
-    let frame = from;
+    let done = 0, frame = from;
     const facts: Fact[] = [];
     while (done < steps.length) {
       const seg = segments(steps.slice(done), frame)[0];
@@ -236,7 +230,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
       facts.push(...ran.value.facts);
       done += ran.value.done;
       if (boxed(ran.value, seg.steps.length, before)) return ok({ of: 'run', done, error: '', facts });
-      if (ran.value.error === '') continue;
+      if (isThrough(ran.value)) continue;
       const failed = seg.steps[ran.value.done];
       const moved = failed !== undefined && elsewhere(failed, ran.value.error) ? await elsewhereIn(failed, frame, observations) : null;
       if (moved === null) return ok({ ...ran.value, done, facts, error: ran.value.error.replace(/^step \d+/u, `step ${String(done + 1)}`), ...(ran.value.untrusted === undefined ? {} : { untrusted: done - ran.value.done + ran.value.untrusted }) });
@@ -278,6 +272,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     if (!press.ok) return press;
     if (press.value.of !== 'press') return err(wrong(press.value));
     if (!press.value.trusted) return ok(stopped);
+    scripted = false;
     return onward(steps, stopped, at + 1, observations);
   };
   /** The program from the step after the press. On a door where every click is the browser's own (T44) the next
@@ -302,25 +297,34 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     return pressed(steps, ran.value, at, observations);
   };
   const readFor = (basis?: Look): readonly Ref[] => basis?.kept.refs ?? trees.last(tabId)?.refs ?? [];
-  const run = async (asked: readonly RunStep[], basis?: Look): Promise<Result<Ran, string>> => {
-    const refs = readFor(basis), steps = pageSteps.safeParse(payingSaid(refs, asked));
+  const run = async (asked: readonly RunStep[], basis?: Look): Promise<Result<Ran, string>> => made(asked, readFor(basis));
+  const made = async (asked: readonly RunStep[], refs: readonly Ref[]): Promise<Result<RunAnswer, string>> => {
+    const steps = pageSteps.safeParse(payingSaid(refs, asked));
     if (!steps.success) return err(`browser: a step the page cannot run — ${asked.find((x) => !pageSteps.element.safeParse(x).success)?.step ?? 'unknown'}`);
     const observations = observationsOf(refs, asked);
     // Each invocation owns its bindings, including hand-created snapshots and off-screen geometry rereads.
-    const hands = handsOn({ link, tabId: () => tabId, pictures: o.pictures, say: (line) => { said.push(line); }, keep: (path) => { pictures.push(path); }, tree: (ref) => treeFor(ref, observations), onPage: (page) => onPage(page, observations) });
+    const hands = handsOn({ link, tabId: () => tabId, pictures: o.pictures, view: () => view, say: (line) => { said.push(line); }, keep: (path) => { pictures.push(path); }, tree: (ref) => treeFor(ref, observations), onPage: (page) => onPage(page, observations) });
     const ran = await hands.run(steps.data);
     if (stopped(o.signal)) return err(TURN_STOPPED);
-    // A tab or a popup the batch opened: the hands go to it, as a person's eyes do, once it has loaded.
-    const to = follow.opened({ tabId, url });
-    if (to !== null) {
-      ({ tabId, url } = to);
-      await settled(ears, tabId, { from: 0, ms: GOAL.settleMs, routed: false, signal: o.signal });
-      if (stopped(o.signal)) return err(TURN_STOPPED);
-      said.push(`a new tab opened — the hands are on it: ${to.url}`);
-    }
-    return ran;
+    return (await followed()) ? ran : err(TURN_STOPPED);
   };
+  const act = tabActs({
+    read,
+    worded: async (l) => { const words = await worded(l); return words.ok ? words.value : l; },
+    send: (steps, basis, now) => {
+      [pointer, scripted] = [{ real: true }, true];
+      return made(steps, refsFor(known, basis, now));
+    },
+    wait: (w, frame) => runFrom([w], frame, {}),
+    navigate,
+    heard: () => ears.heard.length,
+    since: (from) => ears.heard.slice(from).filter((h) => follow.visited.has(h.tabId)).map((h) => h.fact),
+    said,
+    pictures,
+    scripted: () => scripted,
+  });
   return {
+    act,
     tabId,
     screenshot: () => captureScreen(link, tabId),
     where: () => url,
@@ -332,7 +336,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     downloaded: () => mine().flatMap((h) => (h.fact.kind === 'download' && h.fact.data.path !== undefined ? [h.fact.data.path] : [])),
     pictures: () => pictures,
     named,
-    calls: link.made,
+    calls: link.made, awayMs: () => link.awayMs?.() ?? 0,
     close: () => {
       off();
       ears.off();
@@ -346,15 +350,6 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & 
     },
   };
 };
-
-/** One picture of the tab cut into the crops asked for (T6): the backend takes it once and cuts it as many
- *  times, so six looks at one screen cost one capture. A capture that fails is no crop, which is no look. */
-const cropsOn =
-  (link: Link, tabId: number) =>
-  async (clips: readonly Box[]): Promise<readonly string[]> => {
-    const shot = await link.ask({ type: 'capture', tabId, clips: [...clips] });
-    return shot.ok && shot.value.of === 'capture' ? (shot.value.crops ?? []) : clips.map(() => '');
-  };
 
 /** The caller's tab shut (T42): a task's at its end, a replay's; the front's stays, and the own Chrome with it, for the daemon's life. */
 export const closeTab = (link: Link, caller: string): Promise<Result<Answer, string>> => link.ask({ type: 'close', caller });

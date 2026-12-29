@@ -1,6 +1,9 @@
 // The fixture app's screens as trees, and a phone by script (T22): what the device tests read and act on
 // without a simulator — the same shapes `idb` gives for the real fixture (E99), cut down.
 import { ok } from '../core/result.js';
+import type { ActingHands } from '../drive/hands.js';
+import type { Eye } from './eye.js';
+import { openApp } from './hands.js';
 import type { Platform, Point } from './platform.js';
 import type { Node } from './tree.js';
 
@@ -54,4 +57,12 @@ export const scripted = (onTap: (s: Scripted, p: Point) => void = () => undefine
     },
   };
   return s;
+};
+
+export const device = { platform: 'ios' as const, udid: 'U', name: 'iPhone', screen: { ...SCREEN, scale: 3 } };
+/** The hands on the fixture app, on a phone by script. */
+export const opened = async (s: Scripted, eye: Eye = () => Promise.resolve(null)): Promise<ActingHands> => {
+  const hands = await openApp({ device, platform: s.platform, app: 'dev.fixture', eye, log: () => undefined });
+  if (!hands.ok) throw new Error(hands.error);
+  return hands.value;
 };

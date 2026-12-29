@@ -4,8 +4,9 @@
 // read the whole Keychain item to learn one expiry time (`auth.ts`, until this row).
 //
 // `claude auth status --json` (2.1.295, measured here): ~0.13 s; `loggedIn`, `authMethod` (`claude.ai`, `none`, …),
-// `apiProvider`, and on a plan `subscriptionType` (`max`, …) beside the account's email and organisation, which are
-// dropped here. Signed out it still prints the JSON, and exits 1.
+// `apiProvider`, and on a plan `subscriptionType` (`max`, …) beside the account's email and organisation, of which
+// only a digest is kept, in memory (`claudeAccount`). Signed out it still prints the JSON, and exits 1.
+import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
 import { attempt } from '../core/result.js';
@@ -38,6 +39,22 @@ export const readClaudeLogin = (stdout: string): ClaudeLogin | null => {
   const how = [method, statusWord(plan)].filter((w) => w !== null).join(' · ');
   return { signedIn: loggedIn, how: loggedIn && how !== '' ? how : null, plan };
 };
+
+const whose = z.object({ loggedIn: z.literal(true), authMethod: z.string(), email: z.string().nullish(), orgId: z.string().nullish() });
+/** What tells one sign-in from another, as a digest that names nobody, or null where the CLI does not say whose it is. */
+export const readClaudeAccount = (stdout: string): string | null => {
+  const json = attempt((): unknown => JSON.parse(stdout));
+  const parsed = json.ok ? whose.safeParse(json.value) : null;
+  if (parsed?.success !== true) return null;
+  const { authMethod, email, orgId } = parsed.data;
+  return (email ?? '') === '' && (orgId ?? '') === '' ? null : createHash('sha256').update(JSON.stringify([authMethod, email, orgId])).digest('hex');
+};
+/** Whose sign-in `bin` runs on now, by its own answer. Never written down or logged. */
+export const claudeAccount = (bin: string, env: Env): Promise<string | null> =>
+  new Promise((resolve) => {
+    const started = attempt(() => execFile(bin, ['auth', 'status', '--json'], { timeout: STATUS_MS, env }, (error, stdout) => { resolve(error === null ? readClaudeAccount(stdout) : null); }));
+    if (!started.ok) resolve(null);
+  });
 
 /** One ask: its answer, or null where it gave none. Its stdout is read whatever it exits with. */
 const askOnce = (bin: string, env: Env): Promise<ClaudeLogin | null> =>
