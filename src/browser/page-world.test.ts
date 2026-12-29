@@ -411,6 +411,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await drawn(4)).toEqual(['3 of 5 finished tasks shown', 'finished 2', 'finished 3', 'finished 4']);
       await panel.read(`document.querySelector('#rows .older button').click()`);
       expect(await drawn(5)).toEqual(Array.from({ length: 5 }, (_, i) => `finished ${String(i)}`));
+      // A connection that holds is not shown, and stays there to be read aloud; Send looks smaller than what can be pressed.
+      expect(await panel.read(`(() => { const link = document.querySelector('#link'), send = document.querySelector('#send').getBoundingClientRect(); return [link.textContent, link.getBoundingClientRect().width, document.querySelector('header .dot').checkVisibility(), send.width, send.height]; })()`)).toEqual(['Connected', 1, false, 44, 44]);
       // A daemon that says nothing of models leaves no button for them.
       expect(await panel.read(`document.querySelector('#model').checkVisibility()`)).toBe(false);
       const folds = `(() => { const at = [document.querySelector('#rows').checkVisibility()]; for (let i = 0; i < 2; i += 1) { document.querySelector('#board summary').click(); at.push(document.querySelector('#rows').checkVisibility()); } return [document.querySelector('#count').textContent, ...at]; })()`;

@@ -8,7 +8,6 @@
   --ground: #11111d;
   --raise: #1f1e2e;
   --well: #0a0a13;
-  --bubble: #33201a;
   --line: #33334c;
   --text: #e4ebe6;
   --strong: #ebf9f2;
@@ -31,8 +30,7 @@
   --weight: 600;
 
   --radius-small: 6px;
-  --radius: 10px;
-  --radius-large: 16px;
+  --radius: 8px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -51,7 +49,6 @@
     --ground: #f4efe6;
     --raise: #fbf8f2;
     --well: #e8e1d4;
-    --bubble: #f5e1d7;
     --line: #d8d0c2;
     --text: #2a2622;
     --strong: #1e1b18;
@@ -76,8 +73,8 @@ h2 { font-size: var(--size-title); line-height: 1.2; }
 code { font-family: var(--mono); font-size: 0.93em; color: var(--strong); }
 :focus-visible { outline: var(--ring) solid var(--strong); outline-offset: var(--ring); }
 
-button { min-width: var(--target); min-height: var(--target); padding: var(--space-2) var(--space-4); background: transparent; color: var(--strong); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-weight: var(--weight); cursor: pointer; }
-button:hover { background: var(--bubble); }
+button { min-width: var(--target); min-height: var(--target); padding: var(--space-2) var(--space-4); background: transparent; color: var(--strong); border: 1px solid var(--line); border-radius: var(--radius-small); font: inherit; font-weight: var(--weight); cursor: pointer; }
+button:hover { background: var(--well); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
