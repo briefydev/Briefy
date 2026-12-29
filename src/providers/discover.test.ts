@@ -343,6 +343,25 @@ describe('what each model can do, as its provider said it', () => {
     expect(facts['gpt-6.1-sol']?.retires).toBeUndefined();
   });
 
+  it('the Codex that answers the chat lists its models before it has answered once, by its own binary, and an old one leaves what stands', async () => {
+    const asked: (string | null)[] = [];
+    const listing = (bin: string | null): Promise<string> => { asked.push(bin); return bin === '/home/dev/bin/codex' ? Promise.resolve(JSON.stringify({ models: [{ slug: 'gpt-own', visibility: 'list' }, { slug: 'gpt-hidden', visibility: 'hide' }] })) : STUBS.codex(bin); };
+    const probes: Probes = { ...STUBS, pick: codexOnly('/sdk/vendor/bin/codex'), codex: listing, installedCodex: () => Promise.resolve('/home/dev/bin/codex') };
+    const landed = await discoverAll(auth({ live: true }), probes, EMPTY_CATALOG);
+    expect(landed.catalog.families['acp:codex']).toEqual(['gpt-own']);
+    expect(landed.catalog.families['codex-thread']).toContain('gpt-6-astra');
+    expect([...asked].sort()).toEqual(['/home/dev/bin/codex', '/sdk/vendor/bin/codex']);
+
+    const told = { at: 'yesterday', families: { 'acp:codex': ['gpt-told'] } };
+    const old = await discoverAll(auth({ live: true }), { ...probes, codex: () => Promise.reject(new Error('unrecognized subcommand')) }, told);
+    expect(old.catalog.families['acp:codex']).toEqual(['gpt-told']);
+    expect((await discoverAll(auth({ live: true }), { ...probes, installedCodex: () => Promise.resolve(null) }, EMPTY_CATALOG)).catalog.families['acp:codex']).toBeUndefined();
+    // Only the daemon's own look asks it: a boot that names its logins starts no CLI beside them.
+    asked.length = 0;
+    await discoverAll(auth({ codexLogin: true }), probes, EMPTY_CATALOG);
+    expect(asked).toEqual(['/sdk/vendor/bin/codex']);
+  });
+
   it('a retirement in a shape this build does not read is none, and the catalog still lists every row (row 63 review)', () => {
     const out = JSON.stringify({ models: [
       { slug: 'gpt-5.5', visibility: 'list', priority: 13, upgrade: { model: 'gpt-6.1-sol', retirement_at: null } },

@@ -709,6 +709,9 @@ starts from its newest turns.
 
 Integrated plan chat applies to a chat kept with `/settings chat keep` and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. An installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
 
+The model picker lists the installed Codex's models for the chat before it has answered once. Cursor and Copilot name theirs
+only in a session, so theirs show after their first answer.
+
 The model picker keeps named native Codex models available when installed CLI chat is selected.
 The installed Codex chat connection and Briefy's native Codex worker login are separate: choose a
 named native model for workers or reviewers. The picker preserves each role's saved model.
