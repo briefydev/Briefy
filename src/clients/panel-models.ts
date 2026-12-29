@@ -14,11 +14,12 @@ type Models = Extract<ToPanel, { type: 'models' }>;
 
 /** The panel starts no sign-in, so such a row says where one is made. */
 const SIGN_IN = 'sign in from the terminal';
+const LOCAL = 'On this machine';
 
 /** Every row the chat can be on; one that only runs tasks is not the chat's. */
 export const modelsOf = ({ fronts }: Pick<FrontListResult, 'fronts'>): PanelModel[] => fronts.filter((f) => f.taskOnly === undefined).map((f, _i, chats) => {
   const out = f.login?.signedIn === false, ride = rideOf({ ...f, mark: '' }, { said: true });
-  return { id: f.id, name: rowName(f), group: groupOf(f, fronts) ?? capital(HEADING[f.quota]), said: out ? `${ride} · ${SIGN_IN}` : ride, agent: chats.some((x) => x.id === cliRowOf(f.id)) ? cliRowOf(f.id) : f.quota, ...(f.selected ? { on: true } : {}), ...(out ? { off: true } : {}) };
+  return { id: f.id, name: rowName(f), group: groupOf(f, fronts) ?? (f.quota === 'local' ? LOCAL : capital(HEADING[f.quota])), said: out ? SIGN_IN : ride, agent: chats.some((x) => x.id === cliRowOf(f.id)) ? cliRowOf(f.id) : f.quota, ...(f.selected ? { on: true } : {}), ...(out ? { off: true } : {}) };
 });
 
 /** The chat moved to another model, what it can be on changed, or a setting did. */

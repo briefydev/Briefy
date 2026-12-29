@@ -29,8 +29,8 @@ describe('the effort of the model that answers', () => {
     expect(at('acme:big-1', 'high')).toEqual(['', 'own', undefined, 'This model takes no effort · this project’s tasks are asked at high']);
   });
 
-  it('says that the levels are not all known, and offers none beyond what every model takes', () => {
-    expect(at('acme:cli', 'high')).toEqual(['own low medium high', 'high', 'high', 'Not every level of this model is known']);
+  it('offers none beyond what every model takes where the levels are not known', () => {
+    expect(at('acme:cli', 'high')).toEqual(['own low medium high', 'high', 'high', '']);
   });
 
   it('says what holds with none chosen: the CLI’s own level, or the one Briefy asks where it calls the model itself', () => {

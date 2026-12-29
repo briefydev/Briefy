@@ -11,7 +11,8 @@ import { capital } from '../ui/doing-words.js';
 type Front = FrontListResult['fronts'][number];
 
 const named = (word: string): PanelEffort['levels'][number] => ({ word, name: capital(word) });
-const OWN = named(OWN_EFFORT);
+/** With none chosen, what runs the model picks the level. */
+const OWN = { word: OWN_EFFORT, name: 'Auto' };
 const NO_LEVELS = 'This model takes no effort';
 const CLI_DECIDES = 'This CLI decides which of these its model takes';
 
@@ -35,6 +36,5 @@ export const effortOn = (o: On): PanelEffort => {
   if (asked === null) return { levels: [], on: OWN_EFFORT, said: chosen === null ? NO_LEVELS : `${NO_LEVELS} · this project’s tasks are asked at ${chosen}` };
   const levels = [OWN, ...EFFORTS.filter((e) => levelFor(e, offered) === e).map(named)];
   if (chosen === null) return { levels, on: OWN_EFFORT, said: called(o.front) ? `None chosen · Briefy asks this model at ${asked}` : capital(OWN_SAID) };
-  const means = offered === null ? 'Not every level of this model is known' : '';
-  return { levels, on: asked, asked, said: chosen === asked ? means : `${capital(chosen)} is chosen for this project · this model is asked at ${asked}` };
+  return { levels, on: asked, asked, said: chosen === asked ? '' : `${capital(chosen)} is chosen for this project · this model is asked at ${asked}` };
 };

@@ -134,6 +134,8 @@ const onModels = async (chrome: Parameters<typeof openPanel>[0]): ReturnType<typ
 };
 /** The effort: beside the model's name, the levels with the marked one in brackets, and the line under them. */
 const EFFORT = `[document.querySelector('#model-effort').textContent, [...document.querySelectorAll('#models [data-word]')].map((b) => b.ariaChecked === 'true' ? '[' + b.textContent + ']' : b.textContent).join(' '), document.querySelector('#effort-said')?.textContent ?? '']`;
+/** Whether what has the keyboard shows its ring. */
+const RING = `getComputedStyle(document.activeElement).outlineStyle !== 'none'`;
 const keyed = (...keys: readonly string[]): string => `(() => { for (const key of ${JSON.stringify(keys)}) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); return ${MODEL}; })()`;
 /** The panel's own tab in front, as a browser with no page beside it; and a page's, once it is loaded, by its id. */
 const NO_PAGE = `chrome.tabs.getCurrent().then((t) => chrome.tabs.update(t.id, { active: true })).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => true)`;
@@ -309,7 +311,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
 
       await panel.read(`document.querySelector('#model').click()`);
       expect(await panel.read(MODEL)).toEqual([long, true, '', on]);
-      expect(await panel.read(AGENTS)).toEqual([['Acme Max plan', 'false'], ['Cursor uses its own sign-in', 'true'], ['Copilot signed out · sign in from the terminal', null], ['API keys 1 model', 'false']]);
+      expect(await panel.read(AGENTS)).toEqual([['Acme Max plan', 'false'], ['Cursor uses its own sign-in', 'true'], ['Copilot sign in from the terminal', null], ['API keys 1 model', 'false']]);
       expect(await panel.read(`[...document.querySelectorAll('#models button')].filter((b) => b.ariaChecked === 'true').map((b) => b.dataset.id)`)).toEqual([on]);
       expect(await panel.read(`(() => { const box = document.querySelector('#models').getBoundingClientRect(); return [box.top >= 0, box.left >= 0, box.right <= innerWidth, ...[...document.querySelectorAll('#models button')].map((b) => b.getBoundingClientRect().height >= 36)]; })()`)).toEqual(Array.from({ length: 9 }, () => true));
       expect(await panel.read(SIDEWAYS)).toBe(0);
@@ -366,6 +368,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(models)).toEqual([15, '', on]);
       expect(await panel.read(SIDEWAYS)).toBe(0);
       // An agent that has told no models is chosen by its own row, and its models show once it told them.
+      await move('acme:sonnet-5-6', 'sonnet-5-6');
+      expect(await panel.read(`(() => { const name = document.querySelector('#model-name'); return name.scrollWidth <= name.clientWidth; })()`)).toBe(true);
       await move('codex-native-thread:cli', 'Codex');
       expect(await panel.read(`[document.querySelectorAll('#models .held').length, document.querySelector('.effort').previousElementSibling.dataset.id]`)).toEqual([0, 'codex-native-thread:cli']);
       await move('codex-native-thread:gpt-6-luna', 'gpt-6-luna');
@@ -380,25 +384,30 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       front = ok(chat.client);
       const panel = await onModels(chrome);
       const own = 'None chosen · each CLI keeps the level its own settings give';
-      expect(await panel.read(EFFORT)).toEqual(['', '[Own] Low Medium High Xhigh Max', own]);
-      await panel.read(`document.querySelector('#model').click()`);
+      expect(await panel.read(EFFORT)).toEqual(['', '[Auto] Low Medium High Xhigh Max', own]);
+      await panel.press('#model');
       // All levels on one line of a narrow panel, each whole.
       expect(await panel.read(`(() => { const at = [...document.querySelectorAll('#models [data-word]')].map((b) => b.getBoundingClientRect()); return [new Set(at.map((b) => b.top)).size, at.every((b) => b.height >= 32 && b.right <= innerWidth), [...document.querySelectorAll('#models [data-word]')].every((b) => b.scrollWidth <= b.clientWidth)]; })()`)).toEqual([1, true, true]);
       expect(await panel.read(SIDEWAYS)).toBe(0);
+      expect(await panel.read(RING)).toBe(false);
       const focused = `document.activeElement.dataset.word ?? document.activeElement.dataset.id ?? document.activeElement.id`;
+      // The list covers what lies behind it to the composer's edge, and the model's name keeps its version.
+      expect(await panel.read(`(() => { const at = (id) => document.getElementById(id).getBoundingClientRect(); return [at('models').left === at('ask').left, at('models').right === at('ask').right, document.querySelector('#tab').textContent]; })()`)).toEqual([true, true, 'This tab']);
       // The levels are one stop on the way up and down, and left and right go through them.
-      expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('own');
+      expect(await panel.read(`(${keyed('ArrowDown')}, [${focused}, ${RING}])`)).toEqual(['own', true]);
       expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('acp:cursor:a-model-with-a-very-long-name');
       expect(await panel.read(`(${keyed('ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowRight')}, ${focused})`)).toBe('high');
-      await panel.read(`document.activeElement.click()`);
+      await panel.press('#models [data-word="high"]');
+      // Only the keyboard draws a ring: not the press, nor the list drawn anew after it.
+      expect(await panel.read(RING)).toBe(false);
       expect(await panel.read(`[document.querySelector('#models').hidden, ${focused}]`)).toEqual([false, 'high']);
       // The page shows the level once the daemon says so, not as it is pressed.
-      expect(await panel.read(EFFORT)).toEqual(['', '[Own] Low Medium High Xhigh Max', own]);
+      expect(await panel.read(EFFORT)).toEqual(['', '[Auto] Low Medium High Xhigh Max', own]);
       word = 'high';
       chat.emit({ type: 'settings.changed', what: '/effort', ...fromDaemon });
       await panel.until(`document.querySelector('#model-effort').textContent === 'High'`);
-      expect(await panel.read(focused)).toBe('high');
-      expect(await panel.read(EFFORT)).toEqual(['High', 'Own Low Medium [High] Xhigh Max', 'This CLI decides which of these its model takes']);
+      expect([await panel.read(focused), await panel.read(RING)]).toEqual(['high', false]);
+      expect(await panel.read(EFFORT)).toEqual(['High', 'Auto Low Medium [High] Xhigh Max', 'This CLI decides which of these its model takes']);
       expect(await panel.read(`document.querySelector('#model').ariaLabel`)).toBe('Cursor answers at effort High. Choose another model or effort');
       expect(chat.calls.filter((c) => c.method === 'settings.set').map((c) => c.params)).toEqual([{ line: '/effort high' }]);
       await panel.close();
@@ -647,7 +656,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel', true], ['reply', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel', true], ['reply', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

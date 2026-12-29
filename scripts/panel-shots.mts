@@ -81,7 +81,7 @@ const standing = (front: string, effort: string, levels: readonly string[] | nul
   setCatalog({ ...EMPTY_CATALOG, ...(levels === null ? {} : { facts: { 'sonnet-5-6': facts, 'opus-5-6': facts, 'qwen3:8b': facts } }) });
   c.emit({ type: 'settings.changed', what: '/effort', ...stamp });
 };
-const listOpen = (p: { readonly read: (js: string) => Promise<unknown> }): Promise<unknown> => p.read(`document.querySelector('#model').click()`);
+const listOpen = (p: { readonly press: (selector: string) => Promise<void> }): Promise<void> => p.press('#model');
 const SIX = `document.querySelectorAll('#models [data-word]').length === 6`;
 const saidIs = (part: string): string => `document.querySelector('#effort-said')?.textContent.includes(${JSON.stringify(part)}) === true`;
 
@@ -111,7 +111,6 @@ const SCENES: Readonly<Record<string, Scene>> = {
   'effort-key': { say: standing(LOCAL, 'own'), until: saidIs('Briefy asks'), after: listOpen },
   'effort-lacks': { say: standing(SONNET, 'max'), until: saidIs('Max is chosen'), after: listOpen },
   'effort-none': { say: standing(LOCAL, 'high', []), until: saidIs('takes no effort'), after: listOpen },
-  'effort-unknown': { say: standing('acme:cli', 'high', null), until: saidIs('Not every level'), after: listOpen },
   'effort-cli': { say: standing('acp:cursor:composer-3', 'max'), until: saidIs('This CLI decides'), after: listOpen },
   'effort-long-name': { say: standing(LONG, 'xhigh'), until: `document.querySelector('#model-effort').textContent === 'Xhigh'` },
   'effort-next': { say: (c) => { stepping(c); standing(SONNET, 'high')(c); }, until: `${STEPS_UP} && document.querySelector('#model-effort').textContent === 'High'`, after: async (p) => { await p.read(`document.querySelector('[data-word="low"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },

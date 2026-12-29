@@ -22,7 +22,7 @@ const DOORS = {
 
 /** `page`: the options page in the panel's place. */
 export type PanelView = { readonly page?: 'panel' | 'options'; readonly door?: keyof typeof DOORS; readonly width: number; readonly theme?: 'dark' | 'light' };
-export type OpenPanel = { readonly read: (expression: string) => Promise<unknown>; /** Waits until the expression is true in the page. */ readonly until: (expression: string) => Promise<void>; readonly png: () => Promise<Buffer>; readonly close: () => Promise<void> };
+export type OpenPanel = { readonly read: (expression: string) => Promise<unknown>; /** Waits until the expression is true in the page. */ readonly until: (expression: string) => Promise<void>; /** The mouse pressed on an element, as a hand does it: `click()` leaves the focus where it was. */ readonly press: (selector: string) => Promise<void>; readonly png: () => Promise<Buffer>; readonly close: () => Promise<void> };
 
 const text = (v: unknown, what: string): string => {
   if (typeof v !== 'string') throw new Error(`the browser gave no ${what}`);
@@ -53,12 +53,17 @@ export const openPanel = async (chrome: Chrome, { page: which = 'panel', door = 
   await ask('Page.addScriptToEvaluateOnNewDocument', { source: `void chrome.storage?.session?.clear(); ${DOORS[door]}` });
   await ask('Page.navigate', { url: `chrome-extension://${chrome.extensionId}/${which}.html` });
   await until(`location.protocol === 'chrome-extension:' && document.readyState === 'complete' && document.querySelector('#link') !== null`);
+  const press = async (selector: string): Promise<void> => {
+    const at = await read(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const [x, y] = Array.isArray(at) ? at.map(Number) : [];
+    for (const type of ['mousePressed', 'mouseReleased']) await ask('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  };
   return {
-    read, until,
+    read, until, press,
     png: async () => Buffer.from(text((await ask('Page.captureScreenshot', { format: 'png' }))['data'], 'picture'), 'base64'),
     close: async () => { await chrome.cdp.call('Target.closeTarget', { targetId: page.targetId }); },
   };
 };
 
 /** How much wider than itself the page, or a part of it that scrolls, is: 0 where nothing scrolls sideways. */
-export const SIDEWAYS = `Math.max(...[document.documentElement, ...document.querySelectorAll('main, section, details')].map((el) => el.scrollWidth - el.clientWidth))`;
+export const SIDEWAYS = `Math.max(...[document.documentElement, ...document.querySelectorAll('main, section, details, [role="menu"]')].map((el) => el.scrollWidth - el.clientWidth))`;

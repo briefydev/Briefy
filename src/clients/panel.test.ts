@@ -199,7 +199,7 @@ describe('modelsOf', () => {
     expect(modelsOf(modelList('acme:cli'))).toEqual([
       { id: 'acme:cli', name: 'Acme', group: 'installed CLIs', said: 'Max plan', agent: 'acme:cli', on: true },
       { id: 'acp:cursor', name: 'Cursor', group: 'installed CLIs', said: 'uses its own sign-in', agent: 'acp:cursor' },
-      { id: 'acp:copilot', name: 'Copilot', group: 'installed CLIs', said: 'signed out · sign in from the terminal', agent: 'acp:copilot', off: true },
+      { id: 'acp:copilot', name: 'Copilot', group: 'installed CLIs', said: 'sign in from the terminal', agent: 'acp:copilot', off: true },
       { id: 'acme:big-1', name: 'big-1', group: 'Acme models', said: '', agent: 'acme:cli' },
       { id: 'acp:cursor:a-model-with-a-very-long-name', name: 'a-model-with-a-very-long-name-that-goes-on', group: 'Cursor models', said: '', agent: 'acp:cursor' },
       { id: 'openai:gpt-b', name: 'gpt-b', group: 'API keys', said: '', agent: 'api' },

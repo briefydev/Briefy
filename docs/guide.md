@@ -817,8 +817,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   that has told no models yet is chosen by its own row; those it offers show there after its first answer. A choice made
   while an answer runs counts from your next line, and a choice in the terminal shows here too. The effort you chose for
   the project stands beside the model's name. The line of levels under the model that answers changes it, as `/effort`
-  does, for the chat's next line and the next step of this project's tasks. It offers the levels that model takes; where
-  Briefy does not know them all, or a CLI decides itself, the line under it says so. While a turn runs, its steps stand under the reply and fold into
+  does, for the chat's next line and the next step of this project's tasks. It offers the levels that model takes, and
+  **Auto** leaves it to the CLI. Where a CLI decides itself, the line under it says so. While a turn runs, its steps stand under the reply and fold into
   one line when it ends; press that line to open them again. **Stop** ends the turn it names, and stands in the send
   button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
   to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark

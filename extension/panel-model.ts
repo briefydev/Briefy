@@ -25,7 +25,7 @@ type Agent = { readonly id: string; readonly name: string; readonly said: string
 const holderOf = (m: PanelModel): string => m.agent ?? m.group;
 const agentsOf = (models: readonly PanelModel[]): readonly Agent[] => [...new Set(models.map(holderOf))].map((id) => {
   const all = models.filter((m) => holderOf(m) === id), own = all.find((m) => m.id === id), rest = all.filter((m) => m !== own);
-  if (own === undefined) return { id, name: all[0]?.group ?? id, said: `${String(all.length)} model${all.length === 1 ? '' : 's'}`, models: all };
+  if (own === undefined) return { id, name: all[0]?.group ?? id, said: `${id === 'local' ? 'free, ' : ''}${String(all.length)} model${all.length === 1 ? '' : 's'}`, models: all };
   const row = { id, name: own.name, said: own.said };
   // A signed-out agent's models cannot be chosen, so they are not listed.
   return rest.length === 0 || (own.off === true && !rest.some((m) => m.on === true)) ? { ...row, models: [], alone: own } : { ...row, models: [{ ...own, name: 'Default model', said: '' }, ...rest] };
@@ -203,7 +203,10 @@ export const installModels = ({ onUse, onEffort }: Chosen): { readonly draw: (m:
     e.preventDefault();
     open();
   });
+  // The ring is the keyboard's: a row that takes the focus after a press of the mouse shows none.
+  document.addEventListener('keydown', () => { delete list.dataset['pressed']; }, true);
   document.addEventListener('pointerdown', (e) => {
+    list.dataset['pressed'] = '';
     if (e.target instanceof Node && !list.contains(e.target) && !button.contains(e.target)) shut();
   });
 
