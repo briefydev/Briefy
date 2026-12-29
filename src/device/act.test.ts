@@ -20,6 +20,8 @@ describe('a batch of acts on a phone', () => {
     const typed = await acted(h, (ref) => [{ step: 'type', ref: ref('Name'), text: 'Ada' }]);
     expect(typed.receipts.map((r) => [r.outcome, r.note])).toEqual([['changed', 'its value is "Ada" now']]);
     expect(typed.look.fields).toMatchObject([{ role: 'textbox', name: 'Name', value: 'Ada' }]);
+    const long = 'a'.repeat(75), more = await acted(h, (ref) => [{ step: 'type', ref: ref('Name'), text: long }]);
+    expect(more.receipts[0]?.note).toBe(`its value is "${'a'.repeat(60)}" now (the first 60 of 75 characters)`);
   });
 
   it('stops at a tap that changed nothing, and taps once', async () => {
