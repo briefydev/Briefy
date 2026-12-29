@@ -49,7 +49,7 @@ export type ProgramOf = {
   readonly hands: ActingHands;
   readonly s: Tally;
   readonly holds: Holds;
-  readonly proof: Pick<Proof, 'changing'>;
+  readonly proof: Pick<Proof, 'changing' | 'acted'>;
   readonly notes: Notes;
   readonly allowed: Pick<Allowance, 'steps'>;
   /** The screen as an answer brought it. */
@@ -96,13 +96,14 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
 
   const send = async (steps: readonly ActStep[]): Promise<Sent> => {
     if (steps.some((x) => mayChange(x) || x.mayPay === true)) proof.changing();
-    const before = s.look, got = await hands.act(steps.map(own), before);
+    const before = s.look, from = s.made.length, got = await hands.act(steps.map(own), before);
     if (!got.ok) return lost(got.error);
     const { receipts, look, page, pictures, lost: gone } = got.value;
     saw(look);
     notes.page(page);
     notes.pictures(pictures);
     const ends = receipts.map((r) => counted(r, before)).find((e) => e !== null);
+    proof.acted(s.made.slice(from), before, look);
     if (gone !== undefined) return lost(gone);
     if (ends !== undefined) return { end: ends };
     const last = receipts.at(-1) ?? null;

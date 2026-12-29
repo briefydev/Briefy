@@ -13,15 +13,16 @@ import type { GoalSaid } from './move.js';
 import { fingerprint } from './tree.js';
 
 const SITE = 'https://app.example/list';
-const LINE = /^(\S+) "([^"]*)" \[(e\d+)\]/u;
+const LINE = /^(\S+) "([^"]*)" \[(e\d+)\](?: = "([^"]*)")?/u;
 
 type Page = { url: string; lines: string[] };
 /** What the page does with one act: it may change `page`, and says what it saw. */
 type OnAct = (s: ActStep, page: Page) => Outcome | undefined;
+/** A move, or `late`: no answer came in time. */
 type Script = { readonly page?: Page; readonly moves: readonly unknown[]; readonly on?: OnAct; readonly card?: CardSaid; readonly answer?: string; readonly profile?: Profile; readonly login?: boolean };
 
 const lookOf = (page: Page): FullLook => {
-  const refs = page.lines.flatMap((l): Ref[] => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', box: { x: 0, y: 0, w: 10, h: 10 } }]; });
+  const refs = page.lines.flatMap((l): Ref[] => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', ...(m[4] === undefined ? {} : { value: m[4] }), box: { x: 0, y: 0, w: 10, h: 10 } }]; });
   return { kept: { tabId: 1, route: 0, routes: {}, refs, lines: [...page.lines], fingerprint: fingerprint(page.lines) }, diff: [], text: page.lines.join('\n'), title: 'Fixture', where: page.url, all: [...page.lines] };
 };
 
@@ -64,6 +65,7 @@ const played = async (script: Script): Promise<{ readonly ended: Ended; readonly
       say: (now: GoalSaid) => {
         said.push(now.text);
         const move = moves.shift();
+        if (move === 'late') return Promise.resolve(err({ why: 'no answer in time', over: false }));
         return Promise.resolve(move === undefined ? err({ why: 'the script ran out', over: true }) : ok({ move: BROWSER_GOAL.shape.parse(move) }));
       },
     },
@@ -118,6 +120,54 @@ describe('one goal as one conversation', () => {
     // The first press put it there; the second is the one that did nothing.
     const again = await played({ moves: [{ steps: [ADD] }, { steps: [ADD], done: DONE }, { steps: [], stuck: 'no' }], on: adds });
     expect(again.said[2]).toContain('before your last change');
+  });
+
+  it('takes what is gone as proof only on the page that showed it', async () => {
+    const page = (): Page => ({ url: SITE, lines: ['button "Delete milk" [e1]', 'link "Back" [e2]'] });
+    const leaves: OnAct = (s, at) => {
+      if (s.step === 'click' && s.ref === 'e1') { at.url = 'https://app.example/other'; at.lines = ['link "Back" [e2]']; }
+      if (s.step === 'click' && s.ref === 'e2') { at.url = SITE; at.lines = ['text "Empty" [e3]']; }
+      return undefined;
+    };
+    const gone = { answer: 'Gone.', gone: ['Delete milk'] };
+    const { ended, said } = await played({ page: page(), on: leaves, moves: [{ steps: [{ step: 'click', ref: 'e1', does: 'removes' }], done: gone }, { steps: [{ step: 'click', ref: 'e2', does: 'reads' }], done: gone }] });
+    expect(said[1]).toContain('go back to the page that showed it and look');
+    expect(ended.by).toBe('done');
+  });
+
+  it('takes no value it typed as proof once a press followed, and takes one the page set', async () => {
+    const saves: OnAct = (s, page) => { if (s.step === 'type') page.lines[0] = `textbox "New item" [e1] = "${s.text}"`; if (s.step === 'click') page.lines[2] = 'slider "Size" [e3] = "7"'; return undefined; };
+    const end = (shows: string): unknown => ({ steps: [TYPE, { step: 'click', ref: 'e2', does: 'changes' }], done: { answer: 'Saved.', shows: [shows] } });
+    const typed = await played({ moves: [end('milk'), { steps: [], stuck: 'no' }], on: saves });
+    expect(typed.said[1]).toContain('stands only in a field you filled yourself');
+    expect((await played({ moves: [end('slider "Size" [e3] = "7"')], on: saves })).ended.by).toBe('done');
+    expect((await played({ moves: [{ steps: [TYPE], done: { answer: 'Filled in.', shows: ['milk'] } }], on: saves })).ended.by).toBe('done');
+  });
+
+  it('takes what it typed as proof where the page shows it outside the field', async () => {
+    const lists: OnAct = (s, page) => { adds(s, page); if (s.step === 'click') page.lines[2] = 'listitem "milk" [e3]'; return undefined; };
+    expect((await played({ moves: [{ steps: [TYPE, { ...ADD, expect: undefined }], done: { answer: 'Added.', shows: ['milk'] } }], on: lists })).ended.by).toBe('done');
+  });
+
+  it('lets no earlier act of a batch stand in for a last one that did nothing', async () => {
+    const page: Page = { url: 'http://localhost:3000/', lines: ['button "One" [e1]', 'button "Two" [e2]'] };
+    const one: OnAct = (s, at) => { if (s.step === 'click' && s.ref === 'e1') at.lines.push('text "One saved" [e3]'); return undefined; };
+    const both = ['e1', 'e2'].map((ref) => ({ step: 'click', ref, does: 'changes' }));
+    const { said, sent } = await played({ page, on: one, moves: [{ steps: both, done: { answer: 'Both.', shows: ['One saved'] } }, { steps: [], stuck: 'no' }] });
+    expect(sent.map((b) => b.length)).toEqual([2]);
+    expect(said[1]).toContain('before your last change');
+  });
+
+  it('forgets a failed press once the right one worked', async () => {
+    const wrong: OnAct = (s, page) => (s.step === 'click' && s.ref === 'e9' ? { outcome: 'failed', why: 'no such element' } : adds(s, page));
+    const { ended, sent } = await played({ on: wrong, moves: [{ steps: [TYPE, { ...ADD, ref: 'e9' }] }, { steps: [ADD], done: DONE }] });
+    expect([ended.by, ended.took.length, sent.length]).toEqual(['done', 1, 3]);
+  });
+
+  it('says the same again after a late answer, and sends the act once', async () => {
+    const { ended, said, sent } = await played({ moves: ['late', { steps: [TYPE, ADD], done: DONE }], on: adds });
+    expect(said[1]).toBe(said[0]);
+    expect([ended.by, sent.flat().filter((s) => s.step === 'click').length]).toEqual(['done', 1]);
   });
 
   it('proves a removal by what is gone, and a value by the whole of it', async () => {

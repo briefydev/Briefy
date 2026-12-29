@@ -4,7 +4,7 @@
 import { err, ok, type Result } from '../core/result.js';
 import { GOAL } from '../core/budgets.js';
 import type { Image } from '../providers/types.js';
-import { wholeLimits } from './allowance.js';
+import { wholeLimits, type Allowance } from './allowance.js';
 import type { Ask, DriveDeps } from './drive.js';
 import type { ActingHands, FullLook } from './hands.js';
 import { holdsOf } from './holds.js';
@@ -26,6 +26,13 @@ export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflo
 };
 export type LoopOn = { readonly first: FullLook; readonly person: Pick<PersonWait, 'ms' | 'ends' | 'long'> };
 
+/** The model hears what is left only when little is: what one stretch without progress may take. */
+const leftSaid = (allowed: Allowance): string | null => {
+  const steps = allowed.steps().left, ms = allowed.time().by - Date.now();
+  return steps > GOAL.steps && ms > GOAL.ms ? null : `little is left for this goal: ${String(Math.max(0, steps))} steps and ${String(Math.max(0, Math.round(ms / MS_PER_S)))} seconds`;
+};
+
+const MS_PER_S = 1000;
 const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
@@ -86,6 +93,8 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     }
   };
   const message = async (): Promise<GoalSaid> => {
+    const left = leftSaid(allowed);
+    if (left !== null) notes.say(left);
     const { text, pictures } = notes.take(hands.where());
     return { text, pictures: (await Promise.all(pictures.map(d.image))).filter((x) => x !== null) };
   };

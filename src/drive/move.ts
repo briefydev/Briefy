@@ -36,4 +36,6 @@ export type GoalSaid = { readonly text: string; readonly pictures?: readonly Ima
 export type GoalReply = { readonly move: Move; readonly history?: 'whole' | 'shortened' };
 /** `over`: the conversation has ended, and nothing more can be said. */
 export type Unsaid = { readonly why: string; readonly over: boolean };
+/** An answer belongs to the message last said: one that comes after its own `say` ended is dropped, never given as the
+ *  answer to the next. */
 export type GoalTalk = { readonly say: (said: GoalSaid, ms?: number) => Promise<Result<GoalReply, Unsaid>>; /** The user's stop. */ readonly signal: () => AbortSignal };
