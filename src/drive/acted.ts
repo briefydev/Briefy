@@ -4,8 +4,7 @@
 import type { ActingHands, Hands, Look, Ran, Receipt } from './hands.js';
 import { byWords, failedKind } from './heal.js';
 import { stepSaid, type PlanStep, type RunStep } from './plan.js';
-import { isPress, outcomeOf } from './simulate.js';
-import { declaredOf } from './steps.js';
+import { mayChange, outcomeOf } from './simulate.js';
 import type { Took } from './took.js';
 
 /** `meant`: what its plan meant it to do, '' where it gave none. */
@@ -30,13 +29,11 @@ export type Acted = {
 const NAMED = 10;
 const listed = (presses: readonly string[]): string => `${presses.length > NAMED ? `(the last ${String(NAMED)} of ${String(presses.length)}; the ones before are not kept) ` : ''}${presses.slice(-NAMED).join('; ')}`;
 
-/** Choosing a value counts as a press here: a page may save it as it is chosen. */
-const mayChange = (s: RunStep): boolean => (isPress(s) || s.step === 'select') && declaredOf(s) !== 'reads';
 /** Steps that put something of the user's in: said by where, never by what. */
 const FILLS: ReadonlySet<PlanStep['step']> = new Set(['select', 'paste', 'keys']);
 const whereSaid = (s: PlanStep): string => [s.step, 'ref' in s ? s.ref : undefined, 'name' in s && s.name !== undefined ? `"${s.name}"` : undefined].filter((x) => x !== undefined).join(' ');
 /** A press by the words the screen had for it. */
-const pressOf = (s: RunStep, basis?: Look): Omit<Press, 'ran'> => {
+const pressOf = (s: PlanStep, basis?: Look): Omit<Press, 'ran'> => {
   const step = (basis === undefined ? null : byWords(s, basis)) ?? s;
   return { said: FILLS.has(step.step) ? whereSaid(step) : stepSaid(step), meant: outcomeOf(s) };
 };
@@ -46,9 +43,8 @@ const alone = ({ said }: Press): string => said;
 /** Whether the step that failed was refused before anything was sent to the page. */
 const refused = (ran: Ran): boolean => ran.needsObservation === true || failedKind(ran.error) !== 'failed';
 
-const pressed = (s: PlanStep): s is RunStep => s.step !== 'navigate' && s.step !== 'ask' && mayChange(s);
 const answered = (receipts: readonly Receipt[], basis: Look): readonly Press[] =>
-  receipts.flatMap(({ step, outcome }) => (pressed(step) && outcome !== 'failed' && outcome !== 'held' ? [{ ...pressOf(step, basis), ran: outcome !== 'unknown' }] : []));
+  receipts.flatMap(({ step, outcome }) => (mayChange(step) && outcome !== 'failed' && outcome !== 'held' ? [{ ...pressOf(step, basis), ran: outcome !== 'unknown' }] : []));
 
 const kept = (steps: readonly RunStep[], ran: Ran, basis?: Look): readonly Press[] => {
   const failedAt = ran.error === '' || refused(ran) ? -1 : ran.done;
@@ -94,7 +90,7 @@ export const actedOn = (keep: (said: string) => void = () => undefined): Acted =
       ...h,
       act: async (steps, basis) => {
         const from = presses.length;
-        presses.push(...steps.filter(pressed).map((s) => ({ ...pressOf(s, basis), ran: false })));
+        presses.push(...steps.filter(mayChange).map((s) => ({ ...pressOf(s, basis), ran: false })));
         tell();
         const did = await h.act(steps, basis);
         presses.splice(from, presses.length, ...(did.ok ? answered(did.value.receipts, basis) : []));

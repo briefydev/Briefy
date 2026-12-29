@@ -40,7 +40,7 @@ export const DEVICE_GOAL: GoalTool<Move> = goalTool({
   on: 'an app on the user\'s phone simulator',
   screen: 'screen',
   acts: [
-    'Steps: tap {ref} · type {ref, text}, which replaces what the field holds · key {text}: Enter, Escape or Backspace · swipe {ref?, dir: "up"|"down"|"left"|"right"} · wait {signal: "text"|"screen"|"idle", value} · picture {}, which shows you the screen and is handed to the user · navigate {url}, only a link the goal or the screen gives.',
+    'Steps: tap {ref} · type {ref, text}, which replaces what the field holds · key {text}: Enter, Escape or Backspace · swipe {ref?, dir: "up"|"down"|"left"|"right"} · wait {signal: "text"|"screen"|"idle", value} · picture {}, which shows you the screen and is handed to the user · navigate {url, does}, only a link the goal or the screen gives.',
     'Where the screen is drawn and lists no text, "picture":true in "done" stands for "shows", with a picture taken after the last act.',
   ],
   steps: { step: deviceStep, options: deviceStep.options },

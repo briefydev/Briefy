@@ -11,8 +11,7 @@ import type { Holds } from './holds.js';
 import type { MoveStep } from './move.js';
 import { stepSaid, type PlanStep } from './plan.js';
 import type { Proof } from './proof.js';
-import { isPress } from './simulate.js';
-import { declaredOf } from './steps.js';
+import { isPress, mayChange } from './simulate.js';
 import { receiptSaid, type Notes } from './tells.js';
 
 /** `refused`: the user said no. `lost`: the hands or the conversation went. `unconfirmed`: the acts ran, and the page
@@ -32,8 +31,6 @@ const SAME_ACT = 3;
 const LOOKS: ReadonlySet<PlanStep['step']> = new Set(['wait', 'expect', 'picture', 'ask']);
 const NO_EFFECT: ReadonlySet<Receipt['outcome']> = new Set(['failed', 'held', 'nothing changed', 'not as expected']);
 export const noEffect = (r: Receipt): boolean => NO_EFFECT.has(r.outcome);
-/** Whether an act may leave something changed: a press not declared to read, and a value chosen, which a page may save. */
-const mayChange = (s: PlanStep): boolean => (isPress(s) || s.step === 'select') && declaredOf(s) !== 'reads';
 
 /** A press cleared to pay changes something, whatever it was declared to do; this machine's own app is cleared as a whole. */
 const changesOn = (look: FullLook) => (s: ActStep): boolean => mayChange(s) || (s.mayPay === true && !isLoopbackUrl(look.where));
@@ -47,7 +44,7 @@ const halts = (acts: readonly Receipt[]): boolean => {
 };
 
 export type ProgramOf = {
-  readonly d: Pick<DriveDeps, 'login' | 'profile' | 'question'>;
+  readonly d: Pick<DriveDeps, 'login' | 'profile' | 'question' | 'log' | 'words'>;
   readonly hands: ActingHands;
   readonly s: Tally;
   readonly holds: Holds;
@@ -84,6 +81,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     if (r.outcome !== 'failed' && r.outcome !== 'held') s.ran.push(r.step);
     s.pictured = r.step.step === 'picture' || (s.pictured && LOOKS.has(r.step.step));
     notes.say(receiptSaid(r));
+    if (r.step.step === 'navigate') d.log(`${d.words.hands}: ${stepSaid(r.step)}: ${r.outcome}, now at ${s.look.where}`);
     return fruitless(r, `${before.where} ${stepSaid(named)}`);
   };
   /** An act whose effect nobody knows is looked for before the model hears of it. */

@@ -154,6 +154,7 @@ const actSaid = (s: Act): string => {
   }
 };
 
+const openSaid = ({ url, does }: Extract<PlanStep, { step: 'navigate' }>): string => (does === undefined ? url : `${url} (${does})`);
 /** …and for the rest. */
 const restSaid = (s: Exclude<PlanStep, Act | HandStep>): string => {
   switch (s.step) {
@@ -166,7 +167,7 @@ const restSaid = (s: Exclude<PlanStep, Act | HandStep>): string => {
     case 'expect':
       return `${s.fact} ${s.value}${s.n === undefined ? '' : ` ×${String(s.n)}`}`;
     case 'navigate':
-      return s.url;
+      return openSaid(s);
     case 'ask':
       return s.what;
   }

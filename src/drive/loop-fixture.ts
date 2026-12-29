@@ -40,7 +40,7 @@ export const played = async (script: Script): Promise<Played> => {
   const said: string[] = [], sent: ActStep[][] = [], cards: PermissionRequest[] = [], asked: string[] = [];
   const receipt = (s: ActStep): Receipt => {
     const before = JSON.stringify(page), r = script.on?.(s, page);
-    return { step: s, events: [], ...(r ?? { outcome: JSON.stringify(page) === before ? 'nothing changed' : 'changed' }) };
+    return { step: s, events: s.step === 'navigate' && page.url === s.url ? [{ kind: 'page', url: page.url }] : [], ...(r ?? { outcome: JSON.stringify(page) === before ? 'nothing changed' : 'changed' }) };
   };
   const stops = (r: Receipt): boolean => ['failed', 'held', 'not as expected'].includes(r.outcome) || (r.outcome === 'nothing changed' && r.step.step === 'click') || r.events.some((e) => ['page', 'tab', 'dialog'].includes(e.kind));
   const hands: ActingHands = {

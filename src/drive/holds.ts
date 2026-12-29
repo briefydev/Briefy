@@ -4,7 +4,7 @@ import { isBlank } from '../browser/protocol.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import { ok, type Result } from '../core/result.js';
 import { worldChangeReach } from '../workers/describe.js';
-import { given } from './addresses.js';
+import { own, sameWhole, signsIn } from './addresses.js';
 import { goalCards, type CardSaid } from './cards.js';
 import type { Ask, DriveDeps } from './drive.js';
 import { filesUnasked, gated, landsSame, onlyReads, paysOf, targetOf, unreading } from './gate.js';
@@ -12,7 +12,7 @@ import type { FullLook } from './hands.js';
 import type { PersonWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type RunStep } from './plan.js';
 import { yourWords } from './removal.js';
-import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter } from './scope.js';
+import { inScope, isWrite, scopeOf, scopeSaid, siteOf, urlsIn, writesAfter } from './scope.js';
 import { stepConsequence } from './simulate.js';
 import { declaredOf } from './steps.js';
 
@@ -45,10 +45,13 @@ export type HoldsOf = {
   readonly relook: () => Promise<Result<FullLook, string>>;
 };
 
+type Navigate = Extract<PlanStep, { step: 'navigate' }>;
 const GO: Cleared = { as: 'go', mayPay: false };
 
 export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
   let last: CardSaid = 'allowed', paid = false;
+  /** The addresses opened to change something. */
+  const changing = new Set<string>();
   const cards = goalCards({ ...d, card: async (req) => { last = await d.card(req); return last; } }, o.ask.goal);
   const scope = scopeOf({ goal: o.ask.goal, start: o.ask.start, mode: o.ask.mode });
   const said = (why: string): Cleared => { d.log(`${d.words.hands}: ${why}`); return { as: 'told', why }; };
@@ -66,10 +69,27 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
     const held = await cards.write(siteOf(url), steps.slice(at + 1).filter(isWrite).map(stepSaid).join(', '));
     return held === null ? GO : ended(held);
   };
-  const navigation = (url: string, at: At): Promise<Cleared> => {
+  /** Whether an address on the goal's sites can be asked for: one on exactly a site of the goal, or one the page prints. */
+  const reachable = (url: string, { look }: At): boolean => scope.origins.has(siteOf(url)) || urlsIn(look.all.join('\n')).some((k) => sameWhole(k, url));
+  /** Opening an address can act as a press can, so it is judged by what it is declared to do: always one that nobody the
+   *  goal is for gave, and one opened before to change something. */
+  const opening = async (step: Navigate): Promise<Cleared> => {
+    const { url, does } = step, origin = siteOf(url);
+    if (does === undefined) return said(`navigate ${url} was not made: the user did not give that address, so say in "does" what opening it does, as for a click`);
+    if (does === 'reads') return GO;
+    if (o.ask.reads === true) return said(onlyReads(step));
+    changing.add(url);
+    if (does !== 'removes' && isLoopbackUrl(url)) return GO;
+    const { said: what, reach } = stepConsequence(step, { pays: false, asked: yourWords(o.ask) });
+    const held = await cards.press(step, { line: null, origin, said: what, reach: reach(origin) });
+    return held === null ? GO : ended(held);
+  };
+  const navigation = (step: Navigate, at: At): Promise<Cleared> => {
+    const { url, does } = step, given = own(url, { goal: o.ask.goal, ...(o.ask.said === undefined ? {} : { said: o.ask.said }), been: o.been });
+    if (signsIn(url) && !given) return Promise.resolve(said(`navigate to ${siteOf(url)} was not made: the address carries a sign-in the user did not give`));
     if (!inScope(scope, url)) return outside(url, at);
-    const known = given(url, { goal: o.ask.goal, ...(o.ask.said === undefined ? {} : { said: o.ask.said }), been: o.been, text: at.look.all.join('\n') });
-    return Promise.resolve(known ? GO : said(`navigate ${url} was not made: nobody gave that address; click the link that goes there`));
+    if (given && does === undefined && ![...changing].some((c) => sameWhole(c, url))) return Promise.resolve(GO);
+    return given || reachable(url, at) ? opening(step) : Promise.resolve(said(`navigate ${url} was not made: nobody gave that address; click the link that goes there`));
   };
 
   /** A yes that took a person's time was to the page as it was then. */
@@ -115,7 +135,7 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
         const now = await o.relook();
         return said(now.ok ? `${stepSaid(step)} was not made: the tab had not said its address yet; it was read again` : now.error);
       }
-      return step.step === 'navigate' ? navigation(step.url, at) : act(step, at, found);
+      return step.step === 'navigate' ? navigation(step, at) : act(step, at, found);
     },
   };
 };
