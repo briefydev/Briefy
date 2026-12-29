@@ -12,7 +12,7 @@ import { taskRequest } from '../memory/task-completion.js';
 import type { Capability, NativeRequestAuthority, SpawnOptions, WorkerAdapter, WorkerEvent, WorkerRef } from '../workers/adapter.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import type { Browsers } from '../workers/browsers.js';
-import type { Leased, Pool } from '../workers/pool.js';
+import type { Leased, Pool } from '../workers/pool.js'; import type { GoalSessions } from '../workers/goal-session.js';
 import { dropMergedBranch } from '../workers/slots.js';
 import type { Assign, Placement } from './assign.js';
 import { ownedChatBrowse, type ChatTurn } from './chat-browse-owner.js';
@@ -27,7 +27,7 @@ export type BrowseWorkers = {
   readonly browsers: Pick<Browsers, 'accessFor' | 'close' | 'bind'>;
   readonly assign: Pick<Assign, 'rank' | 'onKey'>;
   readonly adapters: () => readonly WorkerAdapter[];
-  readonly bus: EventBus;
+  readonly bus: EventBus; /** Holds a browser goal in a session of its own, with no worker. */ readonly sessions?: GoalSessions;
   readonly channels: (ref: WorkerRef) => Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 };
 
@@ -39,8 +39,7 @@ export const browseRefusal = (c: Pick<Capability, 'id' | 'hostsTools' | 'roomOnl
 
 type UsageEvent = Extract<WorkerEvent, { type: 'usage' }>;
 type ChatDeps = { readonly repo: string; readonly store: Store; readonly effort?: () => Effort | null };
-const chatStopped = (turn: ChatTurn): boolean => turn.signal?.aborted === true;
-const stopLine = 'the originating turn stopped';
+const chatStopped = (turn: ChatTurn): boolean => turn.signal?.aborted === true, stopLine = 'the originating turn stopped';
 
 /** One model chosen by the existing browse role, limited to worker transports that can see images. */
 const chatPick = (o: BrowseWorkers, id: string): Placement | undefined =>
@@ -143,6 +142,8 @@ const chatOnLease = async <T>({ d, o, turn, id, pick, work }: ChatJob<T>): Promi
   }
 };
 
+/** Held in a small session of its own where the worker's model has one: its effort is the user's choice, else low. */ const chatAlone = <T>(job: ChatJob<T>): Promise<Result<T, string>> => job.o.sessions?.takes(job.pick.adapter) !== true ? chatOnLease(job) : job.o.sessions.hold({ ...job.turn, model: job.pick.model, effort: legEffort(job.d.effort?.() ?? 'low', job.pick.model) }, job.work);
+
 /** Waits for a worker's place as `id`: null once it has one, else why it never will. The wait ends at `by`, in ms. */
 const placeFor = async ({ d, o, turn, id, pick, by }: ChatClaim & { readonly d: ChatDeps; readonly by: number | undefined }, tell: (text: string) => void): Promise<string | null> => {
   const late = new AbortController(), timer = by === undefined ? undefined : setTimeout(() => { late.abort(); }, Math.max(0, by - Date.now()));
@@ -158,7 +159,7 @@ const placeFor = async ({ d, o, turn, id, pick, by }: ChatClaim & { readonly d: 
 };
 
 /** A chat goal borrows the browse pool and a worker's continuation while the chat call owns its result. */
-const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pick'> & { readonly by: number | undefined }, tell: (text: string) => void): Promise<Result<T, string>> => {
+const runChat = async <T>({ d, o, turn, work, by, talks }: Omit<ChatJob<T>, 'id' | 'pick'> & { readonly by: number | undefined; readonly talks: true | undefined }, tell: (text: string) => void): Promise<Result<T, string>> => {
   if (chatStopped(turn)) return err(stopLine);
   const id = `chat-${randomUUID()}`;
   const pick = chatPick(o, id);
@@ -170,8 +171,8 @@ const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pic
   if (none !== null) return err(none);
   const unwatch = freeWhileAsked(o, slot, (card) => card.taskId === id || (card.callId !== undefined && card.callId === turn.callId));
   try {
-    const run = () => chatOnLease({ d, o, turn, id, pick, work });
-    return await (pick.adapter === 'codex-native' ? ownedChatBrowse({ ...d, bus: o.bus }, id, turn, run) : run());
+    const job = { d, o, turn, id, pick, work };
+    return await (pick.adapter === 'codex-native' ? ownedChatBrowse({ ...d, bus: o.bus }, id, turn, () => chatOnLease(job)) : talks === true ? chatAlone(job) : chatOnLease(job));
   } finally {
     unwatch();
     o.slots.release(d.repo, slot);
@@ -179,7 +180,6 @@ const runChat = async <T>({ d, o, turn, work, by }: Omit<ChatJob<T>, 'id' | 'pic
 };
 
 export const chatBrowseOn = (d: ChatDeps, o: BrowseWorkers): ((turn: ChatTurn) => DriveRoute) =>
-  (turn) => (work, tell = () => undefined, callId, by) => runChat({ d, o, turn: { ...turn, ...(callId === undefined ? {} : { callId }) }, work, by }, tell);
+  (turn) => (work, tell = () => undefined, callId, { by, talks } = {}) => runChat({ d, o, turn: { ...turn, ...(callId === undefined ? {} : { callId }) }, work, by, talks }, tell);
 
-export const chatBrowseOption = (d: ChatDeps, o?: BrowseWorkers): { readonly chatDrive?: (turn: ChatTurn) => DriveRoute } =>
-  o === undefined ? {} : { chatDrive: chatBrowseOn(d, o) };
+export const chatBrowseOption = (d: ChatDeps, o?: BrowseWorkers): { readonly chatDrive?: (turn: ChatTurn) => DriveRoute } => o === undefined ? {} : { chatDrive: chatBrowseOn(d, o) };

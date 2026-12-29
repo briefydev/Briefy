@@ -41,7 +41,7 @@ const told = (seed: ReturnType<typeof handsSeed>, tell: ((text: string) => void)
 /** The front's own caller (T42): the tab its reads and goals run in. */
 const FRONT_CALLER = 'front';
 
-const goalsFor = (ctx: ToolContext, worker?: WorkerDrive, turn?: TurnTook): Goals => goalsOnBackend({ ...(turn === undefined ? {} : { took: turn.add }), ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
+const goalsFor = (ctx: ToolContext, worker?: WorkerDrive, turn?: TurnTook): Goals => goalsOnBackend({ ...(turn === undefined ? {} : { took: turn.add }), converse: worker?.converse, ...told(handsSeed(ctx, worker), ctx.progress), caller: FRONT_CALLER, pictures: chatPictures() });
 
 const ONE_OF = 'browser takes one of read, do or check';
 
@@ -63,6 +63,6 @@ export const browser = defineTool({
     return chatHands(ctx, (worker) => {
       const driven = goalsFor(ctx, worker, turn);
       return input.do === undefined ? driven.check(input.check ?? '', input.url) : driven.do(input.do, input.url, { show: input.show === true, earlier: turn.all, ...(input.reads === true ? { reads: true as const } : {}), ...(ctx.turnLine === undefined || ctx.turnLine === '' ? {} : { said: ctx.turnLine }) });
-    });
+    }, true);
   },
 });

@@ -164,6 +164,20 @@ describe('a chat drive on the browse lease', () => {
     expect(r.ended).toHaveLength(3);
   });
 
+  it('holds a browser goal in a session of its own, with no worker, at the user’s effort or else low', async () => {
+    const r = browseRig({ capability: { id: 'codex' } }), held: unknown[] = [];
+    const sessions: NonNullable<BrowseWorkers['sessions']> = { takes: (adapter) => adapter === 'codex', hold: (goal, work) => { held.push([goal.turnId, goal.model, goal.effort]); return work(workerDrive()); } };
+    for (const effort of [null, 'medium'] as const) {
+      const run = chatBrowseOn({ repo: '/repo', store: r.store, effort: () => effort }, { ...r.env, sessions })({ turnId: 'alone' });
+      expect(await run(() => Promise.resolve(ok('done')), undefined, undefined, { talks: true })).toEqual(ok('done'));
+    }
+    expect(held).toEqual([['alone', null, 'low'], ['alone', null, 'medium']]);
+    expect(r.env.pool.acquire).toHaveBeenCalledTimes(0);
+    // A phone goal is asked decision by decision, which a worker answers.
+    await chatBrowseOn({ repo: '/repo', store: r.store }, { ...r.env, sessions })({ turnId: 'phone', signal: new AbortController().signal })((drive) => drive.once('Plan a page', 100));
+    expect(r.env.pool.acquire).toHaveBeenCalledTimes(1);
+  });
+
   it('answers planner, cheap and screenshot decisions on one image-capable worker and books the chat turn', async () => {
     const r = browseRig({ capability: { id: 'codex' } });
     const before = r.store.tasks();
@@ -351,7 +365,7 @@ describe('a chat drive on the browse lease', () => {
     const env = { ...r.env, slots, limits: { holds: () => 8, slowed: () => `memory ${String(memory.free)}% free` } };
     const said: string[] = [];
     const drive = chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'held-chat', signal: new AbortController().signal });
-    return { r, slots, memory, said, start: (work: Parameters<typeof drive<number>>[0], by?: number) => drive(work, (line) => { said.push(line); }, undefined, by) };
+    return { r, slots, memory, said, start: (work: Parameters<typeof drive<number>>[0], by?: number) => drive(work, (line) => { said.push(line); }, undefined, { by }) };
   };
 
   it('borrows no worker on a key the user did not choose, and names the choice', async () => {

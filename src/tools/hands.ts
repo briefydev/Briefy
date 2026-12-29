@@ -31,8 +31,8 @@ export const noHands = (repo: string): string =>
   `${repo === '' ? 'this folder is not a git repo, so no browse worker can start here: setting git up here (git init) lets do and check run' : 'no browse worker is free on this daemon for a goal'}. read still works. Do not start a browser from the shell instead: the shell's jail cannot open a browser window, and the browser crashes`;
 
 /** A chat's do and check run on a browse worker's lease: none free refuses, and nothing falls through to a supervisor. */
-export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Promise<Result<T, string>>): Promise<Result<T, string>> =>
-  ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive), ctx.progress, ctx.callId, endsAt(ctx));
+export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Promise<Result<T, string>>, talks?: true): Promise<Result<T, string>> =>
+  ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive), ctx.progress, ctx.callId, { by: endsAt(ctx), talks });
 
 /** One stop of several: a goal and its cards end with the turn, with the worker that drives it, and with the wait. */
 const stopOf = (...signals: readonly (AbortSignal | undefined)[]): { readonly signal?: AbortSignal } => {
@@ -55,7 +55,7 @@ export const handsSeed = (ctx: ToolContext, worker: Partial<WorkerDrive> = {}): 
   workflows: workflowsOn({ store: ctx.goalStore ?? ctx.store, curator: ctx.curator }),
   once: worker.once ?? NO_WORKER,
   cheap: worker.once ?? NO_WORKER,
-  zoom: worker.zoom ?? null,
+  zoom: worker.converse === undefined ? worker.zoom ?? null : null,
   borrowedMs: worker.borrowedMs,
   decided,
   profile: ctx.tasks.profile,

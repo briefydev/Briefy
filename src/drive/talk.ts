@@ -11,13 +11,13 @@ import type { Dispatch, Image, ManagedTool, Provider, StreamEvent, ToolAnswer } 
 export type GoalTool<A> = { readonly prompt: string; readonly description: string; readonly shape: z.ZodType<A> };
 export type GoalSaid = { readonly text: string; readonly pictures?: readonly Image[] };
 /** `history`: whether the model still has all that was said; left out where nobody can tell. */
-export type GoalReply<A> = { readonly move: A; readonly history?: 'whole' | 'shortened' };
+type GoalReply<A> = { readonly move: A; readonly history?: 'whole' | 'shortened' };
 /** `over`: the conversation has ended, and nothing more can be said. */
-export type Unsaid = { readonly why: string; readonly over: boolean };
+type Unsaid = { readonly why: string; readonly over: boolean };
 /** An answer belongs to the message last said: one to an earlier message is dropped, never given as the answer to this. */
 export type GoalTalk<A> = { readonly say: (said: GoalSaid, ms?: number) => Promise<Result<GoalReply<A>, Unsaid>>; readonly signal: () => AbortSignal };
 
-export const MOVE_TOOL = 'next';
+const MOVE_TOOL = 'next';
 const RULE = `Each message to you starts with its number. Answer every message with one call of the tool "${MOVE_TOOL}", with that number in "message" and your answer in "answer". The result of the call is the next message. Say nothing outside the call.`;
 const ENDED = 'the goal’s conversation has ended';
 const NO_CALL = 'the model answered in words and sent no move';
