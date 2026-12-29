@@ -28,7 +28,7 @@ type Away = { readonly backend: Backend; readonly asked: string[]; readonly said
 /** Brave with a goal's tab open in it, and what a caller's calls came to: by the browser that heard each. */
 const away = async (caller: Partial<Caller> = {}, backMs?: number): Promise<Away> => {
   const asked: string[] = [], said: string[] = [], cuts = new Map<Asked['type'], () => void>();
-  const at = (browser: string, ours: readonly number[]): Connection => ({ browser, started: undefined, acts: true, downloads: true, ours });
+  const at = (browser: string, ours: readonly number[]): Connection => ({ browser, started: undefined, woke: undefined, origin: 'chrome-extension://x', build: undefined, reload: () => undefined, acts: true, downloads: true, ours });
   let live: Connection[] = [at('Brave', [])];
   const link: BrowserLink = {
     ...linkIn('connected', []),

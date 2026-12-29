@@ -78,7 +78,7 @@ describe('the package scripts', () => {
 });
 
 describe('the package for the Chrome Web Store', () => {
-  onHost('is the Chrome build with no key, under the version of the package', () => {
+  onHost('is the Chrome build with no key and no mark of its build, under the version of the package', () => {
     const dir = fresh(), zip = join(dir, 'store.zip'), out = join(dir, 'out');
     // An archive already there is replaced, not added to.
     writeFileSync(zip, 'an older file');
@@ -91,8 +91,9 @@ describe('the package for the Chrome Web Store', () => {
       const read: unknown = JSON.parse(readFileSync(file, 'utf8'));
       return { ...(typeof read === 'object' ? read : {}) };
     };
-    const { key, ...rest } = manifest(join(dist, 'manifest.json'));
+    const { key, version_name: mark, ...rest } = manifest(join(dist, 'manifest.json'));
     expect(typeof key).toBe('string');
+    expect(mark).toMatch(/^\d+(?:\.\d+)* · [0-9a-f]{12}$/u);
     expect(manifest(join(out, 'manifest.json'))).toEqual({ ...rest, version: manifest(join(root, 'package.json'))['version'] });
   });
 });

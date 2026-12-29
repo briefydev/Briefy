@@ -402,18 +402,32 @@ describe('createBrowserLink', () => {
     await NEXT();
     before.ws.close();
     await before.closed;
-    const after = await extension(key.value.port, token, 3, { answer: pong, hello: { browser: 'Brave', started: Date.now() } });
+    const after = await extension(key.value.port, token, 3, { answer: pong, hello: { browser: 'Brave', started: Date.now(), woke: 'loaded again' } });
     await NEXT(GRACE_MS * 2);
     expect(s.link.status().state).toBe('connected');
     // The cockpit never heard of a disconnect; the log says it once, as what it was.
     expect(changes(s.seen)).toEqual(['disconnected:0', 'connected:3']);
     expect(s.logged.filter((l) => l.includes('disconnected'))).toEqual([]);
-    expect(s.logged.at(-1)).toMatch(/^browser: Brave reconnected in \d\.\d s · its worker \d\.\d s old$/u);
+    expect(s.logged.at(-1)).toMatch(/^browser: Brave reconnected in \d\.\d s · its worker \d\.\d s old, loaded again$/u);
     // A browser really gone is still said — once the grace is over.
     after.ws.close();
     await after.closed;
     await NEXT(GRACE_MS * 2);
     expect([s.link.status().state, s.logged.at(-1), changes(s.seen).at(-1)]).toEqual(['disconnected', 'browser: disconnected — the extension closed the socket', 'disconnected:0']);
+    await s.link.stop();
+  });
+
+  it('keeps the build an extension said it runs, and tells that one to load again', async () => {
+    const s = await pairedStand(), old = await extension(s.port, s.token(), 1);
+    await NEXT();
+    expect(s.link.connection()?.build).toBeUndefined();
+    const marked = await extension(s.port, s.token(), 1, { answer: () => null, hello: { browser: 'Brave', build: '0.1.0 · a', focused: true } });
+    await NEXT();
+    expect(s.link.connection()).toMatchObject({ browser: 'Brave', build: '0.1.0 · a' });
+    s.link.connection()?.reload();
+    await NEXT();
+    const reloads = (heard: readonly Said[]): number => heard.filter((m) => m['type'] === 'reload').length;
+    expect([reloads(marked.heard), reloads(old.heard)]).toEqual([1, 0]);
     await s.link.stop();
   });
 

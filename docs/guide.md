@@ -856,7 +856,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
   that same act (the same control on the same page, with the same text) until the page is read again.
   A browser with an older Briefy extension still reaches its goals the earlier way, and the answer says so once: the
-  store updates the extension by itself, and one loaded by hand needs Reload on the browser's extensions page.
+  store updates the extension by itself, and one loaded by hand is loaded again with `/browser reload`. It does so only
+  while nothing runs in the browser. An extension from before that command needs Reload on the browser's extensions page
+  once.
   When the extension restarts under a goal, the goal waits up to 35 seconds for that browser and goes on in the same
   tab. An act under way at that moment is not made again: the page is read to see what came of it.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
