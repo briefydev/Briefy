@@ -58,6 +58,18 @@ describe('a press that is the user\'s', () => {
     expect((await run({ steps: [click('e3', 'reads')] })).cards).toEqual([]);
   });
 
+  it('goes back to the model once in a claim, and to the user where it is sent again', async () => {
+    const code = (does?: string): object => ({ steps: [{ step: 'code', js: 'return 1', ...(does === undefined ? {} : { does }) }] }), BACK = 'this goal only reads';
+    const claim = async (...moves: readonly object[]): Promise<readonly number[]> => {
+      const { said: told, cards, sent } = await run({ steps: [], moves: [...moves, STUCK], ask: { kind: 'check' }, card: 'refused' });
+      return [told.filter((t) => t.includes(BACK)).length, cards.length, sent.length];
+    };
+    for (const does of [undefined, 'changes']) {
+      expect(await claim(code(does), code('reads'))).toEqual([1, 0, 1]);
+      expect(await claim(code(does), code(does))).toEqual([1, 1, 0]);
+    }
+  });
+
   it('is money where the page says so, whatever the press declares', async () => {
     const pays = await run({ page: list({ pays: ['e2'] }), steps: [click('e2', 'reads')], card: 'refused' });
     expect(pays.cards.map((c) => [c.what, c.blastRadius])).toEqual([[`browser: click e2 on button "Add" [e2] at ${APP} — it pays, and nothing here prices that`, paymentReach(APP)]]);
