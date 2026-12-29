@@ -137,7 +137,18 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
       d.log(`${d.words.hands}: ${got.error.why}`);
     }
   };
+  /** Files that came since, which no act's receipt says: a download ends in its own time. */
+  const late = new Set<string>();
+  const arrived = (): void => {
+    const told = new Set(s.made.flatMap(({ r }) => r.events.flatMap((e) => (e.kind === 'download' ? [e.path] : []))));
+    for (const path of hands.downloaded?.() ?? []) {
+      if (told.has(path) || late.has(path)) continue;
+      late.add(path);
+      notes.say(`a file was saved since: ${path}`);
+    }
+  };
   const message = async (): Promise<GoalSaid> => {
+    arrived();
     const left = leftSaid(allowed);
     if (left !== null) notes.say(left);
     const { text, pictures } = notes.take(hands.where());
@@ -147,7 +158,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
   const site = siteOf(hands.where());
   const firstSaid = (): GoalSaid => {
     const made = notes.take(hands.where()).text;
-    return { text: goalSaid({ ask, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, ...(s.made.length === 0 ? {} : { made }) }) };
+    return { text: goalSaid({ ask, reportsFiles: hands.reportsFiles?.() === true, memory: d.memory(site), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: hands.where(), lines: s.look.kept.lines, hands: d.words.where, ...(s.made.length === 0 ? {} : { made }) }) };
   };
   const goal = { reached: false };
   const took = (): readonly Took[] => [...tookOf(s.made.filter(({ changes }) => changes), s.flying), ...(goal.reached ? [] : triedOf(s.made))];

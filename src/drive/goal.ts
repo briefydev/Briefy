@@ -64,7 +64,7 @@ const held = async (d: TalkDeps, ask: Ask, opened: ActingHands, talked: Talked):
   const key = { hands: talkedBy(d.words.hands), origin: siteOf(ask.start), goal: ask.goal }, kept = mayRepeat(d, ask) ? d.flows.get(key) : null;
   const e = await runLoop({ ...d, card: person.card, question: person.question, talk: clock.talk(talked) }, ask, hands, { first: first.value, person, kept });
   keeping(d, ask, e, { key, kept });
-  return ok(acted.ending({ ...answerOf(d, ask, e, { ms: Date.now() - began, usd: d.spent() - spentBefore, clock: clock.read(), pictures: hands.pictures?.() ?? [] }), ...filesSaid(opened.downloaded?.()) }));
+  return ok(acted.ending({ ...answerOf(d, ask, e, { ms: Date.now() - began, usd: d.spent() - spentBefore, clock: clock.read(), pictures: hands.pictures?.() ?? [] }), ...filesSaid(opened) }));
 };
 
 export const talkGoal = async (d: TalkDeps, ask: Ask): Promise<Result<Outcome, string>> => {

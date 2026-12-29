@@ -18,7 +18,7 @@ import { handle, watchCommits, welcomed } from './pages.js';
 import { isWorked, opened, restAll, savedFrom } from './working.js';
 import { watchDownloads, watchOpened } from './opened.js';
 import { adoptGroups, isMine } from './tabs.js';
-import { browserName } from './can.js';
+import { browserName, hasDownloads } from './can.js';
 import { installRecording, record } from './recording.js';
 import { watchTrusted } from './trusted.js';
 import { sleepAll, watchAwake } from './awake.js';
@@ -278,7 +278,7 @@ const connect = async (): Promise<void> => {
     ws.onmessage = obey;
     void tabsNow().then((tabs) => {
       backoffMs = BACKOFF_MIN_MS;
-      void inFront().then((focused) => { send({ type: 'hello', proof: mine, version: chrome.runtime.getManifest().version, tabs, focused, browser: browserName(), started: STARTED, can: ['acts'] }); });
+      void inFront().then((focused) => { send({ type: 'hello', proof: mine, version: chrome.runtime.getManifest().version, tabs, focused, browser: browserName(), started: STARTED, can: ['acts', ...(hasDownloads() ? ['downloads'] : [])] }); });
       return said('connected', tabs.length);
     });
   });

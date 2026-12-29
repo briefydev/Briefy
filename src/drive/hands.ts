@@ -29,6 +29,8 @@ export type Hands = {
   /** Every file the screen saved since the hands were opened, by its path: what the goal may put elsewhere
    *  (`gate.ts`). Hands that save none leave it out. */
   readonly downloaded?: () => readonly string[];
+  /** Whether a file it saves would be reported: without that, none reported says nothing. */
+  readonly reportsFiles?: () => boolean;
   /** Every picture of the screen kept since the hands were opened, by its path, oldest first. Hands that take none
    *  leave it out. */
   readonly pictures?: () => readonly string[];

@@ -326,14 +326,14 @@ describe('createBrowserLink', () => {
     const pong = (n: number): Answers => (said) => (said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(n) } : null);
     const brave = await extension(s.port, token, 2, { answer: pong(2), hello: { focused: true, browser: 'Brave' } });
     await NEXT();
-    const chrome = await extension(s.port, token, 5, { answer: pong(5), hello: { focused: false, browser: 'Google Chrome', can: ['acts', 'more'] } });
+    const chrome = await extension(s.port, token, 5, { answer: pong(5), hello: { focused: false, browser: 'Google Chrome', can: ['acts', 'downloads', 'more'] } });
     await NEXT();
     // Brave is in front and stays driven; Chrome waits with its socket open — neither throws the other off.
     expect(s.link.status().tabs).toBe(2);
     expect(s.logged).toContain('browser: Google Chrome paired too — waiting until it is the one in front');
     // What an extension can do is each browser's own: Brave's, from before it was said, says nothing.
     const inFront = s.link.connection();
-    expect(inFront).toMatchObject({ browser: 'Brave', acts: false });
+    expect(inFront).toMatchObject({ browser: 'Brave', acts: false, downloads: false });
     // The person switches to Chrome: it is driven from now, and Brave waits, still open.
     const front = async (b: typeof chrome): Promise<void> => {
       b.ws.send(JSON.stringify({ type: 'focused', tabs: tabs(5) }));
@@ -342,7 +342,7 @@ describe('createBrowserLink', () => {
     await front(chrome);
     expect(s.link.status().tabs).toBe(5);
     expect(s.logged.at(-1)).toBe('browser: connected from Google Chrome · 5 tabs');
-    expect(s.link.connection()).toMatchObject({ browser: 'Google Chrome', acts: true });
+    expect(s.link.connection()).toMatchObject({ browser: 'Google Chrome', acts: true, downloads: true });
     // The person picks Brave (asked which, 2026-09-24): it is driven, and Chrome in front no longer takes it back.
     expect(s.link.browsers()).toEqual(['Google Chrome', 'Brave']);
     expect(s.link.drive('Brave')).toBe(true);

@@ -28,9 +28,10 @@ describe('a goal that ended unfinished', () => {
   });
 });
 
-it('says the files a page saved, and that there is none, so nobody looks for one', () => {
-  expect(filesSaid(['/d/a.svg', '/d/b.svg', '/d/a.svg'])).toEqual({ files: 'saved: /d/a.svg, /d/b.svg' });
-  expect(filesSaid([])).toEqual({ files: 'the browser reported no saved file' });
-  // A phone's hands report none either way.
-  expect(filesSaid(undefined)).toEqual({});
+it('says the files a page saved, and that there is none where one would be reported, so nobody looks for one', () => {
+  expect(filesSaid({ downloaded: () => ['/d/a.svg', '/d/b.svg', '/d/a.svg'] })).toEqual({ files: 'saved: /d/a.svg, /d/b.svg' });
+  expect(filesSaid({ downloaded: () => [], reportsFiles: () => true })).toEqual({ files: 'the browser reported no saved file' });
+  // A browser with no such report, and a phone's hands.
+  expect(filesSaid({ downloaded: () => [], reportsFiles: () => false })).toEqual({});
+  expect(filesSaid({})).toEqual({});
 });

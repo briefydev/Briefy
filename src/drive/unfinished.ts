@@ -1,6 +1,7 @@
 // What the caller of a goal that ended unfinished is told: what already took effect, what is missing, and how to go on from
 // there. A goal started again from the beginning would do its first acts twice.
 import type { Outcome } from './drive.js';
+import type { Hands } from './hands.js';
 import type { End } from './program.js';
 import type { Took } from './took.js';
 
@@ -45,6 +46,10 @@ export const unfinishedSaid = (e: Unfinished, at: string): string => {
 export const endedSaid = ({ ended: how, ...told }: Outcome): Outcome =>
   how === undefined || how.by === 'done' ? told : { ...told, line: `not done: ${unfinishedSaid({ ...how, by: how.by }, told.at ?? '')}` };
 
-/** The files a goal's page saved. None is said too: told nothing, its caller goes looking for one. */
-export const filesSaid = (saved: readonly string[] | undefined): Pick<Outcome, 'files'> =>
-  saved === undefined ? {} : { files: saved.length === 0 ? 'the browser reported no saved file' : `saved: ${[...new Set(saved)].join(', ')}` };
+/** The files a goal's page saved. None is said too, where one would have been reported: told nothing, its caller goes
+ *  looking for one. */
+export const filesSaid = ({ downloaded, reportsFiles }: Pick<Hands, 'downloaded' | 'reportsFiles'>): Pick<Outcome, 'files'> => {
+  const saved = [...new Set(downloaded?.())];
+  if (saved.length > 0) return { files: `saved: ${saved.join(', ')}` };
+  return reportsFiles?.() === true ? { files: 'the browser reported no saved file' } : {};
+};
