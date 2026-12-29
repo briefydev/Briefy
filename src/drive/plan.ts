@@ -66,6 +66,8 @@ export type PlanInput = {
   readonly start?: string;
   /** The person's own line, when one was typed: it rules over the goal a model wrote from it. */
   readonly said?: string;
+  /** The goal only reads, whatever the person's line asked beside it. */
+  readonly reads?: true;
   /** `check`: the goal is a claim to verify, so the steps read and `expect`, and never change what they check. */
   readonly kind: 'do' | 'check';
   readonly memory: readonly string[];
@@ -105,6 +107,7 @@ const beforeBlock = ({ before: b, pressed = '' }: Pick<PlanInput, 'before' | 'pr
 /** The person's words over the goal, and where the goal started: the goal is a model's reading of those words, and a
  *  click can leave the site it started on. */
 const askedBlock = (i: PlanInput): string =>
+  (i.reads === true ? '\n\nThis goal only reads: other goals do the rest of what the user asked. A press that changes, removes or pays is not made; answer with what the page shows.' : '') +
   (i.said === undefined || i.said.trim() === '' ? '' : `\n\nThe user's own words (they rule; the goal is a helper's reading of them): ${shownWords(i.said)}\nDo what these words ask and nothing past them; a detail the goal added that they never said is not yours to chase. A removal they did not ask for is planned last, after what they asked is on the page — Briefy asks them before any press declared to remove.`) +
   (i.start === undefined ? '' : `\n\nStarted at: ${i.start} — always yours to navigate back to, when a step left it.`);
 

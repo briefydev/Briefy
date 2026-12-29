@@ -185,6 +185,8 @@ const outcomeOf = async (r: Rig, a: Ask = ask()): Promise<Outcome> => {
   if (!got.ok) throw new Error(got.error);
   return got.value;
 };
+/** A goal that only reads, whose planner answers the page's own act. */
+const READS = { goal: 'say what the list holds', said: 'add milk to the list and say what it holds', reads: true } as const;
 const expectUnfinished = async (r: Rig, reason: string): Promise<void> => {
   const outcome = await outcomeOf(r);
   expect(outcome.done).toBe(false);
@@ -522,6 +524,16 @@ describe('the existing driver in its worker’s next turn', () => {
     expect(on.runs.flat().find((step) => step.step === 'type')).toMatchObject({ text: 'eggs' });
     expect(on.prompts).toHaveLength(0);
     expect(on.judged).toHaveLength(0);
+  });
+
+  it.each(['full-auto', 'manual'] as const)('makes no press that changes the page for a goal that only reads, and asks nobody, on %s', async (profile) => {
+    const reading = { step: 'click', ref: 'e1', does: 'reads' }, r = rig({ page: page(), profile: () => profile, plans: [{ steps: [reading, { step: 'click', ref: 'e2', does: 'changes' }] }] });
+    const got = await outcomeOf(r, ask(READS));
+    expect(got.done).toBe(false);
+    expect(got.why).toContain('this goal only reads');
+    expect(r.prompts[0]).toContain('This goal only reads');
+    expect(r.cards).toEqual([]);
+    expect(r.runs.flat().flatMap((step) => ('ref' in step ? [step.ref] : []))).toEqual(['e1']);
   });
 
   it('cancels pending decisions and refuses an overlapping drive without starting it', async () => {

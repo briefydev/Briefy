@@ -6,13 +6,13 @@ import { worldChangeReach } from '../workers/describe.js';
 import { given } from './addresses.js';
 import { goalCards, type CardSaid } from './cards.js';
 import type { Ask, DriveDeps } from './drive.js';
-import { filesUnasked, gated, landsSame, paysOf, targetOf } from './gate.js';
+import { filesUnasked, gated, landsSame, paysOf, targetOf, unreading } from './gate.js';
 import type { FullLook } from './hands.js';
 import type { PersonWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type RunStep } from './plan.js';
 import { yourWords } from './removal.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter } from './scope.js';
-import { isPress, stepConsequence } from './simulate.js';
+import { stepConsequence } from './simulate.js';
 import { declaredOf } from './steps.js';
 
 /** Let through; said to the model, with nothing sent; or the goal's end. */
@@ -52,10 +52,7 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
   // On full-auto the dial says no, never the user.
   const ended = (why: string): Cleared => ({ as: 'ended', why, by: last === 'refused' && d.profile() !== 'full-auto' ? 'refused' : 'needs user' });
   /** Whether a goal that only reads would change something here. On any page, the user's own app included. */
-  const barred = ({ steps, at, look }: At): boolean => {
-    const s = steps[at];
-    return o.ask.reads === true && s !== undefined && isPress(s) && (declaredOf(s) !== 'reads' || paysOf(steps, at, look));
-  };
+  const barred = ({ steps, at, look }: At): boolean => unreading(o.ask, steps, at, look) !== null;
   const unasked = ({ steps, at }: Omit<At, 'look'>): readonly string[] => { const s = steps[at]; return s === undefined ? [] : filesUnasked(o.ask, s, o.downloaded()); };
 
   const outside = async (url: string, { steps, at }: At): Promise<Cleared> => {

@@ -16,7 +16,7 @@ import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
 import { failedKind, forgetUnrun, heal, repeated, whyLine, type Healing, type Obstacle, type ObstacleKind, type Rung } from './heal.js';
-import { filesUnasked, gated, landsSame, paysOf, targetOf } from './gate.js';
+import { filesUnasked, gated, landsSame, paysOf, targetOf, unreading } from './gate.js';
 import type { PersonWait } from './person-wait.js';
 import { IDLE, isRunnerStep, planSteps, refOf, settles, shownWords, stepSaid, type Before, type PlanInput, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
@@ -99,7 +99,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** The screen is this machine's: a page on loopback, the task's own app (#81). */
   const own = (): boolean => isLoopbackUrl(hands.where());
   /** Whether step `i` is read before it runs: the gate's press (`gate.ts`), or files nobody named. */
-  const stops = (i: number): boolean => gated(s.steps, i, s.look, { own: own() }) || unasked(i).length > 0;
+  const barred = (i: number): string | null => unreading(ask, s.steps, i, s.look), stops = (i: number): boolean => barred(i) !== null || gated(s.steps, i, s.look, { own: own() }) || unasked(i).length > 0;
   const relook = async (): Promise<Result<Look, string>> => {
     const looked = await hands.look();
     if (looked.ok) s.look = looked.value;
@@ -110,7 +110,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** A new program owns its observation request and must earn its own action clearances. */
   const replaceSteps = (steps: readonly PlanStep[], observe = false): void => { s.steps = steps; s.at = 0; s.observe = observe; s.simulated.clear(); checks.replanned(); };
   /** What the planner is shown: the goal, the site's memory and workflows, the screen, and the last try. */
-  const planInput = (before?: Before): PlanInput => ({ goal: ask.goal, start: ask.start, ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, memory: d.memory(siteOf(hands.where())), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text, ...(before === undefined ? {} : { before, pressed: o.pressed() }) });
+  const planInput = (before?: Before): PlanInput => ({ goal: ask.goal, start: ask.start, ...(ask.reads === undefined ? {} : { reads: ask.reads }), ...(ask.said === undefined ? {} : { said: ask.said }), kind: ask.kind, memory: d.memory(siteOf(hands.where())), workflows: d.workflows?.offered(d.words.hands, ask.goal) ?? [], where: s.look.where, tree: s.look.kept.lines.join('\n'), text: s.look.text, ...(before === undefined ? {} : { before, pressed: o.pressed() }) });
   const plan = async (before?: Before): Promise<Result<null, string>> => {
     s.turns += 1;
     const planned = await planSteps(d.once, d.words, planInput(before));
@@ -297,8 +297,8 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
    *  the browser layer's word for a world change, and its text names the origin, so the gate can say whose site
    *  and what lifts it — never "cannot name where to" (task #81). */
   const lookAhead = async (step: RunStep): Promise<Stop | null> => {
-    const origin = siteOf(hands.where()), files = unasked(s.at);
-    if (files.length > 0) return filesIn(step, files, origin);
+    const origin = siteOf(hands.where()), files = unasked(s.at), held = barred(s.at);
+    if (held !== null || files.length > 0) return held === null ? filesIn(step, files, origin) : stop(held);
     const line = targetOf(s.steps, s.at, s.look), does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look), asked: yourWords(ask) });
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
     return passed(await cards.press(step, { line, origin, said: does.said, reach: does.reach(origin) }));

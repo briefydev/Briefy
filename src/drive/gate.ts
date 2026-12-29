@@ -12,7 +12,7 @@ import { REF_IN_LINE, refOfLine } from '../browser/frames.js';
 import { isLoopbackUrl } from '../core/hosts.js';
 import type { Look } from './hands.js';
 import { lineOf } from './heal.js';
-import type { PlanStep } from './plan.js';
+import { stepSaid, type PlanStep } from './plan.js';
 import { askedWords } from './removal.js';
 import { isPress, pressChanges } from './simulate.js';
 import { declaredOf } from './steps.js';
@@ -163,4 +163,12 @@ export const filesUnasked = (o: { readonly goal: string; readonly said?: string 
   const files = s.step === 'upload' || s.step === 'drop' || s.step === 'paste' ? (s.files ?? []) : [];
   const words = askedWords(o);
   return files.filter((f) => !downloaded.includes(pathOf(f)) && !named(words, f));
+};
+
+/** Why a goal that only reads does not make this step, or null: a press that is not declared to read, or that pays by the
+ *  page, on any page, the user's own app included. */
+export const unreading = ({ reads }: { readonly reads?: true }, steps: readonly PlanStep[], at: number, look: Look): string | null => {
+  const s = steps[at];
+  if (reads !== true || s === undefined || !isPress(s) || (declaredOf(s) === 'reads' && !paysOf(steps, at, look))) return null;
+  return `${stepSaid(s)} was not made: this goal only reads, and that press changes, removes or pays`;
 };
