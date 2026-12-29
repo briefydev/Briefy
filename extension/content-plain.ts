@@ -35,7 +35,7 @@ export const installPlain = (): void => {
     return Array.isArray(got) ? got.filter((c): c is Node => c instanceof Node) : [];
   };
   const collapse = (s: string): string => s.replace(/\s+/gu, ' ').trim();
-  /** A ref written in the page's own words is no ref: the one in a row's line is always the row's. */
+  /** A row's own ref is the only one read. */
   const unref = (s: string): string => s.replace(/\[(?=(?:f\d+\.)?e\d+\])/gu, '(');
   const cut = (s: string): string => (s.length <= WORDS_MAX ? s : `${s.slice(0, WORDS_MAX - 1)}…`);
   const displayOf = (el: Element): string => getComputedStyle(el).display;

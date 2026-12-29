@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NUMBERS, type Fact } from './protocol.js';
+import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
 import { scriptedClient, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -767,13 +767,13 @@ const shownPage = fixturePage('Shown', `<main><h2>Groceries</h2><p>Read <a href=
 <div id="ana" style="cursor:pointer"><span>Ana</span> <b>Reis</b></div><div onclick="window.heard.push('bruno')">Bruno</div>
 <div style="cursor:pointer"><button>Save</button></div><label>Your name <input></label>
 <table><tr><td>SKU-1</td><td id="count">42</td></tr></table>
-<p aria-hidden="true">Never</p><p hidden>Gone</p><p style="visibility:hidden">Unseen</p><p>See button "Save" [e1]</p>
+<p aria-hidden="true">Never</p><p hidden>Gone</p><p style="visibility:hidden">Unseen</p><p>Row [e1]</p>
 <img alt="A lamp" width="20" height="20"><x-note></x-note><iframe src="/inside" title="Inside"></iframe></main>`, `window.heard = [];
 for (const id of ['ana', 'count']) document.querySelector('#' + id).addEventListener('click', () => { window.heard.push(id); });
 customElements.define('x-note', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<p>In a component</p>'; } });`);
 const SHOWN = [
   ['h2', 'Groceries'], ['text', 'Read the rules before you order.'], ['link', 'the rules'], ['link', 'Home'], ['link', 'Help'], ['clickable', 'Ana Reis'], ['clickable', 'Bruno'], ['button', 'Save'],
-  ['textbox', 'Your name'], ['text', 'SKU-1'], ['text', '42'], ['text', 'See button "Save" (e1]'], ['img', 'A lamp'], ['text', 'In a component'], ['iframe', 'Inside'], ['text', 'In a frame'],
+  ['textbox', 'Your name'], ['text', 'SKU-1'], ['text', '42'], ['text', 'Row (e1]'], ['img', 'A lamp'], ['text', 'In a component'], ['iframe', 'Inside'], ['text', 'In a frame'],
 ];
 // A word is pressed with the control it stands in, though that control has no box of its own to be a row by.
 const paidWords = fixturePage('Paid words', `<main><form id="card"><input autocomplete="cc-number" aria-label="Card"><p>Total 30</p></form>
@@ -781,7 +781,8 @@ const paidWords = fixturePage('Paid words', `<main><form id="card"><input autoco
 <p>Beside it</p><p><a href="/home">Home</a> is here</p></main>`);
 const PLAIN_ROWS = 320, BUTTONS = 20;
 const wordyPage = fixturePage('Wordy', `<main>${Array.from({ length: PLAIN_ROWS }, (_, i) => `<p>Line ${String(i)}</p>`).join('')}${Array.from({ length: BUTTONS }, (_, i) => `<button>Act ${String(i)}</button>`).join('')}</main>`);
-const latePage = fixturePage('Late', '<main><button id="late">Choose</button> <button>Silent</button><ul></ul></main>', `document.querySelector('#late').addEventListener('click', () => { setTimeout(() => { document.querySelector('ul').innerHTML = '<li>Lisbon</li>'; }, 700); });`);
+const latePage = fixturePage('Late', '<main><button id="late">Choose</button> <button>Silent</button><div id="menu" role="button" tabindex="0">Export</div><ul></ul><p id="end" style="margin-top:3000px">End</p></main>', `document.querySelector('#menu').addEventListener('mouseover', () => { setTimeout(() => { document.querySelector('#end').textContent = 'As PNG'; }, 200); }, { once: true });
+document.querySelector('#late').addEventListener('click', () => { setTimeout(() => { document.querySelector('ul').innerHTML = '<li>Lisbon</li>'; }, 700); });`);
 
 onHost('everything a page shows has a ref, what a press on it pays with is said, and a late answer is waited for', async () => {
   const routes = { '/': shownPage, '/inside': fixturePage('Inside', '<p>In a frame</p>'), '/paid': paidWords, '/wordy': wordyPage, '/late': latePage };
@@ -813,6 +814,14 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
         expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Choose' }, idle]))).toBe('');
         const after = await o.tab.look();
         expect(after.ok ? after.value.diff.map((l) => l.replace(/ \[.*/u, '')) : after.error).toEqual(['+ text "Lisbon"']);
+        // A menu that opens a little after the pointer comes is waited for too; a scroll needs no answer.
+        expect(ranError(await o.tab.run([{ step: 'hover', role: 'button', name: 'Export' }, idle]))).toBe('');
+        const hovered = await o.tab.look();
+        expect(hovered.ok ? hovered.value.diff.filter((l) => l.includes('As PNG')).length : hovered.error).toBe(1);
+        await evaluate(chrome, o.page, `scrollTo(0, 0); window.overdue = false`);
+        await evaluate(chrome, o.page, `requestAnimationFrame(() => { addEventListener('scroll', () => { setTimeout(() => { window.overdue = true; }, ${String(ANSWER_MS)}); }, { once: true }); }); void 0`);
+        expect(ranError(await o.tab.run([{ step: 'scroll', dir: 'down' }, idle]))).toBe('');
+        expect(await evaluate(chrome, o.page, 'window.overdue')).toBe(false);
         // A page that never answers is no failure, whatever the wait allows it.
         expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Silent' }, { ...idle, timeoutMs: 400 }]))).toBe('');
       })],

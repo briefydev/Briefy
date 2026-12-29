@@ -19,7 +19,7 @@
 // and run in the page, so it reaches nothing outside itself; types are erased and free.
 
 /** What the runner reads off the mark: the two waits, and the combobox's. */
-type SettleMark = { /** A step that acts begins. */ readonly acting: () => void; readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null>; readonly options: (el: Element) => Promise<void> };
+type SettleMark = { /** A step that acts begins, named: a scroll and a hover are watched otherwise than a press. */ readonly acting: (step: string) => void; readonly settled: (ms: number) => Promise<string | null>; readonly quiet: (ms: number) => Promise<string | null>; readonly options: (el: Element) => Promise<void> };
 
 /** The wire's numbers (`protocol.ts`, on `welcome`): `idleMs` is `IDLE_MS`, `frames` `SETTLE_FRAMES`, `ms`
  *  `SETTLE_MS`, `optionsMs` `OPTIONS_MS`, `answerMs` `ANSWER_MS`. */
@@ -42,8 +42,14 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   let owed = false;
   /** Whether the page has answered the last act. */
   let answered = false;
-  const acting = (): void => {
+  /** How long the last act is watched for an answer: a scroll is its own, and a menu opens under the pointer at once or
+   *  after a small delay. An act before it with no answer yet keeps its own time. */
+  const HOVER_MS = 300;
+  let watchMs = 0;
+  const acting = (step: string): void => {
     movedNow();
+    const mine = step === 'scroll' ? 0 : step === 'hover' ? Math.min(HOVER_MS, n.answerMs) : n.answerMs;
+    watchMs = owed && !answered ? Math.max(watchMs, mine) : mine;
     answered = false;
     if (owed) return;
     owed = true;
@@ -110,7 +116,7 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
       let quiet = 0;
       let frame = 0;
       let since = performance.now();
-      const watchedTo = since + n.answerMs;
+      const watchedTo = since + watchMs;
       /** The last act has had no answer, and its time for one is not over. */
       const unanswered = (): boolean => owed && !answered && performance.now() < watchedTo;
       let hush: ReturnType<typeof setTimeout> | null = null;
