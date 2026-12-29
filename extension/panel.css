@@ -119,6 +119,12 @@ textarea::placeholder { color: var(--quiet); opacity: 1; }
 #models .which { flex: 1; min-width: 0; }
 #models .said { display: block; color: var(--quiet); font-size: var(--size-small); }
 #models [aria-checked="false"] .glyph { visibility: hidden; }
+#model-effort { flex: none; }
+#model-effort:empty { display: none; }
+#models .levels { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
+#models .levels button { flex: 1 0 auto; justify-content: center; width: auto; padding: var(--space-1); border: 1px solid transparent; font-size: var(--size-small); white-space: nowrap; }
+#models .levels [aria-checked="true"] { border-color: currentColor; font-weight: 600; }
+#models > .said { padding: 0 var(--space-2); }
 #send:disabled, #stop:disabled { background: transparent; border-color: var(--line); color: var(--quiet); opacity: 1; }
 
 @media (prefers-reduced-motion: no-preference) {

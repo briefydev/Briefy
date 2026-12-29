@@ -58,7 +58,7 @@ const lines = installLines({
 const typed = (): string => (input instanceof HTMLTextAreaElement ? input.value.trim() : '');
 const stop = installStop({ onStop: (turnId) => { send({ type: 'stop', turnId }); }, empty: () => typed() === '' });
 
-const models = installModels((id) => { send({ type: 'use', id }); });
+const models = installModels({ onUse: (id) => { send({ type: 'use', id }); }, onEffort: (word) => { send({ type: 'effort', word }); } });
 
 const str = (p: Record<string, unknown>, key: string): string => (typeof p[key] === 'string' ? p[key] : '');
 const isRow = (v: unknown): v is { id: string; state: string; brief: string } => isRecord(v) && typeof v['id'] === 'string' && typeof v['state'] === 'string' && typeof v['brief'] === 'string';

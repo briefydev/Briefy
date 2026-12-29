@@ -8,6 +8,7 @@ import { modelList, scriptedClient, type ScriptedClient } from '../src/clients/p
 import { ok } from '../src/core/result.js';
 import { boardRow } from '../src/evals/board-fixture.js';
 import { onStand } from '../src/evals/browser-stand.js';
+import { EMPTY_CATALOG, setCatalog } from '../src/providers/catalog.js';
 import { held } from '../src/evals/kit.js';
 import { openPanel, SIDEWAYS, type OpenPanel, type PanelView } from '../src/evals/panel-stand.js';
 
@@ -69,6 +70,19 @@ const stepping = (c: ScriptedClient): void => {
 const MODELS_UP = `document.querySelector('#model').checkVisibility()`;
 const STEPS_UP = `document.querySelectorAll('.steps.running .step').length === 3`;
 
+const MOST = ['low', 'medium', 'high'];
+/** The model and the project's effort a scene stands on. */
+const on = { front: 'acme:cli', effort: 'own' };
+/** Moved as the terminal's `/use` and `/effort` would, onto a model that takes `levels`; null where nobody has said. */
+const standing = (front: string, effort: string, levels: readonly string[] | null = MOST) => (c: ScriptedClient): void => {
+  Object.assign(on, { front, effort });
+  const facts = { efforts: [...(levels ?? [])], fast: false };
+  setCatalog({ ...EMPTY_CATALOG, ...(levels === null ? {} : { facts: { 'big-1': facts, 'gpt-b': facts } }) });
+  c.emit({ type: 'settings.changed', what: '/effort', ...stamp });
+};
+const listOpen = (p: { readonly read: (js: string) => Promise<unknown> }): Promise<unknown> => p.read(`document.querySelector('#model').click()`);
+const saidIs = (part: string): string => `document.querySelector('#models > .said')?.textContent.includes(${JSON.stringify(part)}) === true`;
+
 const SCENES: Readonly<Record<string, Scene>> = {
   'first-open': { until: `document.querySelector('#welcome').checkVisibility()` },
   card: { say: working, until: `document.querySelectorAll('.answers button').length === 2` },
@@ -85,6 +99,15 @@ const SCENES: Readonly<Record<string, Scene>> = {
   'steps-opened': { say: (c) => { stepping(c); c.emit({ type: 'turn.error', turnId: 't1', message: 'stopped — you interrupted it', stopped: true, ...stamp }); }, until: `document.querySelector('.steps:not(.running) summary')?.checkVisibility() === true`, after: (p) => p.read(`document.querySelector('.steps summary').click()`) },
   models: { until: MODELS_UP, after: (p) => p.read(`document.querySelector('#model').click()`) },
   'models-next': { say: stepping, until: `${MODELS_UP} && ${STEPS_UP}`, after: async (p) => { await p.read(`document.querySelector('[data-id="acme:big-1"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },
+  effort: { say: standing('acme:big-1', 'high'), until: `document.querySelector('#model-effort').textContent === '· high'`, after: listOpen },
+  'effort-own': { say: standing('acme:big-1', 'own'), until: saidIs('none chosen'), after: listOpen },
+  'effort-key': { say: standing('openai:gpt-b', 'own'), until: saidIs('Briefy asks'), after: listOpen },
+  'effort-lacks': { say: standing('acme:big-1', 'max'), until: saidIs('max is chosen'), after: listOpen },
+  'effort-none': { say: standing('openai:gpt-b', 'high', []), until: saidIs('takes no effort'), after: listOpen },
+  'effort-unknown': { say: standing('acme:cli', 'high', null), until: saidIs('not every level'), after: listOpen },
+  'effort-cli': { say: standing('acp:cursor', 'max'), until: saidIs('This CLI decides'), after: listOpen },
+  'effort-long-name': { say: standing('acp:cursor:a-model-with-a-very-long-name', 'xhigh'), until: `document.querySelector('#model-effort').textContent === '· xhigh'` },
+  'effort-next': { say: (c) => { stepping(c); standing('acme:big-1', 'high')(c); }, until: `${STEPS_UP} && document.querySelector('#model-effort').textContent === '· high'`, after: async (p) => { await p.read(`document.querySelector('[data-word="low"]').click()`); await p.until(`document.querySelector('#next').textContent !== ''`); } },
   connecting: { door: 'silent', until: `document.body.dataset.link === 'connecting'` },
   'not-connected': { door: 'closed', until: `document.body.dataset.link === 'away'` },
   'not-agreed': { door: 'unasked', until: `document.querySelector('#agree').checkVisibility()` },
@@ -102,11 +125,12 @@ const out = resolve(folder);
 mkdirSync(out, { recursive: true });
 
 const board = [boardRow(0, 'done'), boardRow(1, 'running'), { ...boardRow(2, 'done'), state: 'failed' }];
-const daemon = scriptedClient({ 'board.list': board, 'turn.cancel': true, 'front.list': modelList('acme:cli'), /** Never answered: a choice stays the next one. */ 'turn.run': Promise.withResolvers().promise });
+const daemon: ScriptedClient = scriptedClient({ 'board.list': board, 'turn.cancel': true, get 'front.list'() { return modelList(on.front); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one. */ 'turn.run': Promise.withResolvers().promise });
 
 const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
   const scene = SCENES[name];
   if (scene === undefined) throw new Error(`no scene ${name}`);
+  Object.assign(on, { front: 'acme:cli', effort: 'own' });
   const panel = await openPanel(chrome, { ...view, ...(scene.page === undefined ? {} : { page: scene.page }), ...(scene.door === undefined ? {} : { door: scene.door }) });
   if (scene.door === undefined) await panel.until(`document.querySelectorAll('#rows .row').length === ${String(board.length)}`);
   scene.say?.(daemon);

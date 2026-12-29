@@ -124,6 +124,14 @@ const STOP = `(() => { const stop = document.querySelector('#stop'); return [sto
 const STEPS = `(() => { const box = [...document.querySelectorAll('.steps')].at(-1); return [box.querySelector('ul').checkVisibility(), box.querySelector('summary').checkVisibility() ? box.querySelector('summary').textContent : '', ...[...box.querySelectorAll('.step')].map((s) => [s.dataset.state, s.querySelector('.did').textContent])]; })()`;
 /** The model's button: its name and whether its list is open; the line under it; and what has the keyboard, a row by its id. */
 const MODEL = `[document.querySelector('#model-name').textContent, document.querySelector('#models').checkVisibility(), document.querySelector('#next').textContent, document.activeElement.dataset.id ?? document.activeElement.id]`;
+/** A panel that shows the model's button: the daemon said what the chat can be on. */
+const onModels = async (chrome: Parameters<typeof openPanel>[0]): ReturnType<typeof openPanel> => {
+  const panel = await openPanel(chrome, { width: 320 });
+  await panel.until(`document.querySelector('#model').checkVisibility()`);
+  return panel;
+};
+/** The effort: beside the model's name, the levels with the marked one in brackets, and the line under them. */
+const EFFORT = `[document.querySelector('#model-effort').textContent, [...document.querySelectorAll('#models [data-word]')].map((b) => b.ariaChecked === 'true' ? '[' + b.textContent + ']' : b.textContent).join(' '), document.querySelector('#models > .said')?.textContent ?? '']`;
 const keyed = (...keys: readonly string[]): string => `(() => { for (const key of ${JSON.stringify(keys)}) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); return ${MODEL}; })()`;
 /** The panel's own tab in front, as a browser with no page beside it; and a page's, once it is loaded, by its id. */
 const NO_PAGE = `chrome.tabs.getCurrent().then((t) => chrome.tabs.update(t.id, { active: true })).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => true)`;
@@ -287,8 +295,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       const chat = scriptedClient({ 'board.list': [], get 'front.list'() { return modelList(on); }, get 'turn.run'() { return answered.promise; } });
       const uses = (): readonly unknown[] => chat.calls.filter((c) => c.method === 'turn.run').map((c) => c.params);
       front = ok(chat.client);
-      const panel = await openPanel(chrome, { width: 320 });
-      await panel.until(`document.querySelector('#model').checkVisibility()`);
+      const panel = await onModels(chrome);
       expect(await panel.read(MODEL)).toEqual(['Choose a model', false, '', 'input']);
       on = 'acp:cursor:a-model-with-a-very-long-name';
       chat.emit({ type: 'front.selected', candidate: on, reason: 'chosen by the user', ...fromDaemon });
@@ -330,6 +337,36 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       front = ok(daemon.client);
       return held([['the panel shows the chat\'s model and chooses another', true]]);
+    }],
+    ['panel effort', async () => {
+      let word = 'own';
+      const chat = scriptedClient({ 'board.list': [], 'settings.set': '', 'front.list': modelList('acp:cursor'), get 'settings.get'() { return { effort: word }; } });
+      front = ok(chat.client);
+      const panel = await onModels(chrome);
+      const own = 'none chosen · each CLI keeps the level its own settings give';
+      expect(await panel.read(EFFORT)).toEqual(['', '[Its own] low medium high xhigh max', own]);
+      await panel.read(`document.querySelector('#model').click()`);
+      // All levels on one line of a narrow panel, each as high as a finger.
+      expect(await panel.read(`(() => { const at = [...document.querySelectorAll('#models [data-word]')].map((b) => b.getBoundingClientRect()); return [new Set(at.map((b) => b.top)).size, at.every((b) => b.height >= 44 && b.right <= innerWidth)]; })()`)).toEqual([1, true]);
+      expect(await panel.read(SIDEWAYS)).toBe(0);
+      const focused = `document.activeElement.dataset.word ?? document.activeElement.dataset.id ?? document.activeElement.id`;
+      // The levels are one stop on the way up and down, and left and right go through them.
+      expect(await panel.read(`(${keyed('Home')}, ${focused})`)).toBe('own');
+      expect(await panel.read(`(${keyed('ArrowDown')}, ${focused})`)).toBe('acme:cli');
+      expect(await panel.read(`(${keyed('ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowRight')}, ${focused})`)).toBe('high');
+      await panel.read(`document.activeElement.click()`);
+      expect(await panel.read(`[document.querySelector('#models').hidden, ${focused}]`)).toEqual([true, 'input']);
+      // The page shows the level once the daemon says so, not as it is pressed.
+      expect(await panel.read(EFFORT)).toEqual(['', '[Its own] low medium high xhigh max', own]);
+      word = 'high';
+      chat.emit({ type: 'settings.changed', what: '/effort', ...fromDaemon });
+      await panel.until(`document.querySelector('#model-effort').textContent === '· high'`);
+      expect(await panel.read(EFFORT)).toEqual(['· high', 'Its own low medium [high] xhigh max', 'This CLI decides which of these its model takes']);
+      expect(await panel.read(`document.querySelector('#model').ariaLabel`)).toBe('Cursor answers at effort high. Choose another model or effort');
+      expect(chat.calls.filter((c) => c.method === 'settings.set').map((c) => c.params)).toEqual([{ line: '/effort high' }]);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['the panel shows the project\'s effort and chooses another', true]]);
     }],
     ['panel', async () => {
       const panel = await openPanel(chrome, { width: 320 });

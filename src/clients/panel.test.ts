@@ -61,6 +61,21 @@ const onDaemon = async (answers: Readonly<Record<string, unknown>> = {}): Promis
   return { c, p: await seated(() => Promise.resolve(ok(c.client))) };
 };
 
+/** A panel on a chat whose front is `front`, in a project at an effort that `to` moves as any client would. */
+const atEffort = async (front: string, word: string, answers: Readonly<Record<string, unknown>> = {}) => {
+  const c = fakeClient({ status: STATUS, 'board.list': [], 'front.list': modelList(front), get 'settings.get'() { return { effort: word }; }, 'settings.set': '', ...answers });
+  const p = await seated(() => Promise.resolve(ok(c.client)));
+  return {
+    c, p, effort: (): unknown => p.said.findLast((m) => m['type'] === 'models')?.['effort'],
+    /** Kept, and said by the event given. */
+    to: async (next: string, e: Stamped = { type: 'settings.changed', what: '/effort', ...stamp }): Promise<void> => {
+      word = next;
+      c.emit(e);
+      await tick();
+    },
+  };
+};
+
 describe('panelOf', () => {
   it('maps a turn and its reply, a card taken, and the phone\'s lines; nothing else', () => {
     expect(panelOf({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp })).toEqual({ type: 'turn', turnId: 't1', kind: 'chat', input: 'hi', stops: true });
@@ -422,6 +437,42 @@ describe('panelDoor', () => {
     answered.resolve({ text: 'ok' });
     await tick();
     expect(models()).toEqual({ type: 'models', models: modelsOf(modelList(on)) });
+  });
+
+  it('shows the project’s effort beside the models, sets it as a setting, and reads it anew wherever it changed', async () => {
+    const { c, p, effort, to } = await atEffort('acme:cli', 'own');
+    expect(effort()).toMatchObject({ on: 'own' });
+    p.speak({ type: 'effort', word: 'high' });
+    await to('high');
+    expect(effort()).toMatchObject({ on: 'high', asked: 'high' });
+    expect(effort()).not.toHaveProperty('next');
+    // Nothing but a level: the words after it could agree to what is billed.
+    p.speak({ type: 'effort', word: 'fast yes' });
+    await tick();
+    expect(c.calls.filter((x) => x.method === 'settings.set' || x.method === 'turn.run').map((x) => x.params)).toEqual([{ line: '/effort high' }]);
+  });
+
+  it('says a level chosen while an answer runs as the next line’s, and shows it before the question it raised is answered', async () => {
+    const answered = Promise.withResolvers<unknown>();
+    const { c, p, effort, to } = await atEffort('acme:cli', 'high', { 'settings.set': answered.promise });
+    c.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hi', ...stamp });
+    p.speak({ type: 'effort', word: 'low' });
+    await to('low', { type: 'question.asked', questionId: 'q2', text: 'Fast mode?', options: ['yes', 'no'], ...stamp });
+    expect(effort()).toMatchObject({ on: 'low', next: 'low' });
+    expect(p.said).toContainEqual({ type: 'line', text: 'Fast mode?', options: ['yes', 'no'], questionId: 'q2' });
+    c.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, ...stamp });
+    await tick();
+    expect(effort()).toMatchObject({ on: 'low' });
+    expect(effort()).not.toHaveProperty('next');
+    answered.resolve('');
+  });
+
+  it('gives a CLI’s own sentence on its level until the level or the model changes', async () => {
+    const { c, effort, to } = await atEffort('acp:cursor', 'max');
+    c.emit({ type: 'turn.unmodeled', turnId: 't1', kind: 'effort', text: 'Effort is high.', ...stamp });
+    expect(effort()).toMatchObject({ said: 'Effort is high.' });
+    await to('low');
+    expect(effort()).toMatchObject({ on: 'low', said: 'This CLI decides which of these its model takes' });
   });
 
   it('the panel hanging up closes its seat', async () => {
