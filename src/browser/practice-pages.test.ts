@@ -17,9 +17,10 @@ const TURNS = 12;
 /** The page in a planner's prompt: what stands from its last tree on. */
 const shownIn = (prompt: string): Shown & { readonly page: string } => {
   const page = prompt.slice(prompt.lastIndexOf('\n\nTree:\n'));
+  const refs = (words: string, from = page): readonly string[] => from.split('\n').flatMap((line) => (line.includes(words) ? /\[([\w.]+)\]/u.exec(line)?.slice(1) ?? [] : []));
   return {
-    page, has: (words) => page.includes(words),
-    ref: (words, after = '') => page.slice(Math.max(0, page.indexOf(after))).split('\n').find((line) => line.includes(words) && line.includes('['))?.match(/\[([\w.]+)\]/u)?.[1] ?? 'none',
+    page, has: (words) => page.includes(words), refs: (words) => refs(words),
+    ref: (words, after = '') => refs(words, page.slice(Math.max(0, page.indexOf(after))))[0] ?? 'none',
   };
 };
 

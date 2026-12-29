@@ -47,7 +47,7 @@ let count = 0, loading = false;
 const more = () => { if (loading || count >= 120) return; loading = true; setTimeout(() => {
   for (let i = 0; i < 12; i += 1) {
     count += 1; const story = count, card = made('div', { className: 'card' }, at('stories'));
-    made('h3', { textContent: story === 87 ? 'The lighthouse keeper of Skagen' : 'Story number ' + story }, card); made('p', { textContent: 'Some words about it. '.repeat(6) }, card);
+    made('h3', { textContent: story === 87 ? 'The lighthouse keeper of Skagen' : 'Story number ' + story }, card); made('p', { textContent: 'Some words about it. '.repeat(3) }, card);
     const like = made('button', { textContent: 'Like', onclick: () => { void took({ liked: story }); like.textContent = 'Liked'; } }, card);
   }
   loading = false;

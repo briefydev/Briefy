@@ -8,6 +8,8 @@ export type Shown = {
   readonly has: (words: string) => boolean;
   /** The ref on the first line, from `after` on, that holds these words. */
   readonly ref: (words: string, after?: string) => string;
+  /** The refs on every line that holds these words, in the page's order. */
+  readonly refs: (words: string) => readonly string[];
 };
 /** The next steps, and whether they end the goal: their last step then checks the result on the page. */
 type Move = { readonly steps: readonly PlanStep[]; readonly last: boolean };
@@ -16,6 +18,7 @@ export type Play = { readonly line: string; readonly want: unknown; readonly nex
 const go = (...steps: readonly PlanStep[]): Move => ({ steps: [...steps, { step: 'wait', signal: 'idle' }], last: false });
 /** Up to ten seconds for these words, then a check that they are there. */
 const until = (value: string): readonly PlanStep[] => [{ step: 'wait', signal: 'text', value, timeoutMs: 10_000 }];
+const shown = (selector: string): PlanStep => ({ step: 'wait', signal: 'selector', value: selector, timeoutMs: 10_000 });
 const end = (words: string, ...steps: readonly PlanStep[]): Move => ({ steps: [...steps, ...until(words), { step: 'expect', fact: 'text', value: words }], last: true });
 
 const click = (ref: string): PlanStep => ({ step: 'click', ref, does: 'reads' });
@@ -24,6 +27,9 @@ const type = (ref: string, text: string): PlanStep => ({ step: 'type', ref, text
 const select = (ref: string, value: string): PlanStep => ({ step: 'select', ref, value });
 const paste = (text: string): PlanStep => ({ step: 'paste', text, does: 'reads' });
 const keys = (text: string): PlanStep => ({ step: 'keys', text, does: 'reads' });
+
+/** Stories the scroll page adds each time its end is near. */
+const STORIES_A_LOAD = 12;
 
 export const PLAYS: Readonly<Record<PracticePage, Play>> = {
   combo: {
@@ -40,7 +46,11 @@ export const PLAYS: Readonly<Record<PracticePage, Play>> = {
   },
   scroll: {
     line: 'like the story about the lighthouse keeper of Skagen', want: { liked: 87 },
-    next: (on) => on.has('lighthouse keeper') ? end('Liked', press(on.ref('"Like"', 'lighthouse keeper'), 'likes the story')) : go(...Array.from({ length: 4 }, (): readonly PlanStep[] => [{ step: 'scroll', dir: 'down' }, { step: 'wait', signal: 'quiet' }]).flat()),
+    next: (on) => {
+      if (on.has('lighthouse keeper')) return end('Liked', press(on.refs('"Like"')[86] ?? 'none', 'likes the story'));
+      if (!on.has('Story number')) return { steps: [shown('.card')], last: false };
+      return go(...Array.from({ length: 8 }, (_, i): readonly PlanStep[] => [{ step: 'wheel', x: 200, y: 250, deltaY: 20_000 }, shown(`.card:nth-child(${String(STORIES_A_LOAD * (i + 1))})`)]).flat());
+    },
   },
   virtual: {
     line: 'find the quantity of SKU-1437, type it into the field below the list and send it', want: { quantity: '941' },
@@ -109,8 +119,10 @@ export const PLAYS: Readonly<Record<PracticePage, Play>> = {
   },
   shop: {
     line: 'put 2 of the cheapest blue mug that is rated 4.0 or better into the basket', want: { mug: 'Mug 28', quantity: '2' },
-    next: (on) => on.has('Mug 27 ')
-      ? go(select(on.ref('"Colour"'), 'Blue'), { step: 'wait', signal: 'quiet' }, select(on.ref('"Sort"'), 'Price, low to high'), { step: 'wait', signal: 'quiet' })
-      : end('Basket: 2 × Mug 28', type(on.ref('"Quantity"', 'Mug 28 '), '2'), press(on.ref('"Add to basket"', 'Mug 28 '), 'puts the mugs in the basket')),
+    next: (on) => {
+      if (!on.has('Mug 28 ')) return { steps: [shown('#mugs .card')], last: false };
+      if (on.has('Mug 27 ')) return go(select(on.ref('"Colour"'), 'Blue'), shown('#mugs .card'), select(on.ref('"Sort"'), 'Price, low to high'), shown('#mugs .card'));
+      return end('Basket: 2 × Mug 28', type(on.ref('near "Mug 28 '), '2'), press(on.ref('"Add to basket"', 'Mug 28 '), 'puts the mugs in the basket'));
+    },
   },
 };
