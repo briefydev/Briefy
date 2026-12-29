@@ -818,7 +818,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   while an answer runs counts from your next line, and a choice in the terminal shows here too. The effort you chose for
   the project stands beside the model's name. The line of levels under the model that answers changes it, as `/effort`
   does, for the chat's next line and the next step of this project's tasks. It offers the levels that model takes, and
-  **Auto** leaves it to the CLI. Where a CLI decides itself, the line under it says so. While a turn runs, its steps stand over the reply and fold into
+  **Auto** leaves it to the CLI. Where a CLI decides itself, the line under it says so. A line you send stands in the chat at once, with who is
+  starting or waited for and for how long, and **Stop** works from there on. An answered question folds to one line, which
+  opens it again. While a turn runs, its steps stand over the reply and fold into
   one line when it ends; press that line to open them again. Work in the browser shows there its site, how long it has
   gone on, each step once its result is known, why one failed, and what comes now. **Show tab** brings the tab Briefy works
   in to the front, where this browser holds it. What was typed is shown only where the page itself shows it, and a kept
