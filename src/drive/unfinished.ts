@@ -44,3 +44,7 @@ export const unfinishedSaid = (e: Unfinished, at: string): string => {
  *  should, and its line says so. */
 export const endedSaid = ({ ended: how, ...told }: Outcome): Outcome =>
   how === undefined || how.by === 'done' ? told : { ...told, line: `not done: ${unfinishedSaid({ ...how, by: how.by }, told.at ?? '')}` };
+
+/** The files a goal's page saved. None is said too: told nothing, its caller goes looking for one. */
+export const filesSaid = (saved: readonly string[] | undefined): Pick<Outcome, 'files'> =>
+  saved === undefined ? {} : { files: saved.length === 0 ? 'the browser reported no saved file' : `saved: ${[...new Set(saved)].join(', ')}` };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { unfinishedSaid } from './unfinished.js';
+import { filesSaid, unfinishedSaid } from './unfinished.js';
 
 const TOOK = [{ what: 'click "Add"', seen: 'expected' }, { what: 'select "Size"', seen: 'changed' }, { what: 'click "Send"', seen: 'unknown' }] as const;
 
@@ -26,4 +26,11 @@ describe('a goal that ended unfinished', () => {
   it('says how many acts it does not name', () => {
     expect(unfinishedSaid({ by: 'lost', said: 'the tab closed', took: Array.from({ length: 12 }, (_, i) => ({ what: `click "${String(i)}"`, seen: 'expected' })) }, '')).toContain('(the last 10 of 12) click "2"');
   });
+});
+
+it('says the files a page saved, and that there is none, so nobody looks for one', () => {
+  expect(filesSaid(['/d/a.svg', '/d/b.svg', '/d/a.svg'])).toEqual({ files: 'saved: /d/a.svg, /d/b.svg' });
+  expect(filesSaid([])).toEqual({ files: 'the browser reported no saved file' });
+  // A phone's hands report none either way.
+  expect(filesSaid(undefined)).toEqual({});
 });
