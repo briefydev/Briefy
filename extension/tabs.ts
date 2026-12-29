@@ -10,6 +10,7 @@
 // answers (`awake.ts`): a hidden tab of Briefy's draws like a shown one while a caller works in it. With no normal
 // window to put it in, a tab still gets a window of its own.
 import { hasGroups } from './can.js';
+import { dropTrusted } from './trusted.js';
 
 const BLANK = 'about:blank';
 export const NO_TAB = -1;
@@ -165,6 +166,8 @@ export const shown = async (tabId: number): Promise<void> => {
 export const closeTab = async (o: { readonly tabId?: number | undefined; readonly caller?: string | undefined }): Promise<number | null> => {
   const tabId = o.tabId ?? readers.get(o.caller ?? NOBODY);
   if (tabId === undefined || !mine.has(tabId)) return null;
+  // With a debugger on it, Chrome waits for ever for a page that answers nothing.
+  await dropTrusted(tabId);
   await chrome.tabs.remove(tabId).catch(() => undefined);
   forgetOurs(tabId);
   return tabId;
