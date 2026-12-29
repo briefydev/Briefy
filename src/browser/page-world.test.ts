@@ -668,6 +668,7 @@ customElements.define('x-pay', class extends HTMLElement { constructor() { super
 const plainCheckout = fixturePage('Plain checkout', '<main><form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form><a href="/home">Home</a></main>');
 const looseCheckout = fixturePage('Loose checkout', '<main><input autocomplete="cc-number" aria-label="Card"><button>Pay</button></main>');
 const looseFrame = fixturePage('Loose frame', '<main><div><iframe src="/card" title="Provider"></iframe></div><div role="button" tabindex="0">Pay by frame</div></main>');
+const hiddenFrame = (src: string): string => fixturePage('Hidden frame', `<main><iframe src="${src}" title="Widget" style="display:none"></iframe><div role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false">Round trip</div><button>Search</button></main>`);
 const looseShut = fixturePage('Loose shut frame', '<main><div><iframe src="http://127.0.0.1:9/" title="Shut"></iframe></div><button>Pay by shut frame</button></main>');
 const ownedCheckout = fixturePage('Owned checkout', '<main><form id="kept"><button>Pay by card</button></form><input form="kept" autocomplete="cc-number" aria-label="Card"><form><input autocomplete="cc-exp" aria-label="Expiry"><button>Renew</button></form><button>Help</button></main>');
 // A card form that shows no submit control is sent from outside it; one hidden for the Enter key alone is no control a
@@ -706,7 +707,7 @@ const mirrorAlone = async (chrome: Parameters<typeof attachTab>[0], url: string,
 };
 
 onHost('a press pays where its form or the frames inside it hold a payment field, and with no form where any that shows does', async () => {
-  const routes = { '/': checkoutPage, '/plain-checkout': plainCheckout, '/loose': looseCheckout, '/loose-frame': looseFrame, '/loose-shut': looseShut, '/owned': ownedCheckout, '/outside': outsidePay, '/enter-only': enterOnly, '/hidden-form': hiddenForm, '/loose-plain': loosePlain, '/component-plain': inComponent('/plain'), '/component-card': inComponent('/card'), '/written-plain': written('<input autocomplete="email">'), '/written-card': written('<input autocomplete="cc-number">'), '/extension-frame': extensionFrame, '/framed-form': framedForm, '/shut-form': shutForm, ...Object.fromEntries(ORDINARY_PAGES.map(({ page, body }, i) => [`/ordinary-${String(i)}`, fixturePage(page, body)])), '/no-frame': fixturePage('No frame', '<main><button>Continue</button></main>'), '/card': fixturePage('Card', '<input autocomplete="section-pay cc-csc" aria-label="CVC">'), '/plain': fixturePage('Plain', '<input autocomplete="email" aria-label="Email">') };
+  const routes = { '/': checkoutPage, '/plain-checkout': plainCheckout, '/loose': looseCheckout, '/loose-frame': looseFrame, '/loose-shut': looseShut, '/hidden-plain': hiddenFrame('/plain'), '/hidden-card': hiddenFrame('/card'), '/hidden-shut': hiddenFrame('http://127.0.0.1:9/'), '/owned': ownedCheckout, '/outside': outsidePay, '/enter-only': enterOnly, '/hidden-form': hiddenForm, '/loose-plain': loosePlain, '/component-plain': inComponent('/plain'), '/component-card': inComponent('/card'), '/written-plain': written('<input autocomplete="email">'), '/written-card': written('<input autocomplete="cc-number">'), '/extension-frame': extensionFrame, '/framed-form': framedForm, '/shut-form': shutForm, ...Object.fromEntries(ORDINARY_PAGES.map(({ page, body }, i) => [`/ordinary-${String(i)}`, fixturePage(page, body)])), '/no-frame': fixturePage('No frame', '<main><button>Continue</button></main>'), '/card': fixturePage('Card', '<input autocomplete="section-pay cc-csc" aria-label="CVC">'), '/plain': fixturePage('Plain', '<input autocomplete="email" aria-label="Email">') };
   const groups = await onStand('page-payment', () => serveApp({ routes }), (s, chrome, f) => [
     ['payment', async () => {
       const paid = async (path: string, listed = (role: string): boolean => role === 'button' || role === 'link'): Promise<readonly (readonly [string, boolean])[]> => {
@@ -724,6 +725,11 @@ onHost('a press pays where its form or the frames inside it hold a payment field
       expect(await paid('/loose')).toEqual([['Pay', true]]);
       expect(await paid('/loose-frame')).toEqual([['Pay by frame', true]]);
       expect(await paid('/loose-shut')).toEqual([['Pay by shut frame', true]]);
+      // A hidden frame is read like any other: only one that holds a card field, or that nothing can read, holds a press.
+      const all = (): boolean => true;
+      expect(await paid('/hidden-plain', all)).toEqual([['Round trip', false], ['Search', false]]);
+      expect(await paid('/hidden-card', all)).toEqual([['Round trip', true], ['Search', true]]);
+      expect(await paid('/hidden-shut', all)).toEqual([['Round trip', true], ['Search', true]]);
       expect(await paid('/owned')).toEqual([['Pay by card', true], ['Renew', true], ['Help', true]]);
       expect(await paid('/framed-form')).toEqual([['Place', true], ['Pay beside a frame', true]]);
       // A frame nothing can read holds the presses of its own form, never those outside it.
