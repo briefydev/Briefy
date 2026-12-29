@@ -6,7 +6,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { paths } from '../core/paths.js';
@@ -38,6 +38,12 @@ const keepPicture = async (image: Image, dir: string): Promise<Result<string, st
     await writeFile(kept, Buffer.from(image.data, 'base64'), { mode: 0o600, flag: 'wx' });
   });
   return wrote.ok ? ok(kept) : err(`the picture could not be kept: ${wrote.error.message}`);
+};
+
+/** A picture kept here before, as a model is shown it; null where it is gone. */
+export const keptPicture = async (file: string): Promise<Image | null> => {
+  const read = await tryCatch(() => readFile(file));
+  return read.ok ? { mediaType: file.endsWith('.jpg') ? 'image/jpeg' : 'image/png', data: read.value.toString('base64') } : null;
 };
 
 /** The screen's picture taken now and kept in `dir`: its path. A screen may miss one capture as it draws, so it is

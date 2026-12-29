@@ -18,7 +18,8 @@ import { siteOf } from './scope.js';
 import { goalSaid, notesOf } from './tells.js';
 import { tookOf, type Took } from './took.js';
 
-export type Ended = End & { readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[] };
+/** `holds`: of a claim to check, what the page showed. `text`: the page's words where the goal ended. */
+export type Ended = End & { readonly holds?: boolean | undefined; readonly text: string; readonly turns: number; readonly took: readonly Took[]; readonly at: string; readonly steps: readonly PlanStep[] };
 
 export type LoopDeps = Pick<DriveDeps, 'words' | 'profile' | 'memory' | 'workflows' | 'learn' | 'login' | 'log' | 'card' | 'question' | 'took'> & {
   readonly talk: GoalTalk<Move>;
@@ -34,6 +35,7 @@ const leftSaid = (allowed: Allowance): string | null => {
 };
 
 const MS_PER_S = 1000;
+const NO_VERDICT = 'the goal is a claim to check, and "holds" does not say whether it holds';
 const NO_MOVE = 'the model sent no steps and did not say the goal is reached';
 
 export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: LoopOn): Promise<Ended> => {
@@ -45,16 +47,19 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     if (now.ok) saw(now.value);
     return now;
   };
-  const holds = holdsOf(d, { ask, person: o.person, been, downloaded: () => hands.downloaded?.() ?? [], relook });
-  const run = programOf({ d, hands, s, holds, proof, notes, allowed, saw, relook });
+  const held = holdsOf(d, { ask, person: o.person, been, downloaded: () => hands.downloaded?.() ?? [], relook });
+  const run = programOf({ d, hands, s, holds: held, proof, notes, allowed, saw, relook });
 
   /** The goal's end where the page proves it. A claim not proven is told once; made again with nothing done since, the
    *  goal ends saying so. */
-  let doubted = false;
+  let doubted = false, holds: boolean | undefined, turns = 0;
   const proven = (done: NonNullable<Move['done']>): End | null => {
     const last = s.made.findLast(({ changes }) => changes)?.r;
-    const judged = proof.judge(done, { pictured: s.pictured, open: last !== undefined && (noEffect(last) || last.outcome === 'unknown') });
-    if (judged.ok) return { by: 'done', said: done.answer, proof: judged.by };
+    const judged = ask.kind === 'check' && done.holds === undefined ? { ok: false as const, why: NO_VERDICT } : proof.judge(done, { pictured: s.pictured, open: last !== undefined && (noEffect(last) || last.outcome === 'unknown') });
+    if (judged.ok) {
+      holds = ask.kind === 'check' ? done.holds : undefined;
+      return { by: 'done', said: done.answer, proof: judged.by };
+    }
     if (doubted) return { by: 'unconfirmed', said: judged.why };
     doubted = true;
     notes.say(`not taken as done: ${judged.why}. Read the page, finish what is missing, or name another text that proves it`);
@@ -75,7 +80,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
   const taken = async (move: Move): Promise<End | null> => {
     learned(move.learned?.trim() ?? '');
     if (d.profile() === 'plan') return { by: 'planned', said: move.steps.map(stepSaid).join(' · ') };
-    const money = move.pays === true ? await holds.money(hands.where()) : null;
+    const money = move.pays === true ? await held.money(hands.where()) : null;
     return money?.as === 'ended' ? { by: money.by, said: money.why } : acted(move);
   };
 
@@ -86,6 +91,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
       if (spent !== null) return err({ by: 'limit', said: spent });
       const got = await d.talk.say(said, Math.min(GOAL.plannerMs, allowed.time().by - Date.now()));
       if (got.ok) {
+        turns += 1;
         if (got.value.history === 'shortened') notes.page({ full: true, lines: s.look.kept.lines });
         return ok(got.value.move);
       }
@@ -106,7 +112,7 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
   try {
     for (;;) {
       const move = await next(say), end = move.ok ? await taken(move.value) : move.error;
-      if (end !== null) return { ...end, took: took(), at: hands.where(), steps: s.ran };
+      if (end !== null) return { ...end, holds, text: s.look.text, turns, took: took(), at: hands.where(), steps: s.ran };
       say = await message();
     }
   } finally {

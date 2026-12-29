@@ -47,7 +47,7 @@ const earlierSaid = (took: readonly Took[]): string => {
 /** The goal is the task. The user's words say what is allowed and what a detail means, and add no task to it. */
 const askSaid = ({ goal, kind, said, start, reads, earlier = [] }: Ask): string => [
   `Goal: ${goal}`,
-  kind === 'check' ? '\nThe goal is a claim to check: read, change nothing it is about, and answer whether it holds.' : '',
+  kind === 'check' ? '\nThe goal is a claim to check: read, change nothing it is about, and say in "done" whether it holds, as "holds":true or false.' : '',
   reads === true ? '\nThis goal only reads: a press that changes, removes or pays is not made.' : '',
   said === undefined ? '' : `\nThe user's own words, which decide what is allowed and what a detail of the goal means, and add nothing to do beyond the goal: ${said}`,
   earlierSaid(earlier),

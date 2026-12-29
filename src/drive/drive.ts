@@ -21,6 +21,7 @@ import { driver, type Driver, type Stop } from './driver.js';
 import { repeatKey } from './heal.js';
 import type { Flows, Kept } from './flows.js';
 import { told, type Hands } from './hands.js';
+import type { Ended } from './loop.js';
 import { keepFlow, type Sites, type Workflows } from './keep.js';
 import { lateStart, personWait } from './person-wait.js';
 import { stepSaid, type PlanStep, type Words } from './plan.js';
@@ -37,11 +38,11 @@ type Judged = Finding & { readonly humanVerification?: true };
 /** `said`: the screen's words where the goal ended, `SAID_LINES` at most — what a goal that reads ("read the top 3
  *  posts") answers from. A goal had acted and brought back nothing of the page (2026-09-24). */
 /** `at`: the URL the goal ended on — "report the exact URL of this page" came back done with none (2026-09-24). */
-export type Outcome = Clock & { readonly done: boolean; readonly line: string; readonly table?: readonly (readonly string[])[]; readonly findings: readonly Finding[]; readonly cost: { readonly usd: number; readonly turns: number }; readonly thoughtMs: number; readonly why: string; readonly said?: readonly string[]; readonly at?: string; /** The file of each picture the goal took of its page, absent when it took none. */ readonly pictures?: readonly string[]; /** What the planner had to say of its last plan, in its own words. */ readonly note?: string };
+export type Outcome = Clock & { readonly done: boolean; readonly line: string; readonly table?: readonly (readonly string[])[]; readonly findings: readonly Finding[]; readonly cost: { readonly usd: number; readonly turns: number }; readonly thoughtMs: number; readonly why: string; readonly said?: readonly string[]; readonly at?: string; /** The file of each picture the goal took of its page, absent when it took none. */ readonly pictures?: readonly string[]; /** What the planner had to say of its last plan, in its own words. */ readonly note?: string; /** How a goal held as one conversation ended, and what it may have done to the site. */ readonly ended?: Pick<Ended, 'by' | 'said' | 'took'> };
 
 /** The screen's words a goal brings back, at most: a page, not a transcript — about a thousand tokens. */
 const SAID_LINES = 40;
-const saidOf = (text: string): readonly string[] => {
+export const saidOf = (text: string): readonly string[] => {
   const lines = text.split('\n').map((l) => l.trim()).filter((l) => l !== '');
   return lines.length <= SAID_LINES ? lines : [...lines.slice(0, SAID_LINES - 1), `… ${String(lines.length - (SAID_LINES - 1))} more lines`];
 };
@@ -102,13 +103,13 @@ export type DriveDeps = {
  *  they asked rules: the planner reads it, the validator judges by it, a removal must be in it (`removal.ts`). */
 export type Ask = { readonly goal: string; readonly start: string; readonly kind: 'do' | 'check'; readonly mode: string; readonly said?: string; /** The goal only reads: no press that changes, removes or pays is made. */ readonly reads?: true; /** What earlier goals for the same line of the user already did. */ readonly earlier?: readonly Took[] };
 
-const outcomeOf = (o: { readonly done: boolean; readonly line: string; readonly findings: readonly Finding[]; readonly turns: number; readonly usd: number; readonly ms: number; readonly why: string; readonly table?: readonly (readonly string[])[]; readonly clock: Clock }): Outcome => ({ done: o.done, line: o.line, ...(o.table === undefined ? {} : { table: o.table }), findings: o.findings, cost: { usd: o.usd, turns: o.turns }, thoughtMs: o.ms, ...o.clock, why: o.why });
+export const outcomeOf = (o: { readonly done: boolean; readonly line: string; readonly findings: readonly Finding[]; readonly turns: number; readonly usd: number; readonly ms: number; readonly why: string; readonly table?: readonly (readonly string[])[]; readonly clock: Clock }): Outcome => ({ done: o.done, line: o.line, ...(o.table === undefined ? {} : { table: o.table }), findings: o.findings, cost: { usd: o.usd, turns: o.turns }, thoughtMs: o.ms, ...o.clock, why: o.why });
 
 /** `10 steps · 1 turn · 6.2 s (model 4.1 · browser 2.1) · 38 calls`: what a done line counts. */
-const counted = (o: { readonly steps: number; readonly turns: number; readonly ms: number; readonly clock: Clock; readonly hands: string }): string => `${plural(o.steps, 'step')} · ${plural(o.turns, 'turn')} · ${clockSaid(o.ms, o.clock, o.hands)}`;
+export const counted = (o: { readonly steps: number; readonly turns: number; readonly ms: number; readonly clock: Clock; readonly hands: string }): string => `${plural(o.steps, 'step')} · ${plural(o.turns, 'turn')} · ${clockSaid(o.ms, o.clock, o.hands)}`;
 
 /** The first word of the line: what a goal is when it is done, and when it is not; a claim holds or does not. */
-const HEAD: Readonly<Record<Ask['kind'], { readonly done: string; readonly not: string }>> = { do: { done: 'done', not: 'not done' }, check: { done: 'holds', not: 'does not hold' } };
+export const HEAD: Readonly<Record<Ask['kind'], { readonly done: string; readonly not: string }>> = { do: { done: 'done', not: 'not done' }, check: { done: 'holds', not: 'does not hold' } };
 
 /** Step by step to the plan's end, or to the stop — the budget read before each. */
 const runPlan = async (r: Driver): Promise<Stop | null> => {
@@ -210,10 +211,10 @@ const settled = ({ d, r, ask, hands }: Run, o: { readonly done: boolean; readonl
 };
 
 /** How a goal's plans ended: at a stop, or judged. */
-type Ended = { readonly stopped: Stop | null; readonly judged: Finding | null };
+type PlansEnded = { readonly stopped: Stop | null; readonly judged: Finding | null };
 /** The plan run and judged. Beyond the ordinary continuations, an action and a changed observation can
  *  admit another plan, within the goal's limits (`allowance.ts`) and its repeated-action rule. */
-const onward = async ({ d, r, ask, hands, filled }: Run): Promise<Ended> => {
+const onward = async ({ d, r, ask, hands, filled }: Run): Promise<PlansEnded> => {
   let ranAt = r.s.ran.length;
   const stopped = await runPlan(r);
   // A box answered no (`refusedByBox`): the page's words after it prove nothing, on a kept flow or a fresh plan (task row 116).
@@ -230,7 +231,7 @@ const onward = async ({ d, r, ask, hands, filled }: Run): Promise<Ended> => {
   };
   let judged = stopped === null && !unjudged(r, { filled, refused: refused() }) ? await judge() : null;
   const human = verificationHandoff(r, d.question);
-  const continueFrom = async (j: Judged | null, n: number): Promise<Ended | null> => {
+  const continueFrom = async (j: Judged | null, n: number): Promise<PlansEnded | null> => {
     const why = j?.why ?? '';
     if (j?.humanVerification === true) {
       d.log(`${d.words.hands}: the page requires human verification`);
@@ -270,7 +271,7 @@ const handedOver = (hands: Hands, note: string): Pick<Outcome, 'pictures' | 'not
 
 /** **A goal ended by the never-repeat rule is judged on its screen**: that its acts had run already does not say they
  *  failed. Met, it is done; not met, the line says what is missing before it says what stopped. */
-const judgedOnScreen = async ({ d, r, ask, hands }: Run, ended: Ended): Promise<Ended> => {
+const judgedOnScreen = async ({ d, r, ask, hands }: Run, ended: PlansEnded): Promise<PlansEnded> => {
   if (ended.stopped?.looped !== true) return ended;
   const judged = await verdict(d, r, ask, hands);
   return judged.ok ? { stopped: null, judged } : { stopped: { why: [judged.why, ended.stopped.why].filter(Boolean).join(' — ') }, judged: null };

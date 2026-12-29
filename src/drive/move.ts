@@ -6,8 +6,8 @@ import type { PlanStep, RunStep } from './plan.js';
 import { askStep, navigateStep } from './steps.js';
 
 /** `answer`: what the user is told. `shows`, `gone`: texts the page shows now, or no longer shows, that prove it.
- *  `picture`: the page is drawn and holds no such text, so a picture was the proof. */
-const done = z.object({ answer: z.string(), shows: z.array(z.string()).default([]), gone: z.array(z.string()).default([]), picture: z.literal(true).optional().catch(undefined) });
+ *  `picture`: the page is drawn and holds no such text, so a picture was the proof. `holds`: of a claim to check. */
+const done = z.object({ answer: z.string(), shows: z.array(z.string()).default([]), gone: z.array(z.string()).default([]), picture: z.literal(true).optional().catch(undefined), holds: z.boolean().optional() });
 export type Done = z.infer<typeof done>;
 
 type Expecting = { readonly expect?: string | undefined; readonly gone?: string | undefined };

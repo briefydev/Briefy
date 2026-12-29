@@ -1,7 +1,7 @@
 // What a goal's runs may have done to the site, for a goal that ends unfinished: whoever asked for it reads which presses
 // ran before asking again, or a message goes out twice. It is read off the steps and how each run ended, never off the
 // page: a press counts unless its plan declared that it only reads, and a run whose end nobody heard may have pressed.
-import type { Hands, Look, Ran } from './hands.js';
+import type { ActingHands, Hands, Look, Ran, Receipt } from './hands.js';
 import { byWords, failedKind } from './heal.js';
 import { stepSaid, type PlanStep, type RunStep } from './plan.js';
 import { isPress, outcomeOf } from './simulate.js';
@@ -13,6 +13,8 @@ type Ending = { readonly done: boolean; readonly line: string };
 export type Acted = {
   /** The hands, each run's presses kept in order. */
   readonly on: (h: Hands) => Hands;
+  /** The same of hands that answer each act. */
+  readonly acting: (h: ActingHands) => ActingHands;
   /** The presses in words, '' for none. */
   readonly said: () => string;
   /** An unfinished ending with the presses in its line; a finished one as it is. */
@@ -40,6 +42,10 @@ const withMeaning = ({ said, meant }: Press): string => (meant === '' ? said : `
 const alone = ({ said }: Press): string => said;
 /** Whether the step that failed was refused before anything was sent to the page. */
 const refused = (ran: Ran): boolean => ran.needsObservation === true || failedKind(ran.error) !== 'failed';
+
+const pressed = (s: PlanStep): s is RunStep => s.step !== 'navigate' && s.step !== 'ask' && mayChange(s);
+const answered = (receipts: readonly Receipt[], basis: Look): readonly Press[] =>
+  receipts.flatMap(({ step, outcome }) => (pressed(step) && outcome !== 'failed' && outcome !== 'held' ? [{ ...pressOf(step, basis), ran: outcome !== 'unknown' }] : []));
 
 const kept = (steps: readonly RunStep[], ran: Ran, basis?: Look): readonly Press[] => {
   const failedAt = ran.error === '' || refused(ran) ? -1 : ran.done;
@@ -79,6 +85,18 @@ export const actedOn = (keep: (said: string) => void = () => undefined): Acted =
         if (ran.ok) presses.splice(from, presses.length, ...kept(steps, ran.value, basis));
         tell();
         return ran;
+      },
+    }),
+    acting: (h) => ({
+      ...h,
+      act: async (steps, basis) => {
+        const from = presses.length;
+        presses.push(...steps.filter(pressed).map((s) => ({ ...pressOf(s, basis), ran: false })));
+        tell();
+        const did = await h.act(steps, basis);
+        presses.splice(from, presses.length, ...(did.ok ? answered(did.value.receipts, basis) : []));
+        tell();
+        return did;
       },
     }),
     said,
