@@ -166,7 +166,7 @@ describe('a chat drive on the browse lease', () => {
 
   it('holds a browser goal in a session of its own, with no worker, at the user’s effort or else low', async () => {
     const r = browseRig({ capability: { id: 'codex' } }), held: unknown[] = [];
-    const sessions: NonNullable<BrowseWorkers['sessions']> = { stop: () => Promise.resolve(), takes: (adapter) => adapter === 'codex', hold: (goal, work) => { held.push([goal.turnId, goal.model, goal.effort]); return work(workerDrive()); } };
+    const sessions: NonNullable<BrowseWorkers['sessions']> = { stop: () => Promise.resolve(), takes: (adapter) => adapter === 'codex', hold: (goal, work) => { held.push(['turnId' in goal ? goal.turnId : 'a task', goal.model, goal.effort]); return work(workerDrive()); } };
     for (const effort of [null, 'medium'] as const) {
       const run = chatBrowseOn({ repo: '/repo', store: r.store, effort: () => effort }, { ...r.env, sessions })({ turnId: 'alone' });
       expect(await run(() => Promise.resolve(ok('done')), undefined, undefined, { talks: true })).toEqual(ok('done'));
