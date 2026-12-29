@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok } from '../core/result.js';
+import { outcomes } from '../drive/fixture.js';
 import type { ActStep, Acted, FullLook } from '../drive/hands.js';
 import type { RunStep } from '../drive/plan.js';
-import { actsOn, type ActDeps, type Reading } from './act.js';
+import type { Reading } from '../drive/acts.js';
+import { tabActs, type ActDeps } from './act.js';
 import type { Answer, Ref } from './protocol.js';
 
 type RunAnswer = Extract<Answer, { of: 'run' }>;
@@ -39,11 +41,10 @@ const acted = async (first: Page, steps: readonly ActStep[], o: { readonly does?
     navigate: () => Promise.resolve(ok(true)),
     heard: () => 0, since: () => [], said: [], pictures: [], scripted: () => false,
   };
-  const did = await actsOn(deps)(steps, readingOf(o.basis ?? first).look);
+  const did = await tabActs(deps)(steps, readingOf(o.basis ?? first).look);
   if (!did.ok) throw new Error(did.error);
   return { did: did.value, sent, waits: waited };
 };
-const outcomes = (a: Acted): readonly string[] => a.receipts.map((r) => r.outcome);
 const START: Page = { lines: ['Save', 'Delete'] };
 
 describe('a batch of acts', () => {
