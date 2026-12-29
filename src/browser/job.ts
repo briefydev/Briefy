@@ -95,6 +95,12 @@ export const jobOn = ({ tell, hide }: JobTold, o: { readonly start: string; read
     if (opened !== null && look.title.trim() !== '') opened.at = { ...opened.at, what: clean(look.title) };
     opened = null;
   };
+  /** Each receipt's mark. The answer to a dialog goes out with the press that opens it: where that press is in doubt, so
+   *  is its answer, which then has no receipt. */
+  const told = (steps: readonly ActStep[], { receipts, look }: Acted): readonly Mark[] => [
+    ...receipts.map((r) => markOf(r, look)),
+    ...(receipts.at(-1)?.outcome === 'unknown' && steps[receipts.length]?.step === 'dialog' ? [{ state: 'unknown' as const }] : []),
+  ];
   /** Steps that went out together: `done` of them made, and why the next was not. */
   const upTo = (done: number, error: string): readonly Mark[] => [...Array.from({ length: done }, (): Mark => ({ state: 'done' })), ...(error === '' ? [] : [{ state: 'failed' as const, note: error }])];
 
@@ -114,7 +120,7 @@ export const jobOn = ({ tell, hide }: JobTold, o: { readonly start: string; read
     },
     act: async (steps: readonly ActStep[], basis) => {
       const batch = begin(steps, basis), acted = await h.act(steps, basis);
-      settle(batch, acted.ok ? acted.value.receipts.map((r) => markOf(r, acted.value.look)) : upTo(0, acted.error));
+      settle(batch, acted.ok ? told(steps, acted.value) : upTo(0, acted.error));
       if (acted.ok) saw(acted.value.look);
       say(DECIDING);
       return acted;

@@ -85,6 +85,13 @@ describe('a browser goal as it goes', () => {
     ]);
   });
 
+  it('leaves the answer to a dialog in doubt with the press it went out with, and says nothing of a step after them', async () => {
+    const press: ActStep = { step: 'click', ref: 'e2' };
+    const { told, hands } = await under(() => actedAs([did(press, { outcome: 'unknown', why: 'the page went' })]));
+    await hands.act([press, { step: 'dialog', answer: 'accept' }, press], lookAt());
+    expect((told.at(-1)?.steps ?? []).slice(1).map((s) => s.state)).toEqual(['unknown', 'unknown']);
+  });
+
   it('leaves every step of a script in doubt whose result never came', async () => {
     const { told, hands } = await under();
     const lost = jobOn({ tell: (j) => told.push(j), hide: (text) => text }, { start: START, theirs: () => true });
