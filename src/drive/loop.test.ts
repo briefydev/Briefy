@@ -54,6 +54,16 @@ describe('one goal as one conversation', () => {
     expect(idle.ended).toMatchObject({ by: 'unconfirmed', took: [{ what: 'click "Add"', seen: 'unknown' }] });
   });
 
+  it('ends on the same claim made again with waits between, and hears another one or one after an act that did something', async () => {
+    const claim = (shows: string): object => ({ steps: [{ step: 'wait', signal: 'idle' }], done: { answer: 'Done.', shows: [shows] } });
+    const same = await played({ moves: Array.from({ length: 6 }, () => claim('2 items')) });
+    expect([same.ended.by, same.ended.turns]).toEqual(['unconfirmed', 2]);
+    const turned = await played({ moves: [claim('2 items'), claim('3 items'), claim('2 items'), claim('4 items')] });
+    expect([turned.ended.by, turned.ended.turns]).toEqual(['unconfirmed', 3]);
+    const after = await played({ moves: [claim('2 items'), { steps: [TYPE, ADD] }, claim('2 items'), claim('1 item: milk')], on: adds });
+    expect([after.ended.by, after.ended.turns]).toEqual(['done', 4]);
+  });
+
   it('takes a late effect as proof only where it is new since the change that seemed to do nothing', async () => {
     const late: OnAct = (s, page) => { if (s.step === 'wait') page.lines[2] = 'text "1 item: milk" [e3]'; return undefined; };
     const waited = [{ steps: [ADD] }, { steps: [{ step: 'wait', signal: 'text', value: '1 item' }], done: DONE }];

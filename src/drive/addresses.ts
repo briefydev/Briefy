@@ -1,6 +1,7 @@
-// The planner sees a link's words, never its address, so a path it types is a guess. Its navigate goes only where
-// somebody gave: the person's words, the goal, where it started, a page this goal has been on, an address the page
-// prints, or the site's home. Anything else is a click on the link that goes there.
+// Who gave an address a model wants to open. `own` serves a goal held as one conversation: the user, the goal, or a page the
+// goal has been on gave it whole, and any other is judged by what opening it is declared to do (`holds.ts`). `given`
+// serves the planner, which sees a link's words and never its address, so a path it types is a guess: it goes only where
+// `own` would or where the page prints the address, and anything else is a click on the link.
 import { siteOf, urlsIn } from './scope.js';
 
 /** An address as two are compared: no fragment, no trailing slash — the run matched from its first slash, as a

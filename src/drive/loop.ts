@@ -14,7 +14,7 @@ import { keepable, replay } from './replay.js';
 import type { GoalSaid, GoalTalk } from './talk.js';
 import type { PersonWait } from './person-wait.js';
 import { stepSaid, type PlanStep } from './plan.js';
-import { noEffect, programOf, type End, type Tally } from './program.js';
+import { hadEffect, noEffect, programOf, type End, type Tally } from './program.js';
 import { proofOf } from './proof.js';
 import { siteOf } from './scope.js';
 import { goalSaid, notesOf } from './tells.js';
@@ -59,9 +59,9 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
   const held = holdsOf(d, { ask, where: hands.where, person: o.person, been, downloaded: () => hands.downloaded?.() ?? [], relook });
   const run = programOf({ d, hands, s, holds: held, proof, notes, allowed, saw, relook });
 
-  /** The goal's end where the page proves it. A claim not proven is told once; made again with nothing done since, the
-   *  goal ends saying so. */
-  let doubted = false, holds: boolean | undefined, turns = 0, pays = false, differed = false;
+  /** The claims the page did not prove, by the texts they rest on, since an act last had an effect. */
+  const doubted = new Set<string>();
+  let judgedAt = 0, holds: boolean | undefined, turns = 0, pays = false, differed = false;
   const proved: Done[] = [];
   const judge = (done: Done): ReturnType<typeof proof.judge> => {
     const last = s.made.findLast(({ changes }) => changes)?.r;
@@ -69,14 +69,19 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     if (judged.ok) proved.push(done);
     return judged;
   };
+  /** The goal's end where the page proves it. A claim not proven is told once; made again with nothing done since, the goal
+   *  ends saying so. */
   const proven = (done: Done): End | null => {
     const judged = ask.kind === 'check' && done.holds === undefined ? { ok: false as const, why: NO_VERDICT } : judge(done);
     if (judged.ok) {
       holds = ask.kind === 'check' ? done.holds : undefined;
       return { by: 'done', said: done.answer, proof: judged.by };
     }
-    if (doubted) return { by: 'unconfirmed', said: judged.why };
-    doubted = true;
+    const claim = JSON.stringify([done.shows, done.gone, done.picture, done.holds]);
+    if (s.made.slice(judgedAt).some(({ r }) => hadEffect(r))) doubted.clear();
+    judgedAt = s.made.length;
+    if (doubted.has(claim)) return { by: 'unconfirmed', said: judged.why };
+    doubted.add(claim);
     notes.say(`not taken as done: ${judged.why}. Read the page, finish what is missing, or name another text that proves it`);
     return null;
   };
@@ -85,7 +90,6 @@ export const runLoop = async (d: LoopDeps, ask: Ask, hands: ActingHands, o: Loop
     if (move.steps.length > 0) {
       const ran = await run(move.steps);
       if (ran.end !== null) return ran.end;
-      doubted = false;
       if (!ran.whole) return null;
     }
     if (move.done !== undefined) return proven(move.done);

@@ -33,6 +33,8 @@ const LOOKS: ReadonlySet<PlanStep['step']> = new Set(['wait', 'expect', 'picture
 const NO_EFFECT: ReadonlySet<Receipt['outcome']> = new Set(['failed', 'held', 'nothing changed', 'not as expected']);
 export const noEffect = (r: Receipt): boolean => NO_EFFECT.has(r.outcome);
 
+/** Whether an act did something: a wait and a look never do. */
+export const hadEffect = (r: Receipt): boolean => !LOOKS.has(r.step.step) && !noEffect(r);
 /** A press cleared to pay changes something, whatever it was declared to do; this machine's own app is cleared as a whole. */
 const changesOn = (look: FullLook) => (s: ActStep): boolean => mayChange(s) || (s.mayPay === true && !isLoopbackUrl(look.where));
 
@@ -82,6 +84,7 @@ export const programOf = ({ d, hands, s, holds, proof, notes, allowed, saw, relo
     if (r.outcome !== 'failed' && r.outcome !== 'held') s.ran.push(r.step);
     s.pictured = r.step.step === 'picture' || (s.pictured && LOOKS.has(r.step.step));
     notes.say(receiptSaid(r));
+    if (r.slow !== undefined) d.log(`${d.words.hands}: ${r.step.step}${'ref' in r.step && r.step.ref !== undefined ? ` ${r.step.ref}` : ''}: ${r.outcome} after ${r.slow}`);
     if (r.step.step === 'navigate') d.log(`${d.words.hands}: ${stepSaid(r.step)}: ${r.outcome}, now at ${s.look.where}`);
     return fruitless(r, `${before.where} ${stepSaid(named)}`);
   };
