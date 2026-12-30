@@ -154,9 +154,11 @@ for (const [name, size] of [['Groceries', '3 items'], ['Groceries', '11 items'],
   made('button', { textContent: 'Archive', onclick: () => { if (confirm('Archive ' + name + ' (' + size + ')?')) { card.remove(); void took({ archived: name + ', ' + size }); } } }, card);
 }`);
 
-/** Items that are there only while the pointer is over the menu. */
-const hover = page('hover', 'Studio', `<style>#menu ul{display:none;margin:0} #menu:hover ul{display:block}</style><div id="menu" style="display:inline-block;border:1px solid #999;padding:8px">Export<ul></ul></div>${SAID}`, `
+/** A menu that only styles open under the pointer. */
+const menuIn = (name: string, title: string): string => page(name, title, `<style>#menu ul{display:none;margin:0} #menu:hover ul{display:block}</style><div id="menu" style="display:inline-block;border:1px solid #999;padding:8px">Export<ul></ul></div>${SAID}`, `
 for (const kind of ['PNG', 'SVG', 'PDF']) made('li', { textContent: 'As ' + kind, onclick: () => { void took({ as: kind }); say('Exported as ' + kind); } }, document.querySelector('#menu ul'));`);
+/** Items that are there only while the pointer is over the menu. */
+const hover = menuIn('hover', 'Studio');
 
 /** A slider that is moved by the pointer alone. */
 const slider = page('slider', 'Lamp settings', `<div id="track" style="position:absolute;left:100px;top:150px;width:400px;height:10px;background:#ccc"><div id="handle" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10" style="position:absolute;left:40px;top:-7px;width:24px;height:24px;margin-left:-12px;background:#36c;touch-action:none"></div></div>
@@ -186,14 +188,21 @@ for (const name of localStorage.getItem('archived') === null ? ['Ann', 'Bob', 'E
   made('button', { textContent: 'Archive', onclick: () => { localStorage.setItem('archived', name); card.remove(); void took({ archived: name }); say('Archived: ' + name); } }, card);
 }`);
 
-const PAGES = { combo, covered, scroll, virtual, shadow, wizard, board, canvas, calendar, busy, newtab, editor, flaky, longform, confirm: confirmed, hover, slider, shop, rows };
+/** The menu above, in a frame with a thick border and no padding, and in a frame inside a frame: a press aimed from the
+ *  frame's own corner misses the item. */
+const FRAMED = 'border:28px solid #bbb;padding:0;width:420px;height:220px';
+const framed = page('framed', 'Studio', `<p>The exporter is below.</p><iframe src="/framed-menu" style="${FRAMED}"></iframe>`, '');
+const nested = page('nested', 'Studio', `<p>The workspace is below.</p><iframe src="/nested-middle" style="${FRAMED};width:520px;height:320px"></iframe>`, '');
+const nestedMiddle = page('nested', 'Workspace', `<iframe src="/nested-menu" style="${FRAMED}"></iframe>`, '');
+
+const PAGES = { combo, covered, scroll, virtual, shadow, wizard, board, canvas, calendar, busy, newtab, editor, flaky, longform, confirm: confirmed, hover, framed, nested, slider, shop, rows };
 export type PracticePage = keyof typeof PAGES;
 
 /** The pages served, and everything that was done on each, in order. */
 export const servePractice = async (): Promise<Fixture & { readonly took: (name: string) => readonly unknown[] }> => {
   const done = new Map<string, unknown[]>();
   const app = await serveApp({
-    routes: { ...Object.fromEntries(Object.entries(PAGES).map(([name, html]) => [`/${name}`, html])), '/shadow-helper': shadowHelper, '/newtab-offer': newtabOffer },
+    routes: { ...Object.fromEntries(Object.entries(PAGES).map(([name, html]) => [`/${name}`, html])), '/shadow-helper': shadowHelper, '/newtab-offer': newtabOffer, '/framed-menu': menuIn('framed', 'Menu'), '/nested-middle': nestedMiddle, '/nested-menu': menuIn('nested', 'Menu') },
     apis: {
       '/live': { ms: OPEN_MS, body: {} },
       '/took': ({ query }) => {

@@ -31,6 +31,12 @@ const keys = (text: string): PlanStep => ({ step: 'keys', text, does: 'reads' })
 /** Stories the scroll page adds each time its end is near. */
 const STORIES_A_LOAD = 12;
 
+/** A menu that opens only under the pointer: hovered, then its item pressed. The same in its own page and in a frame. */
+const menu: Play = {
+  line: 'export it as SVG', want: { as: 'SVG' },
+  next: (on) => on.has('As SVG') ? end('Exported as SVG', press(on.ref('"As SVG"'), 'exports the page')) : go({ step: 'hover', ref: on.ref('"Export') }),
+};
+
 export const PLAYS: Readonly<Record<PracticePage, Play>> = {
   combo: {
     line: 'book a workshop for Vera Holm in Lisbon with the mentor Ana Reis', want: { name: 'Vera Holm', city: 'Lisbon', mentor: 'Ana Reis' },
@@ -110,10 +116,9 @@ export const PLAYS: Readonly<Record<PracticePage, Play>> = {
     line: 'archive the Groceries list that has 11 items, and no other list', want: { archived: 'Groceries, 11 items' },
     next: (on) => ({ steps: [press(on.ref('near "11 items"'), 'archives the list'), { step: 'dialog', answer: 'accept' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'count', value: '.card', n: 2 }], last: true }),
   },
-  hover: {
-    line: 'export it as SVG', want: { as: 'SVG' },
-    next: (on) => on.has('As SVG') ? end('Exported as SVG', press(on.ref('"As SVG"'), 'exports the page')) : go({ step: 'hover', ref: on.ref('"Export') }),
-  },
+  hover: menu,
+  framed: menu,
+  nested: menu,
   slider: {
     line: 'set the brightness to 70 and save', want: { brightness: 70 },
     next: (on) => end('Saved at 70', { step: 'drag', ref: on.ref('slider "Brightness"'), to: { x: 380, y: 155 }, does: 'reads' }, press(on.ref('"Save"'), 'saves the brightness')),

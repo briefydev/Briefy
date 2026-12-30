@@ -20,6 +20,7 @@ import { factSaid, requestOf } from './fact-words.js';
 import { arrived, cameBack, createFollow } from './follow.js';
 import { debugOn, handsOn, paintAwaited } from './hand-tab.js';
 import { pageCode, type PageCode } from './page-code.js';
+import { framedBox, movedHovers } from './frame-hover.js';
 import { capped, elsewhere, segments, wordsMerged, type Words } from './frames.js';
 import { inFrame, observationsOf, observationsOn, payingSaid, type Observations } from './observations.js';
 import type { ActingHands, FullLook, Look, Ran } from '../drive/hands.js';
@@ -222,7 +223,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
    *  the rest waits for the screen to be read again. */
   const runFrom = async (steps: readonly Step[], from: number, observations: Observations): Promise<Result<RunAnswer, string>> => {
     let done = 0, frame = from;
-    const facts: Fact[] = [];
+    const facts: Fact[] = [], hover = movedHovers();
     while (done < steps.length) {
       const seg = segments(steps.slice(done), frame)[0];
       if (seg === undefined) break;
@@ -231,22 +232,21 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
       const ran = await told(seg.steps, frame, observations);
       if (!ran.ok) return ran;
       facts.push(...ran.value.facts);
-      done += ran.value.done;
+      done += hover.ran(seg.steps, ran.value.done);
       if (boxed(ran.value, seg.steps.length, before)) return ok({ of: 'run', done, error: '', facts });
       if (isThrough(ran.value)) continue;
       const failed = seg.steps[ran.value.done];
       const moved = failed !== undefined && elsewhere(failed, ran.value.error) ? await elsewhereIn(failed, frame, observations) : null;
-      if (moved === null) return ok({ ...ran.value, done, facts, error: ran.value.error.replace(/^step \d+/u, `step ${String(done + 1)}`), ...(ran.value.untrusted === undefined ? {} : { untrusted: done - ran.value.done + ran.value.untrusted }) });
+      if (moved === null) return ok(hover.held({ ...ran.value, done, facts, error: ran.value.error.replace(/^step \d+/u, `step ${String(done + 1)}`), ...(ran.value.untrusted === undefined ? {} : { untrusted: done - ran.value.done + ran.value.untrusted }) }));
       frame = moved.frame;
       facts.push(...moved.ran.facts);
-      done += 1;
+      done += hover.moved(failed, moved.ran, { at: done, frame });
     }
-    return ok({ of: 'run', done, error: '', facts });
+    return ok(hover.held({ of: 'run', done, error: '', facts }));
   };
   /** The box of the element a step named, while the page still has it: where a real press goes. */
   const boxAt = (steps: readonly Step[], at: number): Box | null => {
-    const stopped = steps[at];
-    const ref = stopped !== undefined && 'ref' in stopped && typeof stopped.ref === 'string' ? stopped.ref : '';
+    const stopped = steps[at], ref = stopped !== undefined && 'ref' in stopped && typeof stopped.ref === 'string' ? stopped.ref : '';
     if (ref === '') return null;
     const found = trees.resolve(tabId, ref);
     return found.ok ? found.value.box : null;
@@ -267,7 +267,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
    *  program, and only while the tree still has the element: a second refusal is the ladder's business (D8),
    *  not a loop here. */
   const pressed = async (steps: readonly Step[], stopped: RunAnswer, at: number, observations: Observations): Promise<Result<RunAnswer, string>> => {
-    const box = await pressBox(steps, stopped, at, observations);
+    const box = (await framedBox(stopped, steps[at], whole)) ?? (await pressBox(steps, stopped, at, observations));
     // A synthetic click may already have run: preserve its completed prefix, never imply it can be replayed.
     if (!box.ok) return ok(fallbackStopped(steps, stopped, at, box.error));
     if (box.value === null) return ok(stopped);
