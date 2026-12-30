@@ -5,6 +5,7 @@ import { goalTalk, openingOf, type Closing, type GoalTool, type TalkDeps } from 
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
 import type { Move } from '../drive/move.js';
 import type { Store } from '../memory/store.js';
+import { toldIn } from '../providers/claude-billed.js';
 import { ON_THE_PLAN } from '../providers/claude-binary.js';
 import { claudeChatProvider } from '../providers/claude-chat.js';
 import { claudeAccount } from '../providers/claude-status.js';
@@ -31,6 +32,7 @@ type ChatGoal = GoalOn & Turn;
 /** A task's goal names no adapter: it is held on the CLI's own sign-in or not at all. */
 type TaskGoal = Omit<GoalOn, 'adapter'> & { readonly task: { readonly id: string; readonly workerId: string }; readonly signal?: AbortSignal | undefined };
 type Goal = ChatGoal | TaskGoal;
+type Whose = Pick<ChatGoal, 'turnId'> | Pick<TaskGoal, 'task'>;
 type Work<T> = (drive: WorkerDrive) => Promise<Result<T, string>>;
 export type GoalSessions = {
   /** Whether goals on this worker's model are held here. On a key only on a model that was named: the CLI's own default
@@ -66,15 +68,17 @@ const keyCalled = (adapter: string): string | undefined => { const on = ON_A_KEY
 
 type Used = Parameters<Store['addUsage']>[0];
 const UNSAID = { usage: { ...EMPTY_USAGE, cacheKnown: false }, model: '' } as const;
-/** What a turn used, on the user's plan. One that said nothing is booked as unknown, never as nothing used. */
-const usedBy = (end: StreamEvent | null): Pick<Used, 'model' | 'costUsd' | 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => {
-  if (end?.type === 'done' && end.usageKnown !== false) return { ...end.usage, costUsd: 0, model: end.reading?.model ?? '' };
+/** What a turn read and wrote. One that said nothing is booked as unknown, never as nothing used. */
+const countsOf = (end: StreamEvent | null): Pick<Used, 'model' | 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => {
+  if (end?.type === 'done' && end.usageKnown !== false) return { ...end.usage, model: end.reading?.model ?? '' };
   const seen = end?.usageObservation ?? UNSAID;
-  return { ...(seen.usage ?? UNSAID.usage), costUsd: 0, model: seen.model ?? '' };
+  return { ...(seen.usage ?? UNSAID.usage), model: seen.model ?? '' };
 };
+/** With its dollars: none while the user's plan pays, else what the CLI says is billed. */
+const usedBy = (end: StreamEvent | null): ReturnType<typeof countsOf> & Pick<Used, 'costUsd'> => ({ ...countsOf(end), costUsd: end?.billedUsd ?? 0 });
 
 /** A task's goal is the task's own spend, on its worker's plan. */
-const bookedTo = (goal: Pick<ChatGoal, 'turnId'> | Pick<TaskGoal, 'task'>, workerId: string): Pick<Used, 'taskId' | 'workerId' | 'path' | 'role'> => 'task' in goal
+const bookedTo = (goal: Whose, workerId: string): Pick<Used, 'taskId' | 'workerId' | 'path' | 'role'> => 'task' in goal
   ? { taskId: goal.task.id, workerId: goal.task.workerId, path: 'worker', role: 'browser' }
   : { taskId: null, workerId, path: `chat-browse:${goal.turnId}`, role: 'chat' };
 /** What a turn cost where a key may have paid for a part of it, at the model's price. */
@@ -89,6 +93,8 @@ type Deps = {
   readonly chatThread?: typeof codexGoalThread;
   readonly bus?: Pick<EventBus, 'emit'>;
   readonly cwd: string;
+  /** The folder the chat was opened in, where that is another. */
+  readonly chatIn?: string;
   readonly store: Pick<Store, 'addUsage'>;
   /** Whether the machine has room for a session that waits for the next goal. */
   readonly roomy: () => boolean;
@@ -182,11 +188,19 @@ export const goalSessions = (d: Deps): GoalSessions => {
     const place = { ...on, binary, cwd: d.cwd };
     await tryCatch(async () => { spare.keep(keyOf(place, tool), () => account(binary), (dispatch) => open({ ...openingOf(tool), dispatch, ...place })); return Promise.resolve(); });
   };
-  const bookOn = (goal: (Pick<ChatGoal, 'turnId'> | Pick<TaskGoal, 'task'>) & Pick<GoalOn, 'model'>, priced: (used: ReturnType<typeof usedBy>) => ReturnType<typeof usedBy>, workerId = 'browser-goal') => {
+  /** The chat hears once who bills it, here or from its own turns. A task's bill is read in its cost, as its worker's is. */
+  const sayBilled = (goal: Whose, line: string | undefined): void => {
+    const told = toldIn(d.chatIn ?? d.cwd);
+    if (line === undefined || 'task' in goal || told.has(line)) return;
+    told.add(line);
+    d.bus?.emit({ type: 'turn.unmodeled', turnId: goal.turnId, kind: 'setup', text: line });
+  };
+  const bookOn = (goal: Whose & Pick<GoalOn, 'model'>, priced: (used: ReturnType<typeof usedBy>) => ReturnType<typeof usedBy>, workerId = 'browser-goal') => {
     const unbooked: string[] = [];
     return { unbooked, book: (end: StreamEvent | null): void => {
       const saved = d.store.addUsage({ ...bookedTo(goal, workerId), ...priced(usedBy(end)), askedModel: goal.model });
       if (!saved.ok) unbooked.push(`cannot count the goal's usage: ${saved.error.message}`);
+      sayBilled(goal, end?.billedSaid);
     } };
   };
   let running = 0, stopped = false;

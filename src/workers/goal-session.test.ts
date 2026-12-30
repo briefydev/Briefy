@@ -7,15 +7,16 @@ import { DEVICE_GOAL } from '../device/words.js';
 import { seedStore } from '../memory/fixture.js';
 import { keysChanged, useKeyRing } from '../providers/keys.js';
 import { pricedIds } from '../providers/models-fixture.js';
-import type { Dispatch, Provider, StreamEvent } from '../providers/types.js';
+import { toldAnew, toldIn } from '../providers/claude-billed.js';
+import { failedUsage, type Dispatch, type Provider, type StreamEvent } from '../providers/types.js';
 import { goalSessions, spareSession, type GoalSessions } from './goal-session.js';
 
 const USED: StreamEvent = { type: 'done', usage: { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 1 };
 /** The session of a goal, whose model answers every message with the same end; `last`: what its stopped turn says. */
 const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly codexOnPlan?: () => boolean; readonly account?: () => string | null; readonly ends?: Promise<void> } = {}) => {
-  const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], gone = { now: false };
+  const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], said: string[] = [], gone = { now: false };
   onTestFinished(() => { store.close(); });
-  const sessions = goalSessions({ day: () => ({ over: '', own: false }), store, cwd: '/repo', codexOnPlan: o.codexOnPlan ?? (() => false), spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
+  const sessions = goalSessions({ day: () => ({ over: '', own: false }), bus: { emit: (e) => { if (e.type === 'turn.unmodeled') said.push(`${e.turnId}: ${e.text}`); return null; } }, store, cwd: '/repo', codexOnPlan: o.codexOnPlan ?? (() => false), spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
     opened.push({ model, effort, binary, cwd, tools: tools.map((t) => t.name) });
     return session(dispatch);
   } });
@@ -30,7 +31,7 @@ const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; 
     };
   };
   const booked = () => { const rows = store.usage({ path: 'chat-browse:t1' }); return rows.ok ? rows.value.map((u) => [u.input, u.output, u.cacheKnown ?? true]) : rows; };
-  return { store, sessions, session, opened, ended, booked, gone };
+  return { store, sessions, session, opened, ended, booked, gone, said };
 };
 /** Sessions whose programs end only once `end` is called. */
 const slowToEnd = () => {
@@ -266,6 +267,16 @@ describe('the small session of a browser goal', () => {
     expect(programs).toEqual([[2, 1], [3, 2], [4, 3]]);
     expect(r.store.usage({ taskId: '7' })).toMatchObject({ value: [{ workerId: 'claude-code-3', path: 'worker', role: 'browser', input: 31, output: 7, costUsd: 0 }] });
     expect(r.booked()).toHaveLength(2);
+  });
+
+  it('books what a goal that was cut off is billed, to the chat and to a task, and tells the chat once who pays', async () => {
+    const usage = { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, line = 'the plan draws its paid extra usage';
+    toldAnew('/repo');
+    const r = rig({ last: { type: 'error', message: 'stopped', usageObservation: failedUsage(usage), billedUsd: 0.25, billedSaid: line } }), task = { task: { id: '7', workerId: 'claude-code-3' } };
+    for (const whose of [task, { adapter: 'claude-code', turnId: 't1' }, { adapter: 'claude-code', turnId: 't2' }]) await goalOn(r.sessions, 'chosen', BROWSER_GOAL, whose);
+    const rows = r.store.usage({});
+    expect(rows.ok ? rows.value.map((u) => [u.taskId, u.input, u.costUsd]) : rows).toEqual([['7', 31, 0.25], [null, 31, 0.25], [null, 31, 0.25]]);
+    expect([r.said, toldIn('/repo').has(line)]).toEqual([[`t1: ${line}`], true]);
   });
 
   it('leaves none behind once it is told to stop', async () => {

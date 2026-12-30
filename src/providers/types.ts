@@ -270,7 +270,7 @@ export type StreamEvent = (
    *  HTTP status the API answered with, where its SDK or CLI gives one. `cause`: what ended the call, where the vendor
    *  says it as data. */
   | { readonly type: 'error'; readonly message: string; readonly fault?: Fault; readonly cause?: Cause; readonly dropped?: true; readonly status?: number }
-) & { readonly usageObservation?: UsageObservation; /** What the vendor bills for the turn that ended here, where its row's price does not say it. */ readonly billedUsd?: number };
+) & { readonly usageObservation?: UsageObservation; /** What the vendor bills for the turn that ended here, where its row's price does not say it. */ readonly billedUsd?: number; /** The line that says who bills it. */ readonly billedSaid?: string };
 
 /** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */
 type ToolMode = 'dispatch' | 'managed' | 'none';
