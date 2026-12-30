@@ -155,7 +155,9 @@ open closes it and goes to the chat input whole, also where it starts with one o
 Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
 workers running now, each with its model, context and cost (plan work marked ≈, as below), and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
 this chat by model since it started or was last cleared: tokens sent new, read from the cache and written, and what
-they were billed. Work on a plan is billed nothing, so it shows what the same tokens would cost at API prices, marked
+they were billed. Where a plan's CLI was billed money for its calls, on an API account or the plan's extra usage, the
+row shows that amount with no estimate beside it. Other work on a plan is billed nothing, so it shows what the same
+tokens would cost at API prices, marked
 **≈**: an estimate, never added to billed money or counted against your ceiling, and **not priced** for a model with no
 known price. Sub-agents count under the model that started them, and calls Briefy made for itself have a row of their
 own. Past 2,000 calls only the newest are counted, and the page says so; <kbd>a</kbd> counts every call once. In a
@@ -674,7 +676,10 @@ runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
-tab per role, and `/models` prints every model and what each role runs on. Codex answers the chat on its own login,
+tab per role, and `/models` prints every model, what each role runs on and what a turn on each model costs. That is
+nothing inside a plan's window; nothing for a model on this machine; a model's price per million tokens in and out where
+an API key pays, or `?` where the price is not known, marked `on your API key` where an installed CLI is signed in with
+one; and `?` where a CLI's sign-in does not say how it pays. Codex answers the chat on its own login,
 which runs no task, so the worker and reviewer tabs have a Codex row of their own. Until you sign in to ChatGPT in
 Briefy, that row says so and <kbd>Enter</kbd> on it signs in. After that you choose Codex there; its models are listed
 once the role is on it, or in a search (`/`). A worker you did not choose then follows a chat on the installed Codex.
@@ -836,7 +841,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   gone on, each step once its result is known, why one failed, and what comes now. **Show tab** brings the tab Briefy works
   in to the front, where this browser holds it. What was typed is shown only where the page itself shows it, and a kept
   password never. **New chat** at the top begins the conversation anew, here and in the terminal, as
-  `/clear` does; your tasks go on, and a line you send while it begins is the new chat's first. Where an answer is
+  `/clear` does; your tasks go on, and a line you send while it begins, or one already waiting behind a running answer,
+  is the new chat's first. Something asked before it, such as putting a conversation back with `^Z`, still runs first.
+  Where an answer is
   running it asks once, since a new chat stops it. The button under a finished answer copies its Markdown, and the up arrow
   in an empty field brings back your last line. **Stop** ends the turn it names, and stands in the send
   button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what

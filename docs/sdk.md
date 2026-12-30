@@ -245,7 +245,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `chat.unedit` | `path`, `id`, `kept`, or `files`, a list of those | puts back a file the chat changed itself, as `^Z` does after `chat.edited`; with `files`, a whole turn's, in the order given: one that cannot go back is named with why, and the rest still go |
 | `chat.unrun` | `id` | puts the project back as it was before a line the chat ran with an undo snapshot, as `^Z` does after `chat.ran` |
 | `line.undo` | `line`, `tasks` | takes back a line you sent, as `^Z` does after its `task.created`: stops the tasks it filed and emits `line.undone` |
-| `chat.clear` | — | a new conversation, as `/clear` starts one: the turn in flight stops, the front opens a new thread, `chat.cleared` marks the start |
+| `chat.clear` | — | a new conversation, as `/clear` starts one: the turn in flight stops, the front opens a new thread ahead of the lines waiting, which are the new conversation's, `chat.cleared` marks the start |
 
 ### A worker's own terminal
 
