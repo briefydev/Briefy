@@ -18,16 +18,22 @@ const result = (said: string, usd: number): Record<string, unknown> => ({ type: 
 /** What the installed CLI prints in stream-json for one question: its start, naming who pays, and then `rest`. */
 const printed = (apiKeySource: string, rest: readonly Record<string, unknown>[]): string =>
   [{ type: 'system', subtype: 'init', apiKeySource, session_id: 's1' }, ...rest].map((m) => JSON.stringify(m)).join('\n');
+const modelIn = (args: readonly string[]): string | null => (args.includes('--model') ? args[args.indexOf('--model') + 1] ?? '' : null);
+const CLI = { ...askedRow('claude-binary:cli', []).c, sealed: null };
+/** The chat's meter on a fresh store, booking under `taskId`, and the rows it booked, read once at the end. */
+const metering = (taskId: string | null): { readonly meter: (door: Provider) => Provider; readonly rows: () => unknown } => {
+  const store = freshStore(), taken = store.takeRequest('/repo', 'root', 'one');
+  if (!taken.ok) throw taken.error;
+  const meter = (door: Provider): Provider => invocationProvider(door, { store, parent: { repo: '/repo', ref: 'root', at: taken.value.request.at }, dispatchId: null, taskId, goalId: null, workerId: 'front', path: 'claude-binary:cli', role: 'front', model: 'default', cost: () => 0 });
+  const rows = (): unknown => { const read = store.usage({}); store.close(); return read.ok && read.value.map((row) => [row.taskId, row.input, row.output, row.costUsd]); };
+  return { meter, rows };
+};
 /** One question on the installed CLI that prints `run`, through the chat's meter for task t1: its answer and the rows it
  *  booked. */
 const bookedOn = async (run: Printed): Promise<{ readonly said: Result<string, string>; readonly rows: unknown }> => {
-  const store = freshStore(), taken = store.takeRequest('/repo', 'root', 'one');
-  if (!taken.ok) throw taken.error;
-  const meter = (door: Provider): Provider => invocationProvider(door, { store, parent: { repo: '/repo', ref: 'root', at: taken.value.request.at }, dispatchId: null, taskId: 't1', goalId: null, workerId: 'front', path: 'claude-binary:cli', role: 'front', model: 'default', cost: () => 0 });
-  const said = await askedOn({ ...askedRow('claude-binary:cli', []).c, sealed: null }, meter, { print: { find: INSTALLED, print: () => Promise.resolve(run) } })('q', 64);
-  const rows = store.usage({});
-  store.close();
-  return { said, rows: rows.ok && rows.value.map((row) => [row.taskId, row.input, row.output, row.costUsd]) };
+  const { meter, rows } = metering('t1');
+  const said = await askedOn(CLI, meter, { print: { find: INSTALLED, print: () => Promise.resolve(run) } })('q', 64);
+  return { said, rows: rows() };
 };
 
 describe('a picked model asked one word (prove before ready, 2026-12-11)', () => {
@@ -78,13 +84,29 @@ describe('a picked model asked one word (prove before ready, 2026-12-11)', () =>
     expect(late).toEqual([]);
   });
 
-  it('asks the installed CLI through its print door, by the model it was picked on', async () => {
+  it('asks the installed CLI in its print mode, by the model it was picked on, and a signed-out CLI says so in its own words', async () => {
     const seen: (string | null)[] = [];
-    const cli = (model: string | null): Promise<Result<number, string>> => { seen.push(model); return Promise.resolve(ok(12)); };
-    const r = askedRow('claude-binary:cli', []);
-    expect(await answers({ ...r.c, model: 'default' }, 1000, { cli })).toEqual(ok(12));
-    expect(await answers({ ...r.c, model: 'haiku' }, 1000, { cli })).toEqual(ok(12));
+    const print = (_bin: string, args: readonly string[]): Promise<Printed> => { seen.push(modelIn(args)); return Promise.resolve({ code: 0, out: printed('none', [result('ok', 0)]), err: '' }); };
+    const r = askedRow('claude-binary:cli', []), cli = { ...r.c, sealed: null };
+    expect((await answers({ ...cli, model: 'default' }, 1000, { print: { find: INSTALLED, print } })).ok).toBe(true);
+    expect((await answers({ ...cli, model: 'haiku' }, 1000, { print: { find: INSTALLED, print } })).ok).toBe(true);
+    const out = printed('none', [{ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login', session_id: 's1' }]);
+    expect(await answers(cli, 1000, { print: { find: INSTALLED, print: () => Promise.resolve({ code: 1, out, err: '' }) } })).toEqual(err('Not logged in · Please run /login'));
     expect([seen, r.asked]).toEqual([[null, 'haiku'], []]);
+  });
+
+  // Read to its end so its usage is heard, a row that failed after its word would have read as unanswered.
+  it('says a row that gave its word answered, though it failed after it', async () => {
+    expect(await answers(askedRow('ollama:m', [{ type: 'delta', text: 'ok' }, { type: 'error', message: 'connection reset' }]).c)).toEqual(ok(expect.any(Number)));
+  });
+
+  // The question a pick is asked spent tokens no row showed, and on the user's own key cents the day never counted.
+  it('books the question a pick is asked as the chat’s, with no task: on a key row and on the installed CLI', async () => {
+    const key = metering(null), cli = metering(null);
+    const r = askedRow('anthropic-api:m', [{ type: 'delta', text: 'ok' }, { type: 'done', usage: { ...EMPTY_USAGE, input: 10, output: 2 }, finish: 'stop', providerTtftMs: 0 }]);
+    expect((await answers(r.c, 1000, { meter: key.meter })).ok).toBe(true);
+    expect((await answers(CLI, 1000, { meter: cli.meter, print: { find: INSTALLED, print: () => Promise.resolve({ code: 0, out: printed('none', [result('ok', 0.02)]), err: '' }) } })).ok).toBe(true);
+    expect([key.rows(), cli.rows()]).toEqual([[[null, 10, 2, 0]], [[null, 10, 2, 0]]]);
   });
 });
 
@@ -127,7 +149,7 @@ describe('one question asked for its whole answer (the judge’s and the environ
   it('asks the installed CLI in its print mode, the question whole, by the model it was picked on', async () => {
     const runs: [string | null, string][] = [];
     const print = (_bin: string, args: readonly string[], prompt: string): Promise<Printed> => {
-      runs.push([args.includes('--model') ? args[args.indexOf('--model') + 1] ?? '' : null, prompt]);
+      runs.push([modelIn(args), prompt]);
       return Promise.resolve({ code: 0, out: printed('none', [result('{"asked": false}', 0)]), err: '' });
     };
     const r = askedRow('claude-binary:cli', []), cli = { ...r.c, sealed: null }, o = { print: { find: INSTALLED, print } };

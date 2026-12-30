@@ -14,7 +14,8 @@ import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type 
 import { tools } from '../tools/index.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
 import { FRONT, RAW } from '../core/budgets.js';
-import { asideFor, chatOn, managedDoor, modelTurn, moved, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
+import { spend } from './aside.js';
+import { asideFor, chatOn, managedDoor, meterFor, modelTurn, moved, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
@@ -841,5 +842,15 @@ describe('the front chat’s ledger row', () => {
     expect(await asideFor(s, null)('q', 64, 1000)).toEqual(ok('{"GOPROXY": false}'));
     const rows = s.o.store.usage({});
     expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model, r.askedModel])).toEqual([[null, 'front', 'plan-a:model-a', '', 'model-a']]);
+  });
+
+  // A pick replaced while its question waited for the model's turn had that question booked on the row picked after it.
+  it('books a question on the row it was asked of, though the chat moved to another meanwhile', async () => {
+    const { s } = session(candidate('plan-a:model-a', () => answering('ok')));
+    const asked = s.candidate, meter = meterFor(s, null, asked);
+    s.candidate = candidate('plan-b:model-b', () => answering('ok'));
+    expect((await spend(meter(asked.open()), { model: 'model-a', prefix: '', messages: [{ role: 'user', content: 'q' }], tools: [], maxOutputTokens: 16, effort: 'none' }, AbortSignal.timeout(1000))).ok).toBe(true);
+    const rows = s.o.store.usage({});
+    expect(rows.ok && rows.value.map((r) => [r.taskId, r.path, r.askedModel])).toEqual([[null, 'plan-a:model-a', 'model-a']]);
   });
 });

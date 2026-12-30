@@ -28,7 +28,7 @@ import { fullAutoOn } from './shadow.js';
 import { command, knownTo, phoneRefusal, type Answer } from './front-commands.js';
 import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
-import { asideFor, chatOn, managed, managedDoor, modelTurn, moved, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
+import { asideFor, chatOn, meterFor, managed, managedDoor, modelTurn, moved, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
 import { EVENT_PREFIX, workInBrief } from './front-state.js';
 import { createTold } from './front-told.js';
@@ -285,7 +285,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
   const proved = async (c: Candidate): Promise<void> => {
-    const nth = asks += 1, still = (): boolean => nth === asks && session.candidate.id === c.id, proof = await o.answers?.(c, (said) => { if (still()) o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${calledOf(c)} ${said}` }); });
+    const nth = asks += 1, still = (): boolean => nth === asks && session.candidate.id === c.id, proof = await o.answers?.(c, (said) => { if (still()) o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${calledOf(c)} ${said}` }); }, meterFor(session, null, c));
     // Nothing is said of a row no longer picked, nor twice of one picked again while it was asked.
     if (proof === undefined || proof.ok || !still()) return;
     const logins = c.signIn === undefined ? {} : await cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
