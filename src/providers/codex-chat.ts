@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inTime, releaseServer, warmServer, type AppServer } from './codex-app.js';
 import { folderAlone, folderOf } from './codex-folder.js';
+import { billedOn } from './codex-login.js';
 import { modelsOn, unlisted } from './codex-models.js';
 import { skillCommands } from './codex-skills.js';
 import { codexThreadProvider, type CodexOptions, type CodexThread } from './codex-thread.js';
@@ -51,7 +52,7 @@ const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, folder, unlea
     },
   });
   const strays = async (): Promise<boolean> => reached !== null && unlisted(reached, ctx.cwd);
-  return { ...thread, release, strays, close: async () => { try { await thread.close(); } finally { release(); } } };
+  return { ...thread, release, strays, billed: (req, signal) => billedOn(connect, req.model, signal), close: async () => { try { await thread.close(); } finally { release(); } } };
 };
 
 const refusedFor = (why: string): string => `Codex did not open the thread your own lines have, so the chat’s other thread answers them (${why}). It is tried again when Briefy restarts or your Codex settings change`;

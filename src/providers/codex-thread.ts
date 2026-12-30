@@ -179,7 +179,7 @@ const dynamicNative = (opts: CodexOptions): boolean => opts.holds === true || (o
  *  The bridge's launch — the verb, its owner file, its home — is every bridge's (`core/runtime.ts turnBridge`): left
  *  to inherit a home, this one went to the daemon in `~/.briefy` (2026-11-15, eight of eight bench chat turns failed). */
 const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string; readonly planning: Planning }, on: On): Promise<Readonly<Record<string, unknown>>> => {
-  const own = opts.own !== undefined, under = await underWay(opts.cwd, on, { asked: own, folder: opts.native?.folder }); if (!under.ok) throw new Error(under.error);
+  const own = opts.own !== undefined, under = await underWay(opts.cwd, on, { asked: own, counted: true, folder: opts.native?.folder }); if (!under.ok) throw new Error(under.error);
   const servers = mcpServersOf(under.value.config);
   if (Object.hasOwn(servers, bridge.name)) throw new Error('owned MCP bridge name is already configured');
   const launch = turnBridge(bridge.file, own ? { ownTools: true } : {});

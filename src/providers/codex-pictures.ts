@@ -3,24 +3,19 @@ import { z } from 'zod';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
 import { valueAt } from './codex-imposed.js';
+import { KEY, loginOf, PLAN } from './codex-login.js';
 import { pictureAt } from './picture.js';
 
 /** The feature of Codex that makes pictures. */
 const PICTURES = 'image_generation';
 
-const login = z.object({ account: z.object({ type: z.string() }) });
 const ON_A_KEY = 'Codex makes no pictures in this chat: it is signed in with an API key, where each picture is billed. On a ChatGPT plan it makes them.';
-const PLAN = 'chatgpt', KEY = 'apiKey';
-/** The kind of login of a process, or undefined where Codex names none. */
-const loginOf = async (server: AppServer): Promise<string | undefined> => {
-  const account = await server.call('account/read', { refreshToken: false });
-  return account.ok ? login.safeParse(account.value).data?.account.type : undefined;
-};
+const COUNTED = 'Codex is signed in with an API key: this chat’s turns are billed to it and count toward the day’s limit, which `/budget day <usd>` changes. Codex makes no pictures in this chat, where each would be billed.';
 /** Whether the login of the thread's process makes pictures, and what the chat is told where it does not. Only a ChatGPT
- *  plan does: a login Codex does not name could be billed for each. */
-export const picturesOn = async (server: AppServer): Promise<{ readonly on: boolean; readonly said: readonly string[] }> => {
+ *  plan does: a login Codex does not name could be billed for each. `counted`: whether a key's turns there reach the day's limit. */
+export const picturesOn = async (server: AppServer, { counted }: { readonly counted: boolean }): Promise<{ readonly on: boolean; readonly said: readonly string[] }> => {
   const type = await loginOf(server);
-  return { on: type === PLAN, said: type === KEY ? [ON_A_KEY] : [] };
+  return { on: type === PLAN, said: type !== KEY ? [] : [counted ? COUNTED : ON_A_KEY] };
 };
 /** Whether a ChatGPT plan pays for what this process runs, or why that is not so. */
 export const planPays = async (server: AppServer): Promise<Result<void, string>> => {

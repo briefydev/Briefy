@@ -2,13 +2,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ok, toError, type Result } from '../core/result.js';
 import type { InvocationStart, InvocationObservation, InvocationStore } from '../memory/invocation-usage.js';
-import type { ChatRequest, Provider, StreamEvent, Usage } from '../providers/types.js';
+import type { Billed, ChatRequest, Provider, StreamEvent } from '../providers/types.js';
 import { searchesLeft } from '../providers/search.js'; import { capSent, mostOf } from '../workers/raw.js';
 
 /** What a call made for a request and no leg reserves on its own row, of its most tokens: what its day counts for it until
  *  its usage is in (`spend-reservations.ts callsToday`). */
 type CallReserve = (start: InvocationStart, most: number) => number;
-type Options = { readonly store: InvocationStore; readonly start: InvocationStart; readonly signal?: AbortSignal; readonly cost?: (usage: Usage) => number | null; readonly reserve?: CallReserve };
+type Options = { readonly store: InvocationStore; readonly start: InvocationStart; readonly signal?: AbortSignal; readonly cost?: Billed['cost']; readonly reserve?: CallReserve };
 type Context = Omit<InvocationStart, 'id' | 'requestHash'> & Pick<Options, 'store' | 'cost' | 'reserve'>;
 /** `attempt`: the last number a retry of this call said (`triesTold`). `heard`: the most tokens its answer held so far.
  *  `hidden`: how long it worked with no count said, from its opening, and since when where it still does. `silent`: no answer. */
@@ -31,8 +31,8 @@ const observationOf = (event: StreamEvent): InvocationObservation | null => {
   return { ...(event.others === undefined ? {} : { others: event.others }), usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' : 'complete', terminal: true, ...readingModel(event) };
 };
 const priced = (options: Options, observation: InvocationObservation): InvocationObservation => {
-  const cost = observation.usage === null ? null : options.cost?.(observation.usage);
-  return { ...observation, ...(cost === undefined || cost === null ? {} : { costUsd: cost }), ...(observation.others === undefined ? {} : { others: observation.others.map((o) => ({ ...o, costUsd: options.cost?.(o.usage) ?? 0 })) }) };
+  const cost = observation.usage === null ? null : options.cost?.(observation.usage, observation.model ?? observation.askedModel);
+  return { ...observation, ...(cost === undefined || cost === null ? {} : { costUsd: cost }), ...(observation.others === undefined ? {} : { others: observation.others.map((o) => ({ ...o, costUsd: options.cost?.(o.usage, o.model) ?? 0 })) }) };
 };
 const counted = (tries: number | null | undefined): number => (tries !== null && tries !== undefined && Number.isSafeInteger(tries) && tries > 0 ? tries : 0);
 /** **The tries an event tells of, where it numbers them**: a transport's own count at its end (`fetch-observation.ts`), or
@@ -103,13 +103,13 @@ export async function* invocationStream(provider: Provider, request: ChatRequest
   finally { end(options, { provider, request }, state); }
   if (state.failure !== null) yield { type: 'error', message: `invocation accounting: ${state.failure}` };
 }
-const startOf = (context: Context, request: ChatRequest): InvocationStart => ({
-  id: randomUUID(), parent: context.parent, dispatchId: context.dispatchId, taskId: context.taskId, goalId: context.goalId,
-  workerId: context.workerId, path: context.path, role: context.role, model: context.model,
-  requestHash: createHash('sha256').update(JSON.stringify(request)).digest('hex'),
-  inputHash: createHash('sha256').update(JSON.stringify(request)).digest('hex'),
-});
+const startOf = ({ parent, dispatchId, taskId, goalId, workerId, role, model }: Context, path: string, requestHash: string): InvocationStart =>
+  ({ id: randomUUID(), parent, dispatchId, taskId, goalId, workerId, path, role, model, requestHash, inputHash: requestHash });
 export const invocationProvider = (provider: Provider, context: Context): Provider => ({
   ...provider,
-  stream: (request, signal) => invocationStream(provider, request, { store: context.store, start: startOf(context, request), ...(signal === undefined ? {} : { signal }), ...(context.cost === undefined ? {} : { cost: context.cost }), ...(context.reserve === undefined ? {} : { reserve: context.reserve }) }),
+  async *stream(request, signal) {
+    const { store, reserve } = context, { path = context.path, cost = context.cost } = (await provider.billed?.(request, signal)) ?? {};
+    const start = startOf(context, path, createHash('sha256').update(JSON.stringify(request)).digest('hex'));
+    yield* invocationStream(provider, request, { store, start, ...(signal === undefined ? {} : { signal }), ...(cost === undefined ? {} : { cost }), ...(reserve === undefined ? {} : { reserve }) });
+  },
 });

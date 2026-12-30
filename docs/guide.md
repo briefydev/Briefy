@@ -609,7 +609,8 @@ or `TERM_PROGRAM` is missing. Terminal.app keeps its 256-colour palette and read
 the multiplexer’s `TERM` and `COLORTERM` rather than an inherited Ghostty name.
 
 **Logins stay theirs.** Each CLI keeps its own login: Briefy never reads, copies or forwards one. It asks the CLI whether it
-is signed in when you pick it and when a task starts, so a new sign-in needs no restart. An API key you give
+is signed in when you pick it and when a task starts, so a new sign-in needs no restart. Where the installed Codex is
+signed in with an API key, the chat says once that its turns are billed to that key, and they count toward `/budget day`. An API key you give
 Briefy (`/key`) is sealed on this machine and normally reaches an agent as a placeholder, swapped in at Briefy's own door.
 A key exported in your shell (`OPENAI_API_KEY`, or the variable the other vendor's CLI reads) is handed to Briefy by the
 next `briefy` you open there, and wins over a pasted one, as each vendor's own CLI lets it. Keys come from your shell or from `/key`; Briefy does not read a project's `.env`. The

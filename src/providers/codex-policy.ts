@@ -18,13 +18,13 @@ export const shellOf = ({ shell }: Way): Table => (shell === null ? {} : { shell
 /** What a thread is opened on: its process, the turn's way, and who hears what this computer's settings change of it. */
 export type On = { readonly server: AppServer; readonly way: Way; readonly heard: (way: Way, under: Pick<ThreadUnder, 'said' | 'hidden'>, server: AppServer) => void };
 /** The thread's part of the settings its process loads, and whether it makes pictures. `asked`: whether a call of your
- *  tool servers has an answer there, as in a thread of Codex's own tools. */
-export const underWay = async (cwd: string, { server, way, heard }: On, o: { readonly asked: boolean; readonly folder?: ChatFolder | undefined }): Promise<Result<{ readonly config: Table; readonly pictures: boolean }, string>> => {
+ *  tool servers has an answer there, as in a thread of Codex's own tools. `counted`: whether what a key pays for there is booked on it. */
+export const underWay = async (cwd: string, { server, way, heard }: On, o: { readonly asked: boolean; readonly counted?: true; readonly folder?: ChatFolder | undefined }): Promise<Result<{ readonly config: Table; readonly pictures: boolean }, string>> => {
   const under = way.alone ? await toolsAlone(server, cwd) : await personServers(server, cwd, { ...o, unasked: way.unasked });
   if (!under.ok) return under;
-  const pictures = o.asked && !way.alone ? await picturesOn(server) : { on: false, said: [] };
+  const pictures = o.asked ? await picturesOn(server, { counted: o.counted === true }) : { on: false, said: [] };
   heard(way, { ...under.value, said: [...under.value.said, ...pictures.said] }, server);
-  return ok({ config: under.value.config, pictures: pictures.on });
+  return ok({ config: under.value.config, pictures: pictures.on && !way.alone });
 };
 /** Every call asked of Briefy. */
 const ASKED: Way = { alone: false, shell: null, unasked: null, joins: true };
