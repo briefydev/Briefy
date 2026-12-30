@@ -1392,7 +1392,8 @@ describe('the installed-binary front (no plan login is exercised)', () => {
   it.each(payers)('books what the CLI bills for a turn, a cut one by its requests, and says so once: %s', async (_, apiKeySource, isUsingOverage, who) => {
     const store = freshStore(), taken = store.takeRequest(ctx.cwd, 'root', 'one');
     if (!taken.ok) throw taken.error;
-    const fixture = binaryFixture(), { provider } = binarySession(fixture), model = 'claude-sonnet-5', heard: StreamEvent[] = [];
+    const fixture = binaryFixture(), { provider } = binarySession(fixture, undefined, { on: { resume: null } }), model = 'claude-sonnet-5', heard: StreamEvent[] = [], saved: unknown[] = [];
+    provider.saved?.named((_id, totals) => saved.push(totals));
     const metered = invocationProvider(provider, { store, parent: { repo: ctx.cwd, ref: 'root', at: taken.value.request.at }, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: 'claude-binary:cli', role: 'front', model: 'default', cost: () => 0 });
     const turn = async (frames: (run: BinaryRun) => void): Promise<void> => {
       const events = binaryEvents(metered.stream(asked('auto', 'typed')));
@@ -1414,6 +1415,9 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     expect(cut).toBeGreaterThan(0);
     expect(rows.ok && rows.value.map((r) => r.costUsd)).toEqual(who === null ? [0, 0] : [0.5, 0.25, cut]);
     expect(heard.flatMap((e) => (e.type === 'unmodeled' && e.text.includes('/budget day') ? [e.text.includes(who ?? '')] : []))).toEqual(who === null ? [] : [true]);
+    // The conversation is taken up after a restart from what was saved last: a booked cut turn's tokens are in it.
+    const tokens = (input: number, output: number) => ({ inputTokens: input, outputTokens: output, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 });
+    expect(saved.at(-1)).toEqual(who === null ? { m: tokens(2, 2) } : { m: tokens(2, 2), [model]: tokens(1000, 100) });
     await provider.close();
     store.close();
   });
