@@ -5,7 +5,30 @@ import { answers, askedOn } from './answers.js';
 import { askedRow, replying } from './answers-fixture.js';
 import { givenBack, modelTurn, WAITS_FOR_MODEL } from './model-turns.js';
 import { offlineCandidate } from './offline.js';
-import { EMPTY_USAGE, type Provider } from './types.js';
+import { cliAsked } from './cli-answers.js';
+import { EMPTY_USAGE, type Provider, type StreamEvent } from './types.js';
+import { freshStore } from '../harness/fixture.js';
+import { invocationProvider } from '../harness/invocation-stream.js';
+
+type Printed = { code: number; out: string; err: string };
+const INSTALLED = (): Promise<string> => Promise.resolve('/installed/claude');
+const TOKENS = { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+const result = (said: string, usd: number): Record<string, unknown> => ({ type: 'result', subtype: 'success', is_error: false, result: said, session_id: 's1', uuid: 'r1', total_cost_usd: usd, usage: TOKENS,
+  modelUsage: { 'claude-haiku-4-5': { inputTokens: 10, outputTokens: 2, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, contextWindow: 200000 } } });
+/** What the installed CLI prints in stream-json for one question: its start, naming who pays, and then `rest`. */
+const printed = (apiKeySource: string, rest: readonly Record<string, unknown>[]): string =>
+  [{ type: 'system', subtype: 'init', apiKeySource, session_id: 's1' }, ...rest].map((m) => JSON.stringify(m)).join('\n');
+/** One question on the installed CLI that prints `run`, through the chat's meter for task t1: its answer and the rows it
+ *  booked. */
+const bookedOn = async (run: Printed): Promise<{ readonly said: Result<string, string>; readonly rows: unknown }> => {
+  const store = freshStore(), taken = store.takeRequest('/repo', 'root', 'one');
+  if (!taken.ok) throw taken.error;
+  const meter = (door: Provider): Provider => invocationProvider(door, { store, parent: { repo: '/repo', ref: 'root', at: taken.value.request.at }, dispatchId: null, taskId: 't1', goalId: null, workerId: 'front', path: 'claude-binary:cli', role: 'front', model: 'default', cost: () => 0 });
+  const said = await askedOn({ ...askedRow('claude-binary:cli', []).c, sealed: null }, meter, { print: { find: INSTALLED, print: () => Promise.resolve(run) } })('q', 64);
+  const rows = store.usage({});
+  store.close();
+  return { said, rows: rows.ok && rows.value.map((row) => [row.taskId, row.input, row.output, row.costUsd]) };
+};
 
 describe('a picked model asked one word (prove before ready, 2026-12-11)', () => {
   it('answers through its own sealed door, with no tools, and closes it after', async () => {
@@ -102,12 +125,31 @@ describe('one question asked for its whole answer (the judge’s and the environ
   });
 
   it('asks the installed CLI in its print mode, the question whole, by the model it was picked on', async () => {
-    const seen: [string | null, string][] = [];
-    const said = (model: string | null, q: { readonly prompt: string }): Promise<Result<string, string>> => { seen.push([model, q.prompt]); return Promise.resolve(ok('{"asked": false}')); };
-    const r = askedRow('claude-binary:cli', []), cli = { ...r.c, sealed: null };
-    expect(await askedOn({ ...cli, model: 'default' }, same, { said })('q', 64)).toEqual(ok('{"asked": false}'));
-    expect(await askedOn({ ...cli, model: 'haiku' }, same, { said })('q', 64)).toEqual(ok('{"asked": false}'));
-    expect([seen, r.asked]).toEqual([[[null, 'q'], ['haiku', 'q']], []]);
+    const runs: [string | null, string][] = [];
+    const print = (_bin: string, args: readonly string[], prompt: string): Promise<Printed> => {
+      runs.push([args.includes('--model') ? args[args.indexOf('--model') + 1] ?? '' : null, prompt]);
+      return Promise.resolve({ code: 0, out: printed('none', [result('{"asked": false}', 0)]), err: '' });
+    };
+    const r = askedRow('claude-binary:cli', []), cli = { ...r.c, sealed: null }, o = { print: { find: INSTALLED, print } };
+    expect(await askedOn({ ...cli, model: 'default' }, same, o)('q', 64)).toEqual(ok('{"asked": false}'));
+    expect(await askedOn({ ...cli, model: 'haiku' }, same, o)('q', 64)).toEqual(ok('{"asked": false}'));
+    expect([runs, r.asked]).toEqual([[[null, 'q'], ['haiku', 'q']], []]);
+  });
+
+  // A question asked once on the installed CLI spent tokens no row showed, and on an API account dollars the day never counted.
+  // The CLI names a price on a plan too; the plan's is booked at $0.
+  it.each([['a plan', 'none', 0], ['an API account', '/login managed key', 0.02]] as const)('books what a question on the installed CLI spent, as every other call: %s', async (_, apiKeySource, usd) => {
+    const { said, rows } = await bookedOn({ code: 0, out: printed(apiKeySource, [result('yes', 0.02)]), err: '' });
+    expect([said, rows]).toEqual([ok('yes'), [['t1', 10, 2, usd]]]);
+  });
+
+  it('books the requests of a question that ended before its result, with the words the CLI left, and no known zero for an answer nobody counted', async () => {
+    const cut = await bookedOn({ code: 1, out: printed('none', [{ type: 'assistant', parent_tool_use_id: null, session_id: 's1', message: { id: 'm1', model: 'claude-haiku-4-5', content: [], usage: TOKENS } }]), err: '' });
+    expect([cut.said, cut.rows]).toEqual([err('the CLI ended 1'), [['t1', 10, 2, 0]]]);
+    const unread = cliAsked(null, 's', { find: INSTALLED, print: () => Promise.resolve({ code: 0, out: printed('none', [{ ...result('yes', 0), modelUsage: 'unreadable' }]), err: '' }) });
+    const events: StreamEvent[] = [];
+    for await (const e of unread.stream({ model: 'm', prefix: '', messages: [{ role: 'user', content: 'q' }], tools: [], maxOutputTokens: 16, effort: 'none' })) events.push(e);
+    expect(events).toEqual([{ type: 'delta', text: 'yes' }, { type: 'done', usage: EMPTY_USAGE, usageKnown: false, finish: 'stop', providerTtftMs: null }]);
   });
 
   // An ACP agent's only other door is the pick's check, which runs the agent with its own tools in the person's folder.
