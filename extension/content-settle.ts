@@ -55,11 +55,12 @@ export const installSettle = (n: { readonly idleMs: number; readonly frames: num
   let owed = false;
   /** Whether the page has answered the last act, and whether anything moved since it was last read. */
   let answered = false, stirred = false, shifted = false;
-  /** How long the last act is watched for an answer: a scroll is its own, and a menu opens under the pointer at once or
-   *  after a small delay. An act before it with no answer yet keeps its own time. */
+  /** How long the last act is watched for an answer: a scroll is its own, code declared to read has none to give but what
+   *  it moved or set in flight, and a menu opens under the pointer at once or after a small delay. An act before it with no
+   *  answer yet keeps its own time. */
   const HOVER_MS = 300;
   let watchMs = 0;
-  const watchOf = (step: string): number => (step === 'scroll' ? 0 : step === 'hover' ? Math.min(HOVER_MS, n.answerMs) : n.answerMs);
+  const watchOf = (step: string): number => (step === 'scroll' || step === 'code-reads' ? 0 : step === 'hover' ? Math.min(HOVER_MS, n.answerMs) : n.answerMs);
   const acting = (step: string): void => {
     movedNow();
     const mine = watchOf(step);

@@ -1402,6 +1402,16 @@ onHost('everything a page shows has a ref, what a press on it pays with is said,
         expect(await evaluate(chrome, o.page, 'window.overdue')).toBe(false);
         // A page that never answers is no failure, whatever the wait allows it.
         expect(ranError(await o.tab.run([{ step: 'click', role: 'button', name: 'Silent' }, { ...idle, timeoutMs: 400 }]))).toBe('');
+        // Code declared to read is watched for what it moved, not for a late answer: a timer it set is not waited for…
+        const reads = (js: string): Promise<Awaited<ReturnType<typeof o.tab.run>>> => o.tab.run([{ step: 'code', js, does: 'reads' }, idle]);
+        const timed = ranError(await reads(`window.overdue = false; setTimeout(() => { window.overdue = true; }, ${String(ANSWER_MS)}); return 1`));
+        expect([timed, await evaluate(chrome, o.page, 'window.overdue')]).toEqual(['', false]);
+        expect(ranError(await reads(`setTimeout(() => { document.querySelector('ul').insertAdjacentHTML('beforeend', '<li>Porto</li>'); }, 700); return 1`))).toBe('');
+        expect(await evaluate(chrome, o.page, `document.querySelector('ul').textContent`)).toBe('Lisbon');
+        // …and what it changed at once is in the page as it is read after it.
+        expect(ranError(await reads(`document.querySelector('ul').insertAdjacentHTML('beforeend', '<li>Faro</li>'); return 1`))).toBe('');
+        const read = await o.tab.look();
+        expect(read.ok ? read.value.diff.filter((l) => l.includes('Faro')).length : read.error).toBe(1);
       })],
     ];
   });
