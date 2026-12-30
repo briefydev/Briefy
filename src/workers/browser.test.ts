@@ -1,15 +1,16 @@
 // The daemon's browser (tasks 2026-09-17 row 2): a page a worker drives from inside its jail, on the hosts its task
 // was granted and no other. The session tests run the real headless shell where `briefy setup browser` put one.
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { briefLine, compileIntent, type Mode } from '../core/intent.js';
 import { ALLOWS, seedOn } from './browser-fixture.js';
 import { machineGate } from '../harness/gate-fixture.js';
 import { fakeSession, servePage, tempDir } from './fixture.js';
-import { browserInstalled, installerOf, openBrowserSession } from './browser.js';
+import { browserInstalled, installerOf, openBrowserSession, shellIn } from './browser.js';
 import { NO_BROWSER, runBrowserAction } from './browser-tool.js';
 import { allowFor, createBrowsers } from './browsers.js';
 import { err, ok } from '../core/result.js';
@@ -148,6 +149,15 @@ it('reads only the owning task when checking a browser permission', () => {
 describe('the browser installer', () => {
   it('is found in the checkout, whatever paths the package exports (playwright-core 1.63 named no cli.js)', () => {
     expect(existsSync(installerOf(process.cwd()))).toBe(true);
+  });
+
+  it('counts only the headless shell, the build a headless launch runs, and not a full build beside it', async () => {
+    const root = await tempDir(), registry = { root, revision: '1243' };
+    mkdirSync(join(root, 'chromium-1243', 'chrome-linux'), { recursive: true });
+    const shell = join(root, 'chromium_headless_shell-1243');
+    expect(shellIn(registry)).toEqual(err(`no headless Chromium at ${shell} — \`briefy setup browser\` installs one`));
+    mkdirSync(join(shell, 'chrome-linux'), { recursive: true });
+    expect(shellIn(registry)).toEqual(ok(shell));
   });
 });
 
