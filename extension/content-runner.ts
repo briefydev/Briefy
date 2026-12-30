@@ -154,7 +154,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
    *  moved, how many facts had arrived. What a *later* failure is read against — a click is never judged on
    *  its own, because a page that answers a press in three hundred milliseconds looks exactly like a page
    *  that refused it in one, and pressing again for real would be a second press nobody asked for. */
-  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number; /** Nothing pressed: made for real with no failure after it, where its element stands then. */ readonly over?: true; readonly el?: Element } | null = null, acted = -1, actedBefore = -1;
+  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number; /** Nothing pressed: made for real with no failure after it, and, for one with no ref, where its element stands then. */ readonly over?: true; readonly el?: Element } | null = null, acted = -1, actedBefore = -1;
   /** The facts that are a page's answer to something: an `idle` or a `loaded` says only that nothing is. */
   const answered = (): number => facts.filter((f) => f.kind !== 'idle' && f.kind !== 'loaded').length;
   /** Everything the page has changed since the runner was installed: one observer, counted, so a click can be
@@ -249,7 +249,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     if (found.el === null) return found.error;
     const off = unmade(n, found);
     if (off !== null) return off;
-    lastPress = { index: at, moved: movedNow(), facts: answered(), over: true, el: found.el };
+    lastPress = { index: at, moved: movedNow(), facts: answered(), over: true, ...(n.ref === undefined ? { el: found.el } : {}) };
     for (const type of HOVER) mouse(found.el, type);
     return null;
   };
