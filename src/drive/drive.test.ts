@@ -1864,7 +1864,7 @@ describe('driveGoal', () => {
   it('reads a routine from the site\'s own answers only when they have words — with none, the page is read instead', async () => {
     const routine = (): ReturnType<typeof createFlows> => {
       const flows = createFlows();
-      flows.put({ hands: 'browser', origin: 'https://app.example', goal: 'search the list for milk' }, { start: 'https://app.example/list', steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }], prints: [null, null, null], requests: [{ method: 'GET', url: 'https://app.example/api/list?q=milk', type: 'json' }] });
+      flows.put({ hands: 'browser', origin: 'https://app.example', goal: 'search the list for milk' }, { start: 'https://app.example/list', steps: [{ step: 'type', text: 'milk', role: 'textbox', name: 'New item' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }], prints: [null, null, null], requests: [{ method: 'GET', url: 'https://app.example/api/list?q=milk', type: 'json' }] });
       return flows;
     };
     const worded = rig({ page: page(), plans: [], flows: routine(), replay: () => Promise.resolve({ held: true, words: 'eggs, a dozen' }) });

@@ -4,7 +4,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Once } from '../harness/answerer.js';
 import { expect, vi } from 'vitest';
 import type { DriveDeps } from './drive.js';
-import type { FlowKey, Flows, Kept } from './flows.js';
+import { findsAgain, type FlowKey, type Flows, type Kept } from './flows.js';
 import { goalKey } from '../memory/store-flows.js';
 import type { Answer, Asked } from '../browser/protocol.js';
 import type { Acted } from './hands.js';
@@ -121,10 +121,11 @@ export const createFlows = (): Flows => {
   const origins = new Map<string, string>();
   const goals = new Map<string, string>();
   return {
-    get: (key) => kept.get(keyOf(key)) ?? null,
-    onSite: (hands, origin) => [...kept.entries()].filter(([k]) => k.startsWith(`${hands}|${origin}|`)).sort(([, a], [, b]) => b.okRuns - a.okRuns).map(([k, row]) => ({ goal: goals.get(k) ?? '', steps: row.steps, ended: row.ended, requests: row.requests, ...(row.pays === true ? { pays: true } : {}) })),
+    // The store's rule: a flow with a step that cannot find its control again is given to nobody.
+    get: (key) => { const row = kept.get(keyOf(key)); return row?.steps.every(findsAgain) === true ? row : null; },
+    onSite: (hands, origin) => [...kept.entries()].filter(([k, row]) => k.startsWith(`${hands}|${origin}|`) && row.steps.every(findsAgain)).sort(([, a], [, b]) => b.okRuns - a.okRuns).map(([k, row]) => ({ goal: goals.get(k) ?? '', steps: row.steps, ended: row.ended, requests: row.requests, ...(row.pays === true ? { pays: true } : {}) })),
     everywhere: (key) =>
-      [...kept.entries()].filter(([k]) => sansOrigin(k) === goalOf(key)).sort(([, a], [, b]) => a.id - b.id).map(([k, row]) => ({ origin: origins.get(k) ?? '', steps: row.steps })),
+      [...kept.entries()].filter(([k, row]) => sansOrigin(k) === goalOf(key) && row.steps.every(findsAgain)).sort(([, a], [, b]) => a.id - b.id).map(([k, row]) => ({ origin: origins.get(k) ?? '', steps: row.steps })),
     put: (key, flow) => {
       next += 1;
       const before = kept.get(keyOf(key));
