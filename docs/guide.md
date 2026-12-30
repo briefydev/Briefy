@@ -884,7 +884,7 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
   A saved flow remembers whether its goal pays and asks again before it runs. One saved before that was recorded is
-  planned once more.
+  planned once more. A step on a control with no name is not saved, so that goal is planned again on each visit.
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
   screen shows: done where it is met, else the line says what is still missing.

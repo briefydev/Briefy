@@ -88,7 +88,8 @@ describe('keepFlow (T8): what a done goal leaves', () => {
     lost({ step: 'select', value: 'Dark' });
     lost({ step: 'hover', name: '' });
     lost({ step: 'scroll', ref: 'e9' });
-    expect(r.logged).toEqual(Array.from({ length: 6 }, () => 'browser: the flow is not kept — a step acts on a control with no name to find it by next time'));
+    lost({ step: 'click', ref: 'e5', name: 'Add' });
+    expect(r.logged).toEqual(Array.from({ length: 7 }, () => 'browser: the flow is not kept — a step acts on a control with no name to find it by next time'));
     expect(r.written).toEqual([]);
     // A scroll that names nothing moves the page, and a step by its words finds its control: those are kept.
     keepFlow(r.deps, KEY, { flow: [{ step: { step: 'scroll', dir: 'down' }, print: null }, ...flow('main>button')], askedFor: false }, { kept: null, start: 'https://app.example/list', requests: [] });
