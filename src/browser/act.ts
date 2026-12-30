@@ -8,7 +8,7 @@ import { linesOf } from '../drive/tree.js';
 import type { RunStep } from '../drive/plan.js';
 import { namedLines } from './eye.js';
 import { capped, frameOf, refOfLine, type Snapshot } from './frames.js';
-import { isHand } from './hand-steps.js';
+import { isHand, settleAfter } from './hand-steps.js';
 import { NUMBERS, type Answer, type Fact, type Ref, type Step } from './protocol.js';
 import { UNSENT } from './older.js';
 
@@ -103,7 +103,10 @@ export const tabActs = (d: ActDeps): ReturnType<typeof actsOn> => {
       const ran = await d.send(steps[0] !== undefined && isHand(steps[0]) ? steps.toReversed() : steps, basis, now);
       return ran.ok ? ok({ error: ran.value.error, sent: ran.value.sent ?? false }) : ran;
     },
-    wait: (w, s) => d.wait({ step: 'wait', ...w, ...(s !== null && w.signal === 'idle' && isHand(s) ? { after: s.step } : {}) }, s === null ? TOP : frameOfStep(s)),
+    wait: (w, s) => {
+      const frame = s === null ? TOP : frameOfStep(s);
+      return d.wait({ step: 'wait', ...w, ...(s !== null && w.signal === 'idle' && isHand(s) ? { after: settleAfter(s, frame) } : {}) }, frame);
+    },
     since: (from) => { const facts = d.since(from); return { events: facts.flatMap(factEvent), notes: fileNotes(facts) }; },
     said: () => d.said,
     pictures: () => d.pictures,

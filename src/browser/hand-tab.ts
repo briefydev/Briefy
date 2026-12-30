@@ -6,7 +6,7 @@
 import { err, ok, type Result } from '../core/result.js';
 import { isRecord, type Debug } from './hand-acts.js';
 import { runHand } from './hand-run.js';
-import { isHand, isLook, type HandStep } from './hand-steps.js';
+import { isHand, isLook, settleAfter, type HandStep } from './hand-steps.js';
 import { untilPainted } from './painted.js';
 import type { PageCode } from './page-code.js';
 import { pictureInto } from './pixels.js';
@@ -57,10 +57,10 @@ const rebased = (r: RunAnswer, base: number): RunAnswer => ({
 });
 
 /** A run of page steps right behind a hand's act: its first wait is told of the act, which the page's runner did not make, so
- *  that a page still to answer it is not taken for one that stands still. */
+ *  that a page still to answer it is not taken for one that stands still. That wait runs in the top document: it has no ref. */
 const behind = (act: Step | HandStep | undefined, page: readonly Step[]): readonly Step[] => {
   const [first, ...rest] = page;
-  return act !== undefined && isHand(act) && !isLook(act) && first?.step === 'wait' && first.signal === 'idle' ? [{ ...first, after: act.step }, ...rest] : page;
+  return act !== undefined && isHand(act) && !isLook(act) && first?.step === 'wait' && first.signal === 'idle' ? [{ ...first, after: settleAfter(act, 0) }, ...rest] : page;
 };
 
 /** `tabId`: the tab the hands are on now (`follow.ts`); `say`: what an act left to read, kept as the tab's words;

@@ -62,6 +62,11 @@ const times = (n: number | undefined): string => (n === undefined ? '' : ` ×${S
 /** The steps that only look at the page. */
 export type LookStep = Extract<HandStep, { step: 'find' | 'picture' }>;
 export const isLook = (s: HandStep): s is LookStep => s.step === 'find' || s.step === 'picture';
+const TOP = 0;
+/** The act a wait right after a hand is told of (`content-settle.ts watchOf`). Code declared to read is not watched for a
+ *  late answer, only for what it moved or set in flight; in another document than the top one, where the code runs, that
+ *  document saw none of it, so it is watched as any code. */
+export const settleAfter = (s: HandStep, frame: number): string => (s.step === 'code' && s.does === 'reads' && frame === TOP ? 'code-reads' : s.step);
 const lookSaid = (s: LookStep): string => (s.step === 'find' ? JSON.stringify(s.text) : 'of the screen');
 /** A hand step in a line: `drag e4 → e9`, `upload e7 cv.pdf`, `keys ctrl+z ×3`, `code 120 chars`. */
 export const handSaid = (s: HandStep): string => {
