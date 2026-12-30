@@ -52,7 +52,8 @@ from.on('data', (chunk) => {
     if (method === 'Target.createTarget') page = true;
     const taken = method !== 'Browser.setDownloadBehavior' || (${takes});
     if (taken) appendFileSync(${JSON.stringify(calls)}, method + '\\n');
-    writeSync(4, JSON.stringify(taken ? { id, result: answers[method] ?? {} } : { id, error: { message: 'not supported' } }) + '\\0');
+    const result = method === 'Target.getTargets' ? { targetInfos: page ? [{ targetId: 't', type: 'page', url: 'about:blank' }] : [] } : answers[method] ?? {};
+    writeSync(4, JSON.stringify(taken ? { id, result } : { id, error: { message: 'not supported' } }) + '\\0');
   }
 });
 from.on('end', () => process.exit(0));
