@@ -138,7 +138,11 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   /** An explicit label takes precedence over the element's content. */
   const authorName = (el: Element): string => { const labelledBy = el.getAttribute('aria-labelledby'); return (labelledBy === null ? '' : byIds(el, labelledBy)) || collapse(el.getAttribute('aria-label') ?? ''); };
   /** The accessible name, short form: what a person would call the element. */
-  const accessibleName = (el: Element): string => { const own = authorName(el) || collapse(labelOf(el)) || collapse(ownText(el)) || collapse(el.querySelector('img[alt]')?.getAttribute('alt') ?? '') || collapse(el.getAttribute('title') ?? ''); return cut(own, NAME_MAX); };
+  /** What a cut name's "…" stands for, by code point (a lone half of a split pair is one), said beside the name and never
+   *  in it: a kept flow matches the name as it is. */
+  const cutBy = new WeakMap<Element, number>(), pastMax = (s: string): number => (s.length <= NAME_MAX ? 0 : Array.from(s.slice(NAME_MAX - 1)).length);
+  const accessibleName = (el: Element): string => { const own = authorName(el) || collapse(labelOf(el)) || collapse(ownText(el)) || collapse(el.querySelector('img[alt]')?.getAttribute('alt') ?? '') || collapse(el.getAttribute('title') ?? ''); cutBy.set(el, pastMax(own)); return cut(own, NAME_MAX); };
+  const cutSaid = (el: Element): string => { const n = cutBy.get(el) ?? 0; return n === 0 ? '' : ` (+${String(n)} characters)`; };
   /** One key of something another script handed over — a mark's answer, a message on the window — never trusted. */
   const got = (v: unknown, k: string): unknown => (typeof v === 'object' && v !== null ? Reflect.get(v, k) : undefined);
   const field = (v: unknown, k: string): string => { const value = got(v, k); return typeof value === 'string' ? value : ''; };
@@ -163,6 +167,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   /** The name and where it came from: the page's own, else what the app's code left (T6 row 2), else ''. */
   const namedOf = (el: Element): Pick<Ref, 'name' | 'nameFrom'> => {
     const words = plain.said(el)?.words, own = words ?? accessibleName(el);
+    if (words !== undefined) cutBy.delete(el);
     if (own !== '' || words !== undefined) return { name: own };
     const code = looker()?.codeNameOf(el) ?? '';
     return code === '' ? { name: '' } : { name: code, nameFrom: 'code' };
@@ -184,7 +189,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   const stateOf = (el: Element): Pick<Ref, 'value' | 'checked' | 'disabled'> => { const value = valueOf(el); return { ...(value === undefined ? {} : { value }), ...(isTick(el) ? { checked: el.checked } : {}), ...(isDisabled(el) ? { disabled: true } : {}) }; };
   /** The look as words on the line: colour and kind, the place, the nearest text. */
   const lookSaid = (r: Pick<Ref, 'look'>): string => (r.look === undefined ? '' : ` · ${r.look.colour} ${r.look.kind} · ${r.look.place}${r.look.near === '' ? '' : ` · near "${r.look.near}"`}`);
-  const refLine = (r: Omit<Ref, 'box'>, o: { readonly shown: boolean }): string => `${r.role} "${r.name}"${r.nameFrom === undefined ? '' : ` (${r.nameFrom} name)`} [${r.ref}]${r.value === undefined ? '' : ` = "${r.value}"`}${r.checked === undefined ? '' : r.checked ? ' checked' : ' unchecked'}${r.disabled === true ? ' disabled' : ''}${o.shown ? lookSaid(r) : ''}`;
+  const refLine = (r: Omit<Ref, 'box'>, o: { readonly shown: boolean; readonly cut: string }): string => `${r.role} "${r.name}"${o.cut}${r.nameFrom === undefined ? '' : ` (${r.nameFrom} name)`} [${r.ref}]${r.value === undefined ? '' : ` = "${r.value}"`}${r.checked === undefined ? '' : r.checked ? ' checked' : ' unchecked'}${r.disabled === true ? ' disabled' : ''}${o.shown ? lookSaid(r) : ''}`;
   /** In a frame, the path starts with the frame (T38): the same words in two frames are two elements. */
   const pathOf = (el: Element): string => (frameNo() === 0 ? tree.path(el) : `f${String(frameNo())}>${tree.path(el)}`);
   const boxOf = (el: Element): Ref['box'] => {
@@ -232,7 +237,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     fields.set(el, guard);
     return { ...base, ...(words ? { plain: true } : {}), ...(look === undefined ? {} : { look }), guard: hashOf(guard), ...(frame === 0 ? {} : { frame }), ...(inside === undefined ? {} : { holds: inside }) };
   };
-  const rowOf = (el: Element, { onTop }: { readonly onTop: boolean }): Row => (isStructural(el) ? { entry: null, line: `${roleOf(el)} "${nameOf(el)}"` } : { entry: { ...entryOf(el), ...(onTop ? { onTop } : {}) }, el });
+  const rowOf = (el: Element, { onTop }: { readonly onTop: boolean }): Row => (isStructural(el) ? { entry: null, line: `${roleOf(el)} "${nameOf(el)}"${cutSaid(el)}` } : { entry: { ...entryOf(el), ...(onTop ? { onTop } : {}) }, el });
   /** Advertise selection only where the observed control identifies a supported popup. */
   const selectionHint = (el: Element): string => {
     if (el.matches(':disabled, [aria-disabled="true"], [readonly]') || el.closest('[inert]') !== null) return '';
@@ -246,7 +251,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   };
   /** A line carries the look when the name alone would not tell the element apart: no name, a name from the
    *  app's code, or a name another ref on the page has too. */
-  const lineOf = (row: Row, dup: ReadonlySet<string>): string => (row.entry === null ? row.line : `${refLine(row.entry, { shown: row.entry.plain !== true && (row.entry.name === '' || row.entry.nameFrom !== undefined || dup.has(row.entry.name.toLowerCase())) })}${selectionHint(row.el)}`);
+  const lineOf = (row: Row, dup: ReadonlySet<string>): string => (row.entry === null ? row.line : `${refLine(row.entry, { shown: row.entry.plain !== true && (row.entry.name === '' || row.entry.nameFrom !== undefined || dup.has(row.entry.name.toLowerCase())), cut: cutSaid(row.el) })}${selectionHint(row.el)}`);
   /** The names two rows or more share: what a line has to say more about (T6). */
   const duplicated = (rows: readonly Row[]): ReadonlySet<string> => {
     const seen = new Set<string>(), dup = new Set<string>();
@@ -286,7 +291,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     return { lined, after: before };
   };
   /** A row as code reads it: its line with no look, a plain one's words uncut. */
-  const said = (el: Element): string => refLine({ ref: refOf(el), role: roleOf(el), ...namedOf(el), ...(isPlain(el) ? { name: plain.wordsOf(el) } : {}), ...stateOf(el) }, { shown: false });
+  const said = (el: Element): string => refLine({ ref: refOf(el), role: roleOf(el), ...namedOf(el), ...(isPlain(el) ? { name: plain.wordsOf(el) } : {}), ...stateOf(el) }, { shown: false, cut: cutSaid(el) });
   const isTyped = (el: Element): boolean => el instanceof HTMLElement && el.isContentEditable;
   /** What code reads besides (`protocol.ts` `whole`): `lines` the rows the caps kept. */
   const wholeOf = (els: readonly Element[], lines: ReadonlyMap<Element, string>): Omit<Extract<Answer, { of: 'snapshot' }>, 'of' | 'refs' | 'text' | 'more'> => ({
@@ -332,7 +337,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     return all.find((el) => refs.get(el) === ref) ?? null;
   };
   /** An element as a step can name it: its role, its name, its ref — one given here if it had none. */
-  const stepLine = (el: Element): string => `${roleOf(el)} "${nameOf(el)}" [${refOf(el)}]`;
+  const stepLine = (el: Element): string => `${roleOf(el)} "${nameOf(el)}"${cutSaid(el)} [${refOf(el)}]`;
   /** What is over an element's centre (T37), as a line — `dialog "Cookies" [e12]`, given a ref here if it had none. */
   const coverOf = (el: Element): string | null => { const over = tree.cover(el); return over === null ? null : stepLine(over); };
   const MIN_WORD = 3;
@@ -347,7 +352,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   /** How many candidates one answer lists; the rest are counted, and a read of the page lists them all. */
   const CANDIDATES = 12;
   /** Candidates as a step's author reads them: the snapshot's own lines, look and all — two with one name differ there. */
-  const linesOf = (els: readonly Element[]): string => [...els.slice(0, CANDIDATES).map((el) => refLine(entryOf(el), { shown: true })), ...(els.length > CANDIDATES ? [`+${String(els.length - CANDIDATES)} more, in the page as read`] : [])].join('; ');
+  const linesOf = (els: readonly Element[]): string => [...els.slice(0, CANDIDATES).map((el) => refLine(entryOf(el), { shown: true, cut: cutSaid(el) })), ...(els.length > CANDIDATES ? [`+${String(els.length - CANDIDATES)} more, in the page as read`] : [])].join('; ');
   /** The visible interactive element whose name is exactly `name`, of `role` when one is given, while one and
    *  only one is. Anything else is the author's to choose by ref, never pressed here: the several called exactly
    *  that (`same`, counted), or the ones that only resemble it — "Save" is not "Save as template". */

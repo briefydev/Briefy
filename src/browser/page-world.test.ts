@@ -970,8 +970,15 @@ const openedFixture = async (s: Parameters<typeof tabRead>[0], chrome: Parameter
   } catch (cause: unknown) { tab.close(); throw cause; }
 };
 
+/** The mirror's longest name (`content-mirror.ts` NAME_MAX): one longer is cut to one character fewer and "…". */
+const NAME_MAX = 60;
+const LONG_NAME = 'Read the full terms of the yearly subscription agreement, the renewal rules and the refund policy before you continue';
+const FULL_NAME = 'x'.repeat(NAME_MAX);
+const cutNamesPage = fixturePage('Cut names', `<main><button id="long">${LONG_NAME}</button><button id="full">${FULL_NAME}</button></main>`,
+  `for (const el of document.querySelectorAll('button')) el.addEventListener('click', () => { window.counts.clicks += 1; });`);
+
 onHost('descendant names preserve content order, composed children and stale-click guards on an actual page', async () => {
-  const groups = await onStand('page-content-names', () => serveApp({ routes: { '/': namedContentPage } }), (s, chrome, f) => [
+  const groups = await onStand('page-content-names', () => serveApp({ routes: { '/': namedContentPage, '/cut': cutNamesPage } }), (s, chrome, f) => [
     ['content-names', async () => {
       const { tab, page, initial } = await openedFixture(s, chrome, f.origin, 'names');
       try {
@@ -1071,8 +1078,27 @@ onHost('descendant names preserve content order, composed children and stale-cli
         return held([['names, preserved prices and stale-click refusals', true]]);
       } finally { tab.close(); }
     }],
+    ['cut-names', async () => {
+      const { tab, page, initial } = await openedFixture(s, chrome, `${f.origin}/cut`, 'cut names');
+      try {
+        const cutName = `${LONG_NAME.slice(0, NAME_MAX - 1)}…`;
+        const lineOf = (name: string): string => {
+          const ref = initial.value.kept.refs.find((r) => r.role === 'button' && r.name === name)?.ref;
+          return initial.value.kept.lines.find((l) => ref !== undefined && l.includes(`[${ref}]`))?.trim() ?? '';
+        };
+        // The name stays as a kept flow matched it; the count stands outside the quotes.
+        const upToRef = (line: string): string => line.replace(/ \[[^\]]+\].*$/u, '');
+        expect(upToRef(lineOf(cutName))).toBe(`button "${cutName}" (+${String(LONG_NAME.length - (NAME_MAX - 1))} characters)`);
+        expect(upToRef(lineOf(FULL_NAME))).toBe(`button "${FULL_NAME}"`);
+        const pressed = await tab.run([{ step: 'click', role: 'button', name: cutName }]);
+        expect(ranError(pressed)).toBe('');
+        expect(pressed).toMatchObject({ ok: true, value: { done: 1 } });
+        expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(1);
+        return held([['a cut name read as before with its count, and pressed by it', true]]);
+      } finally { tab.close(); }
+    }],
   ]);
-  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['content-names', true]]);
+  expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['content-names', true], ['cut-names', true]]);
 }, 120_000);
 
 // The paired browser reads a press's payment fact as the worker's own browser does (`workers/browser.ts`): what goes
