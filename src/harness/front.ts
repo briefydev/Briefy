@@ -206,7 +206,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let turnParent: RequestIdentity | undefined;
   // **One asker a turn** (`onModel`): its cards come down at its end from the asker they went up on, even where the folder
   // grew into a repo meanwhile and the repo's own asker answers from then on.
-  let asker = o.asker, closed = false;
+  let asker = o.asker, closed = false, asks = 0;
   const seated = onSandboxed(o, { sits: () => seat() === 'yours', stop: () => { inFlight?.abort(SET_TO_SANDBOX); }, unseat: () => { void session.provider.unseats?.(); } }), unheld = o.bus.subscribe((e) => { if (e.type === 'settings.changed') stopPlanChat(session.candidate.id, ctx.planChat, inFlight); });
   // A key kept, switched or forgotten (task row 109): the chat settles on a model it can run, at its next quiet moment.
   const unkeyed = refitOnKeys({ available, current: () => session.candidate.id, preferred: () => exact() ? (o.roles().front ?? null) : preferred(), keepChat, setup: { planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) }, run: (work) => lane.run(work), apply: async (fit) => { await session.provider.close(); open(session, fit.to, o.keys?.because() ?? fit.reason); } });
@@ -285,9 +285,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
   const proved = async (c: Candidate): Promise<void> => {
-    const proof = await o.answers?.(c, (said) => { if (session.candidate.id === c.id) o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${calledOf(c)} ${said}` }); });
-    // The person may have moved on while it was asked: nothing is said of a row no longer picked.
-    if (proof === undefined || proof.ok || session.candidate.id !== c.id) return;
+    const nth = asks += 1, still = (): boolean => nth === asks && session.candidate.id === c.id, proof = await o.answers?.(c, (said) => { if (still()) o.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${calledOf(c)} ${said}` }); });
+    // Nothing is said of a row no longer picked, nor twice of one picked again while it was asked.
+    if (proof === undefined || proof.ok || !still()) return;
     const logins = c.signIn === undefined ? {} : await cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
     const signIn = available().some((f) => f.signIn?.command === c.signIn?.command && logins[f.id]?.signedIn === false) ? c.signIn : undefined;
     if (signIn !== undefined) o.bus.emit({ type: 'login.lapsed', candidate: c.id, model: calledOf(c), signIn: { command: signIn.command, args: [...signIn.args] }, alternative: null });
@@ -300,7 +300,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     settings: { line: async (line) => saidIn(await command(o, front, line)), fleet: o.fleet, ownWork: async (p) => { const said = await setOwnWork({ ...o, moves: o.moves?.open, chat: asYouIn(session.candidate.id) }, p); o.bus.emit({ type: 'settings.changed', what: '/settings' }); return said; } },
     join: requests.join, expects: () => { if (!closed && opens()) session.provider.expects?.(); },
     holdsRequest: requests.holds,
-    run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, ...(opts.from === undefined ? {} : { from: opts.from }), answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input, off: whyCut(cutBy(opts)) }, opts.signal, (caller) => {
+    run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, ref: opts.ref, ...(opts.from === undefined ? {} : { from: opts.from }), answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input, off: whyCut(cutBy(opts)) }, opts.signal, (caller) => {
       // Read as each is run: the folder may have grown into a repo since the line came.
       const cut = cutBy(opts), via = (): FrontOptions => ({ ...o, off: caller.off }); opts = { ...opts, signal: caller };
       const kind = forcedKind(input, opts.as, knownTo(o, front));

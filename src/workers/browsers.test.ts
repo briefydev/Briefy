@@ -9,9 +9,11 @@ import { bootHarness, keepingIn } from '../harness/fixture.js';
 import { ALLOWS, goalMethodsFixture, goalResultFixture } from './browser-fixture.js';
 import type { Browsers } from './browsers.js';
 import { GOAL_SPECS, runGoalTool } from './goal-tools.js';
+import type { OwnSessions } from './task-goals.js';
+import { workerDrive } from '../drive/worker.js';
 
 /** Goals that press a control named as they are asked, and wait for their stop where that is `hang …`. */
-const stand = (): { readonly ran: readonly string[]; readonly daemon: () => Browsers; readonly call: (on: Browsers, taskId: string, tool: string, text: string) => Promise<string> } => {
+const stand = (own?: OwnSessions): { readonly ran: readonly string[]; readonly daemon: () => Browsers; readonly call: (on: Browsers, taskId: string, tool: string, text: string) => Promise<string> } => {
   const h = bootHarness('/r'), ran: string[] = [];
   const pressing = (seed: { readonly signal?: AbortSignal; readonly pressed?: (said: string) => void }): ReturnType<typeof goalMethodsFixture> => {
     const drive: Goals['do'] = async (text) => {
@@ -25,10 +27,10 @@ const stand = (): { readonly ran: readonly string[]; readonly daemon: () => Brow
   };
   const page = vi.spyOn(browserGoals, 'goalsFor').mockImplementation(pressing), phone = vi.spyOn(deviceGoals, 'deviceGoalsOn').mockImplementation(pressing);
   onTestFinished(() => { page.mockRestore(); phone.mockRestore(); h.store.close(); });
-  for (const id of ['a', 'b', 'c']) h.store.ensureTask(id, 'Send the note', 'browse');
+  for (const id of ['a', 'b', 'c']) { h.store.ensureTask(id, 'Send the note', 'browse'); if (own !== undefined) h.store.updateTask(id, { workerId: 'claude-code-1', adapter: 'claude-code' }); }
   return {
     ran,
-    daemon: () => browsersOn({ ...h, bus: keepingIn(h.store), ownContext: () => false, traced: () => true, dialledHere: () => false }, () => 'full-auto'),
+    daemon: () => browsersOn({ ...h, bus: keepingIn(h.store), ownContext: () => false, traced: () => true, dialledHere: () => false }, () => 'full-auto', own),
     call: async (on, taskId, tool, text) => {
       const spec = GOAL_SPECS.find((g) => g.name === tool) ?? expect.unreachable(`no tool ${tool}`);
       const reply = await runGoalTool(spec, on.accessFor(() => taskId, ALLOWS), { goal: text, claim: text });
@@ -55,4 +57,16 @@ it.each([
   expect([await ask('a', 'send'), await ask('a', 'send more'), await ask('c', 'send c')]).toEqual(['done: send', 'done: send more', 'done: send c']);
   expect(await ask('b', 'send b')).toContain('these may have run: press "hang b"');
   expect(await ask('b', 'send b')).toBe('done: send b');
+});
+
+it.each(['browser', 'device'] as const)('a %s goal held in a session of its own that was cut off is told the same way', async (hands) => {
+  let held = 0;
+  const s = stand({ effort: () => null, sessions: { takesTask: (adapter) => adapter === 'claude-code', hold: (_goal, work) => { held += 1; return work(workerDrive()); } } }), on = s.daemon();
+  const cut = s.call(on, 'a', `${hands}_do`, 'hang a');
+  await vi.waitFor(() => { expect(s.ran).toEqual(['hang a']); }, { timeout: 30_000 });
+  await on.closeAll();
+  expect(await cut).toContain('stopped');
+  expect(await s.call(on, 'a', `${hands}_do`, 'send')).toContain('these may have run: press "hang a"');
+  expect(await s.call(on, 'a', `${hands}_do`, 'send')).toBe('done: send');
+  expect([s.ran, held]).toEqual([['hang a', 'send'], 2]);
 });

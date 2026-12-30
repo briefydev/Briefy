@@ -124,6 +124,9 @@ type InstalledTurns = {
 
 /** A request that only opens the thread. */
 export const opensOn = (prefix: string): ChatRequest => ({ model: '', prefix, messages: [], tools: [], maxOutputTokens: 0, effort: 'none' });
+/** A thread that holds tools can be opened before its first turn, which says why where it cannot. */
+export const openedAhead = ({ holds }: { readonly holds?: true }, threadFor: (req: ChatRequest) => Promise<Result<unknown, string>>): Partial<Pick<Ahead, 'ready'>> =>
+  (holds !== true ? {} : { ready: async (prefix) => { const r = await threadFor(opensOn(prefix)); return r.ok ? ok(undefined) : r; } });
 export const onlyOpens = (req: ChatRequest): boolean => req.messages.length === 0;
 
 export const installedTurns = <T extends Held>(o: Turns<T>): InstalledTurns => {

@@ -51,7 +51,7 @@ type Navigate = Extract<PlanStep, { step: 'navigate' }>;
 const GO: Cleared = { as: 'go', mayPay: false };
 
 export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
-  let last: CardSaid = 'allowed', paid = false;
+  let last: CardSaid = 'allowed', paid = false, claimTold = false;
   /** The addresses opened to change something, or first reached by an act that may have. */
   const changing = new Set<string>();
   const cards = goalCards({ ...d, card: async (req) => { last = await d.card(req); return last; } }, o.ask.goal);
@@ -62,6 +62,13 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
   /** A tab that has not said where it is: nothing can be judged there. */
   const nowhere = ({ steps, at, look }: At): boolean => { const s = steps[at]; return s !== undefined && isBlank(look.where) && isWrite(s); };
   const unasked = ({ steps, at }: Omit<At, 'look'>): readonly string[] => { const s = steps[at]; return s === undefined ? [] : filesUnasked(o.ask, s, o.downloaded()); };
+
+  /** A claim is read off the page, so an act that would be asked about goes back to the model once before the user is. */
+  const forClaim = (step: PlanStep): Cleared | null => {
+    if (o.ask.kind !== 'check' || claimTold) return null;
+    claimTold = true;
+    return said(onlyReads(step));
+  };
 
   const outside = async (url: string, { steps, at }: At): Promise<Cleared> => {
     const refused = `navigate ${url} was not made: it is outside the goal's sites (${scopeSaid(scope)})`;
@@ -82,6 +89,8 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
     if (o.ask.reads === true) return said(onlyReads(step));
     changing.add(url);
     if (does !== 'removes' && isLoopbackUrl(url)) return GO;
+    const back = forClaim(step);
+    if (back !== null) return back;
     const { said: what, reach } = stepConsequence(step, { pays: false, asked: yourWords(o.ask) });
     const held = await cards.press(step, { line: null, origin, said: what, reach: reach(origin) });
     return held === null ? GO : ended(held);
@@ -108,6 +117,8 @@ export const holdsOf = (d: Deps, o: HoldsOf): Holds => {
   };
   const press = async (step: RunStep, at: At, known: { readonly pays: boolean }): Promise<Cleared> => {
     const pays = known.pays || paysOf(at.steps, at.at, at.look), origin = siteOf(o.where());
+    const back = forClaim(step);
+    if (back !== null) return back;
     const does = stepConsequence(step, { pays, asked: yourWords(o.ask) });
     const held = await cards.press(step, { line: targetOf(at.steps, at.at, at.look), origin, said: does.said, reach: does.reach(origin) });
     return allowed(held, at, { mayPay: pays || declaredOf(step) === 'pays' });

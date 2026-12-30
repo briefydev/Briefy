@@ -4,9 +4,10 @@
 // there, said as the runner says a step it could not do, so the ladder reads it the same (`drive/heal.ts`). What an
 // act left to read is kept as the tab's words for the validator (`said` facts).
 import { err, ok, type Result } from '../core/result.js';
-import type { Debug } from './hand-acts.js';
+import { isRecord, type Debug } from './hand-acts.js';
 import { runHand } from './hand-run.js';
-import { isHand, type HandStep } from './hand-steps.js';
+import { isHand, isLook, type HandStep } from './hand-steps.js';
+import { untilPainted } from './painted.js';
 import type { PageCode } from './page-code.js';
 import { pictureInto } from './pixels.js';
 import { captureScreen } from './read.js';
@@ -31,6 +32,22 @@ export const debugOn = (link: Backend, tabId: () => number): Debug => async (met
   return err(got.value.of === 'error' ? `browser: ${got.value.text}` : 'browser: the wrong answer came back');
 };
 
+/** Whether the tab's page had to be waited for until it had painted, for a real press in a step's place: what was measured
+ *  on it before may have moved. A hover only moves the pointer, which every page gets. */
+export const paintAwaited = async (link: Backend, tabId: number, step: Step | undefined): Promise<boolean> => step?.step !== 'hover' && untilPainted(debugOn(link, () => tabId), tabId);
+/** The size of the part of the page that is shown, asked as a point is used: the window may have changed since the page was
+ *  read, and the browser's own debugging bar takes some of its height. */
+const shownOf = async (debug: Debug): Promise<{ readonly w: number; readonly h: number } | null> => {
+  const got = await debug('Runtime.evaluate', { expression: '[innerWidth, innerHeight]', returnByValue: true }, undefined, { looks: true });
+  const answer = got.ok ? got.value.result['result'] : undefined;
+  const size = isRecord(answer) ? answer['value'] : undefined;
+  if (!Array.isArray(size)) return null;
+  const w: unknown = size[0], h: unknown = size[1];
+  return typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0 ? { w, h } : null;
+};
+/** The steps whose input a page that has not painted does not get. */
+const REAL_INPUT: ReadonlySet<HandStep['step']> = new Set(['pointer', 'drag', 'upload', 'paste', 'keys', 'wheel']);
+
 /** A runner's word on a run of steps, re-counted from where that run began in the whole program. */
 const rebased = (r: RunAnswer, base: number): RunAnswer => ({
   ...r,
@@ -38,6 +55,13 @@ const rebased = (r: RunAnswer, base: number): RunAnswer => ({
   error: r.error.replace(/^step (\d+)/u, (_, n: string) => `step ${String(base + Number(n))}`),
   ...(r.untrusted === undefined ? {} : { untrusted: base + r.untrusted }),
 });
+
+/** A run of page steps right behind a hand's act: its first wait is told of the act, which the page's runner did not make, so
+ *  that a page still to answer it is not taken for one that stands still. */
+const behind = (act: Step | HandStep | undefined, page: readonly Step[]): readonly Step[] => {
+  const [first, ...rest] = page;
+  return act !== undefined && isHand(act) && !isLook(act) && first?.step === 'wait' && first.signal === 'idle' ? [{ ...first, after: act.step }, ...rest] : page;
+};
 
 /** `tabId`: the tab the hands are on now (`follow.ts`); `say`: what an act left to read, kept as the tab's words;
  *  `pictures`: the folder a picture is kept in; `keep`: one taken, by its path. */
@@ -52,6 +76,7 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
       const t = await o.tree(ref);
       return t.ok ? ok({ refs: t.value.refs, view: t.value.view }) : t;
     },
+    shown: () => shownOf(debug),
     scroll: async (ref: string) => {
       await o.onPage([{ step: 'scroll', ref }]);
     },
@@ -67,6 +92,8 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
   /** One hand step at `at` of the program: nothing on success, else the runner's answer that stops it — or the error that ends the goal. */
   const hand = async (s: HandStep, at: number, facts: readonly Fact[]): Promise<Result<RunAnswer | null, string>> => {
     sent = false;
+    // Before a point is read off the page: one that has not painted may still move what stands there.
+    if (REAL_INPUT.has(s.step)) await untilPainted(debug, o.tabId());
     const made = await runHand(deps, s);
     // A picture is what was asked for, not a way to it: no other plan makes up for one, so the goal ends here.
     if (!made.ok && s.step === 'picture') return err(`${s.step}: ${made.error}`);
@@ -89,7 +116,7 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
       const rest = steps.slice(done);
       const cut = rest.findIndex(isHand);
       const page = (cut === -1 ? rest : rest.slice(0, cut)).filter((x): x is Step => !isHand(x));
-      const ran = await o.onPage(page);
+      const ran = await o.onPage(behind(steps[done - 1], page));
       if (!ran.ok) return ran;
       const whole = rebased({ ...ran.value, facts: [...facts, ...ran.value.facts] }, done);
       // A step failed, or a native box ended the batch (T40): the program stops where the runner did.

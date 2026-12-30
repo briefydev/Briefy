@@ -47,15 +47,23 @@ describe('a press that is the user\'s', () => {
     expect((await run({ steps: removes, ask: said })).sent).toHaveLength(1);
   });
 
-  it('is a change off this machine, one that declares nothing included, and none on the user\'s own app', async () => {
-    for (const step of [click('e3', 'changes'), { step: 'click', ref: 'e3' }]) {
-      const away = await run({ steps: [step], card: 'refused' });
-      expect(away.cards.map((c) => c.blastRadius)).toEqual([worldChangeReach(APP)]);
-      expect(away.sent).toEqual([]);
-      const own = await run({ page: list({ url: 'http://localhost:3000/list' }), steps: [step] });
-      expect([own.cards.length, own.sent.length]).toEqual([0, 1]);
-    }
+  it('is a change off this machine, and none on the user\'s own app', async () => {
+    const step = click('e3', 'changes'), away = await run({ steps: [step], card: 'refused' });
+    expect(away.cards.map((c) => c.blastRadius)).toEqual([worldChangeReach(APP)]);
+    expect(away.sent).toEqual([]);
+    const own = await run({ page: list({ url: 'http://localhost:3000/list' }), steps: [step] });
+    expect([own.cards.length, own.sent.length]).toEqual([0, 1]);
     expect((await run({ steps: [click('e3', 'reads')] })).cards).toEqual([]);
+  });
+
+  it('goes back to the model once in a claim, and to the user where it is sent again', async () => {
+    const code = (does: string): object => ({ steps: [{ step: 'code', js: 'return 1', does }] }), BACK = 'this goal only reads';
+    const claim = async (...moves: readonly object[]): Promise<readonly number[]> => {
+      const { said: told, cards, sent } = await run({ steps: [], moves: [...moves, STUCK], ask: { kind: 'check' }, card: 'refused' });
+      return [told.filter((t) => t.includes(BACK)).length, cards.length, sent.length];
+    };
+    expect(await claim(code('changes'), code('reads'))).toEqual([1, 0, 1]);
+    expect(await claim(code('changes'), code('changes'))).toEqual([1, 1, 0]);
   });
 
   it('is money where the page says so, whatever the press declares', async () => {
@@ -132,7 +140,7 @@ describe('a goal and the user\'s line it is for', () => {
   it('sends no press that changes, removes or pays where the goal only reads, on the user\'s own app too', async () => {
     const reads = { goal: 'report what the basket says', reads: true } as const;
     for (const url of [SITE, 'http://localhost:3000/list']) {
-      for (const step of [click('e2', 'changes'), click('e3', 'removes'), click('e2', 'pays'), { step: 'click', ref: 'e2' }]) {
+      for (const step of [click('e2', 'changes'), click('e3', 'removes'), click('e2', 'pays')]) {
         const { sent, cards, said } = await run({ page: list({ url }), steps: [step], ask: reads });
         expect([sent, cards], url).toEqual([[], []]);
         expect(said[1], url).toContain('this goal only reads');
@@ -141,12 +149,12 @@ describe('a goal and the user\'s line it is for', () => {
     expect((await run({ steps: [click('e2', 'reads')], ask: reads })).sent).toHaveLength(1);
     const pays = await run({ page: list({ pays: ['e2'] }), steps: [click('e2', 'reads')], ask: reads });
     expect([pays.sent, pays.cards]).toEqual([[], []]);
-    for (const [text, made] of [['mod+a', 1], ['ArrowDown', 1], ['Escape', 1], ['Enter', 0], ['Delete', 0], ['mod+x', 0], ['mod+v', 0]] as const) expect((await run({ steps: [{ step: 'keys', text }], ask: reads })).sent, text).toHaveLength(made);
+    for (const [text, made] of [['mod+a', 1], ['ArrowDown', 1], ['Escape', 1], ['Enter', 0], ['Delete', 0], ['mod+x', 0], ['mod+v', 0]] as const) expect((await run({ steps: [{ step: 'keys', text, does: 'changes' }], ask: reads })).sent, text).toHaveLength(made);
   });
 
   it('goes on after keys that only select or move, however often they are pressed', async () => {
-    const all = { step: 'keys', text: 'mod+a' }, still: OnAct = () => ({ outcome: 'nothing changed' });
-    const { ended, sent } = await run({ steps: [], on: still, moves: [{ steps: [all, all] }, { steps: [all, all, { step: 'keys', text: 'ArrowRight' }] }, STUCK] });
+    const all = { step: 'keys', text: 'mod+a', does: 'reads' }, still: OnAct = () => ({ outcome: 'nothing changed' });
+    const { ended, sent } = await run({ steps: [], on: still, moves: [{ steps: [all, all] }, { steps: [all, all, { step: 'keys', text: 'ArrowRight', does: 'reads' }] }, STUCK] });
     expect([ended.said, sent.flat()]).toEqual(['no way', expect.objectContaining({ length: 5 })]);
   });
 

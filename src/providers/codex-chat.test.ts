@@ -7,6 +7,9 @@ import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import type { Profile } from '../core/profile.js';
 import { isObject } from '../core/schema.js';
+import { freshStore } from '../harness/fixture.js';
+import { invocationProvider } from '../harness/invocation-stream.js';
+import { billedAKey } from '../harness/key-spend.js';
 import { tempDir } from '../workers/fixture.js';
 import type { AppServer, Notice } from './codex-app.js';
 import { NOTHING_SIGNED_IN } from './auth.js';
@@ -14,6 +17,7 @@ import { catalog, EMPTY_CATALOG, loadCatalog, setCatalog } from './catalog.js';
 import { codexChat } from './codex-chat.js';
 import { startingFront } from './front.js';
 import { candidates, OWN_CLI_CHAT, type Candidate, type CandidateContext } from './index.js';
+import { costUsd } from './models.js';
 import { openedOn as chatOpensOn } from './two-sessions.js';
 import type { Launch, OpenedOn, OwnDoor, Provider, StreamEvent } from './types.js';
 
@@ -601,6 +605,19 @@ describe('the model of a chat on the installed Codex', () => {
     await c.provider.close();
   });
 
+  it('names the way to another model where a pick’s check is refused on one the sign-in does not list, and there alone', async () => {
+    world.models = LISTED;
+    world.refuses.set(`${OTHER} turn/start`, 'no such model');
+    const said: unknown[] = [];
+    for (const model of ['gpt-gone', 'gpt-big']) {
+      world.config = { model, features: {} };
+      const door = codexChat({ prefix: '', cwd: await tempDir(), tools: [], dispatch: () => Promise.resolve(ok({})) }, BIN).proof();
+      for await (const e of door.stream({ model: 'default', prefix: '', messages: [{ role: 'user', content: 'ok?' }], tools: [], maxOutputTokens: 16, effort: 'none' })) if (e.type === 'error') said.push(e.message);
+      await door.close();
+    }
+    expect(said).toEqual([expect.stringMatching(/no such model — choose one with \/model$/u), expect.stringMatching(/no such model$/u)]);
+  });
+
   it('says which model answered, and says so of the pick', async () => {
     world.models = LISTED;
     const c = await chat(), of = (events: readonly StreamEvent[]) => events.flatMap((e) => (e.type === 'done' ? [e.reading?.asked ?? e.reading?.model] : []));
@@ -824,6 +841,26 @@ describe('the two threads after Briefy restarts', () => {
     const told = JSON.stringify(calls(OWN, 'thread/inject_items'));
     expect([told.includes('told by the user'), told.includes(bridge)]).toEqual([true, true]);
     await c.provider.close();
+  });
+
+  it.each([['apiKey', true], ['chatgpt', false], ['', false]] as const)('book a line on the day’s limit where an API key pays for it: signed in as "%s"', async (login, counts) => {
+    world.login = login;
+    const store = freshStore(), c = await chat(), heard: StreamEvent[] = [], priced = 'gpt-5.6-luna';
+    const taken = store.takeRequest(c.cwd, 'root', 'one');
+    if (!taken.ok) throw taken.error;
+    const parent = { repo: c.cwd, ref: 'root', at: taken.value.request.at };
+    const metered = invocationProvider(c.provider, { store, parent, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: OWN_CLI_CHAT, role: 'front', model: 'default', cost: () => 0 });
+    for (const model of ['default', priced]) {
+      const sat = await c.sit('mine');
+      for await (const e of metered.stream({ model, prefix: 'told to everyone', messages: [{ role: 'user', content: 'typed' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none', ...sat })) heard.push(e);
+    }
+    const rows = store.usage({}), price = costUsd(priced, { input: 100, output: 10, cacheRead: 0 }) ?? 0;
+    expect(price).toBeGreaterThan(0);
+    // The default's model has no known price here: on a key its tokens are what counts.
+    expect(rows.ok && rows.value.map((r) => [billedAKey(r), r.input, r.costUsd])).toEqual([[counts, 100, 0], [counts, 100, counts ? price : 0]]);
+    expect(notes(heard, 'setup').filter((text) => text.includes('/budget day'))).toHaveLength(counts ? 1 : 0);
+    await c.provider.close();
+    store.close();
   });
 
   it.each([['chatgpt', 'apiKey', false], ['apiKey', 'chatgpt', undefined]] as const)('make pictures or none by the login of today: saved on %s, taken up on %s', async (then, today, pictures) => {

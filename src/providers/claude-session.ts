@@ -11,7 +11,7 @@ import { channel, type Channel } from '../core/channel.js';
 import { tryCatch } from '../core/result.js';
 import { SESSION_ENDED } from '../core/fault.js';
 import { claudeExecutable } from './cli-bins.js';
-import { writtenAs } from './claude-calls.js';
+import { billedEnd, claudeBill, type Bill } from './claude-billed.js'; import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
 import type { ClaudeQuery } from './claude-protocol.js';
 import { sdkClaudeQuery } from './claude-sdk.js';
@@ -47,7 +47,7 @@ export type SessionOptions = {
    *  behind Briefy's dial, the developer's settings. Absent: none of it — an aside's session, which holds nothing. */
   readonly harness?: Harness;
   /** The chat's own conversation, which the CLI saves as it does its own. Absent: nothing is saved. */
-  readonly on?: OpenedOn; /** A tool call stays open for as long as the whole conversation takes (`drive/talk.ts`). */ readonly waits?: true;
+  readonly on?: OpenedOn; /** What the chat was told of who pays, shared by its sessions. */ readonly told?: Set<string>; /** A tool call stays open for as long as the whole conversation takes (`drive/talk.ts`). */ readonly waits?: true;
 };
 
 const DRAIN_MS = 10_000;
@@ -196,7 +196,7 @@ type Turn = Answered & {
   /** What the whole harness hears in the stream: the answers to its own calls (`claude-own.ts`). */
   readonly heard: (m: SDKMessage) => void; /** The reply a tool's result already was, taken once. */ readonly reply: () => string | null;
   /** The folder the session works in: a call being written is named from it (`calling.ts`). */
-  readonly cwd: string;
+  readonly cwd: string; /** What its turns are billed. */ readonly bill: Bill;
   /** Opt-in for the binary's cumulative model counters; the SDK branch retains its original result bytes. */
   totals?: ModelTotals;
   /** Until its first result, where nobody kept the total it was saved with: the CLI counts on from it, and it is booked. */
@@ -245,6 +245,7 @@ const drain = async (t: Turn, pending: Promise<IteratorResult<SDKMessage>>): Pro
       t.poisoned = true;
       return;
     }
+    t.bill.hears(next.value.value);
     // No done event books a drained result; leave its usage for the next successful turn.
     if (overAt(t.steered, next.value.value, t)) return;
     pending = pull(t);
@@ -321,7 +322,7 @@ const accounted = (t: Turn, message: SDKMessage, out: StreamEvent): StreamEvent 
 
 /** What a message tells beside its words: the harness's calls, the request it came in, and the plan's limit. */
 const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
-  t.heard(m);
+  t.heard(m); t.bill.hears(m);
   // Said with what is booked so far, so a turn cut off before its end is counted when the conversation is taken up.
   if (t.said === undefined && t.named !== null && 'session_id' in m && typeof m.session_id === 'string') { t.named(m.session_id, t.resumed === true ? undefined : t.totals); t.said = true; }
   if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m), ...planWindowsOf(m.rate_limit_info), chat: true });
@@ -331,7 +332,7 @@ const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
 const counted = (out: StreamEvent, requests: ReadonlySet<string>): StreamEvent => (out.type === 'done' && requests.size > 0 ? { ...out, requests: requests.size } : out);
 
 async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
-  t.turns += 1;
+  t.turns += 1; t.bill.begins(t.totals);
   t.steered.clear(); t.reply(); t.ended = false; t.stopping = null; t.wrote = false;
   t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null, uuid: randomUUID() });
   let seen: Seen = { heard: { shut: t.window }, sawDelta: false, last: null, thought: null, writing: null };
@@ -340,7 +341,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
   const requests = new Set<string>();
   for (;;) {
     const { message, error } = await pullOne(t, signal);
-    if (message === null) { yield* begunIn(t); yield error ?? { type: 'error', message: 'claude-session: no message' }; return; }
+    if (message === null) { yield* begunIn(t); yield* billedEnd(t.bill, error ?? { type: 'error', message: 'claude-session: no message' }, { id: randomUUID(), books: (totals) => { if (t.totals !== undefined) t.totals = tokensIn(totals); } }); return; }
     noted(t, requests, message);
     const news = repliedIn(newsIn(message, { ...seen, last: lastOf(message, seen.last, t.model) }, t.cwd), t.reply());
     const heard = claudeHeard(message, seen.heard);
@@ -354,7 +355,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
     for (const out of fromMessage(message, seen, t)) {
       const said = spaced(seen, out);
       seen = saidAfter(seen, out);
-      yield accounted(t, message, counted(said, requests));
+      yield* billedEnd(t.bill, accounted(t, message, counted(said, requests)));
     }
     if (working(message)) yield ALIVE;
     if (message.type === 'result') {
@@ -389,7 +390,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on, { counts: binary !== undefined }), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, reply: () => opts.harness?.reply?.() ?? null, cwd: opts.cwd };
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), bill: claudeBill({ resumed: typeof opts.on?.resume === 'string', told: opts.told ?? new Set() }), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on, { counts: binary !== undefined }), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, reply: () => opts.harness?.reply?.() ?? null, cwd: opts.cwd };
   return {
     id: 'claude-session',
     toolMode: 'managed',
@@ -401,7 +402,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     ...(session.commands === undefined ? {} : { commands: session.commands }),
     hears: (listener) => { t.hear = listener; },
     ...(opts.on === undefined ? {} : { saved: { named: (listener: NonNullable<Turn['named']>) => { t.named = listener; }, /** Failed once it takes no line again: whoever holds it opens another on what it saved. */ kept: () => Promise.resolve(t.poisoned || session.ended?.() === true ? 'failed' as const : 'new' as const) } }),
-    speaks: (listener) => { session.between?.((m) => { t.heard(m); const words = spokenWords(m); if (words !== null) listener(words); }); },
+    speaks: (listener) => { session.between?.((m) => { t.heard(m); t.bill.hears(m); const words = spokenWords(m); if (words !== null) listener(words); }); },
     // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it opened.
     tune: async (effort) => { await tryCatch(() => session.applyFlagSettings({ effortLevel: effort })); },
     close: async () => {

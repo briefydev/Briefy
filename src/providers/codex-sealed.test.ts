@@ -155,10 +155,10 @@ const standProcess = async (server: Readonly<Record<string, unknown>>, o: { read
 };
 
 /** A sealed thread's own process (`sealedConfig`) on that codex, and the thread's own config. */
-const sealedProcess = async (): Promise<Awaited<ReturnType<typeof standProcess>> & { readonly config: Readonly<Record<string, unknown>> }> => {
+const sealedProcess = async (o: { readonly ownLogin?: true } = {}): Promise<Awaited<ReturnType<typeof standProcess>> & { readonly config: Readonly<Record<string, unknown>> }> => {
   const sealed = await sealedConfig(atHand());
   if (!sealed.ok) throw new Error(sealed.error);
-  return { config: sealed.value.config, ...(await standProcess(sealed.value.server)) };
+  return { config: sealed.value.config, ...(await standProcess(sealed.value.server, o)) };
 };
 
 // S147: a sealed aside still listed every skill — the CLI's bundled, yours, the repo's — with every feature off.
@@ -196,6 +196,12 @@ describe('a sealed thread lists no tool of the CLI’s', () => {
     const { cwd } = emptyHome();
     const { config, sent } = await sealedProcess();
     expect(listed(await sent({ model: MODEL, cwd, ephemeral: true, config }, 'hi'))).toEqual([]);
+  }, 60_000);
+
+  onHost.each([{}, { ownLogin: true }] as const)('and the tools it is given alone, on that process (%o)', async (login) => {
+    const { cwd } = emptyHome(), next: ManagedTool = { name: 'next', description: 'the next move', inputSchema: { type: 'object', properties: {} }, shape: {} };
+    const { config, sent } = await sealedProcess(login);
+    expect(listed(await sent({ ...codexDynamicSettings({ cwd, prefix: '', tools: [next], effort: 'low', config }), model: MODEL, ephemeral: true }, 'hi'))).toEqual(['functions.next']);
   }, 60_000);
 
   // The native owner's catalog is its workers' too, and no thread takes back what it names for them outright: its clock,

@@ -56,8 +56,8 @@ onHost.each([{ then: 'in the same chat' }, { then: 'in the chat closed and opene
   try {
     const first = await c.says('save it');
     expect([c.asked.length, wordsOf(first)], shown(first, c.asked.slice(1).map((a) => a.messages))).toEqual([1, REPLY]);
-    // The CLI's own word on the stop is for the model, not for the screen.
-    expect(first.filter((e) => e.type === 'unmodeled')).toEqual([]);
+    // The CLI's own word on the stop is for the model, not for the screen: the one line is on who pays, a key here.
+    expect(first.flatMap((e) => (e.type === 'unmodeled' ? [e.text] : []))).toEqual([expect.stringContaining('an API account')]);
     expect(first.at(-1), shown(first)).toMatchObject({ type: 'done', usage: { input: 5, output: 3 } });
     if (reopen === true) expect(await c.reopened()).not.toBeNull();
     await goesOn(c);

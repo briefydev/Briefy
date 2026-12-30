@@ -17,8 +17,8 @@ import { createEye, namedLines, type Eye, type EyeSeed, type View } from './eye.
 import { foundIn, refsFor, tabActs, wholeOf, type Reading } from './act.js';
 import { openedNative } from './dialogs.js';
 import { factSaid, requestOf } from './fact-words.js';
-import { arrived, createFollow } from './follow.js';
-import { debugOn, handsOn } from './hand-tab.js';
+import { arrived, cameBack, createFollow } from './follow.js';
+import { debugOn, handsOn, paintAwaited } from './hand-tab.js';
 import { pageCode, type PageCode } from './page-code.js';
 import { capped, elsewhere, segments, wordsMerged, type Words } from './frames.js';
 import { inFrame, observationsOf, observationsOn, payingSaid, type Observations } from './observations.js';
@@ -123,8 +123,8 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
     const snap = await whole();
     const back = snap.ok ? null : follow.back();
     // The tab the hands were on closed — a popup done with its sign-in: back on the one that opened it.
-    if (back !== null) {
-      said.push(`the tab closed — back on ${back.url}`);
+    if (!snap.ok && back !== null) {
+      said.push(cameBack(snap.error, back));
       ({ tabId, url } = back);
       return read();
     }
@@ -252,9 +252,9 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
     return found.ok ? found.value.box : null;
   };
   const pressBox = async (steps: readonly Step[], stopped: RunAnswer, at: number, observations: Observations): Promise<Result<Box | null, string>> => {
-    const step = steps[at];
-    const ref = step !== undefined && 'ref' in step ? step.ref : undefined;
-    if (ref === undefined || observations[ref] === undefined) return ok(stopped.box ?? boxAt(steps, at));
+    const step = steps[at], ref = step !== undefined && 'ref' in step ? step.ref : undefined;
+    const moved = await paintAwaited(link, tabId, step);
+    if (ref === undefined || (!moved && observations[ref] === undefined)) return ok(moved ? null : stopped.box ?? boxAt(steps, at));
     const fresh = await treeFor(ref, observations);
     if (!fresh.ok) return fresh;
     const found = fresh.value.refs.find((row) => row.ref === ref);

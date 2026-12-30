@@ -44,7 +44,7 @@ export const unfinishedSaid = (e: Unfinished, at: string): string => {
 /** An outcome as its caller reads it: an unfinished one's line says how to go on. A claim that does not hold ended as it
  *  should, and its line says so. */
 export const endedSaid = ({ ended: how, ...told }: Outcome): Outcome =>
-  how === undefined || how.by === 'done' ? told : { ...told, line: `not done: ${unfinishedSaid({ ...how, by: how.by }, told.at ?? '')}` };
+  how === undefined || how.by === 'done' ? told : { ...told, line: `not done: ${unfinishedSaid({ ...how, by: how.by }, told.at ?? '')}${how.paid ?? ''}` };
 
 /** Said with the files where the goal's model wrote its note before it was told of them all. */
 export const NOTE_BEFORE = 'the note was written before this was known';

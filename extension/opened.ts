@@ -15,8 +15,9 @@ export const watchOpened = (o: { readonly worked: (tabId: number) => boolean; re
   // A browser that carries no such event (Safari in part) is left without it, never thrown at.
   if (!hasNavigation()) return;
   chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => {
-    openedFrom(d.sourceTabId, d.tabId);
-    if (!o.worked(d.sourceTabId)) return;
+    const worked = o.worked(d.sourceTabId);
+    openedFrom(d.sourceTabId, d.tabId, { worked });
+    if (!worked) return;
     o.opened(d.sourceTabId, d.tabId);
     o.pushed(d.sourceTabId, { kind: 'opened', data: { tabId: d.tabId, url: d.url } });
   });

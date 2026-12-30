@@ -609,7 +609,8 @@ or `TERM_PROGRAM` is missing. Terminal.app keeps its 256-colour palette and read
 the multiplexer’s `TERM` and `COLORTERM` rather than an inherited Ghostty name.
 
 **Logins stay theirs.** Each CLI keeps its own login: Briefy never reads, copies or forwards one. It asks the CLI whether it
-is signed in when you pick it and when a task starts, so a new sign-in needs no restart. An API key you give
+is signed in when you pick it and when a task starts, so a new sign-in needs no restart. Where the installed Codex is
+signed in with an API key, the chat says once that its turns are billed to that key, and they count toward `/budget day`. An API key you give
 Briefy (`/key`) is sealed on this machine and normally reaches an agent as a placeholder, swapped in at Briefy's own door.
 A key exported in your shell (`OPENAI_API_KEY`, or the variable the other vendor's CLI reads) is handed to Briefy by the
 next `briefy` you open there, and wins over a pasted one, as each vendor's own CLI lets it. Keys come from your shell or from `/key`; Briefy does not read a project's `.env`. The
@@ -884,7 +885,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   while nothing runs in the browser. The browser closes the side panel with it, which the answer says; Briefy's icon opens it
   again. An extension from before that command needs Reload on the browser's extensions page once.
   When the extension restarts under a goal, the goal waits up to 35 seconds for that browser and goes on in the same
-  tab. An act under way at that moment is not made again: the page is read to see what came of it.
+  tab, or in the sign-in window or other tab a page opened for it. Where that one closed meanwhile, or the extension was
+  loaded again and no longer knows it, the goal goes back to the page that opened it and says so. An act under way at that
+  moment is not made again: the page is read to see what came of it.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
   Settings → Phone says when a phone is connected. If you lose your phone, run `briefy pair --new` in a terminal on the

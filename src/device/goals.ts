@@ -46,6 +46,8 @@ export type DeviceGoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay' | 'site
   readonly pressed?: (said: string) => void;
   /** Opens the conversation a goal is held in; absent, the goal is planned as before. */
   readonly converse?: WorkerDrive['converse'];
+  /** Has such a conversation check its answer before it is given. */
+  readonly checksAnswer?: true;
   /** What earlier goals of the same request did on the phone. */
   readonly earlier?: () => readonly Took[];
   readonly sh?: Shell;

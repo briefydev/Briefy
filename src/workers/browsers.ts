@@ -19,6 +19,7 @@ import { browserInstalled, openBrowserSession, type BrowserSession } from './bro
 import { BROWSER_STOPPED, type BrowserAccess, type Gate } from './browser-tool.js';
 import type { Outcome } from '../drive/drive.js';
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
+import { taskGoals, type Holding, type OwnSessions, type Worked } from './task-goals.js';
 import { workerEye } from '../device/eye.js';
 import { forgetScreenshot, screenshotOf } from '../browser/read.js';
 
@@ -44,7 +45,7 @@ export type BrowsersOptions = {
   /** Where a task's end is heard (`task.done`, `task.failed`, `task.paused`): its page closes with it. */
   readonly bus?: Pick<EventBus, 'subscribe'> & Partial<Pick<EventBus, 'emit'>>;
   /** The brief the task holds, and the mode it was filed in: what decides the hosts and whether a browser at all. */
-  readonly taskOf: (taskId: string) => { readonly brief: string; readonly mode: string } | null;
+  readonly taskOf: (taskId: string) => ({ readonly brief: string; readonly mode: string } & Worked) | null;
   /** Where a task's screenshots go. */
   readonly shotsFor: (taskId: string) => string;
   /** The disk, as a seam: a test says a browser is installed without one. */
@@ -52,6 +53,8 @@ export type BrowsersOptions = {
   readonly open?: typeof openBrowserSession;
   /** What a task's goal on the paired Chrome runs with (T5); absent — a test's pool — and `goals()` is null. */
   readonly seed?: (taskId: string, by: Pick<Channels, 'open'>) => GoalSeed;
+  /** Holds a task's goals in sessions of their own, where its worker's model has one. */
+  readonly own?: OwnSessions;
 };
 
 type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'> & { /** The worker runs with no sandbox, so its goals read the dial as it does. */ readonly open?: true | undefined };
@@ -91,6 +94,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
   const open = o.open ?? openBrowserSession;
   const sessions = new Map<string, Promise<Result<BrowserSession, string>>>();
   const drives = new Map<string, WorkerDrive>();
+  const own = taskGoals(o.taskOf, o.own);
   const jobs = new Map<string, { readonly brief: string; readonly mode: string }>();
   const heldTask = (taskId: string): ReturnType<BrowsersOptions['taskOf']> => o.taskOf(taskId) ?? jobs.get(taskId) ?? null;
   const driveFor = (taskId: string): WorkerDrive => {
@@ -102,6 +106,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     jobs.delete(taskId);
     drives.get(taskId)?.close('the task released its worker drive');
     drives.delete(taskId);
+    own.close(taskId);
     forgetScreenshot(callerOf(taskId));
     // The task's tab in the browser goes with the task (T42), in whichever browser it is; one that is not up stays down.
     void backendFor({ choose: null, profile: null })?.ask({ type: 'close', caller: callerOf(taskId) }).catch(() => undefined);
@@ -173,13 +178,13 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
   };
   /** The goals for a task on its worker's channels, on a page or on the phone (T22): the same seed and cards, the phone
    *  chosen through the worker's question. */
-  const goalsFor = (taskId: string, channels: Channels, signal: AbortSignal | undefined, pictures: string | undefined): { readonly page: () => Goals; readonly phone: () => DeviceGoals } | null => {
+  const goalsFor = (taskId: string, channels: Channels, signal: AbortSignal | undefined, { pictures, held }: { readonly pictures: string | undefined; readonly held: Holding | undefined }): { readonly page: () => Goals; readonly phone: () => DeviceGoals } | null => {
     const seed = seedFor(taskId, channels, signal);
     if (seed === null) return null;
-    const { pressed, told } = pressing(taskId, seed.signal), kept = { ...seed, pressed };
+    const { pressed, told } = pressing(taskId, seed.signal), kept = { ...seed, pressed, ...(held === undefined ? {} : { converse: held.converse, checksAnswer: true as const, tooOld: held.tooOld, took: held.earlier.add }) };
     return {
-      page: () => { const goals = goalsOnBackend(pictures === undefined ? kept : { ...kept, pictures }); return { ...goals, do: told(goals.do), check: told(goals.check) }; },
-      phone: () => { const goals = deviceGoalsOn({ ...kept, pictures, eye: workerEye(seed.zoom) }); return { ...goals, do: told(goals.do), check: told(goals.check) }; },
+      page: () => { const goals = goalsOnBackend(pictures === undefined ? kept : { ...kept, pictures }); return { ...goals, do: told((goal, url, how) => goals.do(goal, url, { ...how, ...(held === undefined ? {} : { earlier: held.earlier.all }) })), check: told(goals.check) }; },
+      phone: () => { const goals = deviceGoalsOn({ ...kept, pictures, ...(held === undefined ? { eye: workerEye(seed.zoom) } : { earlier: held.earlier.all }) }); return { ...goals, do: told(goals.do), check: told(goals.check) }; },
     };
   };
   return {
@@ -197,9 +202,10 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
         return taskId === null ? undefined : (sample) => { o.bus?.emit?.({ type: 'browser.actionTime', taskId, ...sample }); };
       },
       session: () => { const taskId = taskOf(); return taskId === null ? Promise.resolve(null) : forTask(taskId); },
-      goals: (signal) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, signal, pictures)?.page() ?? null; },
-      device: (signal) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, signal, pictures)?.phone() ?? null; },
+      goals: (signal, held) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, signal, { pictures, held })?.page() ?? null; },
+      device: (signal, held) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, signal, { pictures, held })?.phone() ?? null; },
       gate: (signal) => { const taskId = taskOf(); return taskId === null ? null : gateFor(taskId, channels, signal); },
+      hold: (work, signal) => { const taskId = taskOf(); return taskId === null ? Promise.resolve(null) : own.hold(taskId, work, signal); },
       cutOff: () => { const taskId = taskOf(); return taskId === null ? null : cutOffIn(taskId, channels); },
       pairedScreenshot: () => {
         const taskId = taskOf();
@@ -214,7 +220,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     appOf: (taskId) => apps.get(taskId) ?? null,
     close,
     closeAll: async () => {
-      await Promise.all([...new Set([...sessions.keys(), ...drives.keys(), ...jobs.keys()])].map(close));
+      await Promise.all([...new Set([...sessions.keys(), ...drives.keys(), ...jobs.keys(), ...own.open()])].map(close));
     },
   };
 };

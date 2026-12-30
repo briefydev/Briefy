@@ -4,7 +4,7 @@ import type { ToPanel } from '../src/browser/protocol.js';
 import type { Line, Lines } from './panel-lines.js';
 import type { Stop } from './panel-stop.js';
 
-type Sent = { readonly ref: string; readonly input: string; readonly reply: Line; /** The connection it went out on is gone. */ cut?: true; /** The card it waits on, and since when. */ asked?: { readonly id: string; readonly at: number } };
+type Sent = { readonly ref: string; readonly input: string; readonly reply: Line; /** The line as it stands over its reply. */ readonly typed: Line | undefined; /** The connection it went out on is gone. */ cut?: true; /** The card it waits on, and since when. */ asked?: { readonly id: string; readonly at: number } };
 type Options = { readonly lines: Lines; readonly stop: Stop; /** Who answers, as the model's list names them. */ readonly agent: () => string | undefined; /** Whether a turn is under way. */ readonly busy: () => boolean };
 
 export type Sents = {
@@ -59,6 +59,8 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
     lines.redraw(s.reply);
     redraw();
   };
+  /** One that no turn's name was heard for, by its words: a line of this connection first, then one cut off before its name came. */
+  const unnamed = (of: readonly Sent[], input: string): Sent | undefined => of.find((s) => s.reply.turnId === undefined && s.input === input);
   /** One whose turn came on a connection before this. */
   const byTurn = (m: Extract<ToPanel, { type: 'turn' }>): Sent | undefined => sents.find((s) => s.reply.turnId === m.turnId && s.input === m.input);
   const byRef = (ref: string | undefined): Sent | undefined => sents.find((s) => s.ref === ref);
@@ -66,12 +68,13 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
     send: (input) => {
       const ref = crypto.randomUUID(), by = isCommand(input) ? undefined : agent();
       const reply: Line = { who: 'briefy', text: '', open: true, sent: { ref, input }, behind: busy() || waiting().length > 0, since: Date.now(), ...(by === undefined ? {} : { by }) };
-      lines.push({ who: 'you', text: input });
+      const typed: Line = { who: 'you', text: input };
+      lines.push(typed);
       lines.push(reply);
-      sents.push({ ref, input, reply });
+      sents.push({ ref, input, reply, typed });
       return ref;
     },
-    adopt: (kept) => { sents = [...kept.flatMap((reply): Sent[] => (reply.sent === undefined ? [] : [{ ...reply.sent, reply, cut: true }])), ...sents]; },
+    adopt: (kept) => { sents = [...kept.flatMap((reply, at): Sent[] => (reply.sent === undefined ? [] : [{ ...reply.sent, reply, typed: kept.slice(0, at).findLast((l) => l.who === 'you'), cut: true }])), ...sents]; },
     begins: (ref, turnId) => {
       named = true;
       const s = byRef(ref);
@@ -81,9 +84,14 @@ export const installSents = ({ lines, stop, agent, busy }: Options): Sents => {
       redraw();
     },
     takes: (m) => {
-      const s = m.kind === 'event' ? undefined : byRef(m.ref) ?? byTurn(m) ?? (m.ref === undefined ? waiting().find((x) => x.reply.turnId === undefined && x.input === m.input) : undefined);
+      const s = m.kind === 'event' ? undefined : byRef(m.ref) ?? byTurn(m) ?? (m.ref === undefined ? unnamed(waiting(), m.input) ?? unnamed(sents, m.input) : undefined);
       if (s === undefined) return null;
       drop(s);
+      // Briefy may have changed the line before it sent it: it stands as it was sent.
+      if (s.typed !== undefined && s.typed.text !== m.input) {
+        s.typed.text = m.input;
+        lines.redraw(s.typed);
+      }
       s.reply.open = true;
       return s.reply;
     },

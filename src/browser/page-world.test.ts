@@ -306,6 +306,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       const uses = (): readonly unknown[] => chat.calls.filter((c) => c.method === 'front.select').map((c) => c.params);
       front = ok(chat.client);
       const panel = await onModels(chrome);
+      // The browser gives the field the keyboard as it draws a frame, which can be after the page has loaded.
+      await panel.until(`document.activeElement.id === 'input'`);
       expect(await panel.read(MODEL)).toEqual(['Choose a model', false, '', 'input']);
       on = 'acp:cursor:a-model-with-a-very-long-name';
       chat.emit({ type: 'front.selected', candidate: on, reason: 'chosen by the user', ...fromDaemon });
@@ -594,7 +596,8 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       const link = `document.querySelector('#link').textContent`, spoken = `document.querySelector('#lines').textContent`;
       daemon.emit({ type: 'turn.started', turnId: 'r1', kind: 'chat', input: 'keep this', ...fromDaemon });
       daemon.emit(turnDone('r1'));
-      await refused.until(`${spoken}.includes('keep this')`);
+      // The call was answered before this turn began, so the turn has lines of its own: both stand there, and nothing runs.
+      await refused.until(`${spoken} === 'keep thiskeep this'`);
       const before = await refused.read(spoken);
       const portWas = s.cfg().browser.port;
       await s.link().stop();
@@ -733,6 +736,22 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await untilMs(() => refs().length === 5, SETTLE_MS);
       late.emit({ type: 'chat.cleared', ...fromDaemon });
       await shows(['two', 'Starting Cursor']);
+      // The connection went before the line's turn had a name, and the turn begins on the next one: still one line.
+      await pairs('another');
+      await panel.until(`!document.querySelector('#model').checkVisibility()`);
+      await pairs(token);
+      await panel.until(`document.querySelector('#model').checkVisibility()`);
+      late.emit({ type: 'turn.started', turnId: 'l5', kind: 'chat', input: 'two', ...fromDaemon });
+      await shows(['two', 'Waiting for Cursor']);
+      late.emit(turnDone('l5'));
+      // A line that Briefy changes before it sends it is shown once, as it was sent.
+      await say('three as typed');
+      await untilMs(() => refs().length === 6, SETTLE_MS);
+      begins('l6', 5);
+      await panel.until(`document.querySelector('#stop').title.includes('as typed')`);
+      late.emit({ type: 'turn.started', turnId: 'l6', kind: 'command', input: 'three as sent', ...fromDaemon });
+      await panel.until(`JSON.stringify([...document.querySelectorAll('.line.you')].map((l) => l.textContent)) === ${JSON.stringify(JSON.stringify(['two', 'three as sent']))}`);
+      await panel.until(`chrome.storage.session.get(null).then((all) => { const kept = JSON.stringify(all) + document.documentElement.outerHTML; return kept.includes('three as sent') && !kept.includes('as typed'); })`);
       await panel.close();
       front = ok(daemon.client);
       return held([['a line sent stands at once, says what it waits for, and is its turn’s own line', true]]);
@@ -1217,8 +1236,11 @@ const overMenu = async (tab: Pick<ActingHands, 'act'>, basis: FullLook): Promise
   expect(over.value.receipts.map((r) => r.outcome)).toEqual(['changed']);
   return { look: over.value.look, item: over.value.look.kept.refs.find((r) => r.name === 'As SVG')?.ref ?? '' };
 };
+/** A list that takes the wheel itself and draws its next rows well after two still frames. */
+const LATE_MS = 600;
+const lateRowsPage = fixturePage('Stock', '<main><div id="list" style="width:400px;height:300px">Row 1</div></main>', `document.querySelector('#list').addEventListener('wheel', (e) => { e.preventDefault(); setTimeout(() => { e.target.textContent = 'Row 40'; }, ${String(LATE_MS)}); }, { passive: false });`);
 onHost('a row is said by the words beside it, and a menu that styles open is opened with no bar left behind', async () => {
-  const groups = await onStand('page-rows', () => serveApp({ routes: { '/rows': rowsPage, '/menu': menuPage } }), (s, chrome, f) => [
+  const groups = await onStand('page-rows', () => serveApp({ routes: { '/rows': rowsPage, '/menu': menuPage, '/late': lateRowsPage } }), (s, chrome, f) => [
     ['rows', async () => {
       const { tab, page } = await openedFixture(s, chrome, `${f.origin}/rows`, 'rows');
       const near = async (): Promise<string[]> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value.kept.refs.filter((r) => r.name === 'Archive').map((r) => r.look?.near ?? ''); };
@@ -1233,6 +1255,14 @@ onHost('a row is said by the words beside it, and a menu that styles open is ope
         const pressed = await tab.act([{ step: 'click', ref: item, expect: 'as SVG' }], look);
         expect(pressed.ok ? pressed.value.receipts.map((r) => r.outcome) : pressed.error).toEqual(['expected']);
         return held([['a menu that styles open is opened and used', true]]);
+      } finally { tab.close(); }
+    }],
+    ['late rows', async () => {
+      const { tab, initial } = await openedFixture(s, chrome, `${f.origin}/late`, 'late rows');
+      try {
+        const ran = await tab.run([{ step: 'wheel', x: 100, y: 100, deltaY: 300 }, { step: 'wait', signal: 'idle' }], initial.value), now = await tab.look();
+        expect([ran.ok ? ran.value.error : ran.error, now.ok ? now.value.text : now.error]).toEqual(['', expect.stringContaining('Row 40')]);
+        return held([['the wait after a wheel ends once the page has answered it', true]]);
       } finally { tab.close(); }
     }],
     // The browser's own pointer holds the tab's debugger, and shows its bar, for as long as the goal lasts.
@@ -1260,7 +1290,7 @@ onHost('a row is said by the words beside it, and a menu that styles open is ope
       return held([['the bar goes with the goal', true]]);
     }],
   ]);
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true], ['menu', true], ['bar', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true], ['menu', true], ['late rows', true], ['bar', true]]);
 }, 120_000);
 
 const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <button id="again">Again</button> <p id="count">0 items</p>

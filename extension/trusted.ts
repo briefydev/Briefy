@@ -26,6 +26,13 @@ const CDP = '1.3';
  *  debugger another tool holds is not ours to drop. */
 const attached = new Set<number>();
 
+/** The tabs the daemon let go of, each until its next call: an attach still under way then has nobody left to drop it. */
+const letGo = new Set<number>();
+export const takenUp = (tabId: number): number => {
+  letGo.delete(tabId);
+  return tabId;
+};
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
 const origins = async (key: string): Promise<string[]> => {
@@ -71,7 +78,10 @@ export const dropTrusted = async (tabId: number): Promise<void> => {
 };
 
 /** Every attach dropped: nobody is left to say that a goal is over. */
-export const dropEvery = async (): Promise<void> => { await Promise.all([...attached].map(dropTrusted)); };
+export const dropEvery = async (): Promise<void> => {
+  for (const tabId of attaching.keys()) letGo.add(tabId);
+  await Promise.all([...attached].map(dropTrusted));
+};
 
 /** An earlier worker's attach outlives it: it would keep this one off the tab, and leave its bar there. The browser
  *  detaches only what this extension attached, so a tab another tool holds is left as it is. */
@@ -106,6 +116,14 @@ const attach = async (tabId: number): Promise<Unattached | null> => {
 /** The attaches under way: two calls at once share one, since the browser refuses the second. */
 const attaching = new Map<number, Promise<Unattached | null>>();
 
+/** An attach that ends on a tab let go of meanwhile is dropped, and made again for work that came as it was. */
+const attachKept = async (tabId: number): Promise<Unattached | null> => {
+  const failed = await attach(tabId);
+  if (failed !== null || !letGo.has(tabId)) return failed;
+  await dropTrusted(tabId);
+  return letGo.has(tabId) ? { of: 'error', code: 'no debugger', text: 'the work in this tab is over' } : attachKept(tabId);
+};
+
 /** The browser's own debugger on the tab, if it is not already: null or why not. The `Page` domain is on from
  *  the attach, so a native dialog (T40) is heard from the first step after it. */
 export const attachedOn = async (tabId: number): Promise<Unattached | null> => {
@@ -113,7 +131,7 @@ export const attachedOn = async (tabId: number): Promise<Unattached | null> => {
   const underWay = attaching.get(tabId);
   if (underWay !== undefined) return underWay;
   if (attached.has(tabId)) return null;
-  const made = attach(tabId).finally(() => { attaching.delete(tabId); });
+  const made = attachKept(tabId).finally(() => { attaching.delete(tabId); });
   attaching.set(tabId, made);
   return made;
 };
@@ -135,6 +153,7 @@ const mouse = (tabId: number, type: string, box: Box): Promise<unknown> =>
  *  `Input.dispatchMouseEvent` takes and what the mirror's boxes are. */
 export const pressFor = async (tabId: number, box: Box | undefined, o: { readonly hover: boolean }): Promise<Answer> => {
   if (box === undefined) {
+    letGo.add(tabId);
     await dropTrusted(tabId);
     return { of: 'press', trusted: false };
   }
@@ -151,6 +170,7 @@ export const pressFor = async (tabId: number, box: Box | undefined, o: { readonl
 export const watchTrusted = (): void => {
   chrome.tabs.onRemoved.addListener((tabId) => {
     attached.delete(tabId);
+    letGo.delete(tabId);
   });
   // A user who closes the bar by hand detaches us; the set must not go on claiming the tab.
   if (!hasDebugger()) return;

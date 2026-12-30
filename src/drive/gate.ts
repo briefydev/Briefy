@@ -182,7 +182,7 @@ export const filesUnasked = (o: { readonly goal: string; readonly said?: string 
   return files.filter((f) => !downloaded.includes(pathOf(f)) && !named(words, f));
 };
 
-export const onlyReads = (s: PlanStep): string => `${stepSaid(s)} was not made: this goal only reads, and that press changes, removes or pays`;
+export const onlyReads = (s: PlanStep): string => `${stepSaid(s)} was not made: this goal only reads, and ${declaredOf(s) === 'reads' ? 'that press pays' : 'this is not declared to read. If it leaves the site as it was, send it again with "does": "reads"; if not, read the page another way'}`;
 /** Why a goal that only reads does not make this step, or null: a press that is not declared to read, or that pays by the
  *  page, on any page, the user's own app included. */
 export const unreading = ({ reads }: { readonly reads?: true }, steps: readonly PlanStep[], at: number, look: Look): string | null => {

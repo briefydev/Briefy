@@ -58,6 +58,12 @@ export const chordOf = (text: string, o: { readonly mac: boolean }): Result<{ re
   return key === null ? err(`keys: "${last}" is not a key`) : ok({ modifiers, key });
 };
 
+/** What ⌘ and a key do in a text on a Mac. The system turns that chord into an editing command there, not the browser, so
+ *  one sent as a key alone reaches the page and edits nothing: the command goes with it. */
+const MAC_EDITS: ReadonlyMap<string, string> = new Map([['KeyA', 'selectAll'], ['KeyC', 'copy'], ['KeyX', 'cut'], ['KeyV', 'paste'], ['KeyZ', 'undo']]);
+const macEdit = (modifiers: number, code: string): string | undefined =>
+  modifiers === MAC_META ? MAC_EDITS.get(code) : modifiers === (MAC_META | SHIFT) && code === 'KeyZ' ? 'redo' : undefined;
+
 /** The chord pressed `times` over: down, then up. A chord with a command modifier types nothing. */
 export const keysAct = async (debug: Debug, text: string, o: { readonly times: number; readonly mac: boolean }): Promise<Result<string, string>> => {
   const chord = chordOf(text, o);
@@ -65,8 +71,10 @@ export const keysAct = async (debug: Debug, text: string, o: { readonly times: n
   const { modifiers, key } = chord.value;
   const types = key.text !== undefined && (modifiers & ~SHIFT) === 0;
   const base = { modifiers, key: key.key, code: key.code, windowsVirtualKeyCode: key.keyCode, nativeVirtualKeyCode: key.keyCode };
+  const edit = o.mac ? macEdit(modifiers, key.code) : undefined;
+  const pressed = types ? { ...base, type: 'keyDown', text: key.text, unmodifiedText: key.text } : { ...base, type: 'rawKeyDown', ...(edit === undefined ? {} : { commands: [edit] }) };
   for (let n = 0; n < o.times; n += 1) {
-    const down = await debug('Input.dispatchKeyEvent', types ? { ...base, type: 'keyDown', text: key.text, unmodifiedText: key.text } : { ...base, type: 'rawKeyDown' });
+    const down = await debug('Input.dispatchKeyEvent', pressed);
     if (!down.ok) return down;
     await debug('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
   }

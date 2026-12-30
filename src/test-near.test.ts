@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFile
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { browserLane, culpritsOf, evalsReached, hookProofs, importersOf, JAIL_LOG, keepDurations, nearTests, reaching, suspects, testDurations } from './test-near.js';
+import { failureLines, testRunOf, unclocked } from './core/check-words.js';
 import { planned } from './harness/verify-scope.js';
 import { commitFiles, fixtureRepo, tempDir } from './workers/fixture.js';
 import { insideJail } from './workers/jail-fixture.js';
@@ -455,12 +456,16 @@ it('keeps the default reporter and records execution, with module start lines on
   }
 });
 
-it('says how many tests a run left out, and nothing where every test ran', async () => {
+/** The run's own reporter, and what it writes, kept off the screen. */
+const quietReporter = async () => {
   const { default: VitestStartReporter } = await import('../scripts/vitest-start-reporter.js');
+  return { reporter: new VitestStartReporter(), output: vi.spyOn(process.stdout, 'write').mockReturnValue(true) };
+};
+
+it('says how many tests a run left out, and nothing where every test ran', async () => {
   const module = (ran: number, skipped: number) => ({ children: { allTests: (state?: 'skipped') => Array.from({ length: state === 'skipped' ? skipped : ran + skipped }) } });
-  const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const { reporter, output } = await quietReporter();
   try {
-    const reporter = new VitestStartReporter();
     reporter.onTestRunEnd([module(3, 0)]);
     expect(output.mock.calls).toEqual([]);
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
@@ -471,6 +476,23 @@ it('says how many tests a run left out, and nothing where every test ran', async
       'briefy-test-left-out 3 of 10 tests did not run on this machine (darwin); CI runs the Linux-only ones\n',
       'briefy-test-left-out 1 of 4 tests did not run on this machine (linux)\n',
     ]);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it('says how long the machine stood still only after a red run, in words no check reads as a failure', async () => {
+  const { reporter, output } = await quietReporter();
+  try {
+    for (const reason of ['passed', 'failed', 'failed'] as const) {
+      reporter.onTestRunStart();
+      reporter.onTestRunEnd([], [], reason);
+    }
+    const said = output.mock.calls.map(([line]) => String(line));
+    expect(said).toHaveLength(2);
+    expect(said.map(unclocked)).toEqual(Array.from({ length: 2 }, () => 'briefy-test-stalls longest timer delay # (# UTC), longest process start # (# UTC)\n'));
+    expect(testRunOf(said.join(''))).toBeNull();
+    expect(failureLines(said.join(''))).toEqual([]);
   } finally {
     vi.restoreAllMocks();
   }

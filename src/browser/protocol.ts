@@ -12,8 +12,9 @@ import { expectShape, foreseen, keyStep, named, typeStep, WAIT_DEFAULT_MS, waitS
 
 /** One tab of the paired Chrome, as the extension lists it to be counted: `url` and `title` are empty, and filled only by
  *  an extension older than this one. `briefy` marks a tab the extension opened for a task —
- *  Briefy works in its own window inside the user's Chrome, and the user's own tabs are only ever "this tab". */
-const tab = z.object({ id: z.number(), url: z.string(), title: z.string(), windowId: z.number(), briefy: z.boolean() });
+ *  Briefy works in its own window inside the user's Chrome, and the user's own tabs are only ever "this tab". `led`: one
+ *  that a page of Briefy's opened under a goal; an older extension says nothing of it. */
+const tab = z.object({ id: z.number(), url: z.string(), title: z.string(), windowId: z.number(), briefy: z.boolean(), led: z.boolean().optional() });
 export type Tab = z.infer<typeof tab>;
 
 /** Where an element is on the page, in CSS pixels of the viewport: what the eye (T6) zooms on and a trusted click

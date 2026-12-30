@@ -72,9 +72,9 @@ const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator' | 'ownContext' 
   return (taskId, { open }) => { const store = toldFor(d, taskId, open === true ? { open } : {}); return { ...storeSeed({ ...store, keepFlow: (f, at) => (d.traced(taskId) ? keptHere(d.store, d.repo) : d.store).keepFlow(f, at) }, d.repo, since), ...learnSeed(d.curator), sites, workflows: workflowsOn({ store, curator: d.curator }), profile: () => dialOf(profile(), { open, here: d.dialledHere() }), log }; };
 };
 
-export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'ownContext' | 'traced' | 'dialledHere'>, profile: () => Profile): Browsers =>
+export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'ownContext' | 'traced' | 'dialledHere'>, profile: () => Profile, own?: BrowsersOptions['own']): Browsers =>
   createBrowsers({
-    bus: d.bus,
+    ...(own === undefined ? {} : { own }), bus: d.bus,
     taskOf: (taskId) => valueOr(d.store.task(taskId), null),
     shotsFor: (taskId) => { const dir = taskShots(taskId); mkdirSync(dir, { recursive: true }); return dir; },
     seed: seedOn(d, profile),

@@ -13,7 +13,7 @@ import { startedOf } from '../core/turn-started.js';
 import type { TurnResult } from './turn.js';
 
 /** Memory and slash turns never touch a model: the curator or a fixed reply answers in microseconds (R1). */
-type Local = { readonly kind: 'memory' | 'command' | 'task' | 'unknown' | 'event'; readonly input: string; /** Who sent it, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** On a turn of news, what each line is about. */ readonly news?: readonly NewsAbout[]; readonly answer: () => Promise<Answer> | Answer };
+type Local = { readonly kind: 'memory' | 'command' | 'task' | 'unknown' | 'event'; readonly input: string; /** The sender's name for the line, where its words are not as typed. */ readonly ref?: string | undefined; /** Who sent it, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** On a turn of news, what each line is about. */ readonly news?: readonly NewsAbout[]; readonly answer: () => Promise<Answer> | Answer };
 
 /** What a local turn answered, in the two words the wire has always had for it. A plain string is an answer;
  *  a `Result` is a command that may have refused (`front-commands.ts Answer`). */
@@ -24,7 +24,7 @@ export const saidIn = (a: Answer): Result<string, string> => (typeof a === 'stri
  *  the bus it uses, not the whole session, so the guarantee is testable on its own (as `settled` already is). */
 export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Local): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
-  o.bus.emit({ ...startedOf({ turnId, kind: l.kind, input: l.input, ...(l.from === undefined ? {} : { from: l.from }) }), ...(l.news === undefined ? {} : { news: [...l.news] }) });
+  if (l.ref !== undefined) o.bus.emit({ type: 'turn.doing', turnId, text: '', before: true, ref: l.ref }); o.bus.emit({ ...startedOf({ turnId, kind: l.kind, input: l.input, ...(l.from === undefined ? {} : { from: l.from }) }), ...(l.news === undefined ? {} : { news: [...l.news] }) });
   const answered = await tryCatch(() => Promise.resolve(l.answer()));
   // **A command that refused is a turn that did not work** (2026-09-22 row 7). The bus has had two words for
   // this all along and only ever used the second for a throw: `turn.delta` is an answer, `turn.error` is one

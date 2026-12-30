@@ -15,7 +15,7 @@ const nameOf = (input: string): string => {
 type Running = { readonly name: string; pressed: boolean };
 type Options = { readonly onStop: (turnId: string) => void; /** Whether the field holds nothing to send. */ readonly empty: () => boolean };
 export type Stop = {
-  /** A turn runs; one known to run already stays as it is. */
+  /** A turn runs, by its line as it stands now; one already pressed stays so. */
   readonly runs: (turnId: string, input: string) => void;
   readonly ended: (turnId: string) => void;
   /** A press that stopped nothing: the button of a turn that still runs can be pressed again. */
@@ -52,7 +52,7 @@ export const installStop = ({ onStop, empty }: Options): Stop => {
   });
   return {
     runs: (turnId, input) => {
-      if (!running.has(turnId)) running.set(turnId, { name: nameOf(input), pressed: false });
+      running.set(turnId, { name: nameOf(input), pressed: running.get(turnId)?.pressed ?? false });
       draw();
     },
     ended: (turnId) => {
