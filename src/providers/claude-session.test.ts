@@ -137,6 +137,20 @@ async function* limited(): AsyncGenerator<Record<string, unknown>> {
 /** Scripts that are the turn's whole reply, with no reply of their own after them. */
 const WHOLE: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { RECORDED: recorded, MEASURED: measured, UNREAD: unread, LIMITED: limited };
 
+type Counters = { readonly inputTokens: number; readonly outputTokens: number; readonly cacheReadInputTokens: number; readonly cacheCreationInputTokens: number };
+const COUNTED_NOTHING: Counters = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+const resultUsage = z.object({ input_tokens: z.number(), output_tokens: z.number(), cache_read_input_tokens: z.number(), cache_creation_input_tokens: z.number() });
+/** A result as the installed CLI gives it, with each model's running counters in `modelUsage`. Where a script gives none,
+ *  the result's own usage is added to its first model's, or to a model of the script's own where it names none; every other
+ *  model it lists counts nothing. Counters a script gives are kept as given. */
+const withTotals = (running: Map<string, Counters>, m: Record<string, unknown>): Record<string, unknown> => {
+  if (m['type'] !== 'result') return m;
+  const usage = resultUsage.parse(m['usage']), listed = z.record(z.string(), z.record(z.string(), z.unknown())).optional().parse(m['modelUsage']) ?? {};
+  const names = Object.keys(listed), main = names[0] ?? 'scripted', before = running.get(main) ?? COUNTED_NOTHING;
+  running.set(main, { inputTokens: before.inputTokens + usage.input_tokens, outputTokens: before.outputTokens + usage.output_tokens, cacheReadInputTokens: before.cacheReadInputTokens + usage.cache_read_input_tokens, cacheCreationInputTokens: before.cacheCreationInputTokens + usage.cache_creation_input_tokens });
+  return { ...m, modelUsage: Object.fromEntries([...new Set([main, ...names])].map((name) => [name, { ...(running.get(name) ?? COUNTED_NOTHING), ...listed[name] }])) };
+};
+
 /** The CLI as the session reads it: each message it is sent answered as the scripts above say. */
 const scripted = (prompt: AsyncIterable<{ readonly message: { readonly content: unknown } }>): ClaudeQuery => {
   const inbox = prompt[Symbol.asyncIterator]();
@@ -166,9 +180,9 @@ const scripted = (prompt: AsyncIterable<{ readonly message: { readonly content: 
       yield resultOf(`reply to ${content}`);
     }
   }
-  const answers = replies();
+  const answers = replies(), running = new Map<string, Counters>();
   const interrupt = (): Promise<void> => Promise.resolve(void (interrupts.n += 1));
-  return lazyClaudeQuery(() => Promise.resolve({ next: async () => (await answers.next()) as IteratorResult<SDKMessage, void>, interrupt, close: () => undefined, setModel: () => Promise.resolve(), applyFlagSettings: () => Promise.resolve() }));
+  return lazyClaudeQuery(() => Promise.resolve({ next: async () => { const got = await answers.next(); return (got.done === true ? got : { ...got, value: withTotals(running, got.value) }) as IteratorResult<SDKMessage, void>; }, interrupt, close: () => undefined, setModel: () => Promise.resolve(), applyFlagSettings: () => Promise.resolve() }));
 };
 
 // The SDK's own query is counted where it is opened, so a path that must not open it shows it did not.
