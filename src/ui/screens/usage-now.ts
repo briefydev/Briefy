@@ -3,7 +3,7 @@
 import { QUOTA } from '../../core/budgets.js';
 import { plural } from '../../core/words.js';
 import { openLimits, WHOLE, type HeardLimit, type Limit, type Meter } from '../../core/meter.js';
-import { limitsDue, unmeasured, type Unmeasured } from '../usage-readings.js';
+import { limitsDue, unmeasured, type Payment, type Unmeasured } from '../usage-readings.js';
 import { ageDue } from '../paint/living.js';
 import { bold, c, p, type Cell } from '../paint/model.js';
 import { cellsWide, clipWords } from '../paint/lay.js';
@@ -82,7 +82,8 @@ const STATES: Readonly<Record<HeardLimit['status'], Pick<Reading, 'said' | 'leve
 const spoken = (u: Unmeasured, now: number): Reading => ({ name: u.name, used: null, ...STATES[u.status], ...(u.resets === null ? {} : { right: resetWords(u.resets, now) }), ...ageNote(u.at, now) });
 
 /** The plan's windows, each as last reported; one row that says so where none was. */
-export const planReadings = (meter: Meter | undefined, heard: readonly HeardLimit[], now: number): readonly Reading[] => {
+/** With no window read, the row is named by what pays: a plan's, or usage where that is not known. */
+export const planReadings = (meter: Meter | undefined, heard: readonly HeardLimit[], now: number, payment: Payment): readonly Reading[] => {
   if (meter !== undefined) limitsDue(meter, now);
   const open = new Set(meter === undefined ? [] : openLimits(meter, now));
   const words = unmeasured(meter, heard, now);
@@ -91,7 +92,7 @@ export const planReadings = (meter: Meter | undefined, heard: readonly HeardLimi
     return words.some((u) => u.name === windowName(l)) ? [] : [{ name: windowName(l), used: null, said: NOT_REPORTED }];
   });
   const all = [...shares, ...words.map((u) => spoken(u, now))];
-  return all.length === 0 ? [{ name: 'Plan', used: null, said: NOT_REPORTED }] : all;
+  return all.length === 0 ? [{ name: payment === 'plan' ? 'Plan' : 'Usage', used: null, said: NOT_REPORTED }] : all;
 };
 
 /** The last 24 hours' billed money against its ceiling; nothing beside the name until the first answer is in. */

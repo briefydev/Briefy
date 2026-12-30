@@ -100,8 +100,8 @@ describe('the card’s rows', () => {
 
   it('a CLI that tells Briefy nothing says so in the bar’s place — never an empty bar', () => {
     const m = cardOf(opened(undefined));
-    expect(read(m)).toContain('Plan | not reported');
-    expect(m?.cells.find((row) => row[0]?.text.startsWith('Plan'))?.some((cell) => cell.text.includes('━'))).toBe(false);
+    expect(read(m)).toContain('Usage | not reported');
+    expect(m?.cells.find((row) => row[0]?.text.startsWith('Usage'))?.some((cell) => cell.text.includes('━'))).toBe(false);
   });
 
   it('a window used up offers the switch, filled — the one way to keep working before it resets', () => {
@@ -317,7 +317,7 @@ describe('an honest work checkpoint', () => {
   it('says not reported for a plan never read and for a window past its reset, and why on the details', () => {
     const page = (meter: Meter, usage: { readonly page?: 'details' } = {}): readonly string[] => { const f = opened(meter); return read(cardOf({ ...f, ui: { ...f.ui, usage: { taskId: '159', ...usage } } })); };
     const past: Meter = { limits: [{ used: 100, resets: NOW, minutes: 300 }] };
-    expect(page({ limits: [], allowanceState: 'awaiting' })).toContain('Plan | not reported');
+    expect(page({ limits: [], allowanceState: 'awaiting' })).toContain('Usage | not reported');
     expect(page(past)).toContain('5-hour | not reported');
     expect(page(past).join('\n')).not.toMatch(/0%|limit reached/u);
     expect(page({ limits: [], allowanceState: 'awaiting' }, { page: 'details' })).toContain('Waiting for the first usage report');
@@ -433,7 +433,7 @@ describe('a focused usage overview', () => {
     expect(said).not.toContain('Recorded in Briefy');
     const other = read(cardOf({ ...frame, live: base.live })).join('\n');
     expect(other).not.toContain('42%');
-    expect(other).toContain('Plan | not reported');
+    expect(other).toContain('Usage | not reported');
   });
 
   it('says the age of an old window alone beside a new one', () => {
@@ -498,7 +498,7 @@ describe('the chat’s plan, as its own CLI said it while it worked', () => {
     expect(from(said([]))).toEqual(['Plan | not reported']);
     expect(from(said([five({ resetsAt: NOW - 1 })]))).toEqual(['Plan | not reported']);
     expect(from(said([five({ utilization: 0.8, resetsAt: NOW - 1 })]))).toEqual(['5-hour | not reported']);
-    expect(from(said([five({ utilization: 0.8 })], { taskId: '159' }))).toEqual(['Plan | not reported']);
+    expect(from(said([five({ utilization: 0.8 })], { taskId: '159' }))).toEqual(['Usage | not reported']);
   });
 });
 

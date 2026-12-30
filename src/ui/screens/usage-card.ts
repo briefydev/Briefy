@@ -202,8 +202,8 @@ const titleOf = (f: FrameInput, a: About): Title => {
 
 /** What is used now: only the model you are on and the plan it runs on. */
 const readingsOf = (f: FrameInput, a: About): readonly Reading[] => {
-  const gone = a.taskId !== null && a.w === null, now = f.live.now;
-  const plan = gone || !hasPlan(paymentOf(f, a)) ? [] : planReadings(allowanceOf(f, a), heardOf(f, a), now);
+  const gone = a.taskId !== null && a.w === null, now = f.live.now, payment = paymentOf(f, a);
+  const plan = gone || !hasPlan(payment) ? [] : planReadings(allowanceOf(f, a), heardOf(f, a), now, payment);
   return [...(gone ? [] : [contextReading(a.w === null ? f.status.ctx : workerFill(a.w))]), ...plan, dayReading(f.extra.day)];
 };
 
