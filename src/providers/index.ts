@@ -154,12 +154,12 @@ export const paysFor = (adapter: string): string => inWords(OWN[adapter]?.paid ?
 export const YOUR_KEY = 'your API key';
 /** A key or token kept for one CLI's agents (`/drive login`): not every one is an API key. */
 export const AGENTS_KEY = 'the key you gave its agents';
-const API_WORD = 'API key', PLAN_WORD = 'plan';
+const API_WORD = 'API key', PLAN_WORD = 'plan', UNREPORTED = 'billing not reported';
 /** The short word a face or a picker row wears for what pays, in a sentence's words. */
 const inWords = (paid: string): string => {
   if (paid === KEY_WORD || paid === API_WORD) return YOUR_KEY;
   if (paid === PLAN_WORD) return 'your plan';
-  return paid === '' || paid === 'this machine' ? paid : `your ${paid} plan`;
+  return paid === '' || paid === 'this machine' || paid === UNREPORTED ? paid : `your ${paid} plan`;
 };
 /** What pays, beside one of several choices: said also where it is not known. */
 export const paidSaid = (pays = ''): string => (pays === '' ? 'what pays is not known here' : pays);
@@ -172,7 +172,7 @@ export const workerKeyNote = (identity = ''): string => keyNote(paysFor(identity
 export const frontPaid = (c: { readonly id: string; readonly quota: Billing }, login?: Pick<CliLogin, 'billing'>): string => {
   if (paidByKey({ quota: c.quota, login })) return API_WORD;
   if (c.quota === 'local') return 'this machine';
-  if (login !== undefined && login.billing !== 'plan') return 'billing not reported';
+  if (login !== undefined && login.billing !== 'plan') return UNREPORTED;
   if (c.id.startsWith('claude-session:')) return PLAN_WORDS[sessionPlanNow() ?? ''] ?? 'plan';
   return /^(?:codex-thread|codex-native-thread):/u.test(c.id) ? 'ChatGPT' : PLAN_WORD;
 };

@@ -145,8 +145,8 @@ const selectingFront = async (o: Selection, next: Candidate, opts?: SelectOption
 };
 
 /** A row picked by its name is answered with what pays for it, which the name alone does not say; one on a key always is. */
-const pickedSaid = (said: Result<string, string>, next: Candidate, word: string, logins?: SignIns): Result<string, string> =>
-  said.ok && (next.id !== word || next.quota === 'api') ? ok(`${said.value} · paid by ${frontPays(next, signInOf(logins, next.id))}`) : said;
+const pickedSaid = (said: Result<string, string>, next: Candidate, word: string, logins?: () => SignIns): Result<string, string> =>
+  said.ok && (next.id !== word || next.quota === 'api') ? ok(`${said.value} · paid by ${frontPays(next, signInOf(logins?.(), next.id))}`) : said;
 
 export const selectFront = (o: Selection, word: string, opts?: SelectOptions): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
@@ -154,7 +154,7 @@ export const selectFront = (o: Selection, word: string, opts?: SelectOptions): P
   if (next === undefined) return Promise.resolve(err(tasksOnly(word, o.available()) ?? `No chat model named ${word}`));
   if (others.length > 0) return Promise.resolve(err(severalCalled(word, [next, ...others], undefined, o.logins?.())));
   let durable = false;
-  const done = selectingFront({ ...o, keep: async (chosen) => { await o.keep(chosen); durable = true; } }, next, opts).then((said) => pickedSaid(said, next, word, o.logins?.()));
+  const done = selectingFront({ ...o, keep: async (chosen) => { await o.keep(chosen); durable = true; } }, next, opts).then((said) => pickedSaid(said, next, word, o.logins));
   selections.set(o.keep, { id: next.id, done, durable: () => durable });
   return done;
 };
