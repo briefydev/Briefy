@@ -13,7 +13,9 @@ export const requestOf = (f: Fact): Request | null => (f.kind === 'network' && f
 /** A fact as the validator reads it; one of a frame's says the frame first. */
 export const factSaid = (f: Fact, frame?: number): string => `${frame === undefined ? '' : `f${String(frame)}: `}${factWords(f)}`;
 /** A page's own dialog as the validator reads it; a native box (T40) is `nativeSaid`'s. */
-const dialogSaid = (d: Extract<Fact, { kind: 'dialog' }>['data']): string => (d.native === true ? nativeSaid(d) : d.open ? `dialog opened: "${d.text}"` : 'dialog closed');
+const dialogSaid = (d: Extract<Fact, { kind: 'dialog' }>['data']): string => (d.native === true ? nativeSaid(d) : d.open ? `dialog opened: "${d.text}${d.cut === undefined ? '' : '…'}"${countSaid(d.cut)}` : 'dialog closed');
+/** What a page's cut text left out, said after it. */
+const countSaid = (cut: number | undefined): string => (cut === undefined ? '' : ` (+${String(cut)} characters)`);
 type HandFact = Extract<Fact, { kind: 'said' | 'opened' | 'download' }>;
 const isHandFact = (f: Fact): f is HandFact => f.kind === 'said' || f.kind === 'opened' || f.kind === 'download';
 const factWords = (f: Fact): string => (isHandFact(f) ? handsSaid(f) : pageFactWords(f));
@@ -30,7 +32,7 @@ const pageFactWords = (f: Exclude<Fact, HandFact>): string => {
     case 'count':
       return `count ${f.data.selector} = ${String(f.data.n)}`;
     case 'console':
-      return `console ${f.data.level}: ${f.data.text}`;
+      return `console ${f.data.level}: ${f.data.text}${f.data.cut === undefined ? '' : '…'}${countSaid(f.data.cut)}`;
     case 'network':
       return `${f.data.status === STATUS_FAILED ? 'request failed' : String(f.data.status)} ${f.data.url}`;
   }

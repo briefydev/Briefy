@@ -58,9 +58,14 @@ export const installFacts = (idleMs: number, settleMs: number, alone?: 'alone'):
   const post = (fact: Fact): void => {
     tell({ briefy: 'fact', fact });
   };
-  const short = (s: string): string => s.replace(/\s+/gu, ' ').trim().slice(0, TEXT_MAX);
+  /** The words cut to `TEXT_MAX`, and beside them how many code points the cut left out, so a reader can say so;
+   *  the text stays as a kept recording holds it. */
+  const short = (s: string): { readonly text: string; readonly cut?: number } => {
+    const all = s.replace(/\s+/gu, ' ').trim(), cut = all.length > TEXT_MAX ? Array.from(all.slice(TEXT_MAX)).length : 0;
+    return cut > 0 ? { text: all.slice(0, TEXT_MAX), cut } : { text: all };
+  };
   /** The words under an element, text node by text node: "Are you sure? Yes No", whatever the markup put between. */
-  const wordsOf = (el: Element): string => {
+  const wordsOf = (el: Element): ReturnType<typeof short> => {
     const parts: string[] = [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) parts.push(n.nodeValue ?? '');
@@ -94,11 +99,12 @@ export const installFacts = (idleMs: number, settleMs: number, alone?: 'alone'):
 
   const dialogs = (): void => {
     const open = [...document.querySelectorAll(DIALOGS)].find((d) => d instanceof HTMLElement && d.checkVisibility());
-    const text = open === undefined ? '' : wordsOf(open);
-    const now = open === undefined ? '' : `open:${text}`;
+    const words = open === undefined ? { text: '' } : wordsOf(open);
+    // The words alone decide whether this is news: a count that moves past the cut posts nothing more.
+    const now = open === undefined ? '' : `open:${words.text}`;
     if (now === dialogSaid) return;
     dialogSaid = now;
-    post({ kind: 'dialog', data: { open: open !== undefined, text } });
+    post({ kind: 'dialog', data: { open: open !== undefined, ...words } });
   };
 
   /** Once: after the next frame, or after `settleMs` when no frame is being drawn. */
@@ -235,15 +241,15 @@ export const installFacts = (idleMs: number, settleMs: number, alone?: 'alone'):
     const original: unknown = Reflect.get(console, level);
     if (typeof original !== 'function') continue;
     Reflect.set(console, level, (...args: unknown[]): void => {
-      post({ kind: 'console', data: { level, text: short(args.map(String).join(' ')) } });
+      post({ kind: 'console', data: { level, ...short(args.map(String).join(' ')) } });
       Reflect.apply(original, console, args);
     });
   }
   window.addEventListener('error', (e) => {
-    post({ kind: 'console', data: { level: 'error', text: short(e.message) } });
+    post({ kind: 'console', data: { level: 'error', ...short(e.message) } });
   });
   window.addEventListener('unhandledrejection', (e) => {
-    post({ kind: 'console', data: { level: 'error', text: short(String(e.reason)) } });
+    post({ kind: 'console', data: { level: 'error', ...short(String(e.reason)) } });
   });
 
   /** `watch`: the selectors whose counts are facts from here — the mirror relays the ask, a step program (T5) makes it. */
