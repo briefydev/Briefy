@@ -1012,14 +1012,17 @@ describe('the repo’s explicit CLI chat choice', () => {
     const requests: ChatRequest[] = [];
     const [first, second] = ['openai-api:gpt-5.6-luna', 'openai-api:gpt-5-nano'] as const;
     vi.spyOn(providers, 'candidates').mockReturnValue([first, second].map((id) => ({ ...offlineCandidate(), id, model: 'test-model', open: () => model(requests), sealed: null, signIn: { command: 'vendor', args: ['login'] } })));
-    const asked: string[] = [];
-    const answers = (c: providers.Candidate): Promise<Result<number, string>> => { asked.push(c.id); return Promise.resolve(c.id === second ? err('Not logged in · Please run /login') : ok(5)); };
+    const asked: string[] = [], bothAsked = Promise.withResolvers<undefined>();
+    const answers = (c: providers.Candidate): Promise<Result<number, string>> => { asked.push(c.id); return bothAsked.promise.then(() => (c.id === second ? err('Not logged in · Please run /login') : ok(5))); };
     const { front, h } = picking(first, answers);
     // Read when the answer fails, and matched by the sign-in command: `first` is the row whose CLI the status names.
     const status = vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValueOnce({ [first]: { signedIn: true, billing: 'plan', plan: null } }).mockResolvedValueOnce({ [first]: { signedIn: false, billing: null, plan: null } });
     // The pick answers at once, before the model has (2026-12-13: switching was "very laggy"); what it said follows.
     const unanswered = (): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
-    expect(await front.select(second)).toEqual(ok('Chat model is now test-model'));
+    // Two clients can pick the row at once: its failure is one line.
+    expect(await Promise.all([front.select(second), front.select(second)])).toContainEqual(ok('Chat model is now test-model'));
+    expect(asked).toEqual([second, second]);
+    bothAsked.resolve(undefined);
     await vi.waitFor(() => { expect(unanswered()).toEqual(['test-model did not answer: Not logged in · Please run /login']); }, { timeout: HANG_MS });
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toEqual([]);
     expect(await front.select(second)).toEqual(ok('Chat model: test-model'));
@@ -1029,7 +1032,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(front.candidate).toBe(second);
     expect(await front.select(first, { fresh: true })).toEqual(ok('Chat model is now test-model'));
     expect(h.seen.filter((e) => e.type === 'login.lapsed')).toHaveLength(1);
-    expect(asked).toEqual([second, second, first]);
+    expect(asked).toEqual([second, second, second, first]);
     expect(status).toHaveBeenCalledTimes(2);
     expect(requests).toEqual([]);
     // A server `/model add` wrote that did not answer is a failed line, not an answer (`briefy say` exited 0 on it).

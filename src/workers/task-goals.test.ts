@@ -68,7 +68,7 @@ it('a worker on a key or another CLI plans its goals in its own turns, as before
 });
 
 it('a goal in a browser with an older extension goes on in the worker’s own turns, with nothing asked of the browser before', async () => {
-  const older: Connection = { browser: 'Brave', started: undefined, woke: undefined, acts: false, downloads: false, origin: '', build: undefined, reload: () => undefined, panels: () => 0, ours: [] }, converse = vi.fn(scripted([]));
+  const older: Connection = { browser: 'Brave', started: undefined, woke: undefined, acts: false, downloads: false, origin: '', build: undefined, reload: () => undefined, panels: () => 0, ours: [], open: [] }, converse = vi.fn(scripted([]));
   const ask = vi.fn(() => Promise.resolve(err('no page here'))), before: number[] = [];
   const spy = vi.spyOn(backends, 'backendFor').mockReturnValue({ ask, onFact: () => () => undefined, older: () => Promise.resolve(ok(older)) });
   onTestFinished(() => { spy.mockRestore(); });

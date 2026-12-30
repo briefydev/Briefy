@@ -605,6 +605,19 @@ describe('the model of a chat on the installed Codex', () => {
     await c.provider.close();
   });
 
+  it('names the way to another model where a pick’s check is refused on one the sign-in does not list, and there alone', async () => {
+    world.models = LISTED;
+    world.refuses.set(`${OTHER} turn/start`, 'no such model');
+    const said: unknown[] = [];
+    for (const model of ['gpt-gone', 'gpt-big']) {
+      world.config = { model, features: {} };
+      const door = codexChat({ prefix: '', cwd: await tempDir(), tools: [], dispatch: () => Promise.resolve(ok({})) }, BIN).proof();
+      for await (const e of door.stream({ model: 'default', prefix: '', messages: [{ role: 'user', content: 'ok?' }], tools: [], maxOutputTokens: 16, effort: 'none' })) if (e.type === 'error') said.push(e.message);
+      await door.close();
+    }
+    expect(said).toEqual([expect.stringMatching(/no such model — choose one with \/model$/u), expect.stringMatching(/no such model$/u)]);
+  });
+
   it('says which model answered, and says so of the pick', async () => {
     world.models = LISTED;
     const c = await chat(), of = (events: readonly StreamEvent[]) => events.flatMap((e) => (e.type === 'done' ? [e.reading?.asked ?? e.reading?.model] : []));

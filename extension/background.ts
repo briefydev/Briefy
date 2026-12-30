@@ -17,7 +17,7 @@ import { watchDialogs } from './dialogs.js';
 import { handle, watchCommits, welcomed } from './pages.js';
 import { isWorked, opened, restAll, savedFrom } from './working.js';
 import { watchDownloads, watchOpened } from './opened.js';
-import { adoptTabs, answersTabs, isMine, keepFor } from './tabs.js';
+import { adoptTabs, answersTabs, isLedAtWork, isMine, keepFor } from './tabs.js';
 import { browserName, hasDownloads } from './can.js';
 import { installRecording, record } from './recording.js';
 import { dropEarlier, watchTrusted } from './trusted.js';
@@ -72,7 +72,7 @@ const isBox = (v: unknown): v is Box => isRecord(v) && typeof v['x'] === 'number
 
 /** The open tabs, to be counted: no address or title goes with them. Briefy asks a tab it works in for those, and they
  *  are empty here, not absent, for an older Briefy that drops a message without them. */
-const tabsNow = async (): Promise<Tab[]> => (await chrome.tabs.query({})).map((t) => ({ id: t.id ?? NO_TAB, url: '', title: '', windowId: t.windowId, briefy: isMine(t.id ?? NO_TAB) }));
+const tabsNow = async (): Promise<Tab[]> => (await chrome.tabs.query({})).map(({ id = NO_TAB, windowId }) => ({ id, url: '', title: '', windowId, briefy: isMine(id), ...(isLedAtWork(id) ? { led: true } : {}) }));
 
 const pairedOf = (got: unknown): Paired | null => {
   if (!isRecord(got)) return null;

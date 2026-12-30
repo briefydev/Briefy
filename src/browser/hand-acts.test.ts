@@ -9,7 +9,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { dropAct, pasteAct, pointerAct, uploadAct, type Debug } from './hand-acts.js';
 import { chordOf, keysAct } from './hand-keys.js';
 import { runHand, type HandDeps } from './hand-run.js';
-import { handSaid, handStep } from './hand-steps.js';
+import { handSaid, handStep, type HandStep } from './hand-steps.js';
 import { CDP_DOMAINS } from './protocol.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { onStand } from '../evals/browser-stand.js';
@@ -30,7 +30,7 @@ const recorder = (o: { readonly results?: Record<string, Record<string, unknown>
   return { debug, sent };
 };
 /** Hands no act here may use. */
-const UNASKED: Pick<HandDeps, 'code' | 'find' | 'picture'> = { find: () => Promise.reject(new Error('nothing is looked for')), code: () => Promise.reject(new Error('no code is run')), picture: () => Promise.reject(new Error('no picture is asked for')) };
+const UNASKED: Pick<HandDeps, 'code' | 'find' | 'picture' | 'shown'> = { shown: () => Promise.resolve({ w: 800, h: 600 }), find: () => Promise.reject(new Error('nothing is looked for')), code: () => Promise.reject(new Error('no code is run')), picture: () => Promise.reject(new Error('no picture is asked for')) };
 /** Every command of a pointer carried from one of the page's own draggables, the browser handing its drag over (`events`) or not. */
 const fromDraggable = async (events: Record<string, Record<string, unknown> | null>): Promise<readonly Sent[]> => {
   const r = recorder({ results: { 'Runtime.evaluate': { result: { value: true } } }, events });
@@ -224,6 +224,20 @@ describe('the browser\'s own hands', () => {
     expect(relative.ok ? '' : relative.error).toBe('cv.pdf: a file is named by its full path');
     const stale = await runHand(deps, { step: 'drag', ref: 'e9', to: { x: 1, y: 1 } });
     expect(stale.ok ? '' : stale.error).toBe('e9 is stale: the page no longer has it');
+  });
+
+  it('presses nothing at a point outside the shown part of the page and says how large that part is, but lets a drag end there', async () => {
+    const r = recorder();
+    const deps: HandDeps = { debug: r.debug, boxes: () => Promise.reject(new Error('no box is asked for')), scroll: () => Promise.resolve(), mac: true, ...UNASKED, shown: () => Promise.resolve({ w: 756, h: 356 }) };
+    const low = { x: 174, y: 405 };
+    const steps: readonly HandStep[] = [{ step: 'pointer', path: [low] }, { step: 'drag', ...low, to: { x: 174, y: 100 } }, { step: 'paste', ...low, text: 'a' }];
+    for (const step of steps) {
+      const got = await runHand(deps, step);
+      expect(got.ok ? '' : got.error).toMatch(/^the point 174,405 is outside the shown part of the page, which is 756 wide and 356 high, so nothing was sent\./u);
+    }
+    expect(r.sent).toEqual([]);
+    expect((await runHand(deps, { step: 'drag', x: 174, y: 355, to: low })).ok).toBe(true);
+    expect(r.sent.at(-1)?.params).toMatchObject({ type: 'mouseReleased', ...low });
   });
 
   it('never reads into a page what the jail keeps from a worker: Briefy\'s own home, a key, a login, your documents — not through a link either', async () => {
