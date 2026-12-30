@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composerKey, escStops, historyOf, isClearLine, onFirstRow, onLastRow, type Composer, type EscState } from '../../extension/panel-keys.js';
+import { composerKey, escStops, historyOf, isClearLine, onFirstRow, onLastRow, rowsAround, type Composer, type EscState } from '../../extension/panel-keys.js';
 
 const QUIET: EscState = { running: true, composing: false, listOpen: false, askOpen: false };
 const KEY = { isComposing: false, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false };
@@ -76,5 +76,33 @@ describe('the side panel composer’s own keys', () => {
       expect([composerKey(c, { ...KEY, ...held, key: 'ArrowUp' }), composerKey(c, { ...KEY, ...held, key: 'ArrowDown' }), field.text]).toEqual([false, false, 'second']);
     }
     expect([composerKey(c, { ...KEY, key: 'ArrowUp' }), field.text]).toEqual([true, 'first']);
+  });
+
+  it('moves inside a line that wraps before it walks: up only from the first row as drawn, down only from the last', () => {
+    const h = historyOf(() => ['short', 'a long line that wraps']), long = 'a long line that wraps';
+    expect(h.arrow(-1, { text: '', caret: 0 })).toBe(long);
+    // A row above the caret: the arrow is the field's, and the walk still stands.
+    expect([h.arrow(-1, { text: long, caret: long.length, above: true, below: false }), h.arrow(1, { text: long, caret: 0, above: false, below: true })]).toEqual([null, null]);
+    expect(h.arrow(-1, { text: long, caret: 0, above: false, below: true })).toBe('short');
+    expect(h.arrow(1, { text: 'short', caret: 5, above: false, below: false })).toBe(long);
+    expect(h.arrow(1, { text: long, caret: long.length, above: true, below: false })).toBe('');
+  });
+
+  it('decides by the line breaks alone where the rows as drawn were not measured', () => {
+    expect([onFirstRow({ text: 'one two', caret: 7 }), onLastRow({ text: 'one two', caret: 0 })]).toEqual([true, true]);
+    expect([onFirstRow({ text: 'one two', caret: 7, above: true }), onLastRow({ text: 'one two', caret: 0, below: true })]).toEqual([false, false]);
+    expect([onFirstRow({ text: 'a\nb', caret: 3, above: false }), onLastRow({ text: 'a\nb', caret: 0, below: false })]).toEqual([false, false]);
+  });
+
+  it('tells a drawn row above or below the caret only where one is surely there', () => {
+    const none = { before: null, after: null };
+    // One row, or the caret at an end: the field's own count says it, with nothing beside the caret measured.
+    expect([rowsAround(4, 9, { rows: 1, ...none }), rowsAround(9, 9, { rows: 3, ...none }), rowsAround(0, 9, { rows: 3, ...none })]).toEqual([{ above: false, below: false }, { above: true, below: false }, { above: false, below: true }]);
+    // Inside a line of three rows: by the rows of the characters beside the caret.
+    expect([rowsAround(4, 30, { rows: 3, before: 1, after: 1 }), rowsAround(4, 30, { rows: 3, before: 0, after: 0 }), rowsAround(25, 30, { rows: 3, before: 2, after: 2 })]).toEqual([{ above: true, below: true }, { above: false, below: true }, { above: true, below: false }]);
+    // At a soft wrap the caret may be drawn on either row, so neither counts against the walk.
+    expect(rowsAround(10, 20, { rows: 2, before: 0, after: 1 })).toEqual({ above: false, below: false });
+    // Nothing measured, or a count that is no count, says nothing.
+    expect([rowsAround(4, 30, { rows: 3, ...none }), rowsAround(4, 30, null), rowsAround(9, 9, { rows: 0, ...none }), rowsAround(9, 9, { rows: Number.NaN, ...none })]).toEqual([{}, {}, {}, {}]);
   });
 });

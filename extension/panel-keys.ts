@@ -9,11 +9,34 @@ export type EscState = { readonly running: boolean; readonly composing: boolean;
 /** Esc stops the answer under way, the words in the field kept, where nothing else takes it. */
 export const escStops = (s: EscState): boolean => s.running && !s.composing && !s.listOpen && !s.askOpen;
 
-/** The field's words and where the caret stands in them. */
-export type Field = { readonly text: string; readonly caret: number };
-/** Whether the caret stands on the text's first row, or its last, by the line breaks in it. */
-export const onFirstRow = (f: Field): boolean => !f.text.slice(0, f.caret).includes('\n');
-export const onLastRow = (f: Field): boolean => !f.text.slice(f.caret).includes('\n');
+/** The field's words and where the caret stands in them; `above` and `below`, where the page could measure them, say
+ *  whether a row as drawn stands above or below the caret, a line that wraps included. */
+export type Field = { readonly text: string; readonly caret: number; readonly above?: boolean; readonly below?: boolean };
+/** Whether the caret stands on the field's first row, or its last: by the line breaks in the text, and by the rows as
+ *  drawn where they were measured. */
+export const onFirstRow = (f: Field): boolean => !f.text.slice(0, f.caret).includes('\n') && f.above !== true;
+export const onLastRow = (f: Field): boolean => !f.text.slice(f.caret).includes('\n') && f.below !== true;
+
+/** The rows the field draws: how many, and the row of the character just before the caret and just after it, null where
+ *  they were not measured. */
+export type Drawn = { readonly rows: number; readonly before: number | null; readonly after: number | null };
+const aboveOf = (caret: number, length: number, before: number | null): boolean | undefined => {
+  if (caret === 0 || caret === length) return caret !== 0;
+  return before === null ? undefined : before > 0;
+};
+const belowOf = (caret: number, length: number, after: number | null, last: number): boolean | undefined => {
+  if (caret === 0 || caret === length) return caret !== length;
+  return after === null ? undefined : after < last;
+};
+/** Whether a drawn row stands above or below the caret. A caret at a soft wrap is drawn at one row's end or the next
+ *  one's start, and the page cannot tell which, so a row counts only where the character beside the caret is on it:
+ *  whichever way it is drawn, the arrow refused there has a row to move to. Nothing measured says nothing. */
+export const rowsAround = (caret: number, length: number, d: Drawn | null): Pick<Field, 'above' | 'below'> => {
+  if (d === null || !Number.isInteger(d.rows) || d.rows < 1) return {};
+  if (d.rows === 1) return { above: false, below: false };
+  const above = aboveOf(caret, length, d.before), below = belowOf(caret, length, d.after, d.rows - 1);
+  return { ...(above === undefined ? {} : { above }), ...(below === undefined ? {} : { below }) };
+};
 
 /** The lines typed earlier, walked with the arrows: up to older ones from the first row, down to newer ones from the last.
  *  A walk begins only on an empty field, so it never goes over words being written, and ends when the field is edited,
@@ -65,7 +88,7 @@ export const composerKey = (c: Composer, e: Key): boolean => {
     c.stop();
     return true;
   }
-  const by = plainArrow(e), field = c.field(), recalled = by === undefined || field === null ? null : c.history.arrow(by, field);
+  const by = plainArrow(e), field = by === undefined ? null : c.field(), recalled = by === undefined || field === null ? null : c.history.arrow(by, field);
   if (recalled === null) return false;
   c.put(recalled);
   return true;
