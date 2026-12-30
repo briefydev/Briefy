@@ -5,6 +5,7 @@ import type { Stamped } from '../core/events.js';
 import { frontListResult, settingsView, type FrontListResult } from '../core/rpc.js';
 import { asEffort, OWN_EFFORT, type Effort } from '../harness/effort.js';
 import { listedOn } from '../providers/acp-effort.js';
+import { paidByKey } from '../providers/keys.js';
 import type { Client } from '../ui/client.js';
 import { capital } from '../ui/doing-words.js';
 import { cliRowOf, groupOf, rideOf, rowName } from '../ui/screens/model-words.js';
@@ -16,10 +17,8 @@ type Models = Extract<ToPanel, { type: 'models' }>;
 /** The panel starts no sign-in, so such a row says where one is made. */
 const SIGN_IN = 'sign in from the terminal';
 const LOCAL = 'Local';
-/** A key of yours pays, or an installed CLI that is signed in with one. */
-const billed = (f: FrontListResult['fronts'][number]): boolean => f.quota === 'api' || f.login?.billing === 'api';
 /** What a row shows, or its agent does, before it is pressed. */
-const marksOf = (f: FrontListResult['fronts'][number]): Pick<PanelModel, 'apart' | 'billed' | 'ownEffort'> => ({ ...(f.apart === undefined ? {} : { apart: f.apart }), ...(billed(f) ? { billed: true } : {}), ...(listedOn(f.id)?.length === 0 ? { ownEffort: true } : {}) });
+const marksOf = (f: FrontListResult['fronts'][number]): Pick<PanelModel, 'apart' | 'billed' | 'ownEffort'> => ({ ...(f.apart === undefined ? {} : { apart: f.apart }), ...(paidByKey(f) ? { billed: true } : {}), ...(listedOn(f.id)?.length === 0 ? { ownEffort: true } : {}) });
 
 /** Every row the chat can be on; one that only runs tasks is not the chat's. */
 export const modelsOf = ({ fronts }: Pick<FrontListResult, 'fronts'>): PanelModel[] => fronts.filter((f) => f.taskOnly === undefined).map((f, _i, chats) => {

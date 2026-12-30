@@ -484,6 +484,18 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await front.run('/status')).split('\n')[1]).toMatch(/^Chat: .+ · Tasks: qwen3:8b$/u);
   });
 
+  it('says in /models that a CLI signed in with an API key bills the key, its models too, never its plan', async () => {
+    vi.spyOn(bins, 'onPathAsync').mockImplementation((name) => Promise.resolve(`/installed/${name}`));
+    vi.spyOn(bins, 'cliInstallation').mockReturnValue({ binary: () => '/installed/codex', ready: () => Promise.resolve() });
+    vi.spyOn(bins.planInstallation, 'binary').mockReturnValue('/installed/plan');
+    vi.spyOn(bins.planInstallation, 'ready').mockResolvedValue(undefined);
+    vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValue({ 'codex-native-thread:cli': { signedIn: true, billing: 'api', plan: null } });
+    vi.spyOn(providers, 'candidates').mockReturnValue(['codex-native-thread:cli', 'codex-native-thread:gpt-6-luna'].map((id): providers.Candidate => ({ ...offlineCandidate(), id, quota: 'plan' })));
+    const { front } = chat(liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), '/a');
+    const rows = turnText(await front.run('/models')).split('\n').filter((line) => line.includes('codex-native-thread:'));
+    expect(rows.map((line) => line.slice(line.indexOf('cost: ')))).toEqual(['cost: ? · on your API key', 'cost: ? · on your API key']);
+  });
+
   it('hides the supervisor and refuses to change its five saved folder choices', async () => {
     const id = 'openai-api:chat';
     const supervisor = 'openai-api:supervisor';
