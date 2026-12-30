@@ -13,6 +13,8 @@ import { CUT_OFF, type Off } from '../core/cut-off.js';
 import { oneAtATime } from '../core/serialize.js';
 import * as config from '../core/config.js';
 import { listFiles } from '../core/files.js';
+import { phoneWords } from '../core/phone-words.js';
+import { isObject } from '../core/schema.js';
 import { describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import type { Stamped } from '../core/events.js';
@@ -409,6 +411,20 @@ describe('the person’s own terminal, connected', () => {
     const several = b.asker.ask('which checks?', ['lint', 'types'], { kind: 'question', several: true });
     expect(await send({ answer: 'types', picked: ['lint'] })).toEqual(ok(true));
     expect(await several).toBe('lint');
+    await b.stop();
+  });
+
+  it('takes an answer a phone was shown as the option it is, where the option holds a key the terminal names', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), shown: unknown[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'question.asked') shown.push(phoneWords(e)); });
+    const options = ['stop it with ^Q', '/merge 3 lands it on main'];
+    const asked = b.asker.ask('which?', options, { kind: 'question' });
+    await vi.waitFor(() => { expect(shown).toHaveLength(1); });
+    const [card] = shown;
+    expect(card).toMatchObject({ text: 'which?', options });
+    const sent = isObject(card) && Array.isArray(card['options']) ? String(card['options'][0]) : '';
+    expect(await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: sent })).toEqual(ok(true));
+    expect(await asked).toBe(options[0]);
     await b.stop();
   });
 
