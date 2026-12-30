@@ -62,6 +62,8 @@ describe('this chat by model', () => {
     expect(cost([row({ path: 'plan:b', listUsd: 0.002 })])).toBe('≈<$0.01');
     expect(cost([row({ mine: false, costUsd: 1 }), row({ mine: false, path: 'plan:b', listUsd: 1.5 })])).toBe('$1.00 · ≈$1.50');
     expect(cost([row({ costUsd: 1, listUsd: 1 })])).toBe('$1.00');
+    // A plan path's turns that booked money were billed: their amount, and no estimate of the same tokens beside it.
+    expect(cost([row({ path: 'plan:b', costUsd: 1, listUsd: 1.5 })])).toBe('$1.00');
   });
 
   it('gives plan work no amount where its model has no price or its count is not whole', () => {

@@ -212,10 +212,10 @@ describe('modelsOf', () => {
     expect(modelsOf({ fronts: twins }).map((m) => [m.name, m.apart])).toEqual([['big-1', 'fast'], ['big-1', 'fast off']]);
   });
 
-  it('marks what is paid by use, an installed CLI on a key among it, and a CLI that offers no effort', () => {
+  it('marks what is paid by use, an installed CLI on a key and its models among it, and a CLI that offers no effort', () => {
     vi.spyOn(listed, 'listedOn').mockImplementation((id) => (id === 'acp:cursor' ? [] : undefined));
     const fronts = modelList('acme:cli').fronts.map((f) => (f.id === 'acme:cli' ? { ...f, login: { signedIn: true, billing: 'api' as const, plan: null } } : f)), models = modelsOf({ fronts });
-    expect(models.filter((m) => m.billed === true).map((m) => m.id)).toEqual(['acme:cli', 'openai:gpt-b']);
+    expect(models.filter((m) => m.billed === true).map((m) => m.id)).toEqual(['acme:cli', 'acme:big-1', 'openai:gpt-b']);
     expect(models.filter((m) => m.ownEffort === true).map((m) => m.id)).toEqual(['acp:cursor']);
     vi.restoreAllMocks();
   });

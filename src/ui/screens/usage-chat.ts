@@ -24,7 +24,8 @@ const nameOf = (f: FrameInput, r: ChatModelRow): string => {
   return [on?.model === r.model ? on.short : undefined, r.model, r.path].find((name) => name !== undefined && name !== '') ?? '';
 };
 
-const onPlan = (f: FrameInput, r: ChatModelRow): boolean => frontOf(f, r.path)?.quota === 'plan';
+/** Plan work, from the row itself: today's sign-in does not say how past turns were paid, and one that booked money was billed. */
+const onPlan = (f: FrameInput, r: ChatModelRow): boolean => frontOf(f, r.path)?.quota === 'plan' && r.costUsd === 0;
 
 /** What plan work's tokens cost at API prices, marked as the estimate it is; null for no plan work. */
 const estimateOf = (f: FrameInput, rows: readonly ChatModelRow[]): string | null => {

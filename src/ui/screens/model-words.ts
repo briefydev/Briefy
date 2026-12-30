@@ -4,6 +4,7 @@ import type { Role } from '../../core/roles.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import { shortOf, shortOfIdentity } from '../../providers/models.js';
 import { windowWord } from '../../providers/local-window.js';
+import { paidByKey } from '../../providers/keys.js';
 
 type Front = FrontListResult['fronts'][number];
 type RoleRow = FrontListResult['roles'][number];
@@ -62,6 +63,11 @@ export const cliRowOf = (id: string): string => {
   const [family = '', name = ''] = id.split(':');
   return family === 'acp' ? `${family}:${name}` : `${family}:cli`;
 };
+
+/** A row's sign-in: its own, or that of the installed CLI it runs on. */
+export const loginOf = (x: Front, fronts: readonly Front[]): Front['login'] => x.login ?? fronts.find((f) => f.id === cliRowOf(x.id))?.login;
+/** A key pays the row: one of yours, or the one its installed CLI is signed in with. */
+export const keyPaid = (x: Front, fronts: readonly Front[]): boolean => paidByKey({ quota: x.quota, login: loginOf(x, fronts) });
 
 /** The picker's heading for a row: your installed CLIs, then each one's models under its own name — so no row repeats
  *  `installed CLI` or `own login` after its own. Task-only models say what pays: the same CLI's models can stand beside
