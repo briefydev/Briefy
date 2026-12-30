@@ -154,7 +154,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
    *  moved, how many facts had arrived. What a *later* failure is read against — a click is never judged on
    *  its own, because a page that answers a press in three hundred milliseconds looks exactly like a page
    *  that refused it in one, and pressing again for real would be a second press nobody asked for. */
-  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number; /** Nothing pressed: made for real with no failure after it. */ readonly over?: true } | null = null;
+  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number; /** Nothing pressed: made for real with no failure after it. */ readonly over?: true } | null = null, acted = -1, actedBefore = -1;
   /** The facts that are a page's answer to something: an `idle` or a `loaded` says only that nothing is. */
   const answered = (): number => facts.filter((f) => f.kind !== 'idle' && f.kind !== 'loaded').length;
   /** Everything the page has changed since the runner was installed: one observer, counted, so a click can be
@@ -195,9 +195,11 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     return el !== null && editable(el) && (typing()?.inDialog(el) ?? null) !== null ? null : first;
   };
 
-  /** The click or hover right before the end or the failure. With no failure only a hover is asked about: a second one
-   *  presses nothing twice. A covered element explains its own failure, so the click before it is not made again. */
-  const pressBefore = (error: string, done: number): typeof lastPress => (lastPress?.index === done - 1 && !error.includes(COVERED) && (error !== '' || lastPress.over === true) ? lastPress : null);
+  /** The click right before the failure, or the hover that is the last step done that acted (`acted`, or the one before
+   *  it where the step that failed acted): waits and checks after it leave the pointer where it was, so a menu only a real
+   *  pointer opens is still the hover's to open. With no failure only a hover is asked about: a second one presses nothing
+   *  twice. A covered element explains its own failure, so the click before it is not made again. */
+  const pressBefore = (error: string, done: number): typeof lastPress => (lastPress !== null && !error.includes(COVERED) && ((lastPress.over === true && lastPress.index === (error !== '' && acted === done ? actedBefore : acted)) || (error !== '' && lastPress.index === done - 1)) ? lastPress : null);
   /** The click this program made that the page never answered, when the failure points straight at it (T6
    *  row 3): the step that failed is the one right after the click, and between them the page changed nothing
    *  and fetched nothing — after one last `trustMs` of grace, which is paid only by a program already
@@ -388,13 +390,13 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
   };
   const run = async (steps: readonly Step[], observations: unknown, at: { done: number; acts: boolean }): Promise<Answer> => {
     const from = facts.length;
-    let since = from, done = 0; lastPress = null; boxed();
+    let since = from, done = 0; lastPress = null; acted = actedBefore = -1; boxed();
     for (const s of steps) {
       const { step, changed } = preflight(s, observations);
       if (changed !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${changed}`, facts: facts.slice(from), needsObservation: true };
       // Said before the step, so the worker knows which one left the page when this runner goes with it.
       void chrome.runtime.sendMessage({ type: 'stepped', done }).catch(() => undefined);
-      if (s.step !== 'wait' && s.step !== 'expect') { at.acts = true; settle()?.acting(s.step); since = facts.length; }
+      if (s.step !== 'wait' && s.step !== 'expect') { at.acts = true; actedBefore = acted; acted = done; settle()?.acting(s.step); since = facts.length; }
       sent = false;
       const error = await act(step, since, done);
       if (error !== null) return { of: 'run', done, error: `step ${String(done + 1)} ${s.step}: ${error}`, facts: facts.slice(from), ...(wasSent() ? { sent: true } : {}), ...(await ignored(error, done)) };
