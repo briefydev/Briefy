@@ -154,6 +154,16 @@ const IDLE = { candidate: 'c', prefixHash: 'h', busy: false, pending: [] };
 const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(async (t) => { await chrome.windows.update(t.windowId, { focused: true }); while ((await chrome.tabs.get(t.id)).status !== 'complete') await new Promise((r) => setTimeout(r, 50)); return t.id; })`;
 const AWAY_LISTED = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
+/** A tab's page once the browser lists it: a navigate answers once the tab is told to go, before the page commits.
+ *  Where it never comes, the error says what the browser listed instead. */
+const pageAt = async (chrome: Parameters<typeof attachTab>[0], url: string): Promise<NonNullable<Awaited<ReturnType<typeof attachTab>>>> => {
+  await untilMs(async () => (await attachTab(chrome, url)) !== null, SETTLE_MS);
+  const page = await attachTab(chrome, url);
+  if (page !== null) return page;
+  const listed = await chrome.cdp.call('Target.getTargets', {}), infos: unknown = listed['targetInfos'];
+  throw new Error(`the page is not there; the browser lists ${JSON.stringify(Array.isArray(infos) ? infos.map((t: { type?: unknown; url?: unknown }) => `${String(t.type)} ${String(t.url)}`) : infos)}`);
+};
+
 onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
   let onStop = (): boolean => true;
   const daemon = panelDaemon(() => onStop());
@@ -254,8 +264,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       if (!go.ok || go.value.of !== 'navigate') throw new Error('no tab to read in');
       const { tabId } = go.value, heard = (): readonly Fact[] => all.flatMap((h) => (h.tabId === tabId ? [h.fact] : []));
       expect(await s.link().ask({ type: 'run', tabId, steps: [] })).toMatchObject({ ok: true });
-      const page = await attachTab(chrome, `${f.origin}/said`);
-      if (page === null) throw new Error('the page is not there');
+      const page = await pageAt(chrome, `${f.origin}/said`);
       await evaluate(chrome, page, `(() => { for (const [c, n] of [['x', 300], ['y', 200], ['z', 150]]) console.error(c.repeat(n)); document.body.insertAdjacentHTML('beforeend', '<dialog open>' + 'w'.repeat(260) + '</dialog>'); return true; })()`);
       const said = (kind: Fact['kind']): readonly string[] => heard().filter((h) => h.kind === kind).map((h) => factSaid(h));
       expect(await untilMs(() => said('console').length === 3 && said('dialog').length > 0, SETTLE_MS)).not.toBeNull();
