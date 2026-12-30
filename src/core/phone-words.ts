@@ -47,10 +47,20 @@ export const phoneLine = (line: string): string => {
 const cardHere = (value: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> =>
   (value['here'] === true && typeof value['questionId'] === 'string' && typeof value['text'] === 'string' ? { ...value, text: `${value['text']}\n${CARD_AT_COMPUTER}` } : value);
 
-/** Every string in what goes to a phone — an event, a call's answer, a board's rows — as a phone reads it. */
+/** Data, not Briefy's lines, wherever it stands: what a call or a card was given, what came back, a command, a task's
+ *  line. A phone shows it as the computer does. */
+const DATA = new Set(['input', 'output', 'command', 'brief']);
+/** The same for one field of one event: the line a command was judged in is the user's. */
+const DATA_OF: Readonly<Record<string, string>> = { 'chat.judged': 'line' };
+/** Answers given whole: a card's text is what is signed, and a diff, a room's screen and a session are data. */
+export const ANSWERED_WHOLE: ReadonlySet<string> = new Set(['card.whole', 'task.diff', 'task.screen', 'task.session']);
+const isData = (value: Readonly<Record<string, unknown>>, key: string): boolean =>
+  DATA.has(key) || (typeof value['type'] === 'string' && DATA_OF[value['type']] === key);
+
+/** Every string of Briefy's own in what goes to a phone — an event, a call's answer, a board's rows — as a phone reads it. */
 export const phoneWords = (value: unknown): unknown => {
   if (typeof value === 'string') return DESK.test(value) ? phoneLine(value) : value;
   if (Array.isArray(value)) return value.map(phoneWords);
   if (!isObject(value)) return value;
-  return Object.fromEntries(Object.entries(cardHere(value)).map(([key, field]) => [key, phoneWords(field)]));
+  return Object.fromEntries(Object.entries(cardHere(value)).map(([key, field]) => [key, isData(value, key) ? field : phoneWords(field)]));
 };
