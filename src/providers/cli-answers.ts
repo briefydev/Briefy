@@ -90,7 +90,8 @@ export const cliAsked = (model: string | null, system: string, o: Seams = {}): P
     const cut = failedUsage(turn.usage);
     if (!answer.ok) { yield { type: 'error', message: answer.error, ...paid, ...(cut.usage === null ? {} : { usageObservation: cut }) }; return; }
     if (answer.value !== '') yield { type: 'delta', text: answer.value };
-    yield { type: 'done', usage: turn.usage, finish: 'stop', providerTtftMs: null, ...paid };
+    // An answer always spent something: where no count was read, it is unknown, never a known zero.
+    yield { type: 'done', usage: turn.usage, ...(cut.usage === null ? { usageKnown: false as const } : {}), finish: 'stop', providerTtftMs: null, ...paid };
   },
 });
 
