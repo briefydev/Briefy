@@ -1,8 +1,9 @@
-// Jobs run one at a time, in the order they were taken, but a job Briefy starts by itself lets every waiting line go first.
+// Jobs run one at a time, in the order they were taken, but a job Briefy starts by itself lets every waiting line go first,
+// and an act that changes what the waiting lines run on goes before them.
 
-/** Whose a job is: a line somebody sent, a turn Briefy starts by itself, or an act between turns, which keeps its place among
- *  the lines. */
-type Whose = 'line' | 'briefy' | 'between';
+/** Whose a job is: a line somebody sent, a turn Briefy starts by itself, an act between turns, which keeps its place among
+ *  the lines, or one that goes ahead of every job waiting. */
+type Whose = 'line' | 'briefy' | 'between' | 'ahead';
 
 export type OneAtATime = {
   /** A job, started once it is its turn. A failure is its caller's to hear; the next job runs all the same. */
@@ -19,7 +20,8 @@ export const oneAtATime = (): OneAtATime => {
   const open = new Set<Promise<unknown>>();
   let busy = false;
   const next = (): void => {
-    const [job] = queue.splice(queue.some((j) => j.whose === 'line') ? queue.findIndex((j) => j.whose !== 'briefy') : 0, 1);
+    const ahead = queue.findIndex((j) => j.whose === 'ahead');
+    const [job] = queue.splice(ahead >= 0 ? ahead : queue.some((j) => j.whose === 'line') ? queue.findIndex((j) => j.whose !== 'briefy') : 0, 1);
     busy = job !== undefined;
     job?.go();
   };
