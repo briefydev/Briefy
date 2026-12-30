@@ -402,6 +402,9 @@ export const tokensIn = (models: ModelTotals): ModelTotals => Object.fromEntries
   [model, { inputTokens: m.inputTokens, outputTokens: m.outputTokens, cacheReadInputTokens: m.cacheReadInputTokens, cacheCreationInputTokens: m.cacheCreationInputTokens }]));
 
 /** What a turn that failed is known to have used: no count at all is unknown, never zero. */
+/** `provider` sending nothing and saying `message` as its error: a call that cannot be booked is not made. */
+// eslint-disable-next-line @typescript-eslint/require-await
+export const refusing = (provider: Provider, message: string): Provider => ({ ...provider, async *stream() { yield { type: 'error' as const, message }; } });
 export const failedUsage = (usage: Usage, others?: readonly ModelShare[]): UsageObservation => {
   const unknown = usage.input === 0 && usage.output === 0 && usage.cacheRead === 0 && usage.cacheWrite === 0;
   return { usage: unknown ? null : usage, completeness: unknown ? 'unknown' : 'partial', terminal: true, ...(others === undefined ? {} : { others }) };

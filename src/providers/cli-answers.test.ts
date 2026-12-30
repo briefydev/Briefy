@@ -1,28 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { err, ok } from '../core/result.js';
-import { cliAnswers, cliSaid } from './cli-answers.js';
+import { cliAsked } from './cli-answers.js';
+import type { Provider, StreamEvent } from './types.js';
 
-type Print = NonNullable<NonNullable<Parameters<typeof cliSaid>[3]>['print']>;
+type Print = NonNullable<NonNullable<Parameters<typeof cliAsked>[2]>['print']>;
 /** A print seam that answers `out` with `code`, and keeps the arguments and stdin it was run with. */
 const printing = (code: number | null, out: string, said = ''): { readonly print: Print; readonly runs: [readonly string[], string][] } => {
   const runs: [readonly string[], string][] = [];
   return { runs, print: (_bin, args, prompt) => { runs.push([args, prompt]); return Promise.resolve({ code, out, err: said }); } };
 };
 const find = (): Promise<string> => Promise.resolve('/bin/claude');
+/** Everything the door says to one question. */
+const heard = async (door: Provider, content: string): Promise<StreamEvent[]> => {
+  const events: StreamEvent[] = [];
+  for await (const e of door.stream({ model: 'm', prefix: '', messages: [{ role: 'user', content }], tools: [], maxOutputTokens: 16, effort: 'none' })) events.push(e);
+  return events;
+};
 
 describe('one question to the installed CLI on its own login', () => {
   it('gives back its whole result, asked with no tools, one turn, the system prompt given and the question on stdin', async () => {
-    const p = printing(0, JSON.stringify({ result: '{"asked": true}' }));
-    expect(await cliSaid('haiku', { system: 'Answer in JSON.', prompt: 'the task' }, 1000, { find, print: p.print })).toEqual(ok('{"asked": true}'));
+    const p = printing(0, JSON.stringify({ type: 'result', result: '{"asked": true}' }));
+    expect((await heard(cliAsked('haiku', 'Answer in JSON.', { find, print: p.print }), 'the task'))[0]).toEqual({ type: 'delta', text: '{"asked": true}' });
     const [args, stdin] = p.runs[0] ?? [[], ''];
     expect(stdin).toBe('the task');
-    expect(args.join(' ')).toContain('-p --model haiku --tools  --max-turns 1 --no-session-persistence --output-format json --system-prompt Answer in JSON.');
+    expect(args.join(' ')).toContain('-p --model haiku --tools  --max-turns 1 --no-session-persistence --output-format stream-json --verbose --system-prompt Answer in JSON.');
   });
 
-  it('says what the CLI said where it failed, and that it is not installed where it is not', async () => {
-    const out = JSON.stringify({ is_error: true, result: 'Not logged in · Please run /login' });
-    expect(await cliSaid(null, { system: 's', prompt: 'q' }, 1000, { find, print: printing(1, out).print })).toEqual(err('Not logged in · Please run /login'));
-    expect(await cliSaid(null, { system: 's', prompt: 'q' }, 1000, { find: () => Promise.resolve(null) })).toEqual(err('CLI not installed'));
-    expect((await cliAnswers(null, 1000, { find, print: printing(0, JSON.stringify({ result: 'ok' })).print })).ok).toBe(true);
+  it('says that it is not installed where it is not', async () => {
+    expect(await heard(cliAsked(null, 's', { find: () => Promise.resolve(null) }), 'q')).toEqual([{ type: 'error', message: 'CLI not installed' }]);
   });
 });

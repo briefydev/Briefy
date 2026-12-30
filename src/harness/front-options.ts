@@ -10,7 +10,7 @@ import type { Result } from '../core/result.js';
 import type { Role } from './roles.js';
 import type { Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
-import type { AuthStatus, ConfiguredEndpoint } from '../providers/auth.js'; import type { Candidate } from '../providers/index.js';
+import type { AuthStatus, ConfiguredEndpoint } from '../providers/auth.js'; import type { Candidate } from '../providers/index.js'; import type { Provider } from '../providers/types.js';
 import type { KeyDoor } from './front-refit.js';
 import type { Registry } from '../tools/registry.js';
 import type { TaskControls, ToolContext, UndoBy } from '../tools/types.js';
@@ -27,7 +27,7 @@ import type { ChatChoice } from './choices.js'; import type { Off } from '../cor
 type Growing = { readonly now: () => Promise<Result<unknown, string>> | null; readonly grow: () => Promise<Result<unknown, string>> };
 
 export type FrontOptions = {
-  /** A picked model asked one word before it is called ready (`providers/answers.ts`), and `late` told a word past its clock; absent, a pick is not asked. */ readonly answers?: (c: Candidate, late: (said: string) => void) => Promise<Result<number, string>>;
+  /** A picked model asked one word before it is called ready (`providers/answers.ts`), booked through `meter`, and `late` told a word past its clock; absent, a pick is not asked. */ readonly answers?: (c: Candidate, late: (said: string) => void, meter: (door: Provider) => Provider) => Promise<Result<number, string>>;
   readonly parentRequest?: RequestIdentity;
   readonly auth: AuthStatus;
   readonly cwd: string;
