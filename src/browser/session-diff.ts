@@ -9,7 +9,7 @@ import type { Moment, Session } from './session-read.js';
 
 /** One difference: at which step (0 is the page as it loaded), of what kind, what the recording had, what the
  *  replay has. */
-export type Diff = { readonly at: number; readonly kind: 'dom' | 'route' | 'console' | 'network' | 'pixels'; readonly before: string; readonly after: string };
+export type Diff = { readonly at: number; readonly kind: 'dom' | 'route' | 'console' | 'network' | 'pixels'; readonly before: string; readonly after: string; /** A console line's characters the page cut, said and never compared. */ readonly cut?: number };
 
 const NETWORK_LINE = /^(\S+ \S+) → (.+)$/u;
 const FAILED = 'failed';
@@ -76,7 +76,7 @@ const networkDiffs = (at: number, before: readonly string[], after: readonly str
 const momentDiffs = (at: number, a: Moment, b: Moment, o: { readonly consoleBefore: ReadonlySet<string> }): Diff[] => [
   ...(a.route === b.route ? [] : [{ at, kind: 'route' as const, before: a.route, after: b.route }]),
   ...(a.settled && b.settled ? domDiffs(at, a.lines, b.lines) : []),
-  ...b.console.filter((l) => !o.consoleBefore.has(l)).map((l) => ({ at, kind: 'console' as const, before: '', after: l })),
+  ...b.console.filter((l) => !o.consoleBefore.has(l)).map((l) => { const cut = b.consoleCut?.[l]; return { at, kind: 'console' as const, before: '', after: l, ...(cut === undefined ? {} : { cut }) }; }),
   ...networkDiffs(at, a.network, b.network),
 ];
 
@@ -98,4 +98,4 @@ export const diffSessions = (recorded: Session, replayed: Session): readonly Dif
 };
 
 /** A diff, said in one line. */
-export const diffSaid = (d: Diff): string => `step ${String(d.at)} ${d.kind}: ${d.before === '' ? '' : `− ${d.before} `}${d.after === '' ? '' : `+ ${d.after}`}`.trim();
+export const diffSaid = (d: Diff): string => `step ${String(d.at)} ${d.kind}: ${d.before === '' ? '' : `− ${d.before} `}${d.after === '' ? '' : `+ ${d.after}${d.cut === undefined ? '' : `… (+${String(d.cut)} characters)`}`}`.trim();

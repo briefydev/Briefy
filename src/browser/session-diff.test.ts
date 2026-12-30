@@ -37,6 +37,17 @@ describe('two sessions compared (T7)', () => {
     expect(diffSessions(recorded, logged({ text: 'y'.repeat(200), cut: 100 })).map((d) => d.kind)).toEqual(['console']);
   });
 
+  it('says how much the page cut from a new console line, and compares the line as recorded', () => {
+    const logged = (...data: object[]): Session => { const events = [...browsed()]; events.splice(3, 0, ...data.map((d) => factEvent({ kind: 'console', data: { level: 'error', ...d } }))); return readSession(events); };
+    const recorded = logged({ text: 'x'.repeat(200) }), line = `error: ${'y'.repeat(200)}`;
+    expect(recorded.moments.map((m) => m.consoleCut)).toEqual(recorded.moments.map(() => undefined));
+    // The same line heard twice with two counts: one diff, with the first count.
+    const diffs = diffSessions(recorded, logged({ text: 'y'.repeat(200), cut: 100 }, { text: 'y'.repeat(200), cut: 7 }));
+    expect(diffs).toEqual([{ at: 0, kind: 'console', before: '', after: line, cut: 100 }]);
+    expect(diffs.map(diffSaid)).toEqual([`step 0 console: + ${line}… (+100 characters)`]);
+    expect(diffSaid({ at: 0, kind: 'console', before: '', after: 'error: short' })).toBe('step 0 console: + error: short');
+  });
+
   it('says a route that moved, a console error that is new, a request answered otherwise — and not what the recording already had', () => {
     const settings: Moment['step'] = { step: 'click', name: 'Settings', role: 'link' };
     const recorded = session([moment({ console: ['warn: old news'] }), moment({ step: settings, route: '/list/settings', lines: ['List', 'Settings'], network: ['GET /api/prefs → 200'] })]);

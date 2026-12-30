@@ -16,7 +16,7 @@ import { createDoc, type Doc, type Element_, type Read } from './rrweb.js';
  *  the page said idle after the last thing that did. A person who clicks on before the page settles leaves a
  *  moment whose lines are not the page's answer to the step, and the replay — which waits — is not compared
  *  to them line by line. */
-export type Moment = { readonly step: Step | null; readonly print: Print; readonly route: string; readonly lines: readonly string[]; readonly console: readonly string[]; readonly network: readonly string[]; readonly shot: string | null; readonly settled: boolean };
+export type Moment = { readonly step: Step | null; readonly print: Print; readonly route: string; readonly lines: readonly string[]; readonly console: readonly string[]; readonly network: readonly string[]; readonly shot: string | null; readonly settled: boolean; /** How much the page cut from a console line, by the line: the first count heard for it. */ readonly consoleCut?: Readonly<Record<string, number>> };
 /** A recording as a test: where it began, at what size, its moments — the first is the page as it loaded, so a
  *  session's steps are `moments.length - 1` — and a hash of what it tests, for telling two recordings of the
  *  same browsing apart from one. */
@@ -26,8 +26,8 @@ const HASH_CHARS = 16;
 const STATUS_FAILED = 0;
 
 /** The words a moment keeps of a fact: the console at error or warn, a request as its verb, path and status. */
-const lineOf = (f: Fact): { readonly console: string } | { readonly network: string } | null => {
-  if (f.kind === 'console') return { console: `${f.data.level}: ${f.data.text}` };
+const lineOf = (f: Fact): { readonly console: string; readonly cut?: number } | { readonly network: string } | null => {
+  if (f.kind === 'console') return { console: `${f.data.level}: ${f.data.text}`, ...(f.data.cut === undefined ? {} : { cut: f.data.cut }) };
   if (f.kind !== 'network') return null;
   return { network: `${f.data.method ?? 'GET'} ${pathOf(f.data.url)} → ${f.data.status === STATUS_FAILED ? 'failed' : String(f.data.status)}` };
 };
@@ -60,7 +60,13 @@ const stepOf = (doc: Doc, a: Act): { readonly step: Step; readonly print: Print 
  *  on the field was for — the press is how a person puts the caret there, and the runner's `type` does it itself. */
 const sameField = (a: Act | null, b: Act): boolean => a !== null && b.kind === 'input' && a.id === b.id && (a.kind === 'input' || !b.checked);
 
-type Open = { readonly step: Step | null; readonly print: Print; readonly console: string[]; readonly network: string[]; shot: string | null; settled: boolean };
+type Open = { readonly step: Step | null; readonly print: Print; readonly console: string[]; readonly consoleCut: Record<string, number>; readonly network: string[]; shot: string | null; settled: boolean };
+
+/** A console line kept as it was heard, the line compared as recorded, and its count beside it for a diff to say. */
+const heardConsole = (open: Open, line: { readonly console: string; readonly cut?: number }): void => {
+  open.console.push(line.console);
+  if (line.cut !== undefined && !Object.hasOwn(open.consoleCut, line.console)) open.consoleCut[line.console] = line.cut;
+};
 
 /** The hash of what a session tests: its steps and what each leaves, never the pictures or the clock. */
 const hashOf = (moments: readonly Moment[]): string => createHash('sha256').update(JSON.stringify(moments.map((m) => [m.step, m.route, m.lines]))).digest('hex').slice(0, HASH_CHARS);
@@ -72,10 +78,10 @@ export const readSession = (events: readonly RecordedEvent[]): Session => {
   const moments: Moment[] = [];
   let href = '';
   let viewport = { w: 0, h: 0 };
-  let open: Open = { step: null, print: null, console: [], network: [], shot: null, settled: true };
+  let open: Open = { step: null, print: null, console: [], consoleCut: {}, network: [], shot: null, settled: true };
   let last: Act | null = null;
   const close = (): void => {
-    moments.push({ step: open.step, print: open.print, route: pathOf(doc.href()), lines: doc.lines(), console: open.console, network: open.network, shot: open.shot, settled: open.settled });
+    moments.push({ step: open.step, print: open.print, route: pathOf(doc.href()), lines: doc.lines(), console: open.console, ...(Object.keys(open.consoleCut).length === 0 ? {} : { consoleCut: open.consoleCut }), network: open.network, shot: open.shot, settled: open.settled });
   };
   const begin = (a: Act): void => {
     if (a.kind === 'input' && a.checked && last?.kind === 'click' && last.id === a.id) return;
@@ -86,14 +92,14 @@ export const readSession = (events: readonly RecordedEvent[]): Session => {
       return;
     }
     close();
-    open = { ...stepOf(doc, a), console: [], network: [], shot: null, settled: true };
+    open = { ...stepOf(doc, a), console: [], consoleCut: {}, network: [], shot: null, settled: true };
     last = a;
   };
   const heard = (f: Fact): void => {
     // Idle settles the moment; a request answered or a route moved is something that has to settle.
     open.settled = f.kind === 'idle' || (open.settled && f.kind !== 'network' && f.kind !== 'route');
     const line = lineOf(f);
-    if (line !== null && 'console' in line) open.console.push(line.console);
+    if (line !== null && 'console' in line) heardConsole(open, line);
     if (line !== null && 'network' in line) open.network.push(line.network);
   };
   const take = (read: Read): void => {
