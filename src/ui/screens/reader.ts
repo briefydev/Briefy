@@ -9,7 +9,7 @@ import type { FrameInput, Painted } from './frame.js';
 import { enterOff, secretTakes, tickedOn, typedHint, walkable } from '../card-model.js';
 import { OPTION_DIGITS } from '../keys.js';
 import { taskModelPicker } from '../task-setup.js';
-import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { chatOnlySaid, searchedPicker } from '../picker-search.js'; import { taskSignIn } from './model-words.js';
+import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { chatOnlySaid, searchedPicker } from '../picker-search.js'; import { keyPaid, loginOf, taskSignIn } from './model-words.js';
 import { ROLE_LABEL } from '../../core/roles.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Question } from '../state.js';
@@ -103,10 +103,12 @@ const settingsLines = (f: FrameInput, at: NonNullable<FrameInput['ui']['settings
 };
 
 /** How a model's row is paid for, or the sign-in it waits on. */
-const rowHelp = (x: FrontListResult['fronts'][number]): string => {
+const rowHelp = (x: FrontListResult['fronts'][number], all: FrontListResult['fronts']): string => {
   const signIn = taskSignIn(x);
   if (signIn !== '') return signIn;
-  return x.quota === 'plan' ? 'your plan sign-in' : x.quota === 'local' ? 'on this machine, $0' : 'api key, per token';
+  if (keyPaid(x, all)) return 'api key, per token';
+  if (x.quota === 'local') return 'on this machine, $0';
+  return loginOf(x, all)?.billing === null ? 'its sign-in does not say how it pays' : 'your plan sign-in';
 };
 
 /** The picker read aloud: who it is for — of the tabs shown, as the cockpit draws them — and every row that tab lists,
@@ -116,7 +118,7 @@ const pickerLines = (f: FrameInput, all: FrontListResult): readonly string[] => 
   const { list: fronts, indexes } = searchedPicker(all, f.ui.pickQuery, role);
   const keys = keyOffers(fronts).map((k) => (k.refused === true ? { label: `${k.name}, refused by its vendor`, help: 'paste a new one' } : { label: k.state === 'off' ? `${k.name}, off` : `add ${k.name}`, help: k.state === 'off' ? 'turn it on' : 'paste yours' }));
   const chatOnly = chatOnlySaid(all, role);
-  return [...listLines(`models for ${ROLE_LABEL[role]} (Tab moves who it is for)`, [...fronts.fronts.map((x) => ({ label: x.short === '' ? x.model : x.short, help: rowHelp(x) })), ...keys, ...(localOffered(fronts) ? [{ label: LOCAL_OFFER.label, help: 'how to get one' }] : [])], pickerBar(fronts, indexes.indexOf(f.ui.pick), role)), ...(chatOnly === '' ? [] : [chatOnly])];
+  return [...listLines(`models for ${ROLE_LABEL[role]} (Tab moves who it is for)`, [...fronts.fronts.map((x) => ({ label: x.short === '' ? x.model : x.short, help: rowHelp(x, all.fronts) })), ...keys, ...(localOffered(fronts) ? [{ label: LOCAL_OFFER.label, help: 'how to get one' }] : [])], pickerBar(fronts, indexes.indexOf(f.ui.pick), role)), ...(chatOnly === '' ? [] : [chatOnly])];
 };
 
 const overlayLines = (f: FrameInput): readonly string[] => {
