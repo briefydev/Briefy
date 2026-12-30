@@ -10,6 +10,8 @@ import { CALL_TIMEOUT_MS, type Answer, type Asked } from './protocol.js';
 
 /** How long a page that is only slow gets for a question that needs nothing of it. */
 const ANSWER_MS = 5000;
+/** How long a page a call is still out on gets for a question its own scripts answer, which attaches no debugger. */
+const WORDS_MS = 2000;
 const ENDED = 'the page was kept busy without a pause and answered nothing, so what ran in it was ended where it stood: what it did before that stays';
 const CLOSED = 'the page was kept busy without a pause and answered nothing, so its tab was closed: what it did before that stays';
 const STUCK = 'the page is kept busy without a pause and answers nothing, and its tab could not be closed';
@@ -40,6 +42,8 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   const tabs = new Map<string, number>(), under = new Map<number, Promise<State>>(), closed = new Set<number>();
   /** Calls still out on a tab: one that a stop let go of is among them. */
   const out = new Map<number, number>();
+  /** Tabs let go of since a call was last sent to them: nobody is left to drop what a question attaches there. */
+  const free = new Set<number>();
   const counted = async (tabId: number, go: () => Promise<Said>): Promise<Said> => {
     out.set(tabId, (out.get(tabId) ?? 0) + 1);
     return go().finally(() => {
@@ -50,6 +54,11 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   };
   const brief = (call: Asked): Promise<Said> => ask(call, { extraMs: ANSWER_MS - CALL_TIMEOUT_MS });
   const command = (tabId: number, method: string, params: Record<string, unknown> = {}): Promise<Said> => brief({ type: 'cdp', tabId, method, params });
+  /** Whether a page answers without the debugger, whose bar would else stand over the user's browser for a whole goal. */
+  const speaks = async (tabId: number): Promise<boolean> => {
+    const got = await ask({ type: 'get_text', tabId }, { extraMs: WORDS_MS - CALL_TIMEOUT_MS });
+    return got.ok && got.value.of === 'get_text';
+  };
   const answers = async (tabId: number): Promise<Heard> => heardIn(await command(tabId, 'Runtime.evaluate', { expression: '0' }));
   const shut = async (tabId: number): Promise<State> => {
     const close = (): Promise<Said> => brief({ type: 'close', tabId }), first = await close();
@@ -77,11 +86,12 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   /** Whether a caller's tab had to go. Asked before the page is left where a call is still out on it: a browser may say
    *  at once that it goes, and never get there. */
   const lost = async (tabId: number, going: () => Promise<Said>): Promise<boolean> => {
-    if (out.has(tabId) && (await thawed(tabId)) === 'closed') return true;
+    if (out.has(tabId) && !(await speaks(tabId)) && (await thawed(tabId)) === 'closed') return true;
     return (await within(going(), ANSWER_MS)) === null && (await thawed(tabId)) === 'closed';
   };
   const navigated = async (call: Extract<Asked, { type: 'navigate' }>, go: () => Promise<Said>): Promise<Said> => {
     const caller = call.caller ?? '', tabId = call.tabId ?? tabs.get(caller);
+    if (tabId !== undefined) free.delete(tabId);
     let gone: Promise<Said> | undefined;
     const going = (): Promise<Said> => (gone ??= go());
     if (tabId !== undefined && (await lost(tabId, going))) {
@@ -95,9 +105,11 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
   const waited = async (call: Asked, go: () => Promise<Said>): Promise<Said> => {
     const tabId = waitedOn(call);
     if (tabId === undefined) return go();
+    free.delete(tabId);
     const got = await counted(tabId, go);
     if (!isSilent(got)) return got;
     const state = await thawed(tabId), why = WORDS[state];
+    if (free.has(tabId) && state !== 'closed') await brief({ type: 'press', tabId });
     if (onlyReads(call) && (state === 'ended' || state === 'unboxed')) return go();
     return why === undefined ? got : err(why);
   };
@@ -105,6 +117,7 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
     // What the tab was closed for, rather than that there is none.
     if ('tabId' in call && call.tabId !== undefined && closed.has(call.tabId)) return Promise.resolve(err(CLOSED));
     const go = (): Promise<Said> => ask(call, o);
+    if (call.type === 'press' && letsGo(call)) free.add(call.tabId);
     if (call.type === 'navigate') return navigated(call, go);
     if (call.type === 'close' && call.caller !== undefined) tabs.delete(call.caller);
     return waited(call, go);

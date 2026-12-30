@@ -171,15 +171,15 @@ export const claudeBinaryCandidates = (ctx: CandidateContext, transport?: Transp
   // Its sign-in is the CLI's own command, as the plan rows' is (`index.ts`): without one, a signed-out CLI's card
   // could only say "sign in with its CLI" and name no command (2026-11-28).
   const row = { mark: '✳', effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, saves: 'claude', sealed: null, signIn: { command: 'claude', args: ['auth', 'login'] } } as const;
-  const seat = (model: string, on: OpenedOn | undefined, own = ctx.own, launch: Launch = 'sandbox'): Seat => claudeChatSeat({
-    ...ctx, ...(on === undefined ? {} : { on }), planChat: UNSWITCHED, binary, model, effort: 'none', thinks: true,
+  const seat = (model: string, { on, told }: { readonly on: OpenedOn | undefined; readonly told: Set<string> }, own = ctx.own, launch: Launch = 'sandbox'): Seat => claudeChatSeat({
+    ...ctx, told, ...(on === undefined ? {} : { on }), planChat: UNSWITCHED, binary, model, effort: 'none', thinks: true,
     ...(own === undefined ? {} : { harness: wholeHarness(own, ctx.prefixFor?.(launch) ?? ctx.prefix, ctx.cwd, launch) }),
   }, transport);
   // The chat has two sessions of it, the person's own lines' and every other's; an aside is one, in the sandbox.
   const open = (model: string) => (on?: OpenedOn): Provider => {
-    const { asYou, apart } = ctx.own ?? {};
-    if (on === undefined || asYou === undefined || apart === undefined) return seat(model, on).provider;
-    return twoSeats({ mode: () => PERMISSION_MODE[asYou.dial()], turn: asYou.turn, open: (launch, from, mine) => seat(model, from, apart(mine, launch), launch) }, on);
+    const { asYou, apart } = ctx.own ?? {}, told = new Set<string>();
+    if (on === undefined || asYou === undefined || apart === undefined) return seat(model, { on, told }).provider;
+    return twoSeats({ mode: () => PERMISSION_MODE[asYou.dial()], turn: asYou.turn, open: (launch, from, mine) => seat(model, { on: from, told }, apart(mine, launch), launch) }, on);
   };
   // **A row for each model its sign-in lists**, as Codex has. The same installed CLI on the same login, told `--model`
   // (`chatArguments`). Only what the sign-in answered (`catalog.ts discovered`): before it has, the one row.

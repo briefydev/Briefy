@@ -14,7 +14,7 @@ import { boxesOn, boxStands, hearsDialogs, rememberDialogs, splitAtDialog, stand
 import { documentFailed, forgetTab, frameCommitted, frameCompleted, frameFailed, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, readOf, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
 import { replay } from './replay.js';
 import { closeTab, forgetOurs, NO_TAB, ownWindow, shown, tabFor } from './tabs.js';
-import { attachFor, pressesForReal, pressFor } from './trusted.js';
+import { attachFor, pressesForReal, pressFor, takenUp } from './trusted.js';
 import { isWoken, lingers, wakeIfHidden } from './awake.js';
 import { captureTab, hasCaptureTab, hasWebRequest } from './can.js';
 import { debugCall } from './debug.js';
@@ -80,7 +80,7 @@ const askMirror = async (tabId: number, frameId: number, m: Extract<Call, { type
 /** A navigate: the tab named, else the caller's own (T42, `tabs.ts`) — in front of the person when they asked to
  *  watch it (`show`), else left behind their window. */
 const navigate = async (tabId: number | undefined, url: string, o: { readonly caller: string | undefined; readonly show: boolean }): Promise<Answer> => {
-  const id = tabId ?? (await tabFor(o.caller));
+  const id = takenUp(tabId ?? (await tabFor(o.caller)));
   work(id);
   // Shown, or woken before the page loads (`awake.ts`): a tab in Briefy's group is in the background, and a page
   // that loads hidden is a page throttled from its first byte.
@@ -335,8 +335,8 @@ export const handle = (call: Call): Promise<Answer> => {
   if (call.type === 'replay') return numbers === null ? Promise.resolve({ of: 'error', code: 'no welcome', text: 'no welcome from the daemon yet' }) : replay(call.requests, numbers.replayChars);
   // The recorder's (T7, `recording.ts`); the worker dispatches it there before it comes here.
   if (call.type === 'record') return Promise.resolve({ of: 'error', code: 'not here', text: 'record is the recorder\'s call' });
+  takenUp(call.tabId);
   // The browser's own hands (2026-09-24): one debugger command, made by the daemon (`debug.ts`).
-  if (call.type === 'cdp') actedIn(call.tabId);
   if (call.type === 'cdp') return debugCall(call.tabId, call.method, call.params ?? {}, call.wait);
   return onTab(call);
 };

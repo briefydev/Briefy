@@ -736,6 +736,13 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await untilMs(() => refs().length === 5, SETTLE_MS);
       late.emit({ type: 'chat.cleared', ...fromDaemon });
       await shows(['two', 'Starting Cursor']);
+      // The connection went before the line's turn had a name, and the turn begins on the next one: still one line.
+      await pairs('another');
+      await panel.until(`!document.querySelector('#model').checkVisibility()`);
+      await pairs(token);
+      await panel.until(`document.querySelector('#model').checkVisibility()`);
+      late.emit({ type: 'turn.started', turnId: 'l5', kind: 'chat', input: 'two', ...fromDaemon });
+      await shows(['two', 'Waiting for Cursor']);
       await panel.close();
       front = ok(daemon.client);
       return held([['a line sent stands at once, says what it waits for, and is its turn’s own line', true]]);
