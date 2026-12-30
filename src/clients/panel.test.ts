@@ -288,6 +288,21 @@ describe('panelDoor', () => {
     expect(c.calls.map((x) => x.method).slice(0, 2)).toEqual(['hello', 'turn.run']);
   });
 
+  it('passes a line’s pictures on with it, and says why the daemon refused them', async () => {
+    const picture = { mediaType: 'image/png', data: 'iVBORw0KGgo=' }, why = 'the pictures are too large to send together: send fewer, or smaller ones';
+    const { c, p } = await onDaemon({ 'turn.run': { text: 'ok' } });
+    p.speak({ type: 'turn', input: 'what is this', ref: 'r1', images: [picture] });
+    p.speak({ type: 'turn', input: 'no pictures' });
+    await tick();
+    expect(c.calls.filter((x) => x.method === 'turn.run').map((x) => x.params)).toMatchObject([{ input: 'what is this', ref: 'r1', images: [picture] }, { input: 'no pictures' }]);
+    expect(c.calls.findLast((x) => x.method === 'turn.run')?.params).not.toHaveProperty('images');
+    const refusing = fakeClient({ status: STATUS, 'board.list': [] });
+    const q = await seated(() => Promise.resolve(ok({ ...refusing.client, call: (method, params) => (method === 'turn.run' ? Promise.resolve(err(why)) : refusing.client.call(method, params)) })));
+    q.speak({ type: 'turn', input: 'look', ref: 'r2', images: [picture] });
+    await tick();
+    expect(q.said.at(-1)).toEqual({ type: 'settled', ref: 'r2', why });
+  });
+
   it('a line typed is turn.run, a button is question.answer, an error comes back as a line', async () => {
     const c = fakeClient({ status: STATUS, 'board.list': [], 'turn.run': { text: 'ok' } });
     const p = await seated(() => Promise.resolve(ok(c.client)));

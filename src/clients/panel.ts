@@ -169,9 +169,9 @@ const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text:
   });
   /** Lines the panel named, by the turn that answers each. */
   const refs = new Map<string, string>(), mine = new Set<string>();
-  const run = async ({ input, ref }: Extract<FromPanel, { type: 'turn' }>): Promise<void> => {
+  const run = async ({ input, ref, images }: Extract<FromPanel, { type: 'turn' }>): Promise<void> => {
     if (ref !== undefined) mine.add(ref);
-    const r = await runTurn(client, { input, ...(context === null ? {} : { context }), ...(ref === undefined ? {} : { ref }) });
+    const r = await runTurn(client, { input, ...(context === null ? {} : { context }), ...(ref === undefined ? {} : { ref }), ...(images === undefined ? {} : { images }) });
     if (ref === undefined) {
       said('turn.run', r);
       return;

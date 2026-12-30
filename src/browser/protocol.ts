@@ -4,7 +4,7 @@
 // what the heartbeat means is `clients/browser.ts`; what a page looks like as data — refs and facts (T4) — is the
 // second half of this file, and `browser/tree.ts` reads it.
 import { z } from 'zod';
-import { wireEnum } from '../core/schema.js';
+import { exactEnum, wireEnum } from '../core/schema.js';
 import { job } from '../core/job.js';
 import { attempt } from '../core/result.js';
 import { CHARS_PER_TOKEN } from '../core/tokens.js';
@@ -329,6 +329,10 @@ export type Proof = { readonly type: 'proof'; readonly nonce: string; readonly p
 export const tabContext = z.object({ url: z.string(), title: z.string(), selection: z.string(), ref: ref.nullable() });
 export type TabContext = z.infer<typeof tabContext>;
 
+/** A picture sent with a line by a client with no path to give: `turn.run`'s and the panel's `turn`'s. */
+export const sentImage = z.object({ mediaType: exactEnum(['image/jpeg', 'image/png']), data: z.string().min(1) });
+export type SentImage = z.infer<typeof sentImage>;
+
 /** What the panel says. `hello` first, with its proof; `turn` is a line typed; `answer` is a card's button —
  *  the pair `clients/outbound.ts inboundAnswer` reads off a keyboard tap; `context` is "this tab", or null to
  *  let it go; `finished` asks for that many of the last finished tasks among the rows, from now on; `use` chooses the
@@ -337,7 +341,7 @@ export type TabContext = z.infer<typeof tabContext>;
  *  runs only where it `stops`. */
 export const fromPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), proof: z.string() }),
-  z.object({ type: z.literal('turn'), input: z.string().min(1), /** The panel's own name for the line. */ ref: z.string().min(1).optional() }),
+  z.object({ type: z.literal('turn'), input: z.string().min(1), /** The panel's own name for the line. */ ref: z.string().min(1).optional(), images: z.array(sentImage).min(1).optional() }),
   z.object({ type: z.literal('answer'), questionId: z.string(), answer: z.string(), /** Each answer ticked on a card that takes several. */ picked: z.array(z.string().min(1)).min(1).optional() }),
   z.object({ type: z.literal('context'), tabId: z.number(), context: tabContext.nullable() }),
   z.object({ type: z.literal('finished'), rows: z.number().int().positive() }),

@@ -7,7 +7,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { underHome } from '../core/repo.js';
+import { underHome } from '../core/repo.js'; import { NOT_A_PICTURE, PICTURES_NOT_KEPT, PICTURES_TOO_LARGE, TOO_MANY_PICTURES } from '../core/sent-refusals.js';
+import { LOCAL_PICTURE_CHARS } from '../browser/channel.js'; import { atWindow, type Who } from '../core/hello.js';
 import { err, ok, toError, type Result } from '../core/result.js';
 
 /** At most this many pictures ride one line, as a dropped line's do (`front-images.ts MAX_IMAGES`). */
@@ -22,30 +23,29 @@ export const starts = (bytes: Buffer, magic: Buffer): boolean => bytes.subarray(
 /** How a kept picture is named: the moment it came, and its place in the line. `task.image` sends back only these. */
 export const SENT_NAME = /^\d+-sent-\d\.(?:jpg|png)$/u;
 
+type Sent = readonly { readonly mediaType: keyof typeof BEGINS; readonly data: string }[];
+/** Why a line's pictures are more than it carries, by count or by `cap` base64 characters together; null where they fit. */
+const tooMany = (images: Sent, cap: number): string | null => (images.length > SENT_PICTURES ? `${TOO_MANY_PICTURES} ${String(SENT_PICTURES)} pictures` : images.reduce((n, i) => n + i.data.length, 0) > cap ? PICTURES_TOO_LARGE : null);
+/** The cap on a line's pictures: a window of Briefy's on this machine sends over its own socket, any other over the relay. */
+export const pictureCap = (who: Who | undefined): number => (atWindow(who) ? LOCAL_PICTURE_CHARS : SENT_PICTURE_CHARS);
 /** The line with a mention for each picture kept, or why one was refused: nothing is kept unless all are pictures. */
-export const withSentPictures = async (home: string, input: string, images: readonly { readonly mediaType: keyof typeof BEGINS; readonly data: string }[] | undefined, now = Date.now()): Promise<Result<string, string>> => {
+export const withSentPictures = async (home: string, input: string, images: Sent | undefined, { now = Date.now(), cap = SENT_PICTURE_CHARS } = {}): Promise<Result<string, string>> => {
   if (images === undefined || images.length === 0) return ok(input);
-  if (images.length > SENT_PICTURES) return err(`a line carries at most ${String(SENT_PICTURES)} pictures`);
-  if (images.reduce((n, i) => n + i.data.length, 0) > SENT_PICTURE_CHARS) return err('the pictures are too large to send together: send fewer, or smaller ones');
+  const over = tooMany(images, cap); if (over !== null) return err(over);
   const files = images.map((image, i) => {
     const bytes = Buffer.from(image.data, 'base64');
-    const png = image.mediaType === 'image/png';
-    return starts(bytes, BEGINS[image.mediaType]) ? { bytes, name: `${String(now)}-sent-${String(i + 1)}.${png ? 'png' : 'jpg'}` } : null;
+    return starts(bytes, BEGINS[image.mediaType]) ? { bytes, name: `${String(now)}-sent-${String(i + 1)}.${image.mediaType === 'image/png' ? 'png' : 'jpg'}` } : null;
   });
-  if (files.some((f) => f === null)) return err('one of the pictures is not a JPEG or PNG image');
+  if (files.some((f) => f === null)) return err(NOT_A_PICTURE);
   const dir = join(home, 'drops');
   try {
     await mkdir(dir, { recursive: true });
-    const paths: string[] = [];
-    for (const f of files) {
-      if (f === null) continue;
-      await writeFile(join(dir, f.name), f.bytes, { mode: 0o600 });
-      paths.push(join(dir, f.name));
-    }
+    const kept = files.filter((f) => f !== null).map((f) => ({ bytes: f.bytes, path: join(dir, f.name) }));
+    for (const f of kept) await writeFile(f.path, f.bytes, { mode: 0o600 });
     // `~/…`, as a drop's own mention is spelled (`ui/drop.ts`): the line reaches the model and the phone, and a home's
     // path names its owner. The daemon reads `~/` back wherever it reads a mention.
-    return ok(`${input} ${paths.map((p) => `@${underHome(p, homedir())}`).join(' ')}`);
+    return ok(`${input} ${kept.map((f) => `@${underHome(f.path, homedir())}`).join(' ')}`);
   } catch (cause) {
-    return err(`the pictures could not be kept: ${toError(cause).message}`);
+    return err(`${PICTURES_NOT_KEPT}: ${toError(cause).message}`);
   }
 };
