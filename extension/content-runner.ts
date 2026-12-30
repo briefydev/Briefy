@@ -135,7 +135,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
    *  under way has sent its input, or part of it. */
   let real = trust.real, sent = false;
   const wasSent = (): boolean => sent;
-  const boxNow = (el: Element): typeof realBox => {
+  const boxNow = (el: Element): NonNullable<typeof realBox> => {
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
   };
@@ -154,7 +154,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
    *  moved, how many facts had arrived. What a *later* failure is read against — a click is never judged on
    *  its own, because a page that answers a press in three hundred milliseconds looks exactly like a page
    *  that refused it in one, and pressing again for real would be a second press nobody asked for. */
-  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number; /** Nothing pressed: made for real with no failure after it. */ readonly over?: true } | null = null, acted = -1, actedBefore = -1;
+  let lastPress: { readonly index: number; readonly moved: number; readonly facts: number; /** Nothing pressed: made for real with no failure after it, at its box. */ readonly over?: true; readonly box?: ReturnType<typeof boxNow> } | null = null, acted = -1, actedBefore = -1;
   /** The facts that are a page's answer to something: an `idle` or a `loaded` says only that nothing is. */
   const answered = (): number => facts.filter((f) => f.kind !== 'idle' && f.kind !== 'loaded').length;
   /** Everything the page has changed since the runner was installed: one observer, counted, so a click can be
@@ -210,7 +210,8 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     const p = pressBefore(error, done);
     if (p === null) return {};
     await sleep(trust.ms);
-    return movedNow() === p.moved && answered() === p.facts ? { untrusted: p.index } : {};
+    // A hover gives its box: a step named by its role and words, as a kept flow's are, has no ref for the daemon to find it by.
+    return movedNow() === p.moved && answered() === p.facts ? { untrusted: p.index, ...(p.box === undefined ? {} : { box: p.box }) } : {};
   };
 
   /** Text into a field: what it held is replaced. The typing script does the edit (T41, R6). A field that is
@@ -247,7 +248,7 @@ export const installRunner = (waitMs: number, trust: { readonly ms: number; read
     if (found.el === null) return found.error;
     const off = unmade(n, found);
     if (off !== null) return off;
-    lastPress = { index: at, moved: movedNow(), facts: answered(), over: true };
+    lastPress = { index: at, moved: movedNow(), facts: answered(), over: true, box: boxNow(found.el) };
     for (const type of HOVER) mouse(found.el, type);
     return null;
   };
