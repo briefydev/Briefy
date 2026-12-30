@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ok } from '../core/result.js';
 import { outcomes } from '../drive/fixture.js';
 import type { Acted, ActStep, ActingHands } from '../drive/hands.js';
 import { ADD, app, box, HOME, opened, scripted } from './fixture.js';
@@ -22,6 +23,38 @@ describe('a batch of acts on a phone', () => {
     expect(typed.look.fields).toMatchObject([{ role: 'textbox', name: 'Name', value: 'Ada' }]);
     const long = 'a'.repeat(75), more = await acted(h, (ref) => [{ step: 'type', ref: ref('Name'), text: long }]);
     expect(more.receipts[0]?.note).toBe(`its value is "${'a'.repeat(60)}" now (the first 60 of 75 characters)`);
+  });
+
+  it('says a field holds other than what was typed, and never a kept secret or a value the field does not show', async () => {
+    const s = scripted();
+    s.screen = ADD();
+    // As a site that turns an upper bound into a range does, and a password field that shows no value.
+    let shown = true;
+    const { text: typing, tree } = s.platform, h = await opened({ ...s, platform: { ...s.platform,
+      text: async (t) => {
+        const got = await typing(t);
+        s.screen = s.screen.map((n) => (n.name === 'Name' && n.value?.endsWith('100') === true && !n.value.startsWith('80') ? { ...n, value: `80 to ${n.value}` } : n));
+        return got;
+      },
+      tree: async () => {
+        const got = await tree();
+        return shown || !got.ok ? got : ok(got.value.map((n) => { const bare = { ...n }; delete bare.value; return bare; }));
+      },
+    } });
+    const rewritten = await acted(h, (ref) => [{ step: 'type', ref: ref('Name'), text: '100' }]);
+    expect(rewritten.receipts.map((r) => r.note)).toEqual(['its value is "80 to 100" now, not "100" as typed']);
+    const held = await acted(h, (ref) => [{ step: 'type', ref: ref('Name'), text: '42' }]);
+    expect(held.receipts.map((r) => r.note)).toEqual(['its value is "42" now']);
+    const long = `${'b'.repeat(75)}100`, cut = await acted(h, (ref) => [{ step: 'type', ref: ref('Name'), text: long }]);
+    expect(cut.receipts[0]?.note).toBe(`its value is "80 to ${'b'.repeat(54)}" now (the first 60 of 84 characters), not "${'b'.repeat(60)}" (the first 60 of 78 characters) as typed`);
+    const sealed = await acted(h, (ref) => [{ step: 'type', ref: ref('Name'), text: '', secret: 'password' }]);
+    expect(sealed.receipts[0]?.note ?? '').not.toContain('as typed');
+    shown = false;
+    const unshown = await acted(h, (ref) => [{ step: 'type', ref: ref('Name'), text: '7' }]);
+    expect(unshown.receipts[0]?.note ?? '').not.toMatch(/7|as typed/u);
+    shown = true;
+    const tapped = await acted(h, (ref) => [{ step: 'tap', ref: ref('Save') }]);
+    expect(tapped.receipts[0]?.note ?? '').not.toContain('as typed');
   });
 
   it('stops at a tap that changed nothing, and taps once', async () => {
