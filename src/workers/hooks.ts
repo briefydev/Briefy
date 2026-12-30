@@ -346,7 +346,10 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, waiting?: W
       // Read once, as bytes: what is judged is what is echoed back, to the byte — the jail's own file and no other
       // (`jailWritten`). Taken before it could be read, its hook refuses a tool call by itself (`giveUp`).
       const read = await requests.read(name);
-      if (!read.ok) return;
+      if (!read.ok) {
+        log(`${name} in ${dir} was not read, so its event is not told: ${read.error.message}`);
+        return;
+      }
       const bytes = read.value.bytes;
       if (dialect.seen === true) writeWhole(`${stemOf(name)}${SEEN}`, '');
       const parsed = hookIn(bytes, name, dialect);
