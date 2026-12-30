@@ -29,6 +29,8 @@ export type Bill = {
   readonly hears: (m: SDKMessage) => void;
   /** What is billed since the last turn ended, or null where nothing is or the CLI did not say who pays. */
   readonly taken: (id: string) => Billed | null;
+  /** What the turn spent since the last one ended, whoever pays: its tokens on a plan too. `billed`: what `taken` gives. */
+  readonly spent: (id: string) => Billed & { readonly billed: boolean };
   /** Who is billed, in the chat's words. */
   readonly said: () => string;
   /** The same as a line, once in the chat. */
@@ -41,6 +43,13 @@ export const claudeBill = ({ resumed, told }: { readonly resumed: boolean; reado
   let usd = 0, usage = EMPTY_USAGE;
   const said = (): string => (s.key === true ? ON_API : ON_EXTRA);
   const add = (e: { readonly type: string; readonly costUsd?: number; readonly usage?: Usage }): void => { usd += e.costUsd ?? 0; usage = addUsage(usage, e.usage ?? EMPTY_USAGE); };
+  const spent = (id: string): Billed & { readonly billed: boolean } => {
+    // Nothing is left to cut where the turn's result came.
+    for (const e of cutShort(s, id)) if (e.type === 'usage') add(e);
+    const turn = { usd, usage, totals: s.modelTotals, saved: s.sessionId }, named = s.key !== undefined || s.credits === true;
+    usd = 0; usage = EMPTY_USAGE;
+    return { ...turn, billed: named && turn.usd > 0 };
+  };
   const heard = (m: SDKMessage): void => {
     if ('session_id' in m && typeof m.session_id === 'string') s.sessionId = m.session_id;
     // A start that names no key source says nothing of who pays.
@@ -56,13 +65,8 @@ export const claudeBill = ({ resumed, told }: { readonly resumed: boolean; reado
       const read = attempt(() => { heard(m); });
       if (!read.ok) log(`a chat turn's cost could not be read, so it is not booked: ${read.error.message}`);
     },
-    taken: (id) => {
-      // Nothing is left to cut where the turn's result came.
-      for (const e of cutShort(s, id)) if (e.type === 'usage') add(e);
-      const billed = { usd, usage, totals: s.modelTotals, saved: s.sessionId }, named = s.key !== undefined || s.credits === true;
-      usd = 0; usage = EMPTY_USAGE;
-      return named && billed.usd > 0 ? billed : null;
-    },
+    taken: (id) => { const turn = spent(id); return turn.billed ? turn : null; },
+    spent,
     line: () => {
       const text = said();
       if (!paid(s) || told.has(text)) return [];

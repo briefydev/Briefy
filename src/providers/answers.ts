@@ -7,7 +7,7 @@
 import { LATENCY } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { spend } from '../harness/aside.js';
-import { cliAnswers, cliSaid } from './cli-answers.js';
+import { cliAnswers, cliAsked } from './cli-answers.js';
 import type { Candidate } from './index.js';
 import { modelTurn, WAITS_FOR_MODEL, type ModelTurn } from './model-turns.js';
 import type { Provider } from './types.js';
@@ -20,7 +20,7 @@ const QUESTION = 'Reply with the single word ok.';
 
 /** `late`: told, after the model's name, what came once the pick had been told the row had not answered yet — its word or
  *  what its vendor said. */
-type Seams = { readonly cli?: typeof cliAnswers; readonly said?: typeof cliSaid; readonly late?: (said: string) => void };
+type Seams = { readonly cli?: typeof cliAnswers; readonly print?: Parameters<typeof cliAsked>[2]; readonly late?: (said: string) => void };
 /** The installed CLI's rows are asked in its print mode, by the model they were picked on (`cli-answers.ts`). */
 const onItsCli = (c: Candidate): boolean => c.id.startsWith('claude-binary:');
 const cliModel = (c: Candidate): string | null => (c.model === 'default' ? null : c.model);
@@ -95,14 +95,13 @@ export const toolFreeDoor = (c: Candidate): Result<'print' | (() => Provider), s
 };
 
 /** **One question, its whole answer**, as the judge and the environment's variable names ask one (`harness/arbiter.ts`,
- *  `workers/kept-out.ts`): the installed CLI in print mode, every other row through its sealed door alone, its calls
- *  put through `meter` (`harness/front-session.ts asideFor`) and closed after. On a local model the question waits its
+ *  `workers/kept-out.ts`): the installed CLI in print mode, every other row through its sealed door alone, either put
+ *  through `meter` (`harness/front-session.ts asideFor`), so what it spent is booked, and closed after. On a local model the question waits its
  *  turn as any conversation does (`model-turns.ts`), and its clock starts once it is sent. */
 export const askedOn = (c: Candidate, meter: (door: Provider) => Provider, o: Seams = {}) => async (prompt: string, maxOutputTokens: number, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS): Promise<Result<string, string>> => {
   const way = toolFreeDoor(c);
   if (!way.ok) return way;
-  if (way.value === 'print') return (o.said ?? cliSaid)(cliModel(c), { system: 'Answer in the form the message asks for, and nothing else.', prompt }, ms);
-  const door = way.value();
+  const door = way.value === 'print' ? cliAsked(cliModel(c), 'Answer in the form the message asks for, and nothing else.', o.print) : way.value();
   const giveBack = await modelTurn(door, c.model).taken;
   try {
     const said = await spend(meter(door), { model: c.model, prefix: '', messages: [{ role: 'user', content: prompt }], tools: [], maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms));

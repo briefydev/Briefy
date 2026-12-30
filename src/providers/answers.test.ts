@@ -6,6 +6,17 @@ import { askedRow, replying } from './answers-fixture.js';
 import { givenBack, modelTurn, WAITS_FOR_MODEL } from './model-turns.js';
 import { offlineCandidate } from './offline.js';
 import { EMPTY_USAGE, type Provider } from './types.js';
+import { freshStore } from '../harness/fixture.js';
+import { invocationProvider } from '../harness/invocation-stream.js';
+
+const INSTALLED = (): Promise<string> => Promise.resolve('/installed/claude');
+/** What the installed CLI prints in stream-json for one question: its start, naming who pays, and its result. */
+const printed = (apiKeySource: string, result: string, usd: number): string => [
+  { type: 'system', subtype: 'init', apiKeySource, session_id: 's1' },
+  { type: 'result', subtype: 'success', is_error: false, result, session_id: 's1', uuid: 'r1', total_cost_usd: usd,
+    usage: { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    modelUsage: { 'claude-haiku-4-5': { inputTokens: 10, outputTokens: 2, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, contextWindow: 200000 } } },
+].map((m) => JSON.stringify(m)).join('\n');
 
 describe('a picked model asked one word (prove before ready, 2026-12-11)', () => {
   it('answers through its own sealed door, with no tools, and closes it after', async () => {
@@ -102,12 +113,27 @@ describe('one question asked for its whole answer (the judge’s and the environ
   });
 
   it('asks the installed CLI in its print mode, the question whole, by the model it was picked on', async () => {
-    const seen: [string | null, string][] = [];
-    const said = (model: string | null, q: { readonly prompt: string }): Promise<Result<string, string>> => { seen.push([model, q.prompt]); return Promise.resolve(ok('{"asked": false}')); };
-    const r = askedRow('claude-binary:cli', []), cli = { ...r.c, sealed: null };
-    expect(await askedOn({ ...cli, model: 'default' }, same, { said })('q', 64)).toEqual(ok('{"asked": false}'));
-    expect(await askedOn({ ...cli, model: 'haiku' }, same, { said })('q', 64)).toEqual(ok('{"asked": false}'));
-    expect([seen, r.asked]).toEqual([[[null, 'q'], ['haiku', 'q']], []]);
+    const runs: [string | null, string][] = [];
+    const print = (_bin: string, args: readonly string[], prompt: string): Promise<{ code: number; out: string; err: string }> => {
+      runs.push([args.includes('--model') ? args[args.indexOf('--model') + 1] ?? '' : null, prompt]);
+      return Promise.resolve({ code: 0, out: printed('none', '{"asked": false}', 0), err: '' });
+    };
+    const r = askedRow('claude-binary:cli', []), cli = { ...r.c, sealed: null }, o = { print: { find: INSTALLED, print } };
+    expect(await askedOn({ ...cli, model: 'default' }, same, o)('q', 64)).toEqual(ok('{"asked": false}'));
+    expect(await askedOn({ ...cli, model: 'haiku' }, same, o)('q', 64)).toEqual(ok('{"asked": false}'));
+    expect([runs, r.asked]).toEqual([[[null, 'q'], ['haiku', 'q']], []]);
+  });
+
+  // A question asked once on the installed CLI spent tokens no row showed, and on an API account dollars the day never counted.
+  it.each([['a plan', 'none', 0], ['an API account', '/login managed key', 0.02]] as const)('books what a question on the installed CLI spent, as every other call: %s', async (_, apiKeySource, usd) => {
+    const store = freshStore(), taken = store.takeRequest('/repo', 'root', 'one');
+    if (!taken.ok) throw taken.error;
+    const meter = (door: Provider): Provider => invocationProvider(door, { store, parent: { repo: '/repo', ref: 'root', at: taken.value.request.at }, dispatchId: null, taskId: 't1', goalId: null, workerId: 'front', path: 'claude-binary:cli', role: 'front', model: 'default', cost: () => 0 });
+    const print = (): Promise<{ code: number; out: string; err: string }> => Promise.resolve({ code: 0, out: printed(apiKeySource, 'yes', usd), err: '' });
+    expect(await askedOn({ ...askedRow('claude-binary:cli', []).c, sealed: null }, meter, { print: { find: INSTALLED, print } })('q', 64)).toEqual(ok('yes'));
+    const rows = store.usage({});
+    expect(rows.ok && rows.value.map((row) => [row.taskId, row.input, row.output, row.costUsd])).toEqual([['t1', 10, 2, usd]]);
+    store.close();
   });
 
   // An ACP agent's only other door is the pick's check, which runs the agent with its own tools in the person's folder.
