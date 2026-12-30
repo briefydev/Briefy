@@ -352,8 +352,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       inFlight.abort(why);
       return true;
     },
-    // Ahead of the lines waiting: the turn in flight is stopped first, so its last words land before the mark, and every
-    // line not yet begun is the new conversation's (task row 104), as the clients draw it. Stopped as moved, not as a failure.
+    // Before the lines and turns that wait, behind an act asked for earlier: the turn in flight stops first, so its last words
+    // land before the mark, and every line not yet begun is the new conversation's (task row 104). Stopped as moved.
     clear: () => {
       handed.drop();
       front.cancel({ moved: CLEARED });
