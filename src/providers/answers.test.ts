@@ -87,11 +87,17 @@ describe('a picked model asked one word (prove before ready, 2026-12-11)', () =>
   it('asks the installed CLI in its print mode, by the model it was picked on, and a signed-out CLI says so in its own words', async () => {
     const seen: (string | null)[] = [];
     const print = (_bin: string, args: readonly string[]): Promise<Printed> => { seen.push(modelIn(args)); return Promise.resolve({ code: 0, out: printed('none', [result('ok', 0)]), err: '' }); };
-    expect((await answers({ ...CLI, model: 'default' }, 1000, { print: { find: INSTALLED, print } })).ok).toBe(true);
-    expect((await answers({ ...CLI, model: 'haiku' }, 1000, { print: { find: INSTALLED, print } })).ok).toBe(true);
-    expect(seen).toEqual([null, 'haiku']);
+    const r = askedRow('claude-binary:cli', []), cli = { ...r.c, sealed: null };
+    expect((await answers({ ...cli, model: 'default' }, 1000, { print: { find: INSTALLED, print } })).ok).toBe(true);
+    expect((await answers({ ...cli, model: 'haiku' }, 1000, { print: { find: INSTALLED, print } })).ok).toBe(true);
     const out = printed('none', [{ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login', session_id: 's1' }]);
-    expect(await answers(CLI, 1000, { print: { find: INSTALLED, print: () => Promise.resolve({ code: 1, out, err: '' }) } })).toEqual(err('Not logged in · Please run /login'));
+    expect(await answers(cli, 1000, { print: { find: INSTALLED, print: () => Promise.resolve({ code: 1, out, err: '' }) } })).toEqual(err('Not logged in · Please run /login'));
+    expect([seen, r.asked]).toEqual([[null, 'haiku'], []]);
+  });
+
+  // Read to its end so its usage is heard, a row that failed after its word would have read as unanswered.
+  it('says a row that gave its word answered, though it failed after it', async () => {
+    expect(await answers(askedRow('ollama:m', [{ type: 'delta', text: 'ok' }, { type: 'error', message: 'connection reset' }]).c)).toEqual(ok(expect.any(Number)));
   });
 
   // The question a pick is asked spent tokens no row showed, and on the user's own key cents the day never counted.

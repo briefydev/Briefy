@@ -254,19 +254,19 @@ const shared = (s: Session, { turnId, kind, input, bare, from, here, launch, con
 
 /** What a call on the front's model spent, kept as the front's: a turn's, a closing thread's account, and an aside made for
  *  a task (`taskId`), under the model it was sent to so `/status` can name it. */
-const metered = (s: Session, parent: RequestIdentity, on: { readonly provider: Provider; readonly taskId: string | null } = { provider: s.provider, taskId: null }): Provider => {
-  const candidate = s.candidate;
+const metered = (s: Session, parent: RequestIdentity, on: { readonly provider: Provider; readonly taskId: string | null; readonly candidate?: Candidate } = { provider: s.provider, taskId: null }): Provider => {
+  const candidate = on.candidate ?? s.candidate;
   return invocationProvider(on.provider, { store: s.o.store, parent, dispatchId: null, taskId: on.taskId, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), reserve: mostReserved });
 };
 
-/** **The meter of a call outside the conversation**: booked on its task, else on a background request of the front's, so its
- *  spend reaches the limit and `/report`; where neither can be taken, the call says why and sends nothing. */
-export const meterFor = (s: Session, taskId: string | null) => (provider: Provider): Provider => {
+/** **The meter of a call outside the conversation**, on the row `c` it was asked of though the chat moved since: on its task, else a
+ *  background request of the front's, so it reaches the limit and `/report`; with neither, the call says why and sends nothing. */
+export const meterFor = (s: Session, taskId: string | null, c: Candidate) => (provider: Provider): Provider => {
   const parent = accountingParent(s.o.store, s.o.repo, taskId === null ? {} : { taskId });
-  return parent.ok ? metered(s, parent.value, { provider, taskId }) : refusing(provider, parent.error.message);
+  return parent.ok ? metered(s, parent.value, { provider, taskId, candidate: c }) : refusing(provider, parent.error.message);
 };
-/** **One question outside the conversation**, on the chat's model as it stands (`answers.ts askedOn`), held as a turn is while its plan's usage is spent. */
-export const asideFor = (s: Session, taskId: string | null): Once => (prompt, tokens, ms) => onPlan(s.candidate.id, () => askedOn(s.candidate, meterFor(s, taskId))(prompt, tokens, ms));
+/** **One question outside the conversation**, on the chat's model as it stands when asked (`answers.ts askedOn`), held as a turn is while its plan's usage is spent. */
+export const asideFor = (s: Session, taskId: string | null): Once => (prompt, tokens, ms) => { const c = s.candidate; return onPlan(c.id, () => askedOn(c, meterFor(s, taskId, c))(prompt, tokens, ms)); };
 
 /** The line at `at` as it was sent, the recap in front of it, so a history kept here holds the carried turns as a
  *  vendor's thread holds its first message. */
