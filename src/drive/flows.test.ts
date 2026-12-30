@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Ref } from '../browser/protocol.js';
 import { openStore } from '../memory/store.js';
 import { tempDir } from '../workers/fixture.js';
-import { flowsOn, keptStep, samePrints, sameSteps, type Flow, type Flows } from './flows.js';
+import { flowsOn, keptStep, samePrints, sameSteps, talkedBy, type Flow, type Flows } from './flows.js';
 import { createFlows } from './fixture.js';
 import type { Look } from './hands.js';
 
@@ -106,6 +106,13 @@ describe('the flow cache (T8)', () => {
     const run = f.onSite('browser', 'https://app.example').map((x) => [x.goal, x.pays]);
     expect(run).toContainEqual(['buy milk', true]);
     expect(run.map(([goal]) => goal)).not.toContain('buy eggs');
+    // A row kept before with a step that cannot find its control again is run by neither engine, nor offered.
+    for (const [hands, kept] of [['browser', [{ step: 'click', ref: 'e5' }]], [talkedBy('browser'), [{ step: 'click' }]]] as const) {
+      second.value.keepFlow({ hands, origin: 'https://app.example', goalKey: 'clear list', goal: 'clear list', start: '', steps: JSON.stringify(kept), fingerprint: '[null]', requests: '[]', pays: false }, 1);
+      expect(f.get({ hands, origin: 'https://app.example', goal: 'clear list' })).toBeNull();
+      expect(f.onSite(hands, 'https://app.example').map((x) => x.goal)).not.toContain('clear list');
+      expect(f.everywhere({ hands, origin: 'https://app.example', goal: 'clear list' })).toEqual([]);
+    }
     second.value.close();
   });
 });
