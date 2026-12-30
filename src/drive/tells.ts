@@ -86,7 +86,8 @@ export type Notes = {
   readonly say: (line: string) => void;
   readonly page: (p: Page) => void;
   readonly pictures: (paths: readonly string[]) => void;
-  readonly take: (where: string) => { readonly text: string; readonly pictures: readonly string[] };
+  /** `rows`: the page's own among it, as they are shown. */
+  readonly take: (where: string) => { readonly text: string; readonly rows: readonly string[]; readonly pictures: readonly string[] };
 };
 export const notesOf = (rest: string): Notes => {
   let lines: string[] = [], pages: Page[] = [], kept: string[] = [];
@@ -96,9 +97,9 @@ export const notesOf = (rest: string): Notes => {
     page: (p) => { if (p.full) pages = []; pages.push(p); },
     pictures: (paths) => { kept.push(...paths); },
     take: (where) => {
-      const text = [...lines, ...pages.map((p) => pageSaid(where, p, rest))].join('\n'), pictures = kept;
+      const text = [...lines, ...pages.map((p) => pageSaid(where, p, rest))].join('\n'), rows = pages.flatMap((p) => p.lines), pictures = kept;
       lines = []; pages = []; kept = [];
-      return { text, pictures };
+      return { text, rows, pictures };
     },
   };
 };

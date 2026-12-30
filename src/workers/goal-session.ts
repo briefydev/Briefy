@@ -1,10 +1,11 @@
-// The small session a goal of the chat is held in, on a page or a phone: the user's installed CLI on its own sign-in and the model they
+// The small session a goal of the chat or of a task is held in, on a page or a phone: the user's installed CLI on its own sign-in and the model they
 // chose, with the goal's prompt and its one tool. It has no checkout, no commands and none of the user's CLI set-up.
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { goalTalk, openingOf, type Closing, type GoalTool, type TalkDeps } from '../drive/talk.js';
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
 import type { Move } from '../drive/move.js';
 import type { Store } from '../memory/store.js';
+import { toldIn } from '../providers/claude-billed.js';
 import { ON_THE_PLAN } from '../providers/claude-binary.js';
 import { claudeChatProvider } from '../providers/claude-chat.js';
 import { claudeAccount } from '../providers/claude-status.js';
@@ -27,12 +28,18 @@ import { codexBilling } from './openai-plan.js';
 type GoalOn = { readonly adapter: string; readonly model: string | null; readonly effort: Effort | null };
 type Opening = Parameters<TalkDeps<Move>['open']>[0];
 type Turn = { readonly turnId: string; readonly signal?: AbortSignal | undefined };
-type Goal = GoalOn & Turn;
+type ChatGoal = GoalOn & Turn;
+/** A task's goal names no adapter: it is held on the CLI's own sign-in or not at all. */
+type TaskGoal = Omit<GoalOn, 'adapter'> & { readonly task: { readonly id: string; readonly workerId: string }; readonly signal?: AbortSignal | undefined };
+type Goal = ChatGoal | TaskGoal;
+type Whose = Pick<ChatGoal, 'turnId'> | Pick<TaskGoal, 'task'>;
 type Work<T> = (drive: WorkerDrive) => Promise<Result<T, string>>;
 export type GoalSessions = {
   /** Whether goals on this worker's model are held here. On a key only on a model that was named: the CLI's own default
    *  is not known here, and another one could cost more. */
   readonly takes: (adapter: string, model: string | null) => boolean;
+  /** Whether a task's goals are held here where its worker is this one: on the CLI's own sign-in alone, whatever the chat's are. */
+  readonly takesTask: (adapter: string) => boolean;
   /** Where the chat runs on the Codex the user installed and they chose no other model for tasks: what holds its goals, on
    *  the chat's own model and the effort chosen, null for Codex's own. `otherwise` runs one that could not begin there. */
   readonly chats?: () => { readonly adapter: string; readonly model: string | null; readonly hold: <T>(turn: Turn, effort: Effort | null, work: Work<T>, otherwise: () => Promise<Result<T, string>>) => Promise<Result<T, string>> } | null;
@@ -61,13 +68,19 @@ const keyCalled = (adapter: string): string | undefined => { const on = ON_A_KEY
 
 type Used = Parameters<Store['addUsage']>[0];
 const UNSAID = { usage: { ...EMPTY_USAGE, cacheKnown: false }, model: '' } as const;
-/** What a turn used, on the user's plan. One that said nothing is booked as unknown, never as nothing used. */
-const usedBy = (end: StreamEvent | null): Pick<Used, 'model' | 'costUsd' | 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => {
-  if (end?.type === 'done' && end.usageKnown !== false) return { ...end.usage, costUsd: 0, model: end.reading?.model ?? '' };
+/** What a turn read and wrote. One that said nothing is booked as unknown, never as nothing used. */
+const countsOf = (end: StreamEvent | null): Pick<Used, 'model' | 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'cacheKnown'> => {
+  if (end?.type === 'done' && end.usageKnown !== false) return { ...end.usage, model: end.reading?.model ?? '' };
   const seen = end?.usageObservation ?? UNSAID;
-  return { ...(seen.usage ?? UNSAID.usage), costUsd: 0, model: seen.model ?? '' };
+  return { ...(seen.usage ?? UNSAID.usage), model: seen.model ?? '' };
 };
+/** With its dollars: none while the user's plan pays, else what the CLI says is billed. */
+const usedBy = (end: StreamEvent | null): ReturnType<typeof countsOf> & Pick<Used, 'costUsd'> => ({ ...countsOf(end), costUsd: end?.billedUsd ?? 0 });
 
+/** A task's goal is the task's own spend, on its worker's plan. */
+const bookedTo = (goal: Whose, workerId: string): Pick<Used, 'taskId' | 'workerId' | 'path' | 'role'> => 'task' in goal
+  ? { taskId: goal.task.id, workerId: goal.task.workerId, path: 'worker', role: 'browser' }
+  : { taskId: null, workerId, path: `chat-browse:${goal.turnId}`, role: 'chat' };
 /** What a turn cost where a key may have paid for a part of it, at the model's price. */
 const onKey = (used: ReturnType<typeof usedBy>, asked: string | null): ReturnType<typeof usedBy> => ({ ...used, costUsd: costUsd((used.model ?? '') === '' ? asked ?? '' : used.model ?? '', used) ?? 0 });
 
@@ -80,6 +93,8 @@ type Deps = {
   readonly chatThread?: typeof codexGoalThread;
   readonly bus?: Pick<EventBus, 'emit'>;
   readonly cwd: string;
+  /** The folder the chat was opened in, where that is another. */
+  readonly chatIn?: string;
   readonly store: Pick<Store, 'addUsage'>;
   /** Whether the machine has room for a session that waits for the next goal. */
   readonly roomy: () => boolean;
@@ -173,16 +188,24 @@ export const goalSessions = (d: Deps): GoalSessions => {
     const place = { ...on, binary, cwd: d.cwd };
     await tryCatch(async () => { spare.keep(keyOf(place, tool), () => account(binary), (dispatch) => open({ ...openingOf(tool), dispatch, ...place })); return Promise.resolve(); });
   };
-  const bookOn = ({ turnId, model }: Pick<Goal, 'turnId' | 'model'>, priced: (used: ReturnType<typeof usedBy>) => ReturnType<typeof usedBy>, workerId = 'browser-goal') => {
+  /** The chat hears once who bills it, here or from its own turns. A task's bill is read in its cost, as its worker's is. */
+  const sayBilled = (goal: Whose, line: string | undefined): void => {
+    const told = toldIn(d.chatIn ?? d.cwd);
+    if (line === undefined || 'task' in goal || told.has(line)) return;
+    told.add(line);
+    d.bus?.emit({ type: 'turn.unmodeled', turnId: goal.turnId, kind: 'setup', text: line });
+  };
+  const bookOn = (goal: Whose & Pick<GoalOn, 'model'>, priced: (used: ReturnType<typeof usedBy>) => ReturnType<typeof usedBy>, workerId = 'browser-goal') => {
     const unbooked: string[] = [];
     return { unbooked, book: (end: StreamEvent | null): void => {
-      const saved = d.store.addUsage({ taskId: null, workerId, path: `chat-browse:${turnId}`, role: 'chat', ...priced(usedBy(end)), askedModel: model });
-      if (!saved.ok) unbooked.push(`cannot count chat browse usage: ${saved.error.message}`);
+      const saved = d.store.addUsage({ ...bookedTo(goal, workerId), ...priced(usedBy(end)), askedModel: goal.model });
+      if (!saved.ok) unbooked.push(`cannot count the goal's usage: ${saved.error.message}`);
+      sayBilled(goal, end?.billedSaid);
     } };
   };
   let running = 0, stopped = false;
   const ending = new Set<Promise<void>>();
-  /** What is left once a goal's result is given: its program's end, and the next goal's session where no goal has begun. `on`: null keeps none ready. */
+  /** What is left once a goal's result is given: its program's end, and the next goal's session where no goal of the chat has begun. `on`: null keeps none ready. */
   const after = (on: GoalOn | null, { tool, gone }: Held): void => {
     const left = gone().then(() => (on === null || running > 0 || stopped ? undefined : ready(on, tool)));
     ending.add(left);
@@ -207,7 +230,7 @@ export const goalSessions = (d: Deps): GoalSessions => {
     return otherwise();
   };
   /** On the user's API key: no CLI and no session that waits. Each request is booked by itself. */
-  const onApi = async <T>({ turnId, signal, adapter, model, effort }: Goal & { readonly model: string }, on: OnKey, work: Work<T>): Promise<Result<T, string>> => {
+  const onApi = async <T>({ turnId, signal, adapter, model, effort }: ChatGoal & { readonly model: string }, on: OnKey, work: Work<T>): Promise<Result<T, string>> => {
     const tally = costTally(model), { held, may } = dayAsk(d.day), { unbooked, book } = bookOn({ turnId, model }, tally.priced, adapter), ended: Held[] = [];
     const result = await work({ ...workerDrive(), converse: (tool) => {
       const path = (d.onKey ?? apiOf)(adapter);
@@ -226,13 +249,15 @@ export const goalSessions = (d: Deps): GoalSessions => {
       return ownCodexChat(row) ? { adapter: ON_THE_CHATS, model, hold: onChat(model) } : null;
     },
     stop: async () => { stopped = true; await Promise.all(ending); await spare.drop(); },
+    takesTask: (adapter) => adapter === ON_THE_LOGIN && d.binary() !== null,
     takes: (adapter, model) => (ON_A_KEY.has(adapter) ? model !== null && (d.onKey ?? apiOf)(adapter) !== null : adapter === ON_THE_LOGIN ? d.binary() !== null : adapter === ON_BRIEFYS_TOKEN && onPlan()),
     hold: async (goal, work) => {
-      const { turnId, signal, adapter, model, effort } = goal, key = ON_A_KEY.get(adapter);
-      if (key !== undefined && model !== null) return onApi({ ...goal, model }, key, work);
+      const { signal, model, effort } = goal, ofTask = 'task' in goal, adapter = ofTask ? ON_THE_LOGIN : goal.adapter;
+      const key = ON_A_KEY.get(adapter);
+      if (!ofTask && key !== undefined && model !== null) return onApi({ ...goal, model }, key, work);
       // Codex's program stays up between goals and opens a thread for each, so no session of it waits.
-      const own = adapter === ON_THE_LOGIN;
-      const { unbooked, book } = bookOn({ turnId, model }, (used) => (own || onPlan() ? used : onKey(used, model)));
+      const own = adapter === ON_THE_LOGIN, waits = own && !ofTask;
+      const { unbooked, book } = bookOn(goal, (used) => (own || onPlan() ? used : onKey(used, model)));
       const held: Held[] = [];
       const converse: NonNullable<WorkerDrive['converse']> = async (tool) => {
         const binary = own ? d.binary() : null;
@@ -240,14 +265,14 @@ export const goalSessions = (d: Deps): GoalSessions => {
         // Asked again as it opens: the user may have left the plan since the goal was taken.
         if (!own && !onPlan()) return err('your plan no longer pays for Codex, so this goal did not start. Send it again to run it on your key');
         const place = { adapter, model, effort, binary, cwd: d.cwd };
-        const waited = binary === null ? null : await spare.take(keyOf(place, tool), () => account(binary));
+        const waited = binary === null || !waits ? null : await spare.take(keyOf(place, tool), () => account(binary));
         const opened = await tryCatch(async () => Promise.resolve(goalTalk({ tool, model: model ?? 'default', signal, book, open: (o) => sessionAt(place, waited, o) })));
         if (opened.ok) held.push({ tool, gone: opened.value.gone });
         return opened.ok ? ok({ ...opened.value, on: onSaid(place) }) : err(opened.error.message);
       };
-      if (own) running += 1;
-      const result = await work({ ...workerDrive(), converse }).finally(() => { if (own) running -= 1; });
-      for (const each of held) after(own ? { adapter, model, effort } : null, each);
+      if (waits) running += 1;
+      const result = await work({ ...workerDrive(), converse }).finally(() => { if (waits) running -= 1; });
+      for (const each of held) after(waits ? { adapter, model, effort } : null, each);
       return unbooked[0] === undefined ? result : err(unbooked[0]);
     },
   };

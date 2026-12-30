@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { expect } from 'vitest';
 import { z } from 'zod';
 import { ok } from '../core/result.js';
+import { conversing } from '../drive/fixture.js';
 import { workerDrive, type DriveRoute, type WorkerDrive } from '../drive/worker.js';
 import { serveApp } from '../evals/app-fixture.js';
 import { evaluate, type Chrome } from '../evals/browser-fixture.js';
@@ -48,15 +49,11 @@ const planner = (): WorkerDrive['once'] => {
 };
 const converse: NonNullable<WorkerDrive['converse']> = (tool) => {
   let said = 0;
-  const done = { answer: 'Milk is in the basket.', shows: ['Basket: 1'] }, never = new AbortController();
-  return Promise.resolve(ok({
-    say: ({ text }) => {
-      said += 1;
-      return Promise.resolve(ok({ move: tool.shape.parse({ steps: said === 1 ? [{ step: 'click', ref: buttonOf(text), does: 'changes', expect: 'Basket: 1' }] : [], done }) }));
-    },
-    signal: () => never.signal,
-    close: () => Promise.resolve(),
-  }));
+  const done = { answer: 'Milk is in the basket.', shows: ['Basket: 1'] };
+  return conversing((text) => {
+    said += 1;
+    return { steps: said === 1 ? [{ step: 'click', ref: buttonOf(text), does: 'changes', expect: 'Basket: 1' }] : [], done };
+  })(tool);
 };
 
 /** Goals through the chat's own tool: which model each was given, what it answered, and how often the page was pressed. */

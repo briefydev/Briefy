@@ -11,8 +11,9 @@ import type { ScreenRead } from '../device/read.js';
 import type { Outcome } from '../drive/drive.js';
 import type { PermissionRequest } from './adapter.js';
 import { BROWSER_STOPPED, goalToolReply, type BrowserAccess, type BrowserReply } from './browser-tool.js';
+import type { Holding } from './task-goals.js';
 
-const goalShape = { goal: z.string().describe('what to reach on ONE site, in one line — two sites are two goals'), url: z.string().optional().describe('where to start; else the first site the goal names, else the page your last goal ended on'), show: z.boolean().optional().describe('true when the brief asks to show the user in their browser: the goal runs in front of them') };
+const goalShape = { goal: z.string().describe('what to reach on ONE site, in one line — two sites are two goals'), url: z.string().optional().describe('where to start; else the first site the goal names, else the page your last goal ended on'), reads: z.boolean().optional().describe('true where the goal only finds something out, so nothing on the site is changed'), show: z.boolean().optional().describe('true when the brief asks to show the user in their browser: the goal runs in front of them') };
 const claimShape = { claim: z.string().describe('what should be true of the page, in one line'), url: z.string().optional().describe('where to look; else the first site the claim names') };
 const readShape = { url: z.string().describe('the page to read (http or https)'), from_line: z.number().int().positive().optional().describe('the line to read from; a part says the next') };
 const app = z.string().optional().describe('the app, by bundle id or package; else the one in front');
@@ -20,7 +21,7 @@ const deviceGoalShape = { goal: z.string().describe('what to reach in the app, i
 const deviceClaimShape = { claim: z.string().describe('what should be true of the screen, in one line'), app };
 const deviceReadShape = { app };
 
-export type GoalInput = { readonly goal?: string | undefined; readonly claim?: string | undefined; readonly url?: string | undefined; readonly app?: string | undefined; readonly show?: boolean | undefined; readonly fromLine?: number | undefined };
+export type GoalInput = { readonly goal?: string | undefined; readonly claim?: string | undefined; readonly url?: string | undefined; readonly app?: string | undefined; readonly show?: boolean | undefined; readonly reads?: boolean | undefined; readonly fromLine?: number | undefined };
 
 /** What a worker with no paired Chrome is told: the way to get one, and nothing to hunt for. */
 export const NO_GOALS = 'no paired Chrome on this daemon: `briefy browser pair` pairs the extension in the user’s own Chrome — report what could not be checked; never start a browser yourself';
@@ -40,10 +41,13 @@ const screenSaid = (s: ScreenRead): string => [`${s.app}${s.view === '' ? '' : `
 
 const asText = (r: Result<Outcome, string>): string => (r.ok ? said(r.value) : r.error);
 
-/** Yield to this worker's next turn; a worker that holds no task runs the goal synchronously. */
-const workerGoal = async (access: BrowserAccess, run: (signal?: AbortSignal) => Promise<string>, signal?: AbortSignal): Promise<string> => {
+/** Held in a session of its own, or yielding to this worker's next turn; a worker that holds no task runs the goal
+ *  synchronously. The answer goes back enveloped either way, so no text of a page is read as one. */
+const workerGoal = async (access: BrowserAccess, run: (signal?: AbortSignal, held?: Holding) => Promise<string>, signal?: AbortSignal): Promise<string> => {
   if (signal?.aborted === true) return BROWSER_STOPPED;
   if (access.gate(signal) === null) return run(signal);
+  const held = await access.hold?.((by) => run(by.signal, by), signal) ?? null;
+  if (held !== null) return JSON.stringify({ workerDrive: true, content: [{ type: 'text', text: held }] } satisfies BrowserReply);
   const worker = access.worker?.() ?? null;
   if (worker === null) return 'cannot drive in this worker session: its tool continuation is unavailable; no drive ran';
   return worker.run(() => run(worker.signal()), signal);
@@ -75,12 +79,12 @@ const PHONE = 'the app on your phone simulator';
 /** One card for a goal: the gate reads a write on a site here, and D7's own cards come from the driver. */
 const card = (tool: string, verb: string, input: GoalInput, reach: string = REACH): PermissionRequest => ({ tool, input, what: `${tool.split('_')[0] ?? ''} ${verb}: ${input.goal ?? input.claim ?? ''}`, blastRadius: reach, reversible: false });
 
-const doGoal = (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => workerGoal(access, async (driveSignal) => {
-  const goals = access.goals(driveSignal);
-  return goals === null ? NO_GOALS : asText(await goals.do(input.goal ?? '', input.url, { show: input.show === true }));
+const doGoal = (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => workerGoal(access, async (driveSignal, held) => {
+  const goals = access.goals(driveSignal, held);
+  return goals === null ? NO_GOALS : asText(await goals.do(input.goal ?? '', input.url, { show: input.show === true, ...(input.reads === true ? { reads: true as const } : {}) }));
 }, signal);
-const checkClaim = (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => workerGoal(access, async (driveSignal) => {
-  const goals = access.goals(driveSignal);
+const checkClaim = (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => workerGoal(access, async (driveSignal, held) => {
+  const goals = access.goals(driveSignal, held);
   return goals === null ? NO_GOALS : asText(await goals.check(input.claim ?? '', input.url));
 }, signal);
 const readPage = async (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => {
@@ -91,12 +95,12 @@ const readPage = async (access: BrowserAccess, input: GoalInput, signal?: AbortS
   return page.ok ? pageSaid(page.value) : page.error;
 };
 
-const deviceDo = (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => workerGoal(access, async (driveSignal) => {
-  const goals = access.device(driveSignal);
+const deviceDo = (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => workerGoal(access, async (driveSignal, held) => {
+  const goals = access.device(driveSignal, held);
   return goals === null ? NO_DEVICE : asText(await goals.do(input.goal ?? '', input.app));
 }, signal);
-const deviceCheck = (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => workerGoal(access, async (driveSignal) => {
-  const goals = access.device(driveSignal);
+const deviceCheck = (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => workerGoal(access, async (driveSignal, held) => {
+  const goals = access.device(driveSignal, held);
   return goals === null ? NO_DEVICE : asText(await goals.check(input.claim ?? '', input.app));
 }, signal);
 const deviceRead = async (access: BrowserAccess, input: GoalInput, signal?: AbortSignal): Promise<string> => {
@@ -156,5 +160,5 @@ export const GOAL_SPECS: readonly GoalSpec[] = [
 export const goalInputOf = (raw: unknown): GoalInput => {
   const o: Record<string, unknown> = typeof raw === 'object' && raw !== null ? Object.fromEntries(Object.entries(raw)) : {};
   const str = (k: string): string | undefined => (typeof o[k] === 'string' ? o[k] : undefined);
-  return { goal: str('goal'), claim: str('claim'), url: str('url'), app: str('app'), show: o['show'] === true, ...(typeof o['from_line'] === 'number' ? { fromLine: o['from_line'] } : {}) };
+  return { goal: str('goal'), claim: str('claim'), url: str('url'), app: str('app'), show: o['show'] === true, ...(o['reads'] === true ? { reads: true } : {}), ...(typeof o['from_line'] === 'number' ? { fromLine: o['from_line'] } : {}) };
 };

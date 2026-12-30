@@ -1,4 +1,5 @@
 // The installed CLI takes the existing whole harness and session reader, without loading the SDK runtime.
+import { toldAnew } from './claude-billed.js';
 import { textResult } from '../core/tool-text.js';
 import type { Channel } from '../core/channel.js';
 import { err } from '../core/result.js';
@@ -177,7 +178,7 @@ export const claudeBinaryCandidates = (ctx: CandidateContext, transport?: Transp
   }, transport);
   // The chat has two sessions of it, the person's own lines' and every other's; an aside is one, in the sandbox.
   const open = (model: string) => (on?: OpenedOn): Provider => {
-    const { asYou, apart } = ctx.own ?? {}, told = new Set<string>();
+    const { asYou, apart } = ctx.own ?? {}, told = on === undefined ? new Set<string>() : toldAnew(ctx.cwd);
     if (on === undefined || asYou === undefined || apart === undefined) return seat(model, { on, told }).provider;
     return twoSeats({ mode: () => PERMISSION_MODE[asYou.dial()], turn: asYou.turn, open: (launch, from, mine) => seat(model, { on: from, told }, apart(mine, launch), launch) }, on);
   };

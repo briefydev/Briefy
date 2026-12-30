@@ -7,15 +7,16 @@ import { DEVICE_GOAL } from '../device/words.js';
 import { seedStore } from '../memory/fixture.js';
 import { keysChanged, useKeyRing } from '../providers/keys.js';
 import { pricedIds } from '../providers/models-fixture.js';
-import type { Dispatch, Provider, StreamEvent } from '../providers/types.js';
+import { toldAnew, toldIn } from '../providers/claude-billed.js';
+import { failedUsage, type Dispatch, type Provider, type StreamEvent } from '../providers/types.js';
 import { goalSessions, spareSession, type GoalSessions } from './goal-session.js';
 
 const USED: StreamEvent = { type: 'done', usage: { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, finish: 'stop', providerTtftMs: 1 };
 /** The session of a goal, whose model answers every message with the same end; `last`: what its stopped turn says. */
 const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; readonly roomy?: () => boolean; readonly codexOnPlan?: () => boolean; readonly account?: () => string | null; readonly ends?: Promise<void> } = {}) => {
-  const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], gone = { now: false };
+  const store = seedStore([]), opened: unknown[] = [], ended: string[] = [], said: string[] = [], gone = { now: false };
   onTestFinished(() => { store.close(); });
-  const sessions = goalSessions({ day: () => ({ over: '', own: false }), store, cwd: '/repo', codexOnPlan: o.codexOnPlan ?? (() => false), spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
+  const sessions = goalSessions({ day: () => ({ over: '', own: false }), bus: { emit: (e) => { if (e.type === 'turn.unmodeled') said.push(`${e.turnId}: ${e.text}`); return null; } }, store, cwd: '/repo', codexOnPlan: o.codexOnPlan ?? (() => false), spare: spareSession(), account: () => Promise.resolve(o.account === undefined ? 'one' : o.account()), roomy: o.roomy ?? (() => false), binary: () => (o.binary === undefined ? '/installed/cli' : o.binary), open: ({ dispatch, tools, model, effort, binary, cwd }): Provider => {
     opened.push({ model, effort, binary, cwd, tools: tools.map((t) => t.name) });
     return session(dispatch);
   } });
@@ -30,15 +31,16 @@ const rig = (o: { readonly last?: StreamEvent; readonly binary?: string | null; 
     };
   };
   const booked = () => { const rows = store.usage({ path: 'chat-browse:t1' }); return rows.ok ? rows.value.map((u) => [u.input, u.output, u.cacheKnown ?? true]) : rows; };
-  return { store, sessions, session, opened, ended, booked, gone };
+  return { store, sessions, session, opened, ended, booked, gone, said };
 };
 /** Sessions whose programs end only once `end` is called. */
 const slowToEnd = () => {
   const ends = Promise.withResolvers<undefined>();
   return { r: rig({ last: USED, roomy: () => true, ends: ends.promise }), end: () => { ends.resolve(undefined); } };
 };
+type Whose = { readonly turnId: string; readonly adapter: string } | { readonly task: { readonly id: string; readonly workerId: string } };
 /** One goal from its first message to its end. */
-const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL, adapter = 'claude-code') => sessions.hold({ adapter, turnId: 't1', model, effort: 'low' }, async (drive) => {
+const heldOn = (sessions: GoalSessions, model = 'chosen', tool = BROWSER_GOAL, whose: Whose = { adapter: 'claude-code', turnId: 't1' }) => sessions.hold({ ...whose, model, effort: 'low' }, async (drive) => {
   const talk = await drive.converse?.(tool);
   if (talk?.ok !== true) return err('no conversation');
   const said = await talk.value.say({ text: 'the page' });
@@ -71,18 +73,25 @@ describe('the small session of a browser goal', () => {
     expect([takes('codex', null), takes('codex-native', null), rig().sessions.takes('codex', null)]).toEqual([true, false, false]);
   });
 
+  it('takes a task’s goals on the CLI’s own sign-in alone, also where the chat’s are taken on Codex and on a key', () => {
+    keyRing({ key: 'a key' });
+    const { takes, takesTask } = rig({ codexOnPlan: () => true }).sessions, all = ['claude-code', 'claude-code-key', 'raw-openai', 'codex'];
+    expect([all.map((on) => takes(on, 'chosen')), all.map(takesTask)]).toEqual([[true, true, true, true], [true, false, false, false]]);
+    expect(rig({ binary: null }).sessions.takesTask('claude-code')).toBe(false);
+  });
+
   it('opens Codex with no other CLI installed, and leaves no session of it waiting', async () => {
     const r = rig({ last: USED, binary: null, codexOnPlan: () => true, roomy: () => true });
-    expect(await goalOn(r.sessions, 'chosen', BROWSER_GOAL, 'codex')).toEqual(ok('it is there'));
+    expect(await goalOn(r.sessions, 'chosen', BROWSER_GOAL, { adapter: 'codex', turnId: 't1' })).toEqual(ok('it is there'));
     expect([r.opened, r.ended, r.booked()]).toEqual([[{ model: 'chosen', effort: 'low', binary: null, cwd: '/repo', tools: ['next'] }], ['closed'], [[31, 7, true]]]);
   });
 
   it('opens no Codex once the plan is left, and prices a goal that a key took over on the way', async () => {
     const [model = ''] = pricedIds(), left = rig({ last: USED });
-    expect(await goalOn(left.sessions, model, BROWSER_GOAL, 'codex')).toMatchObject({ ok: false });
+    expect(await goalOn(left.sessions, model, BROWSER_GOAL, { adapter: 'codex', turnId: 't1' })).toMatchObject({ ok: false });
     expect([left.opened, left.booked()]).toEqual([[], []]);
     const answers = [true, false], r = rig({ last: USED, codexOnPlan: () => answers.shift() ?? false });
-    expect(await goalOn(r.sessions, model, BROWSER_GOAL, 'codex')).toEqual(ok('it is there'));
+    expect(await goalOn(r.sessions, model, BROWSER_GOAL, { adapter: 'codex', turnId: 't1' })).toEqual(ok('it is there'));
     const rows = r.store.usage({ path: 'chat-browse:t1' });
     expect(rows.ok ? rows.value.map((u) => u.costUsd > 0) : rows).toEqual([true]);
   });
@@ -246,6 +255,28 @@ describe('the small session of a browser goal', () => {
       counts.push([r.opened.length, r.ended.length]);
     }
     expect(counts).toEqual([[2, 1], [4, 3], [6, 5], [8, 7]]);
+  });
+
+  it('books a task’s goal on the task and its worker, and neither uses nor leaves a session that waits', async () => {
+    const r = rig({ last: USED, roomy: () => true }), chat = { adapter: 'claude-code', turnId: 't1' }, task = { task: { id: '7', workerId: 'claude-code-3' } }, programs: number[][] = [];
+    for (const whose of [chat, task, chat]) {
+      await goalOn(r.sessions, 'chosen', BROWSER_GOAL, whose);
+      programs.push([r.opened.length, r.ended.length]);
+    }
+    // The chat's second goal takes the session its first one left, and leaves the next.
+    expect(programs).toEqual([[2, 1], [3, 2], [4, 3]]);
+    expect(r.store.usage({ taskId: '7' })).toMatchObject({ value: [{ workerId: 'claude-code-3', path: 'worker', role: 'browser', input: 31, output: 7, costUsd: 0 }] });
+    expect(r.booked()).toHaveLength(2);
+  });
+
+  it('books what a goal that was cut off is billed, to the chat and to a task, and tells the chat once who pays', async () => {
+    const usage = { input: 31, output: 7, cacheRead: 4, cacheWrite: 0 }, line = 'the plan draws its paid extra usage';
+    toldAnew('/repo');
+    const r = rig({ last: { type: 'error', message: 'stopped', usageObservation: failedUsage(usage), billedUsd: 0.25, billedSaid: line } }), task = { task: { id: '7', workerId: 'claude-code-3' } };
+    for (const whose of [task, { adapter: 'claude-code', turnId: 't1' }, { adapter: 'claude-code', turnId: 't2' }]) await goalOn(r.sessions, 'chosen', BROWSER_GOAL, whose);
+    const rows = r.store.usage({});
+    expect(rows.ok ? rows.value.map((u) => [u.taskId, u.input, u.costUsd]) : rows).toEqual([['7', 31, 0.25], [null, 31, 0.25], [null, 31, 0.25]]);
+    expect([r.said, toldIn('/repo').has(line)]).toEqual([[`t1: ${line}`], true]);
   });
 
   it('leaves none behind once it is told to stop', async () => {

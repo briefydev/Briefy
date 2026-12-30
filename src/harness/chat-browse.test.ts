@@ -166,7 +166,7 @@ describe('a chat drive on the browse lease', () => {
 
   it('holds a browser goal in a session of its own, with no worker, at the user’s effort or else low', async () => {
     const r = browseRig({ capability: { id: 'codex' } }), held: unknown[] = [];
-    const sessions: NonNullable<BrowseWorkers['sessions']> = { stop: () => Promise.resolve(), takes: (adapter) => adapter === 'codex', hold: (goal, work) => { held.push([goal.turnId, goal.model, goal.effort]); return work(workerDrive()); } };
+    const sessions: NonNullable<BrowseWorkers['sessions']> = { stop: () => Promise.resolve(), takesTask: () => false, takes: (adapter) => adapter === 'codex', hold: (goal, work) => { held.push(['turnId' in goal ? goal.turnId : 'a task', goal.model, goal.effort]); return work(workerDrive()); } };
     for (const effort of [null, 'medium'] as const) {
       const run = chatBrowseOn({ repo: '/repo', store: r.store, effort: () => effort }, { ...r.env, sessions })({ turnId: 'alone' });
       expect(await run(() => Promise.resolve(ok('done')), undefined, undefined, { talks: true })).toEqual(ok('done'));
@@ -181,7 +181,7 @@ describe('a chat drive on the browse lease', () => {
   it('gives a goal to the chat’s own model first, at the effort chosen or its own, and to a worker where it hands it on', async () => {
     const r = browseRig({ capability: { id: 'raw-openai' } }), held: unknown[] = [];
     const sessions: NonNullable<BrowseWorkers['sessions']> = {
-      stop: () => Promise.resolve(), takes: () => false, hold: () => Promise.resolve(err('not asked')),
+      stop: () => Promise.resolve(), takesTask: () => false, takes: () => false, hold: () => Promise.resolve(err('not asked')),
       chats: () => ({ adapter: 'the-chat', model: 'gpt-x', hold: (goal, effort, work, otherwise) => { held.push([goal.turnId, effort]); return effort === null ? work(workerDrive()) : otherwise(); } }),
     };
     const goalAt = (effort: 'high' | null) => chatBrowseOn({ repo: '/repo', store: r.store, effort: () => effort }, { ...r.env, sessions })({ turnId: 'own' })(() => Promise.resolve(ok('done')), undefined, undefined, { talks: true });
@@ -191,7 +191,7 @@ describe('a chat drive on the browse lease', () => {
     expect(handedOn.ok ? '' : handedOn.error).toContain('no browse worker');
     expect(held).toEqual([['own', null], ['own', 'high']]);
     // A worker that cannot browse itself still names the model, where a session holds its goals.
-    const onKey: typeof sessions = { ...sessions, chats: () => null, takes: (adapter) => adapter === 'raw-openai', hold: (goal, work) => { held.push(goal.adapter); return work(workerDrive()); } };
+    const onKey: typeof sessions = { ...sessions, chats: () => null, takes: (adapter) => adapter === 'raw-openai', hold: (goal, work) => { held.push('turnId' in goal ? goal.adapter : 'a task'); return work(workerDrive()); } };
     expect(await chatBrowseOn({ repo: '/repo', store: r.store }, { ...r.env, sessions: onKey })({ turnId: 'key' })(() => Promise.resolve(ok('done')), undefined, undefined, { talks: true })).toEqual(ok('done'));
     expect(held.at(-1)).toBe('raw-openai');
     expect([r.env.slots.release.mock.calls.length, r.env.pool.acquire.mock.calls.length]).toEqual([3, 0]);

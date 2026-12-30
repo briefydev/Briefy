@@ -46,6 +46,8 @@ export type GoalDeps = Omit<DriveDeps, 'open' | 'words' | 'replay'> & {
   readonly link: () => Backend | null;
   /** Opens the conversation a goal is held in; absent, the goal is planned as before. */
   readonly converse?: WorkerDrive['converse'] | undefined;
+  /** Has such a conversation check its answer before it is given. */
+  readonly checksAnswer?: true;
   /** Told that a goal to be held in a conversation did not begin, as its browser's extension is too old for one. */
   readonly tooOld?: ((from: Connection) => void) | undefined;
   /** Tells the user that a call ran in Briefy's own window. Absent, its answer says so each time. */

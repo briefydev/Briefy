@@ -10,6 +10,16 @@ import { addUsage, EMPTY_USAGE, failedUsage, type ModelTotals, type StreamEvent,
 const counted = (who: string): string => `${who}: this chat’s turns are billed and count toward the day’s limit, which \`/budget day <usd>\` changes.`;
 const ON_API = counted('Claude Code is signed in with an API account'), ON_EXTRA = counted('Your Claude plan is drawing its paid extra usage');
 
+/** What the chat of a folder was told of who pays, shared with the browser goals held for it: neither repeats the other. */
+const TOLD = new Map<string, Set<string>>();
+/** For a chat that begins. */
+export const toldAnew = (cwd: string): Set<string> => {
+  const told = new Set<string>();
+  TOLD.set(cwd, told);
+  return told;
+};
+export const toldIn = (cwd: string): Set<string> => TOLD.get(cwd) ?? toldAnew(cwd);
+
 /** What a turn that ended is billed: `usage` for one cut off before its result, `totals` with that booked. */
 type Billed = { readonly usd: number; readonly usage: Usage; readonly totals: ModelTotals | undefined };
 export type Bill = {
@@ -18,7 +28,9 @@ export type Bill = {
   readonly hears: (m: SDKMessage) => void;
   /** What is billed since the last turn ended, or null where nothing is or the CLI did not say who pays. */
   readonly taken: (id: string) => Billed | null;
-  /** The line that says who is billed, once in the chat. */
+  /** Who is billed, in the chat's words. */
+  readonly said: () => string;
+  /** The same as a line, once in the chat. */
   readonly line: () => readonly StreamEvent[];
 };
 
@@ -26,6 +38,7 @@ export type Bill = {
 export const claudeBill = ({ resumed, told }: { readonly resumed: boolean; readonly told: Set<string> }): Bill => {
   const s: Marks = { costSoFar: 0, sessionId: '', context: null, ...(resumed ? { resumed: true } : {}) };
   let usd = 0, usage = EMPTY_USAGE;
+  const said = (): string => (s.key === true ? ON_API : ON_EXTRA);
   const add = (e: { readonly type: string; readonly costUsd?: number; readonly usage?: Usage }): void => { usd += e.costUsd ?? 0; usage = addUsage(usage, e.usage ?? EMPTY_USAGE); };
   const heard = (m: SDKMessage): void => {
     if ('session_id' in m && typeof m.session_id === 'string') s.sessionId = m.session_id;
@@ -35,6 +48,7 @@ export const claudeBill = ({ resumed, told }: { readonly resumed: boolean; reado
     if (m.type === 'result') add(usageEvent(m, s));
   };
   return {
+    said,
     begins: (totals) => { if (totals !== undefined) s.modelTotals = totals; },
     // A message whose counts cannot be read costs its price here, never the answer it came with.
     hears: (m) => {
@@ -49,7 +63,7 @@ export const claudeBill = ({ resumed, told }: { readonly resumed: boolean; reado
       return named && billed.usd > 0 ? billed : null;
     },
     line: () => {
-      const text = s.key === true ? ON_API : ON_EXTRA;
+      const text = said();
       if (!paid(s) || told.has(text)) return [];
       told.add(text);
       return [{ type: 'unmodeled', kind: 'setup', text }];
@@ -64,5 +78,5 @@ export const billedEnd = (bill: Bill, out: StreamEvent, cut?: { readonly id: str
   const billed = bill.taken(cut?.id ?? '');
   if (billed === null) return [out];
   if (cut !== undefined && billed.totals !== undefined) cut.books(billed.totals);
-  return [...bill.line(), { ...out, billedUsd: billed.usd, ...(cut === undefined ? {} : { usageObservation: failedUsage(billed.usage) }) }];
+  return [...bill.line(), { ...out, billedUsd: billed.usd, billedSaid: bill.said(), ...(cut === undefined ? {} : { usageObservation: failedUsage(billed.usage) }) }];
 };
