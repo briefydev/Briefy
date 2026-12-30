@@ -868,6 +868,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   only when exactly one control has exactly that name; a name that two controls share, or that others only
   resemble, presses nothing and lists those controls with their references to choose from. A pop-up over the
   control is named and left open, never closed for you.
+  A hover the page did not answer, followed only by waits or checks, is made again with the browser's own pointer,
+  so a menu that opens only under the pointer opens. That puts Briefy's debugger on the tab, and the browser shows
+  its bar from then until the goal ends. A menu that closes when the pointer leaves it is not covered.
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
   A saved flow remembers whether its goal pays and asks again before it runs. One saved before that was recorded is
