@@ -95,10 +95,11 @@ describe('a sealed thread’s catalog takes back the code mode nobody asked for'
   });
 });
 
-/** A stand-in for the model's server: every request body it is sent, in order, each turned away at once. */
-const standIn = async (): Promise<{ readonly url: string; readonly next: () => Promise<string> }> => {
+/** A stand-in for the model's server: every request body it is sent, in order, each given what `streams` holds for it, or
+ *  turned away at once. */
+const standIn = async (streams: readonly string[] = []): Promise<{ readonly url: string; readonly next: () => Promise<string> }> => {
   const bodies: string[] = [];
-  const waiting: ((body: string) => void)[] = [];
+  const waiting: ((body: string) => void)[] = [], left = [...streams];
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (d: Buffer) => { body += d.toString(); });
@@ -106,6 +107,8 @@ const standIn = async (): Promise<{ readonly url: string; readonly next: () => P
       const waiter = waiting.shift();
       if (waiter === undefined) bodies.push(body);
       else waiter(body);
+      const stream = left.shift();
+      if (stream !== undefined) { res.writeHead(200, { 'content-type': 'text/event-stream' }).end(stream); return; }
       res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":{"message":"stand-in","type":"invalid_request_error"}}');
     });
   });
@@ -141,12 +144,12 @@ const atHand = (): string => {
 
 /** A process of that codex started with `server` and the model stood in, and the first request of a thread opened on it
  *  with `start` and given `text`. `ownLogin` speaks to it as the native owner is spoken to: with its experimental API. */
-const standProcess = async (server: Readonly<Record<string, unknown>>, o: { readonly ownLogin?: true } = {}): Promise<{ readonly app: AppServer; readonly sent: (start: Readonly<Record<string, unknown>>, text: string) => Promise<string> }> => {
-  const stand = await standIn();
+const standProcess = async (server: Readonly<Record<string, unknown>>, { streams, ...o }: { readonly ownLogin?: true; readonly streams?: readonly string[] } = {}): Promise<{ readonly app: AppServer; readonly next: () => Promise<string>; readonly sent: (start: Readonly<Record<string, unknown>>, text: string) => Promise<string> }> => {
+  const stand = await standIn(streams);
   const provider = { model_provider: 'stand', model_providers: { stand: { name: 'stand', base_url: stand.url, env_key: 'STAND_KEY', wire_api: 'responses', supports_websockets: false, request_max_retries: 0, stream_max_retries: 0 } } };
   const app = await warmServer(atHand(), { ...provider, ...server }, o);
   if (!app.ok) throw new Error(app.error);
-  return { app: app.value, sent: async (start, text) => {
+  return { app: app.value, next: stand.next, sent: async (start, text) => {
     const t = await app.value.call('thread/start', start);
     const thread = t.ok ? (t.value['thread'] as { readonly id: string }).id : t.error;
     void app.value.call('turn/start', { threadId: thread, input: [{ type: 'text', text }] });
@@ -236,6 +239,59 @@ describe('a sealed thread lists no tool of the CLI’s', () => {
     const board: ManagedTool = { name: 'board', description: 'the board', inputSchema: { type: 'object', properties: {} }, shape: {} };
     expect(await onOwnerLists({ sealed: false, tools: [board] })).toEqual(['functions.board']);
   }, 60_000);
+});
+
+/** One answer of the model as its server streams it, with what it used. */
+const answered = (id: string, item: Readonly<Record<string, unknown>>): string => [
+  { type: 'response.created', response: { id } },
+  { type: 'response.output_item.done', output_index: 0, item },
+  { type: 'response.completed', response: { id, usage: { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 2, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 12 } } },
+].map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+const callsNext = (nth: number): string => answered(`r${String(nth)}`, { type: 'function_call', id: `fc${String(nth)}`, call_id: `call${String(nth)}`, name: 'next', arguments: JSON.stringify({ message: nth }) });
+
+describe('a call of Briefy’s own tool', () => {
+  /** Longer than a minute, the limit a tool of a server has where nothing else is set. */
+  const HELD_MS = 75_000;
+
+  onHost('stays open for as long as Briefy takes, and one its turn was stopped in is never answered later', async () => {
+    const { cwd } = emptyHome();
+    const said = { type: 'message', id: 'm', role: 'assistant', content: [{ type: 'output_text', text: 'over' }] };
+    const { app, next } = await standProcess({}, { ownLogin: true, streams: [callsNext(1), callsNext(2), answered('r3', said)] });
+    const tool: ManagedTool = { name: 'next', description: 'the next move', inputSchema: { type: 'object', properties: { message: { type: 'number' } } }, shape: {} };
+    const opened = await app.call('thread/start', { ...codexDynamicSettings({ cwd, prefix: '', tools: [tool], effort: 'low', config: {} }), model: 'gpt-5.5', ephemeral: true });
+    if (!opened.ok) throw new Error(opened.error);
+    const threadId = (opened.value['thread'] as { readonly id: string }).id;
+    const text = (words: string) => ({ success: true, contentItems: [{ type: 'inputText', text: words }] });
+    const second = Promise.withResolvers<undefined>(), late = Promise.withResolvers<ReturnType<typeof text>>(), calls: unknown[] = [], turns: unknown[] = [], used: unknown[] = [];
+    app.asks(threadId, async (method, params) => {
+      if (method !== 'item/tool/call') return null;
+      calls.push(params['arguments']);
+      if (calls.length > 1) { second.resolve(undefined); return late.promise; }
+      await new Promise((resolve) => { setTimeout(resolve, HELD_MS); });
+      return text('the page after it');
+    });
+    app.listen(threadId, (n) => {
+      if (n.method === 'turn/completed') turns.push((n.params['turn'] as { readonly status: string }).status);
+      if (n.method === 'thread/tokenUsage/updated') used.push((n.params['tokenUsage'] as { readonly total: { readonly totalTokens: number } }).total.totalTokens);
+    });
+    const say = (words: string) => app.call('turn/start', { threadId, input: [{ type: 'text', text: words }] });
+    const turn = await say('go');
+    if (!turn.ok) throw new Error(turn.error);
+    await next();
+    // The answer given after the wait is what the model reads next, in the same turn.
+    expect(await next()).toContain('the page after it');
+    await second.promise;
+    expect(calls).toEqual([{ message: 1 }, { message: 2 }]);
+    await app.call('turn/interrupt', { threadId, turnId: (turn.value['turn'] as { readonly id: string }).id });
+    await vi.waitFor(() => { expect(turns).toEqual(['interrupted']); }, 10_000);
+    // Both answers of the model had ended before the stop, and both are counted.
+    expect(used.at(-1)).toBe(24);
+    late.resolve(text('too late'));
+    await say('again');
+    const after = await next();
+    expect(after).toContain('call2');
+    expect(after).not.toContain('too late');
+  }, 180_000);
 });
 
 // Task row 63 review: a checkout now runs the developer's own codex where it is the newer, and that one is updated in
