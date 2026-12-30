@@ -13,7 +13,7 @@ import type { Answer, Box, Call, Fact, Numbers, Step } from '../src/browser/prot
 import { boxesOn, boxStands, hearsDialogs, rememberDialogs, splitAtDialog, standFor } from './dialogs.js';
 import { documentFailed, forgetTab, frameCommitted, frameCompleted, frameFailed, frameNamed, frameNavigating, FRAMES_POLL_MS, FRAMES_WAIT_MS, framesBelow, framesPending, LOAD_WAIT_MS, loaded, nameFrames, readOf, scriptsInto, steppedAt, steppedTo, TOP_FRAME } from './frames.js';
 import { replay } from './replay.js';
-import { closeTab, forgetOurs, NO_TAB, ownWindow, shown, tabFor } from './tabs.js';
+import { closedAnswer, forgetOurs, ownWindow, shown, tabFor } from './tabs.js';
 import { attachFor, pressesForReal, pressFor, takenUp } from './trusted.js';
 import { isWoken, lingers, wakeIfHidden } from './awake.js';
 import { captureTab, hasCaptureTab, hasWebRequest } from './can.js';
@@ -322,16 +322,10 @@ const onTab = (call: Exclude<Extract<Call, { tabId: number }>, { type: 'cdp' }>)
   }
 };
 
-/** A tab of Briefy's shut when its caller is done (T42); one of the user's, or none, is refused. */
-const closed = async (o: Pick<Extract<Call, { type: 'close' }>, 'tabId' | 'caller'>): Promise<Answer> => {
-  const tabId = await closeTab(o);
-  return tabId === null ? { of: 'error', code: 'no tab', text: `no tab of Briefy's for ${o.caller ?? `tab ${String(o.tabId ?? NO_TAB)}`}` } : { of: 'closed', tabId };
-};
-
 /** One call, answered: the three that are nobody's tab, then the tab's own. */
 export const handle = (call: Call): Promise<Answer> => {
   if (call.type === 'navigate') return navigate(call.tabId, call.url, { caller: call.caller, show: call.show === true });
-  if (call.type === 'close') return closed(call);
+  if (call.type === 'close') return closedAnswer(call);
   if (call.type === 'replay') return numbers === null ? Promise.resolve({ of: 'error', code: 'no welcome', text: 'no welcome from the daemon yet' }) : replay(call.requests, numbers.replayChars);
   // The recorder's (T7, `recording.ts`); the worker dispatches it there before it comes here.
   if (call.type === 'record') return Promise.resolve({ of: 'error', code: 'not here', text: 'record is the recorder\'s call' });

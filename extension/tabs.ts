@@ -13,11 +13,12 @@ import { hasGroups } from './can.js';
 import { isRecord } from './page.js';
 import { dropTrusted } from './trusted.js';
 import { within } from '../src/core/time.js';
+import type { Answer } from '../src/browser/protocol.js';
 
 const BLANK = 'about:blank';
 /** How long Chrome gets to close a tab, with its debugger on and then without. */
 const REMOVED_MS = 2000;
-export const NO_TAB = -1;
+const NO_TAB = -1;
 /** The one tab a `navigate` with no caller lands in: a test's, a hand's from the panel. */
 const NOBODY = '';
 /** The group's name and colour on the tab strip: Briefy's clay, as near as Chrome's colours come. */
@@ -190,8 +191,8 @@ export const answersTabs = (): void => {
 };
 
 /** A tab of Briefy's closed when its caller is done — named by the tab or by the caller; a tab of the user's is
- *  never touched. The group goes with its last tab. What comes back is the tab shut, or null for none. */
-export const closeTab = async (o: { readonly tabId?: number | undefined; readonly caller?: string | undefined }): Promise<number | null> => {
+ *  never touched. The group goes with its last tab. What comes back is the tab and whether it went, or null for none. */
+const closeTab = async (o: { readonly tabId?: number | undefined; readonly caller?: string | undefined }): Promise<{ readonly tabId: number; readonly closed: boolean } | null> => {
   const tabId = o.tabId ?? readers.get(o.caller ?? NOBODY);
   if (tabId === undefined || !mine.has(tabId)) return null;
   const removed = (): Promise<unknown> => chrome.tabs.remove(tabId).catch(() => undefined);
@@ -200,9 +201,19 @@ export const closeTab = async (o: { readonly tabId?: number | undefined; readonl
   if ((await within(removed().then(() => true), REMOVED_MS)) === null) {
     await dropTrusted(tabId);
     await within(removed(), REMOVED_MS);
+    // With no debugger on to answer it, such a page keeps its tab: it stays Briefy's, to be closed later.
+    if (await alive(tabId)) return { tabId, closed: false };
   }
   forgetOurs(tabId);
-  return tabId;
+  return { tabId, closed: true };
+};
+
+/** A tab of Briefy's shut when its caller is done (T42); one of the user's, or none, is refused, and one whose page did
+ *  not let it go is said to stand. */
+export const closedAnswer = async (o: { readonly tabId?: number | undefined; readonly caller?: string | undefined }): Promise<Answer> => {
+  const shut = await closeTab(o);
+  if (shut === null) return { of: 'error', code: 'no tab', text: `no tab of Briefy's for ${o.caller ?? `tab ${String(o.tabId ?? NO_TAB)}`}` };
+  return shut.closed ? { of: 'closed', tabId: shut.tabId } : { of: 'error', code: 'not closed', text: `tab ${String(shut.tabId)} of Briefy's could not be closed: its page did not let it go, and it stays open` };
 };
 
 /** A tab gone — closed by us or by the user: no caller holds it any more. */

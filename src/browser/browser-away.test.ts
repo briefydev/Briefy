@@ -168,7 +168,7 @@ const fresh = (ours: readonly number[], apis: object, led: readonly number[] = [
   vi.stubGlobal('chrome', { storage: { session: { get: () => Promise.resolve({ ours, led }), set: () => Promise.resolve() } }, ...apis });
 };
 /** The extension's tabs, typed by its own project (`extension/tsconfig.json`). */
-type Tabs = { readonly isMine: (tabId: number) => boolean; readonly isLedAtWork: (tabId: number) => boolean; readonly tabFor: (caller: string) => Promise<number>; readonly adoptTabs: () => Promise<void>; readonly keepFor: (inUse: readonly { readonly tabId: number; readonly caller: string }[]) => void };
+type Tabs = { readonly closedAnswer: (o: { readonly tabId?: number }) => Promise<Answer>; readonly isMine: (tabId: number) => boolean; readonly isLedAtWork: (tabId: number) => boolean; readonly tabFor: (caller: string) => Promise<number>; readonly adoptTabs: () => Promise<void>; readonly keepFor: (inUse: readonly { readonly tabId: number; readonly caller: string }[]) => void };
 describe('the extension after its worker started anew', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -197,6 +197,23 @@ describe('the extension after its worker started anew', () => {
     expect([popup, gone, theirs].map((id) => [tabs.isLedAtWork(id), tabs.isMine(id)])).toEqual([[true, false], [false, false], [false, false]]);
     tabs.keepFor([{ tabId: alone, caller: 't1' }, { tabId: theirs, caller: 't2' }]);
     expect(await tabs.tabFor('t1')).toBe(alone);
+  });
+
+  it('says a tab that would not close was not closed, and keeps it as its own; one that went is closed', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    // A page that asks whether to leave it, with no debugger on to answer: the browser never ends the removal.
+    const [stays, goes] = [3, 4], open = new Set([stays, goes]);
+    fresh([stays, goes], { tabs: {
+      get: (id: number) => (open.has(id) ? Promise.resolve({ id }) : Promise.reject(new Error('no tab'))),
+      remove: (id: number) => { if (id === stays) return new Promise(() => undefined); open.delete(id); return Promise.resolve(); },
+    } });
+    const tabs = await vi.importActual<Tabs>('../../extension/tabs.ts');
+    await tabs.adoptTabs();
+    const tried = tabs.closedAnswer({ tabId: stays });
+    await vi.runAllTimersAsync();
+    expect([await tried, tabs.isMine(stays)]).toEqual([{ of: 'error', code: 'not closed', text: "tab 3 of Briefy's could not be closed: its page did not let it go, and it stays open" }, true]);
+    expect([await tabs.closedAnswer({ tabId: goes }), tabs.isMine(goes)]).toEqual([{ of: 'closed', tabId: goes }, false]);
   });
 
   it('gives a tab that was taken out of its group to no new caller', async () => {
