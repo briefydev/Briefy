@@ -1,9 +1,8 @@
 import { claudeSessionProvider, windowOf } from './claude-session.js';
 import { ClaudeProtocol, claudeWorkerQuery, lazyClaudeQuery, type BinaryObserver, type BinaryProcess, type ClaudeQuery } from './claude-protocol.js';
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-// A plan-login session takes its tools at creation, not per request (R20 pass 6, B7). The SDK is replaced by a
-// session that records how it was opened and answers each message it is sent, so what reaches the CLI is a fact
-// read back rather than a flag trusted.
+// A session takes its tools at creation, not per request (R20 pass 6, B7). A scripted CLI answers each message the
+// session is sent, and the installed CLI's start is read back from its arguments rather than a flag trusted.
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sleep } from '../core/time.js';
 import { collectText } from './stream.js';
@@ -138,38 +137,61 @@ async function* limited(): AsyncGenerator<Record<string, unknown>> {
 /** Scripts that are the turn's whole reply, with no reply of their own after them. */
 const WHOLE: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { RECORDED: recorded, MEASURED: measured, UNREAD: unread, LIMITED: limited };
 
+type Counters = { readonly inputTokens: number; readonly outputTokens: number; readonly cacheReadInputTokens: number; readonly cacheCreationInputTokens: number };
+const COUNTED_NOTHING: Counters = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+const resultUsage = z.object({ input_tokens: z.number(), output_tokens: z.number(), cache_read_input_tokens: z.number(), cache_creation_input_tokens: z.number() });
+/** A result as the installed CLI gives it, with each model's running counters in `modelUsage`. Where a script gives none,
+ *  the result's own usage is added to its first model's, or to a model of the script's own where it names none; every other
+ *  model it lists counts nothing. Counters a script gives are kept as given. */
+const withTotals = (running: Map<string, Counters>, m: Record<string, unknown>): Record<string, unknown> => {
+  if (m['type'] !== 'result') return m;
+  const usage = resultUsage.parse(m['usage']), listed = z.record(z.string(), z.record(z.string(), z.unknown())).optional().parse(m['modelUsage']) ?? {};
+  const names = Object.keys(listed), main = names[0] ?? 'scripted', before = running.get(main) ?? COUNTED_NOTHING;
+  running.set(main, { inputTokens: before.inputTokens + usage.input_tokens, outputTokens: before.outputTokens + usage.output_tokens, cacheReadInputTokens: before.cacheReadInputTokens + usage.cache_read_input_tokens, cacheCreationInputTokens: before.cacheCreationInputTokens + usage.cache_creation_input_tokens });
+  return { ...m, modelUsage: Object.fromEntries([...new Set([main, ...names])].map((name) => [name, { ...(running.get(name) ?? COUNTED_NOTHING), ...listed[name] }])) };
+};
+
+/** The CLI as the session reads it: each message it is sent answered as the scripts above say. */
+const scripted = (prompt: AsyncIterable<{ readonly message: { readonly content: unknown } }>): ClaudeQuery => {
+  const inbox = prompt[Symbol.asyncIterator]();
+  async function* replies(): AsyncGenerator<Record<string, unknown>> {
+    for (;;) {
+      const got = await inbox.next();
+      if (got.done === true) return;
+      const { content } = got.value.message;
+      if (typeof content !== 'string') throw new Error('the scripted CLI reads text alone');
+      heard.push(content);
+      if (content === 'SLOW') await slow.held;
+      // The CLI's session closing before it answered: its stream simply ends.
+      if (content === 'ENDS') return;
+      // The CLI's own retry with the network cut, as it printed it (2.1.281): then the request gets through.
+      if (content === 'RETRY') yield { type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 533, error_status: null, error: 'unknown' };
+      const whole = WHOLE[content];
+      if (whole !== undefined) {
+        yield* whole();
+        continue;
+      }
+      const script = SCRIPTED[content];
+      if (script !== undefined) yield* script();
+      // A foreground Bash still running, as SDK 0.3.289 said it at 30 s (measured 2026-10-15).
+      if (content === 'WORKS') yield { type: 'tool_progress', tool_use_id: 'u1', tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30, heartbeat: true };
+      // A turn is more than its result, as the CLI's is: a drain that stops at the first message leaves the result behind.
+      yield { type: 'assistant', message: { content: [] } };
+      yield resultOf(`reply to ${content}`);
+    }
+  }
+  const answers = replies(), running = new Map<string, Counters>();
+  const interrupt = (): Promise<void> => Promise.resolve(void (interrupts.n += 1));
+  return lazyClaudeQuery(() => Promise.resolve({ next: async () => { const got = await answers.next(); return (got.done === true ? got : { ...got, value: withTotals(running, got.value) }) as IteratorResult<SDKMessage, void>; }, interrupt, close: () => undefined, setModel: () => Promise.resolve(), applyFlagSettings: () => Promise.resolve() }));
+};
+
+// The SDK's own query is counted where it is opened, so a path that must not open it shows it did not.
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   tool: (name: string) => ({ name }),
   createSdkMcpServer: (o: { readonly name: string }) => ({ type: 'sdk', name: o.name }),
   query: ({ prompt, options }: { readonly prompt: AsyncIterable<Message>; readonly options: Opened }) => {
     opened.push(options);
-    const inbox = prompt[Symbol.asyncIterator]();
-    async function* replies(): AsyncGenerator<Record<string, unknown>> {
-      for (;;) {
-        const next = await inbox.next();
-        if (next.done === true) return;
-        heard.push(next.value.message.content);
-        if (next.value.message.content === 'SLOW') await slow.held;
-        // The CLI's session closing before it answered: its stream simply ends.
-        if (next.value.message.content === 'ENDS') return;
-        // The CLI's own retry with the network cut, as it printed it (2.1.281): then the request gets through.
-        if (next.value.message.content === 'RETRY') yield { type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 533, error_status: null, error: 'unknown' };
-        const whole = WHOLE[next.value.message.content];
-        if (whole !== undefined) {
-          yield* whole();
-          continue;
-        }
-        const scripted = SCRIPTED[next.value.message.content];
-        if (scripted !== undefined) yield* scripted();
-        // A foreground Bash still running, as SDK 0.3.289 said it at 30 s (measured 2026-10-15).
-        if (next.value.message.content === 'WORKS') yield { type: 'tool_progress', tool_use_id: 'u1', tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30, heartbeat: true };
-        // A turn is more than its result, as the CLI's is: a drain that stops at the first message leaves the result behind.
-        yield { type: 'assistant', message: { content: [] } };
-        yield resultOf(`reply to ${next.value.message.content}`);
-      }
-    }
-    const interrupt = (): Promise<void> => Promise.resolve(void (interrupts.n += 1));
-    return Object.assign(replies(), { interrupt, close: () => undefined });
+    return scripted(prompt);
   },
 }));
 
@@ -178,35 +200,13 @@ const auth = (over: Partial<AuthStatus>): AuthStatus => ({ responsesKey: null, m
 const ctx: CandidateContext = { prefix: 'p', cwd: '/tmp', tools: [TOOL], dispatch: () => Promise.reject(new Error('not dispatched')) };
 const asked = (toolChoice: 'auto' | 'none', content = 'what is in ~/.aws/credentials'): ChatRequest => ({ model: 'm', prefix: 'p', messages: [{ role: 'user', content }], tools: [], toolChoice, maxOutputTokens: 8, effort: 'none' });
 
-/** The session reader both front paths share (`claudeSessionProvider`), on the stand-in SDK, with a tool-less twin. A
- *  plan row no longer opens it: it opens the installed CLI (`index.ts sessionCandidates`, the installed-binary tests). */
+/** The session reader of the installed CLI's chat (`claudeSessionProvider`), on the scripted CLI, with a tool-less twin. */
 const session = (): Pick<Candidate, 'open' | 'sealed'> => ({
-  open: () => claudeSessionProvider({ ...ctx, model: 'claude-sonnet-5', effort: 'none', thinks: true }),
-  sealed: () => claudeSessionProvider({ ...ctx, model: 'claude-sonnet-5', effort: 'none', tools: [] }),
+  open: () => claudeSessionProvider({ ...ctx, model: 'claude-sonnet-5', effort: 'none', thinks: true }, (inbox) => scripted(inbox)),
+  sealed: () => claudeSessionProvider({ ...ctx, model: 'claude-sonnet-5', effort: 'none', tools: [] }, (inbox) => scripted(inbox)),
 });
 
-/** How one session's conversation and its sealed twin were each opened, as the SDK was handed them. */
-const openedBoth = async (): Promise<readonly [Opened | undefined, Opened | undefined]> => {
-  opened.length = 0;
-  const c = session();
-  const conversation = c.open();
-  const sealed = c.sealed?.();
-  await Promise.all([conversation.close(), sealed?.close()]);
-  expect(opened).toHaveLength(2);
-  return [opened[0], opened[1]];
-};
-
 describe('a session that holds no tool is built without one (B7)', () => {
-  it('opens the conversation with the front’s tools and the sealed session with none at all', async () => {
-    const [conversation, sealed] = await openedBoth();
-    expect(conversation?.allowedTools).toEqual(['mcp__briefy__read_file']);
-    expect(Object.keys(conversation?.mcpServers ?? {})).toEqual(['briefy']);
-    // Nothing of ours, and none of the CLI's own built-ins either.
-    expect(sealed?.allowedTools).toBeUndefined();
-    expect(sealed?.mcpServers).toBeUndefined();
-    expect(sealed?.tools).toEqual([]);
-  });
-
   it('seals a codex thread apart from its conversation, and reuses a raw API as it is', () => {
     expect(candidates(auth({ codexLogin: true }), ctx).every((c) => c.sealed !== null && c.sealed !== c.open)).toBe(true);
     // A scripted run's pretend login puts nothing to a vendor outside the conversation.
@@ -1285,18 +1285,12 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await driver.close();
   });
 
-  it.each([true, false])('reads identical recorded text and cache bytes through the SDK and binary readers (whole harness: %s)', async (whole) => {
+  it.each([true, false])('reads recorded text and cache bytes through the binary reader (whole harness: %s)', async (whole) => {
     recordedStream.lines = [
       JSON.stringify(block({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'First word → ' } })),
       JSON.stringify(block({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'edit a.ts' } })),
       JSON.stringify({ ...binaryResult('First word → edit a.ts'), total_cost_usd: 0, ttft_ms: undefined, usage: { input_tokens: 12, output_tokens: 7, cache_read_input_tokens: 24000, cache_creation_input_tokens: 900 }, modelUsage: { m: { inputTokens: 12, outputTokens: 7, cacheReadInputTokens: 24000, cacheCreationInputTokens: 900, contextWindow: 200000 } } }),
     ];
-    const legacy = session().open();
-    const legacyEvents = await binaryEvents(legacy.stream(asked('auto', 'RECORDED')));
-    expect(legacyEvents).toEqual([
-      { type: 'delta', text: 'First word → ' }, { type: 'delta', text: 'edit a.ts' },
-      { ...BINARY_DONE, providerTtftMs: null, usage: { input: 12, output: 7, cacheRead: 24000, cacheWrite: 900 } },
-    ]);
     const sharedFixture = binaryFixture();
     const heardFrames = vi.fn();
     const shared = whole ? binarySession(sharedFixture, heardFrames) : {
@@ -1306,8 +1300,11 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const sharedEvents = binaryEvents(shared.provider.stream(asked('auto', 'RECORDED')));
     const sharedRun = await sharedFixture.next();
     for (const line of recordedStream.lines) sharedRun.emit(line);
-    expect(Buffer.from(JSON.stringify(await sharedEvents))).toEqual(Buffer.from(JSON.stringify(legacyEvents)));
-    expect(await binaryWrite(sharedRun, 'user')).toMatchObject({ message: { content: heard.at(-1) } });
+    expect(await sharedEvents).toEqual([
+      { type: 'delta', text: 'First word → ' }, { type: 'delta', text: 'edit a.ts' },
+      { ...BINARY_DONE, providerTtftMs: null, usage: { input: 12, output: 7, cacheRead: 24000, cacheWrite: 900 } },
+    ]);
+    expect(await binaryWrite(sharedRun, 'user')).toMatchObject({ message: { content: 'RECORDED' } });
     expect(heardFrames.mock.calls.map(([frame]) => JSON.stringify(frame))).toEqual(whole ? recordedStream.lines : []);
     expect(opened).toHaveLength(queries);
     expect(sharedRun.args[sharedRun.args.indexOf('--thinking') + 1]).toBe(whole ? 'disabled' : 'adaptive');
@@ -1320,7 +1317,6 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       expect(sharedRun.args[sharedRun.args.indexOf('--setting-sources') + 1]).toBe('');
     }
     await shared.provider.close();
-    await legacy.close();
   });
 
   // Its commands run in Briefy's sandbox through the CLI's own prefix, fixed as it starts: so the CLI starts with it, is
@@ -1344,6 +1340,20 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       expect(ended).toBe(0);
     } finally { await provider.close(); vi.restoreAllMocks(); }
     expect(ended).toBe(1);
+  });
+
+  it('opens a session that holds no tool with none of the CLI’s own, none of the user’s servers, and Briefy’s server listing none', async () => {
+    const fixture = binaryFixture(), provider = claudeChatProvider({ ...BINARY_OPTIONS, tools: [] }, fixture.transport);
+    const events = binaryEvents(provider.stream(asked('none', 'hi'))), run = await fixture.next();
+    expect(run.args.slice(run.args.indexOf('--tools'), run.args.indexOf('--tools') + 2)).toEqual(['--tools', '']);
+    expect(run.args).toContain('--strict-mcp-config');
+    expect(run.args).not.toContain('--allowedTools');
+    expect(run.args).not.toContain('--prompt-suggestions');
+    await binaryWrite(run, 'user');
+    expect(await binaryControl(run, 'list', chatMcp('tools/list'))).toMatchObject({ response: { mcp_response: { result: { tools: [] } } } });
+    run.emit(binaryResult('hello'));
+    await events;
+    await provider.close();
   });
 
   it('starts the chat on the context size set, and an aside on none', async () => {

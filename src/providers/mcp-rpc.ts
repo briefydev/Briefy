@@ -154,7 +154,7 @@ const ALWAYS_LOADED = 'anthropic/alwaysLoad';
 /** What it reads there of the longest answer it hands on whole, and the most it takes: past its own 50,000 characters it
  *  puts an answer into a file, which a session with no tool to read files cannot open. */
 const MAX_ANSWER = 'anthropic/maxResultSizeChars', MAX_ANSWER_CHARS = 500_000;
-export const toolMeta = (t: Pick<ToolSpec, 'alwaysLoaded' | 'longAnswers'>): { readonly _meta?: Record<string, unknown> } => {
+const toolMeta = (t: Pick<ToolSpec, 'alwaysLoaded' | 'longAnswers'>): { readonly _meta?: Record<string, unknown> } => {
   const meta = { ...(t.alwaysLoaded === true ? { [ALWAYS_LOADED]: true } : {}), ...(t.longAnswers === true ? { [MAX_ANSWER]: MAX_ANSWER_CHARS } : {}) };
   return Object.keys(meta).length === 0 ? {} : { _meta: meta };
 };

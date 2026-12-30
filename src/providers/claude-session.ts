@@ -1,20 +1,17 @@
-// A Claude plan login as a front: one long-lived Agent SDK session fed by streaming input.
+// The installed Claude CLI as a front: one long-lived session fed by streaming input.
 // The prefix is the session's system prompt, so it is fixed at creation (R1: byte-identical anyway).
 // Tools are hosted for the CLI as an in-process MCP server that calls back into our dispatcher (managed mode).
 import { randomUUID } from 'node:crypto';
-import { beside, shownIn, toolText } from '../core/tool-text.js';
 import { emptyCliSession } from '../workers/cli-temp.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
-import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { withAbort } from '../core/abort.js';
 import { channel, type Channel } from '../core/channel.js';
 import { tryCatch } from '../core/result.js';
 import { SESSION_ENDED } from '../core/fault.js';
-import { claudeExecutable } from './cli-bins.js';
 import { billedEnd, claudeBill, type Bill } from './claude-billed.js'; import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
 import type { ClaudeQuery } from './claude-protocol.js';
-import { sdkClaudeQuery } from './claude-sdk.js';
 import { repliedIn } from './claude-reply.js';
 import { begunIn, moreToCome, overAt, steeredIn, steersInto, type Steered } from './claude-steered.js';
 import { spokenWords } from './claude-unasked.js';
@@ -27,7 +24,6 @@ import { planHeard, planLimitOf, planWindowsOf } from './plan-limits.js';
 import { plainIn, working } from './claude-plain.js';
 import { answeredBy, askedCompact, lastOf, type Answered, type Last } from './claude-compacted.js';
 import { turnUse } from './claude-used.js';
-import { toolMeta } from './mcp-rpc.js';
 import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, tokensIn, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent } from './types.js';
 
 export type SessionOptions = {
@@ -37,9 +33,6 @@ export type SessionOptions = {
   readonly effort: Effort;
   readonly tools: readonly ManagedTool[];
   readonly dispatch: Dispatch;
-  /** What the CLI is told beside the daemon's own environment (`workers/claude-home.ts cacheLife`, task row 52). The
-   *  SDK takes `env` as the whole of the CLI's environment, not an addition, so the daemon's is laid under it. */
-  readonly env?: Readonly<Record<string, string>>;
   /** The chat's own session (task row 95): it thinks as the CLI does by default — adaptive, where the model has it —
    *  at the level `tune` sets from the dial before each turn, whatever `effort` says. */
   readonly thinks?: true;
@@ -54,35 +47,8 @@ const DRAIN_MS = 10_000;
 /** How long after a turn's end the CLI's own guess at your next line is waited for (task row 96): it is made after
  *  the result, from the same cached chat — 5 to 8 s on Haiku 4.5, measured here on 2026-10-08. */
 const SUGGEST_MS = 30_000;
-const MCP_NAME = 'briefy';
 
 const ALIVE: StreamEvent = { type: 'alive' };
-
-/** The chat's session: nothing said, so the CLI's own default — measured 2026-10-08: Opus 5 told "thinking off" cut
- *  a one-line answer short in 82 tokens and with its default thought and answered in full; Sonnet 5.5 thought either
- *  way. Any other: 'none'/'minimal' → thinking off (the fastest path), anything else → adaptive thinking at that
- *  effort. Its text is never asked for: with `display: 'summarized'` the summary came whole just before the answer,
- *  and the answer ~1.4 s later on the turns that thought (measured 2026-10-07, Sonnet 5, 20 turns a side). */
-const reasoning = ({ effort, thinks }: Pick<SessionOptions, 'effort' | 'thinks'>): Pick<Options, 'thinking' | 'effort'> => {
-  if (thinks === true) return {};
-  return effort === 'none' || effort === 'minimal' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'adaptive' }, effort };
-};
-
-const mcpTools = (opts: SessionOptions, { createSdkMcpServer, tool }: typeof import('@anthropic-ai/claude-agent-sdk')): Pick<Options, 'mcpServers' | 'allowedTools'> => {
-  const hosted = opts.harness === undefined ? opts.tools : opts.tools.filter((t) => opts.harness?.hosts(t.name) === true);
-  if (hosted.length === 0) return {};
-  const server = createSdkMcpServer({
-    name: MCP_NAME,
-    // Declared here, not through the SDK's own options: they know the first of the two facts alone.
-    tools: hosted.map((t) => Object.assign(tool(t.name, t.description, t.shape, async (args) => {
-      const r = await opts.dispatch(t.name, args);
-      return { content: [...[r.ok ? toolText(r.value) : r.error, ...beside(r)].map((text) => ({ type: 'text' as const, text })), ...shownIn(r)], isError: !r.ok };
-    }), toolMeta(t))),
-  });
-  // In the whole harness they reach its permission callback, which lets them through (`claude-own.ts`): allowed by name
-  // as well, the SDK warns on every session that the callback is shadowed for them.
-  return { mcpServers: { [MCP_NAME]: server }, ...(opts.harness === undefined ? { allowedTools: hosted.map((t) => `mcp__${MCP_NAME}__${t.name}`) } : {}) };
-};
 
 /** The last request the front itself made: its context and the model that served it (`Reading`). */
 /** The thinking block open now, by its place in the message, and the CLI's estimate of it so far. */
@@ -368,31 +334,16 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
 }
 
 /** What is booked already of the conversation a session opens on. */
-const bookedOf = (on: OpenedOn | undefined, { counts }: { readonly counts: boolean }): Pick<Turn, 'totals' | 'resumed'> =>
-  ({ ...(typeof on?.resume === 'string' && on.totals === undefined ? { resumed: true } : {}), ...(counts ? { totals: on?.totals ?? {} } : {}) });
+const bookedOf = (on: OpenedOn | undefined): Pick<Turn, 'totals' | 'resumed'> =>
+  ({ ...(typeof on?.resume === 'string' && on.totals === undefined ? { resumed: true } : {}), totals: on?.totals ?? {} });
 
-export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Channel<SDKUserMessage>) => ClaudeQuery): Provider => {
+export const claudeSessionProvider = (opts: SessionOptions, binary: (inbox: Channel<SDKUserMessage>) => ClaudeQuery): Provider => {
   const inbox = channel<SDKUserMessage>();
-  const session = binary?.(inbox) ?? sdkClaudeQuery(inbox, (sdk) => ({
-      ...claudeExecutable(),
-      ...(opts.env === undefined ? {} : { env: { ...process.env, ...opts.env } }),
-      model: opts.model,
-      cwd: opts.cwd,
-      ...reasoning(opts),
-      ...mcpTools(opts, sdk),
-      includePartialMessages: true,
-      // Bare (an aside): our prompt alone, no tool of the CLI's own, no settings, and only our MCP server — the user's
-      // global servers would otherwise ride along (seen in E4: Canva, Drive, Linear).
-      ...(opts.harness?.options ?? { systemPrompt: opts.prefix, tools: [], settingSources: [], strictMcpConfig: true }),
-      persistSession: false,
-      permissionMode: 'default',
-      // The chat guesses your next line after each turn; an aside has no conversation of yours to guess from.
-      promptSuggestions: opts.tools.length > 0 && opts.waits !== true,
-  }));
+  const session = binary(inbox);
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), bill: claudeBill({ resumed: typeof opts.on?.resume === 'string', told: opts.told ?? new Set() }), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on, { counts: binary !== undefined }), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, reply: () => opts.harness?.reply?.() ?? null, cwd: opts.cwd };
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), bill: claudeBill({ resumed: typeof opts.on?.resume === 'string', told: opts.told ?? new Set() }), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, reply: () => opts.harness?.reply?.() ?? null, cwd: opts.cwd };
   return {
     id: 'claude-session',
     toolMode: 'managed',
