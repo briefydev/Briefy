@@ -67,10 +67,11 @@ describe('the reader reads the model picker', () => {
 
   it('says a key pays an installed CLI signed in with one, and its models, never its plan', () => {
     const base = frameInput({}), list = frontList();
-    const cli = { id: 'codex-native-thread:cli', model: 'default', mark: '', short: 'Codex · installed CLI', quota: 'plan' as const, priced: false, selected: false, login: { signedIn: true, billing: 'api' as const, plan: null } };
-    const fronts = { ...list, fronts: [cli, { ...cli, id: 'codex-native-thread:gpt-6-luna', model: 'gpt-6-luna', short: 'gpt-6-luna', login: undefined }] };
+    const cli = { id: 'codex-native-thread:cli', model: 'default', mark: '', short: 'Codex · installed CLI', quota: 'plan' as const, priced: false, selected: true, login: { signedIn: true, billing: 'api' as const, plan: null } };
+    // The chat is on the CLI, so its models are listed under it, not folded away.
+    const fronts = { ...list, fronts: [cli, { ...cli, id: 'codex-native-thread:gpt-6-luna', model: 'gpt-6-luna', short: 'gpt-6-luna', selected: false, login: undefined }] };
     const said = heard({ ...base, fronts, ui: { ...base.ui, picking: true, pickFor: SHOWN_ROLES.indexOf('front'), pick: -1 } }).join(' ').replace(/\s+/gu, ' ');
-    expect(said).toMatch(/1\. Codex · installed CLI.*api key, per token.*2\. gpt-6-luna.*api key, per token/u);
+    expect(said).toMatch(/1\. Codex.*api key, per token.*2\. gpt-6-luna.*api key, per token/u);
     expect(said).not.toContain('your plan sign-in');
   });
 });
