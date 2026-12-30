@@ -216,6 +216,67 @@ describe('the extension after its worker started anew', () => {
     expect([await tabs.closedAnswer({ tabId: goes }), tabs.isMine(goes)]).toEqual([{ of: 'closed', tabId: goes }, false]);
   });
 
+  // A close with no debugger on left a page that asks whether to leave it with its box standing, and its tab open.
+  it('puts the debugger on to close a tab Briefy gave real input, and nowhere else, and leaves one that stays let go of', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const closing = async (o: { readonly input?: readonly [string, Readonly<Record<string, unknown>>]; readonly on?: boolean; readonly refused?: boolean; readonly stays?: boolean }): Promise<{ readonly said: string[]; readonly got: Answer; readonly trusted: Trusted }> => {
+      const tab = 3, said: string[] = [], open = new Set([tab]);
+      fresh([tab], {
+        tabs: {
+          get: (id: number) => (open.has(id) ? Promise.resolve({ id }) : Promise.reject(new Error('no tab'))),
+          remove: (id: number) => { said.push('remove'); if (o.stays === true) return new Promise(() => undefined); open.delete(id); return Promise.resolve(); },
+        },
+        debugger: {
+          attach: () => { said.push('attach'); return o.refused === true ? Promise.reject(new Error('Another debugger is already attached')) : Promise.resolve(); },
+          detach: () => { said.push('detach'); return Promise.resolve(); },
+          sendCommand: (_: unknown, method: string) => { said.push(method); return Promise.resolve({}); },
+        },
+      });
+      const tabs = await vi.importActual<Tabs>('../../extension/tabs.ts'), trusted = await vi.importActual<Trusted>('../../extension/trusted.ts');
+      await tabs.adoptTabs();
+      if (o.on === true) await trusted.attachedOn(tab);
+      if (o.input !== undefined) trusted.gaveInput(tab, ...o.input);
+      said.length = 0;
+      const shut = tabs.closedAnswer({ tabId: tab });
+      await vi.runAllTimersAsync();
+      return { said, got: await shut, trusted };
+    };
+    const closed = { of: 'closed', tabId: 3 }, typed = ['Input.insertText', {}] as const;
+    // No input, or none a browser counts as the user's (a pointer moved, code run as no gesture): closed as before, with no bar.
+    for (const input of [undefined, ['Input.dispatchMouseEvent', { type: 'mouseMoved' }], ['Runtime.evaluate', { expression: '0' }]] as const) expect(await closing({ ...(input === undefined ? {} : { input }) })).toMatchObject({ said: ['remove'], got: closed });
+    for (const input of [typed, ['Input.dispatchMouseEvent', { type: 'mousePressed' }], ['Runtime.evaluate', { userGesture: true }]] as const) expect(await closing({ input })).toMatchObject({ said: ['attach', 'Page.enable', 'remove'], got: closed });
+    expect(await closing({ input: typed, on: true })).toMatchObject({ said: ['remove'], got: closed });
+    expect(await closing({ input: typed, refused: true })).toMatchObject({ said: ['attach', 'remove'], got: closed });
+    // A tab that still stands is said not to be closed, as before, and is let go of: an attach that comes there is dropped.
+    const stays = await closing({ input: typed, stays: true });
+    expect(stays).toMatchObject({ said: ['attach', 'Page.enable', 'remove', 'detach', 'remove'], got: { of: 'error', code: 'not closed' } });
+    stays.said.length = 0;
+    expect([await stays.trusted.attachedOn(3), stays.said]).toEqual([{ of: 'error', code: 'no debugger', text: 'the work in this tab is over' }, ['attach', 'Page.enable', 'detach']]);
+  });
+
+  it('still puts the debugger on to close a tab Briefy gave real input before its worker started anew', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const tab = 3, said: string[] = [], kept: Record<string, unknown> = { ours: [tab], led: [] };
+    const started = async (): Promise<{ readonly tabs: Tabs; readonly trusted: Trusted }> => {
+      vi.resetModules();
+      vi.stubGlobal('chrome', {
+        storage: { session: { get: (key: string) => Promise.resolve(key in kept ? { [key]: kept[key] } : { ...kept }), set: (items: Record<string, unknown>) => { Object.assign(kept, items); return Promise.resolve(); } } },
+        tabs: { get: (id: number) => Promise.resolve({ id }), remove: () => { said.push('remove'); return Promise.resolve(); } },
+        debugger: { attach: () => { said.push('attach'); return Promise.resolve(); }, detach: () => Promise.resolve(), sendCommand: (_: unknown, method: string) => { said.push(method); return Promise.resolve({}); } },
+      });
+      const tabs = await vi.importActual<Tabs>('../../extension/tabs.ts');
+      await tabs.adoptTabs();
+      return { tabs, trusted: await vi.importActual<Trusted>('../../extension/trusted.ts') };
+    };
+    (await started()).trusted.gaveInput(tab, 'Input.insertText', {});
+    await vi.runAllTimersAsync();
+    const anew = await started(), shut = anew.tabs.closedAnswer({ tabId: tab });
+    await vi.runAllTimersAsync();
+    expect([await shut, said]).toEqual([{ of: 'closed', tabId: tab }, ['attach', 'Page.enable', 'remove']]);
+  });
+
   it('gives a tab that was taken out of its group to no new caller', async () => {
     const [taken, free] = [3, 4], tabs = await started({ open: [taken, free], grouped: [free], kept: [taken, free] });
     expect(await tabs.tabFor('t2')).toBe(free);
@@ -223,7 +284,7 @@ describe('the extension after its worker started anew', () => {
 });
 
 /** The extension's hold on a tab, typed by its own project. */
-type Trusted = { readonly attachFor: (tabId: number) => Promise<string>; readonly attachedOn: (tabId: number) => Promise<Answer | null>; readonly dropEarlier: () => Promise<void>; readonly pressFor: (tabId: number, box: undefined, o: { readonly hover: boolean }) => Promise<Answer>; readonly takenUp: (tabId: number) => number };
+type Trusted = { readonly gaveInput: (tabId: number, method: string, params: Readonly<Record<string, unknown>>) => void; readonly attachFor: (tabId: number) => Promise<string>; readonly attachedOn: (tabId: number) => Promise<Answer | null>; readonly dropEarlier: () => Promise<void>; readonly pressFor: (tabId: number, box: undefined, o: { readonly hover: boolean }) => Promise<Answer>; readonly takenUp: (tabId: number) => number };
 describe('the debugger the extension holds a tab with', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
   /** A browser with these tabs held already, by this extension's earlier worker or by another tool. */

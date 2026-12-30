@@ -35,6 +35,34 @@ export const takenUp = (tabId: number): number => {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
+/** The tabs Briefy's debugger gave input that a browser counts as the user's — a press, a key, a touch, text, or page
+ *  code run as a user's gesture — and so a page there may ask whether to leave it. A pointer moved over it is no such input.
+ *  Kept in the session's storage, as Briefy's tabs are (`tabs.ts`): the close it is for may come after this worker
+ *  started anew. */
+const used = new Set<number>();
+const USED = 'used';
+let restored: Promise<void> | null = null;
+const restore = (): Promise<void> => (restored ??= chrome.storage.session.get(USED).then((got: unknown) => {
+  const list: unknown = isRecord(got) ? got[USED] : null;
+  if (Array.isArray(list)) for (const tabId of list) if (typeof tabId === 'number') used.add(tabId);
+}, () => undefined));
+const keepUsed = (): void => { void restore().then(() => chrome.storage.session.set({ [USED]: [...used] })).catch(() => undefined); };
+const ACTIVATING: Readonly<Record<string, readonly string[] | null>> = {
+  'Input.dispatchMouseEvent': ['mousePressed'], 'Input.dispatchKeyEvent': ['keyDown', 'rawKeyDown', 'char'], 'Input.dispatchTouchEvent': ['touchStart'], 'Input.insertText': null,
+};
+/** One command sent through the debugger, kept where it was such input. */
+export const gaveInput = (tabId: number, method: string, params: Readonly<Record<string, unknown>>): void => {
+  const types = ACTIVATING[method];
+  if (!used.has(tabId) && (types === null || types?.includes(String(params['type'])) === true || params['userGesture'] === true)) {
+    used.add(tabId);
+    keepUsed();
+  }
+};
+export const hadInput = async (tabId: number): Promise<boolean> => {
+  await restore();
+  return used.has(tabId);
+};
+
 const origins = async (key: string): Promise<string[]> => {
   const got: unknown = await chrome.storage.local.get(key).catch(() => null);
   const list: unknown = isRecord(got) ? got[key] : null;
@@ -75,6 +103,13 @@ export const dropTrusted = async (tabId: number): Promise<void> => {
   if (!attached.has(tabId)) return;
   attached.delete(tabId);
   await chrome.debugger.detach({ tabId }).catch(() => undefined);
+};
+
+/** The tab let go of, as the daemon lets go of it when a goal or a read is over: its attach dropped, and one still under
+ *  way dropped as it comes. */
+export const letGoOf = async (tabId: number): Promise<void> => {
+  letGo.add(tabId);
+  await dropTrusted(tabId);
 };
 
 /** Every attach dropped: nobody is left to say that a goal is over. */
@@ -146,15 +181,14 @@ const mouse = (tabId: number, type: string, box: Box): Promise<unknown> =>
     button: type === 'mouseMoved' ? 'none' : 'left',
     buttons: type === 'mousePressed' ? 1 : 0,
     clickCount: type === 'mouseMoved' ? 0 : 1,
-  });
+  }).then(() => { gaveInput(tabId, 'Input.dispatchMouseEvent', { type }); });
 
 /** One real press at the box's centre — or, for a `hover` (T41), the pointer moved there and nothing pressed —
  *  the attach made if this is the first. The box is in CSS pixels of the viewport, which is what
  *  `Input.dispatchMouseEvent` takes and what the mirror's boxes are. */
 export const pressFor = async (tabId: number, box: Box | undefined, o: { readonly hover: boolean }): Promise<Answer> => {
   if (box === undefined) {
-    letGo.add(tabId);
-    await dropTrusted(tabId);
+    await letGoOf(tabId);
     return { of: 'press', trusted: false };
   }
   const failed = await attachFor(tabId);
@@ -171,6 +205,7 @@ export const watchTrusted = (): void => {
   chrome.tabs.onRemoved.addListener((tabId) => {
     attached.delete(tabId);
     letGo.delete(tabId);
+    void restore().then(() => { if (used.delete(tabId)) keepUsed(); });
   });
   // A user who closes the bar by hand detaches us; the set must not go on claiming the tab.
   if (!hasDebugger()) return;

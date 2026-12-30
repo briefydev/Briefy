@@ -5,7 +5,8 @@ import { err } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import type { Acted, ActStep, FullLook } from '../drive/hands.js';
 import { serveApp, type Fixture } from '../evals/app-fixture.js';
-import { onStand, type Cases, type Eyes } from '../evals/browser-stand.js';
+import { attachWorker, onStand, type Cases, type Eyes } from '../evals/browser-stand.js';
+import { evaluate } from '../evals/browser-fixture.js';
 import { held } from '../evals/kit.js';
 import { onOwnChrome } from '../evals/own-stand.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -64,7 +65,9 @@ const LEAVING = [
   'code that goes to another page', 'code whose answer was lost', 'code of a stopped goal, for the next goal in its tab', 'a dialog in a tab the user looks at', 'a click that goes to another page',
   'a page that leaves as it is read after a click', 'a page that loads itself again as it is read', 'a frame that is removed as the page is read', 'an address that cannot be reached', 'a tab that is closed', 'a tab whose page asks before it is left',
 ];
-const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: readonly string[] }): Cases<Eyes, Shop> => (s, _chrome, f) => {
+/** A close after Briefy let go of the tab, so no debugger of its own is on: the extension's alone. */
+const LET_GO = ['a tab whose page asks before it is left, closed once Briefy let go of it'];
+const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: readonly string[] }): Cases<Eyes, Shop> => (s, chrome, f) => {
   const opened = async (does: (tab: Driven) => Promise<void>): Promise<ReturnType<typeof held>> => {
     const tab = await openTab(s.link(), `${f.origin}/`);
     if (!tab.ok) throw new Error(tab.error);
@@ -103,6 +106,14 @@ const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: r
     expect([did.lost === undefined, did.look.where, tab.code.runs()]).toEqual([ends, `${f.origin}/`, false]);
     expect(linesOf(await seen(await open('/next', signal)))).toContain('Arrived');
   });
+  /** A page that asks whether to leave it, used for real so that the browser does ask. */
+  const asksBeforeLeaving = async (tab: Driven): Promise<void> => {
+    await made(tab, () => ({ step: 'code', js: `addEventListener('beforeunload', (e) => { e.preventDefault(); }); ${adding(0)}` }));
+    await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Added') }));
+    // A browser asks only where the page was really used.
+    const used = await made(tab, () => ({ step: 'code', js: 'return navigator.userActivation.hasBeenActive' }));
+    expect(used.receipts).toMatchObject([{ said: 'the code returned: true' }]);
+  };
   const shut = async (tab: Driven): Promise<void> => {
     expect(await s.link().ask({ type: 'close', tabId: tab.tabId })).toMatchObject({ ok: true, value: { of: 'closed' } });
     expect((await tab.look()).ok).toBe(false);
@@ -177,12 +188,20 @@ const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: r
       await shut(tab);
     })],
     ['a tab whose page asks before it is left', () => opened(async (tab) => {
-      await made(tab, () => ({ step: 'code', js: `addEventListener('beforeunload', (e) => { e.preventDefault(); }); ${adding(0)}` }));
-      await made(tab, (look) => ({ step: 'click', ref: refOf(look, 'Added') }));
-      // A browser asks only where the page was really used.
-      const used = await made(tab, () => ({ step: 'code', js: 'return navigator.userActivation.hasBeenActive' }));
-      expect(used.receipts).toMatchObject([{ said: 'the code returned: true' }]);
+      await asksBeforeLeaving(tab);
       await shut(tab);
+    })],
+    ['a tab whose page asks before it is left, closed once Briefy let go of it', () => opened(async (tab) => {
+      await asksBeforeLeaving(tab);
+      const asked: string[] = [], off = s.link().onFact((tabId, fact) => { if (tabId === tab.tabId && fact.kind === 'dialog' && fact.data.answer !== undefined) asked.push(`${fact.data.kind ?? ''} ${fact.data.answer}`); });
+      await s.link().ask({ type: 'press', tabId: tab.tabId });
+      // The attach a burst keeps for a while is dropped the way closing the bar by hand drops it, with no clock to wait on.
+      const worker = await attachWorker(chrome);
+      if (worker === null) throw new Error('the extension has no worker to ask');
+      await evaluate(chrome, worker, `chrome.debugger.detach({ tabId: ${String(tab.tabId)} }).then(() => true, () => true)`);
+      try { await shut(tab); } finally { off(); }
+      // The page's own question was asked and answered once, so the close did not pass for want of one.
+      expect(asked).toEqual(['beforeunload accept']);
     })],
   ];
   return all.filter(([name]) => names.includes(name));
@@ -194,7 +213,7 @@ onHost.each([
 ].flatMap((group) => [
   { ...group, backend: 'the extension', run: () => onStand('page-left', served, casesWhere({ ends: false, names: group.names })) },
   { ...group, backend: 'Briefy\'s own window', run: () => onOwnChrome('page-left', served, casesWhere({ ends: true, names: group.names })) },
-]))('$what, in $backend', async ({ names, run }) => {
+]).concat([{ what: 'a tab of Briefy\'s that its page asks about is closed with no debugger left on', names: LET_GO, backend: 'the extension', run: () => onStand('page-left', served, casesWhere({ ends: false, names: LET_GO })) }]))('$what, in $backend', async ({ names, run }) => {
   const groups = await run();
   expect(groups.flatMap((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual(names.map((name) => [name, true]));
 }, 600_000);
