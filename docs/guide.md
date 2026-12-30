@@ -866,7 +866,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   Duplicate matches, changed targets and unsupported popup styles stop for a fresh decision.
   A step presses a control by its reference from the page as read. A step that names a control instead takes it
   only when exactly one control has exactly that name; a name that two controls share, or that others only
-  resemble, presses nothing and lists those controls with their references to choose from. A pop-up over the
+  resemble, presses nothing and lists those controls with their references to choose from. A name longer than 60
+  characters is read cut, with how many characters were left out beside it; a step names such a control as it was read,
+  cut. A pop-up over the
   control is named and left open, never closed for you.
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
