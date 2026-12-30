@@ -283,7 +283,8 @@ export const createDoc = (): Doc => {
         return;
       }
       if (!isElement(n) || chrome(n)) return;
-      const whole = n.tag === 'tr' ? [cells(n).join(' | ')] : n.tag === 'pre' ? wordsOf(n, null).split('\n').filter((l) => l.trim() !== '') : null;
+      // A row is one line of cells, but for a table inside one of them: its rows are lines of their own.
+      const whole = n.tag === 'tr' && find(n, (x) => x !== n && x.tag === 'table') === null ? [cells(n).join(' | ')] : n.tag === 'pre' ? wordsOf(n, null).split('\n').filter((l) => l.trim() !== '') : null;
       const block = whole !== null || BLOCK.has(n.tag);
       const edge = (): void => {
         if (block) flush();

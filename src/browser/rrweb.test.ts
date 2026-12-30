@@ -10,6 +10,18 @@ const loaded = (): ReturnType<typeof createDoc> => {
   return doc;
 };
 
+/** A page built node by node, each numbered as the recorder numbers them, and the lines its body reads as. */
+const built = (): { readonly node: (tag: string, ...children: unknown[]) => unknown; readonly words: (w: string) => unknown; readonly linesOf: (...body: unknown[]) => readonly string[] } => {
+  let id = 0;
+  const node = (tag: string, ...children: unknown[]): unknown => el((id += 1), tag, {}, children);
+  const linesOf = (...body: unknown[]): readonly string[] => {
+    const doc = createDoc();
+    doc.apply({ type: 2, timestamp: 0, data: { node: { type: 0, id: 0, childNodes: [node('html', node('body', ...body))] } } });
+    return doc.lines();
+  };
+  return { node, words: (w) => text((id += 1), w), linesOf };
+};
+
 describe('a recording read as a document (T7)', () => {
   it('applies the snapshot and reads the words as get_text would: blocks as lines, the chrome and the hidden left out', () => {
     const doc = createDoc();
@@ -20,17 +32,20 @@ describe('a recording read as a document (T7)', () => {
   });
 
   it('keeps a header, footer or aside of the content’s own, and leaves the page’s out', () => {
-    let id = 0;
-    const node = (tag: string, ...children: unknown[]): unknown => el((id += 1), tag, {}, children);
-    const said = (tag: string, words: string): unknown => node(tag, text((id += 1), words));
-    const linesOf = (...body: unknown[]): readonly string[] => {
-      const doc = createDoc();
-      doc.apply({ type: 2, timestamp: 0, data: { node: { type: 0, id: 0, childNodes: [node('html', node('body', ...body))] } } });
-      return doc.lines();
-    };
+    const { node, words, linesOf } = built();
+    const said = (tag: string, w: string): unknown => node(tag, words(w));
     const page = [said('header', 'Site'), said('aside', 'Sidebar')];
     const content = (tag: string): unknown => node(tag, said('header', 'By Ada'), said('nav', 'Contents'), said('p', 'The text'), said('aside', 'A note'), said('footer', 'Sources'));
     for (const tag of ['article', 'main', 'section']) expect(linesOf(...page, content(tag), said('footer', 'Terms')), tag).toEqual(['By Ada', 'The text', 'A note', 'Sources']);
+  });
+
+  it('reads a table row by row, and a table inside a cell by its own rows', () => {
+    const { node, words, linesOf } = built();
+    const cell = (w: string): unknown => node('td', words(w));
+    const table = (...rows: (readonly string[])[]): unknown => node('table', node('tbody', ...rows.map((r) => node('tr', ...r.map(cell)))));
+    expect(linesOf(table(['Name', 'Price'], ['Tea', '3']))).toEqual(['Name | Price', 'Tea | 3']);
+    // Before, the outer row was one line: 'Order | Tea 3 Milk 2'.
+    expect(linesOf(node('table', node('tbody', node('tr', cell('Order'), node('td', table(['Tea', '3'], ['Milk', '2']))))))).toEqual(['Order', 'Tea | 3', 'Milk | 2']);
   });
 
   it('names an element as the mirror would — its role, its label, its place — by the id the recorder gave it', () => {
