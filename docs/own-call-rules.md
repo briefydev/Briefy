@@ -40,7 +40,7 @@ Browser work replies are decoded only for worker-owned do/check jobs. Reads keep
 
 Plan workers and plan chat use the installed binary driver's existing process lifetime and their existing readers. Only the API-key route keeps its SDK query and options; installed chat requires the cached installation, without an SDK login probe.
 
-Plan chat reuses the SDK plan path's inherited-key override, and shared discovery keeps the same newer-of-PATH-and-shipped binary selection.
+Plan chat runs the installed CLI with inherited key variables unset (`ON_THE_PLAN`), so its own login pays, and shared discovery keeps the same newer-of-PATH-and-shipped binary selection.
 
 The binary worker opts into shared per-model usage deltas, retaining resumed-history and cut-turn accounting; absent that option its existing reading stays unchanged. A cancelled binary read remains with its session, and a late result excludes requests already booked by the cut turn. The adapter lists project/worktree sessions through the existing transcript reader only when requested, without interactive history, a CLI control request or polling; off/key session listing keeps its original call.
 
