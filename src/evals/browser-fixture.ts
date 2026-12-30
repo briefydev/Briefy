@@ -54,8 +54,9 @@ const candidates = async (o: Pick<LaunchOptions, 'isolatedHost'>): Promise<Resul
 };
 
 /** The full Chromium build through the browser installer — the same door `briefy setup browser` uses for the shell. */
-const installBuild = async (say: (line: string) => void): Promise<Result<string, string>> => {
-  say('  no suitable browser here runs this extension fixture — installing Chromium through the browser installer (once, ~170 MB)');
+const installBuild = async (say: (line: string) => void, refused: readonly string[]): Promise<Result<string, string>> => {
+  const why = refused.length === 0 ? 'none was found' : refused.join('; ');
+  say(`  no suitable browser here runs this extension fixture (${why}) — installing Chromium through the browser installer (once, ~170 MB)`);
   const cli = installerOf(process.cwd());
   const ran = await tryCatch(() => run(process.execPath, [cli, 'install', 'chromium'], { maxBuffer: INSTALL_LOG_BYTES }));
   if (!ran.ok) return err(`the browser installer failed: ${ran.error.message}`);
@@ -144,9 +145,9 @@ export const launchChrome = async (extension: string, say: (line: string) => voi
   for (const binary of found.value) {
     const up = await launchOne(binary, extension, o);
     if (up.ok) return up;
-    failed.push(up.error);
+    failed.push(up.error.startsWith(binary) ? up.error : `${binary}: ${up.error}`);
   }
-  const installed = await installBuild(say);
+  const installed = await installBuild(say, failed);
   if (!installed.ok) return err([...failed, installed.error].join('\n'));
   const up = await launchOne(installed.value, extension, o);
   return up.ok ? up : err([...failed, up.error].join('\n'));
