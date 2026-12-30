@@ -6,6 +6,8 @@ import type { Backend } from './backend.js';
 import type { Ref } from './protocol.js';
 
 const CLICK: HandStep = { step: 'pointer', path: [{ ref: 'e1' }], does: 'reads' };
+const asksSize = (params: Readonly<Record<string, unknown>> = {}): boolean => String(params['expression']).includes('innerWidth');
+const inputSaid = (params: Readonly<Record<string, unknown>> = {}): string => `${String(params['type'])} ${String(params['y'] ?? params['key'])}`;
 /** The hands on a page that says it has painted at the question `paintsAt` and moves its element down then, and what went
  *  out to it, in order. */
 const onPage = (tabId: number, paintsAt: number): { readonly run: (...steps: readonly HandStep[]) => Promise<unknown>; readonly sent: string[] } => {
@@ -15,10 +17,11 @@ const onPage = (tabId: number, paintsAt: number): { readonly run: (...steps: rea
     onFact: () => () => undefined,
     ask: (call) => {
       if (call.type !== 'cdp') throw new Error(`${call.type} is not asked for`);
+      if (asksSize(call.params)) return Promise.resolve(ok({ of: 'cdp', result: { result: { value: [100, 100] } }, event: null }));
       const looks = call.method === 'Runtime.evaluate';
       asked += looks ? 1 : 0;
       const painted = asked >= paintsAt;
-      sent.push(looks ? (painted ? 'painted' : 'not painted') : `${String(call.params?.['type'])} ${String(call.params?.['y'] ?? call.params?.['key'])}`);
+      sent.push(looks ? (painted ? 'painted' : 'not painted') : inputSaid(call.params));
       return Promise.resolve(ok({ of: 'cdp', result: looks ? { result: { value: [tabId, painted] } } : {}, event: null }));
     },
   };

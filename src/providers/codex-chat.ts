@@ -3,9 +3,9 @@
 // and so whose work its turns file. Each has a process, a bridge and an owner file of its own.
 import { isDeepStrictEqual } from 'node:util';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { inTime, releaseServer, warmServer } from './codex-app.js';
+import { inTime, releaseServer, warmServer, type AppServer } from './codex-app.js';
 import { folderAlone, folderOf } from './codex-folder.js';
-import { modelsOn } from './codex-models.js';
+import { modelsOn, unlisted } from './codex-models.js';
 import { skillCommands } from './codex-skills.js';
 import { codexThreadProvider, type CodexOptions, type CodexThread } from './codex-thread.js';
 import type { Candidate, CandidateContext } from './index.js';
@@ -34,12 +34,13 @@ const listedOn = (ctx: CandidateContext, bin: string): { readonly commands: NonN
 };
 
 /** A thread and what lets go of its process, at once where the thread is still being opened. */
-const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, folder, unlearnt, on, plans, process, ...o }: Given): CodexThread & { readonly release: () => void } => {
+const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, folder, unlearnt, on, plans, process, ...o }: Given): CodexThread & { readonly release: () => void; readonly strays: () => Promise<boolean> } => {
   const owner = {}, release = (): void => { releaseServer(owner); };
+  let reached: AppServer | null = null;
   const connect = async (): ReturnType<typeof warmServer> => {
     const server = await warmServer(bin, {}, { ownLogin: true, owner, ...(process === undefined ? {} : { name: process }) });
     // Learned for the picker while the line goes on.
-    if (server.ok) void tryCatch(() => modelsOn(server.value));
+    if (server.ok) { reached = server.value; void tryCatch(() => modelsOn(server.value)); }
     return server;
   };
   const thread = codexThreadProvider({
@@ -49,7 +50,8 @@ const threadOn = (ctx: CandidateContext, bin: string, { mcp, told, folder, unlea
       ...(mcp === undefined ? {} : { mcp }), ...(told === undefined ? {} : { told }), ...(folder === undefined ? {} : { folder }), ...(unlearnt === undefined ? {} : { unlearnt }), ...(on === undefined ? {} : { on }), ...(plans === undefined ? {} : { plans }),
     },
   });
-  return { ...thread, release, close: async () => { try { await thread.close(); } finally { release(); } } };
+  const strays = async (): Promise<boolean> => reached !== null && unlisted(reached, ctx.cwd);
+  return { ...thread, release, strays, close: async () => { try { await thread.close(); } finally { release(); } } };
 };
 
 const refusedFor = (why: string): string => `Codex did not open the thread your own lines have, so the chat’s other thread answers them (${why}). It is tried again when Briefy restarts or your Codex settings change`;
@@ -116,6 +118,15 @@ const others = (thread: ReturnType<typeof threadOn>, prefix: string, { resume }:
   };
 };
 
+/** A pick's check. Codex goes on with a model the user's settings name though their sign-in does not have it: its refusal
+ *  is said with the way to another one, and the setting stays the user's. */
+const checked = (thread: ReturnType<typeof threadOn>): Provider => ({
+  ...thread,
+  async *stream(req, signal) {
+    for await (const e of thread.stream(req, signal)) yield e.type === 'error' && await thread.strays() ? { ...e, message: `${e.message} — choose one with /model` } : e;
+  },
+});
+
 export const codexChat = (ctx: CandidateContext, bin: string): Pick<Candidate, 'open'> & Required<Pick<Candidate, 'proof'>> => {
   const shared = { tools: ctx.tools, dispatch: ctx.dispatch, mcp: true, ...(ctx.toolOwner === undefined ? {} : { toolOwner: ctx.toolOwner }) } as const;
   const open = (on?: OpenedOn): Provider => {
@@ -132,5 +143,5 @@ export const codexChat = (ctx: CandidateContext, bin: string): Pick<Candidate, '
     return { ...chat, commands, close: async () => { release(); await chat.close(); } };
   };
   // A pick's one-word check has no turn behind it, so no tools: the chat's own door refuses a call that names no turn.
-  return { open, proof: () => threadOn(ctx, bin, { prefix: '', sealed: true }) };
+  return { open, proof: () => checked(threadOn(ctx, bin, { prefix: '', sealed: true })) };
 };

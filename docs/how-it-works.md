@@ -1556,7 +1556,9 @@ When you open a CLI yourself, more of it is yours:
   uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are
   dollars of billed money: per planned work and per day. `/budget <usd>` sets the first and `/budget day <usd>` the
   second, as settings, and a task a limit holds names the command that lifts it. The board's details show a task's
-  tokens over every run it has had, once a leg has spent: `Tokens 1.2M`.
+  tokens over every run it has had, once a leg has spent: `Tokens 1.2M`. A browser goal the chat holds in a session
+  on your API key checks the day before each request: a limit you set ends the goal, and at the default one a card asks once for
+  that goal. The request under way still ends, so a goal can pass the limit by one request.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
   `/resume`, or the open card, that lifts it. Until then it does not finish, its spending

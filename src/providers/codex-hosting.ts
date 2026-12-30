@@ -5,12 +5,12 @@ import { serveTools, type McpHttp } from './mcp-http.js';
 import { OWN_RUNS, OWN_SHELLS, type Dispatch, type ManagedTool, type OwnDoor } from './types.js';
 
 /** What of the thread's options this reads (`codex-thread.ts CodexOptions`). */
-type Given = { readonly tools?: readonly ManagedTool[]; readonly dispatch?: Dispatch; readonly sealed?: boolean; readonly own?: OwnDoor | undefined; readonly native?: object };
+type Given = { readonly tools?: readonly ManagedTool[]; readonly dispatch?: Dispatch; readonly sealed?: boolean; readonly holds?: true; readonly own?: OwnDoor | undefined; readonly native?: object };
 
 /** The front's own tools, where this thread hosts them, and the server they are served on. */
 export type Hosting = { readonly tools: readonly ManagedTool[]; readonly dispatch: Dispatch; served: Promise<McpHttp> | null };
 const hostingFor = (opts: Given, tools: readonly ManagedTool[]): Hosting | null =>
-  opts.sealed !== true && opts.dispatch !== undefined && tools.length > 0 ? { tools, dispatch: opts.dispatch, served: null } : null;
+  (opts.sealed !== true || opts.holds === true) && opts.dispatch !== undefined && tools.length > 0 ? { tools, dispatch: opts.dispatch, served: null } : null;
 /** The server the tools are served on, started once. */
 export const servedOf = async (hosting: Hosting | null): Promise<McpHttp | null> => (hosting === null ? null : await (hosting.served ??= serveTools(hosting.tools, hosting.dispatch)));
 

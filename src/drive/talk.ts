@@ -42,6 +42,11 @@ export type TalkDeps<A> = {
 type Waiting<A> = { readonly n: number; readonly said: GoalSaid; /** The model has it. */ given: boolean; /** Its one answer without the right shape came. */ unread: boolean; readonly settle: (r: Result<GoalReply<A>, Unsaid>) => void };
 const numbered = ({ n, said }: Pick<Waiting<unknown>, 'n' | 'said'>): string => `Message ${String(n)}.\n${said.text}`;
 const failureOf = (last: StreamEvent | null): string | null => last === null ? 'the model’s session ended without an answer' : last.type === 'error' ? last.message : null;
+/** The end of a turn that failed or was stopped without its usage, on what it said on the way. A request `cut` before it
+ *  ended used more than was said, so the count is marked as not whole. */
+const withUsage = (end: StreamEvent | null, said: StreamEvent['usageObservation'], o: { readonly cut: boolean }): StreamEvent | null =>
+  end?.type !== 'error' || end.usageObservation !== undefined || said === undefined || said.usage === null ? end
+    : { ...end, usageObservation: o.cut ? { ...said, usage: { ...said.usage, cacheKnown: false } } : said };
 const saysUsage = (e: StreamEvent): boolean => e.type === 'done' || (e.type === 'error' && e.usageObservation !== undefined && e.usageObservation.usage !== null);
 
 type Input<A> = z.ZodObject<{ message: z.ZodNumber; answer: z.ZodType<A> }>;
@@ -119,14 +124,17 @@ export const goalTalk = <A>(d: TalkDeps<A>): GoalTalk<A> & Closing => {
 
   const turn = async (w: Waiting<A>): Promise<void> => {
     w.given = true;
-    const ended: { by: StreamEvent | null } = { by: null };
+    const ended: { by: StreamEvent | null; said: StreamEvent['usageObservation'] } = { by: null, said: undefined };
     const pictures = w.said.pictures ?? [];
     const read = await tryCatch(async () => {
       for await (const event of session.stream({ model: d.model, prefix, tools: [], maxOutputTokens: MOST_OUT, messages: [{ role: 'user', content: numbered(w), ...(pictures.length === 0 ? {} : { images: pictures }) }] }, late.signal)) {
+        ended.said = event.usageObservation ?? ended.said;
         if (event.type === 'done' || event.type === 'error') ended.by = event;
       }
     });
-    d.book(ended.by !== null && saysUsage(ended.by) ? ended.by : null);
+    // With its call open, the model had ended every answer it began.
+    const last = withUsage(ended.by, ended.said, { cut: held === null });
+    d.book(last !== null && saysUsage(last) ? last : null);
     const failed = read.ok ? failureOf(ended.by) : read.error.message;
     release(err(ENDED));
     if (failed !== null) end(failed);
