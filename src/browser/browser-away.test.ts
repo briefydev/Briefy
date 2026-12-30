@@ -206,11 +206,11 @@ describe('the extension after its worker started anew', () => {
 });
 
 /** The extension's hold on a tab, typed by its own project. */
-type Trusted = { readonly attachFor: (tabId: number) => Promise<string>; readonly attachedOn: (tabId: number) => Promise<Answer | null>; readonly dropEarlier: () => Promise<void> };
+type Trusted = { readonly attachFor: (tabId: number) => Promise<string>; readonly attachedOn: (tabId: number) => Promise<Answer | null>; readonly dropEarlier: () => Promise<void>; readonly pressFor: (tabId: number, box: undefined, o: { readonly hover: boolean }) => Promise<Answer>; readonly takenUp: (tabId: number) => number };
 describe('the debugger the extension holds a tab with', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
   /** A browser with these tabs held already, by this extension's earlier worker or by another tool. */
-  const holding = async (o: { readonly earlier: number; readonly other: number; /** A tab whose page says nothing. */ readonly silent?: number }): Promise<{ readonly trusted: Trusted; readonly attaches: () => number }> => {
+  const holding = async (o: { readonly earlier: number; readonly other: number; /** A tab whose page says nothing. */ readonly silent?: number }): Promise<{ readonly trusted: Trusted; readonly attaches: () => number; readonly holds: (tabId: number) => boolean }> => {
     const held = new Map([[o.earlier, 'ours'], [o.other, 'other']]);
     let attaches = 0;
     fresh([], { debugger: {
@@ -224,7 +224,7 @@ describe('the debugger the extension holds a tab with', () => {
       },
       sendCommand: ({ tabId }: { readonly tabId: number }) => (tabId === o.silent ? new Promise(() => undefined) : Promise.resolve({})),
     } });
-    return { trusted: await vi.importActual<Trusted>('../../extension/trusted.ts'), attaches: () => attaches };
+    return { trusted: await vi.importActual<Trusted>('../../extension/trusted.ts'), attaches: () => attaches, holds: (tabId) => held.has(tabId) };
   };
 
   it('is taken again after a worker that went, and not from another tool', async () => {
@@ -246,6 +246,15 @@ describe('the debugger the extension holds a tab with', () => {
     const free = 5, { trusted, attaches } = await holding({ earlier: 3, other: 4 });
     expect(await Promise.all([trusted.attachFor(free), trusted.attachFor(free)])).toEqual(['', '']);
     expect(attaches()).toBe(1);
+  });
+
+  it('is dropped as it comes where the goal let go of the tab meanwhile, unless another has taken it', async () => {
+    const [left, taken] = [5, 6], { trusted, holds } = await holding({ earlier: 3, other: 4 });
+    const coming = [left, taken].map((tabId) => trusted.attachFor(tabId));
+    const over = [left, taken].map((tabId) => trusted.pressFor(tabId, undefined, { hover: false }));
+    trusted.takenUp(taken);
+    await Promise.all([...coming, ...over]);
+    expect([left, taken].map(holds)).toEqual([false, true]);
   });
 });
 

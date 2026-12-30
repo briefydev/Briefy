@@ -8,6 +8,7 @@ import type { Answer } from '../src/browser/protocol.js';
 import { wakeIfHidden } from './awake.js';
 import { earFor } from './heard.js';
 import { attachedOn } from './trusted.js';
+import { actedIn } from './working.js';
 
 /** `CDP_DOMAINS` in `protocol.ts`, which the worker cannot import: the contract test holds the two the same. */
 const DOMAINS: readonly string[] = ['Input', 'DOM', 'Page', 'Runtime'];
@@ -30,6 +31,7 @@ const heard = (tabId: number, wait: { readonly event: string; readonly ms: numbe
 
 /** One command on the tab's debugger, and the event waited for with it. */
 export const debugCall = async (tabId: number, method: string, params: Params, wait: { readonly event: string; readonly ms: number } | undefined): Promise<Answer> => {
+  actedIn(tabId);
   if (!DOMAINS.includes(method.split('.')[0] ?? '')) return { of: 'error', code: 'refused', text: `${method} is not a hand's` };
   const failed = await attachedOn(tabId);
   if (failed !== null) return failed;
