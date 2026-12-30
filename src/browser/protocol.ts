@@ -78,13 +78,15 @@ export type DialogAnswer = z.infer<typeof dialogAnswer>;
  *  A `dialog` with `native` (T40) is the browser's own box, not the page's: heard by the browser itself — the
  *  debugger the extension attaches, the own Chrome's session — said once as it opens, with its `kind` and its
  *  message, and once as it is answered, with the `answer` given; the page's own dialogs carry neither. */
+/** How much of a page's text was left out past its cut, beside the text so a kept recording's text stays as it was. */
+const cut = z.number().int().positive().optional();
 export const fact = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('route'), data: z.object({ url: z.string() }) }),
-  z.object({ kind: z.literal('dialog'), data: z.object({ open: z.boolean(), text: z.string(), native: z.literal(true).optional(), kind: dialogKind.optional(), answer: dialogAnswer.optional() }) }),
+  z.object({ kind: z.literal('dialog'), data: z.object({ open: z.boolean(), text: z.string(), cut, native: z.literal(true).optional(), kind: dialogKind.optional(), answer: dialogAnswer.optional() }) }),
   z.object({ kind: z.literal('idle'), data: z.object({ ms: z.number() }) }),
   z.object({ kind: z.literal('loaded'), data: z.object({ url: z.string() }) }),
   z.object({ kind: z.literal('count'), data: z.object({ selector: z.string(), n: z.number() }) }),
-  z.object({ kind: z.literal('console'), data: z.object({ level: z.enum(['error', 'warn']), text: z.string() }) }),
+  z.object({ kind: z.literal('console'), data: z.object({ level: z.enum(['error', 'warn']), text: z.string(), cut }) }),
   /** `method` and `type` (T8): the verb, and the answer's main type — `json` `html` `text` `other` — so a
    *  goal's requests can be replayed (rung B) without the page. */
   z.object({ kind: z.literal('network'), data: z.object({ url: z.string(), status: z.number(), method: z.string().optional(), type: z.string().optional() }) }),

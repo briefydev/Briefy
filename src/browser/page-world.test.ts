@@ -11,6 +11,7 @@ import type { Acted, ActingHands, ActStep, FullLook, Look } from '../drive/hands
 import { attachTab, attachWorker, onStand, ranError, tabRead, untilMs, type Cases } from '../evals/browser-stand.js';
 import { onOwnChrome } from '../evals/own-stand.js';
 import { evaluate } from '../evals/browser-fixture.js';
+import { factSaid } from './fact-words.js';
 import { openPanel, SIDEWAYS } from '../evals/panel-stand.js';
 import { serveApp } from '../evals/app-fixture.js';
 import { boardRow } from '../evals/board-fixture.js';
@@ -153,6 +154,16 @@ const IDLE = { candidate: 'c', prefixHash: 'h', busy: false, pending: [] };
 const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(async (t) => { await chrome.windows.update(t.windowId, { focused: true }); while ((await chrome.tabs.get(t.id)).status !== 'complete') await new Promise((r) => setTimeout(r, 50)); return t.id; })`;
 const AWAY_LISTED = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
+/** A tab's page once the browser lists it: a navigate answers once the tab is told to go, before the page commits.
+ *  Where it never comes, the error says what the browser listed instead. */
+const pageAt = async (chrome: Parameters<typeof attachTab>[0], url: string): Promise<NonNullable<Awaited<ReturnType<typeof attachTab>>>> => {
+  await untilMs(async () => (await attachTab(chrome, url)) !== null, SETTLE_MS);
+  const page = await attachTab(chrome, url);
+  if (page !== null) return page;
+  const listed = await chrome.cdp.call('Target.getTargets', {}), infos: unknown = listed['targetInfos'];
+  throw new Error(`the page is not there; the browser lists ${JSON.stringify(Array.isArray(infos) ? infos.map((t: { type?: unknown; url?: unknown }) => `${String(t.type)} ${String(t.url)}`) : infos)}`);
+};
+
 onHost('the extension reads an article whole, says what a replay left out, and draws its side panel', async () => {
   let onStop = (): boolean => true;
   const daemon = panelDaemon(() => onStop());
@@ -164,7 +175,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
     return { chat, panel: await openPanel(chrome, { width: 320 }) };
   };
   let tries = 0;
-  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage, '/work': articlePage, '/again': articlePage, '/own': articlePage, '/later': articlePage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
+  const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage, '/work': articlePage, '/said': articlePage, '/again': articlePage, '/own': articlePage, '/later': articlePage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
     ['article', async () => {
       const read = await readPage(s.link(), f.origin);
       expect(read.ok ? read.value.lines : read.error).toEqual(['On engines', 'By Ada', 'The text.', 'Ada | Her page', 'See the notes .', 'A note beside it.', 'Sources']);
@@ -244,6 +255,25 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await untilMs(() => s.link().status().tabs === all, SETTLE_MS)).not.toBeNull();
       await evaluate(chrome, worker, `chrome.tabs.remove(globalThis.opened).then(() => true)`);
       return held([['every open tab is counted, and none is named', true]]);
+    }],
+    ['console cut', async () => {
+      // A page's console and dialog words past the cut arrive with how much was left out, and are said with it.
+      const all: { readonly tabId: number; readonly fact: Fact }[] = [];
+      const off = s.link().onFact((tabId, fact) => { all.push({ tabId, fact }); });
+      const go = await s.link().ask({ type: 'navigate', url: `${f.origin}/said`, caller: 'said' });
+      if (!go.ok || go.value.of !== 'navigate') throw new Error('no tab to read in');
+      const { tabId } = go.value, heard = (): readonly Fact[] => all.flatMap((h) => (h.tabId === tabId ? [h.fact] : []));
+      expect(await s.link().ask({ type: 'run', tabId, steps: [] })).toMatchObject({ ok: true });
+      const page = await pageAt(chrome, `${f.origin}/said`);
+      await evaluate(chrome, page, `(() => { for (const [c, n] of [['x', 300], ['y', 200], ['z', 150]]) console.error(c.repeat(n)); document.body.insertAdjacentHTML('beforeend', '<dialog open>' + 'w'.repeat(260) + '</dialog>'); return true; })()`);
+      const said = (kind: Fact['kind']): readonly string[] => heard().filter((h) => h.kind === kind).map((h) => factSaid(h));
+      expect(await untilMs(() => said('console').length === 3 && said('dialog').length > 0, SETTLE_MS)).not.toBeNull();
+      expect(said('console')).toEqual([`console error: ${'x'.repeat(200)}… (+100 characters)`, `console error: ${'y'.repeat(200)}`, `console error: ${'z'.repeat(150)}`]);
+      expect(said('dialog').at(-1)).toBe(`dialog opened: "${'w'.repeat(200)}…" (+60 characters)`);
+      expect(heard().flatMap((h) => (h.kind === 'console' ? ['cut' in h.data ? h.data.cut : 'none'] : []))).toEqual([100, 'none', 'none']);
+      off();
+      await s.link().ask({ type: 'close', caller: 'said' });
+      return held([['a page\'s cut console and dialog words say how much the cut left out', true]]);
     }],
     ['work over', async () => {
       const heard: { readonly tabId: number; readonly fact: Fact }[] = [];
@@ -980,7 +1010,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel new chat', true], ['panel keys', true], ['panel long selection', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['console cut', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel new chat', true], ['panel keys', true], ['panel long selection', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>

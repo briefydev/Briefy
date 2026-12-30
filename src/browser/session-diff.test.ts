@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { diffSaid, diffSessions } from './session-diff.js';
-import type { Moment, Session } from './session-read.js';
+import { readSession, type Moment, type Session } from './session-read.js';
+import { browsed, factEvent } from './recording-fixture.js';
 
 const moment = (over: Partial<Moment> = {}): Moment => ({ step: null, print: null, route: '/list', lines: ['List', 'New item Add'], console: [], network: [], shot: null, settled: true, ...over });
 const session = (moments: readonly Moment[]): Session => ({ href: 'http://127.0.0.1:5173/list', viewport: { w: 1280, h: 720 }, moments, hash: 'h' });
@@ -24,6 +25,16 @@ describe('two sessions compared (T7)', () => {
     const replayed = session([moment({ lines: ['List', 'New item Add', 'Beta'] })]);
     expect(diffSessions(recorded, replayed)).toEqual([{ at: 0, kind: 'dom', before: 'Welcome back', after: '' }, { at: 0, kind: 'dom', before: '', after: 'Beta' }]);
     expect(diffSaid({ at: 0, kind: 'dom', before: 'Welcome back', after: '' })).toBe('step 0 dom: − Welcome back');
+  });
+
+  it('reads a console line recorded before its count was sent as the same line replayed with it', () => {
+    const logged = (data: object): Session => { const events = [...browsed()]; events.splice(3, 0, factEvent({ kind: 'console', data: { level: 'error', ...data } })); return readSession(events); };
+    const recorded = logged({ text: 'x'.repeat(200) });
+    // The fixture's own warning stands in the last moment; the spliced error in the first.
+    expect(recorded.moments.flatMap((m) => m.console)).toEqual([`error: ${'x'.repeat(200)}`, 'warn: saved twice']);
+    expect(diffSessions(recorded, logged({ text: 'x'.repeat(200), cut: 100 }))).toEqual([]);
+    // Other words are still a difference.
+    expect(diffSessions(recorded, logged({ text: 'y'.repeat(200), cut: 100 })).map((d) => d.kind)).toEqual(['console']);
   });
 
   it('says a route that moved, a console error that is new, a request answered otherwise — and not what the recording already had', () => {
