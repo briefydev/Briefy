@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Ref } from '../browser/protocol.js';
-import { filesUnasked, gated, paysOf, targetOf } from './gate.js';
+import { filesUnasked, gated, landsSame, paysOf, targetOf } from './gate.js';
 import type { Look } from './hands.js';
 import type { PlanStep } from './plan.js';
 import type { Does } from './steps.js';
@@ -133,5 +133,23 @@ describe('the files a page is given are the ones the person named, or this goal 
   it('a file this goal downloaded is its own to put elsewhere; a paste of text alone carries none', () => {
     expect(filesUnasked({ goal: 'move the invoice to drive' }, up(['/Users/me/Downloads/invoice.pdf']), ['/Users/me/Downloads/invoice.pdf'])).toEqual([]);
     expect(filesUnasked({ goal: 'reply' }, { step: 'paste', text: 'hello' }, [])).toEqual([]);
+  });
+});
+
+describe('landsSame, for a control whose name or value was cut', () => {
+  const sending = (uncut?: string): Look => {
+    const l = look();
+    return { ...l, kept: { ...l.kept, refs: REFS.map((r) => (r.ref === 'e2' && uncut !== undefined ? { ...r, uncut } : r)) } };
+  };
+  const send: readonly PlanStep[] = [{ step: 'click', role: 'button', name: 'Send' }];
+  const same = (was: Look, now: Look): boolean => landsSame(send, 0, { was, now });
+
+  it('lands the same where the whole words are the same, or where neither look was cut', () => {
+    expect([same(sending('a1'), sending('a1')), same(sending(), sending())]).toEqual([true, true]);
+  });
+
+  it('does not where the whole words changed past the cut, or where only one look carries them', () => {
+    // One side alone: an older extension's look against a newer one's cannot say the words are the same, so nothing is pressed.
+    expect([same(sending('a1'), sending('b2')), same(sending(), sending('a1')), same(sending('a1'), sending())]).toEqual([false, false, false]);
   });
 });
