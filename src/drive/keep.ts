@@ -10,7 +10,7 @@
 // learned here, after every flow kept, from every site's.
 import { isHand } from '../browser/hand-steps.js';
 import type { Flow, FlowKey, Flows, GoalFlow, Kept, Print, Request } from './flows.js';
-import { samePrints, sameSteps } from './flows.js';
+import { findsAgain, samePrints, sameSteps } from './flows.js';
 import type { PlanStep } from './plan.js';
 import { stepSaid } from './plan.js';
 
@@ -59,6 +59,10 @@ export const keepFlow = (d: KeepDeps, key: FlowKey, done: Done, o: { readonly ke
   // next one, and a picture is of the page as it was. No kept flow is read back with one, so its goal is planned again.
   if (done.flow.some((x) => isHand(x.step))) {
     d.log(`${d.hands}: the flow is not kept — a hand step in it is good for this visit alone`);
+    return;
+  }
+  if (!done.flow.every((x) => findsAgain(x.step))) {
+    d.log(`${d.hands}: the flow is not kept — a step acts on a control with no name to find it by next time`);
     return;
   }
   const flow: Flow = { start: o.start, steps: done.flow.map((x) => x.step), prints: done.flow.map((x) => x.print), requests: o.requests, ...(o.ended === undefined ? {} : { ended: o.ended }), ...(done.pays === true ? { pays: true } : {}) };

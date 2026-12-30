@@ -16,6 +16,12 @@ const rig = (): Rig => {
   return { flows, sites, written, logged, deps: { flows, sites, workflows: null, hands: 'browser', log: (l) => { logged.push(l); } } };
 };
 
+/** A done goal left nothing kept, on a daemon with no module. */
+const unkept = (r: Rig, done: Parameters<typeof keepFlow>[2]): void => {
+  keepFlow({ ...r.deps, sites: null }, KEY, done, { kept: null, start: 'https://app.example/list', requests: [] });
+  expect(r.flows.get(KEY)).toBeNull();
+};
+
 describe('keepFlow (T8): what a done goal leaves', () => {
   it('a first goal is kept and the module written; the same run again counts; a moved element renews; a healed flow supersedes and fixes the module', () => {
     const r = rig();
@@ -64,16 +70,31 @@ describe('keepFlow (T8): what a done goal leaves', () => {
 
   it('keeps nothing of a goal that asked the user for something, nor of one no step ran for, and writes no module on a daemon with none', () => {
     const r = rig();
-    const unkept = (done: Parameters<typeof keepFlow>[2]): void => {
-      keepFlow({ ...r.deps, sites: null }, KEY, done, { kept: null, start: 'https://app.example/list', requests: [] });
-      expect(r.flows.get(KEY)).toBeNull();
-    };
-    unkept({ flow: flow('main>button'), askedFor: true });
+    unkept(r, { flow: flow('main>button'), askedFor: true });
     // Found already met, on the validator's word: nothing to run and nothing to check next time, so nothing kept.
-    unkept({ flow: [], askedFor: false });
+    unkept(r, { flow: [], askedFor: false });
     expect(r.logged).toEqual(['browser: the flow is not kept — it needed something you typed', 'browser: the flow is not kept — no step ran and nothing was checked']);
     keepFlow({ ...r.deps, sites: null }, KEY, { flow: flow('main>button'), askedFor: false }, { kept: null, start: 'https://app.example/list', requests: [] });
     expect(r.flows.get(KEY)?.steps).toEqual(steps);
     expect(r.written).toEqual([]);
+  });
+
+  it('keeps no flow with a step that could not find its control again: one by a ref alone, or one that names nothing to act on', () => {
+    const r = rig();
+    const lost = (step: Parameters<typeof keepFlow>[2]['flow'][number]['step']): void => { unkept(r, { flow: [{ step, print: null }, { step: steps[1], print: null }], askedFor: false }); };
+    lost({ step: 'click', ref: 'e5' });
+    lost({ step: 'click' });
+    lost({ step: 'type', ref: 'e3', text: 'milk' });
+    lost({ step: 'select', value: 'Dark' });
+    lost({ step: 'hover', name: '' });
+    lost({ step: 'scroll', ref: 'e9' });
+    lost({ step: 'click', ref: 'e5', name: 'Add' });
+    expect(r.logged).toEqual(Array.from({ length: 7 }, () => 'browser: the flow is not kept — a step acts on a control with no name to find it by next time'));
+    expect(r.written).toEqual([]);
+    // A scroll that names nothing moves the page, and a step by its words finds its control: those are kept.
+    keepFlow(r.deps, KEY, { flow: [{ step: { step: 'scroll', dir: 'down' }, print: null }, ...flow('main>button')], askedFor: false }, { kept: null, start: 'https://app.example/list', requests: [] });
+    expect(r.flows.get(KEY)?.steps).toEqual([{ step: 'scroll', dir: 'down' }, ...steps]);
+    // Row ids count from 1: the one flow kept here is the first put, so the seven above put nothing.
+    expect(r.flows.get(KEY)?.id).toBe(1);
   });
 });

@@ -12,7 +12,7 @@ import { deviceStep } from '../device/protocol.js';
 import { goalKey, type FlowRow, type FlowStore } from '../memory/store-flows.js';
 import type { Look } from './hands.js';
 import { byWords } from './heal.js';
-import type { PlanStep } from './plan.js';
+import { isAct, type PlanStep } from './plan.js';
 import { askStep, navigateStep } from './steps.js';
 
 /** One step's print: the words its element was found under and where in the document it stood — null for a
@@ -71,6 +71,18 @@ const keptOf = (row: FlowRow): Kept => ({ id: row.id, steps: parsed(steps, row.s
  *  declares it and each of its presses. */
 const declares = (row: FlowRow): boolean => row.pays !== null;
 
+/** The acts that move the page or screen when they name no element. */
+const ON_PAGE: ReadonlySet<string> = new Set(['scroll', 'swipe']);
+/** Whether a kept step can find its element again on a later visit: by its words, never by a ref, which is one read's;
+ *  an element with no name has nothing to be found by. */
+export const findsAgain = (s: PlanStep): boolean => {
+  const ref = 'ref' in s && s.ref !== undefined, name = 'name' in s && s.name !== undefined && s.name !== '';
+  if (!isAct(s)) return true;
+  return ON_PAGE.has(s.step) ? !ref : name && !ref;
+};
+/** A kept flow with a step that cannot find its element again is run by nobody: its goal is planned once more. */
+const runnable = (kept: Kept): Kept | null => (kept.steps.every(findsAgain) ? kept : null);
+
 const found = (refs: readonly Ref[], role: string, name: string): Ref | undefined => {
   const want = name.toLowerCase();
   const among = refs.filter((r) => (role === '' ? r.plain !== true : r.role === role));
@@ -109,15 +121,15 @@ export const sameSteps = (a: readonly PlanStep[], b: readonly PlanStep[]): boole
 export const flowsOn = (store: Omit<FlowStore, 'flowSites'>): Flows => ({
   get: (key) => {
     const row = store.flowOf(key.hands, key.origin, goalKey(key.goal));
-    return row.ok && row.value !== null && declares(row.value) ? keptOf(row.value) : null;
+    return row.ok && row.value !== null && declares(row.value) ? runnable(keptOf(row.value)) : null;
   },
   everywhere: (key) => {
     const rows = store.flowsOfGoal(key.hands, goalKey(key.goal));
-    return rows.ok ? rows.value.map((row) => ({ origin: row.origin, steps: keptOf(row).steps })) : [];
+    return rows.ok ? rows.value.map((row) => ({ origin: row.origin, steps: keptOf(row).steps })).filter((f) => f.steps.every(findsAgain)) : [];
   },
   onSite: (hands, origin) => {
     const rows = store.flowsOf(hands, origin);
-    return rows.ok ? rows.value.filter(declares).sort((a, b) => b.okRuns - a.okRuns).map((row) => ({ goal: row.goal, ...keptOf(row) })) : [];
+    return rows.ok ? rows.value.filter(declares).sort((a, b) => b.okRuns - a.okRuns).map((row) => ({ goal: row.goal, ...keptOf(row) })).filter((f) => f.steps.every(findsAgain)) : [];
   },
   put: (key, flow) => {
     const id = store.keepFlow({ hands: key.hands, origin: key.origin, goalKey: goalKey(key.goal), goal: key.goal, start: flow.start, steps: JSON.stringify(flow.steps), fingerprint: JSON.stringify(flow.prints), requests: JSON.stringify(flow.requests), ended: flow.ended ?? '', pays: flow.pays === true }, Date.now());
