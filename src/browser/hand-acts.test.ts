@@ -194,7 +194,15 @@ describe('the browser\'s own hands', () => {
       return r.sent.map((s) => s.params['commands']);
     };
     expect(await Promise.all(['mod+a', 'mod+z', 'mod+shift+z', 'ctrl+a', 'mod+k', 'a'].map((text) => commands(text, { mac: true })))).toEqual([[['selectAll'], undefined], [['undo'], undefined], [['redo'], undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined]]);
-    expect(await commands('mod+a', { mac: false })).toEqual([undefined, undefined]);
+    // A caret moved or a word deleted, by the chords a Mac gives them; Home, End and Control's chords keep their own meaning.
+    const edits = ['mod+ArrowLeft', 'mod+shift+ArrowRight', 'alt+ArrowLeft', 'alt+shift+ArrowRight', 'alt+ArrowUp', 'ArrowLeft', 'shift+ArrowDown', 'Backspace', 'alt+Backspace', 'mod+Backspace', 'Delete', 'alt+Delete'];
+    expect(await Promise.all(edits.map(async (text) => (await commands(text, { mac: true }))[0]))).toEqual([
+      ['moveToLeftEndOfLine'], ['moveToRightEndOfLineAndModifySelection'], ['moveWordLeft'], ['moveWordRightAndModifySelection'], ['moveBackward', 'moveToBeginningOfParagraph'], ['moveLeft'],
+      ['moveDownAndModifySelection'], ['deleteBackward'], ['deleteWordBackward'], ['deleteToBeginningOfLine'], ['deleteForward'], ['deleteWordForward'],
+    ]);
+    expect(await Promise.all(['Home', 'End', 'shift+End', 'PageDown', 'ctrl+ArrowLeft', 'ctrl+alt+Backspace', 'mod+alt+ArrowLeft'].map(async (text) => (await commands(text, { mac: true }))[0]))).toEqual(Array.from({ length: 7 }, () => undefined));
+    // Off a Mac the browser makes the edit itself: the same keys go with no command.
+    expect(await Promise.all(['mod+a', ...edits].map(async (text) => commands(text, { mac: false })))).toEqual(Array.from({ length: edits.length + 1 }, () => [undefined, undefined]));
   });
 
   it('finds a point on an element\'s box as it is now — scrolled into view first — and checks the files are on disk', async () => {

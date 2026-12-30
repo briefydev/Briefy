@@ -58,11 +58,24 @@ export const chordOf = (text: string, o: { readonly mac: boolean }): Result<{ re
   return key === null ? err(`keys: "${last}" is not a key`) : ok({ modifiers, key });
 };
 
-/** What ⌘ and a key do in a text on a Mac. The system turns that chord into an editing command there, not the browser, so
- *  one sent as a key alone reaches the page and edits nothing: the command goes with it. */
-const MAC_EDITS: ReadonlyMap<string, string> = new Map([['KeyA', 'selectAll'], ['KeyC', 'copy'], ['KeyX', 'cut'], ['KeyV', 'paste'], ['KeyZ', 'undo']]);
-const macEdit = (modifiers: number, code: string): string | undefined =>
-  modifiers === MAC_META ? MAC_EDITS.get(code) : modifiers === (MAC_META | SHIFT) && code === 'KeyZ' ? 'redo' : undefined;
+/** What a key does in a text on a Mac, by its modifiers in the order Shift, Alt, Meta. The system turns it into an editing
+ *  command there, not the browser, so a key sent alone reaches the page and edits nothing: the command goes with it.
+ *  As playwright-core's `macEditingCommands` has them. Home, End and the page keys keep their Mac meaning, a scroll, and
+ *  Control's chords theirs; neither is sent a command. */
+const MAC_EDITS: Readonly<Record<string, readonly string[]>> = {
+  'Meta+KeyA': ['selectAll'], 'Meta+KeyC': ['copy'], 'Meta+KeyX': ['cut'], 'Meta+KeyV': ['paste'], 'Meta+KeyZ': ['undo'], 'Shift+Meta+KeyZ': ['redo'],
+  ArrowUp: ['moveUp'], ArrowDown: ['moveDown'], ArrowLeft: ['moveLeft'], ArrowRight: ['moveRight'],
+  'Shift+ArrowUp': ['moveUpAndModifySelection'], 'Shift+ArrowDown': ['moveDownAndModifySelection'], 'Shift+ArrowLeft': ['moveLeftAndModifySelection'], 'Shift+ArrowRight': ['moveRightAndModifySelection'],
+  'Alt+ArrowUp': ['moveBackward', 'moveToBeginningOfParagraph'], 'Alt+ArrowDown': ['moveForward', 'moveToEndOfParagraph'], 'Alt+ArrowLeft': ['moveWordLeft'], 'Alt+ArrowRight': ['moveWordRight'],
+  'Shift+Alt+ArrowUp': ['moveParagraphBackwardAndModifySelection'], 'Shift+Alt+ArrowDown': ['moveParagraphForwardAndModifySelection'], 'Shift+Alt+ArrowLeft': ['moveWordLeftAndModifySelection'], 'Shift+Alt+ArrowRight': ['moveWordRightAndModifySelection'],
+  'Meta+ArrowUp': ['moveToBeginningOfDocument'], 'Meta+ArrowDown': ['moveToEndOfDocument'], 'Meta+ArrowLeft': ['moveToLeftEndOfLine'], 'Meta+ArrowRight': ['moveToRightEndOfLine'],
+  'Shift+Meta+ArrowUp': ['moveToBeginningOfDocumentAndModifySelection'], 'Shift+Meta+ArrowDown': ['moveToEndOfDocumentAndModifySelection'], 'Shift+Meta+ArrowLeft': ['moveToLeftEndOfLineAndModifySelection'], 'Shift+Meta+ArrowRight': ['moveToRightEndOfLineAndModifySelection'],
+  Backspace: ['deleteBackward'], 'Shift+Backspace': ['deleteBackward'], 'Alt+Backspace': ['deleteWordBackward'], 'Shift+Alt+Backspace': ['deleteWordBackward'], 'Meta+Backspace': ['deleteToBeginningOfLine'], 'Shift+Meta+Backspace': ['deleteToBeginningOfLine'],
+  Delete: ['deleteForward'], 'Shift+Delete': ['deleteForward'], 'Alt+Delete': ['deleteWordForward'], 'Shift+Alt+Delete': ['deleteWordForward'],
+};
+const MAC_ORDER: readonly (readonly [number, string])[] = [[SHIFT, 'Shift'], [MODS['alt'] ?? 0, 'Alt'], [MAC_META, 'Meta']];
+const macEdit = (modifiers: number, code: string): readonly string[] | undefined =>
+  (modifiers & CTRL) === 0 ? MAC_EDITS[[...MAC_ORDER.filter(([flag]) => (modifiers & flag) !== 0).map(([, name]) => name), code].join('+')] : undefined;
 
 /** The chord pressed `times` over: down, then up. A chord with a command modifier types nothing. */
 export const keysAct = async (debug: Debug, text: string, o: { readonly times: number; readonly mac: boolean }): Promise<Result<string, string>> => {
@@ -72,7 +85,7 @@ export const keysAct = async (debug: Debug, text: string, o: { readonly times: n
   const types = key.text !== undefined && (modifiers & ~SHIFT) === 0;
   const base = { modifiers, key: key.key, code: key.code, windowsVirtualKeyCode: key.keyCode, nativeVirtualKeyCode: key.keyCode };
   const edit = o.mac ? macEdit(modifiers, key.code) : undefined;
-  const pressed = types ? { ...base, type: 'keyDown', text: key.text, unmodifiedText: key.text } : { ...base, type: 'rawKeyDown', ...(edit === undefined ? {} : { commands: [edit] }) };
+  const pressed = types ? { ...base, type: 'keyDown', text: key.text, unmodifiedText: key.text } : { ...base, type: 'rawKeyDown', ...(edit === undefined ? {} : { commands: edit }) };
   for (let n = 0; n < o.times; n += 1) {
     const down = await debug('Input.dispatchKeyEvent', pressed);
     if (!down.ok) return down;
