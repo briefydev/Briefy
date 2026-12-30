@@ -1014,7 +1014,9 @@ const openedFixture = async (s: Parameters<typeof tabRead>[0], chrome: Parameter
 const NAME_MAX = 60;
 const LONG_NAME = 'Read the full terms of the yearly subscription agreement, the renewal rules and the refund policy before you continue';
 const FULL_NAME = 'x'.repeat(NAME_MAX);
-const cutNamesPage = fixturePage('Cut names', `<main><button id="long">${LONG_NAME}</button><button id="full">${FULL_NAME}</button></main>`,
+const cutNamesPage = fixturePage('Cut names', `<main><button id="long">${LONG_NAME}</button><button id="full">${FULL_NAME}</button>`
+  + `<textarea aria-label="Long note">${'v'.repeat(100)}</textarea><textarea aria-label="Full note">${FULL_NAME}</textarea>`
+  + `<select aria-label="Plan"><option>${LONG_NAME}</option></select><input type="password" aria-label="Secret" value="${'p'.repeat(100)}"></main>`,
   `for (const el of document.querySelectorAll('button')) el.addEventListener('click', () => { window.counts.clicks += 1; });`);
 
 onHost('descendant names preserve content order, composed children and stale-click guards on an actual page', async () => {
@@ -1122,8 +1124,8 @@ onHost('descendant names preserve content order, composed children and stale-cli
       const { tab, page, initial } = await openedFixture(s, chrome, `${f.origin}/cut`, 'cut names');
       try {
         const cutName = `${LONG_NAME.slice(0, NAME_MAX - 1)}…`;
-        const lineOf = (name: string): string => {
-          const ref = initial.value.kept.refs.find((r) => r.role === 'button' && r.name === name)?.ref;
+        const lineOf = (name: string, role = 'button'): string => {
+          const ref = initial.value.kept.refs.find((r) => r.role === role && r.name === name)?.ref;
           return initial.value.kept.lines.find((l) => ref !== undefined && l.includes(`[${ref}]`))?.trim() ?? '';
         };
         // The name stays as a kept flow matched it; the count stands outside the quotes.
@@ -1134,7 +1136,18 @@ onHost('descendant names preserve content order, composed children and stale-cli
         expect(ranError(pressed)).toBe('');
         expect(pressed).toMatchObject({ ok: true, value: { done: 1 } });
         expect(await evaluate(chrome, page, 'window.counts.clicks')).toBe(1);
-        return held([['a cut name read as before with its count, and pressed by it', true]]);
+        // A value is cut and counted the same way, after its closing quote; a hidden one shows neither.
+        const afterRef = (name: string, role = 'textbox'): string => lineOf(name, role).replace(/^.*?\] ?/u, '');
+        expect(upToRef(lineOf('Secret', 'textbox'))).toBe('textbox "Secret"');
+        expect(afterRef('Long note')).toBe(`= "${'v'.repeat(NAME_MAX - 1)}…" (+41 characters)`);
+        expect(afterRef('Full note')).toBe(`= "${FULL_NAME}"`);
+        expect(afterRef('Plan', 'combobox')).toBe(`= "${cutName}" (+${String(LONG_NAME.length - (NAME_MAX - 1))} characters) · select by exact value`);
+        expect(afterRef('Secret')).toBe('');
+        const note = initial.value.kept.refs.find((r) => r.role === 'textbox' && r.name === 'Long note')?.ref ?? '';
+        const typed = await tab.run([{ step: 'type', ref: note, text: 'w' }], initial.value);
+        expect(ranError(typed)).toBe('');
+        expect(typed).toMatchObject({ ok: true, value: { done: 1 } });
+        return held([['a cut name read as before with its count, and pressed by it; a cut value counted, a hidden one not', true]]);
       } finally { tab.close(); }
     }],
   ]);
