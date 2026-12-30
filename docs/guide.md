@@ -776,7 +776,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). That own
   browser closes once no page is open in it: a task's page closes with the task, and the chat's page stays open. You
-  stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`.
+  stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`,
+  which also signs that browser out of each site whose sign-in lasts only until the browser closes.
   Through the extension, a tab Briefy opened for a task, in its tab group named Briefy, closes when the task is done with
   it too. Where Briefy pressed, typed or touched in that tab through the browser's debugger, the debugger is put on for
   the close, so a page that asks before it is left is answered that it may leave, and the browser's debugging bar shows

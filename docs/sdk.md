@@ -312,7 +312,8 @@ project, path or id.
 Three calls are for a phone that has a signing key of its own, and only the relay carries them; `status` says `phoneKeys: true`
 there. Briefy's own phone page does not use them. `phone.key` registers the key: the user types the six digits the phone shows at Briefy's own terminal. `card.whole`
 gives a registered phone the whole text of a card of work that runs as the user, its options, its number and whether it
-takes several. `question.answer` then takes `signed: {keyId, sig}`, a signature over that card and that answer, or over the
+takes several, and its `effects` where the card has them, for the options it offers. `question.answer` then takes
+`signed: {keyId, sig}`, a signature over that card and that answer, or over the
 `picked` list in its order where the card takes several. `question.answered` names
 the phone in `from`.
 
@@ -368,7 +369,9 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
 - **Cards:** `question.asked` (with `callId` where the card asks leave for one of the front's calls: that call's row
   says it waits on you, `turnId` where one of the front's turns raised it: a turn's worked time leaves out only its
   own cards, and `here` where only Briefy's own terminal window on this machine answers it: an answer from any other
-  client is refused, and the card goes on waiting), `question.answered`, `permission.request`, `permission.decision`,
+  client is refused, and the card goes on waiting; `effects` on a card that offers "always": under each answer, what it
+  does, `does: 'none' | 'once' | 'lasting'`, with `until`, an ISO time, where a lasting grant ends), `question.answered`,
+  `permission.request`, `permission.decision`,
   `supervisor.decided`, `decision.made`, `decision.reversed`, `task.answered`.
 - **Request records:** `request.diagnostic` (a saved failure, correction or owner-needed observation tied to the original request and its committed source event; unknown causes remain unknown).
 - **Tasks:** `task.correction` (a saved correction allowance: task creation time, revision, retry counts and recorded cause; it does not start work by itself), `task.created` (a review's carries `reviewOf`, the id of the task it reviews, and a `task.renamed` with its name comes right after it; one a line you sent filed carries `line`, its key `id` and its `text`, which `^Z` takes back whole; one the chat filed from a line you typed carries `owner`, that line whole, which its worker and its reviewer read above the brief), `task.compiled`, `task.started`, `task.progress` (the declared check's scoped form on what the task changed; a red one carries `excerpt`, its failing tests or first lines capped by `PROGRESS.excerptLines` and `excerptLineChars` — or why it could not start — kept as the task row’s `excerpt`, whose first line the board shows beside the check’s reading; one that did not pass and was killed at its cap, its whole process group with it, carries `timedOut`), `task.told` (`queued` where the words wait for a later leg: the task is not running, or its turn did not take them), `task.heard` (the `words` a worker took into its turn, once it answered; with `again`, words a worker took whose attempt then changed nothing, owed to the session that takes over; a task restarted reads back as told only the words no `task.heard` names), `task.paused`,
