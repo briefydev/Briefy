@@ -361,6 +361,9 @@ export const cliLogin = async (...args: Parameters<typeof installedLogin>): Prom
   return login.billing === 'api' ? { ...login, plan: null } : login;
 };
 
+/** A key of yours pays the row, or the installed CLI it runs on is signed in with one. */
+export const paidByKey = (row: { readonly quota: string; readonly login?: Pick<CliLogin, 'billing'> | undefined }): boolean => row.quota === 'api' || row.login?.billing === 'api';
+
 /** Candidate IDs and status commands belong together in the provider layer. */
 export const cliLoginStatuses = async (bins: { readonly cli: string | null; readonly plan: string | null; readonly acp: (id: string) => string | null }): Promise<Readonly<Record<string, CliLogin>>> => {
   const installed = [['codex-native-thread:cli', 'codex', bins.cli], ['claude-binary:cli', 'claude-code', bins.plan], ...['cursor', 'copilot'].map((id) => [`acp:${id}`, id, bins.acp(id)] as const)] as const;

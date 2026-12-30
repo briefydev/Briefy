@@ -8,7 +8,7 @@ import { dialSaid } from './shadow.js';
 import { humanTokens } from './front-format.js';
 import { goalRows, type TaskRow, type UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
-import { keysFromSaid } from '../providers/keys.js';
+import { keysFromSaid, paidByKey, type CliLogin } from '../providers/keys.js';
 import { rowsCalled, severalCalled } from '../providers/front.js';
 import { costUsd } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
@@ -21,7 +21,7 @@ import type { Front, FrontOptions } from './front.js';
 import { waitsSaid } from '../core/wait.js';
 import { cardsOf, rowWait } from './row-wait.js';
 import { lifecycleState } from '../core/lifecycle.js';
-import { titleOf } from '../ui/work-title.js'; import { noMergeToOffer } from '../core/board-row.js';
+import { titleOf } from '../ui/work-title.js'; import { cliRowOf } from '../ui/screens/model-words.js'; import { noMergeToOffer } from '../core/board-row.js';
 import { keepSetting } from '../core/config.js';
 import { EVERY } from '../core/setting.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -66,16 +66,13 @@ const chatName = (front: Front): string => {
 };
 const agentName = (id: string): string => workerFaces().find((f) => f.id === id)?.name ?? id;
 
-/** What a turn on a row costs, in the words the ledger uses (D18): a plan login's window, a local model's
- *  nothing, the R23 price per million tokens in and out, or the fetched list's where the table has no row (task row
- *  61) — or `?`, where nothing here can know it: an endpoint of the developer's own, a model the key offers that
- *  neither has met. Never a guess. */
-const costOf = (c: ReturnType<Front['list']>[number]): string => {
-  if (c.quota === 'plan') return 'cost: plan · $0 inside the login\'s window';
+/** What a turn on a row costs (D18), paid as its CLI's sign-in says where it runs on one (`paidByKey`, as the side panel
+ *  reads it): the price per million tokens in and out, or `?` where nothing here knows it. Never a guess. */
+const costOf = (c: ReturnType<Front['list']>[number], login: CliLogin | undefined): string => {
   if (c.quota === 'local') return 'cost: $0 · on this machine';
-  const input = costUsd(c.model, { input: PER_MILLION, output: 0, cacheRead: 0 });
-  const output = costUsd(c.model, { input: 0, output: PER_MILLION, cacheRead: 0 });
-  return c.priced && input !== null && output !== null ? `cost: $${String(input)} in · $${String(output)} out per MTok` : 'cost: ?';
+  const input = costUsd(c.model, { input: PER_MILLION, output: 0, cacheRead: 0 }), output = costUsd(c.model, { input: 0, output: PER_MILLION, cacheRead: 0 });
+  if (paidByKey({ quota: c.quota, login })) return `cost: ${c.priced && input !== null && output !== null ? `$${String(input)} in · $${String(output)} out per MTok` : '?'}${c.quota === 'api' ? '' : ' · on your API key'}`;
+  return login === undefined || login.billing === 'plan' ? 'cost: plan · $0 inside the login\'s window' : 'cost: ? · its sign-in does not say how it pays';
 };
 
 /** One role's row: what answers it at each size and why, in the words `/model` says it in (`roles.ts roleRunsSaid`). */
@@ -94,11 +91,11 @@ const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: r
 /** `/models` (D18: "says which and why"): each shown role's row — what answers it, by which rule, why, and when it
  *  runs — then every model this machine has, the picker's own list with the live one ticked and what a turn on each
  *  costs, and the endpoints of the developer's own that some of them come from. The long form of `/model`'s line. */
-export const modelsText = (o: FrontOptions, front: Front): string => {
+export const modelsText = async (o: FrontOptions, front: Front): Promise<string> => {
   const all = o.tasks.roles();
   const roles = all.filter((r) => r.role !== 'supervisor').map((r) => rowOf(o, front, r, { rows: all }));
   const endpoints = [...keysFromSaid(), ...endpointsNow().map((e) => `endpoint ${e.name} · ${e.url}`)];
-  const rows = front.list().map((c) => `${c.selected ? '✔' : ' '} ${c.mark} ${c.id} · ${costOf(c)}`);
+  const logins = await front.loginStatus(), rows = front.list().map((c) => `${c.selected ? '✔' : ' '} ${c.mark} ${c.id} · ${costOf(c, logins[c.id] ?? logins[cliRowOf(c.id)])}`);
   const none = rows.length === 0 ? ['nothing to run on: no key, no plan login, no local model, no endpoint — `briefy doctor` says what it can see'] : [];
   return [...roles, ...endpoints, ...rows, ...none, '/use <id> changes Briefy’s model · /role <role> <id> chooses for one role · /model add <name> <url> [KEY_ENV] names an endpoint of yours'].join('\n');
 };

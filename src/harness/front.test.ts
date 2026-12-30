@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { pngOf } from '../evals/png-fixture.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { createBus, LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
 import { formOf } from '../ui/forms.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
@@ -86,6 +86,14 @@ describe('the repo’s explicit CLI chat choice', () => {
     for (const close of closes.splice(0)) await close();
     vi.restoreAllMocks();
   });
+  /** Every installed CLI found under /installed, ready at once; the path lookup's spy, for the names it was asked. */
+  const installed = (): MockInstance<typeof bins.onPathAsync> => {
+    const lookup = vi.spyOn(bins, 'onPathAsync').mockImplementation((name) => Promise.resolve(`/installed/${name}`));
+    vi.spyOn(bins, 'cliInstallation').mockReturnValue({ binary: () => '/installed/codex', ready: () => Promise.resolve() });
+    vi.spyOn(bins.planInstallation, 'binary').mockReturnValue('/installed/plan');
+    vi.spyOn(bins.planInstallation, 'ready').mockResolvedValue(undefined);
+    return lookup;
+  };
   const chat = (settings: ReturnType<typeof liveConfig>, repo: string, registry: Registry = createRegistry([]), tasks: Partial<FrontOptions['tasks']> & Pick<Partial<FrontOptions>, 'auth'> & { readonly more?: Partial<FrontOptions> } = {}): { readonly front: Front; readonly h: ReturnType<typeof bootHarness> } => {
     const { auth = NO_AUTH, more = {}, ...controls } = tasks;
     const h = recordedHarness();
@@ -304,10 +312,7 @@ describe('the repo’s explicit CLI chat choice', () => {
   });
 
   it('asks status only asynchronously, using the same installed executables as selection', async () => {
-    const lookup = vi.spyOn(bins, 'onPathAsync').mockImplementation((name) => Promise.resolve(`/installed/${name}`));
-    vi.spyOn(bins, 'cliInstallation').mockReturnValue({ binary: () => '/installed/codex', ready: () => Promise.resolve() });
-    vi.spyOn(bins.planInstallation, 'binary').mockReturnValue('/installed/plan');
-    vi.spyOn(bins.planInstallation, 'ready').mockResolvedValue(undefined);
+    const lookup = installed();
     const status = vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValue({ 'installed:cli': { signedIn: null, billing: null, plan: null } });
     const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve());
     const { front } = chat(settings, '/a');
@@ -482,6 +487,15 @@ describe('the repo’s explicit CLI chat choice', () => {
     const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve());
     const { front } = chat(settings, '/a', createRegistry([]), { adapters: () => ['codex'], roles: () => [{ role: 'worker', model: 'raw-ollama:qwen3:8b', by: 'fell back', why: '' }] });
     expect(turnText(await front.run('/status')).split('\n')[1]).toMatch(/^Chat: .+ · Tasks: qwen3:8b$/u);
+  });
+
+  it('says in /models that a CLI signed in with an API key bills the key, its models too, never its plan', async () => {
+    installed();
+    vi.spyOn(keyStatus, 'cliLoginStatuses').mockResolvedValue({ 'codex-native-thread:cli': { signedIn: true, billing: 'api', plan: null } });
+    vi.spyOn(providers, 'candidates').mockReturnValue(['codex-native-thread:cli', 'codex-native-thread:gpt-6-luna'].map((id): providers.Candidate => ({ ...offlineCandidate(), id, quota: 'plan' })));
+    const { front } = chat(liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), '/a');
+    const rows = turnText(await front.run('/models')).split('\n').filter((line) => line.includes('codex-native-thread:'));
+    expect(rows.map((line) => line.slice(line.indexOf('cost: ')))).toEqual(['cost: ? · on your API key', 'cost: ? · on your API key']);
   });
 
   it('hides the supervisor and refuses to change its five saved folder choices', async () => {
