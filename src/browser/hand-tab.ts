@@ -6,7 +6,7 @@
 import { err, ok, type Result } from '../core/result.js';
 import { isRecord, type Debug } from './hand-acts.js';
 import { runHand } from './hand-run.js';
-import { isHand, type HandStep } from './hand-steps.js';
+import { isHand, isLook, type HandStep } from './hand-steps.js';
 import { untilPainted } from './painted.js';
 import type { PageCode } from './page-code.js';
 import { pictureInto } from './pixels.js';
@@ -55,6 +55,13 @@ const rebased = (r: RunAnswer, base: number): RunAnswer => ({
   error: r.error.replace(/^step (\d+)/u, (_, n: string) => `step ${String(base + Number(n))}`),
   ...(r.untrusted === undefined ? {} : { untrusted: base + r.untrusted }),
 });
+
+/** A run of page steps right behind a hand's act: its first wait is told of the act, which the page's runner did not make, so
+ *  that a page still to answer it is not taken for one that stands still. */
+const behind = (act: Step | HandStep | undefined, page: readonly Step[]): readonly Step[] => {
+  const [first, ...rest] = page;
+  return act !== undefined && isHand(act) && !isLook(act) && first?.step === 'wait' && first.signal === 'idle' ? [{ ...first, after: act.step }, ...rest] : page;
+};
 
 /** `tabId`: the tab the hands are on now (`follow.ts`); `say`: what an act left to read, kept as the tab's words;
  *  `pictures`: the folder a picture is kept in; `keep`: one taken, by its path. */
@@ -109,7 +116,7 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
       const rest = steps.slice(done);
       const cut = rest.findIndex(isHand);
       const page = (cut === -1 ? rest : rest.slice(0, cut)).filter((x): x is Step => !isHand(x));
-      const ran = await o.onPage(page);
+      const ran = await o.onPage(behind(steps[done - 1], page));
       if (!ran.ok) return ran;
       const whole = rebased({ ...ran.value, facts: [...facts, ...ran.value.facts] }, done);
       // A step failed, or a native box ended the batch (T40): the program stops where the runner did.

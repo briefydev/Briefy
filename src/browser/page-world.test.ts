@@ -1236,8 +1236,11 @@ const overMenu = async (tab: Pick<ActingHands, 'act'>, basis: FullLook): Promise
   expect(over.value.receipts.map((r) => r.outcome)).toEqual(['changed']);
   return { look: over.value.look, item: over.value.look.kept.refs.find((r) => r.name === 'As SVG')?.ref ?? '' };
 };
+/** A list that takes the wheel itself and draws its next rows well after two still frames. */
+const LATE_MS = 600;
+const lateRowsPage = fixturePage('Stock', '<main><div id="list" style="width:400px;height:300px">Row 1</div></main>', `document.querySelector('#list').addEventListener('wheel', (e) => { e.preventDefault(); setTimeout(() => { e.target.textContent = 'Row 40'; }, ${String(LATE_MS)}); }, { passive: false });`);
 onHost('a row is said by the words beside it, and a menu that styles open is opened with no bar left behind', async () => {
-  const groups = await onStand('page-rows', () => serveApp({ routes: { '/rows': rowsPage, '/menu': menuPage } }), (s, chrome, f) => [
+  const groups = await onStand('page-rows', () => serveApp({ routes: { '/rows': rowsPage, '/menu': menuPage, '/late': lateRowsPage } }), (s, chrome, f) => [
     ['rows', async () => {
       const { tab, page } = await openedFixture(s, chrome, `${f.origin}/rows`, 'rows');
       const near = async (): Promise<string[]> => { const l = await tab.look(); if (!l.ok) throw new Error(l.error); return l.value.kept.refs.filter((r) => r.name === 'Archive').map((r) => r.look?.near ?? ''); };
@@ -1252,6 +1255,14 @@ onHost('a row is said by the words beside it, and a menu that styles open is ope
         const pressed = await tab.act([{ step: 'click', ref: item, expect: 'as SVG' }], look);
         expect(pressed.ok ? pressed.value.receipts.map((r) => r.outcome) : pressed.error).toEqual(['expected']);
         return held([['a menu that styles open is opened and used', true]]);
+      } finally { tab.close(); }
+    }],
+    ['late rows', async () => {
+      const { tab, initial } = await openedFixture(s, chrome, `${f.origin}/late`, 'late rows');
+      try {
+        const ran = await tab.run([{ step: 'wheel', x: 100, y: 100, deltaY: 300 }, { step: 'wait', signal: 'idle' }], initial.value), now = await tab.look();
+        expect([ran.ok ? ran.value.error : ran.error, now.ok ? now.value.text : now.error]).toEqual(['', expect.stringContaining('Row 40')]);
+        return held([['the wait after a wheel ends once the page has answered it', true]]);
       } finally { tab.close(); }
     }],
     // The browser's own pointer holds the tab's debugger, and shows its bar, for as long as the goal lasts.
@@ -1279,7 +1290,7 @@ onHost('a row is said by the words beside it, and a menu that styles open is ope
       return held([['the bar goes with the goal', true]]);
     }],
   ]);
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true], ['menu', true], ['bar', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true], ['menu', true], ['late rows', true], ['bar', true]]);
 }, 120_000);
 
 const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <button id="again">Again</button> <p id="count">0 items</p>
