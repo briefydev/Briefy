@@ -38,6 +38,13 @@ describe('a line a phone reads', () => {
   it('reaches every string of an answer and leaves the rest alone', () => {
     const rows = [{ id: '5', lastAction: 'closed · failed to resume: exit 1 — ^A a tries again', costUsd: 0.1, room: null }];
     expect(phoneWords(rows)).toEqual([{ id: '5', lastAction: 'closed · failed to resume: exit 1 — your words from here try again', costUsd: 0.1, room: null }]);
+    // Data stands as the computer shows it: what a card's call was given, a typed line, the line a command was judged in.
+    const card = { type: 'question.asked', questionId: 'q1', text: 'run: tmux send-keys ^A a', options: ['allow', 'deny'], input: { command: 'tmux send-keys ^A a' } };
+    expect(phoneWords(card)).toEqual({ ...card, text: 'run: tmux send-keys ^A a at your Mac' });
+    const typed = { type: 'turn.started', turnId: 't1', kind: 'line', input: 'stop it with ^Q' };
+    expect(phoneWords(typed)).toEqual(typed);
+    const judged = { type: 'chat.judged', turnId: 't1', line: 'echo "x · /merge 3 lands it on main"', command: 'echo "x · /merge 3 lands it on main"' };
+    expect(phoneWords(judged)).toEqual(judged);
   });
 
   it('says under a card only the terminal answers where that is, in an event and in a list, and under no other', () => {
@@ -49,6 +56,9 @@ describe('a line a phone reads', () => {
     const dial = { url: '', id: 'phone-words', token: '', phoneToken: '', sealKey: '', bus: createBus(), log: () => undefined };
     const said = await answerOf({ ...dial, route: () => () => Promise.resolve(ok([{ lastAction: 'closed · its CLI was closed — ^A a opens it again on its session' }])) }, { id: '1', method: 'board.list', params: {} });
     expect(JSON.stringify(said.result)).not.toMatch(KEY);
+    const diff = "+  [' — ^A a tries again', ' — your words from here try again'],";
+    const shown = await answerOf({ ...dial, route: () => () => Promise.resolve(ok(diff)) }, { id: '3', method: 'task.diff', params: { taskId: '5' } });
+    expect(shown.result).toBe(diff);
     const refused = await answerOf({ ...dial, route: () => () => Promise.resolve({ ok: false as const, error: "#5's room is not open — ^A a opens it again" }) }, { id: '2', method: 'turn.run', params: { input: '/done 5' } });
     expect(refused.error).toBe("#5's room is not open — your words from here open it again");
   });
