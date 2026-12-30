@@ -39,8 +39,8 @@ export type Lines = {
   readonly letGo: () => readonly Line[];
   /** The place of the newest turn drawn, 0 with none. */
   readonly newest: () => number;
-  /** The last line the user sent, null with none. */
-  readonly lastTyped: () => string | null;
+  /** The lines the user typed in this chat, oldest first. */
+  readonly typedLines: () => readonly string[];
 };
 
 /** A line's place on the page; a reply is drawn on from where it was, and `copy` stands in it once it is whole. */
@@ -249,6 +249,6 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     restore,
     letGo,
     newest: () => Math.max(0, ...lines.map((l) => l.seq ?? 0)),
-    lastTyped: () => lines.findLast((l) => l.who === 'you')?.text ?? null,
+    typedLines: () => lines.flatMap((l) => (l.who === 'you' ? [l.text] : [])),
   };
 };

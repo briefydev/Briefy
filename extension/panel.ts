@@ -15,6 +15,8 @@ import type { Named } from './context.js';
 import { isRecord, must } from './page.js';
 import { drawBoard } from './panel-board.js';
 import { installClear, isOfChat } from './panel-clear.js';
+import { installComposer } from './panel-composer.js';
+import { isClearLine } from './panel-keys.js';
 import { installLines, type Line } from './panel-lines.js';
 import { showLink } from './panel-link.js';
 import { installModels } from './panel-model.js';
@@ -150,9 +152,12 @@ const stepped = ({ turnId, callId, state, text, now, job, joined: late }: Extrac
   });
 };
 
+/** New chat's ask, from its button or from a typed `/clear`. */
+const askClear = (o: { readonly stops?: true } = {}): void => { send({ type: 'clear', ...o }); };
 const clear = installClear({
-  onClear: (stops) => { send({ type: 'clear', ...(stops ? { stops: true } : {}) }); },
+  onClear: (stops) => { askClear(stops ? { stops: true } : {}); },
   onCleared: () => {
+    history.reset();
     sents.forget(lines.letGo());
     turns.clear();
     stop.clear();
@@ -285,12 +290,15 @@ const fitField = (): void => {
   stop.draw();
 };
 input.addEventListener('input', fitField);
+const history = installComposer({ input, lines, stop, fit: fitField });
 
 const submit = (): void => {
   const text = typed();
   if (text === '' || refused !== null || !ready()) return;
-  send({ type: 'turn', input: text, ref: sents.send(text) });
+  if (isClearLine(text)) askClear();
+  else send({ type: 'turn', input: text, ref: sents.send(text) });
   if (input instanceof HTMLTextAreaElement) input.value = '';
+  history.reset();
   fitField();
 };
 
@@ -303,11 +311,6 @@ input.addEventListener('keydown', (e) => {
     e.preventDefault();
     submit();
   }
-  const last = e.key === 'ArrowUp' && input instanceof HTMLTextAreaElement && input.value === '' ? lines.lastTyped() : null;
-  if (last === null || !(input instanceof HTMLTextAreaElement)) return;
-  e.preventDefault();
-  input.value = last;
-  fitField();
 });
 /** A starting line goes into the composer, under what is written there already, and is sent by nobody but the user. It is
  *  about the page beside the panel, so pressing it names that page. */

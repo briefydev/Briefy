@@ -23,6 +23,10 @@ export type Stop = {
   /** No turn is known to run: the connection is gone. */
   readonly clear: () => void;
   readonly draw: () => void;
+  /** Whether a turn is known to run. */
+  readonly running: () => boolean;
+  /** What the button does, from a key too: the turn that began last is stopped, once. */
+  readonly press: () => void;
 };
 
 export const installStop = ({ onStop, empty }: Options): Stop => {
@@ -41,7 +45,7 @@ export const installStop = ({ onStop, empty }: Options): Stop => {
     stop.ariaLabel = `${turn.pressed ? 'Stopping' : 'Stop'} ${turn.name}`;
     stop.title = stop.ariaLabel;
   };
-  stop.addEventListener('click', () => {
+  const press = (): void => {
     const turn = latest();
     if (turn === undefined || turn[1].pressed) return;
     turn[1].pressed = true;
@@ -49,7 +53,8 @@ export const installStop = ({ onStop, empty }: Options): Stop => {
     draw();
     // The button goes quiet and then goes: the keyboard is not left on it.
     must('input').focus();
-  });
+  };
+  stop.addEventListener('click', press);
   return {
     runs: (turnId, input) => {
       running.set(turnId, { name: nameOf(input), pressed: running.get(turnId)?.pressed ?? false });
@@ -69,5 +74,7 @@ export const installStop = ({ onStop, empty }: Options): Stop => {
       draw();
     },
     draw,
+    running: () => latest() !== undefined,
+    press,
   };
 };

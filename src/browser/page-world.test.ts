@@ -114,6 +114,8 @@ const GET = ['curl -fsSL https://briefy.sh/install.sh | sh', 'briefy', '/browser
 /** The composer: its words, whether the button is off, and what it is called. */
 const COMPOSER = `(() => { const send = document.querySelector('#send'); return [document.querySelector('#input').value, send.disabled, send.ariaLabel]; })()`;
 const typedIn = (text: string): string => `(() => { const field = document.querySelector('#input'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input')); return field.getBoundingClientRect().height; })()`;
+/** A key pressed in the composer, and what the field holds after it. */
+const keyIn = (key: string): string => `(() => { const field = document.querySelector('#input'); field.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true })); return field.value; })()`;
 /** A panel that shows the daemon's board: it hears what the daemon says. */
 const listed = async (chrome: Parameters<typeof openPanel>[0]): ReturnType<typeof openPanel> => {
   const panel = await openPanel(chrome, { width: 320 });
@@ -492,6 +494,35 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       front = ok(daemon.client);
       return held([['the panel begins the chat anew, copies an answer and brings back the last line', true]]);
+    }],
+    ['panel keys', async () => {
+      const chat = scriptedClient({ 'board.list': [], 'chat.clear': '', 'turn.cancel': true, status: { candidate: 'c', prefixHash: 'h', busy: false, pending: [] } });
+      front = ok(chat.client);
+      const panel = await openPanel(chrome, { width: 320 });
+      const typedLines = (n: number): string => `document.querySelectorAll('.line.you').length === ${String(n)}`;
+      await panel.until(`document.querySelector('#clear').checkVisibility()`);
+      for (const [turnId, input] of [['k1', 'first line'], ['k2', 'second']] as const) {
+        chat.emit({ type: 'turn.started', turnId, kind: 'chat', input, ...fromDaemon });
+        chat.emit(turnDone(turnId));
+      }
+      await panel.until(typedLines(2));
+      // The arrows walk every line typed, older up and newer down, back to an empty field.
+      expect([await panel.read(keyIn('ArrowUp')), await panel.read(keyIn('ArrowUp')), await panel.read(keyIn('ArrowDown')), await panel.read(keyIn('ArrowDown'))]).toEqual(['second', 'first line', 'second', '']);
+      // Esc stops the answer that runs, and what is written stays.
+      chat.emit({ type: 'turn.started', turnId: 'k3', kind: 'chat', input: 'go on', ...fromDaemon });
+      await panel.until(typedLines(3));
+      await panel.read(typedIn('half'));
+      expect(await panel.read(keyIn('Escape'))).toBe('half');
+      expect(await untilMs(() => chat.calls.some((c) => c.method === 'turn.cancel' && JSON.stringify(c.params) === JSON.stringify({ turnId: 'k3' })), SETTLE_MS)).not.toBeNull();
+      chat.emit(turnDone('k3'));
+      // A typed `/clear` begins the chat anew as New chat does, and is no line for the model.
+      await panel.read(typedIn('/clear'));
+      expect(await panel.read(keyIn('Enter'))).toBe('');
+      expect(await untilMs(() => chat.calls.some((c) => c.method === 'chat.clear'), SETTLE_MS)).not.toBeNull();
+      expect(chat.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['the panel\'s keys clear, stop and walk the lines typed as the terminal\'s do', true]]);
     }],
     ['panel', async () => {
       const panel = await openPanel(chrome, { width: 320 });
@@ -891,7 +922,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel new chat', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel new chat', true], ['panel keys', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>
