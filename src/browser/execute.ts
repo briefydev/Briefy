@@ -20,6 +20,7 @@ import { factSaid, requestOf } from './fact-words.js';
 import { arrived, cameBack, createFollow } from './follow.js';
 import { debugOn, handsOn, paintAwaited } from './hand-tab.js';
 import { pageCode, type PageCode } from './page-code.js';
+import { answeredElsewhere, refusal } from './answered-elsewhere.js';
 import { framedBox, movedHovers } from './frame-hover.js';
 import { capped, elsewhere, segments, wordsMerged, type Words } from './frames.js';
 import { inFrame, observationsOf, observationsOn, payingSaid, type Observations } from './observations.js';
@@ -237,7 +238,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
       if (isThrough(ran.value)) continue;
       const failed = seg.steps[ran.value.done];
       const moved = failed !== undefined && elsewhere(failed, ran.value.error) ? await elsewhereIn(failed, frame, observations) : null;
-      if (moved === null) return ok(hover.held({ ...ran.value, done, facts, error: ran.value.error.replace(/^step \d+/u, `step ${String(done + 1)}`), ...(ran.value.untrusted === undefined ? {} : { untrusted: done - ran.value.done + ran.value.untrusted }) }));
+      if (moved === null) return ok(hover.held(refusal({ ...ran.value, done, facts, error: ran.value.error.replace(/^step \d+/u, `step ${String(done + 1)}`), ...(ran.value.untrusted === undefined ? {} : { untrusted: done - ran.value.done + ran.value.untrusted }) }, { frame, since: before })));
       frame = moved.frame;
       facts.push(...moved.ran.facts);
       done += hover.moved(failed, moved.ran, { at: done, frame });
@@ -295,9 +296,8 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
   const onPage = async (steps: readonly Step[], observations: Observations): Promise<Result<RunAnswer, string>> => {
     // A dialog step has the extension attach to hear the box (T40): the attach is the goal's, dropped at `close`.
     const ran = await runFrom(steps, TOP, observations);
-    const at = ran.ok ? ran.value.untrusted : undefined;
-    if (!ran.ok || at === undefined) return ran;
-    return pressed(steps, ran.value, at, observations);
+    if (!ran.ok || ran.value.untrusted === undefined) return ran;
+    return (await answeredElsewhere(steps, ran.value, ran.value.untrusted, { tabId, heard: ears.heard, frames: () => framesIn(trees.last(tabId)?.refs ?? []), tried: (s, f) => told([s], f, observations), onward: (from, f) => runFrom(steps.slice(from), f, observations) })) ?? pressed(steps, ran.value, ran.value.untrusted, observations);
   };
   const readFor = (basis?: Look): readonly Ref[] => basis?.kept.refs ?? trees.last(tabId)?.refs ?? [];
   const run = async (asked: readonly RunStep[], basis?: Look): Promise<Result<Ran, string>> => made(asked, readFor(basis));

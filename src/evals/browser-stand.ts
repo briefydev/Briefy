@@ -24,6 +24,7 @@ import { sleep } from '../core/time.js';
 import { initial, reduce, type Screen } from '../ui/state.js';
 import { evaluate, launchChrome, type Chrome, type Page } from './browser-fixture.js';
 import { caseGroup, write, type Checks } from './kit.js';
+import { serveApp, type AppFixture } from './app-fixture.js';
 import type { Group } from './runner.js';
 const POLL_MS = 50;
 /** How long the stand waits for the extension to pair itself before an eval's cases run: scaffolding, not the
@@ -190,3 +191,21 @@ export const onStand = async <F extends { readonly close: () => Promise<void> }>
   await s.close();
   return [group];
 };
+
+type Look = Extract<Awaited<ReturnType<Driven['look']>>, { readonly ok: true }>['value'];
+/** One case on a served app's top page: read in a tab of Briefy's, attached once it is there, looked at once, and the
+ *  tab closed after. Whether each sample held. */
+export const onAppPage = async (evalId: string, app: AppFixture, label: string, run: (o: { readonly tab: Driven; readonly look: Look; readonly chrome: Chrome; readonly page: Page }) => Promise<Case>): Promise<readonly boolean[]> =>
+  (await onStand(evalId, () => serveApp(app), (s, chrome, f) => [[label, async () => {
+    const read = await tabRead(s, `${f.origin}/`);
+    if (!read.ok) throw new Error(read.error);
+    const { tab } = read.value;
+    await untilMs(async () => (await attachTab(chrome, `${f.origin}/`)) !== null, CONNECT_WITHIN_MS);
+    const page = await attachTab(chrome, `${f.origin}/`);
+    if (page === null) throw new Error('the page was not found');
+    try {
+      const look = await tab.look();
+      if (!look.ok) throw new Error(look.error);
+      return await run({ tab, look: look.value, chrome, page });
+    } finally { tab.close(); }
+  }] as const])).flatMap((g) => g.samples.map(({ ok }) => ok));
