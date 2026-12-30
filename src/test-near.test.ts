@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFile
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { browserLane, culpritsOf, evalsReached, hookProofs, importersOf, JAIL_LOG, keepDurations, nearTests, reaching, suspects, testDurations } from './test-near.js';
+import { failureLines, testRunOf, unclocked } from './core/check-words.js';
 import { planned } from './harness/verify-scope.js';
 import { commitFiles, fixtureRepo, tempDir } from './workers/fixture.js';
 import { insideJail } from './workers/jail-fixture.js';
@@ -471,6 +472,25 @@ it('says how many tests a run left out, and nothing where every test ran', async
       'briefy-test-left-out 3 of 10 tests did not run on this machine (darwin); CI runs the Linux-only ones\n',
       'briefy-test-left-out 1 of 4 tests did not run on this machine (linux)\n',
     ]);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it('says how long the machine stood still only after a red run, in words no check reads as a failure', async () => {
+  const { default: VitestStartReporter } = await import('../scripts/vitest-start-reporter.js');
+  const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  try {
+    const reporter = new VitestStartReporter();
+    for (const reason of ['passed', 'failed', 'failed'] as const) {
+      reporter.onTestRunStart();
+      reporter.onTestRunEnd([], [], reason);
+    }
+    const said = output.mock.calls.map(([line]) => String(line));
+    expect(said).toHaveLength(2);
+    expect(said.map(unclocked)).toEqual(Array.from({ length: 2 }, () => 'briefy-test-stalls longest timer delay # (# UTC), longest process start # (# UTC)\n'));
+    expect(testRunOf(said.join(''))).toBeNull();
+    expect(failureLines(said.join(''))).toEqual([]);
   } finally {
     vi.restoreAllMocks();
   }
