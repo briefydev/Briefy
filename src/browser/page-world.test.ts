@@ -23,7 +23,7 @@ import * as efforts from '../providers/acp-effort.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import type { Client } from '../ui/client.js';
 import { tempDir } from '../workers/fixture.js';
-import { onHost } from '../workers/jail-fixture.js';
+import { needs, onHost } from '../workers/jail-fixture.js';
 import { fileNotes } from './act.js';
 import { openTab, type Driven } from './execute.js';
 import { readPage } from './read.js';
@@ -2154,4 +2154,23 @@ describe('selecting an exact option inside an observed ARIA combobox', () => {
     const p = await refusedSelection(mode, []);
     expect(p.edits).toEqual([]);
   });
+});
+
+// The Mac's own chords move the caret and delete in a field: on a Mac the system makes the edit of a key, so a chord sent
+// alone would leave the field as it was. Elsewhere `mod` is Ctrl and these chords mean other edits.
+const macKeysPage = fixturePage('Mac keys', '<main><input aria-label="Note" value="alpha beta gamma"></main>', '');
+onHost('edits a field by the Mac\'s chords: to the end of the line, a word deleted, to its start, a word selected and deleted', async (ctx) => {
+  needs(ctx, { macOS: process.platform === 'darwin' });
+  const groups = await onStand('page-mac-keys', () => serveApp({ routes: { '/': macKeysPage } }), (s, chrome, f) => [
+    ['chords', async () => {
+      const o = await openedFixture(s, chrome, `${f.origin}/`, 'Mac keys');
+      try {
+        const keys = ['mod+ArrowRight', 'alt+Backspace', 'mod+ArrowLeft', 'alt+shift+ArrowRight', 'Delete', 'ArrowRight'].map((text) => ({ step: 'keys', text }) as const);
+        expect(ranError(await o.tab.run([{ step: 'click', role: 'textbox', name: 'Note' }, ...keys]))).toBe('');
+        expect(await evaluate(chrome, o.page, `(() => { const el = document.querySelector('input'); return [el.value, el.selectionStart, el.selectionEnd]; })()`)).toEqual([' beta ', 1, 1]);
+      } finally { o.tab.close(); }
+      return held([['chords', true]]);
+    }],
+  ]);
+  expect(groups.map((g) => g.samples.map((x) => [x.caseId, x.ok]))).toEqual([[['chords', true]]]);
 });
