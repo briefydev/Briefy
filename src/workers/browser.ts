@@ -76,14 +76,17 @@ const registryOf = async (): Promise<{ readonly root: string; readonly revision:
 export const installerOf = (root: string): string =>
   join(dirname(createRequire(join(root, 'package.json')).resolve('playwright-core/package.json')), 'cli.js');
 
-/** The one thing `briefy setup browser` installs, where it is expected — or null, and the reason in words. */
+/** The headless shell under a registry: the build a headless launch with no channel runs, so the full build beside it
+ *  does not count. */
+export const shellIn = (registry: { readonly root: string; readonly revision: string }): Result<string, string> => {
+  const shell = join(registry.root, `chromium_headless_shell-${registry.revision}`);
+  return existsSync(shell) && readdirSync(shell).length > 0 ? ok(shell) : err(`no headless Chromium at ${shell} — \`briefy setup browser\` installs one`);
+};
+
+/** The one thing `briefy setup browser` installs, where it is expected — or the reason in words. */
 export const browserInstalled = async (): Promise<Result<string, string>> => {
   const registry = await registryOf();
-  if (registry === null) return err('playwright-core cannot say where its browsers live');
-  const shell = join(registry.root, `chromium_headless_shell-${registry.revision}`);
-  const full = join(registry.root, `chromium-${registry.revision}`);
-  const found = [shell, full].find((dir) => existsSync(dir) && readdirSync(dir).length > 0);
-  return found === undefined ? err(`no headless Chromium at ${shell} — \`briefy setup browser\` installs one`) : ok(found);
+  return registry === null ? err('playwright-core cannot say where its browsers live') : shellIn(registry);
 };
 
 const WEB: ReadonlySet<string> = new Set(['http:', 'https:', 'ws:', 'wss:']);
