@@ -103,7 +103,7 @@ export const modelsText = async (o: FrontOptions, front: Front): Promise<string>
 /** A word that names no role, read as `/use` reads it, so what this says to type is what `/use` takes. */
 const noRole = (front: Front, asked: string): string => {
   const rows = rowsCalled(front.list(), asked);
-  if (rows.length > 1) return severalCalled(asked, rows);
+  if (rows.length > 1) return severalCalled(asked, rows, undefined, front.logins());
   return rows.length === 1 ? `/model only shows what answers · /use ${asked} changes the chat’s model` : `“${asked}” is not a model in the list · /models lists them · /model worker, /model reviewer or /model chat shows one role`;
 };
 
