@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { BROWSER_GOAL } from '../browser/words.js';
 import { toJsonSchema } from '../core/schema.js';
 import { DEVICE_GOAL } from '../device/words.js';
+import type { ActEvent } from './hands.js';
 import { played, SITE, type OnAct, type Page, type Script } from './loop-fixture.js';
 import type { Took } from './took.js';
 
@@ -114,6 +115,20 @@ describe('one goal as one conversation', () => {
     expect(read.said[1]).toContain('stands only in a field you filled yourself');
     expect((await played({ moves: [end('slider "Size" [e3] = "7"')], on: saves })).ended.by).toBe('done');
     expect((await played({ moves: [{ steps: [TYPE], done: { answer: 'Filled in.', shows: ['milk'] } }], on: saves })).ended.by).toBe('done');
+  });
+
+  it('knows what it typed where the rows of the page got new refs, and not in another document', async () => {
+    const click = { step: 'click', ref: 'e2', does: 'changes' }, done = { answer: 'Saved.', shows: ['milk'] }, stuck = { steps: [], stuck: 'no' };
+    const saves = (event: ActEvent): OnAct => (s, page) => {
+      if (s.step === 'type') page.lines[0] = `textbox "New item" [e1] = "${s.text}"`;
+      if (s.step !== 'click') return undefined;
+      page.lines = ['button "Add" [e1]', 'text "nothing yet" [e2]', 'textbox "New item" [e7] = "milk"'];
+      return { outcome: 'changed', events: [event] };
+    };
+    for (const moves of [[{ steps: [TYPE, click], done }, stuck], [{ steps: [TYPE] }, { steps: [click], done }, stuck]]) {
+      expect((await played({ moves, on: saves({ kind: 'anew' }) })).ended.by).toBe('stuck');
+      expect((await played({ moves, on: saves({ kind: 'page', url: SITE }) })).ended.by).toBe('done');
+    }
   });
 
   it('takes no words it typed in an editor as proof once a press followed', async () => {

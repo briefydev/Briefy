@@ -62,9 +62,10 @@ export type Outcome =
   | { readonly outcome: 'held' | 'failed' | 'unknown'; readonly why: string };
 
 /** What came with an act: another document or tab, which ends the batch as a dialog does; a route changed inside the
- *  document and a file saved, which do not. */
+ *  document and a file saved, which do not. `anew`: the same page, whose rows have new refs, which ends it too. */
 export type ActEvent =
   | { readonly kind: 'page' | 'tab' | 'route'; readonly url: string }
+  | { readonly kind: 'anew' }
   | { readonly kind: 'dialog'; readonly type: DialogKind; readonly text: string }
   | { readonly kind: 'download'; readonly name: string; readonly path?: string | undefined };
 

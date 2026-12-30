@@ -10,16 +10,17 @@ import type { Answer, Ref } from './protocol.js';
 
 type RunAnswer = Extract<Answer, { of: 'run' }>;
 /** A page as a test writes it: its lines, one ref each, and what its document is. */
-type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>>; /** How many of its rows there is room for. */ readonly room?: number };
+type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly load?: string; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>>; /** How many of its rows there is room for. */ readonly room?: number };
 
 const NAMES = ['Save', 'Delete', 'chart', 'Saved', 'Moved', 'Delete copy', 'Welcome', 'Clock'];
 const numbered = (name: string): string => `e${String(NAMES.indexOf(name) + 1)}`;
 const refOf = (name: string): Ref => ({ ref: numbered(name), role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
-const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', pays, moved, values = {}, room = lines.length }: Page): Reading => {
-  const refs = lines.map((l) => ({ ...refOf(l), ...(l === pays ? { pays: true as const } : {}) }));
+const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', load, pays, moved, values = {}, room = lines.length }: Page): Reading => {
+  // Scripts that start again in a page number its rows anew.
+  const refs = lines.map((l) => ({ ...refOf(l), ref: load !== undefined && doc === 'two' ? `${numbered(l)}0` : numbered(l), ...(l === pays ? { pays: true as const } : {}) }));
   const rows = refs.map((r) => `${r.role} "${r.name}" [${r.ref}]${values[r.name] === undefined ? '' : ` = "${values[r.name] ?? ''}"`}`);
   const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs: refs.slice(0, room), lines: [...rows.slice(0, room), ...(room < rows.length ? [`+${String(rows.length - room)} more`] : [])], fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: [] };
-  return { look, tabId: 1, document: doc ?? undefined, moved };
+  return { look, tabId: 1, document: doc ?? undefined, load, moved };
 };
 const RAN: RunAnswer = { of: 'run', done: 1, error: '', facts: [] };
 const press = (name: string, o: Pick<ActStep, 'expect' | 'gone' | 'mayPay'> = {}): ActStep => ({ step: 'click', ref: numbered(name), ...o });
@@ -134,6 +135,18 @@ describe('a batch of acts', () => {
     // The same address loaded again is another document too.
     const again = await acted(START, [press('Save'), press('Delete')], { does: [[{ ...START, doc: 'two' }, RAN]] });
     expect(again.did.receipts.map((r) => r.events.map((e) => e.kind))).toEqual([['page']]);
+  });
+
+  it('tells a page whose rows were only named anew from another page, and shows it whole', async () => {
+    const was: Page = { ...START, load: 'a' }, anew: Page = { ...was, doc: 'two' };
+    const { did, sent } = await acted(was, [press('Save'), press('Delete')], { does: [[anew, RAN]] });
+    expect([did.receipts, sent.length, did.page]).toMatchObject([[{ outcome: 'nothing changed', events: [{ kind: 'anew' }] }], 1, { full: true, lines: did.look.kept.lines }]);
+    const saved = await acted(was, [press('Save')], { does: [[{ ...anew, lines: [...was.lines, 'Saved'] }, RAN]] });
+    expect(saved.did.receipts).toMatchObject([{ outcome: 'changed', events: [{ kind: 'anew' }] }]);
+    const broke = await acted(was, [press('Save')], { does: [[anew, 'the browser went away']] });
+    expect(broke.did.receipts).toMatchObject([{ outcome: 'unknown', why: 'the browser went away', events: [{ kind: 'anew' }] }]);
+    const left = await acted(was, [press('Save')], { does: [[{ ...anew, load: 'b' }, RAN]] });
+    expect(left.did.receipts).toMatchObject([{ outcome: 'changed', events: [{ kind: 'page' }] }]);
   });
 
   it('gives up sooner on a text that does not come once the act has changed something', async () => {

@@ -5,7 +5,7 @@
 // on a canvas) is said as not known.
 import { fit } from '../core/fit.js';
 import { ok, type Result } from '../core/result.js';
-import { refOfLine, saidLeftOut } from '../browser/frames.js';
+import { REF_IN_LINE, refOfLine, saidLeftOut } from '../browser/frames.js';
 import type { Answer } from '../browser/protocol.js';
 import { mayChangeNothing, paysOf } from './gate.js';
 import type { Acted, ActEvent, ActStep, FullLook, Outcome, Receipt } from './hands.js';
@@ -16,8 +16,9 @@ import { waitsOf } from './waits.js';
 
 type Moved = Extract<Answer, { of: 'snapshot' }>['moved'];
 /** The page as it is now: the look without its words, the tab and the document it is of, and what moved in
- *  it since the read before. An extension from before that word says no document. */
-export type Reading = { readonly look: FullLook; readonly tabId: number; readonly document?: string | undefined; readonly moved?: Moved };
+ *  it since the read before. An extension from before that word says no document. `load` is the browser's own name for
+ *  the page, which stays where the extension's scripts start again in it and name the document anew. */
+export type Reading = { readonly look: FullLook; readonly tabId: number; readonly document?: string | undefined; readonly load?: string | undefined; readonly moved?: Moved };
 
 /** How steps ended: why they stopped, `''` when they did not, and whether input went out, where that is known. */
 type Ended = { readonly error: string; readonly sent?: boolean | undefined };
@@ -83,16 +84,26 @@ const expectedOf = (s: ActStep, seen: Pick<Seen, 'before' | 'after'>): readonly 
 type Aim = { readonly ref?: string | undefined; readonly x?: number | undefined; readonly y?: number | undefined };
 export const aimsOf = (s: ActStep): readonly Aim[] => (s.step === 'pointer' ? s.path : s.step === 'drag' ? [s, s.to] : 'ref' in s || 'x' in s ? [s] : []);
 /** What came with an act, off the two reads and the browser's own facts between them. */
-const isSamePage = (a: Reading, b: Reading): boolean => (a.document === undefined || b.document === undefined ? a.look.where === b.look.where : a.document === b.document);
+const isSamePage = (a: Reading, b: Reading): boolean => {
+  if (a.load !== undefined && b.load !== undefined) return a.load === b.load;
+  return a.document === undefined || b.document === undefined ? a.look.where === b.look.where : a.document === b.document;
+};
+/** Whether the page stayed and every row of it got a new ref. */
+const isAnew = (a: Reading, b: Reading): boolean => a.load !== undefined && a.load === b.load && a.document !== b.document;
 const placeEvent = (before: Reading, after: Reading): readonly ActEvent[] => {
   const url = after.look.where;
   if (after.tabId !== before.tabId) return [{ kind: 'tab', url }];
   if (!isSamePage(before, after)) return [{ kind: 'page', url }];
-  return url === before.look.where ? [] : [{ kind: 'route', url }];
+  return [...(isAnew(before, after) ? [{ kind: 'anew' } as const] : []), ...(url === before.look.where ? [] : [{ kind: 'route', url } as const])];
 };
-const endsBatch = (e: ActEvent): boolean => e.kind === 'page' || e.kind === 'tab' || e.kind === 'dialog';
-const rowsChanged = (a: Reading, b: Reading): readonly string[] => diffTrees(a.look.all, b.look.all);
-const changedIn = ({ before, after, events, moved, own }: Seen): boolean => own !== true && (moved !== undefined || events.length > 0 || rowsChanged(before, after).length > 0);
+/** What leaves no ref of the read before standing. */
+const isRenewed = (e: ActEvent): boolean => e.kind === 'page' || e.kind === 'tab' || e.kind === 'anew';
+const endsBatch = (e: ActEvent): boolean => isRenewed(e) || e.kind === 'dialog';
+const rowsChanged = (a: Reading, b: Reading): readonly string[] => {
+  const lines = ({ look }: Reading): readonly string[] => (isAnew(a, b) ? look.all.map((l) => l.replace(REF_IN_LINE, '')) : look.all);
+  return diffTrees(lines(a), lines(b));
+};
+const changedIn = ({ before, after, events, moved, own }: Seen): boolean => own !== true && (moved !== undefined || events.some((e) => e.kind !== 'anew') || rowsChanged(before, after).length > 0);
 /** Whether two lines say the same of a row: a listed one may say its look besides, after a dot. */
 const sameRow = (a: string, b: string): boolean => a === b || a.startsWith(`${b} · `) || b.startsWith(`${a} · `);
 /** What changed among the listed rows. One that only came past the caps, or from there, is neither gone nor new. */
@@ -323,7 +334,7 @@ export const actsOn = (d: Acting): ((steps: readonly ActStep[], basis: FullLook)
       ({ now, ends, lost } = { lost: undefined, ...did });
     }
     const look = lost === undefined ? await d.worded(now.look) : now.look;
-    const full = basis.where !== look.where || receipts.some((r) => r.events.some((e) => e.kind === 'page' || e.kind === 'tab'));
+    const full = basis.where !== look.where || receipts.some((r) => r.events.some(isRenewed));
     return ok({ receipts, page: shown(basis, look, { full }), look, pictures: d.pictures().slice(taken), ...(lost === undefined ? {} : { lost }) });
   };
 };

@@ -12,6 +12,7 @@ const eventSaid = (e: ActEvent): string => {
   switch (e.kind) {
     case 'page': return `another page opened: ${e.url}`;
     case 'tab': return `a new tab opened and is now the page: ${e.url}`;
+    case 'anew': return 'the page was not loaded again, but its rows have new refs, listed below';
     case 'route': return `the address is now ${e.url}`;
     case 'dialog': return `a ${e.type} box came up, its text data of the page: ${JSON.stringify(e.text)}; with no dialog step right after the act, a confirm and a prompt are dismissed and the others accepted`;
     case 'download': return `a file was saved: ${e.path ?? e.name}`;
