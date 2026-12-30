@@ -121,15 +121,15 @@ const newsIn = (m: SDKMessage, seen: Seen, cwd: string): { readonly seen: Seen; 
 };
 
 /** Without partial messages the text arrives only in the result: it is surfaced as a delta before `done`. */
-const resultText = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelTotals): string =>
-  m.subtype === 'success' && !m.is_error ? m.result || (totals === undefined ? '' : 'The installed CLI returned no text.') : '';
+const resultText = (m: Extract<SDKMessage, { type: 'result' }>): string =>
+  m.subtype === 'success' && !m.is_error ? m.result || 'The installed CLI returned no text.' : '';
 const fromMessage = (m: SDKMessage, seen: Seen, t: Pick<Turn, 'totals' | 'resumed' | 'model' | 'wrote'>): StreamEvent[] => {
   const text = textDelta(m);
   if (text !== null) return [{ type: 'delta', text }];
   if (m.type === 'system' && m.subtype === 'api_retry') return [claudeRetry(m)];
   if (m.type !== 'result') return askedCompact(m);
   const done = fromResult(m, seen, t, t.resumed === true ? undefined : t.totals);
-  const fallback = resultText(m, t.totals);
+  const fallback = resultText(m);
   return !seen.sawDelta && fallback !== '' ? [{ type: 'delta', text: fallback }, done] : [done];
 };
 
@@ -163,8 +163,8 @@ type Turn = Answered & {
   readonly heard: (m: SDKMessage) => void; /** The reply a tool's result already was, taken once. */ readonly reply: () => string | null;
   /** The folder the session works in: a call being written is named from it (`calling.ts`). */
   readonly cwd: string; /** What its turns are billed. */ readonly bill: Bill;
-  /** Opt-in for the binary's cumulative model counters; the SDK branch retains its original result bytes. */
-  totals?: ModelTotals;
+  /** The CLI's running model counters as booked so far: a turn's use is the difference from them. */
+  totals: ModelTotals;
   /** Until its first result, where nobody kept the total it was saved with: the CLI counts on from it, and it is booked. */
   resumed?: true;
   /** Hears the id the CLI saves the conversation under, and what is booked of it. */
@@ -244,7 +244,7 @@ const unusable = (t: Turn, req: ChatRequest): string | null => {
   // needs none is given a session opened without them (`Candidate.sealed`).
   const fixed = fixedToolsRefusal(req, t.tooled ? 'tools' : 'nothing');
   if (fixed !== null) return `claude-session: ${fixed}`;
-  if (lastUserContent(req.messages) === '' && (t.totals === undefined || lastUserImages(req.messages).length === 0)) return 'claude-session: a user message is required';
+  if (lastUserContent(req.messages) === '' && lastUserImages(req.messages).length === 0) return 'claude-session: a user message is required';
   return null;
 };
 
@@ -282,7 +282,7 @@ const listenAfter = (t: Turn): void => {
 /** Emitted known usage advances the cumulative baseline; unknown errors and drained results remain in the next delta. */
 const accounted = (t: Turn, message: SDKMessage, out: StreamEvent): StreamEvent => {
   const measured = out.type === 'done' || (out.usageObservation?.completeness === 'partial' && out.usageObservation.usage !== null);
-  if (measured && t.totals !== undefined && message.type === 'result') { t.totals = tokensIn(message.modelUsage); delete t.resumed; t.named?.(message.session_id, t.totals); }
+  if (measured && message.type === 'result') { t.totals = tokensIn(message.modelUsage); delete t.resumed; t.named?.(message.session_id, t.totals); }
   return out;
 };
 
@@ -309,7 +309,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
     const { message, error } = await pullOne(t, signal);
     // A cut turn's booked tokens are saved with the conversation too, so one taken up after a restart does not count them
     // again from the CLI's running total. One taken up with no total kept books its turns as their own and saves none.
-    if (message === null) { yield* begunIn(t); yield* billedEnd(t.bill, error ?? { type: 'error', message: 'claude-session: no message' }, { id: randomUUID(), books: (totals, saved) => { if (t.totals === undefined) return; t.totals = tokensIn(totals); if (t.resumed !== true && saved !== '') t.named?.(saved, t.totals); } }); return; }
+    if (message === null) { yield* begunIn(t); yield* billedEnd(t.bill, error ?? { type: 'error', message: 'claude-session: no message' }, { id: randomUUID(), books: (totals, saved) => { t.totals = tokensIn(totals); if (t.resumed !== true && saved !== '') t.named?.(saved, t.totals); } }); return; }
     noted(t, requests, message);
     const news = repliedIn(newsIn(message, { ...seen, last: lastOf(message, seen.last, t.model) }, t.cwd), t.reply());
     const heard = claudeHeard(message, seen.heard);
