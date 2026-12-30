@@ -23,7 +23,7 @@ import { ONE_FACT } from '../memory/kinds.js';
 import { readConfig, rolesIn } from '../core/config.js';
 import { MEMORY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
-import { withSentPictures } from './sent-pictures.js';
+import { pictureCap, withSentPictures } from './sent-pictures.js';
 import { nativeUsage } from '../providers/native-control.js';
 import { servedWindows } from '../providers/server-window.js'; import { chatUsageSaid } from '../providers/chat-models.js';
 import { realDirIn } from '../core/files.js';
@@ -112,9 +112,9 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     // The repo the line was kept under is the one it came in on: a folder can grow into a repo while the line answers.
     const repo = b.repo; turns.n += 1;
     try {
-      // A phone's pictures become the mentions a dropped one is (`sent-pictures.ts`), before the line waits its turn. No pictures, no wait: the line keeps its place.
-      const line = p.data.images === undefined ? ok(p.data.input) : await withSentPictures(paths.home, p.data.input, p.data.images); if (!line.ok) return line;
+      // Sent pictures become the mentions a dropped one is (`sent-pictures.ts`), before the line waits its turn; a window of Briefy's here (the panel) is held to its socket's cap, any other to the relay's. No pictures, no wait.
       const who = named(p.data) ? undefined : await asked?.(), terminal = who === 'here' ? await typedIn?.() : undefined;
+      const line = p.data.images === undefined ? ok(p.data.input) : await withSentPictures(paths.home, p.data.input, p.data.images, { cap: pictureCap(who) }); if (!line.ok) return line;
       const r = await front.run(line.value, { ...lineSaid(p.data, who), terminal, ...(signal === undefined ? {} : { signal }) });
       return r.ok ? withRequestGoal(store, repo, p.data.ref, frontRequestValue(r.value)) : r;
     } finally { turns.n -= 1; }

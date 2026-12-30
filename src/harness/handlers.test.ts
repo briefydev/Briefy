@@ -6,7 +6,7 @@
 import { planPath } from './plan-doc.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CUT_OFF, type Off } from '../core/cut-off.js';
@@ -17,7 +17,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import type { Stamped } from '../core/events.js';
 import { boardPage, boardResult, frontListResult, frontToolsResult, previewResult, statusResult, STOP_NAMES_TURN, TASK_EVENT_LIMIT } from '../core/rpc.js';
-import type { Who } from '../core/hello.js';
+import { PANEL_CLIENT, whoOf, type Who } from '../core/hello.js';
+import { LOCAL_PICTURE_CHARS } from '../browser/channel.js';
+import { SENT_NAME, SENT_PICTURE_CHARS } from './sent-pictures.js';
 import { OWN_WORK_HERE } from '../core/own-work.js';
 import { NOT_SEVERAL } from '../core/card-words.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -461,6 +463,27 @@ describe('the person’s own terminal, connected', () => {
     // Words that were refused reached nobody.
     vi.mocked(b.tasks.tell).mockReturnValue(err('it has ended'));
     expect([await handlers.get('task.tell')?.({ taskId: '1', text: 'words' }), marked.length]).toEqual([err('it has ended'), 6]);
+    await b.stop();
+  });
+
+  it('keeps a line’s pictures up to its socket’s cap from a window of Briefy’s, and up to the relay’s from any other caller', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), ran: string[] = [];
+    vi.spyOn(b.front, 'run').mockImplementation((line) => { ran.push(line); return Promise.resolve(err('ran')); });
+    // Over the relay's cap and under the socket's: a PNG by its first bytes.
+    const big = { mediaType: 'image/png' as const, data: `iVBORw0KGgo${'A'.repeat(SENT_PICTURE_CHARS)}` };
+    const kept = (): readonly string[] => (existsSync(join(paths.home, 'drops')) ? readdirSync(join(paths.home, 'drops')).filter((f) => SENT_NAME.test(f)) : []);
+    const run = (params: Record<string, unknown>, who?: Who): unknown => handlers.get('turn.run')?.({ input: 'look', ...params }, undefined, who === undefined ? undefined : () => Promise.resolve(who));
+    // The side panel is seated by the daemon itself, so it is a window of Briefy's.
+    expect(whoOf({ client: PANEL_CLIENT }, 'self')).toBe('window');
+    expect(await run({ images: [big] }, 'window')).toEqual(err('ran'));
+    expect([ran.length, kept().length]).toEqual([1, 1]);
+    expect(ran[0]).toMatch(new RegExp(`^look @\\S+/drops/${kept()[0] ?? ''}$`, 'u'));
+    const tooLarge = err('the pictures are too large to send together: send fewer, or smaller ones');
+    // A relayed line, a program on this machine, and a window past its socket's cap: refused as before, nothing kept or run.
+    expect(await run({ images: [big], door: 'remote' })).toEqual(tooLarge);
+    expect(await run({ images: [big] }, 'program')).toEqual(tooLarge);
+    expect(await run({ images: [{ ...big, data: `iVBORw0KGgo${'A'.repeat(LOCAL_PICTURE_CHARS)}` }] }, 'window')).toEqual(tooLarge);
+    expect([ran.length, kept().length]).toEqual([1, 1]);
     await b.stop();
   });
 

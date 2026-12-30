@@ -7,7 +7,7 @@ import { WAIT } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { LINE_UNKNOWN, turnResult } from '../core/rpc.js';
 import { DISCONNECTED, LOST, type Client } from './client.js';
-import type { TabContext } from '../browser/protocol.js';
+import type { SentImage, TabContext } from '../browser/protocol.js';
 
 /** The line sent once under its own ref, and its answer asked for again on every socket `back` opens while the one
  *  before died under it with its daemon alive. */
@@ -49,7 +49,7 @@ const turnReply = (raw: unknown, heard: readonly string[], via: 'say' | 'mcp' | 
  *  (`turn.join`) — never sends the line twice, so the daemon runs it once (`harness/turn-join.ts`). A daemon gone
  *  (`LOST`), one that came back not knowing the line (a daemon started since), or still out of reach after
  *  `WAIT.tries`, is the disconnect it always was. */
-export const runTurn = async (client: Pick<Client, 'call' | 'onEvent'>, params: { readonly input: string; readonly kind?: 'task'; readonly via?: 'say' | 'mcp'; readonly context?: TabContext; /** The caller's own name for the line (`briefy say --request-id`): sent again under it, it is answered, never run twice. */ readonly ref?: string }, back?: () => Promise<string | null>): Promise<Result<TurnReply, string>> => {
+export const runTurn = async (client: Pick<Client, 'call' | 'onEvent'>, params: { readonly input: string; readonly kind?: 'task'; readonly via?: 'say' | 'mcp'; readonly context?: TabContext; /** The caller's own name for the line (`briefy say --request-id`): sent again under it, it is answered, never run twice. */ readonly ref?: string; readonly images?: readonly SentImage[] }, back?: () => Promise<string | null>): Promise<Result<TurnReply, string>> => {
   const owned = { ...params, toolOwner: randomUUID() };
   const heard: string[] = [];
   const off = client.onEvent((e) => {

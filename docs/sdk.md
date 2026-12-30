@@ -115,7 +115,7 @@ first run's four, `tour.offer`,
 `turn.run` takes a line exactly as a person types it in the cockpit: a question, a slash command (`/merge 12`),
 or work. The task it files comes back as a `task.created` event. The line above is a program's, not one you typed
 (see "Whose lines are yours").
-A client with no disk on the daemon's machine sends pictures with the line: `"images": [{"mediaType": "image/jpeg", "data": "<base64>"}]`, JPEG or PNG, at most 4, and at most 600,000 base64 characters together. The daemon keeps them and reads them as it reads a picture dropped on the composer.
+A client with no disk on the daemon's machine sends pictures with the line: `"images": [{"mediaType": "image/jpeg", "data": "<base64>"}]`, JPEG or PNG, at most 4, and at most 600,000 base64 characters together; from Briefy's own side panel, up to what one message of its socket takes, less a megabyte (15 MiB). The daemon keeps them and reads them as it reads a picture dropped on the composer.
 An accepted `/merge` keeps its request through restart and reports its outcome as news for each acceptance, including repeated input and work already landed; failed news delivery retries automatically, and unreadable publication receipts postpone delivery to prevent duplicate news.
 
 ## Clients in three languages

@@ -16,7 +16,7 @@ it('leaves a line with no pictures as it was', async () => {
 
 it('keeps each sent picture under drops and mentions it the way a dropped one is read', async () => {
   const at = home();
-  const line = await withSentPictures(at, 'match this screen', [{ mediaType: 'image/jpeg', data: JPEG }, { mediaType: 'image/png', data: PNG }], 7);
+  const line = await withSentPictures(at, 'match this screen', [{ mediaType: 'image/jpeg', data: JPEG }, { mediaType: 'image/png', data: PNG }], { now: 7 });
   if (!line.ok) throw new Error(line.error);
   // Spelled from home where it is under home, as a drop's own mention is (`ui/drop.ts`): a home's path names its owner.
   expect(line.value).toBe(`match this screen @${underHome(join(at, 'drops', '7-sent-1.jpg'), homedir())} @${underHome(join(at, 'drops', '7-sent-2.png'), homedir())}`);
