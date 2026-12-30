@@ -94,5 +94,7 @@ describe('keepFlow (T8): what a done goal leaves', () => {
     // A scroll that names nothing moves the page, and a step by its words finds its control: those are kept.
     keepFlow(r.deps, KEY, { flow: [{ step: { step: 'scroll', dir: 'down' }, print: null }, ...flow('main>button')], askedFor: false }, { kept: null, start: 'https://app.example/list', requests: [] });
     expect(r.flows.get(KEY)?.steps).toEqual([{ step: 'scroll', dir: 'down' }, ...steps]);
+    // Row ids count from 1: the one flow kept here is the first put, so the seven above put nothing.
+    expect(r.flows.get(KEY)?.id).toBe(1);
   });
 });
