@@ -1,6 +1,6 @@
 // The pictures Codex makes in your own chat: whether the thread may make them, and what the chat shows of one.
 import { z } from 'zod';
-import { tryCatch } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { AppServer } from './codex-app.js';
 import { valueAt } from './codex-imposed.js';
 import { pictureAt } from './picture.js';
@@ -21,6 +21,12 @@ const loginOf = async (server: AppServer): Promise<string | undefined> => {
 export const picturesOn = async (server: AppServer): Promise<{ readonly on: boolean; readonly said: readonly string[] }> => {
   const type = await loginOf(server);
   return { on: type === PLAN, said: type === KEY ? [ON_A_KEY] : [] };
+};
+/** Whether a ChatGPT plan pays for what this process runs, or why that is not so. */
+export const planPays = async (server: AppServer): Promise<Result<void, string>> => {
+  const type = await loginOf(server);
+  if (type === PLAN) return ok(undefined);
+  return err(type === KEY ? 'Codex is signed in with an API key, which a goal would be billed to' : 'Codex does not say that a ChatGPT plan pays for it');
 };
 /** A thread's features, with pictures left as your own Codex settings have them where its login makes them. */
 export const withPictures = (features: Readonly<Record<string, boolean>>, o: { readonly pictures: boolean }): Readonly<Record<string, boolean>> =>

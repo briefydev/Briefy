@@ -20,12 +20,14 @@ describe('a key’s spend this month', () => {
     expect(key?.spentUsd).toBe(1.25);
   });
 
-  it('counts its chat’s calls and its workers’ since the 1st, and nothing else', () => {
+  it('counts its chat’s calls and browser goals and its workers’ since the 1st, and nothing else', () => {
     if (FIRST === undefined || SECOND === undefined) throw new Error('two keys');
     const rows = [
       row({ path: `${FIRST.family}:model-a`, costUsd: 1.5 }),
       row({ workerId: `${FIRST.worker}-7`, costUsd: 2 }),
       row({ workerId: `${FIRST.cli ?? ''}-3`, costUsd: 0.25 }),
+      row({ workerId: `${FIRST.cli ?? ''}-4`, path: 'chat-browse:t1', costUsd: 0.5 }),
+      row({ workerId: `${FIRST.plan.adapter}-1`, path: 'chat-browse:t2', costUsd: 5 }),
       row({ workerId: 'other-1', costUsd: 3 }),
       row({ path: `${FIRST.family}:model-a`, costUsd: 9, at: LAST_MONTH }),
     ];
@@ -35,7 +37,7 @@ describe('a key’s spend this month', () => {
       { vendor: SECOND.vendor, name: SECOND.name, state: 'none' as const, source: '' as const },
     ];
     const [first, second] = withSpend(keys, store, NOW);
-    expect(first?.spentUsd).toBe(3.75);
+    expect(first?.spentUsd).toBe(4.25);
     expect(second?.spentUsd).toBeUndefined();
   });
 });

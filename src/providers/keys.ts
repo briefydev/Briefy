@@ -11,6 +11,7 @@
 // OpenAI: "store them in a secure location" (developers.openai.com/api/docs/ guides/production-best-practices). Never a
 // key Briefy ships; never one person's key for another.
 import { createKeyLimits } from './key-limits.js';
+import { createGoalYes } from './key-goals.js';
 import { digestedNames } from '../core/known-digests.js';
 import { credentialsHidden, isCredential, keptOutNow, type Known } from '../core/secrets.js';
 import type { AdapterId } from '../workers/adapter.js';
@@ -71,6 +72,8 @@ export const KEYS: readonly KeySpec[] = [
 ];
 
 export const apiLimits = createKeyLimits(KEYS);
+/** The user's yes to browser goals on a key (`key-goals.ts`). */
+export const goalYes = createGoalYes();
 
 /** **A plan's usage spent in one plain sentence** (S206): the plan and its limit, its reset where known, which connection waits and
  *  what to check — never a sign-in or a network to check: the fault a screen draws it in (`core/fault.ts`). */
@@ -149,7 +152,7 @@ export const keyVendorOf = (word: string): KeySpec | null => KEYS.find((k) => k.
 /** What the ring reads, set once by the daemon's boot (`harness/boot.ts`): the sealed store, the switch kept in the config,
  *  and whether Briefy holds a ChatGPT plan now. Unset — a test, `briefy doctor` before it opens the store — it reads the
  *  environment alone. */
-export type KeyRing = { readonly sealed: (door: string) => string | null; readonly off: (vendor: KeyVendor) => boolean; readonly plan: () => boolean; readonly limits?: { readonly saved: Readonly<Record<string, number | null>>; readonly keep: (saved: Readonly<Record<string, number | null>>) => void } };
+export type KeyRing = { readonly sealed: (door: string) => string | null; readonly off: (vendor: KeyVendor) => boolean; readonly plan: () => boolean; readonly goals?: { readonly saved: Readonly<Record<string, string>>; readonly keep: (saved: Readonly<Record<string, string>>) => void }; readonly limits?: { readonly saved: Readonly<Record<string, number | null>>; readonly keep: (saved: Readonly<Record<string, number | null>>) => void } };
 
 let ring: KeyRing | null = null;
 /** The sealed keys, opened once each until the next change: a candidate list is built on every look at the picker. */
@@ -167,6 +170,7 @@ export const useKeyRing = (next: KeyRing | null): void => {
   refusedKeys.clear();
   handed.clear();
   apiLimits.bind(next?.limits?.saved ?? {}, next?.limits?.keep);
+  goalYes.bind(next?.goals);
   keysChanged();
 };
 
@@ -292,19 +296,22 @@ export const takeShellKeys = (params: unknown): Promise<Result<readonly KeyVendo
 type KeyState = 'none' | 'on' | 'off';
 export type KeySource = '' | 'env' | 'sealed';
 /** A key as every surface says it: its name, whether it is on, and where it comes from — never the key. */
-export type KeyRow = { readonly vendor: KeyVendor; readonly name: string; readonly state: KeyState; readonly source: KeySource; /** On, and refused by its vendor at the last ask of its list (`keysAsked`). */ readonly refused?: true; /** What your plan gives with it, where it gives something. */ readonly perk?: string; /** What Briefy billed it this month (`harness/key-spend.ts`). */ readonly spentUsd?: number };
+export type KeyRow = { readonly vendor: KeyVendor; readonly name: string; readonly state: KeyState; readonly source: KeySource; /** Browser goals may run on it: the user said yes. */ readonly goals?: true; /** On, and refused by its vendor at the last ask of its list (`keysAsked`). */ readonly refused?: true; /** What your plan gives with it, where it gives something. */ readonly perk?: string; /** What Briefy billed it this month (`harness/key-spend.ts`). */ readonly spentUsd?: number };
 
 export const keySource = (vendor: KeyVendor): KeySource => {
   const spec = specOf(vendor);
   return fromEnv(spec) !== null ? 'env' : sealedOf(spec) !== null ? 'sealed' : '';
 };
 
+/** Whether browser goals may run on this vendor's key as it is now. */
+const goalsOn = (vendor: KeyVendor): boolean => [keyNow(vendor), keptKeyNow(vendor)].some((key) => key !== null && goalYes.given(vendor, key));
+
 export const keyRows = (): readonly KeyRow[] =>
   KEYS.map((spec) => {
     const source = keySource(spec.vendor);
     const perk = perkOf(spec.vendor);
     const state: KeyState = source === '' ? 'none' : keyOff(spec.vendor) ? 'off' : 'on';
-    return { vendor: spec.vendor, name: spec.name, state, source, ...(state === 'on' && refusedKeys.has(spec.vendor) ? { refused: true as const } : {}), ...(perk === null ? {} : { perk }) };
+    return { vendor: spec.vendor, name: spec.name, state, source, ...(state === 'on' && refusedKeys.has(spec.vendor) ? { refused: true as const } : {}), ...(perk === null ? {} : { perk }), ...(goalsOn(spec.vendor) ? { goals: true as const } : {}) };
   });
 
 /** A key its vendor refused at the last ask, said where the key is named (the live walk, 2026-12-11: doctor ticked it,

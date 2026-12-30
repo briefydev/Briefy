@@ -3,7 +3,8 @@
 // and its ending are one answer.
 import { z } from 'zod';
 import type { PlanStep, RunStep } from './plan.js';
-import { askStep, navigateStep } from './steps.js';
+import { isPress } from './simulate.js';
+import { askStep, navigateStep, pressDoes } from './steps.js';
 
 /** `answer`: what the user is told. `shows`, `gone`: texts the page shows now, or no longer shows, that prove it.
  *  `picture`: the page is drawn and holds no such text, so a picture was the proof. `holds`: of a claim to check. */
@@ -19,13 +20,19 @@ const expecting = { expect: z.string().min(1).optional(), gone: z.string().min(1
 /** The steps some hands take: `options` is every one of them as an object of its own. */
 export type StepsOf = { readonly step: z.ZodType<RunStep>; readonly options: readonly z.ZodObject[] };
 
+/** A press that does not say what it does is sent back before anything runs: the user is asked about a change, never about
+ *  a field left out. A CLI may show its model no more of a large shape than its outline, so the model hears it here. */
+const declared = (s: MoveStep, ctx: z.RefinementCtx): void => {
+  if (isPress(s) && !('does' in s && s.does !== undefined)) ctx.addIssue({ code: 'custom', path: ['does'], message: `this ${s.step} does not say what it does: add "does", one of ${pressDoes.options.join(', ')}` });
+};
+
 /** The answer's shape for these hands. A field no step declares is dropped, so what the loop clears a step for
  *  (`ActStep.mayPay`) never comes from an answer. Each step is offered as one flat object: a vendor that closes every
  *  object would let no answer fit two of them joined. */
 export const moveOf = ({ step, options }: StepsOf): z.ZodType<Move> => {
   const offered = z.union([...options, navigateStep, askStep].map((o) => o.extend(expecting)));
   return z.object({
-    steps: z.array(offered.pipe(z.intersection(z.union([step, navigateStep, askStep]), z.object(expecting)))).default([]),
+    steps: z.array(offered.pipe(z.intersection(z.union([step, navigateStep, askStep]), z.object(expecting))).superRefine(declared)).default([]),
     done: done.optional(),
     stuck: z.string().optional(),
     pays: z.literal(true).optional().catch(undefined),

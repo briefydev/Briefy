@@ -6,7 +6,7 @@ import { createBus, type Stamped } from '../core/events.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { catalog, EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import type { Probes } from '../providers/discover.js';
-import { KEYS, keyNow, onKeysChanged, useKeyRing } from '../providers/keys.js';
+import { goalYes, KEYS, keyNow, onKeysChanged, useKeyRing } from '../providers/keys.js';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -229,6 +229,17 @@ describe('a key switched and forgotten', () => {
     expect([m.config().keys[FIRST.vendor], keyNow(FIRST.vendor), m.doors.get(FIRST.door)]).toEqual(['off', null, GOOD]);
     expect(await keySaid({ keys: m.door, asker: asking('') }, [FIRST.vendor, 'on'])).toContain(`${FIRST.name} on`);
     expect([m.config().keys[FIRST.vendor], keyNow(FIRST.vendor)]).toEqual([undefined, GOOD]);
+  });
+
+  it('lists a yes to browser goals on a key, and ends it on `ask` or with the key', async () => {
+    const m = await holding(), said = (...words: string[]) => keySaid({ keys: m.door, asker: asking('') }, words);
+    goalYes.give(FIRST.vendor, GOOD);
+    expect(await said()).toContain('browser goals: allowed');
+    await said(FIRST.vendor, 'ask');
+    expect([await said(), goalYes.given(FIRST.vendor, GOOD)]).toEqual([expect.not.stringContaining('browser goals'), false]);
+    goalYes.give(FIRST.vendor, GOOD);
+    await said(FIRST.vendor, 'forget');
+    expect(goalYes.given(FIRST.vendor, GOOD)).toBe(false);
   });
 
   it('forget deletes it from this machine', async () => {

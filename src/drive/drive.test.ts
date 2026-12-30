@@ -464,21 +464,20 @@ describe('the existing driver in its worker’s next turn', () => {
       return `${got.value.done ? 'done' : 'failed'}\n${got.value.said?.join('\n') ?? ''}`;
     });
     expect(workerText(planned)).toContain(off.prompts[0]);
-    const planContract = goalToolReply(planned).structuredContent;
-    expect(planContract).toEqual({ decision: decisionOf(planned), kind: 'plan', requiredAnswer: { steps: 'array' } });
-    expect(workerText(planned).split('\n')[0]).toBe(JSON.stringify(planContract));
+    const firstLine = (reply: string): unknown => JSON.parse(workerText(reply).split('\n')[0] ?? '');
+    const planContract = { kind: 'plan', requiredAnswer: { steps: 'array' } };
+    expect(firstLine(planned)).toEqual({ ...planContract, decision: decisionOf(planned) });
     const retry = await answered(worker, planned, 'not a step program');
     expect(retry).toContain('That was not the schema');
-    expect(goalToolReply(retry).structuredContent).toEqual({ ...planContract, decision: decisionOf(retry) });
+    expect(firstLine(retry)).toEqual({ ...planContract, decision: decisionOf(retry) });
     const judging = await answered(worker, retry, JSON.stringify(plan));
     expect(judging).toContain('Steps that ran:');
     expect(judging).toContain('milk');
-    const verifyContract = goalToolReply(judging).structuredContent;
-    expect(verifyContract).toEqual({ decision: decisionOf(judging), kind: 'verify', requiredAnswer: { pass: 'boolean' } });
-    expect(workerText(judging).split('\n')[0]).toBe(JSON.stringify(verifyContract));
+    expect(firstLine(judging)).toEqual({ decision: decisionOf(judging), kind: 'verify', requiredAnswer: { pass: 'boolean' } });
+    // A CLI may show its model a structured form in place of the text, and then the question is lost.
+    for (const reply of [planned, retry, judging]) expect(reply).not.toContain('structuredContent');
     const finished = goalToolReply(await answered(worker, judging, '{"pass":true,"reason":"milk is listed"}'));
     expect(finished.content).toEqual([{ type: 'text', text: 'done\nList\nmilk' }]);
-    expect(finished.structuredContent).toBeUndefined();
     expect(on.prompts).toHaveLength(0);
     expect(on.judged).toHaveLength(0);
     expect(on.runs.flat().some((s) => s.step === 'click' && s.ref === 'e2')).toBe(true);

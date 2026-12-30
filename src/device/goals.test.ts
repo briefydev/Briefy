@@ -22,7 +22,7 @@ const ANSWERS: readonly (readonly [part: string, answer: string])[] = [
 ];
 const LOOK = 'look at the page before doing any of them again';
 
-type Asked = Omit<Parameters<typeof deviceGoalsOn>[0], 'tools' | 'helper' | 'mode' | 'workflows' | 'choose' | 'profile' | 'memory' | 'card' | 'question' | 'spent' | 'log'>;
+type Asked = Omit<Parameters<typeof deviceGoalsOn>[0], 'tools' | 'helper' | 'mode' | 'workflows' | 'choose' | 'profile' | 'memory' | 'card' | 'question' | 'spent' | 'log'> & Partial<Pick<Parameters<typeof deviceGoalsOn>[0], 'log'>>;
 /** The goals on a scripted emulator whose user allows everything. */
 const goalsWith = (o: Asked): ReturnType<typeof deviceGoalsOn> => deviceGoalsOn({
   tools: { adb: 'adb', idb: 'idb' }, helper: 'never', mode: 'browse', workflows: null, choose: () => Promise.resolve(''),
@@ -65,8 +65,9 @@ describe('a phone goal’s presses', () => {
 describe('a phone goal held as one conversation', () => {
   const SEND = { steps: [{ step: 'tap', ref: 'e1', does: 'changes', outcome: 'sends it' }], done: { answer: 'Sent.', shows: ['Sent to Ann'] } };
   /** One goal on a phone that shows "Sent to Ann" once Send was tapped; `moves` is what the model answers. */
-  const talked = async (moves: readonly unknown[], o: { readonly flows: Flows }) => {
-    const said: string[] = [], left = [...moves];
+  const talked = async (moves: readonly unknown[], o: { readonly flows: Flows; readonly may?: string }) => {
+    const { may } = o;
+    const said: string[] = [], logged: string[] = [], left = [...moves];
     let taps = 0;
     const sh = emulator((line) => {
       if (line.includes('input tap')) taps += 1;
@@ -74,22 +75,31 @@ describe('a phone goal held as one conversation', () => {
     });
     const planned = (): Promise<Result<string, string>> => Promise.resolve(err('nothing is planned here'));
     const goals = goalsWith({
-      sh, flows: o.flows, once: planned, cheap: planned,
+      sh, flows: o.flows, once: planned, cheap: planned, log: (line) => { logged.push(line); },
       converse: (tool) => Promise.resolve(ok({
-        signal: () => new AbortController().signal, close: () => Promise.resolve(),
+        on: 'a CLI · its model · effort low', signal: () => new AbortController().signal, close: () => Promise.resolve(),
+        ...(may === undefined ? {} : { may: () => Promise.resolve(may === '' ? null : { by: 'needs user' as const, said: may }), cost: () => `$${String(said.length)}.00` }),
         say: ({ text }) => { said.push(text); const move = left.shift(); return Promise.resolve(move === undefined ? err({ why: 'no more', over: true }) : ok({ move: tool.shape.parse(move) })); },
       })),
     });
     const ended = await goals.do('send it to Ann', APP);
-    return { done: ended.ok && ended.value.done, line: ended.ok ? ended.value.line : ended.error, taps, said };
+    return { done: ended.ok && ended.value.done, line: ended.ok ? ended.value.line : ended.error, taps, said, logged };
   };
 
   it('taps, is proven by the screen, and is made again without the model the next time', async () => {
     const flows = createFlows(), first = await talked([SEND], { flows });
     expect(first.said[0]).toContain('button "Send" [e1]');
     expect([first.done, first.taps], first.line).toEqual([true, 1]);
+    expect(first.logged.filter((line) => line.includes('held on'))).toEqual(['device: held on a CLI · its model · effort low']);
     const again = await talked([], { flows });
     expect([again.done, again.taps, again.said], again.line).toEqual([true, 1, []]);
+  });
+
+  it('says what a key paid, and asks nothing more once the day has no room', async () => {
+    const done = await talked([SEND], { flows: createFlows(), may: '' });
+    expect([done.done, done.line]).toEqual([true, expect.stringContaining(' · $1.00')]);
+    const held = await talked([SEND], { flows: createFlows(), may: 'raise the limit' });
+    expect([held.done, held.taps, held.said, held.line]).toEqual([false, 0, [], expect.stringMatching(/The user has to: raise the limit\..* · \$0\.00$/u)]);
   });
 
   it('and the planner find none of each other’s kept acts', async () => {

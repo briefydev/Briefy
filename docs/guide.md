@@ -884,7 +884,9 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   while nothing runs in the browser. The browser closes the side panel with it, which the answer says; Briefy's icon opens it
   again. An extension from before that command needs Reload on the browser's extensions page once.
   When the extension restarts under a goal, the goal waits up to 35 seconds for that browser and goes on in the same
-  tab. An act under way at that moment is not made again: the page is read to see what came of it.
+  tab, or in the sign-in window or other tab a page opened for it. Where that one closed meanwhile, or the extension was
+  loaded again and no longer knows it, the goal goes back to the page that opened it and says so. An act under way at that
+  moment is not made again: the page is read to see what came of it.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
   Settings → Phone says when a phone is connected. If you lose your phone, run `briefy pair --new` in a terminal on the
