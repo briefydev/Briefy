@@ -1338,6 +1338,16 @@ onHost('a row is said by the words beside it, and a menu that styles open is ope
         return held([['a menu that styles open is opened and used', true]]);
       } finally { tab.close(); }
     }],
+    // A wait after the hover leaves the pointer where it was, so the menu only that pointer opens is still open after it.
+    ['menu wait', async () => {
+      const { tab, initial } = await openedFixture(s, chrome, `${f.origin}/menu`, 'menu wait');
+      try {
+        const export_ = initial.value.kept.refs.find((r) => r.name === 'Export')?.ref ?? '';
+        const ran = await tab.run([{ step: 'hover', ref: export_ }, { step: 'wait', signal: 'idle' }], initial.value), now = await tab.look();
+        expect([ran.ok ? ran.value.error : ran.error, now.ok ? now.value.kept.refs.filter((r) => r.name === 'As SVG').length : now.error]).toEqual(['', 1]);
+        return held([['a menu that styles open stays open through a wait after the hover', true]]);
+      } finally { tab.close(); }
+    }],
     ['late rows', async () => {
       const { tab, initial } = await openedFixture(s, chrome, `${f.origin}/late`, 'late rows');
       try {
@@ -1371,7 +1381,7 @@ onHost('a row is said by the words beside it, and a menu that styles open is ope
       return held([['the bar goes with the goal', true]]);
     }],
   ]);
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true], ['menu', true], ['late rows', true], ['bar', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['rows', true], ['menu', true], ['menu wait', true], ['late rows', true], ['bar', true]]);
 }, 120_000);
 
 const actsPage = fixturePage('Acts', `<main><button id="add">Add</button> <button id="dead">Dead</button> <button id="again">Again</button> <p id="count">0 items</p>
