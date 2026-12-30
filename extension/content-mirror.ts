@@ -195,11 +195,11 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
   };
-  /** An iframe's box is the box its document draws in — inside its border — so a frame's boxes add up to the
-   *  page's when the daemon offsets them by it. */
+  /** An iframe's box is the box its document draws in — inside its border and its padding — so a frame's boxes add up
+   *  to the page's when the daemon offsets them by it. */
   const innerBox = (el: Element): Ref['box'] => {
-    const b = boxOf(el);
-    return { x: b.x + el.clientLeft, y: b.y + el.clientTop, w: el.clientWidth, h: el.clientHeight };
+    const b = boxOf(el), s = getComputedStyle(el), left = Number.parseFloat(s.paddingLeft), top = Number.parseFloat(s.paddingTop);
+    return { x: Math.round(b.x + el.clientLeft + left), y: Math.round(b.y + el.clientTop + top), w: Math.round(el.clientWidth - left - Number.parseFloat(s.paddingRight)), h: Math.round(el.clientHeight - top - Number.parseFloat(s.paddingBottom)) };
   };
 
   /** The elements a snapshot lists, in composed order: the interactive ones, under `all` the structural too, and with
