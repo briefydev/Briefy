@@ -341,7 +341,9 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
   const requests = new Set<string>();
   for (;;) {
     const { message, error } = await pullOne(t, signal);
-    if (message === null) { yield* begunIn(t); yield* billedEnd(t.bill, error ?? { type: 'error', message: 'claude-session: no message' }, { id: randomUUID(), books: (totals) => { if (t.totals !== undefined) t.totals = tokensIn(totals); } }); return; }
+    // A cut turn's booked tokens are saved with the conversation too, so one taken up after a restart does not count them
+    // again from the CLI's running total. One taken up with no total kept books its turns as their own and saves none.
+    if (message === null) { yield* begunIn(t); yield* billedEnd(t.bill, error ?? { type: 'error', message: 'claude-session: no message' }, { id: randomUUID(), books: (totals, saved) => { if (t.totals === undefined) return; t.totals = tokensIn(totals); if (t.resumed !== true && saved !== '') t.named?.(saved, t.totals); } }); return; }
     noted(t, requests, message);
     const news = repliedIn(newsIn(message, { ...seen, last: lastOf(message, seen.last, t.model) }, t.cwd), t.reply());
     const heard = claudeHeard(message, seen.heard);

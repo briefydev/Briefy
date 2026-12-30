@@ -20,8 +20,9 @@ export const toldAnew = (cwd: string): Set<string> => {
 };
 export const toldIn = (cwd: string): Set<string> => TOLD.get(cwd) ?? toldAnew(cwd);
 
-/** What a turn that ended is billed: `usage` for one cut off before its result, `totals` with that booked. */
-type Billed = { readonly usd: number; readonly usage: Usage; readonly totals: ModelTotals | undefined };
+/** What a turn that ended is billed: `usage` for one cut off before its result, `totals` with that booked, `saved` the
+ *  id the CLI saves the conversation under, or '' before a message said it. */
+type Billed = { readonly usd: number; readonly usage: Usage; readonly totals: ModelTotals | undefined; readonly saved: string };
 export type Bill = {
   /** The turn about to be sent, with the CLI's running totals already booked. */
   readonly begins: (totals: ModelTotals | undefined) => void;
@@ -58,7 +59,7 @@ export const claudeBill = ({ resumed, told }: { readonly resumed: boolean; reado
     taken: (id) => {
       // Nothing is left to cut where the turn's result came.
       for (const e of cutShort(s, id)) if (e.type === 'usage') add(e);
-      const billed = { usd, usage, totals: s.modelTotals }, named = s.key !== undefined || s.credits === true;
+      const billed = { usd, usage, totals: s.modelTotals, saved: s.sessionId }, named = s.key !== undefined || s.credits === true;
       usd = 0; usage = EMPTY_USAGE;
       return named && billed.usd > 0 ? billed : null;
     },
@@ -73,10 +74,10 @@ export const claudeBill = ({ resumed, told }: { readonly resumed: boolean; reado
 
 /** A turn's end with what it is billed. One cut off before its result says its tokens too, and `books` hears the totals
  *  that hold them, so the next turn does not count them again. */
-export const billedEnd = (bill: Bill, out: StreamEvent, cut?: { readonly id: string; readonly books: (totals: ModelTotals) => void }): readonly StreamEvent[] => {
+export const billedEnd = (bill: Bill, out: StreamEvent, cut?: { readonly id: string; readonly books: (totals: ModelTotals, saved: string) => void }): readonly StreamEvent[] => {
   if (out.type !== 'done' && out.type !== 'error') return [out];
   const billed = bill.taken(cut?.id ?? '');
   if (billed === null) return [out];
-  if (cut !== undefined && billed.totals !== undefined) cut.books(billed.totals);
+  if (cut !== undefined && billed.totals !== undefined) cut.books(billed.totals, billed.saved);
   return [...bill.line(), { ...out, billedUsd: billed.usd, billedSaid: bill.said(), ...(cut === undefined ? {} : { usageObservation: failedUsage(billed.usage) }) }];
 };
