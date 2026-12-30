@@ -35,7 +35,7 @@ export const ownInto = (bus: EventBus, into: string[], told?: Caller['filed']): 
 };
 
 type Lane = {
-  /** A job, started once every job before it has ended; `ahead`, before the lines and turns waiting, behind an act asked for earlier. */
+  /** A job, started once every job before it has ended; `ahead`, after the acts waiting and before the lines and turns waiting. */
   readonly run: <T>(job: () => Promise<T>, o?: { readonly ahead?: boolean }) => Promise<T>;
   /** A turn Briefy starts by itself, run and named as a line's is, once no line waits for the lane. */
   readonly byItself: <T>(turn: () => Promise<Result<T, string>>) => Promise<Result<T & Filing, string>>;

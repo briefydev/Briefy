@@ -80,11 +80,11 @@ describe('a waiting line and the turns Briefy starts by itself', () => {
     expect(ran).toEqual(['clear', 'line', 'news']);
   });
 
-  it('runs a new conversation asked for while a line waits before that line, and behind an act asked for earlier', async () => {
+  it('runs a new conversation asked for while a line waits after the acts waiting and before that line', async () => {
     const { lane, ahead, ran, turn } = busyLane();
     void lane.line(undefined, () => ahead.promise.then(() => ok({})), { input: 'answering' });
-    void lane.run(() => { ran.push('restore'); return Promise.resolve(); });
     void lane.line(undefined, turn('waiting'), { input: 'waiting' });
+    void lane.run(() => { ran.push('restore'); return Promise.resolve(); });
     void lane.run(() => { ran.push('clear'); return Promise.resolve(); }, { ahead: true });
     ahead.resolve(undefined);
     await lane.drained();
