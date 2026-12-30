@@ -149,17 +149,31 @@ it('names the installed worker and how chat starts on a machine signed in to its
   expect(check.ok).toBe(true);
 });
 
+/** No coding CLI is installed on this machine, whatever the one running the test has on its PATH; the chat has no model and
+ *  the worker the one given. */
+const noCliHere = (worker: string): void => {
+  vi.stubEnv('PATH', '');
+  vi.spyOn(bins.planInstallation, 'binary').mockReturnValue(null);
+  vi.spyOn(routeTable, 'tableRows').mockReturnValue([{ role: 'front', model: 'none:no-model', by: 'chosen for this role', why: 'saved' }, { role: 'worker', model: worker, by: 'chosen for this role', why: 'saved' }]);
+};
+
 // Own calls on, the default since 2026-11-16: the chat runs in a CLI ready on its own login, or on your own API key
 // (its models stand beside the CLIs since 2026-11-27). On a machine whose Codex login has no CLI installed and no key,
 // the doctor says why there is no chat and the ways on — once.
 it('says why there is no chat, and the ways on, where own calls are on and neither a CLI nor a key is ready', async () => {
   firstRun({ codexLogin: true });
-  // No coding CLI is installed on this machine, whatever the one running the test has on its PATH.
-  vi.stubEnv('PATH', '');
-  vi.spyOn(bins.planInstallation, 'binary').mockReturnValue(null);
-  vi.spyOn(routeTable, 'tableRows').mockReturnValue([{ role: 'front', model: 'none:no-model', by: 'chosen for this role', why: 'saved' }, { role: 'worker', model: 'codex', by: 'chosen for this role', why: 'saved' }]);
+  noCliHere('codex');
   expect(await stepSaid(NO_INSTALLED_CHAT)).toHaveLength(1);
   for (const way of CHAT_WAYS) expect(await stepSaid(way)).toHaveLength(1);
+});
+
+// A server added with `/model add` answers the chat only, so where nothing can run work the doctor does not offer it.
+it('offers no model server where nothing runs work, since one answers the chat only', async () => {
+  firstRun();
+  noCliHere('none:no-model');
+  const check = await loginsCheck();
+  expect([check.ok, check.detail]).toEqual([false, 'nothing to run work on — any one of these is enough:']);
+  expect(['/model add', '`ollama serve`'].map((said) => (check.more ?? []).filter((line) => line.includes(said)).length)).toEqual([0, 1]);
 });
 
 describe('the repo line', () => {
