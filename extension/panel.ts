@@ -277,6 +277,8 @@ const drawChip = (): void => {
   what.append('This tab: ', b);
   if (c.ref !== null) what.append(`, ${c.ref.role} “${c.ref.name}”`);
   if (c.selection !== '') what.append(`, “${c.selection}”`);
+  // The chip cuts what does not fit; the whole of what goes with the next line stays to be read.
+  what.title = what.textContent;
 };
 const nameTab = (v: unknown): void => {
   named = isNamed(v) ? v : null;

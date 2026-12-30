@@ -570,6 +570,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.read(`document.querySelector('[data-start]').click()`);
       await panel.until(`document.querySelector('#chip').checkVisibility()`);
       expect(await panel.read(`[document.querySelector('#chip .what').textContent, document.querySelector('#input').value]`)).toEqual(['This tab: An article', 'Sum up this page']);
+      expect(await panel.read(`document.querySelector('#chip .what').title`)).toBe('This tab: An article');
       // With the page gone again, a press keeps the tab already named.
       await panel.read(`chrome.tabs.remove(${String(page)}).then(() => ${NO_PAGE})`);
       expect(await panel.read(`chrome.runtime.sendMessage({ type: 'this-tab', pageOnly: true })`)).toBeNull();
