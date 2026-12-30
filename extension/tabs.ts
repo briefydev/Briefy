@@ -11,7 +11,7 @@
 // window to put it in, a tab still gets a window of its own.
 import { hasGroups } from './can.js';
 import { isRecord } from './page.js';
-import { dropTrusted } from './trusted.js';
+import { attachedOn, dropTrusted, hadInput, letGoOf, takenUp } from './trusted.js';
 import { within } from '../src/core/time.js';
 import type { Answer } from '../src/browser/protocol.js';
 
@@ -196,13 +196,19 @@ const closeTab = async (o: { readonly tabId?: number | undefined; readonly calle
   const tabId = o.tabId ?? readers.get(o.caller ?? NOBODY);
   if (tabId === undefined || !mine.has(tabId)) return null;
   const removed = (): Promise<unknown> => chrome.tabs.remove(tabId).catch(() => undefined);
-  // The debugger answers a page that asks whether to leave it, so it stays on for that. With it on, Chrome waits for
-  // ever for a page that answers nothing.
+  // The debugger answers a page that asks whether to leave it (`dialogs.ts`). A browser lets a page ask only where it
+  // was used for real, so in a tab Briefy pressed or typed in it is put on for that where it is off, for no longer than
+  // a removal gets; any other tab is closed with no bar. With it on, Chrome waits for ever for a page that answers nothing.
+  if (await hadInput(tabId)) await within(attachedOn(takenUp(tabId)), REMOVED_MS);
   if ((await within(removed().then(() => true), REMOVED_MS)) === null) {
     await dropTrusted(tabId);
     await within(removed(), REMOVED_MS);
-    // With no debugger on to answer it, such a page keeps its tab: it stays Briefy's, to be closed later.
-    if (await alive(tabId)) return { tabId, closed: false };
+    // A page that still holds its tab keeps it, let go of with no debugger on, also one whose attach comes late: it
+    // stays Briefy's, to be closed later.
+    if (await alive(tabId)) {
+      await letGoOf(tabId);
+      return { tabId, closed: false };
+    }
   }
   forgetOurs(tabId);
   return { tabId, closed: true };

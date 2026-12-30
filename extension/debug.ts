@@ -7,7 +7,7 @@
 import type { Answer } from '../src/browser/protocol.js';
 import { wakeIfHidden } from './awake.js';
 import { earFor } from './heard.js';
-import { attachedOn } from './trusted.js';
+import { attachedOn, gaveInput } from './trusted.js';
 import { actedIn } from './working.js';
 
 /** `CDP_DOMAINS` in `protocol.ts`, which the worker cannot import: the contract test holds the two the same. */
@@ -41,6 +41,7 @@ export const debugCall = async (tabId: number, method: string, params: Params, w
   const ear = heard(tabId, wait);
   try {
     const result: unknown = await chrome.debugger.sendCommand({ tabId }, method, params);
+    gaveInput(tabId, method, params);
     return { of: 'cdp', result: isRecord(result) ? result : {}, event: await ear.event() };
   } catch (e: unknown) {
     ear.end();
