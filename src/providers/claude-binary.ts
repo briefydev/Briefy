@@ -24,7 +24,7 @@ const OLDEST = '2.1.310';
 /** A stable release as `--version` says it: digits by dot, none led by a zero. */
 const STABLE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 /** A plan session runs on the plan: inherited key variables outrank the CLI's own login.
- *  Empty values are unset to the CLI (verified on 2.1.296); shared with the SDK plan path. */
+ *  Empty values are unset to the CLI (verified on 2.1.296). */
 export const ON_THE_PLAN: Readonly<Record<string, string>> = { ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', ...CLIENT_APP };
 /** Why this version is not driven, or null: none read, not a stable release, or older than `OLDEST`. */
 const refusedVersion = (version: string | null): string | null =>

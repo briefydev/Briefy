@@ -828,9 +828,10 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   the agents the chat can be on, and beside them the models of the one that answers. Press another agent to see its
   models, which chooses nothing yet, and press a model to switch; the chat gets no line of it. **Default** leaves the
   model to the agent. An agent that has told no models yet shows only that row; those it offers join it after its first
-  answer. One that is signed out says so in place of its models, and one that runs on an API key says that it is billed.
-  A choice made while an answer runs counts from your next line; one made while Briefy asks which CLI answers is the
-  answer to that, and a choice in the terminal shows here too. The effort you chose for the project stands beside the
+  answer. One that is signed out says so in place of its models, and one that runs on an API key, its own or the one its
+  CLI is signed in with, says **Your key, billed** above its models. A choice made while an answer runs counts from your
+  next line; one made while Briefy asks which CLI answers is the answer to that, and a choice in the terminal shows here
+  too. The effort you chose for the project stands beside the
   model's name. The line under the list changes it, as `/effort` does, for the chat's next line and the next step of
   this project's tasks. It offers the levels that the model that answers takes, so for another agent choose a model
   first. **Auto** leaves the level to the CLI. A CLI that offers no effort says, once it has answered a line, that it
