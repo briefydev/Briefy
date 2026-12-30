@@ -845,9 +845,11 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   `/clear` does; your tasks go on, and a line you send while it begins, or one already waiting behind a running answer,
   is the new chat's first. Something asked before it, such as putting a conversation back with `^Z`, still runs first.
   Where an answer is
-  running it asks once, since a new chat stops it. The button under a finished answer copies its Markdown, and the up arrow
-  in an empty field brings back your last line. **Stop** ends the turn it names, and stands in the send
-  button's place while the field is empty. While Briefy is not running or this browser is not paired, the panel says what
+  running it asks once, since a new chat stops it. The button under a finished answer copies its Markdown. Typing `/clear`
+  alone does what **New chat** does. In an empty field the up arrow brings back your earlier lines one by one and the
+  down arrow goes back toward the newest, as in the terminal; in a line of several rows they move between its rows first.
+  **Stop** ends the turn it names, and stands in the send button's place while the field is empty; Esc in the field stops
+  it too, and keeps what you have written. While Briefy is not running or this browser is not paired, the panel says what
   to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
   or light setting.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
