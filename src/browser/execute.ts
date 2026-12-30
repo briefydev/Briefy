@@ -132,7 +132,7 @@ const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures' | '
     // The page's own word, where no commit was heard, or one may have been missed while the browser was away.
     if (isUnheard(snap.value)) [url, linked] = [snap.value.url ?? BLANK, linkVersion()];
     const page = eyed(snap.value.refs.some((ref) => ref.role === 'iframe') ? capped(snap.value, CAPS) : snap.value), took = trees.took(tabId, page);
-    return ok({ look: { ...took, text: '', title: '', where: url, ...wholeOf(page, took.kept), ...(page.unread === undefined ? {} : { unread: true as const }) }, tabId, document: page.document, load: page.load, moved: page.moved });
+    return ok({ look: { ...took, text: '', title: '', where: url, ...wholeOf(page, took.kept), ...(page.unread === undefined ? {} : { unread: true as const }), document: page.document, load: page.load }, tabId, document: page.document, load: page.load, moved: page.moved });
   };
   /** A look handed out: its refs are known from here. */
   const worded = async (l: FullLook): Promise<Result<FullLook, string>> => {

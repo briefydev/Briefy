@@ -76,7 +76,10 @@ export type Receipt = Outcome & { readonly step: ActStep; readonly events: reado
 /** A look with every visible text and control value on the screen in `all`, uncut, its frames and open shadow roots
  *  among them and never what a password field holds: what code checks a claim against. `kept.lines` is what the reader
  *  is shown. `fields` is every one of them that holds a value or is typed into, none left out. */
-export type FullLook = Look & { readonly all: readonly string[]; readonly fields: readonly Field[]; /** The browser's error page, or one nothing can be read of: the lines are Briefy's word on it. */ readonly unread?: true };
+export type FullLook = Look & { readonly all: readonly string[]; readonly fields: readonly Field[]; /** The browser's error page, or one nothing can be read of: the lines are Briefy's word on it. */ readonly unread?: true;
+  /** The page as Briefy's scripts named it, and as the browser did (`Reading`): the same `load` with another `document`
+   *  is the same page whose rows got new refs. Absent where the hands do not say. */
+  readonly document?: string | undefined; readonly load?: string | undefined };
 
 /** A batch's answer. It stops at a `failed`, a `held`, an `unknown` that broke off, a `not as expected`, a press with
  *  `nothing changed` (`gate.ts mayChangeNothing` says which may), another document or tab, and a dialog: the steps after

@@ -58,10 +58,15 @@ const renamed = (before: FullLook, after: FullLook) => (ref: string): readonly s
   const was = before.fields.find((f) => f.ref === ref);
   return was === undefined ? [] : after.fields.filter((f) => f.role === was.role && f.name === was.name).map((f) => f.ref);
 };
-const isAnew = ({ r }: MadeAct): boolean => r.events.some((e) => e.kind === 'anew');
+/** Whether the rows of the same page were all named anew between two looks. A look without `load` (other hands, an
+ *  older extension) is never renamed. */
+const isRenamed = (was: FullLook, now: FullLook): boolean => was.load !== undefined && was.load === now.load && was.document !== now.document;
+const kept = (ref: string): readonly string[] => [ref];
 /** The values a goal put in controls itself. Once a press followed they show what was sent, not what was taken; in
  *  another document they are the site's own again. */
 type Filled = {
+  /** The screen read again after `was`: what the goal filled follows its rows to their new refs. */
+  readonly saw: (was: FullLook, now: FullLook) => void;
   readonly after: Proof['acted'];
   /** The screen without the values that a press has sent since. */
   readonly without: (look: FullLook) => readonly string[];
@@ -77,14 +82,17 @@ const filledOf = (): Filled => {
   let fresh: readonly string[] = [], sent: ReadonlySet<string> = new Set();
   const learn = (look: FullLook, refs: readonly string[]): void => { for (const [line, bare] of cut(look, new Set(refs))) typed.set(line, bare); };
   return {
+    saw: (was, look) => {
+      if (!isRenamed(was, look)) return;
+      const now = renamed(was, look);
+      fresh = fresh.flatMap(now);
+      sent = new Set([...sent].flatMap(now));
+      learn(look, [...fresh, ...sent]);
+    },
+    // What was filled is under the refs of `after` already (`saw`); the acts name the refs of the screen before.
     after: (made, was, after) => {
-      const now = made.some(isAnew) ? renamed(was, after) : (ref: string): readonly string[] => [ref];
+      const now = isRenamed(was, after) ? renamed(was, after) : kept;
       const before = { ...was, fields: was.fields.flatMap((f) => now(f.ref).map((ref) => ({ ...f, ref }))) };
-      if (made.some(isAnew)) {
-        fresh = fresh.flatMap(now);
-        sent = new Set([...sent].flatMap(now));
-        learn(after, [...fresh, ...sent]);
-      }
       for (const { r } of made) {
         const filled = filledBy(r, before, after, now);
         learn(after, filled);
@@ -105,6 +113,7 @@ export const proofOf = (first: FullLook): Proof => {
   const pages = new Map<string, Set<string>>(), filled = filledOf();
   let look = first, before: string | null = null, priorShown = '', known: Texts | null = null, prior: Texts = new Map();
   const saw = (now: FullLook): void => {
+    filled.saw(look, now);
     look = now;
     const lines = pages.get(now.where) ?? new Set<string>();
     for (const line of now.all) lines.add(line);

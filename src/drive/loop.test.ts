@@ -119,15 +119,18 @@ describe('one goal as one conversation', () => {
 
   it('knows what it typed where the rows of the page got new refs, and not in another document', async () => {
     const click = { step: 'click', ref: 'e2', does: 'changes' }, done = { answer: 'Saved.', shows: ['milk'] }, stuck = { steps: [], stuck: 'no' };
-    const saves = (event: ActEvent): OnAct => (s, page) => {
-      if (s.step === 'type') page.lines[0] = `textbox "New item" [e1] = "${s.text}"`;
+    const page = (): Page => ({ url: SITE, lines: ['textbox "New item" [e1]', 'button "Add" [e2]', 'text "nothing yet" [e3]'], load: 'l1', document: 'd1' });
+    const saves = (load: string, events: readonly ActEvent[]): OnAct => (s, at) => {
+      if (s.step === 'type') at.lines[0] = `textbox "New item" [e1] = "${s.text}"`;
       if (s.step !== 'click') return undefined;
-      page.lines = ['button "Add" [e1]', 'text "nothing yet" [e2]', 'textbox "New item" [e7] = "milk"'];
-      return { outcome: 'changed', events: [event] };
+      Object.assign(at, { load, document: 'd2', lines: ['button "Add" [e1]', 'text "nothing yet" [e2]', 'textbox "New item" [e7] = "milk"'] });
+      return { outcome: 'changed', events };
     };
     for (const moves of [[{ steps: [TYPE, click], done }, stuck], [{ steps: [TYPE] }, { steps: [click], done }, stuck]]) {
-      expect((await played({ moves, on: saves({ kind: 'anew' }) })).ended.by).toBe('stuck');
-      expect((await played({ moves, on: saves({ kind: 'page', url: SITE }) })).ended.by).toBe('done');
+      expect((await played({ page: page(), moves, on: saves('l1', [{ kind: 'anew' }]) })).ended.by).toBe('stuck');
+      // Loaded again before the act read the page: only the two looks show the new refs.
+      expect((await played({ page: page(), moves, on: saves('l1', []) })).ended.by).toBe('stuck');
+      expect((await played({ page: page(), moves, on: saves('l2', [{ kind: 'page', url: SITE }]) })).ended.by).toBe('done');
     }
   });
 
