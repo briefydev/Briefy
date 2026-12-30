@@ -52,7 +52,8 @@ from.on('data', (chunk) => {
     if (method === 'Target.createTarget') page = true;
     const taken = method !== 'Browser.setDownloadBehavior' || (${takes});
     if (taken) appendFileSync(${JSON.stringify(calls)}, method + '\\n');
-    writeSync(4, JSON.stringify(taken ? { id, result: answers[method] ?? {} } : { id, error: { message: 'not supported' } }) + '\\0');
+    const result = method === 'Target.getTargets' ? { targetInfos: page ? [{ targetId: 't', type: 'page', url: 'about:blank' }] : [] } : answers[method] ?? {};
+    writeSync(4, JSON.stringify(taken ? { id, result } : { id, error: { message: 'not supported' } }) + '\\0');
   }
 });
 from.on('end', () => process.exit(0));
@@ -170,7 +171,7 @@ describe.skipIf(binary === '')('a tab of our own Chrome', () => {
     expect(await own.ask({ type: 'get_text', tabId: old })).toMatchObject({ ok: true, value: { of: 'error', code: 'no tab' } });
   }), TEST_MS);
 
-  onHost('keeps a sign-in that lasts for the browser’s life when it closes by itself, and forgets it when it was told to close', () => withOwn(async ({ own, goTo, cookies, said }) => {
+  onHost('keeps a sign-in that lasts for the browser’s life when it closes by itself, and forgets it when it was told to close or was ended hard', () => withOwn(async ({ own, goTo, cookies, said }) => {
     expect((await chromeStarted(() => goTo('/signin'), write)).ok).toBe(true);
     await own.ask({ type: 'close', caller: 'a' });
     await vi.waitFor(() => { expect(own.wire()).toBeNull(); }, WAIT_MS);
@@ -179,6 +180,10 @@ describe.skipIf(binary === '')('a tab of our own Chrome', () => {
     await own.stop();
     expect((await goTo('/told')).ok).toBe(true);
     expect(cookies.at(-1)).toBe('');
+    expect((await goTo('/signin')).ok).toBe(true);
+    await own.wire()?.call('Browser.crash').catch(() => undefined);
+    await vi.waitFor(() => { expect(own.wire()).toBeNull(); }, WAIT_MS);
+    expect([(await goTo('/crashed')).ok, cookies.at(-1)]).toEqual([true, '']);
   }), TEST_MS);
 
   onHost('stays while any page is open, a blank one or one no caller has', () => withOwn(async ({ own, origin, goTo }) => {

@@ -15,6 +15,13 @@ export const sessionCookies = async (cdp: Cdp): Promise<readonly SessionCookie[]
   return (Array.isArray(cookies) ? cookies.filter(isRecord) : []).filter((c) => c['session'] === true);
 };
 
+/** Every cookie that lasts until the browser closes, taken out of it by setting each as already expired: how many it
+ *  refused. Cookies with a date of their own are left as they are. */
+export const forgetSession = async (cdp: Cdp): Promise<number> => {
+  const gone = await Promise.allSettled((await sessionCookies(cdp)).map((c) => cdp.call('Storage.setCookies', { cookies: [{ ...settable(c), expires: 1 }] })));
+  return gone.filter((s) => s.status === 'rejected').length;
+};
+
 /** Set once a page is open, for the same reason. Each by itself, so one the browser refuses costs no other: how many it refused. */
 export const restoreCookies = async (cdp: Cdp, cookies: readonly SessionCookie[]): Promise<number> => {
   const set = await Promise.allSettled(cookies.map((c) => cdp.call('Storage.setCookies', { cookies: [settable(c)] })));

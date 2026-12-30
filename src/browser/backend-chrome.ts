@@ -29,7 +29,7 @@ import { toggleOn, type LiveProfile } from './chrome-find.js';
 import { bodyWords, pageScripts, type Scripts } from './page-scripts.js';
 import { CALL_TIMEOUT_MS, NUMBERS, type Answer, type Asked, type Call } from './protocol.js';
 import { replayOnCdp } from './cdp-replay.js';
-import { restoreCookies, sessionCookies, type SessionCookie } from './session-cookies.js';
+import { forgetSession, restoreCookies, sessionCookies, type SessionCookie } from './session-cookies.js';
 
 export type OwnDeps = {
   /** The binary, read at the launch: null on a machine with none. */
@@ -72,7 +72,7 @@ export type OwnChrome = {
   readonly stop: () => Promise<void>;
 };
 
-type Live = { readonly up: Launched; readonly scripts: Scripts; readonly words: (type: string, body: string) => string; readonly tabs: Map<number, CdpTab>; readonly browser: string; /** Each caller's tab (T42). */ readonly readers: Map<string, CdpTab>; /** The files its pages are saving now. */ readonly saving: Set<string>; /** Tabs a tab of ours opened, numbered and said at once, still attaching. */ readonly coming: Map<number, Promise<unknown>> };
+type Live = { readonly up: Launched; readonly scripts: Scripts; readonly words: (type: string, body: string) => string; readonly tabs: Map<number, CdpTab>; readonly browser: string; /** Each caller's tab (T42). */ readonly readers: Map<string, CdpTab>; /** The files its pages are saving now. */ readonly saving: Set<string>; /** Tabs a tab of ours opened, numbered and said at once, still attaching. */ readonly coming: Map<number, Promise<unknown>>; /** The blank page an own Chrome was cleared on, until a reader takes it. */ readonly spare?: string };
 
 /** Where a backend's browser comes from: the own Chrome launched, the person's adopted through its
  *  door. `adoptBlank`: whether a blank tab the browser already has may serve as the reader — the own Chrome's
@@ -107,6 +107,14 @@ export const NO_CHROME = 'browser: no Chrome on this machine to open — /browse
 const pageTargets = async (cdp: Cdp): Promise<readonly { readonly targetId: string; readonly url: string }[]> => {
   const targets = await cdp.call('Target.getTargets');
   return (Array.isArray(targets['targetInfos']) ? targets['targetInfos'].filter(isRecord) : []).filter((t) => t['type'] === 'page').map((t) => ({ targetId: text(t['targetId']), url: text(t['url']) }));
+};
+
+/** A blank page in an own Chrome just launched, made before anything is shown in it, and the browser's session cookies
+ *  cleared on it: what it kept of the last one's sign-ins is not Briefy's to give. The first reader takes the page. */
+const clearedPage = async (cdp: Cdp): Promise<string | undefined> => {
+  const made = await tryCatch(async () => text((await cdp.call('Target.createTarget', { url: BLANK, background: true }))['targetId']));
+  await forgetSession(cdp).catch(() => 0);
+  return made.ok ? made.value : undefined;
 };
 
 /** The own Chrome's source: launched on its pipe. A Chrome an earlier daemon left on the profile with a port is
@@ -211,7 +219,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     const free = (): boolean => live === l && calling === 0 && !opened;
     if (l === null || !src.quits || !free()) return;
     // Every page counts, a blank one or a popup nobody asked for too: it may be the person's, or a sign-in's.
-    const looked = await tryCatch(async () => (await pageTargets(l.up.cdp)).some((t) => t.targetId !== l.readers.get(REPLAYING)?.targetId) || l.saving.size > 0);
+    const looked = await tryCatch(async () => (await pageTargets(l.up.cdp)).some((t) => t.targetId !== l.readers.get(REPLAYING)?.targetId && (t.targetId !== l.spare || [...l.tabs.values()].some((tab) => tab.targetId === t.targetId))) || l.saving.size > 0);
     if (!looked.ok || looked.value) return;
     // One whose cookies could not be read stays up, rather than lose a sign-in.
     if (jar === null || !free()) return;
@@ -227,7 +235,9 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     if (!words.ok) return words;
     const up = await src.bringUp(o);
     if (!up.ok) return up;
-    const now: Live = { up: up.value.up, scripts: scripts.value, words: words.value, tabs: new Map(), browser: up.value.browser, readers: new Map(), saving: new Set(), coming: new Map() };
+    // Never the person's browser, which `quits` leaves out.
+    const spare = src.quits ? await clearedPage(up.value.up.cdp) : undefined;
+    const now: Live = { up: up.value.up, scripts: scripts.value, words: words.value, tabs: new Map(), browser: up.value.browser, readers: new Map(), saving: new Set(), coming: new Map(), ...(spare === undefined ? {} : { spare }) };
     await now.up.cdp.call('Target.setDiscoverTargets', { discover: true });
     now.up.cdp.onClose(() => {
       gone(`${up.value.browser} — the connection closed`);
@@ -384,6 +394,8 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     reportsFiles: () => reportsFiles,
     stop: async () => {
       carried = [];
+      // Told to close: its sign-ins go now, not at the next start; one that no longer answers is cleared then.
+      if (live !== null && src.quits) await forgetSession(live.up.cdp).catch(() => 0);
       await (live === null ? leaving : letGo(live));
     },
   };
