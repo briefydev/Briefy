@@ -144,8 +144,10 @@ describe('a page that answers nothing', () => {
     await vi.advanceTimersByTimeAsync(0);
     if (o.letsGo) await ask({ type: 'press', tabId: 1 });
     evaluated.resolve({ of: 'cdp', result: {}, event: null });
-    await passed(next);
+    // The step answers before the clocks run, or its own timeout would start a second check.
     stepped.resolve({ of: 'run', done: 1, error: '', facts: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    await passed(next);
     await passed(step);
     return sent;
   };
