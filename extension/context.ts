@@ -12,12 +12,15 @@ import { inject } from './pages.js';
 import { hasNavigation, hasSidePanel, openSidebar } from './can.js';
 
 /** The pointed script's answer, read only by the context receiver. */
-type Pointed = { readonly of: 'pointed'; readonly selection: string; readonly ref: TabContext['ref'] };
+type Pointed = { readonly of: 'pointed'; readonly selection: string; readonly selected?: number; readonly ref: TabContext['ref'] };
 
 const MENU = 'briefy-ask';
 const NO_TAB = -1;
-/** What the panel keeps and reads: the tab and its context, or null once let go. */
-export type Named = { readonly tabId: number; readonly context: TabContext };
+/** The most of a selection kept and sent, as `content-pointed.ts` cuts it in the page. */
+const SELECTION_MAX = 2000;
+/** What the panel keeps and reads: the tab and its context, or null once let go; `left`, the characters of the
+ *  selection past the cut, for the chip to say. Only `context` goes to the daemon. */
+export type Named = { readonly tabId: number; readonly context: TabContext; readonly left?: number };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isPointed = (v: unknown): v is Pointed => isRecord(v) && v['of'] === 'pointed' && typeof v['selection'] === 'string';
@@ -52,13 +55,21 @@ const fileName = (url: string): string => {
   }
 };
 
+/** The words selected, cut as the page cuts them, and how many were left out: the page's, else the menu's own. */
+const selectionOf = (p: Pointed, info?: chrome.contextMenus.OnClickData): { readonly selection: string; readonly left: number } => {
+  const menu = info?.selectionText ?? '';
+  const [selection, selected] = p.selection === '' ? [menu.slice(0, SELECTION_MAX), menu.length] : [p.selection, p.selected ?? p.selection.length];
+  return { selection, left: selected - selection.length };
+};
+
 /** A tab as context: what the mirror found on it, and what the menu itself knew — the words under the
  *  right-click when the page could not be asked. */
 const contextOf = async (tab: chrome.tabs.Tab, info?: chrome.contextMenus.OnClickData): Promise<Named> => {
   const tabId = tab.id ?? NO_TAB;
   const [p, address] = await Promise.all([pointedIn(tabId), addressOf(tab)]);
   const url = address === '' ? (info?.pageUrl ?? '') : address;
-  return { tabId, context: { url, title: tab.title ?? fileName(url), selection: p.selection === '' ? (info?.selectionText ?? '') : p.selection, ref: p.ref } };
+  const { selection, left } = selectionOf(p, info);
+  return { tabId, context: { url, title: tab.title ?? fileName(url), selection, ref: p.ref }, ...(left > 0 ? { left } : {}) };
 };
 
 /** The tab beside the panel: the active one of the window last focused, which is the panel's own. */

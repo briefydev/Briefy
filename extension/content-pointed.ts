@@ -11,6 +11,9 @@
   if (Reflect.has(globalThis, MARK)) return;
   const MIRROR = '__briefyMirror';
   const FRESH_MS = 30_000;
+  /** The most of a selection handed over, as `context.ts` SELECTION_MAX: more than the daemon reads, so it still sees
+   *  that more was marked, and little enough for the session's storage. Its whole length goes with it. */
+  const SELECTION_MAX = 2000;
   const INTERACTIVE = 'a[href], button, input, select, textarea, [role], [tabindex], [contenteditable]';
   const pointed: { el: Element | null; at: number } = { el: null, at: 0 };
   Reflect.set(globalThis, MARK, pointed);
@@ -45,7 +48,8 @@
   chrome.runtime.onMessage.addListener((m: unknown, _sender, sendResponse: (a: unknown) => void) => {
     if (typeof m !== 'object' || m === null || !('type' in m) || m.type !== 'pointed') return false;
     const target = pointedAt();
-    sendResponse({ of: 'pointed', selection: (document.getSelection()?.toString() ?? '').replace(/\s+/gu, ' ').trim(), ref: target === null ? null : entryOf(target) });
+    const words = (document.getSelection()?.toString() ?? '').replace(/\s+/gu, ' ').trim();
+    sendResponse({ of: 'pointed', selection: words.slice(0, SELECTION_MAX), selected: words.length, ref: target === null ? null : entryOf(target) });
     return false;
   });
 })();
