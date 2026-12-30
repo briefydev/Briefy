@@ -456,12 +456,16 @@ it('keeps the default reporter and records execution, with module start lines on
   }
 });
 
-it('says how many tests a run left out, and nothing where every test ran', async () => {
+/** The run's own reporter, and what it writes, kept off the screen. */
+const quietReporter = async () => {
   const { default: VitestStartReporter } = await import('../scripts/vitest-start-reporter.js');
+  return { reporter: new VitestStartReporter(), output: vi.spyOn(process.stdout, 'write').mockReturnValue(true) };
+};
+
+it('says how many tests a run left out, and nothing where every test ran', async () => {
   const module = (ran: number, skipped: number) => ({ children: { allTests: (state?: 'skipped') => Array.from({ length: state === 'skipped' ? skipped : ran + skipped }) } });
-  const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const { reporter, output } = await quietReporter();
   try {
-    const reporter = new VitestStartReporter();
     reporter.onTestRunEnd([module(3, 0)]);
     expect(output.mock.calls).toEqual([]);
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
@@ -478,10 +482,8 @@ it('says how many tests a run left out, and nothing where every test ran', async
 });
 
 it('says how long the machine stood still only after a red run, in words no check reads as a failure', async () => {
-  const { default: VitestStartReporter } = await import('../scripts/vitest-start-reporter.js');
-  const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const { reporter, output } = await quietReporter();
   try {
-    const reporter = new VitestStartReporter();
     for (const reason of ['passed', 'failed', 'failed'] as const) {
       reporter.onTestRunStart();
       reporter.onTestRunEnd([], [], reason);
