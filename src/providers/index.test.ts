@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setEndpoints, type AuthStatus } from './auth.js';
-import { answersOnOf, asYouIn, candidates, cliFace, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext, OWN_CLI_CHAT } from './index.js';
+import { answersOnOf, asYouIn, candidates, cliFace, frontPaid, legacyCandidates, spentOn, unavailableCliChats, type CandidateContext, OWN_CLI_CHAT } from './index.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { offlineCandidate } from './offline.js';
 import { readConfig } from '../core/config.js';
@@ -965,4 +965,12 @@ it('names the CLI a chat runs its commands in as the user, where the switch for 
   expect(['codex-native-thread:cli', 'acp:cursor', 'acp:copilot:fast-1'].map(asYouIn)).toEqual(['the installed Codex CLI', 'Cursor', 'Copilot']);
   // A named model on that login looks only, with Briefy's tools.
   expect(['claude-binary:cli', 'codex-native-thread:gpt-b', 'codex-thread:gpt-b', 'openai-api:gpt-a', ''].map(asYouIn)).toEqual(['', '', '', '', '']);
+});
+
+// A CLI signed in with an API key was called a plan, by its row's quota alone.
+it('says what pays for a chat model by the sign-in of the CLI it runs on, and neither a plan nor a key where that does not say', () => {
+  const cli = { id: 'claude-binary:cli', quota: 'plan' } as const;
+  expect([frontPaid(cli, { billing: 'api' }), frontPaid(cli, { billing: null }), frontPaid(cli, { billing: 'plan' }), frontPaid(cli)]).toEqual(['API key', 'billing not reported', 'plan', 'plan']);
+  expect([frontPaid({ id: 'codex-native-thread:cli', quota: 'plan' }, { billing: null }), frontPaid({ id: 'codex-native-thread:cli', quota: 'plan' })]).toEqual(['billing not reported', 'ChatGPT']);
+  expect([frontPaid({ id: 'openai-api:m', quota: 'api' }, { billing: 'plan' }), frontPaid({ id: 'ollama:m', quota: 'local' })]).toEqual(['API key', 'this machine']);
 });

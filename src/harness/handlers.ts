@@ -43,7 +43,7 @@ import { findingsOf } from './findings.js';
 import { billedToday, taskCost } from './spend.js';
 import { exportManagedSection, writeRulesFiles } from '../workers/rules-files.js';
 import { rowOfWorker } from '../workers/adapter.js';
-import { frontAllowance, frontPaid, keyRows, loginsBehind, workerFaces } from '../providers/index.js';
+import { frontAllowance, frontPaid, keyRows, loginsBehind, workerFaces } from '../providers/index.js'; import { cliRowOf } from '../ui/screens/model-words.js';
 import { withSpend } from './key-spend.js';
 import { reasonOf, spawns } from './roles.js';
 import { OWN_EFFORT } from './effort.js';
@@ -125,7 +125,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // The picker row that stands for a role's model: the candidate itself for the roles that call from the daemon,
   // the row that runs it for the roles that spawn (`rowOfWorker`); '' when no row does.
   handlers.set('front.list', async (_params, _signal, who) => { void who?.().then((w) => { if (w === 'here') front.expects(); }); const [config, usage] = await Promise.all([readConfig(paths.config), nativeUsage()]); const known = logins(), fronts = withTaskRows(b.auth, front.list(), known), windows = await servedWindows(fronts);
-    return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: rolesIn(config, b.folder)['front'] !== undefined, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f), ...frontAllowance(f), ...(known[f.id] !== undefined ? { login: known[f.id] } : {}), ...(windows.has(f.id) ? { window: windows.get(f.id) ?? null } : {}) })), roles: b.tasks.roles().map((r, _i, rows) => ({ ...r, said: reasonOf(r, rows), front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
+    return ok({ notice: nativePickerNotice(b.auth, { enabled: config.nativeCodex.enabled }, fronts), chosen: rolesIn(config, b.folder)['front'] !== undefined, fronts: fronts.map((f) => ({ ...f, paid: frontPaid(f, known[f.id] ?? known[cliRowOf(f.id)]), ...frontAllowance(f), ...(known[f.id] !== undefined ? { login: known[f.id] } : {}), ...(windows.has(f.id) ? { window: windows.get(f.id) ?? null } : {}) })), roles: b.tasks.roles().map((r, _i, rows) => ({ ...r, said: reasonOf(r, rows), front: spawns(r.role) ? rowOfWorker(fronts, r.model) : r.model })), keys: withSpend(keyRows(), store), ...tasksHere({ assign: b.assign }), workers: workerFaces().map(({ id, name, mark, paid }) => ({ id, name, mark, paid })), nativeUsage: usage }); });
   handlers.set('role.set', roleSet(b, front));
   handlers.set('front.select', taking(frontParams, 'front.select needs {id}', (p) => front.select(p.id, { fresh: p.fresh === true, unasked: p.unasked === true, queued: p.queued === true })));
   // The board beside the Briefy tab reads this repo's pull requests (2026-09-24); read-only, the watch's own rows.
