@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { CliLogin } from './claude-status.js';
 import { chooseFront, cliChoice, cliInstallation, listCandidates, rankCandidates, rowNamed, selectFront, startingFront } from './front.js';
 import type { Candidate } from './index.js';
 import { ANY_ONE, CHAT_WAYS, NO_CHAT, NO_INSTALLED_CHAT } from './logins.js';
@@ -156,6 +157,19 @@ describe('remembering keep or move', () => {
     // Neither a part of a name, nor its other case, nor the inner word of a CLI on its own default is a name.
     for (const word of ['qwen3', 'QWEN3:8b', 'default', '']) expect(await selectFront(f.selection, word), word).toEqual(err(`No chat model named ${word}`));
     expect(f.keep).not.toHaveBeenCalled();
+  });
+
+  it('says what pays for a pick by the sign-in of the CLI it runs on, where one was read', async () => {
+    const own = { ...c('acp:own'), model: 'default', short: 'Own · installed CLI' };
+    const said = async (login?: CliLogin): Promise<unknown> => {
+      const f = chatSelection('move');
+      f.state.rows = [own];
+      f.state.current = 'none:no-model';
+      return selectFront({ ...f.selection, logins: () => (login === undefined ? {} : { 'acp:own': login }) }, 'Own');
+    };
+    const signedIn = (billing: CliLogin['billing']): CliLogin => ({ signedIn: true, billing, plan: null });
+    const paid = await Promise.all([said(signedIn('api')), said(signedIn('plan')), said(signedIn(null)), said()]);
+    expect(paid).toEqual(['your API key', 'your plan', 'billing not reported', 'your plan'].map((p) => ok(expect.stringContaining(`Chat model is now Own · paid by ${p}`))));
   });
 
   it('chooses none of several rows of one name: it answers with their ids, and an id still picks', async () => {
@@ -549,6 +563,11 @@ describe('rowNamed — a name typed for a role that spawns', () => {
   it('leaves an adapter, its identity and a word no row carries as typed, and lists the ids of a shared name', () => {
     for (const word of ['', 'codex', 'codex:m-1', 'turbo', 'OPUS-5-6']) expect(named(word), word).toEqual(ok(word));
     expect(named('haiku-5-5')).toEqual(err('2 models are called haiku-5-5: claude-binary:claude-haiku-5-5 (your plan), anthropic-api:claude-haiku-5-5 (your API key) · /role worker <id> picks one'));
+  });
+
+  it('says what pays for each row of a shared name by the sign-in of the CLI it runs on', () => {
+    const by = (billing: CliLogin['billing']): ReturnType<typeof rowNamed> => rowNamed(rows, 'haiku-5-5', '/role worker <id>', { 'claude-binary:cli': { signedIn: true, billing, plan: null } });
+    expect([by('api'), by('plan'), by(null)]).toEqual(['your API key', 'your plan', 'billing not reported'].map((p) => err(`2 models are called haiku-5-5: claude-binary:claude-haiku-5-5 (${p}), anthropic-api:claude-haiku-5-5 (your API key) · /role worker <id> picks one`)));
   });
 
   it('counts a row that runs no worker, so a key row beside it is never taken for the only one', () => {

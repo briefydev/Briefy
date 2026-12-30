@@ -12,7 +12,7 @@ import type { Role } from './roles.js';
 import { rowsNamed, taskIn } from '../memory/store.js';
 import { answersChoice, calledOf, chooseFront, cliChoice, cliInstallation, listCandidates, planInstallation, selectFront, startingFront } from '../providers/front.js';
 import { onSandboxed, refitOnKeys, stopPlanChat } from './front-refit.js';
-import { asYouIn, candidates, keyGate, keysIn, legacyCandidates, type Candidate, type CandidateContext } from '../providers/index.js';
+import { asYouIn, candidates, keyGate, keysIn, legacyCandidates, loginsBehind, type Candidate, type CandidateContext } from '../providers/index.js';
 import { acpInstallation } from '../providers/acp.js';
 import type { Billing, Launch } from '../providers/types.js';
 import type { ToolContext } from '../tools/types.js'; import { onOwnDial } from '../tools/own.js';
@@ -104,6 +104,8 @@ export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 
   readonly keeps: () => Pick<FrontOption, 'model' | 'quota'> | null;
   /** Only the asynchronous picker handler asks status; synchronous candidate reads stay in memory. */
   readonly loginStatus: () => Promise<Readonly<Record<string, CliLogin>>>;
+  /** The sign-ins as last read, read again behind each look, a change told on the bus (`keys.ts loginsBehind`). */
+  readonly logins: () => Readonly<Record<string, CliLogin>>;
   /** Switch the live front; history starts over on the new path. */
   /** `fresh`: reopen even the login that already answers — after a sign-in, the old session is the lapsed one. */
   readonly select: (id: string, o?: { readonly fresh?: boolean; readonly unasked?: boolean; readonly queued?: boolean }) => Promise<Result<string, string>>;
@@ -210,7 +212,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const seated = onSandboxed(o, { sits: () => seat() === 'yours', stop: () => { inFlight?.abort(SET_TO_SANDBOX); }, unseat: () => { void session.provider.unseats?.(); } }), unheld = o.bus.subscribe((e) => { if (e.type === 'settings.changed') stopPlanChat(session.candidate.id, ctx.planChat, inFlight); });
   // A key kept, switched or forgotten (task row 109): the chat settles on a model it can run, at its next quiet moment.
   const unkeyed = refitOnKeys({ available, current: () => session.candidate.id, preferred: () => exact() ? (o.roles().front ?? null) : preferred(), keepChat, setup: { planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) }, run: (work) => lane.run(work), apply: async (fit) => { await session.provider.close(); open(session, fit.to, o.keys?.because() ?? fit.reason); } });
-  const selection = { cancelled: () => inFlight?.signal.aborted === true, current: () => session.candidate.id, available, keep: (id: string) => exact() ? o.chooseRole('front', id) : o.remember(id), apply: (next: Candidate, reason: string) => moved(session, next, reason) };
+  const selection = { cancelled: () => inFlight?.signal.aborted === true, current: () => session.candidate.id, available, keep: (id: string) => exact() ? o.chooseRole('front', id) : o.remember(id), apply: (next: Candidate, reason: string) => moved(session, next, reason), logins: () => front.logins() };
   const transport = cliChoice({ ...selection, ready, saved: () => o.roles().front, preferred, lent: () => o.keys?.lent() ?? null, ...(o.chat === undefined ? {} : { chat: { ...o.chat, legacy, planOff: () => o.auth.sessionLogin && !planChatChoice(o.chat, o.preferred)() } }), answers: (id, answer) => asker.answer(id, answer), ask: (text, options, id) => inFlight?.signal.aborted === true ? Promise.reject(new Error('Chat choice cancelled')) : asker.ask(text, options, { turnId, stopsWithTurn: turnKey(turnId), ...(id === undefined ? {} : { id }) }).then((answer) => {
     if (!ownAnswer(answer) || inFlight?.signal.aborted === true) throw new Error('Chat choice cancelled');
     return answer;
@@ -382,10 +384,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     aside: (taskId) => asideFor(session, taskId),
     list: () => listCandidates(available()).map((c) => ({ id: c.id, model: c.model, mark: c.mark, short: c.short, ...(c.apart === undefined ? {} : { apart: c.apart }), quota: c.quota, priced: c.priced, selected: c.id === session.candidate.id })),
     keeps: () => { const c = chooseFront(legacy(), preferred())?.candidate; return c === undefined ? null : { model: c.model, quota: c.quota }; },
-    loginStatus: async () => {
-      await ready();
-      return cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
-    },
+    logins: loginsBehind(() => front.loginStatus(), () => { o.bus.emit({ type: 'models.discovered', models: front.list().length, asked: new Date().toISOString() }); }),
+    loginStatus: async () => { await ready(); return cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary }); },
     // **A pick answers at once**; the one word that proves it is asked behind it (`providers/answers.ts`). A row that does
     // not answer is kept and said in its CLI's words, with a sign-in offered only where the CLI whose own row signs in with
     // the same command says, asked then, that it is signed out: a model its plan refuses is no sign-in.

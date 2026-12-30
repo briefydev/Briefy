@@ -43,7 +43,7 @@ import { findingsOf } from './findings.js';
 import { billedToday, taskCost } from './spend.js';
 import { exportManagedSection, writeRulesFiles } from '../workers/rules-files.js';
 import { rowOfWorker } from '../workers/adapter.js';
-import { frontAllowance, frontPaid, keyRows, loginsBehind, workerFaces } from '../providers/index.js'; import { cliRowOf } from '../ui/screens/model-words.js';
+import { frontAllowance, frontPaid, keyRows, workerFaces } from '../providers/index.js'; import { cliRowOf } from '../ui/screens/model-words.js';
 import { withSpend } from './key-spend.js';
 import { reasonOf, spawns } from './roles.js';
 import { OWN_EFFORT } from './effort.js';
@@ -94,7 +94,7 @@ const lines = new WeakMap<Booted, { n: number }>();
 
 export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy: () => boolean } => {
   b.bus.subscribe((e) => { if (REPO_CHANGES.has(e.type) && b.repo !== '') forgetRepo(b.repo); });
-  const { front, asker, store } = b; const logins = loginsBehind(() => front.loginStatus(), () => { b.bus.emit({ type: 'models.discovered', models: front.list().length, asked: new Date().toISOString() }); }); logins();
+  const { front, asker, store } = b; const logins = (): ReturnType<typeof front.logins> => front.logins(); logins();
   // Every path here is this attachment's repo: one daemon serves several, and its own cwd is only one of them. On no
   // repo at all, a call that is about one says so, in the words the pool says it.
   const inRepo = <T>(then: (root: string) => Promise<Result<T, string>>): Promise<Result<T, string>> => (b.repo === '' ? Promise.resolve(err(NOT_A_REPO)) : then(b.repo));

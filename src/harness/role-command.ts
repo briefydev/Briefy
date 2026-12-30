@@ -30,13 +30,13 @@ export const chosenChat = async (front: Pick<Front, 'select'>, said: string): Pr
 
 /** The row a typed name picks, off what the sign-ins offer now: on an old list a name several rows carry can look like
  *  one row's, and that row can be on your key. */
-const namedNow = async (front: Pick<Front, 'list'>, said: string, pick: string): Promise<Result<string, string>> => {
+const namedNow = async (front: Pick<Front, 'list' | 'logins'>, said: string, pick: string): Promise<Result<string, string>> => {
   if (said !== '') await fitDiscovered([said]);
-  return rowNamed(front.list(), said, pick);
+  return rowNamed(front.list(), said, pick, front.logins());
 };
 
 /** `/pin <task|repo> [model]`: a picker row pins the worker it runs, any other word is the pin's own; none clears it. */
-export const pinCommand = async (o: { readonly tasks: Pick<FrontOptions['tasks'], 'pin'> }, front: Pick<Front, 'list'>, [target = '', ...name]: readonly string[]): Promise<Result<string, string>> => {
+export const pinCommand = async (o: { readonly tasks: Pick<FrontOptions['tasks'], 'pin'> }, front: Pick<Front, 'list' | 'logins'>, [target = '', ...name]: readonly string[]): Promise<Result<string, string>> => {
   const row = await namedNow(front, name.join(' '), `/pin ${target} <id>`);
   const to = row.ok && front.list().some((c) => c.id === row.value) ? roleWord('worker', row.value) : row;
   const pinned = to.ok ? o.tasks.pin(target, to.value) : to;

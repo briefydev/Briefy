@@ -18,6 +18,7 @@ import { COMPAT, compatFamily, discovered, mergeModels, offered } from './catalo
 import { capabilityOf, costUsd, isModelId, MODELS, modelIds, ownCodexChat, searchesOnly, shortOf, type Known } from './models.js';
 import { sessionPlanNow, keyNow, keyRows, paidByKey, planNow } from './keys.js';
 import type { CliLogin } from './claude-status.js';
+import { cliRowOf } from '../ui/screens/model-words.js';
 import { ANY_ONE, CHAT_WAYS, NO_CHAT, NO_INSTALLED_CHAT } from './logins.js';
 import { faulted } from '../core/fault.js';
 import type { Result } from '../core/result.js';
@@ -175,8 +176,13 @@ export const frontPaid = (c: { readonly id: string; readonly quota: Billing }, l
   if (c.id.startsWith('claude-session:')) return PLAN_WORDS[sessionPlanNow() ?? ''] ?? 'plan';
   return /^(?:codex-thread|codex-native-thread):/u.test(c.id) ? 'ChatGPT' : PLAN_WORD;
 };
-/** What pays for a chat model in the words `paysFor` uses. `frontPaid`'s own stay: a phone's pick is checked by them. */
-export const frontPays = (c: Parameters<typeof frontPaid>[0]): string => inWords(frontPaid(c));
+/** What pays for a chat model in the words `paysFor` uses, by the sign-in of the CLI it runs on where one was read.
+ *  `frontPaid`'s own stay: a phone's pick is checked by them. */
+export const frontPays = (c: Parameters<typeof frontPaid>[0], login?: Pick<CliLogin, 'billing'>): string => inWords(frontPaid(c, login));
+/** The sign-ins of the installed CLIs as last read, kept by row. */
+export type SignIns = Readonly<Record<string, CliLogin>>;
+/** A row's sign-in in such a reading: its own, or that of the installed CLI it runs on. */
+export const signInOf = (logins: SignIns | undefined, id: string): CliLogin | undefined => logins?.[id] ?? logins?.[cliRowOf(id)];
 
 const PLAN_FRONTS: Readonly<Record<string, string>> = { 'claude-session:': 'claude-code', 'claude-binary:': 'claude-code', 'codex-thread:': 'codex' };
 /** These fronts use the same default connection as their CLI rooms. Per-room keys stay separate. */
