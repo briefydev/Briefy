@@ -107,8 +107,9 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    one answers, and is sent once you say, unless you kept your earlier chat with `/settings chat keep`. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
    and no CLI, the picker lists its models. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
-   `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
-   CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. A new
+   `/key`, or run a local model on Ollama. The welcome card and your first line also offer a model server with
+   `/model add`, which answers the chat only. Each stands in `/model` beside your CLIs. With a ChatGPT plan in Briefy
+   as your chat, your first line asks first whether to keep that chat. A new
    folder takes the chat model your other folders share; where they differ, or none has one, it asks once, and
    the answer is kept for that folder. Under each reply, the chat names the model that answered it, as its vendor
    reported it. Where the vendor names none, it says the model Briefy asked for, followed by `(asked for)`; the
@@ -776,6 +777,11 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). That own
   browser closes once no page is open in it: a task's page closes with the task, and the chat's page stays open. You
   stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`.
+  Through the extension, a tab Briefy opened for a task, in its tab group named Briefy, closes when the task is done with
+  it too. Where Briefy pressed, typed or touched in that tab through the browser's debugger, the debugger is put on for
+  the close, so a page that asks before it is left is answered that it may leave, and the browser's debugging bar shows
+  for that moment. A page that still holds its tab keeps it, and Briefy says the tab could not be closed: its page did
+  not let it go, and it stays open.
   A goal goes on while the page keeps moving. It stops, and says which limit it met:
 
   - after 25 steps or 90 seconds with nothing changed;
@@ -823,7 +829,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   where that goes; until you agree there it does not connect and reads nothing. It then shows whether it found Briefy.
   The extension's side panel (the sidebar in Firefox) is the same chat beside the page. Its tasks fold away, a reply
   shows its Markdown, and a link opens in a new tab with the site it goes to named after it. **This tab** adds the page
-  beside it to your next line. Before anything is said it offers three starting lines; pressing one writes it for you to
+  beside it to your next line; a title too long for it shows whole when you hold the pointer over it. Before anything
+  is said it offers three starting lines; pressing one writes it for you to
   send and adds the page beside it, as **This tab** does. Beside **This tab** stands the model that answers. Press it for
   the agents the chat can be on, and beside them the models of the one that answers. Press another agent to see its
   models, which chooses nothing yet, and press a model to switch; the chat gets no line of it. **Default** leaves the
@@ -848,7 +855,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   Where an answer is
   running it asks once, since a new chat stops it. The button under a finished answer copies its Markdown. Typing `/clear`
   alone does what **New chat** does. In an empty field the up arrow brings back your earlier lines one by one and the
-  down arrow goes back toward the newest, as in the terminal; in a line of several rows they move between its rows first.
+  down arrow goes back toward the newest, as in the terminal; in a line of several rows, also where a long line wraps,
+  they move between its rows first.
   **Stop** ends the turn it names, and stands in the send button's place while the field is empty; Esc in the field stops
   it too, and keeps what you have written. While Briefy is not running or this browser is not paired, the panel says what
   to run, and it connects by itself. Its colours are the terminal's clay and paper themes and follow the browser's dark
