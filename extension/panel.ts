@@ -270,13 +270,13 @@ const connect = async (): Promise<void> => {
 const drawChip = (): void => {
   chip.hidden = named === null;
   if (named === null || what === null) return;
-  const c = named.context;
+  const c = named.context, left = named.left ?? 0;
   what.replaceChildren();
   const b = document.createElement('b');
   b.textContent = c.title === '' ? c.url : c.title;
   what.append('This tab: ', b);
   if (c.ref !== null) what.append(`, ${c.ref.role} “${c.ref.name}”`);
-  if (c.selection !== '') what.append(`, “${c.selection}”`);
+  if (c.selection !== '') what.append(`, “${c.selection}${left > 0 ? '…' : ''}”${left > 0 ? ` (+${String(left)} characters)` : ''}`);
   // The chip cuts what does not fit; the whole of what goes with the next line stays to be read.
   what.title = what.textContent;
 };

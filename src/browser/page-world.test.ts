@@ -148,6 +148,8 @@ const RING = `getComputedStyle(document.activeElement).outlineStyle !== 'none'`;
 const keyed = (...keys: readonly string[]): string => `(() => { for (const key of ${JSON.stringify(keys)}) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); return ${MODEL}; })()`;
 /** The panel's own tab in front, as a browser with no page beside it; and a page's, once it is loaded, by its id. */
 const NO_PAGE = `chrome.tabs.getCurrent().then((t) => chrome.tabs.update(t.id, { active: true })).then((t) => chrome.windows.update(t.windowId, { focused: true })).then(() => true)`;
+/** A chat that answers nothing yet. */
+const IDLE = { candidate: 'c', prefixHash: 'h', busy: false, pending: [] };
 const pageBeside = (url: string): string => `chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true }).then(async (t) => { await chrome.windows.update(t.windowId, { focused: true }); while ((await chrome.tabs.get(t.id)).status !== 'complete') await new Promise((r) => setTimeout(r, 50)); return t.id; })`;
 const AWAY_LISTED = `[document.querySelector('#link').textContent, document.querySelector('#away').checkVisibility(), document.querySelector('#away-title').textContent, document.querySelector('#command').checkVisibility()]`;
 
@@ -155,6 +157,12 @@ onHost('the extension reads an article whole, says what a replay left out, and d
   let onStop = (): boolean => true;
   const daemon = panelDaemon(() => onStop());
   let front: Result<Client, string> = ok(daemon.client);
+  /** A panel on a scripted chat that answers nothing yet, besides what a case gives it. */
+  const onChat = async (chrome: Parameters<typeof openPanel>[0], answers: Readonly<Record<string, unknown>>): Promise<{ readonly chat: ScriptedClient; readonly panel: Awaited<ReturnType<typeof openPanel>> }> => {
+    const chat = scriptedClient({ 'board.list': [], status: IDLE, ...answers });
+    front = ok(chat.client);
+    return { chat, panel: await openPanel(chrome, { width: 320 }) };
+  };
   let tries = 0;
   const groups = await onStand('page-nothing-cut', () => serveApp({ routes: { '/': articlePage, '/links': linksPage, '/work': articlePage, '/again': articlePage, '/own': articlePage, '/later': articlePage }, apis: { '/long': { ms: 0, body: LONG }, '/short': { ms: 0, body: 'short' } } }), (s, chrome, f) => [
     ['article', async () => {
@@ -501,9 +509,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['the panel begins the chat anew, copies an answer and brings back the last line', true]]);
     }],
     ['panel keys', async () => {
-      const chat = scriptedClient({ 'board.list': [], 'chat.clear': '', 'turn.cancel': true, status: { candidate: 'c', prefixHash: 'h', busy: false, pending: [] } });
-      front = ok(chat.client);
-      const panel = await openPanel(chrome, { width: 320 });
+      const { chat, panel } = await onChat(chrome, { 'chat.clear': '', 'turn.cancel': true });
       const typedLines = (n: number): string => `document.querySelectorAll('.line.you').length === ${String(n)}`;
       await panel.until(`document.querySelector('#clear').checkVisibility()`);
       for (const [turnId, input] of [['k1', 'first line'], ['k2', 'second']] as const) {
@@ -546,6 +552,34 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await panel.close();
       front = ok(daemon.client);
       return held([['the panel\'s keys clear, stop and walk the lines typed as the terminal\'s do', true]]);
+    }],
+    ['panel long selection', async () => {
+      // A selection past the cut is kept and sent cut, and the chip says how much was left out of it.
+      const SELECTION_MAX = 2000;
+      const { chat, panel } = await onChat(chrome, { 'turn.run': {} });
+      const page = await panel.read(pageBeside(`${f.origin}/`));
+      const selected = (n: number): string => `chrome.scripting.executeScript({ target: { tabId: ${String(page)} }, func: (n) => { document.body.textContent = 'x'.repeat(n); getSelection().selectAllChildren(document.body); }, args: [${String(n)}] }).then(() => true)`;
+      const named = `chrome.runtime.sendMessage({ type: 'this-tab' }).then((n) => [n.context.selection.length, n.left ?? 0])`;
+      const kept = `chrome.storage.session.get('context').then((g) => [g.context.context.url, g.context.context.selection.length, g.context.left ?? 0])`;
+      const chip = `[document.querySelector('#chip .what').textContent.slice(-24), document.querySelector('#chip .what').title === document.querySelector('#chip .what').textContent]`;
+      await panel.read(selected(SELECTION_MAX + 37));
+      expect(await panel.read(named)).toEqual([SELECTION_MAX, 37]);
+      expect(await panel.read(kept)).toEqual([`${f.origin}/`, SELECTION_MAX, 37]);
+      await panel.until(`document.querySelector('#chip .what').textContent.endsWith(' (+37 characters)')`);
+      expect(await panel.read(chip)).toEqual(['xxxxx…” (+37 characters)', true]);
+      // The daemon is sent the context as before, its selection no longer than the cut.
+      await panel.read(`(() => { ${typedIn('about it')}; document.querySelector('#send').click(); })()`);
+      expect(await untilMs(() => chat.calls.some((c) => c.method === 'turn.run'), SETTLE_MS)).not.toBeNull();
+      const sent = chat.calls.filter((c) => c.method === 'turn.run').map((c) => { const words: unknown = Reflect.get(Object(Reflect.get(Object(c.params), 'context')), 'selection'); return typeof words === 'string' ? words.length : -1; });
+      expect(sent).toEqual([SELECTION_MAX]);
+      // A short one goes whole, with no count.
+      await panel.read(selected(12));
+      expect(await panel.read(named)).toEqual([12, 0]);
+      await panel.until(`document.querySelector('#chip .what').textContent.endsWith('“xxxxxxxxxxxx”')`);
+      await panel.read(`chrome.tabs.remove(${String(page)}).then(() => true)`);
+      await panel.close();
+      front = ok(daemon.client);
+      return held([['a long selection is kept and sent cut, and the chip says how much was left out', true]]);
     }],
     ['panel', async () => {
       const panel = await openPanel(chrome, { width: 320 });
@@ -946,7 +980,7 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       return held([['a turn shows its steps, folds them as it ends, and stops by its id', true]]);
     }],
   ], { front: () => { tries += 1; return Promise.resolve(front); } });
-  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel new chat', true], ['panel keys', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
+  expect(groups.flatMap((g) => g.samples).map((sample) => [sample.caseId, sample.ok])).toEqual([['article', true], ['links', true], ['replay', true], ['first run', true], ['tab list', true], ['work over', true], ['icons', true], ['panel model', true], ['panel agents', true], ['panel effort', true], ['panel new chat', true], ['panel keys', true], ['panel long selection', true], ['panel', true], ['reply', true], ['panel sent', true], ['panel goal', true], ['turn', true]]);
 }, 120_000);
 
 const namedContentPage = fixturePage('Names from content', `<main>
