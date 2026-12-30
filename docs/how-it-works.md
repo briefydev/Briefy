@@ -1561,7 +1561,10 @@ When you open a CLI yourself, more of it is yours:
   that goal. The request under way still ends, so a goal can pass the limit by one request. A chat on the installed Codex
   asks it before each turn what it is signed in with: on an API key the turn is booked at its model's price, or by its
   tokens where the price is not known, and counts toward the day; where Codex does not say, it is booked without a price
-  and counts toward nothing.
+  and counts toward nothing. A chat on your plan's own CLI is booked as that CLI's workers are: nothing on the plan, and
+  the CLI's own dollars where it says that an API account pays or that the plan draws its extra usage. A turn cut off
+  before its end is booked at the price of the requests it made. The chat says once which of the two pays, and those
+  dollars count toward the day.
 - **Planned work with nothing left but paused tasks waits on them.** When every task it has left is paused, or queued
   behind one that is, the planned work waits: its row and one notice name each paused task, why it is paused, and the
   `/resume`, or the open card, that lifts it. Until then it does not finish, its spending
