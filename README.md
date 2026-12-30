@@ -149,7 +149,7 @@ Each CLI keeps its own login: Briefy never reads, copies or forwards one, and se
 Codex tasks run on Briefy's own ChatGPT sign-in (`briefy login chatgpt`, or the Codex row on the worker's tab in
 `/model`) or your OpenAI key. A model can also come from your own API key (`/key`, or exported in the shell you open
 briefy from, which wins; `/models` says which is used), a local model on Ollama, or any OpenAI-compatible server
-(`/model add <name> <url>`).
+(`/model add <name> <url>`), which answers the chat only.
 
 ## Beyond the terminal
 

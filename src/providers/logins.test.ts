@@ -65,13 +65,15 @@ it.each([true, false])('refreshes session admission and recovery after boot sign
 describe('the ways to give briefy a model', () => {
   it('names the command to run or the variable to set for every path detection reads', () => {
     for (const ways of [CHAT_WAYS, WORK_WAYS]) {
-      for (const said of ['`claude auth login`', 'Claude Code', '`/key`', '`ollama serve`', '`/model add <name> <url> [KEY_ENV]`']) expect(ways.join('\n')).toContain(said);
+      for (const said of ['`claude auth login`', 'Claude Code', '`/key`', '`ollama serve`']) expect(ways.join('\n')).toContain(said);
       // One row each on the card at 80 columns.
       for (const way of ways) expect(way.replaceAll('`', '').length, way).toBeLessThanOrEqual(70);
     }
     // The chat runs on the Codex CLI's own login; its tasks run on the sign-in OpenAI gives Briefy.
     expect(CHAT_WAYS.join('\n')).toContain('`codex login`');
     expect(WORK_WAYS.join('\n')).toContain('`briefy login chatgpt`');
+    // A server you add answers the chat and runs no task: only the chat's list offers it.
+    expect([CHAT_WAYS, WORK_WAYS].map((ways) => ways.filter((way) => way.includes('`/model add <name> <url> [KEY_ENV]`')).length)).toEqual([1, 0]);
     for (const variable of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY']) expect(SIGN_IN_THEN).toContain(variable);
     // No restart (2026-12-11): it said "`briefy restart` for a CLI login or a variable", false since logins are read live.
     expect(SIGN_IN_THEN).toContain('No restart needed');

@@ -6,19 +6,20 @@ import type { AuthStatus } from './auth.js';
 import { discovered } from './catalog.js';
 
 /** One line per path `auth.ts` detects, in the order `auth.ts` reads them, short enough for one row of a narrow terminal: the
- *  variables that do the same are in `SIGN_IN_THEN` and the guide. Each sign-in is the vendor's own way. */
-const waysOn = (codex: string): readonly string[] => [
+ *  variables that do the same are in `SIGN_IN_THEN` and the guide. Each sign-in is the vendor's own way. A server you add
+ *  answers the chat and runs no task (`adapter.ts runsNoWorker`), so only the chat's list names it. */
+const waysOn = (codex: string, o: { readonly server: boolean }): readonly string[] => [
   // No word of the plan-chat switch here (2026-11-28): the installed CLI is the chat and that switch does nothing for
   // it, so the line sent a newcomer to turn it for no effect.
   '· a Claude plan: install Claude Code, then `claude auth login`',
   `· a ChatGPT plan: install the Codex CLI, then \`${codex}\``,
   '· an API key: type `/key` in Briefy',
   '· a local model: `ollama serve`, with a model pulled',
-  '· any OpenAI-compatible server: `/model add <name> <url> [KEY_ENV]`',
+  ...(o.server ? ['· any OpenAI-compatible server: `/model add <name> <url> [KEY_ENV]`'] : []),
 ];
 /** The ways to a model that answers the chat, and to one that runs tasks. Codex chats on its CLI's own login, and runs
  *  tasks on a token OpenAI issues Briefy, never on Codex's `auth.json`. */
-export const CHAT_WAYS = waysOn('codex login'), WORK_WAYS = waysOn('briefy login chatgpt');
+export const CHAT_WAYS = waysOn('codex login', { server: true }), WORK_WAYS = waysOn('briefy login chatgpt', { server: false });
 
 /** The plan Codex runs on in Briefy, as the screen names it where it asks your OK for it (task row 111). */
 export const CHATGPT_PLAN = 'your ChatGPT plan';
