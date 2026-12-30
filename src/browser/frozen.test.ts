@@ -129,6 +129,34 @@ describe('a page that answers nothing', () => {
     expect(sent).toEqual(['run', 'press', 'Runtime.evaluate', 'press']);
   });
 
+  // A let-go that comes while a page is asked with the debugger before a navigation: nobody else drops what that check attached.
+  const navigatedAround = async (o: { readonly letsGo: boolean }): Promise<readonly string[]> => {
+    const sent: string[] = [];
+    const evaluated = Promise.withResolvers<Answer>(), stepped = Promise.withResolvers<Answer>();
+    const ask = calling(sent, (call) => {
+      if (call.type === 'navigate') return { of: 'navigate', tabId: 1, url: call.url };
+      if (call.type === 'press') return { of: 'press', trusted: false };
+      if (call.type === 'get_text') return { of: 'error', code: 'no answer', text: 'busy' };
+      return call.type === 'run' ? stepped.promise : evaluated.promise;
+    });
+    await ask(TO);
+    const step = ask({ type: 'run', tabId: 1, steps: [{ step: 'wait', signal: 'idle' }] }), next = ask(TO);
+    await vi.advanceTimersByTimeAsync(0);
+    if (o.letsGo) await ask({ type: 'press', tabId: 1 });
+    evaluated.resolve({ of: 'cdp', result: {}, event: null });
+    // The step answers before the clocks run, or its own timeout would start a second check.
+    stepped.resolve({ of: 'run', done: 1, error: '', facts: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    await passed(next);
+    await passed(step);
+    return sent;
+  };
+
+  faked('is let go of after a check before a navigation where the tab was let go of meanwhile, and kept where it is held', async () => {
+    expect(await navigatedAround({ letsGo: true })).toEqual(['navigate', 'run', 'get_text', 'Runtime.evaluate', 'press', 'press', 'navigate']);
+    expect(await navigatedAround({ letsGo: false })).toEqual(['navigate', 'run', 'get_text', 'Runtime.evaluate', 'navigate']);
+  });
+
   faked('is said to be frozen where its tab is not Briefy\'s to close', async () => {
     const { got } = await passed(browser({ ends: false, closes: false }).ask(CODE));
     expect(got).toEqual(err(expect.stringContaining('its tab could not be closed')));
