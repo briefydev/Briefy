@@ -20,6 +20,8 @@ import { boardPage, boardResult, frontListResult, frontToolsResult, previewResul
 import { PANEL_CLIENT, whoOf, type Who } from '../core/hello.js';
 import { LOCAL_PICTURE_CHARS } from '../browser/channel.js';
 import { SENT_NAME, SENT_PICTURE_CHARS } from './sent-pictures.js';
+import { PICTURES_TOO_LARGE } from '../core/sent-refusals.js';
+import { saidOnTheBus } from '../ui/client.js';
 import { OWN_WORK_HERE } from '../core/own-work.js';
 import { NOT_SEVERAL } from '../core/card-words.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -478,8 +480,10 @@ describe('the person’s own terminal, connected', () => {
     expect(await run({ images: [big] }, 'window')).toEqual(err('ran'));
     expect([ran.length, kept().length]).toEqual([1, 1]);
     expect(ran[0]).toMatch(new RegExp(`^look @\\S+/drops/${kept()[0] ?? ''}$`, 'u'));
-    const tooLarge = err('the pictures are too large to send together: send fewer, or smaller ones');
+    const tooLarge = err(PICTURES_TOO_LARGE);
     // A relayed line, a program on this machine, and a window past its socket's cap: refused as before, nothing kept or run.
+    // Refused before any turn begins: the bus never says it, so the client that sent the line does.
+    expect(saidOnTheBus('turn.run', PICTURES_TOO_LARGE)).toBe(false);
     expect(await run({ images: [big], door: 'remote' })).toEqual(tooLarge);
     expect(await run({ images: [big] }, 'program')).toEqual(tooLarge);
     expect(await run({ images: [{ ...big, data: `iVBORw0KGgo${'A'.repeat(LOCAL_PICTURE_CHARS)}` }] }, 'window')).toEqual(tooLarge);

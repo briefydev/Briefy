@@ -7,7 +7,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { underHome } from '../core/repo.js';
+import { underHome } from '../core/repo.js'; import { NOT_A_PICTURE, PICTURES_NOT_KEPT, PICTURES_TOO_LARGE, TOO_MANY_PICTURES } from '../core/sent-refusals.js';
 import { LOCAL_PICTURE_CHARS } from '../browser/channel.js'; import { atWindow, type Who } from '../core/hello.js';
 import { err, ok, toError, type Result } from '../core/result.js';
 
@@ -25,7 +25,7 @@ export const SENT_NAME = /^\d+-sent-\d\.(?:jpg|png)$/u;
 
 type Sent = readonly { readonly mediaType: keyof typeof BEGINS; readonly data: string }[];
 /** Why a line's pictures are more than it carries, by count or by `cap` base64 characters together; null where they fit. */
-const tooMany = (images: Sent, cap: number): string | null => (images.length > SENT_PICTURES ? `a line carries at most ${String(SENT_PICTURES)} pictures` : images.reduce((n, i) => n + i.data.length, 0) > cap ? 'the pictures are too large to send together: send fewer, or smaller ones' : null);
+const tooMany = (images: Sent, cap: number): string | null => (images.length > SENT_PICTURES ? `${TOO_MANY_PICTURES} ${String(SENT_PICTURES)} pictures` : images.reduce((n, i) => n + i.data.length, 0) > cap ? PICTURES_TOO_LARGE : null);
 /** The cap on a line's pictures: a window of Briefy's on this machine sends over its own socket, any other over the relay. */
 export const pictureCap = (who: Who | undefined): number => (atWindow(who) ? LOCAL_PICTURE_CHARS : SENT_PICTURE_CHARS);
 /** The line with a mention for each picture kept, or why one was refused: nothing is kept unless all are pictures. */
@@ -36,7 +36,7 @@ export const withSentPictures = async (home: string, input: string, images: Sent
     const bytes = Buffer.from(image.data, 'base64');
     return starts(bytes, BEGINS[image.mediaType]) ? { bytes, name: `${String(now)}-sent-${String(i + 1)}.${image.mediaType === 'image/png' ? 'png' : 'jpg'}` } : null;
   });
-  if (files.some((f) => f === null)) return err('one of the pictures is not a JPEG or PNG image');
+  if (files.some((f) => f === null)) return err(NOT_A_PICTURE);
   const dir = join(home, 'drops');
   try {
     await mkdir(dir, { recursive: true });
@@ -46,6 +46,6 @@ export const withSentPictures = async (home: string, input: string, images: Sent
     // path names its owner. The daemon reads `~/` back wherever it reads a mention.
     return ok(`${input} ${kept.map((f) => `@${underHome(f.path, homedir())}`).join(' ')}`);
   } catch (cause) {
-    return err(`the pictures could not be kept: ${toError(cause).message}`);
+    return err(`${PICTURES_NOT_KEPT}: ${toError(cause).message}`);
   }
 };
