@@ -58,7 +58,7 @@ export type LookWords = z.infer<typeof look>;
  *  were read and hold a payment field. A document's mirror says what it can
  *  see, and an element it could not read pays; the daemon adds what its frames hold (`frames.ts merged`), and a frame
  *  nothing could read counts as one that pays, unless it is a browser extension's own page. */
-const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional(), plain: z.literal(true).optional(), /** It stands in what is open over the page. */ onTop: z.literal(true).optional() });
+const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), uncut: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional(), plain: z.literal(true).optional(), /** It stands in what is open over the page. */ onTop: z.literal(true).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;
 

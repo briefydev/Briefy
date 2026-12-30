@@ -142,11 +142,12 @@ export const paysOf = (steps: readonly PlanStep[], at: number, look: Look): bool
  *  the same where exactly one has its role and name. */
 export const landsSame = (steps: readonly PlanStep[], at: number, { was, now }: { readonly was: Look; readonly now: Look }): boolean => {
   if (was.where !== now.where || paysOf(steps, at, was) !== paysOf(steps, at, now)) return false;
-  const said = (line: string): string => JSON.stringify(elementOf(line));
-  const named = targetLines(steps, at, was).map(said), hit = targetLines(steps, at, now).map(said);
+  // A cut name or value is told apart by its whole words' digest, where the look carries one.
+  const said = (look: Look) => (line: string): string => JSON.stringify({ ...elementOf(line), uncut: look.kept.refs.find((r) => r.ref === refOfLine(line))?.uncut });
+  const named = targetLines(steps, at, was).map(said(was)), hit = targetLines(steps, at, now).map(said(now));
   if (hit.length > 0 || named.length === 0) return named.join() === hit.join();
-  const rows = [...now.kept.lines, ...unlisted(now)].map(said);
-  return named.every((el) => el !== said('') && rows.filter((l) => l === el).length === 1);
+  const rows = [...now.kept.lines, ...unlisted(now)].map(said(now)), none = said(now)('');
+  return named.every((el) => el !== none && rows.filter((l) => l === el).length === 1);
 };
 
 /** Whether a step is read before it runs: a press its model declared to remove something, on any page, and — off this

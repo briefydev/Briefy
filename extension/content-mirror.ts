@@ -140,8 +140,8 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   /** The accessible name, short form: what a person would call the element. */
   /** What a cut name's "…" stands for, by code point (a lone half of a split pair is one), said beside the name and never
    *  in it: a kept flow matches the name as it is. */
-  const cutBy = new WeakMap<Element, number>(), valueCutBy = new WeakMap<Element, number>(), pastMax = (s: string, max = NAME_MAX): number => (s.length <= max ? 0 : Array.from(s.slice(max - 1)).length);
-  const accessibleName = (el: Element): string => { const own = authorName(el) || collapse(labelOf(el)) || collapse(ownText(el)) || collapse(el.querySelector('img[alt]')?.getAttribute('alt') ?? '') || collapse(el.getAttribute('title') ?? ''); cutBy.set(el, pastMax(own)); return cut(own, NAME_MAX); };
+  const cutBy = new WeakMap<Element, number>(), valueCutBy = new WeakMap<Element, number>(), wholeBy = new WeakMap<Element, string>(), valueWholeBy = new WeakMap<Element, string>(), pastMax = (s: string, max = NAME_MAX): number => (s.length <= max ? 0 : Array.from(s.slice(max - 1)).length);
+  const accessibleName = (el: Element): string => { const own = authorName(el) || collapse(labelOf(el)) || collapse(ownText(el)) || collapse(el.querySelector('img[alt]')?.getAttribute('alt') ?? '') || collapse(el.getAttribute('title') ?? ''); cutBy.set(el, pastMax(own)); wholeBy.set(el, own.length > NAME_MAX ? cut(own, GUARD_CHARS) : ''); return cut(own, NAME_MAX); };
   const cutSaid = (el: Element, by = cutBy): string => { const n = by.get(el) ?? 0; return n === 0 ? '' : ` (+${String(n)} characters)`; };
   /** One key of something another script handed over — a mark's answer, a message on the window — never trusted. */
   const got = (v: unknown, k: string): unknown => (typeof v === 'object' && v !== null ? Reflect.get(v, k) : undefined);
@@ -167,7 +167,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   /** The name and where it came from: the page's own, else what the app's code left (T6 row 2), else ''. */
   const namedOf = (el: Element): Pick<Ref, 'name' | 'nameFrom'> => {
     const words = plain.said(el)?.words, own = words ?? accessibleName(el);
-    if (words !== undefined) cutBy.delete(el);
+    if (words !== undefined) { cutBy.delete(el); wholeBy.delete(el); }
     if (own !== '' || words !== undefined) return { name: own };
     const code = looker()?.codeNameOf(el) ?? '';
     return code === '' ? { name: '' } : { name: code, nameFrom: 'code' };
@@ -183,7 +183,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     return (el instanceof HTMLInputElement && el.type === 'password') || el.value === '' ? undefined : el.value;
   };
   // Counted only where a value is shown, so a hidden one leaves no count behind.
-  const valueOf = (el: Element): string | undefined => { const held = heldOf(el); valueCutBy.set(el, held === undefined ? 0 : pastMax(held, VALUE_MAX)); return held === undefined ? undefined : cut(held, VALUE_MAX); };
+  const valueOf = (el: Element): string | undefined => { const held = heldOf(el); valueCutBy.set(el, held === undefined ? 0 : pastMax(held, VALUE_MAX)); valueWholeBy.set(el, held !== undefined && held.length > VALUE_MAX ? cut(held, GUARD_CHARS) : ''); return held === undefined ? undefined : cut(held, VALUE_MAX); };
   const isDisabled = (el: Element): boolean => ((el instanceof HTMLButtonElement || isField(el)) && el.disabled) || el.getAttribute('aria-disabled') === 'true';
   const stateOf = (el: Element): Pick<Ref, 'value' | 'checked' | 'disabled'> => { const value = valueOf(el); return { ...(value === undefined ? {} : { value }), ...(isTick(el) ? { checked: el.checked } : {}), ...(isDisabled(el) ? { disabled: true } : {}) }; };
   /** The look as words on the line: colour and kind, the place, the nearest text. */
@@ -218,12 +218,16 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     const c = el.closest(AROUND);
     return c === null ? '' : cut(collapse(tree.texts(c).filter((n) => n.parentElement?.isContentEditable !== true).map((n) => n.nodeValue ?? '').join(' ')), GUARD_CHARS);
   };
-  const guardOf = (el: Element, r: Pick<Ref, 'role' | 'name' | 'value' | 'checked' | 'disabled'>): Guard => ({ role: r.role, name: r.name, value: r.value ?? '', checked: r.checked === undefined ? '' : r.checked ? 'yes' : 'no', disabled: r.disabled === true ? 'yes' : 'no', expanded: el.getAttribute('aria-expanded') ?? '', href: el.getAttribute('href') ?? '', around: aroundOf(el) });
+  /** A cut name's and a shown value's whole words, only where they were cut: a change past the cut is a change too. */
+  const uncutOf = (el: Element): Guard => { const name = wholeBy.get(el) ?? '', value = valueWholeBy.get(el) ?? ''; return { ...(name === '' ? {} : { nameWhole: name }), ...(value === '' ? {} : { valueWhole: value }) }; };
+  const guardOf = (el: Element, r: Pick<Ref, 'role' | 'name' | 'value' | 'checked' | 'disabled'>): Guard => ({ role: r.role, name: r.name, value: r.value ?? '', checked: r.checked === undefined ? '' : r.checked ? 'yes' : 'no', disabled: r.disabled === true ? 'yes' : 'no', expanded: el.getAttribute('aria-expanded') ?? '', href: el.getAttribute('href') ?? '', around: aroundOf(el), ...uncutOf(el) });
   const hashOf = (g: Guard): string => {
     let h = FNV_OFFSET;
     for (const ch of Object.values(g).join('\u001f')) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), FNV_PRIME) >>> 0;
     return h.toString(RADIX);
   };
+  /** The whole words' digest on the wire (`protocol.ts` `uncut`), for a check made on the daemon's side. */
+  const uncutSaid = (g: Guard): { readonly uncut?: string } => (g['nameWhole'] === undefined && g['valueWhole'] === undefined ? {} : { uncut: hashOf({ name: g['nameWhole'] ?? '', value: g['valueWhole'] ?? '' }) });
   const GUARDS = '__briefyGuards';
   const fields = new WeakMap<Element, Guard>();
   /** One element as the mirror lists it: its ref, role, name, box, path, state — its look (T6), its guard (T46),
@@ -234,7 +238,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     const base = { ref: refOf(el), role: roleOf(el), ...named, box: el.matches(FRAME) ? innerBox(el) : boxOf(el), path: pathOf(el), ...stateOf(el) };
     const guard = guardOf(el, base);
     fields.set(el, guard);
-    return { ...base, ...(words ? { plain: true } : {}), ...(look === undefined ? {} : { look }), guard: hashOf(guard), ...(frame === 0 ? {} : { frame }), ...(inside === undefined ? {} : { holds: inside }) };
+    return { ...base, ...(words ? { plain: true } : {}), ...(look === undefined ? {} : { look }), guard: hashOf(guard), ...uncutSaid(guard), ...(frame === 0 ? {} : { frame }), ...(inside === undefined ? {} : { holds: inside }) };
   };
   const rowOf = (el: Element, { onTop }: { readonly onTop: boolean }): Row => (isStructural(el) ? { entry: null, line: `${roleOf(el)} "${nameOf(el)}"${cutSaid(el)}` } : { entry: { ...entryOf(el), ...(onTop ? { onTop } : {}) }, el });
   /** Advertise selection only where the observed control identifies a supported popup. */

@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ANSWER_MS, NUMBERS, type Fact } from './protocol.js';
+import { ANSWER_MS, NUMBERS, type Fact, type Ref, type Step } from './protocol.js';
 import { BY_ID, fullList, LONG_NAMED, modelList, scriptedClient, TWINS, type ScriptedClient } from '../clients/panel-fixture.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -1044,6 +1044,30 @@ const openedFixture = async (s: Parameters<typeof tabRead>[0], chrome: Parameter
 const NAME_MAX = 60;
 const LONG_NAME = 'Read the full terms of the yearly subscription agreement, the renewal rules and the refund policy before you continue';
 const FULL_NAME = 'x'.repeat(NAME_MAX);
+/** A change past the cut is a change: the whole words are held where a name or a shown value was cut, never a hidden
+ *  one's. A control changed only past its cut is refused by its ref; one that fits, unchanged, is pressed. */
+const pastTheCut = async (tab: Driven, chrome: Parameters<typeof evaluate>[0], page: Parameters<typeof evaluate>[1], cutName: string): Promise<void> => {
+  await evaluate(chrome, page, `document.querySelector('[aria-label="Long note"]').value = '${'v'.repeat(100)}'`);
+  const read = await tab.look();
+  if (!read.ok) throw new Error(read.error);
+  const refOf = (look: FullLook, name: string, role: string): Ref => {
+    const r = look.kept.refs.find((x) => x.role === role && x.name === name);
+    if (r === undefined) throw new Error(`no ${role} "${name}"`);
+    return r;
+  };
+  const [long, note, full, secret] = [refOf(read.value, cutName, 'button'), refOf(read.value, 'Long note', 'textbox'), refOf(read.value, FULL_NAME, 'button'), refOf(read.value, 'Secret', 'textbox')];
+  expect([long.uncut !== undefined, note.uncut !== undefined, full.uncut, secret.uncut]).toEqual([true, true, undefined, undefined]);
+  await evaluate(chrome, page, `document.querySelector('[aria-label="Secret"]').value = 'q'.repeat(100); document.querySelector('#long').textContent = '${LONG_NAME.slice(0, -1)}X'; document.querySelector('[aria-label="Long note"]').value = '${'v'.repeat(99)}X'`);
+  const again = await tab.look();
+  if (!again.ok) throw new Error(again.error);
+  expect(refOf(again.value, 'Secret', 'textbox').guard).toBe(secret.guard);
+  const byRef = async (step: Step): Promise<string> => ranError(await tab.run([step], read.value));
+  const refused = [await byRef({ step: 'click', ref: long.ref }), await byRef({ step: 'type', ref: note.ref, text: 'w' })];
+  expect([refused.map((e) => /nameWhole|valueWhole/u.exec(e)?.[0]), await evaluate(chrome, page, 'window.counts.clicks')]).toEqual([['nameWhole', 'valueWhole'], 1]);
+  expect([await byRef({ step: 'click', ref: full.ref }), await evaluate(chrome, page, 'window.counts.clicks')]).toEqual(['', 2]);
+};
+
+
 const cutNamesPage = fixturePage('Cut names', `<main><button id="long">${LONG_NAME}</button><button id="full">${FULL_NAME}</button>`
   + `<textarea aria-label="Long note">${'v'.repeat(100)}</textarea><textarea aria-label="Full note">${FULL_NAME}</textarea>`
   + `<select aria-label="Plan"><option>${LONG_NAME}</option></select><input type="password" aria-label="Secret" value="${'p'.repeat(100)}"></main>`,
@@ -1177,6 +1201,7 @@ onHost('descendant names preserve content order, composed children and stale-cli
         const typed = await tab.run([{ step: 'type', ref: note, text: 'w' }], initial.value);
         expect(ranError(typed)).toBe('');
         expect(typed).toMatchObject({ ok: true, value: { done: 1 } });
+        await pastTheCut(tab, chrome, page, cutName);
         return held([['a cut name read as before with its count, and pressed by it; a cut value counted, a hidden one not', true]]);
       } finally { tab.close(); }
     }],
