@@ -77,9 +77,14 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
     if (state === 'closed') closed.add(tabId);
     return state;
   };
+  /** What the debugger's question attached is let go of where the tab was let go of meanwhile: nobody else would. */
+  const released = async (tabId: number, state: State): Promise<State> => {
+    if (free.has(tabId) && state !== 'closed') await brief({ type: 'press', tabId });
+    return state;
+  };
   /** What became of a page that may be frozen. Two calls on one tab share it. */
   const thawed = (tabId: number): Promise<State> => {
-    const now = under.get(tabId) ?? thaw(tabId).finally(() => { under.delete(tabId); });
+    const now = under.get(tabId) ?? thaw(tabId).then((state) => released(tabId, state)).finally(() => { under.delete(tabId); });
     under.set(tabId, now);
     return now;
   };
@@ -109,7 +114,6 @@ export const thawing = (ask: OwnChrome['ask']): OwnChrome['ask'] => {
     const got = await counted(tabId, go);
     if (!isSilent(got)) return got;
     const state = await thawed(tabId), why = WORDS[state];
-    if (free.has(tabId) && state !== 'closed') await brief({ type: 'press', tabId });
     if (onlyReads(call) && (state === 'ended' || state === 'unboxed')) return go();
     return why === undefined ? got : err(why);
   };
