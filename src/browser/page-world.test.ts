@@ -520,6 +520,24 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       expect(await panel.read(keyIn('Enter'))).toBe('');
       expect(await untilMs(() => chat.calls.some((c) => c.method === 'chat.clear'), SETTLE_MS)).not.toBeNull();
       expect(chat.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
+      // In a line that wraps, the arrow moves inside it first: it walks only from the row drawn first.
+      const long = Array.from({ length: 30 }, (_, i) => `word${String(i)}`).join(' ');
+      chat.emit({ type: 'turn.started', turnId: 'k4', kind: 'chat', input: 'short', ...fromDaemon });
+      chat.emit(turnDone('k4'));
+      chat.emit({ type: 'turn.started', turnId: 'k5', kind: 'chat', input: long, ...fromDaemon });
+      chat.emit(turnDone('k5'));
+      await panel.until(`[...document.querySelectorAll('.line.you')].some((l) => l.textContent.includes(${JSON.stringify(long)}))`);
+      expect(await panel.read(keyIn('ArrowUp'))).toBe(long);
+      expect(await panel.read(`(() => { const field = document.querySelector('#input'), style = getComputedStyle(field); return Math.round((field.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight)); })()`)).toBeGreaterThanOrEqual(2);
+      const caretAt = (at: number): string => `document.querySelector('#input').setSelectionRange(${String(at)}, ${String(at)})`;
+      expect(await panel.read(keyIn('ArrowUp'))).toBe(long);
+      await panel.read(caretAt(long.length - 2));
+      expect(await panel.read(keyIn('ArrowUp'))).toBe(long);
+      await panel.read(caretAt(3));
+      expect(await panel.read(keyIn('ArrowUp'))).toBe('short');
+      expect(await panel.read(keyIn('ArrowDown'))).toBe(long);
+      await panel.read(caretAt(0));
+      expect(await panel.read(keyIn('ArrowUp'))).toBe('short');
       await panel.close();
       front = ok(daemon.client);
       return held([['the panel\'s keys clear, stop and walk the lines typed as the terminal\'s do', true]]);
