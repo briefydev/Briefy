@@ -10,7 +10,7 @@ import { secretsKnown } from '../providers/keys.js';
 import type { ToolAnswer } from '../providers/types.js';
 import { drawOpened } from '../providers/tool-pictures.js';
 import type { Registry } from '../tools/registry.js';
-import { atPlan, calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
+import { alwaysWord, atPlan, calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
 import { cardRefused, KILLED_BY_YOU } from '../core/words.js';
 import { cutHolds } from './merge-wait.js';
@@ -83,7 +83,7 @@ const asks = async (tool: Tool, input: unknown, ctx: ToolContext, options: reado
 const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: string): Promise<string> => {
   const now = Date.now(), covers = { repo: ctx.repo, tool: tool.name, target }, given = ctx.store.matchGrant({ ...covers, now });
   if (given.ok && given.value !== null) return 'y';
-  const always = tool.alwaysSaid ?? 'always', answer = await asks(tool, input, ctx, ['allow', 'deny', always]);
+  const always = alwaysWord(tool), answer = await asks(tool, input, ctx, ['allow', 'deny', always]);
   // The bare word typed at the card is that answer too.
   if (answer !== always && answer !== 'always') return answer;
   ctx.store.grant({ ...covers, createdAt: now, expiresAt: now + GRANT.ttlMs, source: 'chat' });

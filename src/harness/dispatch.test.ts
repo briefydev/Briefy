@@ -217,6 +217,17 @@ describe('askingPermits', () => {
     base.store.close();
   });
 
+  it('says what each answer of an "always" card does: the call once, nothing, or a grant until the week is out', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T12:00:00.000Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const extras: unknown[] = [];
+    const base = toolCtx(), ctx = { ...base, ask: (_text: string, _options: readonly string[], extra?: unknown) => { extras.push(extra); return Promise.resolve('deny'); } };
+    const tool = defineTool({ name: 'other', description: '', schema: z.object({ name: z.string() }), permission: 'outward', cost: 'free', always: (i) => i.name, handler: () => Promise.resolve(toolOk(null)) });
+    await askingPermits(tool, { name: 'mcp__docs__create' }, ctx);
+    expect(extras).toEqual([expect.objectContaining({ effects: { allow: { does: 'once' }, deny: { does: 'none' }, always: { does: 'lasting', until: '2027-01-06T12:00:00.000Z' } } })]);
+    base.store.close();
+  });
+
   it('runs an undoable edit unasked at auto-edits, cards it at manual and when nobody typed, and refuses it at plan', async () => {
     const edit: UndoableEdit = { ...on('write'), undoable: () => true };
     const asked: string[] = [];

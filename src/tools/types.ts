@@ -27,6 +27,8 @@ import type { SuggestMode } from '../harness/suggest-mode.js';
 import type { Profile } from '../harness/modes.js';
 import type { ShadowStatus } from '../harness/shadow.js';
 import type { EventBus, TellBy, TurnKind } from '../core/events.js';
+import type { AnswerEffects } from '../core/card-effects.js';
+import { GRANT } from '../core/budgets.js';
 import type { Door } from '../core/relay.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Size } from '../core/cell.js';
@@ -369,10 +371,17 @@ export const atPlan = (ctx: Pick<ToolContext, 'tasks'>, words: string): string =
 const BY_PHONE: ReadonlySet<string> = new Set(['shell', 'edit', 'edit_file', 'read_file', 'git', 'github', 'other']);
 /** The rest of a card's ask where its call shows something (`ToolDef.shown`) or a phone may answer it: nothing more is passed
  *  where neither holds. */
-export const shownOn = (tool: Pick<Tool, 'name' | 'shownOf'>, raw: unknown): readonly [] | readonly [{ readonly input?: unknown; readonly whole?: () => unknown }] => {
-  const shown = tool.shownOf?.(raw), whole = BY_PHONE.has(tool.name);
-  return shown === undefined && !whole ? [] : [{ ...(shown === undefined ? {} : { input: shown }), ...(whole ? { whole: () => raw } : {}) }];
+export const shownOn = (tool: Pick<Tool, 'name' | 'shownOf' | 'alwaysOf' | 'alwaysSaid'>, raw: unknown): readonly [] | readonly [{ readonly input?: unknown; readonly whole?: () => unknown; readonly effects?: AnswerEffects }] => {
+  const shown = tool.shownOf?.(raw), whole = BY_PHONE.has(tool.name), effects = effectsOf(tool, raw);
+  return shown === undefined && !whole && effects === undefined ? [] : [{ ...(shown === undefined ? {} : { input: shown }), ...(whole ? { whole: () => raw } : {}), ...(effects === undefined ? {} : { effects }) }];
 };
+/** The word a card's lasting answer is offered as. */
+export const alwaysWord = (tool: Pick<Tool, 'alwaysSaid'>): string => tool.alwaysSaid ?? 'always';
+/** What each answer of a card that offers "always" does: the call once, nothing, or a grant kept for `GRANT.ttlMs`. */
+function effectsOf(tool: Pick<Tool, 'alwaysOf' | 'alwaysSaid'>, raw: unknown): AnswerEffects | undefined {
+  if ((tool.alwaysOf?.(raw) ?? null) === null) return undefined;
+  return { allow: { does: 'once' }, deny: { does: 'none' }, [alwaysWord(tool)]: { does: 'lasting', until: new Date(Date.now() + GRANT.ttlMs).toISOString() } };
+}
 
 export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool => ({
   name: def.name,

@@ -8,6 +8,7 @@ import { phonesKept, type KeptPhone } from '../core/phones-kept.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { answerParams } from '../core/rpc.js';
 import { isObject } from '../core/schema.js';
+import type { AnswerEffects } from '../core/card-effects.js';
 import { newSealKey } from '../core/seal.js';
 import type { Asker } from '../harness/ask.js';
 import { seenText } from '../core/seen-text.js';
@@ -15,7 +16,7 @@ import type { SecretStore } from '../memory/store-secrets.js';
 import { riskOf } from '../ui/forms.js';
 
 export type Card = ReturnType<Asker['pending']>[number];
-export type WholeCard = { readonly text: string; readonly options: readonly string[]; readonly kind: string; readonly several?: true };
+export type WholeCard = { readonly text: string; readonly options: readonly string[]; readonly kind: string; readonly several?: true; readonly effects?: AnswerEffects };
 
 /** What a sealed answer carries through the relay, with room for the box around it. */
 const WHOLE_BYTES = 700_000;
@@ -56,7 +57,8 @@ export const wholeCard = (phone: KeptPhone, c: Card): Result<WholeCard, string> 
   if (c.at === undefined || c.at <= phone.at) return err(`${HERE_ONLY}: it was raised before this phone was registered`);
   const text = textOf(c);
   if (new TextEncoder().encode(JSON.stringify(text)).length > WHOLE_BYTES) return err(`${HERE_ONLY}: it is too long to be shown whole on a phone`);
-  return ok({ text, options: offered(c), kind: c.kind ?? '', ...(c.several === true ? { several: true } : {}) });
+  const options = offered(c), effects = Object.fromEntries(options.flatMap((o) => { const does = c.effects?.[o]; return does === undefined ? [] : [[o, does]]; }));
+  return ok({ text, options, kind: c.kind ?? '', ...(c.several === true ? { several: true } : {}), ...(Object.keys(effects).length === 0 ? {} : { effects }) });
 };
 
 /** Each card's own number, made as a phone first reads it and gone with the card. */
