@@ -43,10 +43,11 @@ const factEvent = (f: Fact): readonly ActEvent[] => {
   if (f.kind === 'download' && f.data.state === 'done') return [{ kind: 'download', name: f.data.name, ...(f.data.path === undefined ? {} : { path: f.data.path }) }];
   return [];
 };
-/** A file that has not arrived: started and not done, or failed. */
-const fileNotes = (facts: readonly Fact[]): readonly string[] => {
-  const last = new Map(facts.flatMap((f) => (f.kind === 'download' ? [[f.data.name, f.data.state] as const] : [])));
-  return [...last].flatMap(([name, state]) => (state === 'done' ? [] : [state === 'failed' ? `the download of ${name} failed` : `${name} is still being saved`]));
+/** A file that has not arrived: started and not done, or failed. One download is one address, which each of its facts
+ *  carries; its name can change between them, as the browser may name the file only once it decides where it goes. */
+export const fileNotes = (facts: readonly Fact[]): readonly string[] => {
+  const last = new Map(facts.flatMap((f) => (f.kind === 'download' ? [[f.data.url, f.data] as const] : [])));
+  return [...last.values()].flatMap(({ name, state }) => (state === 'done' ? [] : [state === 'failed' ? `the download of ${name} failed` : `${name} is still being saved`]));
 };
 
 /** What each ref a step may name means: what it meant on the basis, with what its press pays with now. */

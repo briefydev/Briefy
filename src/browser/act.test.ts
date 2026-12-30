@@ -4,9 +4,9 @@ import { outcomes } from '../drive/fixture.js';
 import type { ActStep, Acted, FullLook } from '../drive/hands.js';
 import type { RunStep } from '../drive/plan.js';
 import type { Reading } from '../drive/acts.js';
-import { tabActs, type ActDeps } from './act.js';
+import { fileNotes, tabActs, type ActDeps } from './act.js';
 import { UNSENT } from './older.js';
-import type { Answer, Ref } from './protocol.js';
+import type { Answer, Fact, Ref } from './protocol.js';
 
 type RunAnswer = Extract<Answer, { of: 'run' }>;
 /** A page as a test writes it: its lines, one ref each, and what its document is. */
@@ -193,5 +193,19 @@ describe('a batch of acts', () => {
     expect(await noteOf(shown('42'), typing('', { secret: 'password' }), shown('80 to 100')) ?? '').not.toContain('as typed');
     expect(await noteOf(shown('42'), typing('7'), shown()) ?? '').not.toMatch(/7|as typed/u);
     expect((await acted(shown('42'), [press('Save')])).did.receipts[0]?.note ?? '').not.toContain('as typed');
+  });
+});
+
+describe('the files a step saves', () => {
+  const file = (url: string, name: string, state: 'started' | 'done' | 'failed'): Fact => ({ kind: 'download', data: { url, name, state, ...(state === 'done' ? { path: `/Downloads/${name}` } : {}) } });
+  it('takes a download by its address, named by its last fact', () => {
+    expect(fileNotes([file('https://a.test/export?id=42', 'export?id=42', 'started'), file('https://a.test/export?id=42', 'report.pdf', 'done')])).toEqual([]);
+    expect(fileNotes([file('https://a.test/export?id=42', 'export?id=42', 'started')])).toEqual(['export?id=42 is still being saved']);
+    expect(fileNotes([file('https://a.test/x', 'x', 'started'), file('https://a.test/y', 'y.csv', 'failed'), file('https://a.test/x', 'x.pdf', 'done')])).toEqual(['the download of y.csv failed']);
+  });
+
+  it('keeps apart two downloads of one name from two addresses', () => {
+    expect(fileNotes([file('https://a.test/1', 'report.pdf', 'done'), file('https://b.test/2', 'report.pdf', 'started')])).toEqual(['report.pdf is still being saved']);
+    expect(fileNotes([file('https://b.test/2', 'report.pdf', 'started'), file('https://a.test/1', 'report.pdf', 'done')])).toEqual(['report.pdf is still being saved']);
   });
 });
