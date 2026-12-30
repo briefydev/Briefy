@@ -132,14 +132,26 @@ const restlessOf = (basis: FullLook, first: Reading): Restless => {
 /** Whether all that differs between two reads is what the page moved before the act too. */
 const isOwn = (restless: Restless, a: Reading, b: Reading, moved: Moved): boolean => restless !== null && moved !== 'place' && isSamePage(a, b) && rowsChanged(a, b).every((l) => restless.rows.has(rowOf(l)));
 const MOVES = 'the page moves by itself';
+/** A value as much as a note shows of it, in quotes, and what of it was cut. */
+const shownOf = (value: string): { readonly quoted: string; readonly cut: string } => {
+  const kept = fit(value, VALUE_CHARS);
+  return { quoted: `"${kept.text}"`, cut: kept.left === 0 ? '' : ` (the first ${String(kept.text.length)} of ${String(value.length)} characters)` };
+};
+/** What a step typed, where its words are its own (a kept secret's are filled on the wire and never said), said where the
+ *  field holds something else, as a page that rewrites a value leaves it. */
+const otherThanTyped = (s: ActStep, held: string): string => {
+  if (s.step !== 'type' || s.secret !== undefined || s.text === held) return '';
+  const typed = shownOf(s.text);
+  return `, not ${typed.quoted}${typed.cut} as typed`;
+};
 /** What the field or slider an act was on holds after it: what the act was for is often that. */
 const valueNote = (s: ActStep, { look }: Reading): readonly string[] => {
   const ref = aimsOf(s)[0]?.ref, field = look.fields.find((f) => f.ref === ref && f.value !== undefined);
   if (ref === undefined || field?.value === undefined) return [];
   const box = look.kept.refs.find((r) => r.ref === ref)?.box;
   const at = s.step !== 'drag' || box === undefined ? '' : `, and it stands at x ${String(Math.round(box.x + box.w / HALF))}, y ${String(Math.round(box.y + box.h / HALF))}`;
-  const held = fit(field.value, VALUE_CHARS), cut = held.left === 0 ? '' : ` (the first ${String(held.text.length)} of ${String(field.value.length)} characters)`;
-  return [`its value is "${held.text}" now${cut}${at}`];
+  const held = shownOf(field.value);
+  return [`its value is ${held.quoted} now${held.cut}${otherThanTyped(s, field.value)}${at}`];
 };
 
 /** Everything but the run's own failure: what the act did, as the page shows it. */

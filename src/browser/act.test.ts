@@ -12,14 +12,16 @@ type RunAnswer = Extract<Answer, { of: 'run' }>;
 /** A page as a test writes it: its lines, one ref each, and what its document is. */
 type Page = { readonly lines: readonly string[]; readonly url?: string; readonly doc?: string | null; readonly load?: string; readonly pays?: string; readonly moved?: 'place' | 'content'; readonly values?: Readonly<Record<string, string>>; /** How many of its rows there is room for. */ readonly room?: number };
 
-const NAMES = ['Save', 'Delete', 'chart', 'Saved', 'Moved', 'Delete copy', 'Welcome', 'Clock'];
+const NAMES = ['Save', 'Delete', 'chart', 'Saved', 'Moved', 'Delete copy', 'Welcome', 'Clock', 'Upper'];
 const numbered = (name: string): string => `e${String(NAMES.indexOf(name) + 1)}`;
-const refOf = (name: string): Ref => ({ ref: numbered(name), role: name === 'chart' ? 'canvas' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
+/** The one field: a page's other rows are buttons, whose values a look lists as no field's. */
+const FIELD = 'Upper';
+const refOf = (name: string): Ref => ({ ref: numbered(name), role: name === 'chart' ? 'canvas' : name === FIELD ? 'textbox' : 'button', name, box: { x: 0, y: 0, w: 10, h: 10 } });
 const readingOf = ({ lines, url = 'https://example.test/', doc = 'one', load, pays, moved, values = {}, room = lines.length }: Page): Reading => {
   // Scripts that start again in a page number its rows anew.
   const refs = lines.map((l) => ({ ...refOf(l), ref: load !== undefined && doc === 'two' ? `${numbered(l)}0` : numbered(l), ...(l === pays ? { pays: true as const } : {}) }));
   const rows = refs.map((r) => `${r.role} "${r.name}" [${r.ref}]${values[r.name] === undefined ? '' : ` = "${values[r.name] ?? ''}"`}`);
-  const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs: refs.slice(0, room), lines: [...rows.slice(0, room), ...(room < rows.length ? [`+${String(rows.length - room)} more`] : [])], fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: [] };
+  const look: FullLook = { kept: { tabId: 1, route: 0, routes: {}, refs: refs.slice(0, room), lines: [...rows.slice(0, room), ...(room < rows.length ? [`+${String(rows.length - room)} more`] : [])], fingerprint: '' }, diff: [], text: '', title: '', where: url, all: rows, fields: refs.flatMap((r) => (r.role === 'textbox' && values[r.name] !== undefined ? [{ ref: r.ref, role: r.role, name: r.name, value: values[r.name] ?? '' }] : [])) };
   return { look, tabId: 1, document: doc ?? undefined, load, moved };
 };
 const RAN: RunAnswer = { of: 'run', done: 1, error: '', facts: [] };
@@ -177,5 +179,19 @@ describe('a batch of acts', () => {
   it('answers a dialog written after no act without sending it', async () => {
     const { did, sent } = await acted(START, [{ step: 'dialog', answer: 'accept' }]);
     expect([outcomes(did), sent.length]).toEqual([['failed'], 0]);
+  });
+
+  it('says a field holds other than what was typed, and never a kept secret or a value the field does not show', async () => {
+    // As a site that turns an upper bound into a range does: the runner types once, and the page rewrites what it took.
+    const shown = (value?: string): Page => ({ lines: [...START.lines, FIELD], ...(value === undefined ? {} : { values: { [FIELD]: value } }) });
+    const typing = (text: string, o: { readonly secret?: 'password' } = {}): ActStep => ({ step: 'type', ref: numbered(FIELD), text, ...o });
+    const noteOf = async (before: Page, step: ActStep, after: Page): Promise<string | undefined> => (await acted(before, [step], { does: [[after, RAN]] })).did.receipts[0]?.note;
+    expect(await noteOf(shown(), typing('100'), shown('80 to 100'))).toBe('its value is "80 to 100" now, not "100" as typed');
+    expect(await noteOf(shown('80 to 100'), typing('42'), shown('42'))).toBe('its value is "42" now');
+    const long = `${'b'.repeat(75)}100`;
+    expect(await noteOf(shown('42'), typing(long), shown(`80 to ${long}`))).toBe(`its value is "80 to ${'b'.repeat(54)}" now (the first 60 of 84 characters), not "${'b'.repeat(60)}" (the first 60 of 78 characters) as typed`);
+    expect(await noteOf(shown('42'), typing('', { secret: 'password' }), shown('80 to 100')) ?? '').not.toContain('as typed');
+    expect(await noteOf(shown('42'), typing('7'), shown()) ?? '').not.toMatch(/7|as typed/u);
+    expect((await acted(shown('42'), [press('Save')])).did.receipts[0]?.note ?? '').not.toContain('as typed');
   });
 });
