@@ -73,6 +73,15 @@ describe('the flow cache (T8)', () => {
     expect(keptStep({ step: 'click', ref: 'e2' }, pathless, pathless).print).toEqual({ text: 'Add', path: '' });
   });
 
+  it('keeps a print for a step by its words only where exactly one row has that name, case aside', () => {
+    const add = { step: 'click', role: 'button', name: 'Add' } as const;
+    const row = (ref: string, name: string, path: string): Ref => ({ ref, role: 'button', name, box: { x: 0, y: 0, w: 1, h: 1 }, path });
+    const printOn = (...rows: Ref[]): unknown => keptStep(add, written, look(rows.map((r) => `button "${r.name}" [${r.ref}]`), rows));
+    expect(printOn(row('e1', 'Add', 'main>button'), row('e2', 'Add', 'footer>button'))).toEqual({ step: add, print: null });
+    expect(printOn(row('e1', 'Add item', 'main>button'))).toEqual({ step: add, print: null });
+    expect(printOn(row('e1', 'ADD', 'main>button'))).toEqual({ step: add, print: { text: 'ADD', path: 'main>button' } });
+  });
+
   it('tells the same steps and the same prints from moved ones', () => {
     expect(sameSteps(flow.steps, [...flow.steps])).toBe(true);
     expect(sameSteps(flow.steps, [{ step: 'click', role: 'button', name: 'Add' }])).toBe(false);

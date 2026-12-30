@@ -83,10 +83,11 @@ export const findsAgain = (s: PlanStep): boolean => {
 /** A kept flow with a step that cannot find its element again is run by nobody: its goal is planned once more. */
 const runnable = (kept: Kept): Kept | null => (kept.steps.every(findsAgain) ? kept : null);
 
+/** The one row of that role whose name is the words, case aside, as the runner finds it; none where two fit. */
 const found = (refs: readonly Ref[], role: string, name: string): Ref | undefined => {
   const want = name.toLowerCase();
-  const among = refs.filter((r) => (role === '' ? r.plain !== true : r.role === role));
-  return among.find((r) => r.name.toLowerCase() === want) ?? among.find((r) => r.name.toLowerCase().includes(want));
+  const [one, other] = refs.filter((r) => (role === '' ? r.plain !== true : r.role === role) && r.name.toLowerCase() === want);
+  return other === undefined ? one : undefined;
 };
 
 /** The element a step names, as the tree lists it: by its ref in the tree the plan was written on, else by
