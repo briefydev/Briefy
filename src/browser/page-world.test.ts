@@ -23,6 +23,7 @@ import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import type { Client } from '../ui/client.js';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { fileNotes } from './act.js';
 import { openTab, type Driven } from './execute.js';
 import { readPage } from './read.js';
 import { ORDINARY_PAGES } from './payment-fixture.js';
@@ -258,6 +259,10 @@ onHost('the extension reads an article whole, says what a replay left out, and d
       await saves(inWork, 'long', 1000);
       expect(await untilMs(() => heard.some((h) => h.fact.kind === 'download' && h.fact.data.state === 'done'), SETTLE_MS)).not.toBeNull();
       expect(downloads()).toEqual(['true /long']);
+      // The browser names the file only once it knows where it goes: one download, two names, and its note goes by the address.
+      const files = heard.flatMap((h) => (h.fact.kind === 'download' ? [h.fact] : []));
+      expect(files.map((d) => [d.data.state, d.data.name])).toEqual([['started', 'long'], ['done', 'long.txt']]);
+      expect(fileNotes(files)).toEqual([]);
 
       // Once it is over: nothing of what the user does in that tab, until Briefy works there again.
       expect(await s.link().ask({ type: 'press', tabId })).toMatchObject({ ok: true });
