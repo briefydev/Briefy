@@ -30,7 +30,8 @@ describe('two sessions compared (T7)', () => {
   it('reads a console line recorded before its count was sent as the same line replayed with it', () => {
     const logged = (data: object): Session => { const events = [...browsed()]; events.splice(3, 0, factEvent({ kind: 'console', data: { level: 'error', ...data } })); return readSession(events); };
     const recorded = logged({ text: 'x'.repeat(200) });
-    expect(recorded.moments.flatMap((m) => m.console)).toEqual([`error: ${'x'.repeat(200)}`]);
+    // The fixture's own warning stands in the last moment; the spliced error in the first.
+    expect(recorded.moments.flatMap((m) => m.console)).toEqual([`error: ${'x'.repeat(200)}`, 'warn: saved twice']);
     expect(diffSessions(recorded, logged({ text: 'x'.repeat(200), cut: 100 }))).toEqual([]);
     // Other words are still a difference.
     expect(diffSessions(recorded, logged({ text: 'y'.repeat(200), cut: 100 })).map((d) => d.kind)).toEqual(['console']);
