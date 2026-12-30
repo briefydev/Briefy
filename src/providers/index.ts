@@ -16,7 +16,8 @@ import { nativeChat, nativeSignIn } from './native-chat.js';
 import { nativeProblem } from './native-control.js';
 import { COMPAT, compatFamily, discovered, mergeModels, offered } from './catalog.js';
 import { capabilityOf, costUsd, isModelId, MODELS, modelIds, ownCodexChat, searchesOnly, shortOf, type Known } from './models.js';
-import { sessionPlanNow, keyNow, keyRows, planNow } from './keys.js';
+import { sessionPlanNow, keyNow, keyRows, paidByKey, planNow } from './keys.js';
+import type { CliLogin } from './claude-status.js';
 import { ANY_ONE, CHAT_WAYS, NO_CHAT, NO_INSTALLED_CHAT } from './logins.js';
 import { faulted } from '../core/fault.js';
 import type { Result } from '../core/result.js';
@@ -164,10 +165,13 @@ export const paidSaid = (pays = ''): string => (pays === '' ? 'what pays is not 
 /** The end of a choice's answer where what it runs on bills your key; nothing for a plan or a local model. */
 export const keyNote = (pays = ''): string => (pays === YOUR_KEY || pays === AGENTS_KEY ? ` · paid by ${pays}` : '');
 export const workerKeyNote = (identity = ''): string => keyNote(paysFor(identity.split(':', 1)[0] ?? ''));
-/** What pays for a chat model (task row 125): your plan by its name, your key, or this machine. */
-export const frontPaid = (c: { readonly id: string; readonly quota: Billing }): string => {
-  if (c.quota === 'api') return API_WORD;
+/** What pays for a chat model (task row 125): your plan by its name, your key, or this machine; read from `login`, the
+ *  sign-in of the CLI it runs on, where one was read, so a CLI signed in with a key is not called a plan, and one whose
+ *  sign-in does not say how it pays is called neither. */
+export const frontPaid = (c: { readonly id: string; readonly quota: Billing }, login?: Pick<CliLogin, 'billing'>): string => {
+  if (paidByKey({ quota: c.quota, login })) return API_WORD;
   if (c.quota === 'local') return 'this machine';
+  if (login !== undefined && login.billing !== 'plan') return 'billing not reported';
   if (c.id.startsWith('claude-session:')) return PLAN_WORDS[sessionPlanNow() ?? ''] ?? 'plan';
   return /^(?:codex-thread|codex-native-thread):/u.test(c.id) ? 'ChatGPT' : PLAN_WORD;
 };

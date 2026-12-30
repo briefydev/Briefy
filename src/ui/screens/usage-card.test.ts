@@ -9,11 +9,12 @@ import { escapeKey } from '../keymap-escape.js';
 import { cockpitFrom } from './cockpit-live.js';
 import { cockpitScreen, type Modal } from './cockpit.js';
 import { modalHit, modalRegion } from './cockpit-dialog.js';
-import type { BoardRow } from '../../core/rpc.js';
+import type { BoardRow, FrontListResult } from '../../core/rpc.js';
 import type { HeardLimit, Meter } from '../../core/meter.js';
 import type { FrameInput } from './frame.js';
 import { usageModal, usageSwitchAllowed } from './usage-card.js';
 import { cellsWide } from '../paint/lay.js';
+type Front = FrontListResult['fronts'][number];
 
 const MINUTE = 60_000;
 const NOW = new Date(2026, 9, 10, 13, 5).getTime();
@@ -90,11 +91,13 @@ describe('the card’s rows', () => {
     expect(at(30 * MINUTE).filter((row) => row === ' | as of 12:35 pm')).toHaveLength(2);
   });
 
-  it('have no plan row on a key or a local model, and say nothing of it', () => {
-    for (const quota of ['api', 'local'] as const) {
+  // A CLI signed in with an API key had its card read as a plan's, by its row's quota alone.
+  it('have no plan row on a key, a local model or a CLI signed in with a key, and say nothing of it', () => {
+    const keyed = { quota: 'plan' as const, login: { signedIn: true, billing: 'api' as const, plan: null } };
+    for (const row of [{ quota: 'api' as const }, { quota: 'local' as const }, keyed]) {
       const base = opened({ ...AFTER_ANSWER, allowanceScope: 'default' }, null);
-      const fronts = { chosen: true, roles: [], fronts: [{ id: base.conversation.screen.candidate, model: 'one', mark: '', short: 'One', quota, priced: true, selected: true, paid: 'API key', allowanceAdapter: 'codex' }] };
-      expect(read(cardOf({ ...base, fronts })).map((row) => row.split(' | ')[0]).slice(1)).toEqual(['Context', 'Last 24h', 'No workers running']);
+      const fronts = { chosen: true, roles: [], fronts: [{ id: base.conversation.screen.candidate, model: 'one', mark: '', short: 'One', ...row, priced: true, selected: true, paid: 'API key', allowanceAdapter: 'codex' }] };
+      expect(read(cardOf({ ...base, fronts })).map((line) => line.split(' | ')[0]).slice(1)).toEqual(['Context', 'Last 24h', 'No workers running']);
     }
   });
 
@@ -457,9 +460,9 @@ describe('a focused usage overview', () => {
 describe('the chat’s plan, as its own CLI said it while it worked', () => {
   const at = NOW - 45 * MINUTE;
   const resetsAt = new Date(2026, 9, 10, 15, 40).getTime();
-  const said = (heard: readonly HeardLimit[], o: { readonly meter?: Meter; readonly taskId?: string } = {}): readonly string[] => {
+  const said = (heard: readonly HeardLimit[], o: { readonly meter?: Meter; readonly taskId?: string; readonly login?: Front['login'] } = {}): readonly string[] => {
     const base = opened(o.meter, o.taskId ?? null);
-    const front = { id: base.conversation.screen.candidate, model: 'front-model', mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, allowanceAdapter: 'codex', heard: [...heard] };
+    const front = { id: base.conversation.screen.candidate, model: 'front-model', mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, allowanceAdapter: 'codex', heard: [...heard], ...(o.login === undefined ? {} : { login: o.login }) };
     return read(cardOf({ ...base, fronts: { chosen: true, fronts: [front], roles: [] } }));
   };
   const five = (over: Partial<HeardLimit> = {}): HeardLimit => ({ status: 'allowed', utilization: null, resetsAt, window: 'five_hour', at, ...over });
@@ -499,6 +502,7 @@ describe('the chat’s plan, as its own CLI said it while it worked', () => {
     expect(from(said([five({ resetsAt: NOW - 1 })]))).toEqual(['Plan | not reported']);
     expect(from(said([five({ utilization: 0.8, resetsAt: NOW - 1 })]))).toEqual(['5-hour | not reported']);
     expect(from(said([five({ utilization: 0.8 })], { taskId: '159' }))).toEqual(['Usage | not reported']);
+    expect(from(said([], { login: { signedIn: true, billing: null, plan: null } }))).toEqual(['Usage | not reported']);
   });
 });
 

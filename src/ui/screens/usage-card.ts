@@ -10,6 +10,7 @@ import type { FrameInput } from './frame.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Modal } from './cockpit.js';
 import { faceSaid, paidOn } from './worker-name.js';
+import { keyPaid, loginOf } from './model-words.js';
 import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
@@ -141,9 +142,15 @@ const usedUp = (meter: Meter | undefined, now: number): boolean => {
   return openLimits(meter, now).some((l) => l.used >= WHOLE);
 };
 
+/** What pays: for the chat, its row by the sign-in of the CLI it runs on, as the reader reads it (`keyPaid`); a sign-in
+ *  that does not say how it pays is unknown, never a plan. */
 const paymentOf = (f: FrameInput, a: About): Payment => {
-  if (a.taskId === null) return chatFront(f)?.quota ?? 'unknown';
-  return a.w === null ? 'unknown' : workerPayment(a.w);
+  if (a.taskId !== null) return a.w === null ? 'unknown' : workerPayment(a.w);
+  const front = chatFront(f), fronts = f.fronts?.fronts ?? [];
+  if (front === undefined) return 'unknown';
+  if (keyPaid(front, fronts)) return 'api';
+  const login = loginOf(front, fronts);
+  return front.quota === 'plan' && login !== undefined && login.billing !== 'plan' ? 'unknown' : front.quota;
 };
 
 const allowanceOf = (f: FrameInput, a: About): Meter | undefined => {

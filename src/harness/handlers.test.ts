@@ -579,7 +579,7 @@ describe('a pick in the picker', () => {
     }
   });
 
-  it('carries asynchronous login/payment facts through RPC without changing rows, roles or billing', async () => {
+  it('carries asynchronous login/payment facts through RPC, says what pays by them, and changes no row or role', async () => {
     const b = await frontOn(await tempDir());
     const ids = ['codex-native-thread:cli', 'installed-plan:cli', 'acp:cursor', 'acp:copilot'];
     const logins = [
@@ -603,7 +603,9 @@ describe('a pick in the picker', () => {
       const wire: unknown = JSON.parse(JSON.stringify(listed.value));
       const parsed = frontListResult.parse(wire);
       expect(parsed.fronts.map((f) => f.login)).toEqual(logins);
-      expect(parsed.fronts.map((f) => [f.id, f.selected, f.quota, f.paid])).toEqual(ids.map((id, i) => [id, i === 0, 'plan', i === 0 ? 'ChatGPT' : 'plan']));
+      // A key's sign-in is a key; one that does not say how it pays, signed out included, is neither a plan nor a key.
+      const paid = ['API key', 'plan', 'billing not reported', 'billing not reported'];
+      expect(parsed.fronts.map((f) => [f.id, f.selected, f.quota, f.paid])).toEqual(ids.map((id, i) => [id, i === 0, 'plan', paid[i]]));
       expect(parsed.roles).toEqual([{ role: 'worker', model: 'codex-native:default', by: 'chosen for this role', why: '', said: 'you chose it', front: '' }]);
       // One reading at attach and one started behind this open (`keys.ts loginsBehind`); an open never waits on one,
       // even one that never answers.
