@@ -27,6 +27,8 @@ import type { SuggestMode } from '../harness/suggest-mode.js';
 import type { Profile } from '../harness/modes.js';
 import type { ShadowStatus } from '../harness/shadow.js';
 import type { EventBus, TellBy, TurnKind } from '../core/events.js';
+import type { AnswerEffects } from '../core/card-effects.js';
+import { GRANT } from '../core/budgets.js';
 import type { Door } from '../core/relay.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Size } from '../core/cell.js';
@@ -245,7 +247,7 @@ export type ToolContext = {
   readonly dialElsewhere?: (() => Profile | undefined) | undefined;
   /** Route a question to the user through the TUI; resolves with the chosen answer. */
   /** `kind: 'question'` draws the card as words to answer (S5); without it the card is a permission to run something. */
-  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** More than one option may be picked. */ readonly several?: true; /** Its answer is typed as dots, and the bus and the transcript hold the mask. */ readonly secret?: true; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Only the terminal at this machine answers it (`harness/ask.ts`). */ readonly here?: true; /** What the call was given, uncut: a registered phone may answer the card (`clients/phone-card.ts`). */ readonly whole?: () => unknown; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal; /** The sites the card asks about. */ readonly sites?: SitesAsked }) => Promise<string>;
+  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** What each answer does, keyed by the answer. */ readonly effects?: AnswerEffects; /** More than one option may be picked. */ readonly several?: true; /** Its answer is typed as dots, and the bus and the transcript hold the mask. */ readonly secret?: true; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Only the terminal at this machine answers it (`harness/ask.ts`). */ readonly here?: true; /** What the call was given, uncut: a registered phone may answer the card (`clients/phone-card.ts`). */ readonly whole?: () => unknown; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal; /** The sites the card asks about. */ readonly sites?: SitesAsked }) => Promise<string>;
   /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
    *  the dispatcher for the call in hand; absent outside one. */
   readonly progress?: (text: string, job?: Job) => void;
@@ -369,10 +371,17 @@ export const atPlan = (ctx: Pick<ToolContext, 'tasks'>, words: string): string =
 const BY_PHONE: ReadonlySet<string> = new Set(['shell', 'edit', 'edit_file', 'read_file', 'git', 'github', 'other']);
 /** The rest of a card's ask where its call shows something (`ToolDef.shown`) or a phone may answer it: nothing more is passed
  *  where neither holds. */
-export const shownOn = (tool: Pick<Tool, 'name' | 'shownOf'>, raw: unknown): readonly [] | readonly [{ readonly input?: unknown; readonly whole?: () => unknown }] => {
-  const shown = tool.shownOf?.(raw), whole = BY_PHONE.has(tool.name);
-  return shown === undefined && !whole ? [] : [{ ...(shown === undefined ? {} : { input: shown }), ...(whole ? { whole: () => raw } : {}) }];
+export const shownOn = (tool: Pick<Tool, 'name' | 'shownOf' | 'alwaysOf' | 'alwaysSaid'>, raw: unknown): readonly [] | readonly [{ readonly input?: unknown; readonly whole?: () => unknown; readonly effects?: AnswerEffects }] => {
+  const shown = tool.shownOf?.(raw), whole = BY_PHONE.has(tool.name), effects = effectsOf(tool, raw);
+  return shown === undefined && !whole && effects === undefined ? [] : [{ ...(shown === undefined ? {} : { input: shown }), ...(whole ? { whole: () => raw } : {}), ...(effects === undefined ? {} : { effects }) }];
 };
+/** The word a card's lasting answer is offered as. */
+export const alwaysWord = (tool: Pick<Tool, 'alwaysSaid'>): string => tool.alwaysSaid ?? 'always';
+/** What each answer of a card that offers "always" does: the call once, nothing, or a grant kept for `GRANT.ttlMs`. */
+function effectsOf(tool: Pick<Tool, 'alwaysOf' | 'alwaysSaid'>, raw: unknown): AnswerEffects | undefined {
+  if ((tool.alwaysOf?.(raw) ?? null) === null) return undefined;
+  return { allow: { does: 'once' }, deny: { does: 'none' }, [alwaysWord(tool)]: { does: 'lasting', until: new Date(Date.now() + GRANT.ttlMs).toISOString() } };
+}
 
 export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool => ({
   name: def.name,

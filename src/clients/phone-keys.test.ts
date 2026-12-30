@@ -96,6 +96,15 @@ const refused = (s: Stand, id: string, answer: RelayAnswer): void => {
   expect([answer.error, s.up().some((c) => c.questionId === id)]).toEqual([HERE, true]);
 };
 
+describe('what a phone receives of a card', () => {
+  it('says what each answer it offers does, keyed by those answers alone', async () => {
+    const { s, p } = await registered(), until = '2027-01-06T12:00:00.000Z';
+    const { id } = s.raise({ ...PUSH, effects: { allow: { does: 'once' }, deny: { does: 'none' }, always: { does: 'lasting', until } } });
+    const got = z.object({ options: z.array(z.string()), effects: z.record(z.string(), z.unknown()) }).parse((await s.read(p, id)).result);
+    expect([got.options, got.effects]).toEqual([['allow', 'deny'], { allow: { does: 'once' }, deny: { does: 'none' } }]);
+  });
+});
+
 describe('registering a phone', () => {
   it('takes the six digits at Briefy’s own terminal alone, on every mode, and the phone reads where it stands', async () => {
     const s = await stand(), p = await phoneNamed(' Pocket\n');

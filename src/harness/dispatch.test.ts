@@ -217,6 +217,23 @@ describe('askingPermits', () => {
     base.store.close();
   });
 
+  it('says what each answer of an "always" card does, keyed by the answers it is asked with, the lasting one in the tool’s own words', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T12:00:00.000Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const cards: { readonly options: readonly string[]; readonly effects: unknown }[] = [];
+    const base = toolCtx(), ctx = { ...base, ask: (_text: string, options: readonly string[], extra?: { readonly effects?: unknown }) => { cards.push({ options, effects: extra?.effects }); return Promise.resolve('deny'); } };
+    const plain = defineTool({ name: 'other', description: '', schema: z.object({ name: z.string() }), permission: 'outward', cost: 'free', always: (i) => i.name, handler: () => Promise.resolve(toolOk(null)) });
+    const server = { ...plain, alwaysSaid: 'always, for every call of this tool' };
+    for (const tool of [plain, server]) await askingPermits(tool, { name: 'mcp__docs__create' }, ctx);
+    const until = '2027-01-06T12:00:00.000Z';
+    expect(cards).toEqual([
+      { options: ['allow', 'deny', 'always'], effects: { allow: { does: 'once' }, deny: { does: 'none' }, always: { does: 'lasting', until } } },
+      { options: ['allow', 'deny', server.alwaysSaid], effects: { allow: { does: 'once' }, deny: { does: 'none' }, [server.alwaysSaid]: { does: 'lasting', until } } },
+    ]);
+    for (const card of cards) expect(Object.keys(card.effects ?? {})).toEqual(card.options);
+    base.store.close();
+  });
+
   it('runs an undoable edit unasked at auto-edits, cards it at manual and when nobody typed, and refuses it at plan', async () => {
     const edit: UndoableEdit = { ...on('write'), undoable: () => true };
     const asked: string[] = [];

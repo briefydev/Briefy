@@ -13,6 +13,8 @@ export const seenCard = <T extends { readonly text: string; readonly options: re
 const givenOption = (options: readonly string[], answer: string): string => options.find((o) => o === answer) ?? options.find((o) => seenText(o) === answer) ?? answer;
 /** An answer, or each one picked, in the options as they were given. */
 export const givenAnswer = (options: readonly string[], answer: string, picked?: readonly string[]): string => (picked === undefined ? givenOption(options, answer) : pickedSaid(picked.map((a) => givenOption(options, a))));
+/** Each answer's value, under the answer as it is shown. */
+export const seenKeys = <V>(of: Readonly<Record<string, V>>): Readonly<Record<string, V>> => Object.fromEntries(Object.entries(of).map(([answer, v]) => [seenText(answer), v]));
 /** What is said of each answer, under the answer as it is shown. */
 export const seenEach = (said: Readonly<Record<string, string>>): Readonly<Record<string, string>> => Object.fromEntries(Object.entries(said).map(([answer, words]) => [seenText(answer), seenText(words)]));
 
