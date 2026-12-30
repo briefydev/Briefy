@@ -9,7 +9,7 @@ import { onHost } from '../workers/jail-fixture.js';
 
 const PAGES = {
   '/': `<!doctype html><title>Page</title><main><p id="said"></p><button id="tell">Tell the frame</button><iframe src="/frame" title="Frame"></iframe></main><script>
-addEventListener('message', (e) => { document.querySelector('#said').textContent = e.data; });
+addEventListener('message', (e) => { if (e.data === 'Sent') document.querySelector('#said').textContent = e.data; });
 document.querySelector('#tell').onclick = () => { window.told = (window.told ?? 0) + 1; frames[0].document.querySelector('#got').textContent = 'Got it'; };
 </script>`,
   '/frame': `<!doctype html><title>Frame</title><button id="send">Send</button><button id="only">Only real</button><p id="got"></p><script>
