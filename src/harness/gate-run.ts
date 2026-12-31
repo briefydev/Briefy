@@ -4,7 +4,7 @@
 // tree while the report is written (`progress.ts`, `watchGate`). Each check goes through the receipt book
 // (`receipts.ts`), so a pass the watch kept, or a run it has in flight, is what the verifier's identical request finds:
 // no command started twice for one tree.
-import { inSeries } from '../core/series.js';
+import { inSeries } from '../core/series.js'; import { builds } from '../core/declared-keep.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import { keepDurations } from '../test-near.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -27,7 +27,7 @@ type GateInput =Pick<VerifyInput, 'cwd' | 'base' | 'jail'> & { readonly [K in 'r
 /** What the gate ran, and what the verifier reads beside it. `ran`: the project's checks and the rules'; `own`: the
  *  checks the task's own `.briefy.json` added, apart (`verify.ts Verification.own`). */
 type GateRun = {
-  readonly contract: Check; readonly ran: readonly Check[]; readonly own: readonly Check[]; readonly keep: Awaited<ReturnType<typeof gateRecorder>>; /** The project declares checks at the reading ref, whether or not one covered this change. */ readonly declares: boolean;
+  readonly contract: Check; readonly ran: readonly Check[]; readonly own: readonly Check[]; readonly keep: Awaited<ReturnType<typeof gateRecorder>>; /** The project declares gating checks at the reading ref, whether or not one covered this change (`core/declared-keep.ts builds`). */ readonly declares: boolean;
 };
 
 /** The checks of a task's gate on its tree, each through its receipt, and what the verifier reads beside them: the
@@ -72,8 +72,8 @@ export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, check
   // One after another, as `repoChecks` runs them: side by side they starved each other past their time (`core/series.ts`).
   // The project's, then the checks the branch added, each run the same way and kept apart, so none of them is ever read
   // as the project's (`verify.ts Verification.own`).
-  const project = (await inSeries(gate.filter((c) => !added.includes(c) && (signal === undefined || ownTouched(c)?.length === 0)), checked)).map((c) => ({ ...c, declared: true as const })), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
-  return { contract, ran: project, own, keep, declares: declared.length > 0 };
+  const project = (await inSeries(gate.filter((c) => !added.includes(c) && (signal === undefined || ownTouched(c)?.length === 0)), checked)).map((c) => ({ ...c, declared: true as const })), own = (await inSeries(added, checked)).map((c, i) => ({ ...c, declared: true as const, ...(builds(added[i] ?? {}) ? { builds: true as const } : {}) }));
+  return { contract, ran: project, own, keep, declares: declared.some((c) => !builds(c)) };
 };
 
 /** Something committed since `from` and nothing left uncommitted, in the verifier's own reading (`verify.ts clean`). A

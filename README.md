@@ -104,8 +104,10 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
 4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
    `/checks` shows them, and `/checks ci` has your agent write them if you want them. A repository with none has no
    gate, and the task says so; its work is never sent back to ask for a check. A check a task brings on its own
-   branch is run as that task's own. A project's first checks land only on a card you answer, or from `/checks ci`
-   typed at your terminal; "leave it" keeps the project without checks, and Briefy does not ask again. On a pull
+   branch is run as that task's own: red, it goes back once where the project declares none, and holds the task
+   where it keeps files, such as a film's render. A project's first checks land only on a card you answer, or from
+   `/checks ci` typed at your terminal; a check that keeps files lands with its work, which needs it to build.
+   "leave it" keeps the project without checks, and Briefy does not ask again. On a pull
    request `.briefy.json` is part of the diff, for whoever reviews it.
 5. **Review.** Another model reads the diff. A must-fix that comes with a check Briefy can run goes back to
    the worker once; Briefy runs the check again, and what is still red is a note on the work. The reviewer is never the

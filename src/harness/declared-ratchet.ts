@@ -5,7 +5,7 @@
 // branch without a word, and it would govern every task after. So a merge reads which way the branch moved it
 // (`ratchetOf`): tighter lands and is named; looser, or first checks nobody asked for, still merges the work while the
 // developer's file goes back (`putBack`) and a card offers the worker's (`core/declared-keep.ts`, `declared-offer.ts`).
-import type { Moved } from '../core/declared-keep.js';
+import { firstOf, type Moved } from '../core/declared-keep.js';
 import { DEFAULT_LIMITS, WRITABLE } from '../core/limits.js';
 import { valueOr, type Result } from '../core/result.js';
 import { DECLARATION, declarationOf, type Declaration } from './checks.js';
@@ -84,8 +84,8 @@ export const ratchetOf = (was: Side, now: Side): Ratchet => {
   const words: Ratchet = { tighter: [], looser: WORDS.filter((k) => was[k] !== now[k]).map((k) => `changes ${k} from ${was[k] ?? '(unset)'} to ${now[k] ?? '(unset)'}`) };
   const slow = checksMoved(was.slowChecks ?? [], now.slowChecks ?? [], { kind: 'slow check', value: (c) => `read verdict \`${c.verdict}\`` });
   const checks = checksMoved(was.checks, now.checks, { kind: 'check', value: checkSaid });
-  const moves = [checks, slow, askMoved(was.ask ?? [], now.ask ?? []), limitsMoved(was.limits, now.limits), words], counted = (d: Declaration): number => d.checks.length + (d.slowChecks ?? []).length;
-  return { tighter: moves.flatMap((m) => m.tighter), looser: moves.flatMap((m) => m.looser), ...(counted(was) === 0 && counted(now) > 0 ? { first: true as const } : {}) };
+  const moves = [checks, slow, askMoved(was.ask ?? [], now.ask ?? []), limitsMoved(was.limits, now.limits), words];
+  return { tighter: moves.flatMap((m) => m.tighter), looser: moves.flatMap((m) => m.looser), ...firstOf(was, now) };
 };
 
 const textAt = async (git: Git, repo: string, ref: string): Promise<string | null> => valueOr(await git(repo, ['show', `${ref}:${DECLARATION}`]), null);
