@@ -12,6 +12,7 @@ import { encode, idOf, inbound, lineSplitter } from '../core/rpc.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { logClient, UNKNOWN_TYPE, unappliedLine } from '../core/stalls.js';
 import { refusedPictures } from '../core/sent-refusals.js';
+import { CUT_ALREADY, UNKNOWN_ALREADY } from '../core/relay.js';
 import type { Program } from './handover.js';
 
 export type Client = {
@@ -62,7 +63,8 @@ export const DISCONNECTED = 'disconnected';
  *  One owner because two clients read it: the cockpit's corner and the side panel's line. A refused command is a
  *  `turn.error` too, so without this the panel would answer every `/merge` that does not land with the same sentence
  *  twice. */
-export const saidOnTheBus = (method: string, error: string): boolean => method === 'turn.run' && !error.startsWith('a turn is already') && !error.startsWith(DISCONNECTED) && !refusedPictures(error);
+// A line sent again that the daemon cut short or cannot place has no event of its own to say so.
+export const saidOnTheBus = (method: string, error: string): boolean => method === 'turn.run' && !error.startsWith('a turn is already') && !error.startsWith(DISCONNECTED) && !refusedPictures(error) && error !== CUT_ALREADY && error !== UNKNOWN_ALREADY;
 
 /** The clocks the socket keeps: the budget's, or a test's shorter ones. `busyMs` is read only where the socket can look
  *  at its daemon's process, which it does every `probeMs`. */

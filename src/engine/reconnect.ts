@@ -29,7 +29,7 @@ import { FAILED, type Tell } from '../ui/live.js';
 import { quietUpdate, updateCard, OLDER } from './reload.js';
 import { CAN, TERMINAL_CLIENT } from '../core/hello.js';
 import { hello } from './greet.js';
-import { marked, owed, readWhole, resumeRoom, type Marks } from './resume-room.js'; import { leftAfterAll } from '../ui/waiting.js'; import { createStopped } from './stopped.js'; import type { Wake } from '../revive.js'; import { STOPPED_ON_PURPOSE } from '../core/stop-mark.js';
+import { marked, owed, readWhole, resumeRoom, type Marks } from './resume-room.js'; import { leftAfterAll } from '../ui/waiting.js'; import { lostAtBack } from './lost-line.js'; import { createStopped } from './stopped.js'; import type { Wake } from '../revive.js'; import { STOPPED_ON_PURPOSE } from '../core/stop-mark.js';
 
 export type Holder = Client & {
   /** The socket underneath, replaced: the listeners stay, the repo stamp is carried, the old one is let go. `held`:
@@ -74,18 +74,18 @@ export const holderOf = (first: Client): Holder => {
   hold(first);
   /** **A command the socket died under is sent again** (scale step 6c): under one id, so the daemon runs it once
    *  whether the first send reached it or not, once the next socket is in — within `CLIENT.resendMs`, else the death
-   *  is the answer, as before. */
-  const swapped = new Set<() => void>();
+   *  is the answer, as before. Never what keeps a quitting client up: `close` answers every wait at once. */
+  const swapped = new Set<(next: 'in' | 'none') => void>();
   const nextSocket = (): Promise<boolean> => new Promise((resolve) => {
-    const timer = setTimeout(() => { swapped.delete(back); resolve(false); }, CLIENT.resendMs);
-    const back = (): void => { clearTimeout(timer); resolve(true); };
+    const timer = setTimeout(() => { swapped.delete(back); resolve(false); }, CLIENT.resendMs).unref();
+    const back = (next: 'in' | 'none'): void => { clearTimeout(timer); resolve(next === 'in'); };
     swapped.add(back);
   });
   const resent = async (method: string, params: unknown): Promise<Result<unknown, string>> => {
-    const cid = randomUUID();
+    const cid = randomUUID(), at = repo; // sent again to the folder it was sent in: a call naming its repo keeps it (`withRepo`)
     const first = await socket.call(method, params, { cid });
     if (first.ok || closed || !first.error.startsWith(DISCONNECTED) || !(await nextSocket())) return first;
-    return socket.call(method, params, { cid });
+    return socket.call(method, at === '' || !isObject(params) ? params : { repo: at, ...params }, { cid });
   };
   return {
     // A line sent under a name of its own asks for its answer by that name instead (`ui/turn-wire.ts rejoined`).
@@ -100,12 +100,12 @@ export const holderOf = (first: Client): Holder => {
     },
     close: () => {
       closed = true;
-      socket.close();
+      for (const back of swapped) back('none'); swapped.clear(); socket.close();
     },
     swap: (next, held = false) => {
       if (held) kept ??= [];
       hold(next);
-      for (const back of swapped) back();
+      for (const back of swapped) back('in');
       swapped.clear();
     },
     release: (drawn = () => false) => {
@@ -244,7 +244,7 @@ export const createReconnect = (holder: Holder, d: Deps): { readonly stop: () =>
     if (dead) { unread(); return; }
     s.setExtra((x) => ({ ...x, gone: false }));
     refused = '';
-    d.say(BACK);
+    d.say(BACK); lostAtBack(s, d.say); // a line the socket took down, given back now the room is the daemon's
     d.settle();
   };
   /** The socket swapped in: what was missed, where this daemon can say it (step 6b), else the room read whole. */

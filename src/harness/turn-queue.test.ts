@@ -15,6 +15,7 @@ import { sleep } from '../core/time.js';
 import { TAKEN } from '../core/words.js';
 import { observe, quietWorker, untilEvent } from '../evals/kit.js';
 import { saidOnTheBus } from '../ui/client.js';
+import { CUT_ALREADY, UNKNOWN_ALREADY } from '../core/relay.js';
 import { tempDir, tempRepo, until } from '../workers/fixture.js';
 import { ended, onHost, signalPid } from '../workers/jail-fixture.js';
 import { bootFront, type Booted } from './boot.js';
@@ -821,6 +822,8 @@ describe('turn.run while another turn answers', () => {
     // A refusal that never became a turn is the caller's to say: the bus never carries it (`saidOnTheBus`).
     expect(refused.startsWith('a turn is already running')).toBe(true);
     expect(saidOnTheBus('turn.run', refused)).toBe(false);
+    // A line sent again that the daemon cut short or cannot place has no event: the caller says it.
+    expect([CUT_ALREADY, UNKNOWN_ALREADY].map((e) => saidOnTheBus('turn.run', e))).toEqual([false, false]);
     const actions = await Promise.all(Array.from({ length: FRONT.linesWaiting }, () => t.call('turn.run', { input: '/status', via: 'say' })));
     expect(actions.map(refusalOf)).toEqual(actions.map(() => ''));
     first.go();

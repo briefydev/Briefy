@@ -26,6 +26,11 @@ import * as deck from '../ui/deck.js';
 import type { Wake } from '../revive.js';
 import { STOPPED_ON_PURPOSE } from '../core/stop-mark.js';
 import { answeredHere } from './local-card.js';
+import { giveBack, keepLost, lostAtBack, saysLostLine } from './lost-line.js';
+import { tellsSent } from './file-task.js';
+
+const LOST = 'Briefy lost the connection before your last line was confirmed.';
+import { DISCONNECTED } from '../ui/client.js';
 
 const CARD = { questionId: 'q9', text: 'push?', options: ['allow', 'deny'], kind: 'permission' as const };
 const CREATED: Stamped = { type: 'task.created', taskId: '7', brief: 'the daemon\'s own task', compiled: null, seq: 1, at: 1 };
@@ -34,7 +39,7 @@ const TAIL: readonly Stamped[] = [CREATED];
 
 /** A client whose socket can be killed (`die`), answering what an attach and a rebuild ask for.
  *  `refuse`: the methods its daemon answers with an error, read at each call; `hold`: what every call waits on. */
-const mortal = (o: { readonly pending?: readonly (typeof CARD)[]; readonly tail?: readonly Stamped[]; readonly refuse?: ReadonlySet<string>; readonly hold?: Promise<void>; readonly board?: () => readonly BoardRow[]; readonly build?: string } = {}): FakeClient => {
+const mortal = (o: { readonly pending?: readonly (typeof CARD | { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly secret: true })[]; readonly tail?: readonly Stamped[]; readonly refuse?: ReadonlySet<string>; readonly hold?: Promise<void>; readonly board?: () => readonly BoardRow[]; readonly build?: string } = {}): FakeClient => {
   const answers: Readonly<Record<string, unknown>> = {
     'repo.attach': { repo: '/a', candidate: 'fake:a', adapters: [] },
     status: { candidate: 'fake:a', prefixHash: '', busy: false, pending: o.pending ?? [], adapters: [], ...(o.build === undefined ? {} : { build: o.build }) },
@@ -110,6 +115,28 @@ describe('holderOf', () => {
     expect(second.calls).not.toContain('board.list');
     // A line to the chat goes again the same way; one sent under a name of its own is asked for by it, not sent twice.
     expect([(await line).ok, (await named).ok, second.asked.filter((a) => a.method === 'turn.run').map((a) => a.cid)]).toEqual([true, false, [first.asked.find((a) => a.method === 'turn.run')?.cid]]);
+  });
+
+  // Past the resend window a line is let go, a quit never waits on it, and one sent again goes to the folder it was sent in.
+  it('lets go of a line after the resend window, holds no quit, and sends it again to the folder it was sent in', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = mortal(), holder = holderOf(first.client);
+      holder.attach('/a');
+      first.die();
+      const late = holder.call('turn.run', { input: 'add a test' });
+      await vi.advanceTimersByTimeAsync(CLIENT.resendMs + 1);
+      const moved = holder.call('turn.run', { input: 'add a test' });
+      holder.attach('/b');
+      await vi.advanceTimersByTimeAsync(0);
+      const second = mortal();
+      holder.swap(second.client);
+      expect([await late, (await moved).ok, second.asked.filter((a) => a.method === 'turn.run').map((a) => a.params)]).toEqual([err(DISCONNECTED), true, [{ repo: '/a', input: 'add a test' }]]);
+      second.die();
+      const quitting = holder.call('turn.run', { input: 'one more' });
+      holder.close();
+      expect(await quitting).toEqual(err(DISCONNECTED));
+    } finally { vi.useRealTimers(); }
   });
 
   it('a close of its own is not a death', () => {
@@ -325,6 +352,41 @@ describe('createReconnect', () => {
     expect(s.state().editor.text).toBe('open linkedin.com');
     expect(second.calls).toContain('repo.attach');
     stop();
+  });
+
+  // The line the socket took down comes back where it was typed once the daemon is back, never over a draft or into a card's line.
+  const KEY = { ...CARD, questionId: 'k1', text: 'Paste the key', options: [], secret: true } as const;
+  it('gives a lost line back into the empty draft once the daemon is back: never over a draft, never into a card\'s own line', async () => {
+    for (const [draft, pending] of [['', []], ['a draft', []], ['', [KEY]]] as const) {
+      let up = false;
+      const second = mortal({ pending }), { s, said, stop, first } = rig(() => (up ? ok(second.client) : err('ECONNREFUSED')));
+      s.updateEditor((e) => reduceEditor(e, { type: 'set', text: draft }));
+      first.die();
+      keepLost(s, 'add a test', '/a');
+      expect(saysLostLine(s, (t) => { said.push(t); })('turn.run', DISCONNECTED)).toBe(true);
+      up = true;
+      await until(() => !s.state().extra.gone);
+      const back = draft === '' ? 'It is back in the input box.' : 'Press ↑ to get it back.';
+      expect([s.state().aside?.draft.text ?? s.state().editor.text, said.slice(-1)[0], s.state().extra.lost]).toEqual([draft === '' ? 'add a test' : draft, `${LOST} ${back}`, []]);
+      // The secret's own line holds none of it.
+      if (pending.length > 0) expect([s.state().aside?.row, s.state().editor.text]).toEqual([true, '']);
+      stop();
+    }
+  });
+
+  it('keeps a lost line for the folder it was sent in, across a move, and gives it back there', async () => {
+    const s = session(mortal().client), said: string[] = [], tell = (t: string): void => { said.push(t); };
+    const room = (folder: string) => ({ repo: folder, folder, candidate: 'fake:a', pending: [], fronts: null, board: [], profile: 'auto-edits' as const, adapters: [], tail: [] });
+    // The move comes between the send and the socket's death coming back: both lines stay with `/a`.
+    const sent = tellsSent(s, { call: () => { s.reattach(room('/b')); return Promise.resolve(err(DISCONNECTED)); } }, () => undefined);
+    await sent.call('turn.run', { input: 'add a test' });
+    s.reattach(room('/a'));
+    await sent.call('turn.run', { input: 'and docs' });
+    lostAtBack(s, tell);
+    expect([s.state().editor.text, said]).toEqual(['', [`Briefy lost the connection before your last lines were confirmed. You get them back when you open a.`]]);
+    s.reattach(room('/a'));
+    giveBack(s, tell);
+    expect([s.state().editor.text, said.at(-1), s.state().extra.lost]).toEqual(['add a test', 'Briefy lost the connection before your last lines were confirmed. It is back in the input box. The others are in ↑.', []]);
   });
 
   it('keeps the + box, and the words half typed into it, across a reconnect to the same folder (2026-10-01)', async () => {
