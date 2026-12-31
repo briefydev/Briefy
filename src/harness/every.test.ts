@@ -52,14 +52,14 @@ const yes = (): Promise<string> => Promise.resolve('schedule');
 
 describe('a line on a clock', () => {
   // It runs with nobody there and spends each time: `/every day the build breaks` set one with no question asked.
-  it('is set only by a yes on one card that says the line, the time and that each run spends', async () => {
+  it('is set only by a yes on one card that says the line, the time, that each run spends, and when a missed time runs', async () => {
     const folder = `/every-card-${String(Date.now())}`;
     const cards: (readonly [string, readonly string[]])[] = [];
     for (const answer of ['cancel', NO_CLIENT, WITHDRAWN, '']) {
       const ask = (text: string, options: readonly string[]): Promise<string> => { cards.push([text, options]); return Promise.resolve(answer); };
       expect(await scheduleCommand(folder, ['day', '06:30', 'the', 'build', 'breaks'], { ask, now: at(7) })).toBe('nothing was scheduled');
     }
-    expect(cards[0]).toEqual([`Run “the build breaks” every day 06:30, as if you typed it each time, first at ${new Date(at(6, 30, 27)).toLocaleString()}? Each run spends usage, until /every off.`, ['schedule', 'cancel']]);
+    expect(cards[0]).toEqual([`Run “the build breaks” every day 06:30, as if you typed it each time, first at ${new Date(at(6, 30, 27)).toLocaleString()}? Each run spends usage, until /every off. It runs while Briefy runs; a time it misses runs once, when Briefy next runs here.`, ['schedule', 'cancel']]);
     expect(await scheduleCommand(folder, [], { ask: yes })).toContain('nothing here runs on a clock');
     // Listing, taking off and a line it cannot read set nothing, and ask nothing.
     const never = (): Promise<string> => Promise.reject(new Error('no card is due'));

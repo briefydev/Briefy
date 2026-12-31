@@ -549,7 +549,7 @@ describe('a command that publishes or spends', () => {
     expect(cards).toEqual([
       `Create the private GitHub repository “it” on your account from ${b.folder}, and push this branch to it?`,
       'Run “condition in the pool” as 2 attempts at once, on codex and raw-openai? Each attempt spends its model’s usage, and the best by evidence goes out.',
-      expect.stringMatching(/^Run “the build breaks” every day, as if you typed it each time, first at .+\? Each run spends usage, until \/every off\.$/u),
+      expect.stringMatching(/^Run “the build breaks” every day, as if you typed it each time, first at .+\? Each run spends usage, until \/every off\. It runs while Briefy runs; a time it misses runs once, when Briefy next runs here\.$/u),
     ]);
     expect(named).toEqual(turns);
     expect([reached, b.store.tasks()]).toEqual([[], ok([])]);
