@@ -43,8 +43,8 @@ export type Extra = {
   /** The card answers the socket took down before the daemon said it took them (`card-close.ts keepsRefusedCards`):
    *  sent again once it is back, as the queue is, never typed again. */
   readonly held: readonly HeldAnswer[];
-  /** A line to the chat the socket took down, unconfirmed: given back when the daemon is back (`engine/lost-line.ts`). */
-  readonly lost?: { readonly text: string; readonly folder: string } | undefined;
+  /** A line to the chat the socket took down, unconfirmed: each with the folder it was sent in (`engine/lost-line.ts`). */
+  readonly lost: readonly { readonly text: string; readonly folder: string }[];
   readonly turnStartedAt: number | null;
   readonly pool: Readonly<Record<string, string>>;
   readonly files: readonly string[];
@@ -111,7 +111,7 @@ export const FAILED = { note: 'fail' } as const;
 /** One answer held: the `question.answer` params it went with, and what the corner says once it lands. */
 type HeldAnswer = { readonly params: unknown; readonly said?: string };
 
-export const emptyExtra: Extra = { queue: [], waiting: [], sent: [], held: [], turnStartedAt: null, pool: {}, files: [], commands: [], preview: null, previewFailed: null, repos: [], prs: [], folders: [], replay: null, fronts: null, screens: {}, screenTicks: {}, diff: null, peeks: {}, outcomes: [], recent: {}, gone: false, stopped: false, daemonBusy: false, settings: null };
+export const emptyExtra: Extra = { queue: [], waiting: [], sent: [], held: [], lost: [], turnStartedAt: null, pool: {}, files: [], commands: [], preview: null, previewFailed: null, repos: [], prs: [], folders: [], replay: null, fronts: null, screens: {}, screenTicks: {}, diff: null, peeks: {}, outcomes: [], recent: {}, gone: false, stopped: false, daemonBusy: false, settings: null };
 
 export type LiveInput = {
   /** The three reducers, in the order the frame reads them. */

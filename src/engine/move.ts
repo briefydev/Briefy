@@ -46,7 +46,7 @@ const arrived = (st: State, folder: string, place: Place | undefined): Kept => {
   const settings = place?.cache.settings ?? null;
   return {
     ui: settings === null ? {} : settingsUi(settings),
-    extra: { ...emptyExtra, ...place?.cache, repos: st.extra.repos.some((r) => r.repo === folder) ? st.extra.repos : [...st.extra.repos, ...hereRepo(folder)] },
+    extra: { ...emptyExtra, ...place?.cache, repos: st.extra.repos.some((r) => r.repo === folder) ? st.extra.repos : [...st.extra.repos, ...hereRepo(folder)], lost: st.extra.lost },
     repo: place?.repo ?? [],
   };
 };

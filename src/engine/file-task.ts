@@ -17,7 +17,8 @@ import { bindPending, closePending, newTab } from '../ui/cockpit-tree.js';
 import type { Stamped } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
 import { remembered } from '../ui/editor.js';
-import type { Client } from '../ui/client.js';
+import { DISCONNECTED, type Client } from '../ui/client.js';
+import { keepLost } from './lost-line.js';
 import { runTurn } from '../ui/turn-wire.js';
 import type { SentLine } from '../ui/live-line.js';
 import { updateDraft } from './card-line.js';
@@ -60,10 +61,13 @@ export const tellsSent = (s: Session, client: Pick<Client, 'call'>, changed: () 
   call: async (method, params, o) => {
     const asked = method === 'turn.run' ? turnLine.safeParse(params) : null;
     if (asked?.success !== true) return client.call(method, params, o);
-    const line: SentLine = { text: asked.data.input, at: nowOf(s.props) };
+    const line: SentLine = { text: asked.data.input, at: nowOf(s.props) }, { folder } = s.state().attached;
     s.setExtra((x) => ({ ...x, sent: [...x.sent, line] }));
     try {
-      return await client.call(method, params, o);
+      const r = await client.call(method, params, o);
+      // Kept for the folder it was sent in, whatever is on screen when the socket's death comes back.
+      if (!r.ok && r.error.startsWith(DISCONNECTED)) keepLost(s, line.text, folder);
+      return r;
     } finally {
       if (s.state().extra.sent.includes(line)) {
         s.setExtra((x) => ({ ...x, sent: x.sent.filter((l) => l !== line) }));
