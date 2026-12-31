@@ -1,6 +1,7 @@
 // **What a worker with no sandbox is started with** (`workers/sandbox-for.ts`): a push on which git runs its pre-push hook
 // from this launch, a script's or an alias's too, goes to the permission gate as the `git push` it amounts to. So the dial
 // decides it as it decides one the worker names: a card, or parked on full-auto.
+import { plainAsYou, plainPush } from '../workers/plain-card.js';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { plainlyLooks } from '../harness/modes.js';
@@ -31,7 +32,12 @@ const lineOf = ({ url, refs }: Push, replaced: readonly string[]): string => {
 };
 /** `run`: what a run apart is told from every other by, or null; an answer kept for its push is then used by none of theirs. */
 export const requestOf = (push: Push, { replaced, run }: { readonly replaced: readonly string[]; readonly run: string | null }): PermissionRequest =>
-  ({ ...describePermission('Bash', { command: lineOf(push, replaced) }, push.at), what: `a command it ran pushes: ${pushSaid(push, replaced)}`, exact: digestOf(push.to, run) });
+  ({ ...describePermission('Bash', { command: lineOf(push, replaced) }, push.at), what: `a command it ran pushes: ${pushSaid(push, replaced)}`, exact: digestOf(push.to, run), plain: plainPush(push.remote ?? push.url, refsDo(push)) });
+/** What a push's refs do on the remote, as git hands them: send commits, or delete a branch. */
+const refsDo = ({ refs }: Push): { readonly sends: number; readonly deletes: number } => {
+  const deletes = refs.filter((ref) => ref.split(' ')[0] === DELETED).length;
+  return { sends: refs.length - deletes, deletes };
+};
 
 const allowed = (d: Decision): boolean => d === 'allow' || d === 'always' || d === 'session' || d === 'project';
 /** Why a push git has started does not go, or null where it does. */
@@ -60,7 +66,10 @@ const addressed = (req: PermissionRequest, command: string, push: Named | null):
 };
 
 /** A read of a file as the gate reads one: the command it amounts to. */
-export const readAs = (path: string, cwd: string): PermissionRequest => describePermission('Bash', { command: `cat ${quoted(resolve(cwd, path))}` }, cwd);
+export const readAs = (path: string, cwd: string): PermissionRequest =>
+  ({ ...describePermission('Bash', { command: `cat ${quoted(resolve(cwd, path))}` }, cwd), ...readPlain(path, cwd) });
+/** A read is said as one, with the place of the file it reads. */
+const readPlain = (path: string, cwd: string): Pick<PermissionRequest, 'plain'> => { const { plain } = describePermission('Read', { file_path: resolve(cwd, path) }, cwd); return plain === undefined ? {} : { plain }; };
 /** The secret a file tool's read opens, by its name or by where a link leads, as the command it amounts to; else null. */
 const secretIn = ({ tool, input }: PermissionRequest, cwd: string): PermissionRequest | null => {
   if (tool !== 'Read' || !isObject(input) || typeof input['file_path'] !== 'string') return null;
@@ -79,7 +88,7 @@ const askedAsRead = (onPermission: SpawnOptions['onPermission'], cwd: string): S
 const ONE_AT_A_TIME = '';
 
 /** What a CLI whose own check decides asks for: the person's to answer on every dial, with why Briefy asks where it does. */
-export const personal = (req: PermissionRequest, why = ''): PermissionRequest => ({ ...req, blastRadius: `${UNJAILED}: ${req.blastRadius}`, what: why === '' ? req.what : `${req.what}: ${why}` });
+export const personal = (req: PermissionRequest, why = ''): PermissionRequest => ({ ...req, blastRadius: `${UNJAILED}: ${req.blastRadius}`, what: why === '' ? req.what : `${req.what}: ${why}`, ...plainAsYou(req) });
 type Now = Pick<PermissionRequest, 'cliDecidesNow'>;
 type Weighed = { readonly why: string; readonly secret: boolean };
 

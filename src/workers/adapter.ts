@@ -3,7 +3,7 @@ import type { CliRelease } from '../providers/cli-news.js'; import type { Worker
 import type { ContextServer } from './context-servers.js';
 import type { TextFate } from '../core/words.js'; import type { Size } from '../core/cell.js'; import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import type { Ground } from '../core/vt-talk.js';
-import type { EventBus, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { TabNote } from '../core/board-row.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
+import type { EventBus, Stamped, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { TabNote } from '../core/board-row.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
 import type { BrowserAccess } from './browser-tool.js'; import type { Profile } from '../core/profile.js'; import type { Result } from '../core/result.js';
 import { bareModel, ownCodexChat } from '../providers/models.js';
 import type { StreamEvent, Usage } from '../providers/types.js';
@@ -258,7 +258,8 @@ export type PermissionRequest = {
   /** What a yes may last for where the CLI itself suggests it, each with what it covers in the words of the CLI's own rules:
    *  until its session ends, or for the project, with the file that keeps it. */
   readonly lasts?: { readonly session: string; readonly project?: string } | undefined;
-};
+  // `plain` and `said`: the card's first line from the call's data, and what the CLI says it does (`plain-card.ts`).
+} & Pick<Extract<Stamped, { readonly type: 'permission.request' }>, 'plain' | 'said'>;
 
 /** session, project: allow, for as long as the request's `lasts` says. Only for a request that offers it.
  *  edit: allow, but with the input the user rewrote on the card (`e`). deny-with-words: the user typed what to do

@@ -29,7 +29,7 @@ import { tellRefused } from '../providers/codex-refused.js';
 import { toolAskOf } from '../providers/codex-tool-asks.js';
 import { denialOf, type SpawnOptions } from './adapter.js';
 import { heldRefusal, type CallHolder, type HeldCall } from './codex-hooks.js';
-import { describePermission } from './describe.js';
+import { describePermission, heldBy } from './describe.js';
 import type { NativeBrowser } from './native-browser.js';
 
 type Params = Readonly<Record<string, unknown>>;
@@ -71,7 +71,7 @@ export const shownOf = ([name, input]: HeldCall): readonly [string, Params] => {
 /** Each call put to the gate in turn; the first no is the answer. */
 const gateRefusal = async (o: Holder, calls: readonly HeldCall[], { item, signal }: Pick<Put, 'item' | 'signal'>): Promise<string | null> => {
   for (const call of calls) {
-    const said = await o.onPermission({ ...describePermission(...shownOf(call), o.cwd, o.jail), callId: item }, signal);
+    const said = await o.onPermission({ ...describePermission(...shownOf(call), o.cwd, { ...o.jail, ...heldBy(o) }), callId: item }, signal);
     const refused = typeof said === 'object' && 'edit' in said ? NOT_EDITED : denialOf(said);
     if (refused !== null) return refused;
   }

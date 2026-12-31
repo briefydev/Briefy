@@ -22,7 +22,6 @@ import { cliRowOf } from '../ui/screens/model-words.js';
 import { ANY_ONE, CHAT_WAYS, NO_CHAT, NO_INSTALLED_CHAT } from './logins.js';
 import { faulted } from '../core/fault.js';
 import type { Result } from '../core/result.js';
-import type { RoomOnlyId } from '../workers/adapter.js';
 import { planSaid } from './plan-limits.js';
 import { offlineCandidate } from './offline.js';
 import { OPENAI_URL, openaiProvider } from './openai.js';
@@ -103,23 +102,8 @@ const CODEX_MODELS: readonly string[] = ['gpt-5.6-luna'];
  *  offers; then its own list, in its own order, is the picker (`catalog.ts offered`, task row 58). */
 const SESSION_MODELS: readonly string[] = ['claude-sonnet-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-fable-5', 'claude-haiku-4-5'];
 
-const CLAUDE_MARK = '✳';
-const OPENAI_MARK = '⬢';
-/** A model on this machine, and a server of the developer's own: neither is a vendor, so neither wears one's glyph. */
-const LOCAL_MARK = '⌂';
-const COMPAT_MARK = '⬡';
-/** A CLI you drive that is neither vendor's: the command you type for it, unmarked by any family. */
-const OTHER_MARK = '◇';
-
-/** How a CLI you drive is named on screen (task row 64): its maker's name for it and the glyph its models wear in the
- *  picker — said here because the screen may not spell either (R18), so both travel to it as data. `warm`: its mark
- *  wears the theme's warm hue. Any other CLI is the command you type for it. */
-export type CliFace = { readonly name: string; readonly mark: string; readonly warm?: true };
-/** The other CLIs by their products' own names (task row 107): `gemini`, `copilot` and `cursor` stood in lowercase beside
- *  Claude Code and Codex, the command where every other answer had a name. The command you type is `ROOM_WORDS`'. */
-const NAMED: Readonly<Record<RoomOnlyId, string>> = { gemini: 'Gemini', copilot: 'Copilot', cursor: 'Cursor', opencode: 'OpenCode', amp: 'Amp', aider: 'Aider', kilo: 'Kilo Code', pi: 'Pi', droid: 'Droid', qwen: 'Qwen Code', kimi: 'Kimi', grok: 'Grok', crush: 'Crush', goose: 'Goose' };
-const FACES: Readonly<Record<string, CliFace>> = { 'claude-code': { name: 'Claude Code', mark: CLAUDE_MARK, warm: true }, 'claude-code-key': { name: 'Claude Code', mark: CLAUDE_MARK, warm: true }, codex: { name: 'Codex', mark: OPENAI_MARK }, ...Object.fromEntries(Object.entries(NAMED).map(([id, name]) => [id, { name, mark: OTHER_MARK }])) };
-export const cliFace = (id: string): CliFace => FACES[id === 'codex-native' ? 'codex' : id] ?? { name: id, mark: OTHER_MARK };
+import { CLAUDE_MARK, COMPAT_MARK, FACES, LOCAL_MARK, NAMED, OPENAI_MARK, cliFace, type CliFace } from './faces.js';
+export { cliFace, type CliFace } from './faces.js';
 /** The CLI a chat runs its commands in as the user whatever the switch for their own work says, by its name, or '' where that covers it. */
 export const asYouIn = (candidate: string): string => {
   if (ownCodexChat(candidate)) return `the installed ${cliFace('codex').name} CLI`;

@@ -17,7 +17,7 @@ import { open, thought, type Thinking } from './thinking.js';
 import { openedBy, type OpenTurns } from './open-turns.js';
 import { planningLast, replanned } from './planning-lines.js';
 import { blockNear, pastLine } from './ack-lines.js';
-import { answeredOn, cardKept, cardSent, deferCard, restoreQuestions, timedWaits, withQuestion, without, workedOf, type Wait } from './card-queue.js';
+import { answeredOn, cardKept, cardSent, deferCard, permissionDetail, restoreQuestions, timedWaits, withQuestion, without, workedOf, type Wait } from './card-queue.js';
 import { answeredBy, heldFrom, intoReply, opened, saidOnce, settledBy, settledOf } from './said-once.js';
 
 /** What the conversation is made of (UITodo C, the flow map): your turns on a spine, the block a line compiled
@@ -82,7 +82,7 @@ export type Question = {
   /** What each answer makes true, said in the corner in place of the label once it is taken (drive row 18). */
   readonly outcomes?: Readonly<Record<string, string>>;
   /** A permission's own facts, so the card draws run/reach/who instead of one flattened sentence (§4a S5). */
-  readonly detail?: { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; readonly why?: string | undefined };
+  readonly detail?: { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; readonly why?: string | undefined; readonly plain?: string | undefined; readonly said?: { readonly by: string; readonly text: string } | undefined };
   /** **What the supervisor would have answered** — present only while this repo is in shadow. The card is still the
    *  user's and their answer is still what happens; this is the line they read before giving it, and the two are
    *  compared afterwards. */
@@ -434,7 +434,7 @@ const reducePermission = (s: Screen, e: PermissionEvent): Screen => {
           text: `${e.workerId}: ${e.what} · ${e.blastRadius}${e.reversible ? '' : ` · ${riskOf(e.blastRadius, { reversible: false })}`}${e.why === undefined ? '' : ` · ${e.why}`}`,
           options: ['allow', 'deny', 'always'],
           kind: 'permission',
-          detail: { who: e.workerId, run: e.what, reach: e.blastRadius, reversible: e.reversible, ...(e.why === undefined ? {} : { why: e.why }) },
+          detail: permissionDetail(e),
           input: e.input,
           ...(e.taskId === '' ? {} : { taskId: e.taskId }),
           ...(e.repo === undefined ? {} : { repo: e.repo }),

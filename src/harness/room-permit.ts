@@ -3,7 +3,7 @@
 // taken down or never answered leaves it to the Mac. No dial, rule or grant answers it.
 import { randomUUID } from 'node:crypto';
 import type { EventBus } from '../core/events.js';
-import { seenCall } from '../core/seen-card.js';
+import { seenCall, seenWords } from '../core/seen-card.js';
 import type { RoomPermit } from '../workers/adapter.js';
 import type { Asker } from './ask.js';
 
@@ -14,7 +14,7 @@ export const roomPermit = (o: { readonly asker: Asker; readonly bus: Pick<EventB
   const requestId = `room-${taskId}-${randomUUID()}`, workerId = who(), told = { id: requestId, taskId, stopsWithTask: true, signal, ...how } as const;
   if (answers !== undefined) { const said = await o.asker.ask(`${req.what}\n${req.blastRadius}`, [answers.allow, answers.deny], { ...told, kind: 'question' }); return said === answers.allow ? 'allow' : said === answers.deny ? 'deny' : null; }
   o.bus.emit({ type: 'permission.request', ...seenCall(req), requestId, taskId, workerId });
-  const answer = await o.asker.ask(`${workerId}: ${req.what}`, CHOICES, { ...told, input: req.input, kind: 'permission', detail: { who: workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible } });
+  const answer = await o.asker.ask(`${workerId}: ${req.what}`, CHOICES, { ...told, input: req.input, kind: 'permission', detail: { who: workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...seenWords(req) } });
   // Every card ends with its decision, as a worker's does (`permissions.ts askTheUser`), or the board's worker waits on
   // it for good. One taken down — answered at the Mac, the room stopped — is closed already, so it adds no refusal.
   o.bus.emit({ type: 'permission.decision', requestId, decision: answer === 'allow' ? 'allow' : 'deny' });

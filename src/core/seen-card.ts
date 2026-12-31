@@ -2,12 +2,15 @@
 import { pickedSaid } from './card-words.js';
 import { seenText } from './seen-text.js';
 
-export const seenCall = <T extends { readonly what: string; readonly blastRadius: string }>(req: T): T => ({ ...req, what: seenText(req.what), blastRadius: seenText(req.blastRadius) });
+type Plain = { readonly plain?: string | undefined; readonly said?: { readonly by: string; readonly text: string } | undefined };
+/** A card's plain line and the CLI's words, as they are shown. */
+export const seenWords = ({ plain, said }: Plain): { readonly plain?: string; readonly said?: { readonly by: string; readonly text: string } } => ({ ...(plain === undefined ? {} : { plain: seenText(plain) }), ...(said === undefined ? {} : { said: { by: seenText(said.by), text: seenText(said.text) } }) });
+export const seenCall = <T extends { readonly what: string; readonly blastRadius: string } & Plain>(req: T): T => ({ ...req, what: seenText(req.what), blastRadius: seenText(req.blastRadius), ...seenWords(req) });
 export const seenWhy = (why: string | undefined): { readonly why?: string } => (why === undefined ? {} : { why: seenText(why) });
 
-export const seenCard = <T extends { readonly text: string; readonly options: readonly string[]; readonly detail?: { readonly run: string; readonly reach: string } }>(card: T): T => ({
+export const seenCard = <T extends { readonly text: string; readonly options: readonly string[]; readonly detail?: { readonly run: string; readonly reach: string } & Plain }>(card: T): T => ({
   ...card, text: seenText(card.text), options: card.options.map(seenText),
-  ...(card.detail === undefined ? {} : { detail: { ...card.detail, run: seenText(card.detail.run), reach: seenText(card.detail.reach) } }),
+  ...(card.detail === undefined ? {} : { detail: { ...card.detail, run: seenText(card.detail.run), reach: seenText(card.detail.reach), ...seenWords(card.detail) } }),
 });
 /** The option an answer names as it was shown, or the answer itself. */
 const givenOption = (options: readonly string[], answer: string): string => options.find((o) => o === answer) ?? options.find((o) => seenText(o) === answer) ?? answer;

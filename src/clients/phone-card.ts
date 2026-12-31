@@ -1,5 +1,6 @@
 // A card of work that runs as the user, as a registered phone reads and answers it: its whole text, the answers it offers
 // there, and whether a signed answer is that phone's, to that card.
+import { isUnjailed } from '../workers/describe.js';
 import type { z } from 'zod';
 import { heldConfig } from '../core/config.js';
 import { paths } from '../core/paths.js';
@@ -36,6 +37,7 @@ const offered = (c: Card): readonly string[] => {
   return c.kind !== 'question' && once.every((o) => c.options.includes(o)) ? once : c.options;
 };
 
+const AS_YOU = 'Runs as you, with no sandbox';
 const valueText = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v, null, '  '));
 /** What the call was given, each part under its name and none of it cut. */
 const givenLines = (given: unknown): readonly string[] => {
@@ -43,13 +45,23 @@ const givenLines = (given: unknown): readonly string[] => {
   return isObject(given) ? Object.entries(given).flatMap(([name, v]) => (v === undefined ? [] : [`${name}: ${valueText(v)}`])) : [valueText(given)];
 };
 
+/** **What a card says of itself, top and bottom**: with a plain line, it leads with its risk word and the reach goes after
+ *  the call, so nothing the CLI wrote stands before what runs. A plain line made for a call run as you says so itself
+ *  (`worker-launch.ts personal`), and the card says it once. Without one, the card reads as it did. */
+type Framed = { readonly top: readonly string[]; readonly under: string; readonly bottom: readonly string[] };
+const framed = (d: NonNullable<Card['detail']>): Framed => {
+  const risk = riskOf(d.reach, { reversible: d.reversible }), said = d.said === undefined ? '' : `${d.said.by} says: “${d.said.text}”`;
+  if (d.plain === undefined) return { top: [AS_YOU], under: `Reaches: ${d.reach} · ${risk}`, bottom: [said] };
+  return { top: [isUnjailed({ blastRadius: d.reach }) ? '' : AS_YOU, `${d.plain} · ${risk}`], under: '', bottom: [said, `Reaches: ${d.reach}`] };
+};
+
 /** The card in words, what Briefy itself says of it before anything the call says. */
 const textOf = (c: Card): string => {
   const where = [c.repo === undefined ? '' : `In ${c.repo}`, c.taskId === undefined ? '' : `task #${c.taskId}`].filter((w) => w !== '').join(', ');
-  const reach = c.detail === undefined ? '' : `Reaches: ${c.detail.reach} · ${riskOf(c.detail.reach, { reversible: c.detail.reversible })}`;
+  const { top, under, bottom } = c.detail === undefined ? { top: [AS_YOU], under: '', bottom: [] } : framed(c.detail);
   const costs = offered(c).flatMap((o) => { const cost = c.consequences?.[o]; return cost === undefined ? [] : [`${o}: ${cost}`]; });
   // Each part by itself: a return that ends one is not the end of a line.
-  return ['Runs as you, with no sandbox', where, c.cliOwn === true ? CLI_OWN_ASKS : '', reach, ...costs, c.text, ...givenLines(c.whole?.() ?? c.input)].filter((l) => l !== '').map((l) => seenText(l.toWellFormed())).join('\n');
+  return [...top, where, c.cliOwn === true ? CLI_OWN_ASKS : '', under, ...costs, c.text, ...givenLines(c.whole?.() ?? c.input), ...bottom].filter((l) => l !== '').map((l) => seenText(l.toWellFormed())).join('\n');
 };
 
 /** The card for that phone, or why it is not given one. */

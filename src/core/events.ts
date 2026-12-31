@@ -519,7 +519,7 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('worker.image'), taskId: z.string(), workerId: z.string(), id: z.string(), png: z.string(), width: z.number(), height: z.number() }),
   /** A worker's, a plain row of the pane; `known`, the CLI's bookkeeping, no row. */
   z.object({ type: z.literal('worker.unmodeled'), taskId: z.string(), workerId: z.string(), ...plain, known: z.literal(true).optional() }),
-  z.object({ type: z.literal('permission.request'), requestId: z.string(), taskId: z.string(), workerId: z.string(), tool: z.string(), what: z.string(), blastRadius: z.string(), reversible: z.boolean(), /** Why it is asked although the dial would settle it. */ why: z.string().optional(), input: z.unknown() }),
+  z.object({ type: z.literal('permission.request'), requestId: z.string(), taskId: z.string(), workerId: z.string(), tool: z.string(), what: z.string(), blastRadius: z.string(), reversible: z.boolean(), /** Why it is asked although the dial would settle it. */ why: z.string().optional(), input: z.unknown(), /** The first line in plain words, from what Briefy holds of the call as data (`workers/plain-card.ts`); an older client draws the card without it. */ plain: z.string().optional(), /** What the CLI says the call does, in its own words, and the CLI's name. */ said: z.object({ by: z.string(), text: z.string() }).optional() }),
   z.object({ type: z.literal('permission.decision'), requestId: z.string(), decision: wireEnum(['allow', 'deny', 'always', 'session', 'project', 'edit', 'unanswered']) }),
   // `released`: the daemon took this repo's spares back (P15). `residentMb`: what one booted spare of this adapter
   // weighs on this machine, once it has been read — the number the fleet's ceiling uses.

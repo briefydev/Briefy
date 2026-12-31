@@ -111,7 +111,9 @@ const callsOf: SessionLaunch['session'] = ({ cwd, reads, permit, told: heard, le
     };
     const [first, ...more] = found, one = cardFor(first), each = [one, ...more.map(cardFor)];
     const all = (key: 'what' | 'blastRadius'): string => [...new Set(each.map(({ req }) => req[key]))].join(' · ');
-    const put = { ...one.req, what: all('what'), blastRadius: all('blastRadius'), reversible: each.every(({ req }) => req.reversible), lasts: undefined, exact: each.map(({ exact }) => exact).join(' ') };
+    // One plain line stands for them all only where each card's says the same.
+    const { plain, ...joined } = one.req, plains = new Set(each.map(({ req }) => req.plain));
+    const put = { ...joined, ...(plains.size === 1 && plain !== undefined ? { plain } : {}), what: all('what'), blastRadius: all('blastRadius'), reversible: each.every(({ req }) => req.reversible), lasts: undefined, exact: each.map(({ exact }) => exact).join(' ') };
     // Read before the answer, while the files are there.
     const names = (await Promise.all(found.map(deletes))).flatMap((each) => each ?? []);
     // The answer is for a call that is the same in all its card shows, and for a push of the same commits.

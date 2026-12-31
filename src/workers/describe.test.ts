@@ -17,14 +17,14 @@ import { GOAL_FILES, scratchOf } from './scratch.js';
 
 describe('describePermission', () => {
   it('names the file for edits and marks them reversible', () => {
-    expect(describePermission('Edit', { file_path: 'src/a.ts' })).toMatchObject({ what: 'Edit src/a.ts', blastRadius: 'one file in the worktree', reversible: true });
+    expect(describePermission('Edit', { file_path: 'src/a.ts' })).toMatchObject({ what: 'Edit src/a.ts', blastRadius: 'one file in the worktree', reversible: true, plain: 'Change a file inside the project folder' });
   });
   it('shows the command for Bash and marks it irreversible', () => {
     expect(describePermission('Bash', { command: 'rm -rf dist' })).toMatchObject({ what: 'run: rm -rf dist', reversible: false });
   });
   it('flags paths outside the worktree', () => {
     // The named root must exist on this machine (see `isPlace`): /etc does everywhere the suite runs.
-    expect(describePermission('Write', { file_path: '/etc/hosts' }, '/wt/slot-1')).toMatchObject({ blastRadius: 'a file OUTSIDE the worktree', reversible: false });
+    expect(describePermission('Write', { file_path: '/etc/hosts' }, '/wt/slot-1')).toMatchObject({ blastRadius: 'a file OUTSIDE the worktree', reversible: false, plain: 'Change a file OUTSIDE the project folder' });
     // A command's reach is the wall's to hold: the card says where it runs, and reads no path off its words.
     expect(describePermission('Bash', { command: 'cd /etc/nginx && git commit' }, '/wt/slot-1').blastRadius).toBe('shell in the worktree');
     expect(describePermission('Write', { file_path: '/wt/slot-1/a.ts' }, '/wt/slot-1').reversible).toBe(true);

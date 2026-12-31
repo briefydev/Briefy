@@ -21,7 +21,7 @@ type PendingQuestion = { readonly questionId: string; readonly at?: number; read
 
 /** A permission's own facts: who asked, what would run, what it reaches, and whether it can be taken back. They ride the
  *  card, not only the `permission.request` event: a client that attaches after it was raised has no event to read. */
-type Detail = { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; /** Why it is asked although the dial would settle it. */ readonly why?: string | undefined };
+type Detail = { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; /** Why it is asked although the dial would settle it. */ readonly why?: string | undefined; /** The plain first line and the CLI's words (`seen-card.ts seenWords`). */ readonly plain?: string; readonly said?: { readonly by: string; readonly text: string } };
 
 /** What each answer costs, keyed by the answer it belongs to — never a positional array: `choicesFor` reorders
  *  a permission card's options, so an index-aligned list would desync the moment anything else does the same.

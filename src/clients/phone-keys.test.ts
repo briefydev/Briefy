@@ -177,6 +177,20 @@ describe('a card as a registered phone reads it', () => {
     expect([(await s.whole(p, id)).n, (await s.whole(p, s.raise().id)).n === got.n]).toEqual([got.n, false]);
   });
 
+  // The plain line leads with its risk word; the command comes whole before the CLI's words, and the reach after them, so
+  // no description stands before what runs. A card without a plain line reads as before.
+  it('leads with the plain line, then the command, the CLI’s words and the reach', async () => {
+    const { s, p } = await registered();
+    const detail = { ...PUSH.detail, plain: 'Send commits to origin', said: { by: 'Kestrel CLI', text: 'Publish the branch' } };
+    const lines = (await s.whole(p, s.raise({ ...PUSH, detail }).id)).text.split('\n');
+    expect(lines.slice(0, 2)).toEqual(['Runs as you, with no sandbox', 'Send commits to origin · irreversible']);
+    expect(lines.slice(-3)).toEqual([`command: ${COMMAND}`, 'Kestrel CLI says: “Publish the branch”', 'Reaches: shell on this machine']);
+    expect((await s.whole(p, s.raise().id)).text.split('\n').slice(0, 2)).toEqual(['Runs as you, with no sandbox', expect.stringMatching(/^In /u)]);
+    // A plain line made for a call run as you says so itself: the card says it once.
+    const asYou = { ...PUSH.detail, reach: 'runs as you, outside the sandbox: shell in the worktree', plain: 'Send commits to origin, as you, with no sandbox' };
+    expect((await s.whole(p, s.raise({ ...PUSH, detail: asYou }).id)).text.split('\n').slice(0, 2)).toEqual(['Send commits to origin, as you, with no sandbox', expect.not.stringContaining('with no sandbox')]);
+  });
+
   it('shows every character of the call, and of the phone’s name', async () => {
     const { s, p } = await registered(), command = 'ls \u202e\r\u2028\u200b\n\tnext\r';
     expect((await s.whole(p, s.raise({ ...PUSH, input: { command, cwd: '/w' } }).id)).text).toContain(`${String.raw`ls \u{202e}\u{d}\u{2028}\u{200b}`}\n\tnext${String.raw`\u{d}`}\ncwd: /w`);

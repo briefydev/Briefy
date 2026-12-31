@@ -123,6 +123,17 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     expect(card(ASKING, { detail: true })).toEqual(card(ASKING, { detail: false }));
   });
 
+  // The plain line is pinned in the risk row's place with its risk word; under it the command comes whole first, then the
+  // CLI's words and the reach, so no description pushes what runs out of sight. A card without them draws as it did.
+  it('pins the plain line with its risk word, then the command, the CLI’s words and the reach', () => {
+    const drawn = (question: Question) => top({ ...asked(), question });
+    const card = (question: Question): readonly string[] => (drawn(question)?.cells ?? []).map((line) => line.map((cell) => cell.text).join('').trim());
+    const plain: Question = { ...ASKING, text: 'run: npm install', input: { command: 'npm install' }, detail: { who: '#58', run: 'run: npm install', reach: 'runs as you, outside the sandbox: shell in the worktree', reversible: false, plain: 'Run a command, as you, with no sandbox', said: { by: 'Kestrel CLI', text: 'Install the project’s packages' } } };
+    expect([drawn(plain)?.risk, card(plain)]).toEqual(['Run a command, as you, with no sandbox · irreversible', ['run: npm install', 'Kestrel CLI says: “Install the project’s packages”', 'Reaches: runs as you, outside the sandbox: shell in the worktree']]);
+    const before: Question = { ...plain, detail: { who: '#58', run: 'run: npm install', reach: 'runs as you, outside the sandbox: shell in the worktree', reversible: false } };
+    expect([drawn(before)?.risk, card(before)]).toEqual(['runs as you, outside the sandbox: shell in the worktree · irreversible', ['run: npm install']]);
+  });
+
   it('scrolls: a question longer than the box is windowed, and the window moves', () => {
     const f = asked();
     const at = modalRegion(cockpitFrom(f), { cols: f.size.columns, rows: f.size.rows });

@@ -4,6 +4,7 @@ import type { Stamped } from '../core/events.js';
 import { isHere } from './repo-name.js';
 import type { Question, Screen } from './state.js';
 import { wordOf } from './card-model.js';
+import { seenWords } from '../core/seen-card.js';
 
 /** What is said of a card that a registered phone, `from`, answered. */
 export const answeredOn = (card: Question | undefined, answer: string, from: string): string => `Answered “${wordOf(card, answer)}” on ${from}${card === undefined ? '' : `: ${card.text}`}`;
@@ -16,6 +17,10 @@ const opensHere = (s: Screen, q: Question): boolean =>
 /** Questions restored from `status` on connect, so a client that reconnects can still answer. The daemon's list
  *  is the whole truth of what is open, so nothing is left closing: a card it still names is open again. */
 export const restoreQuestions = (s: Screen, questions: readonly Question[]): Screen => ({ ...s, questions: questions.filter((q) => opensHere(s, q)), elsewhere: questions.filter((q) => !opensHere(s, q)), closing: [] });
+
+/** A permission card's detail as the request says it: its plain line and the CLI's words where the daemon sent them. */
+export const permissionDetail = (e: Extract<Stamped, { type: 'permission.request' }>): NonNullable<Question['detail']> =>
+  ({ who: e.workerId, run: e.what, reach: e.blastRadius, reversible: e.reversible, ...(e.why === undefined ? {} : { why: e.why }), ...seenWords(e) });
 
 /** A card is its id: the permission request and the question that answers it are one card, so the second one to
  *  arrive must not double it — the request carries the fuller text, so it wins (R27 session), and the question carries

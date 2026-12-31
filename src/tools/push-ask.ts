@@ -55,7 +55,7 @@ const hookCommand = (dir: string, asked: Asked): string =>
 
 /** The card's reason: what is sent, and where, and the refs it replaces commits at (`named-push.ts replacedBy`). */
 export const pushSaid = (p: Push, replaced: readonly string[] = []): string => {
-  const sent = p.refs.map((line) => { const [from = '', , to = ''] = line.split(' '); return `${from} to ${to}`; }).join(', ');
+  const sent = p.refs.map((line) => { const [from = '', , to = ''] = line.split(' '); return from === to ? to : `${from} to ${to}`; }).join(', ');
   const at = p.url ?? 'an address that cannot be shown', where = p.remote === p.url || p.remote === null ? at : `${p.remote} (${at})`;
   return `it publishes: git sends ${sent} to ${where}${replaced.length === 0 ? '' : `, and replaces commits on the remote at ${replaced.join(', ')}`}`;
 };

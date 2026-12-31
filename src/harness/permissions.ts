@@ -20,7 +20,7 @@ import { createTaint, type Taint } from '../tools/taint.js';
 import { secretHeld } from '../workers/kept-out.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
 import { EVERY_REPO } from '../memory/grants.js';
-import { seenCall, seenWhy } from '../core/seen-card.js';
+import { seenCall, seenWhy, seenWords } from '../core/seen-card.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
 
 type Deps = {
@@ -128,9 +128,9 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *  (`dialTakes`), and is allowed and listed. */
 const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly open: true | undefined; readonly taskId: string; readonly why: { readonly why?: string }; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes> & { readonly here?: true }; readonly target: string; readonly signal: AbortSignal | undefined; readonly stands: boolean; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
   const options = optionsFor(o, req), { stands } = o;
-  deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, ...o.why, input: req.input });
+  deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, ...o.why, input: req.input, ...seenWords(req) });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
-  const answered = deps.asker.ask(`${o.workerId}: ${[req.what, ...Object.values(o.why)].join(' · ')}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...o.why }, ...(req.lasts === undefined ? {} : { consequences: req.lasts }), stopsWithTask: true, stands, ...o.takes });
+  const answered = deps.asker.ask(`${o.workerId}: ${[req.what, ...Object.values(o.why)].join(' · ')}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible, ...o.why, ...seenWords(req) }, ...(req.lasts === undefined ? {} : { consequences: req.lasts }), stopsWithTask: true, stands, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
   const parked = new Promise<string>((resolve) => { setTimeout(resolve, WORKER.askTimeoutMs, NO_CLIENT).unref(); });
   const answer = await (stands ? answered : Promise.race([answered, parked]));
