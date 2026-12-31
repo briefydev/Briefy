@@ -9,11 +9,10 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { firstFrom } from '../core/ahead.js';
-import type { Result } from '../core/result.js';
+import type { Git } from '../core/result.js';
 import { shortWritten } from '../workers/jail-written.js';
 import { isTextFile } from './shape.js';
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 /** The marker lines of a diff3 block, each at the start of a line as a multiline `^` reads one — after any line break —
  *  in the order a block holds them: its opening and its base's open a line that ends in a break, `=======` is a line

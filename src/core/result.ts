@@ -1,5 +1,7 @@
 // One Result kernel for every side effect (R9): callers branch on `ok`, never on thrown values.
 export type Result<T, E> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
+/** A git command run in `cwd`: its output, or what it said on failing. */
+export type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 export const ok = <T>(value: T): Result<T, never> => ({ ok: true, value });
 export const err = <E>(error: E): Result<never, E> => ({ ok: false, error });

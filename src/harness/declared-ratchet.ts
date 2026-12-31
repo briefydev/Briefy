@@ -7,10 +7,9 @@
 // developer's file goes back (`putBack`) and a card offers the worker's (`core/declared-keep.ts`, `declared-offer.ts`).
 import { firstOf, type Moved } from '../core/declared-keep.js';
 import { DEFAULT_LIMITS, WRITABLE } from '../core/limits.js';
-import { valueOr, type Result } from '../core/result.js';
+import { valueOr, type Git, type Result } from '../core/result.js';
 import { DECLARATION, declarationOf, type Declaration } from './checks.js';
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 /** One side of the comparison: a declaration, or one that does not read. A repo with no file reads as a declaration of
  *  no checks — what its tasks are held to — so a worker writing the first file adds each check it names. */

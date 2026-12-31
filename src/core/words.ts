@@ -233,6 +233,8 @@ export const NOT_CHECKED = 'not checked — no checks run on work of this kind';
  *  and the row, the chat and the board said only `done`. Said beside the state wherever `UNGATED` is. */
 export const acceptedOverRed = (failing: readonly string[]): string => `accepted over red checks: ${failing.join(', ')}`;
 /** A finish whose only red was red the same way on the branch it lands on: still red, never said as done or a pass. */
+/** What `/merge` does with work a verdict holds: its checks run again, and it lands only on green (`merge-into.ts gated`). */
+export const heldMerge = (id: string): string => `/merge ${id} checks it again and lands it if green, /drop ${id} discards it`;
 export const redAsBefore = (on: { readonly tests: number; readonly branch: string }): string => `still red, as before: ${plural(on.tests, 'test')} already failing on ${on.branch}`;
 /** How the events of a taken refusal are worded (`recourse.ts`), one spelling with the pull request that reads them back
  *  (`pr-publication-evidence.ts`): who took it, and on what. */

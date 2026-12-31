@@ -655,7 +655,9 @@ describe('a verdict no check ran', () => {
     }
     await vi.waitFor(() => { expect(held()).toContain('accepted over red checks: test'); });
     // The line names the work it is yours to merge or drop (live drive, 2026-12-11: it was cut at "/merge or").
-    expect(held()).toContain(`yours to /merge ${id} or /drop ${id}`);
+    expect(held()).toContain(`/merge ${id} checks it again and lands it if green, /drop ${id} discards it`);
+    // Who took it is the alert's word (`recourse.ts acted`): the hold names no judge the person may not have seen.
+    expect(held()).toContain(`accepted over red checks: test — /merge ${id} checks it again and lands it if green, /drop ${id} discards it`);
     expect(merged).toEqual([]);
   });
 
@@ -734,7 +736,7 @@ describe('a verdict no check ran', () => {
     const id = filedTask(h, 'the work, red only where main is', { state: 'done', branch: 'briefy/task-base', adapter: 'codex', model: 'm1' });
     h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
     h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'still red, as before: 4 tests already failing on main — the verifier: red on the base too', onBase: { tests: 4, branch: 'main' } });
-    await heldSaying({ h, id, cwd }, `not taken — still red, as before: 4 tests already failing on main — yours to /merge ${id} or /drop ${id}`);
+    await heldSaying({ h, id, cwd }, `not taken — still red, as before: 4 tests already failing on main — /merge ${id} checks it again and lands it if green, /drop ${id} discards it`);
     expect(merged).toEqual([]);
   });
 });

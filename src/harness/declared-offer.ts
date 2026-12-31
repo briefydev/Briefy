@@ -6,14 +6,13 @@ import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';
-import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
+import { err, mapOk, ok, tryCatch, type Git, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { NO_CLIENT, type Asker } from './ask.js';
 import { KEPT_NO, OFFERS as REFS, offerWords } from '../core/declared-keep.js';
 import { commitDeclaration, DECLARATION } from './checks.js';
 import { movedBetween } from './declared-ratchet.js';
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 export type Offer = { readonly git: Git; readonly repo: string; readonly asker: Asker | undefined; readonly bus: EventBus };
 

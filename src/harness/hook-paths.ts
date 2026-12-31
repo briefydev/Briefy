@@ -12,10 +12,9 @@
 // any other file, and running it is the one thing the owner kept.
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { attempt, valueOr, type Result } from '../core/result.js';
+import { attempt, valueOr, type Git } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 const HOOK_DIRS: readonly string[] = ['.husky', '.githooks'];
 
