@@ -114,7 +114,7 @@ export const createGoalRest = (o: Options): GoalRest => {
   const held = (goalId: string): readonly Held[] => {
     const goal = o.rowOf(goalId), rows = o.rowsOf(goalId), waited = rows.filter(paused);
     if (goal === null || waited.length === 0) return [];
-    return [...failedHeld(o, goal, { rows, stateOf: o.stateOf }), ...waited.map((r) => ({ id: r.id, why: whyOf(r), lift: liftOf(o, r) }))];
+    return [...failedHeld(o, { rows, stateOf: o.stateOf }), ...waited.map((r) => ({ id: r.id, why: whyOf(r), lift: liftOf(o, r) }))];
   };
   /** Read again beside the write: a task resumed since is no wait. */
   const wait = (goalId: string): void => {
