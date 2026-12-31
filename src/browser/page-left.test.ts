@@ -55,7 +55,11 @@ const leftUnder = async (tab: Driven, name: string, { served, shows, times = 1 }
   expect(served() - before).toBe(times);
 };
 
-const adding = (ms: number): string => `await new Promise((r) => setTimeout(r, ${String(ms)})); document.querySelector("h1").after(Object.assign(document.createElement("button"), { textContent: "Added" })); return document.querySelectorAll("button").length;`;
+/** Code that adds a button once `wait` lets it go on, and returns how many buttons there are. */
+const addingAfter = (wait: string): string => `await new Promise((r) => { ${wait} }); document.querySelector("h1").after(Object.assign(document.createElement("button"), { textContent: "Added" })); return document.querySelectorAll("button").length;`;
+const adding = (ms: number): string => addingAfter(`setTimeout(r, ${String(ms)});`);
+/** Where code held by the test keeps what lets it go on. */
+const RELEASE = '__releasedByTest';
 const addedIn = (look: FullLook): number => look.all.filter((l) => l.includes('"Added"')).length;
 
 /** `ends`: whether the browser lets Briefy end what runs in a page; elsewhere the tab of a frozen one is closed. */
@@ -75,9 +79,10 @@ const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: r
     return held([['the page left', true]]);
   };
   /** Tabs of one caller whose next answer from code is lost once `loses` was called, the program itself gone out. */
-  const cutOff = async (does: (o: { readonly open: (path: string, signal: AbortSignal, show?: boolean) => Promise<Driven>; readonly loses: (then?: () => void) => void; readonly waited: readonly string[] }) => Promise<void>): Promise<ReturnType<typeof held>> => {
+  /** `told`: called as each wait is told, after it is kept in `waited`. */
+  const cutOff = async (does: (o: { readonly open: (path: string, signal: AbortSignal, show?: boolean) => Promise<Driven>; readonly loses: (then?: () => void) => void; readonly waited: readonly string[]; readonly told: (then: (said: string) => void) => void }) => Promise<void>): Promise<ReturnType<typeof held>> => {
     const link = s.link(), tabs: Driven[] = [], waited: string[] = [];
-    let losing: (() => void) | null = null;
+    let losing: (() => void) | null = null, onTold: (said: string) => void = () => undefined;
     const open = async (path: string, signal: AbortSignal, show = false): Promise<Driven> => {
       const tab = await openTab({ ...link, ask: (call, o) => {
         const got = link.ask(call, o), then = losing;
@@ -86,14 +91,14 @@ const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: r
         then();
         // A stop lets go of an answer that is still to come.
         return stopped(signal) ? got : Promise.resolve(err('the answer was lost'));
-      } }, `${f.origin}${path}`, { caller: 'cut-off', signal, show, waiting: (said) => { waited.push(said); } });
+      } }, `${f.origin}${path}`, { caller: 'cut-off', signal, show, waiting: (said) => { waited.push(said); onTold(said); } });
       if (!tab.ok) throw new Error(tab.error);
       tabs.push(tab.value);
       return tab.value;
     };
     // The debugger is on the tab before an answer is lost.
     const first = async (path: string, signal: AbortSignal, show = false): Promise<Driven> => { const tab = await open(path, signal, show); if (tabs.length === 1 && !show) await made(tab, () => ({ step: 'code', js: 'return 1' })); return tab; };
-    try { await does({ open: first, waited, loses: (then = () => undefined) => { losing = then; } }); } finally { for (const tab of tabs) tab.close(); }
+    try { await does({ open: first, waited, loses: (then = () => undefined) => { losing = then; }, told: (then) => { onTold = then; } }); } finally { for (const tab of tabs) tab.close(); }
     return held([['the code ran once', true]]);
   };
   /** The goal goes on in the page where that can be freed, and the next goal has one that works. */
@@ -135,12 +140,16 @@ const casesWhere = ({ ends, names }: { readonly ends: boolean; readonly names: r
       expect(did.receipts.map((r) => [r.outcome, /^the code returned: \d+$/u.test(r.said ?? '')])).toEqual([['changed', true]]);
       expect([before, addedIn(did.look)]).toEqual([0, 1]);
     })],
-    ['code of a stopped goal, for the next goal in its tab', () => cutOff(async ({ open, loses, waited }) => {
+    ['code of a stopped goal, for the next goal in its tab', () => cutOff(async ({ open, loses, waited, told }) => {
       const stop = new AbortController(), first = await open('/#one', stop.signal), basis = await seen(first);
       loses(() => { stop.abort(); });
-      expect(await first.act([{ step: 'code', js: adding(HELD_MS) }], basis)).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }], lost: TURN_STOPPED } });
+      expect(await first.act([{ step: 'code', js: addingAfter(`globalThis.${RELEASE} = r;`) }], basis)).toMatchObject({ ok: true, value: { receipts: [{ outcome: 'unknown' }], lost: TURN_STOPPED } });
       expect([first.code.runs(), waited]).toEqual([true, []]);
+      // The code goes on only once the next goal was told that it waits: no clock decides which comes first.
+      const released: Promise<unknown>[] = [];
+      told((said) => { if (said === RUNNING) released.push(s.link().ask({ type: 'cdp', tabId: first.tabId, method: 'Runtime.evaluate', params: { expression: `globalThis.${RELEASE}()` } })); });
       const next = await open('/#two', new AbortController().signal);
+      expect(await Promise.all(released)).toMatchObject([{ ok: true }]);
       expect(next.left).toMatch(/^code that an earlier goal ran in this page has ended since: the code returned: \d+$/u);
       expect(waited).toEqual([RUNNING]);
       expect(addedIn(await seen(next))).toBe(addedIn(basis) + 1);

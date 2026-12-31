@@ -178,18 +178,29 @@ type Case = Checks & { readonly ok: boolean };
 /** An eval's cases on a stand: each named, each a check of its own, run in order. */
 export type Cases<S, F> = (s: S, chrome: Chrome, f: F) => readonly (readonly [string, () => Promise<Case>])[];
 
+/** A stand's teardown, each step in order and tried though one before it failed: a Chrome left up holds its profile
+ *  against the next stand. What a case threw stays what is reported, a teardown that failed after it written out. */
+export const closedAfter = async <T>(run: () => Promise<T>, steps: readonly (() => unknown)[]): Promise<T> => {
+  const ran = await run().then((value) => ({ ok: true as const, value }), (cause: unknown) => ({ ok: false as const, cause }));
+  const failed: unknown[] = [];
+  for (const step of steps) await Promise.resolve().then(step).catch((cause: unknown) => { failed.push(cause); });
+  if (ran.ok && failed.length === 0) return ran.value;
+  if (ran.ok) throw failed[0];
+  for (const cause of failed) write(`  teardown failed after the case: ${String(cause)}`);
+  throw ran.cause;
+};
+
 /** An eval on the stand (E97, E98): the extension built and Chrome up, paired by itself, the fixture app served,
  *  the cases run in order, then everything closed. */
 export const onStand = async <F extends { readonly close: () => Promise<void> }>(evalId: string, served: () => Promise<F>, cases: Cases<Stand & { readonly first: First }, F>, o: StandOptions = {}): Promise<Group<Checks>[]> => {
   const { chrome, s } = await browserUp(evalId, o);
-  write(`  paired: connected ${String(await pairedWithin(s))} ms after Chrome opened`);
-  const f = await served();
-  const group = await caseGroup(evalId, 'browser', cases(s, chrome, f));
-  await s.link().stop();
-  await f.close();
-  await chrome.close();
-  await s.close();
-  return [group];
+  let f: F | undefined;
+  return closedAfter(async () => {
+    write(`  paired: connected ${String(await pairedWithin(s))} ms after Chrome opened`);
+    const app = await served();
+    f = app;
+    return [await caseGroup(evalId, 'browser', cases(s, chrome, app))];
+  }, [() => s.link().stop(), () => f?.close(), () => chrome.close(), () => s.close()]);
 };
 
 type Look = Extract<Awaited<ReturnType<Driven['look']>>, { readonly ok: true }>['value'];
