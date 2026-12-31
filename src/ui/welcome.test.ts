@@ -64,6 +64,27 @@ describe('the welcome card (task row 54)', () => {
     expect(rows.slice(1, 3)).toEqual(['small is signed out — pick it, then l on its card signs you in', 'ready: sandbox: seatbelt']);
   });
 
+  // Who reads the work stands after the model on `ready:`: on an 80x24 pane (49 columns) the card is no taller for it,
+  // so it goes where it would cost a row; a wide pane always has room.
+  it('names who reviews after the model, and drops it where it would make the card taller on an 80x24 pane', () => {
+    const PANE = 49, WIDE = 200;
+    const found = ['Model M via your plan sign-in (/model changes it)', 'sandbox: seatbelt', 'no checks declared yet — /checks ci has your agent declare them'];
+    for (const review of ['work reviewed by Model R', "work reviewed by Model R, another vendor's model, as you chose", 'one model here, so it reviews its own work', 'review off (/review on)']) {
+      const lines = welcomeShown({ found, review }, { ui: keyContext().ui, question: null, popup: null, fronts: null }).lines;
+      expect(text(welcomeRows(lines, WIDE))[1]).toBe(`ready: ${found[0] ?? ''}, ${review}, ${found.slice(1).join(', ')}`);
+      const narrow = text(welcomeRows(lines, PANE)), without = text(welcomeRows(welcomeShown({ found }, { ui: keyContext().ui, question: null, popup: null, fronts: null }).lines, PANE));
+      expect([review, narrow.length]).toEqual([review, without.length]);
+    }
+    const list = frontList();
+    const fronts = { ...list, fronts: list.fronts.map((f) => (f.selected ? { ...f, login: { signedIn: false, billing: null, plan: null } } : f)) };
+    const out = welcomeShown({ found, review: 'work reviewed by Model R' }, { ui: keyContext().ui, question: null, popup: null, fronts }).lines;
+    expect(text(welcomeRows(out, WIDE))[2]).toBe(`ready: work reviewed by Model R, ${found.slice(1).join(', ')}`);
+    // Where it fits in the row the line already takes, it stays on the narrow pane too.
+    const roomy = welcomeShown({ found: ['M (/model changes it)', 'sandbox: seatbelt, no checks'], review: 'review off (/review on)' }, { ui: keyContext().ui, question: null, popup: null, fronts: null }).lines;
+    expect(text(welcomeRows(roomy, PANE)).join(' ')).toContain('review off (/review on)');
+    expect(text(welcomeRows(welcomeShown({ found, review: '' }, { ui: keyContext().ui, question: null, popup: null, fronts: null }).lines, WIDE))[1]).toBe(`ready: ${found.join(', ')}`);
+  });
+
   // The plan of 2026-12-12: the card promised that every line goes to a worker in its own copy, checked and reviewed, while
   // the chat makes small changes itself, in the person's folder. It says what Briefy does.
   it('promises what Briefy does: small things here, undone with ^Z; bigger work on its own branch, checked, reviewed, merged', () => {

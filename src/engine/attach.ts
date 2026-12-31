@@ -348,11 +348,11 @@ const roomReads = async (client: Client): Promise<{ readonly s: Result<StatusRes
 };
 
 /** The first run's welcome card (task row 54): what this machine already has ready — or null, past a first run. */
-export type Welcomed = { readonly found: readonly string[] } | null;
+export type Welcomed = { readonly found: readonly string[]; readonly review?: string } | null;
 export const welcomed = async (client: Pick<Client, 'call'>): Promise<Welcomed> => {
   const r = await client.call('tour.offer');
   const offered = r.ok ? tourOffered.safeParse(r.value) : null;
-  return offered?.success === true && offered.data.offer ? { found: offered.data.found } : null;
+  return offered?.success === true && offered.data.offer ? { found: offered.data.found, review: offered.data.review } : null;
 };
 
 /** The first call a client makes: which folder it is in. The daemon attaches it, and every later call is about
