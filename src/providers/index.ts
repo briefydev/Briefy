@@ -296,7 +296,7 @@ const named = (ids: readonly string[]): string => ids.map((id) => cliFace(id).na
 /** **What a line is answered with where nothing can chat**: that one model is needed and each way to one, then each CLI that
  *  is here and not ready by its own cause, and the rest by name. `more`: what the caller adds. */
 export const noChatSaid = async (more: readonly string[]): Promise<Result<never, string>> => {
-  const [signIn, { instead }] = await Promise.all([nativeSignIn(), cursorCli()]);
+  const [signIn, { instead }] = await Promise.all([nativeSignIn({ create: false }), cursorCli()]);
   const said = [
     ...CHAT_WAYS, ...keyRows().filter((r) => r.state === 'off').map((r) => `· your ${r.name} is switched off: \`/key on\``),
     ...(signIn.ok ? [] : [`Codex · own login: ${signIn.error}`]), ...(instead === null ? [] : [instead('chat')]),
@@ -308,7 +308,7 @@ export const noChatSaid = async (more: readonly string[]): Promise<Result<never,
 
 /** Each CLI that could chat here and why it does not: offered rows are named as available, the rest by their cause. */
 export const unavailableCliChats = async (installed: readonly string[] = []): Promise<string> => {
-  const [signIn, cursor] = await Promise.all([nativeSignIn(), cursorCli()]), missing = 'unavailable: CLI not installed', { instead } = cursor;
+  const [signIn, cursor] = await Promise.all([nativeSignIn({ create: false }), cursorCli()]), missing = 'unavailable: CLI not installed', { instead } = cursor;
   return [
     ...(signIn.ok ? [] : [`Codex · own login — unavailable: ${signIn.error}`]),
     `Claude Code — ${installed.includes('claude-binary:cli') ? 'available: installed CLI · your plan' : missing}`,

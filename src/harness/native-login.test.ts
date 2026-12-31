@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { afterAll, beforeAll } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { createBus } from '../core/events.js';
@@ -138,6 +138,19 @@ describe('the native sign-in command for this Briefy home', () => {
     expect(await nativeLoginCommand()).not.toBe(command);
     vi.stubEnv('BRIEFY_HOME', home);
     expect(await nativeLoginCommand()).toBe(command);
+  });
+
+  // A folder is made where the user turns the login on, never where a screen only shows the command.
+  it('makes the profile folder when the login is turned on, not when its command is shown', async () => {
+    vi.stubEnv('BRIEFY_HOME', await tempDir());
+    const profile = await briefyCodexProfile({ create: false });
+    if (!profile.ok) throw new Error(profile.error);
+    const there = (): Promise<boolean> => access(profile.value).then(() => true, () => false);
+    // Unmade, the folder still gives the same command and no error, so no answer gains a line for it.
+    expect(await nativeSignIn({ create: false })).toEqual(ok({ command: '/usr/bin/env', args: [`CODEX_HOME=${profile.value}`, 'codex', 'login', '-c', 'cli_auth_credentials_store="file"'] }));
+    await nativeLoginCommand();
+    const shown = await there();
+    expect([shown, (await up().control.configure(['native'])).ok, await there()]).toEqual([false, true, true]);
   });
 
   it('shows the unchanged person’s folder for the default Briefy home', async () => {
