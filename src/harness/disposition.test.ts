@@ -689,19 +689,12 @@ describe('a verdict no check ran', () => {
       return { id, merged, counted };
     };
 
+    // A leg that must decide nothing is followed by one that must: one merge in all shows the first took none.
     it.each([
-      { why: 'the verdict after the hold passed', legs: [{ verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
-      { why: 'a red leg came before the green one', legs: [{ verdict: 'failed' }, { verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
-    ] as const)('takes it once where $why, the hold said once', async ({ legs }) => {
-      const s = await doneAgain({ first: 'failed', legs });
-      expect([s.merged, s.counted()]).toEqual([[s.id], { merges: 1, holds: 1 }]);
-    });
-
-    // Each leg that must decide nothing is followed by one that must: one merge in all shows the first took none.
-    it.each([
-      { why: 'the new verdict is still red', patch: {}, legs: [{ verdict: 'failed' }, { verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
-      { why: 'the person removed it since', patch: { dismissedAt: 1 }, legs: [{ verdict: 'passed' }, { patch: { dismissedAt: 0 }, decides: { merges: 1, holds: 1 } }] },
-    ] as const)('leaves it held, said once, where $why', async ({ legs, patch }) => {
+      { why: 'the verdict after the hold passed', patch: {}, legs: [{ verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
+      { why: 'a red leg came before the green one', patch: {}, legs: [{ verdict: 'failed' }, { verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
+      { why: 'a leg after the person removed it is left held, then taken once it is restored', patch: { dismissedAt: 1 }, legs: [{ verdict: 'passed' }, { patch: { dismissedAt: 0 }, decides: { merges: 1, holds: 1 } }] },
+    ] as const)('takes it once where $why, the hold said once', async ({ legs, patch }) => {
       const s = await doneAgain({ first: 'failed', legs, patch });
       expect([s.merged, s.counted()]).toEqual([[s.id], { merges: 1, holds: 1 }]);
     });
