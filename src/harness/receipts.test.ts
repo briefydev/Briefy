@@ -12,7 +12,7 @@ import { clean, type Check } from './verify.js';
 import { beforeCompletion, recordCompletion, restoreTaskCompletion } from './task-completion.js';
 import { createCompletions } from './completion-run.js';
 import * as completionRun from './completion-run.js';
-import { legProgress, roomDoneAt } from './task-fixture.js';
+import { checklessRepo, legProgress, roomDoneAt } from './task-fixture.js';
 import { unjailed } from '../workers/jail.js';
 import { launchWith, terminalWith } from '../workers/terminal-env-fixture.js';
 import { SCRIPTED } from '../evals/scripted.js';
@@ -180,8 +180,7 @@ it('resends a changed request without the words owed to its next turn', async ()
 
 /** Hold a real runner inside its primary worker's close, after its report or pause; `later` says a later turn's word. */
 const retiringTask = async (first?: (runner: TaskRunner) => WorkerEvent, closing: Pick<Worker, 'closesLeg'> = {}, later?: (turn: number) => WorkerEvent | undefined) => {
-  const cwd = await tempRepo(), report = emptyReport({ summary: 'primary report' });
-  await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [] }) }, 'Declare checks');
+  const cwd = await checklessRepo(), report = emptyReport({ summary: 'primary report' });
   const closingAt = Promise.withResolvers<string>(), release = Promise.withResolvers<undefined>();
   const counts = { turns: 0, closedTurns: 0, closes: 0 };
   const claims = new Map<string, NativeAssignment>();
@@ -450,8 +449,7 @@ describe('worker retirement races', () => {
 
 describe('native completion retirement', () => {
   it.each([false, true])('keeps idle and reclamation behind owner settlement (cleanup refused: %s)', async (refused) => {
-    const cwd = await tempRepo();
-    await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [] }) }, 'Declare checks');
+    const cwd = await checklessRepo();
     const parked = Promise.withResolvers<undefined>();
     let claim: ReturnType<typeof claimNativeAssignment> | undefined;
     const makeBacks = reclaim.createGiveBacks;

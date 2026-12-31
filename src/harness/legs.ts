@@ -333,7 +333,7 @@ export const leg = async (o: LegEnv, p: Progress, options: LegOptions): Promise<
 const tunedLeg: typeof oneLeg = async (o, p, options, request) => { await unlessLeft(p.lease, () => tuned(o, p)); return hasLeft(p.lease) ? { ...failedLeg(LEFT), timedOut: true } : oneLeg(o, p, options, request); };
 /** One worker turn: relay every event to the bus, the ledger and the board; keep the last output or error. */
 const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => undefined, checkpoint }: LegOptions, request: { readonly request: string; readonly brief: string; readonly told: number }): Promise<Leg> => {
-  const dispatch = workerDispatch(p, paidRequest(o.store, p.taskId, request.request, checkpointFollows(p.lease.worker.capability.id, checkpoint)));
+  const dispatch = workerDispatch(p, paidRequest(o.store, p.taskId, request.request, checkpointFollows(checkpoint)));
   const stopped = workerDispatchHold(o, p, dispatch), room = callRoom(o, p, dispatch);
   if (stopped !== '') return { ...failedLeg(stopped), admission: stopped };
   let output: WorkerOutput | null = null, kept: string | null = null;

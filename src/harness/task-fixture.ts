@@ -15,7 +15,7 @@ import { createBus, type EventBus, type KeptFile, type Stamped } from '../core/e
 import { openStore, type Store, type TaskRow } from '../memory/store.js';
 import { createAsker, type Asker } from './ask.js';
 import { createWorktree, uncommittedWork, type Worktree } from '../workers/worktree.js';
-import { fixtureRepo, NO_RULES, tempRepo } from '../workers/fixture.js';
+import { commitFiles, fixtureRepo, NO_RULES, tempRepo } from '../workers/fixture.js';
 import { ok, type Result } from '../core/result.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { capabilityNamed } from '../evals/kit.js';
@@ -270,3 +270,10 @@ export const OWN_ERRORS = [
   ['execution_failed: the process crashed', 'task.failed', {}],
   ['authentication_failed: the login expired', 'task.paused', { cause: { kind: 'login' } }],
 ] as const;
+
+/** A repository whose declared checks are none, so a task's report meets the verifier alone. */
+export const checklessRepo = async (): Promise<string> => {
+  const cwd = await tempRepo();
+  await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [] }) }, 'Declare checks');
+  return cwd;
+};
