@@ -320,8 +320,6 @@ const mergeOrSettle = async (git: Git, repo: string, args: readonly string[]): P
   return (await settleDocs(git, repo)) ? ok(false) : merged;
 };
 
-/** What a landing answers where it made no commit: yours put back left nothing of the branch to land. */
-const NOTHING = 'nothing';
 /** `keep`: yours goes back in before the commit that lands the rest
  *  (`declared-ratchet.ts`) — which is why `--no-ff` then stops short of committing, and only then. */
 const by = async (git: Gits, repo: string, way: MergeWay, o: { readonly row: Landable; readonly message: string; readonly keep: boolean }): Promise<Result<string, string>> => {
@@ -331,11 +329,9 @@ const by = async (git: Gits, repo: string, way: MergeWay, o: { readonly row: Lan
   if (!merged.ok) return err(merged.error);
   if (merged.value) return ok('');
   const kept = keep ? await putBack(git.repo, repo, 'HEAD') : ok('');
-  return kept.ok ? committed(git.repo, repo, { message, empty: keep && way === 'squash' }) : kept;
+  // With yours put back the trial's commit may carry nothing; it never leaves the trial then (`merge-into.ts landHere`).
+  return kept.ok ? git.repo(repo, ['commit', ...(keep ? ['--allow-empty'] : []), '-m', message]) : kept;
 };
-/** With yours put back, a squash of a branch that changed only the declaration stages nothing: it lands no commit. */
-const committed = async (git: Git, repo: string, o: { readonly message: string; readonly empty: boolean }): Promise<Result<string, string>> =>
-  o.empty && (await git(repo, ['diff', '--cached', '--quiet'])).ok ? ok(NOTHING) : git(repo, ['commit', '-m', o.message]);
 
 /** **A landing the repo's own commit-msg hook refused** (task #214): undone, and made once more in its short form
  *  (`worded`), never around the hook. A failure the hook had no part in — or one it could not be asked about — stays
@@ -375,7 +371,7 @@ export const landingSaid = async (repo: string, row: Pick<Landable, 'kind' | key
 };
 
 /** What landed: its paths, which way it moved the declaration, and — where yours was kept — the worker's own tip,
- *  whose version is then offered (`declared-offer.ts`); '' where nothing was kept. `dropped`, `why` and `own`: the lines the
+ *  whose version a card asks about (`declared-offer.ts`); '' where nothing was kept. `dropped`, `why` and `own`: the lines the
  *  repo's commit-msg hook kept out of its message, the hook's words, and whose message landed instead (`worded`). */
 export type Landed = { readonly files: readonly string[]; readonly moved: Ratchet | null; readonly keep: Keep; readonly theirs: string } & Pick<Worded, 'dropped' | 'why' | 'own'>;
 
@@ -387,11 +383,11 @@ export const landWork = async (git: Gits, repo: string, row: Landable, how: { re
   const { message } = how;
   const way = how.way ?? await wayFor(repo, row);
   const { moved, keep: kept } = await keepFor({ git: (args) => git.repo(repo, args), moved: (from, to) => movedBetween(git.repo, repo, from, to) }, row), keep = kept !== 'land';
-  const theirs = kept === 'ask' ? await git.repo(repo, ['rev-parse', row.branch]) : ok('');
+  const theirs = keep ? await git.repo(repo, ['rev-parse', row.branch]) : ok('');
   if (!theirs.ok) return theirs;
   const landed = await by(git, repo, way, { row, message, keep });
   const said: Result<Worded, string> = landed.ok ? ok({ message, dropped: [], why: '' }) : await reworded(git, repo, way, { row, message, keep, failed: landed.error });
   if (!said.ok) return said;
-  const files = landed.ok && landed.value === NOTHING ? ok('') : await git.repo(repo, ['diff', '--name-only', 'ORIG_HEAD', 'HEAD']);
+  const files = await git.repo(repo, ['diff', '--name-only', 'ORIG_HEAD', 'HEAD']);
   return ok({ files: files.ok ? files.value.trim().split('\n').filter((l) => l !== '') : [], moved, keep: kept, theirs: theirs.value.trim(), dropped: said.value.dropped, why: said.value.why, ...(said.value.own === true ? { own: true as const } : {}) });
 };

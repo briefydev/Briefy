@@ -9,6 +9,8 @@ export const OFFERS = 'refs/briefy/declared/';
 /** **The project's answer to first checks**: set by "leave it" on a first offer, cleared by "take it" or a landed
  *  `/checks` task. Outside `OFFERS`, so it is never asked as a question. */
 export const KEPT_NO = 'refs/briefy/declared-no';
+/** Where a first offer kept out behind a card already asking stays readable: a replay rewrites its branch. */
+export const keptAt = (id: string): string => `refs/briefy/declared-kept/${id}`;
 
 /** The ref of a task the user filed with `/checks` at their own terminal: proving its checks is its whole job. */
 export const ASKED_CHECKS = '/checks';
@@ -47,7 +49,7 @@ export const askedChecks = (origin: { readonly kind: string; readonly ref: strin
 const LINES: Readonly<Record<Exclude<Keep, 'land'>, (moves: string, id: string) => string>> = {
   ask: (moves) => `kept your ${DECLARATION} — the worker's version ${moves}; a card asks whether to take it`,
   'kept-no': (moves) => `kept this project without checks, as you chose — the worker's version ${moves}; /checks ci adds them`,
-  pending: (moves, id) => `kept your ${DECLARATION} — the worker's version ${moves}; a card about this project's first checks already asks, and /diff ${id} still shows this one`,
+  pending: (moves, id) => `kept your ${DECLARATION} — the worker's version ${moves}; a card about this project's first checks already asks, and this one stays readable: git show ${keptAt(id)}:${DECLARATION}`,
 };
 
 /** The merge line's word on the declaration: what tightened, or that yours was kept, why, and what the worker's would have done. */
@@ -90,4 +92,13 @@ export const keepFor = async (r: KeepReader, row: { readonly branch: string; rea
   const alone = row.origin?.kind === 'room' || (changed.ok && changed.value.trim() === DECLARATION);
   const [no, pending] = await Promise.all([r.git(['rev-parse', '-q', '--verify', KEPT_NO]), firstPending(r)]);
   return { moved, keep: keepOf(moved, { asked: askedChecks(row.origin), alone, no: no.ok, pending }) };
+};
+
+/** **Yours kept and the landing left your tree as it was**: nothing landed. A replay moved the branch itself, so it goes
+ *  back to the worker's own tip (`was`), which `/diff` and the card read. `git` runs in the trial, whose refs are yours. */
+export const leftAsWas = async (git: KeepReader['git'], o: { readonly keep: Keep; readonly made: string; readonly tip: string; readonly branch: string; readonly was: string; readonly replayed: boolean }): Promise<boolean> => {
+  const trees = o.keep === 'land' ? null : await git(['rev-parse', `${o.made}^{tree}`, `${o.tip}^{tree}`]);
+  if (trees?.ok !== true || new Set(trees.value.trim().split('\n')).size !== 1) return false;
+  if (o.replayed) await git(['update-ref', `refs/heads/${o.branch}`, o.was, o.made]);
+  return true;
 };

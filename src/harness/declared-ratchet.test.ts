@@ -10,7 +10,7 @@ import { DECLARATION, type Declaration } from './checks.js';
 import { ratchetOf } from './declared-ratchet.js';
 import { createCurator } from '../memory/curator.js';
 import { createPrRoad } from './pr-auto.js';
-import { mergeTask } from './results.js';
+import { mergeTask, revertMerge } from './results.js';
 import { answering, board, git, readyTask, type Card } from './task-fixture.js';
 import type { Origin } from '../memory/work-origin.js';
 import { createBus } from '../core/events.js';
@@ -93,7 +93,8 @@ const NO_CHECKS = { checks: [], ask: [MAIN] };
 const NO = 'refs/briefy/declared-no';
 const text = (o: object): string => `${JSON.stringify(o, null, 2)}\n`;
 
-type Merged = { readonly repo: string; readonly id: string; readonly ok: boolean; readonly said: string; readonly cards: readonly Card[]; readonly answered: string; readonly head: string; readonly theirs: string };
+type Ready = Awaited<ReturnType<typeof readyTask>>;
+type Merged = { readonly repo: string; readonly id: string; readonly ok: boolean; readonly said: string; readonly cards: readonly Card[]; readonly answered: string; readonly head: string; readonly theirs: string; readonly store: Ready['store'] };
 
 /** The next `declared` line the bus carries: what the card's answer did. */
 const nextDeclared = (bus: EventBus): Promise<string> =>
@@ -105,7 +106,7 @@ const nextDeclared = (bus: EventBus): Promise<string> =>
 
 /** `base`: the team's declaration, `null` for none; `alone`: the branch changes nothing else; `origin`: the door it was
  *  filed through; `no`: the project's no to first checks is kept. */
-type Merging = { readonly word?: string; readonly way?: 'merge' | 'rebase'; readonly auto?: true; readonly base?: object | null; readonly alone?: true; readonly origin?: Origin; readonly no?: true; /** The repo's commit-msg hook refuses every message. */ readonly refused?: true };
+type Merging = { readonly word?: string; readonly way?: 'merge' | 'rebase'; readonly auto?: true; readonly base?: object | null; readonly alone?: true; readonly origin?: Origin; readonly no?: true; /** The repo's commit-msg hook refuses every message. */ readonly refused?: true; /** The user commits MINE.md on their branch after the task began; with `same`, the worker writes it the same. */ readonly mine?: 'on top' | 'same'; /** The team declares a check of its own while the card is up. */ readonly meanwhile?: true };
 
 /** The team's declaration, committed where there is one, and the project's no where it is kept. */
 const teamDeclares = (repo: string, base: object | null, o: Merging): void => {
@@ -124,6 +125,16 @@ const workerWrites = (path: string, version: string, o: Merging & { readonly rep
   git(path, ['add', DECLARATION]);
   git(path, ['commit', '-q', '-am', 'the worker edits the declaration']);
   if (o.refused === true) writeFileSync(join(o.repo, '.git', 'hooks', 'commit-msg'), '#!/bin/sh\necho refused >&2\nexit 1\n', { mode: 0o755 });
+  for (const at of o.mine === undefined ? [] : o.mine === 'same' ? [o.repo, path] : [o.repo]) mineIn(at);
+};
+/** With `meanwhile`, the team's own check lands as the card goes up, before it is answered. */
+const meanwhileIn = (bus: EventBus, repo: string, o: Merging): void => {
+  if (o.meanwhile === true) bus.subscribe((e) => { if (e.type === 'question.asked') teamDeclares(repo, { checks: [UNIT] }, {}); });
+};
+const mineIn = (at: string): void => {
+  writeFileSync(join(at, 'MINE.md'), 'the user wrote this\n');
+  git(at, ['add', 'MINE.md']);
+  git(at, ['commit', '-q', '-m', 'the user’s own commit']);
 };
 
 /** A task whose worker rewrote the declaration as `theirs`, merged the way `way` names, its card answered `word`. */
@@ -134,14 +145,14 @@ const merging = async (theirs: object, o: Merging = {}): Promise<Merged> => {
   workerWrites(r.path, version, { ...o, repo: r.repo });
   const { asker, bus, cards } = answering(o.word ?? 'leave it');
   const answered = nextDeclared(bus);
+  meanwhileIn(bus, r.repo, o);
   const done = await mergeTask({ store: r.store, bus, asker }, r.repo, r.id, { auto: o.auto === true });
   const said = done.ok ? done.value : done.error, merged = done.ok && board(r.store, r.id)?.state === 'merged';
-  return { repo: r.repo, id: r.id, ok: merged, said, cards, answered: said.includes('a card asks') || o.auto === true ? await answered : '', head: git(r.repo, ['show', `HEAD:${DECLARATION}`]), theirs: version };
+  return { repo: r.repo, id: r.id, ok: merged, said, cards, answered: said.includes('a card asks') || o.auto === true ? await answered : '', head: git(r.repo, ['show', `HEAD:${DECLARATION}`]), theirs: version, store: r.store };
 };
 
 const refs = (repo: string): string => git(repo, ['for-each-ref', '--format=%(refname)', 'refs/briefy/declared/']).trim();
 
-type Ready = Awaited<ReturnType<typeof readyTask>>;
 /** The worker's `version` merged with nobody attached: the card cannot go up, and its question is kept in git. */
 const unattended = async (r: Ready, version: string): Promise<Awaited<ReturnType<typeof mergeTask>>> => {
   writeFileSync(join(r.path, DECLARATION), version);
@@ -246,6 +257,18 @@ describe('a branch that brings a project its first checks', () => {
     }
   });
 
+  // A landing that leaves the user's tree as it was lands nothing: no commit to take back, so ^Z touches nothing of theirs.
+  it('lands nothing where the merge would leave the tree as it was, and its undo takes back no commit of the user’s', async () => {
+    for (const [way, alone, mine] of [[undefined, true, 'on top'], ['merge', true, 'on top'], ['rebase', true, 'on top'], [undefined, undefined, 'same'], ['merge', undefined, 'same'], ['rebase', undefined, 'same']] as const) {
+      const m = await merging(E2E, { base: NO_CHECKS, mine, ...(alone === undefined ? {} : { alone }), ...(way === undefined ? {} : { way }) });
+      const before = git(m.repo, ['rev-parse', 'HEAD', 'HEAD^{tree}']);
+      expect([way, mine, m.ok, m.cards.length, git(m.repo, ['log', '-1', '--format=%s']).trim()]).toEqual([way, mine, true, 1, 'the user’s own commit']);
+      expect(m.said).toContain('no commit was made');
+      const undone = await revertMerge({ store: m.store, bus: createBus() }, m.repo, m.id);
+      expect([way, undone.ok ? undone.value : undone.error, git(m.repo, ['rev-parse', 'HEAD', 'HEAD^{tree}']) === before, git(m.repo, ['log', '--format=%s']).includes('Revert')]).toEqual([way, `task #${m.id}'s merge landed nothing, so there is nothing to undo`, true, false]);
+    }
+  });
+
   it('asks the ordinary question, and keeps no no, where the project got checks before the card was answered', async () => {
     const r = await readyTask({ before: (repo) => {
       writeFileSync(join(repo, DECLARATION), text(NO_CHECKS));
@@ -260,6 +283,11 @@ describe('a branch that brings a project its first checks', () => {
     expect(await start.answered).toBe(`${DECLARATION} · kept yours; the worker's version was left`);
     expect([start.cards[0]?.text.includes('first checks'), start.cards[0]?.text.includes('never loosen it on its own'), hasNo(r.repo)]).toEqual([false, true, false]);
     await start.stop();
+  });
+
+  it('keeps no no where the project gets checks while the card is up: "leave it" is judged as the project stands when it is answered', async () => {
+    const m = await merging(E2E, { base: NO_CHECKS, meanwhile: true });
+    expect([m.cards[0]?.text.includes('first checks'), m.answered, hasNo(m.repo)]).toEqual([true, `${DECLARATION} · kept yours; the worker's version was left`, false]);
   });
 
   it('keeps no no where the card was not answered: nobody there, and the question waits in git', async () => {

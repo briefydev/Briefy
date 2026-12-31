@@ -27,7 +27,7 @@ describe('the words', () => {
   it('says on the merge line why yours was kept, and never that a card asks where none does', () => {
     expect(keptLine(MORE, 'land', '4')).toBe(".briefy.json tightened: adds the check 'e2e'");
     expect(keptLine(FIRST, 'ask', '4')).toContain('a card asks whether to take it');
-    expect(keptLine(FIRST, 'pending', '4')).toContain('/diff 4 still shows this one');
+    expect(keptLine(FIRST, 'pending', '4')).toContain('git show refs/briefy/declared-kept/4:.briefy.json');
     expect([keptLine(FIRST, 'kept-no', '4').includes('a card asks'), keptLine(FIRST, 'kept-no', '4')]).toEqual([false, "kept this project without checks, as you chose — the worker's version adds the check 'unit'; /checks ci adds them"]);
     expect([keptLine(FIRST, 'pending', '4').includes('a card asks'), keptLine(FIRST, 'pending', '4').includes('already asks')]).toEqual([false, true]);
     expect(keptLine(null, 'land', '4')).toBe('');
