@@ -57,9 +57,9 @@ const ownRow = (label: string, own: OwnWords, cols: number): Rows | undefined =>
   return [...rows.slice(0, FIELD_ROWS).map((row) => [c(inkOf('subtext0'), row.text)]), ...(more > 0 ? [[c(inkOf('overlay1'), `… ${String(more)} more ${more === 1 ? 'line' : 'lines'}`)]] : [])];
 };
 
-/** The key a row answers to besides its number. */
-const keyOf = (choice: CardChoice): Pick<Option, 'key'> =>
-  choice.words === true ? { key: 'space' } : choice.key === '' || OPTION_DIGITS.includes(choice.key) || choice.label.split(' ')[0] === choice.key ? {} : { key: choice.key };
+/** The key a row shows besides its number: its letter only moves the bar (`card-keys.ts`), so a row offers none; the
+ *  own-words row says the key that opens it. The relay page and `briefy say` name letters, which answer there. */
+const keyOf = (choice: CardChoice): Pick<Option, 'key'> => (choice.words === true ? { key: 'space' } : {});
 
 /** The box before an option of a card that takes several. */
 const boxOf = (q: Question, choice: CardChoice, ticked: readonly string[]): string => (q.several !== true || choice.answer === '' ? '' : ticked.includes(choice.answer) ? '[x] ' : '[ ] ');
