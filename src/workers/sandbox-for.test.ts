@@ -122,6 +122,16 @@ describe('whether a worker starts open', () => {
     expect(notes).toEqual([['1', `${SANDBOXED}${why}`]]);
   });
 
+  it.each<{ readonly where: string; readonly git: WorkerGitResult; readonly times: number }>([
+    { where: 'a slow login shell, already asked twice,', git: { ...err('/bin/zsh did not answer'), slow: true }, times: 1 },
+    { where: 'any other failure', git: err('license refused'), times: 2 },
+  ])('reads the git of an open start once more after $where only as often as it needs', async ({ git, times }) => {
+    const { starts } = noted();
+    let read = 0;
+    await starts.readGit(START, (asks) => { read += 1; return reads(git)(asks); });
+    expect([read, starts.opens(START)]).toEqual([times, false]);
+  });
+
   it('is not where its CLI’s own settings keep a command from asking, read once git is, for each repository', async () => {
     const WHY = '/etc/codex/managed_config.toml sets when Codex asks', seen: string[] = [];
     const unasked = { read: (repo: string) => { seen.push(repo); return Promise.resolve(null); }, why: (repo: string) => (repo === REPO ? WHY : null) };

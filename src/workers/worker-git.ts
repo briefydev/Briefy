@@ -4,6 +4,7 @@ import { userInfo } from 'node:os';
 import { basename, join } from 'node:path';
 import { errorSaidBy } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { isObject } from '../core/schema.js';
 import { commandIn, onPathAsync } from '../providers/cli-bins.js';
 import type { CommandShell } from './open-launch.js';
 import { commandPath, prepareWorkerShells, spawnEnv } from './env.js';
@@ -24,10 +25,11 @@ export const pastSandbox = (way: Result<Way, string>, boxed: string | undefined)
   (way.ok && way.value === 'folder' && boxed !== undefined ? err(`on this git, a push is asked about from a folder of Briefy’s that the CLI’s own sandbox, ${boxed}, may keep git from reading. Git ${CONFIG_HOOKS_FROM} or later needs no such folder`) : way);
 
 /** Existing callers keep the string error; acquisition can distinguish an absent executable from a broken Git. */
-export type WorkerGitResult = Result<{ readonly file: string; readonly version: string; /** What `asks` answered, or why it could not. */ readonly way?: Result<Way, string> }, string> & { readonly missing?: 'git' };
+export type WorkerGitResult = Result<{ readonly file: string; readonly version: string; /** What `asks` answered, or why it could not. */ readonly way?: Result<Way, string> }, string> & { readonly missing?: 'git'; /** A login shell gave no answer in time, already asked twice. */ readonly slow?: true };
 
 /** How long a git asked about itself may take to answer. */
 export const GIT_PROBE_MS = 5000;
+const MS_PER_S = 1000;
 
 type InShell = { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly prepared: boolean; /** Login startup runs first. */ readonly login?: true };
 /** Only an unprepared shell's spawn failure retries: installed Git failures and prepared launchers stay errors. */
@@ -54,12 +56,28 @@ export const shellsFor = async (o: InShell): Promise<readonly WorkerShell[]> => 
   const [named, account] = await Promise.all([takenShell(o.env['SHELL'] ?? '', ['bash', 'zsh'], o.env), takenShell(userInfo().shell ?? '', ['bash', 'zsh', 'sh'], o.env)]);
   return [inOne('/bin/sh')('/bin/sh'), ...named.map(inOne('$SHELL')), ...account.map(inOne('account'))];
 };
+/** Node's own kill at `timeout`. A cancel or an overflow fails without `killed`. */
+const slow = (e: unknown): boolean => isObject(e) && e['killed'] === true;
+/** A login shell that gave no answer in time is asked once more; any other failure is the answer at once. */
+const atLogin = async (name: string, o: InShell): ReturnType<typeof execOff> => {
+  const ask = () => ranInShell(name, 'git --version && command -v git', { ...o, login: true });
+  const first = await tryCatch(ask);
+  if (first.ok) return first.value;
+  if (!slow(first.error)) throw first.error;
+  const last = await tryCatch(ask);
+  if (last.ok) return last.value;
+  if (!slow(last.error)) throw last.error;
+  // A prepared shell is a launcher in a folder that is gone by the time anyone reads this: name the shell it starts.
+  const shell = o.prepared ? basename(name) : name;
+  const said = `${shell} did not answer \`git --version\` within ${String(GIT_PROBE_MS / MS_PER_S)} s at login, asked twice. Its startup files may be slow: \`time ${shell} -lc true\` shows how long they take`;
+  throw Object.assign(new Error(said), { slow: true });
+};
 /** The version of the git each shell resolves at login, which must be `file`. */
 const versionIn = async (file: string, o: InShell, dir?: string): Promise<string> => {
   if (process.platform === 'win32') return (await execOff(file, ['--version'], { cwd: o.cwd, env: o.env, timeout: GIT_PROBE_MS })).stdout.trim();
   let version = '';
   for (const name of dir === undefined ? [o.env['SHELL'] ?? '/bin/sh'] : ['bash', 'zsh'].map((each) => join(dir, each))) {
-    const lines = (await ranInShell(name, 'git --version && command -v git', { ...o, login: true })).stdout.trim().split('\n');
+    const lines = (await atLogin(name, o)).stdout.trim().split('\n');
     if (lines.at(-1) !== file) throw new Error(`worker shell ${name} resolves git to ${String(lines.at(-1))} instead of ${file}`);
     version = lines[0] ?? '';
   }
@@ -88,7 +106,7 @@ export const workerGit = async (cwd: string, asks?: ReadWay): Promise<WorkerGitR
       await rm(scratch, { recursive: true, force: true });
     }
   });
-  if (!result.ok) return err(`git unavailable to workers: ${errorSaidBy(result.error).replace(/\s+/gu, ' ').trim()}`);
+  if (!result.ok) return { ...err(`git unavailable to workers: ${errorSaidBy(result.error).replace(/\s+/gu, ' ').trim()}`), ...(isObject(result.error) && result.error['slow'] === true ? { slow: true as const } : {}) };
   return result.value === null ? { ...err('git unavailable to workers: git is not on the daemon PATH'), missing: 'git' } : ok(result.value);
 };
 
