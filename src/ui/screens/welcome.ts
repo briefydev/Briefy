@@ -36,7 +36,7 @@ const MERGES_ITSELF: Welcome = { text: 'This folder is on full-auto: finished wo
  *  one-minute dry run`, and Enter chose a CLI (walk 2, 2026-11-28). They are there the moment the picker is answered.
  *  No blank row stands above them: their key column sets them apart, and the card is the height that fit an 80x24 pane
  *  before the dial's line joined it — the room keeps its newest rows, so a taller card loses its top. */
-/** What is ready, said after the model: who reviews the work, where the daemon names one. */
+/** What is ready, said after the model: who reviews agents' work, where the daemon names one. */
 const readyLine = (found: readonly string[], o: { readonly review: string; readonly signedOut?: string | undefined }): Welcome => {
   const ready = o.signedOut === undefined ? found : found.slice(1), at = o.signedOut === undefined ? 1 : 0;
   const text = `ready: ${(o.review === '' ? ready : [...ready.slice(0, at), o.review, ...ready.slice(at)]).join(', ')}`;
@@ -44,7 +44,7 @@ const readyLine = (found: readonly string[], o: { readonly review: string; reado
 };
 
 const welcomeCard = (found: readonly string[], o: { readonly held?: boolean; readonly signedOut?: string; readonly review?: string | undefined } = {}): readonly Welcome[] => [
-  { text: 'Hi — I am Briefy. Brief me once: I plan, run your coding agents, review and merge.', ink: 't1' },
+  { text: 'Hi — I am Briefy. I make small changes myself; your agents do the bigger work.', ink: 't1' },
   // The first of `found` is the model (`tour-routes.ts offered`). A CLI its own status calls signed out is not ready, and
   // the card said `ready:` over it until a first line failed (outside test, 2026-12-11).
   ...(o.signedOut === undefined ? [] : [{ text: `${o.signedOut} is signed out — pick it, then l on its card signs you in`, ink: 'warn' as const }]),

@@ -50,11 +50,11 @@ const modelLine = (b: Seen | null): string => {
   return on === undefined || on.id.startsWith('none:') ? noChatLine(b, fronts.map((f) => f.id)) : `${on.short === '' ? on.model : on.short} via ${BILLED[on.quota]} (/model changes it)`;
 };
 
-/** Who reads the work, off the role table: nothing where no row names a reviewer that answers, never a guess. */
+/** Who reads agents' work (the chat's own changes have no reviewer), off the role table: nothing where none answers. */
 const reviewLine = (rows: readonly RoleRow[]): string => {
   const row = rows.find((r) => r.role === 'reviewer');
   if (row === undefined || row.model === '' || LOST_BY.has(row.by)) return '';
-  return sameAsWriter(rows).includes('reviewer') ? 'the same model writes and reviews the work' : PICKED.has(row.by) ? `work reviewed by ${modelSaid(row)}, as you chose` : writerKnown(rows) ? `work reviewed by ${modelSaid(row)}` : 'review on (/role reviewer names the model)';
+  return sameAsWriter(rows).includes('reviewer') ? 'the same model writes and reviews agents’ work' : PICKED.has(row.by) ? `agents’ work reviewed by ${modelSaid(row)}, as you chose` : writerKnown(rows) ? `agents’ work reviewed by ${modelSaid(row)}` : 'agents’ work reviewed (/role reviewer names the model)';
 };
 const sandboxLine = (repo: string): string => {
   const jail = detectJailBackend();
