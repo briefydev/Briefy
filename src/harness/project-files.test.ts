@@ -286,7 +286,7 @@ describe('dropped files', () => {
     mkdirSync(join(w.repo, 'Files'));
     writeFileSync(join(w.repo, 'Files', 'Wedding 4.mp4'), 'the person’s own, never dropped');
     const o = { repo: w.repo, home: w.home, asker: answering(null), made: true };
-    expect(await takenInto(o, ['find the crash in @~/Downloads/app.log, then cut @~/Downloads/Wedding [4K].mp4'])).toEqual(ok(['find the crash in @Files/app.log, then cut @Files/Wedding [4K].mp4']));
+    expect(await takenInto(o, ['find the crash in @~/Downloads/app.log, then cut @~/Downloads/Wedding [4K].mp4'])).toEqual(ok(['find the crash in @Files/app.log, then cut @"Files/Wedding [4K].mp4"']));
     expect(git(w.repo, 'show', '--name-only', '--format=%s', 'HEAD').split('\n')).toEqual(['Add 2 files to Files', '', 'Files/Wedding [4K].mp4', 'Files/app.log']);
     expect(git(w.repo, 'status', '--porcelain')).toBe('?? "Files/Wedding 4.mp4"');
   });
