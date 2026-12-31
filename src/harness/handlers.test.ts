@@ -67,7 +67,7 @@ const [ONE = 'codex'] = ADAPTER_IDS;
 // Deck coverage moves to deck.test.ts's existing "reaches commands, tasks and files from one query",
 // with the same empty rows/files and limit 100. tour-routes.test.ts checks the real tour table.
 // Only the duplicate standalone run/set/registrations retire; E82 still drives commands.
-const DAEMON_METHODS = ['repo.attach', 'repos.list', 'daemon.held', 'daemon.stop', 'folders.list', 'project.roots', 'project.create', 'browser.pair', 'browser.key', 'phone.remove', 'daemon.update', 'ownwork.get', 'client.frame', 'hello', ...TOUR_METHODS];
+const DAEMON_METHODS = ['repo.attach', 'repos.list', 'daemon.held', 'daemon.timers', 'daemon.stop', 'folders.list', 'project.roots', 'project.create', 'browser.pair', 'browser.key', 'phone.remove', 'daemon.update', 'ownwork.get', 'client.frame', 'hello', ...TOUR_METHODS];
 const PATHS: Readonly<Record<string, string>> = {
   'client.frame': 'on connect the live client keeps its last drawn picture; briefy paints it before attaching (task row 128)',
   status: 'the banner and hint bar, drawn from status on connect',
@@ -168,6 +168,7 @@ const PATHS: Readonly<Record<string, string>> = {
   'repos.list': 'the sidebar\'s repos half — every repo at once, and a click on a row moves the session there',
   'folders.list': '/repo add, which offers the folders it knows',
   'daemon.held': 'never a developer action: `briefy stop` and `briefy restart` ask it, and the client on connect where the daemon runs older code, to name what a stop would cut',
+  'daemon.timers': 'never a developer action: `briefy stop` and `briefy restart` ask it, as the daemon stops, to name the chats’ reminders still to come',
   // 2026-11-24: starting a project and seeing a task's pictures are the phone's; the desk adds a folder with /repo add.
   'project.roots': 'never a developer action: the phone asks it when you start a project there, for the places one may go',
   'project.create': 'never a developer action: the phone sends it with the name you typed there; at the desk a folder joins with /repo add',

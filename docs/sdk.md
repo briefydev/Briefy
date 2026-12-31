@@ -96,7 +96,7 @@ A connection is about one repo at a time. Attach first; call again to move.
 
 After it, the events that come are that repo's, and the few every repo shares, its cards among them. Calls do not
 follow: put the answer's `folder` in each call's `params` as `repo`, or the call goes to the folder the daemon was
-started in. Seventeen methods need no attach: `hello`, `daemon.update`, `daemon.held`, `daemon.stop`, `client.frame`,
+started in. Eighteen methods need no attach: `hello`, `daemon.update`, `daemon.held`, `daemon.timers`, `daemon.stop`, `client.frame`,
 `repo.attach`, `repos.list`, `folders.list`, `project.roots`, `project.create`, `browser.pair`, `browser.key`, `phone.remove`, and the
 first run's four, `tour.offer`,
 `tour.start`, `tour.end`, `tour.skip`.
@@ -210,6 +210,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `profile.set` | `profile` | moves the dial; for the chat's session with no sandbox and a worker with none, a position moved from anywhere but Briefy's own terminal on this machine counts as `manual` (`plan` stays `plan`) |
 | `profile.confirm` | — | switches full-auto on for the repo: the person's own act (↵ on full-auto in the dial), with no card; taken anywhere but in Briefy's own terminal on this machine, those two read the position as `manual` |
 | `daemon.held` | — | every task holding a worker or a program on this daemon now, in every repo: `[{id, repo, doing, since?}]` — what a stop would cut. `doing` is `running`, `running its checks`, `waiting on your answer` (parked on a card mid-step) or `agent tab, <state>`; an agent tab whose program is closed holds nothing. `since` is when its worker took it |
+| `daemon.timers` | — | the reminders the chats' CLIs set that are still to come, in every repo, by the newest list each chat kept: `[{repo, prompt, when}]`, `when` as the user's clock says it — what a stop leaves unrun |
 | `daemon.stop` | optional `again: true` | stops the daemon, and says how many Briefy windows are open. Without `again` it first leaves a record in the home (`daemon.stopped`, taken away by the next daemon that listens), which every window reads when its knock finds no daemon: those windows stay stopped until you say so there, and a window over `--host` asks `briefy socket --knock`, which starts none while the record stands; `again` (a restart that starts the next daemon itself) leaves none, and the windows reconnect by themselves |
 
 ### Work
