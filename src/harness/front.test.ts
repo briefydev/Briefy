@@ -944,6 +944,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const id = 'openai-api:gpt-5-nano', heard = Promise.withResolvers<Spoken>(), owned = Promise.withResolvers<(id: string | null, launch?: Launch) => void>(), door = Promise.withResolvers<OwnDoor>();
     let held: Promise<unknown> = Promise.resolve();
     const stream: Provider['stream'] = async function* (req) { await held; yield* model([]).stream(req); };
+    available([], id);
     vi.mocked(providers.candidates).mockImplementation((_auth, ctx) => {
       if (ctx.own !== undefined) door.resolve(ctx.own);
       return [{ ...offlineCandidate(), id, open: () => ({ ...model([]), stream, speaks: heard.resolve, owns: owned.resolve }) }];
