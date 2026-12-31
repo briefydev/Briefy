@@ -944,10 +944,10 @@ CLIs.
 
 | Route | Plan mode | Slash commands and skills | MCP servers | Images | Session resume | Hooks | Sub-agents |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Codex worker | no | unknown | passes through | no | works | unknown | works |
-| Codex worker, native session | no | no | works | no | works | no | no |
-| The other vendor's CLI worker, on its plan | works | Briefy's packs | works | no | works | works | no |
-| The other vendor's CLI worker, on your key | works | no | works | no | works | works | no |
+| Codex worker | no | works | passes through | no | works | no | works |
+| Codex worker, native session | no | works | works | no | works | no | no |
+| The other vendor's CLI worker, on its plan | works | works | works | no | works | works | works |
+| The other vendor's CLI worker, on your key | works | passes through | works | no | works | works | works |
 | Key and local model workers | no | no | no | no | no | no | no |
 | The fourteen CLIs that open only as yours | unknown | passes through | no for most | unknown | works for thirteen | no | unknown |
 
@@ -958,10 +958,11 @@ CLIs.
 - **Slash commands and skills**: a worker receives Briefy's brief as plain text, so nothing you type is read as the
   CLI's command. The worker on the CLI that reads `SKILL.md` skills loads your skills, commands and agents, and each
   plugin you enabled as its skills, commands, agents, output styles, hooks and servers alone, the plugin's folder they
-  name being the one it is installed in. A plugin's language servers start inside the worker's sandbox, where the
-  program each needs is installed. The other vendor's CLI worker loads none of your settings or commands. It reads your skills, those of your
-  Codex home and of `~/.agents/skills`, where they live, through links in its private home, read-only in its sandbox, and on its plan login it is
-  handed Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
+  name being the one it is installed in, on its plan and on your key alike; on its plan it is also handed Briefy's own
+  packs, all of them or those the repo names ([Packs](#packs)). A plugin's language servers start inside the worker's
+  sandbox, where the program each needs is installed. The Codex worker reads your skills, those of your Codex home and
+  of `~/.agents/skills`, where they live, through links in its private home, read-only in its sandbox, and is handed
+  Briefy's own packs the same way. The native Codex
   worker is told of Briefy's packs and of those same skills of yours, each by its name, when to use it and its file, as
   its thread opens, and reads the file in its sandbox. The fourteen CLIs
   keep their built-in commands; most do not carry your own.
@@ -1051,7 +1052,7 @@ When you open a CLI yourself, more of it is yours:
 | Opened by you | Plan mode | Slash commands and skills | MCP servers | Images | Session resume | Hooks | Sub-agents |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | The other vendor's CLI as a room, on its plan | passes through | passes through | passes through | unknown | works | passes through | passes through |
-| The other vendor's CLI, attached to a running worker | works | passes through | passes through | unknown | works | passes through | no |
+| The other vendor's CLI, attached to a running worker | works | passes through | passes through | unknown | works | passes through | works |
 | Codex as a room | unknown | passes through | passes through | unknown | works | passes through with no sandbox, else no | passes through |
 
 - In these three the MCP servers are your own, not the ones from `/context`.
