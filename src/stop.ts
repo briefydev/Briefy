@@ -8,7 +8,7 @@ import { homeUnusable, paths, socketAnswers } from './core/paths.js';
 import { err, ok, type Result } from './core/result.js';
 import { markStopped } from './core/stop-mark.js';
 import { heldResult, reposResult, UNKNOWN_METHOD, type HeldTask } from './core/rpc.js';
-import { timersResult } from './core/chat-timers.js';
+import { holdsAt, timersResult, type PendingTimer } from './core/chat-timers.js';
 import { sleep } from './core/time.js';
 import { isOurDaemon } from './pid.js';
 import { HELD_FOR_CARD } from './harness/safe-update.js';
@@ -86,13 +86,23 @@ const busyNow = async (): Promise<boolean> => {
 type Stopped = { readonly how: 'stopped' | 'not running'; readonly windows: string; readonly timers?: string };
 const NOT_RUNNING: Stopped = { how: 'not running', windows: '' };
 
+/** The chats' reminders still to come, as the daemon says them; none from a daemon too old to say. */
+const timersOf = async (client: Client): Promise<readonly PendingTimer[]> => {
+  const answer = await client.call('daemon.timers');
+  const read = timersResult.safeParse(answer.ok ? answer.value : null);
+  return read.success ? read.data : [];
+};
+
+/** **The one-shots an update now would keep from running**: due within the hour, or a few minutes late. */
+export const timersDueSoon = async (client: Client): Promise<readonly PendingTimer[]> =>
+  (await timersOf(client)).filter((t) => holdsAt(t.due, Date.now()));
+
 /** **The chats' reminders still to come**, named as the daemon stops and never a reason not to: '' where none is, or a
  *  daemon too old to say. */
 const timersSaid = async (client: Client): Promise<string> => {
-  const answer = await client.call('daemon.timers');
-  const read = timersResult.safeParse(answer.ok ? answer.value : null);
-  if (!read.success || read.data.length === 0) return '';
-  const named = read.data.map((t) => `the reminder “${t.prompt}” (${t.when}, ${t.repo})`).join('; ');
+  const timers = await timersOf(client);
+  if (timers.length === 0) return '';
+  const named = timers.map((t) => `the reminder “${t.prompt}” (${t.when}, ${t.repo})`).join('; ');
   return `set in the chat: ${named} — they go on when the chat runs again, if its CLI keeps them`;
 };
 

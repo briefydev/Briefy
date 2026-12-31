@@ -29,6 +29,8 @@ export type Holds = {
   readonly browser: boolean;
   /** An idle learning pass is running (`learn.ts learning`). */
   readonly learning: boolean;
+  /** A chat's one-shot reminder due within the hour, or a few minutes late (`timers-said.ts timersHolding`). */
+  readonly timers: number;
 };
 
 /** Why each hold keeps the daemon, in the words of its log line, in the order they are asked. */
@@ -37,6 +39,7 @@ const WHY: readonly (readonly [keyof Holds, string])[] = [
   ['working', 'planned work, a task or a room is at work'],
   ['waiting', 'a task waits for a slot'],
   ['schedules', 'a schedule is due'],
+  ['timers', 'a chat reminder is due within the hour'],
   ['phone', 'a phone is watching'],
   ['browser', 'a browser is connected'],
   ['learning', 'a learning pass is running'],
@@ -137,7 +140,7 @@ export const idleServer = (server: Sockets, o: Omit<IdleOptions, 'stays'> & { re
 
 /** What holds one attached repo: the daemon's holds a repo has, each read for that repo alone. A phone, a browser and a
  *  learning pass are the daemon's: a phone's next call attaches its repo again, as a client's does. */
-export type RepoHolds = Pick<Holds, 'clients' | 'working' | 'waiting' | 'schedules'>;
+export type RepoHolds = Pick<Holds, 'clients' | 'working' | 'waiting' | 'schedules' | 'timers'>;
 
 const NO_DAEMON_HOLDS = { phone: false, browser: false, learning: false } as const;
 

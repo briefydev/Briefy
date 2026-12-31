@@ -747,6 +747,9 @@ Briefy keeps the list that the CLI reports after each turn and says what happens
 - When a reopened chat no longer lists a reminder, Briefy says it is no longer set.
 
 `briefy stop` names the reminders still to come in the chats that are open, and never refuses to stop because of them.
+A one-time reminder in an open chat that is due within the hour, or up to five minutes late, keeps Briefy and its
+folder from stopping when they are idle, and keeps a newer build from replacing the running daemon until the reminder
+has run. A recurring reminder holds nothing.
 
 `/chats` lists the chats in this folder, newest first, each by the first line you sent it and when it was last used;
 a chat started from a phone or another client says so. Enter goes on with the chat under the bar: it opens with its

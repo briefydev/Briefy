@@ -1,6 +1,6 @@
 // What becomes of the reminders a chat's CLI had set, said from the lists the store kept and never to the model.
 import { basename } from 'node:path';
-import { dueAfter, timerWhen, timerWords, type ChatTimer, type PendingTimer } from '../core/chat-timers.js';
+import { dueAfter, holdsAt, timerWhen, timerWords, type ChatTimer, type PendingTimer } from '../core/chat-timers.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { valuesOf } from '../core/result.js';
 import type { Store } from '../memory/store.js';
@@ -85,6 +85,12 @@ export const timersOn = (o: TimersFolder, on: OpenedOn, why: string): TimersList
 };
 
 /** **What `briefy stop` names**: in every folder, the timers of each session's newest list still to come — a recurring
- *  one, or a one-shot whose minute has not passed — but not a list left with a chat that is not the open one. */
+ *  one, or a one-shot whose minute has not passed or passed a few minutes ago, as it may start late — but not a list
+ *  left with a chat that is not the open one. */
 export const pendingTimers = (store: Pick<Store, 'recent'>, now: number): readonly PendingTimer[] =>
-  newestLists(store).filter((list) => list.left !== true).flatMap((list) => list.timers.filter((t) => !cameDue(t, list.at, now)).map((t) => ({ repo: basename(list.repo ?? ''), prompt: timerWords(t), when: timerWhen(t, list.at) })));
+  newestLists(store).filter((list) => list.left !== true).flatMap((list) => list.timers.filter((t) => !cameDue(t, list.at, now) || holdsAt(dueAfter(t, list.at), now)).map((t) => ({ repo: basename(list.repo ?? ''), prompt: timerWords(t), when: timerWhen(t, list.at), due: dueAfter(t, list.at) })));
+
+/** **The one-shots that hold now**, in one folder or in all: in lists not left with a chat that is not the open one,
+ *  their minute from a few minutes ago to an hour ahead (`chat-timers.ts holdsAt`). A recurring timer never holds. */
+export const timersHolding = (store: Pick<Store, 'recent'>, { folder, now }: { readonly folder?: string; readonly now: number }): number =>
+  newestLists(store, folder).filter((list) => list.left !== true).flatMap((list) => list.timers.map((t) => dueAfter(t, list.at))).filter((due) => holdsAt(due, now)).length;

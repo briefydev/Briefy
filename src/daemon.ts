@@ -72,7 +72,7 @@ import { reapEarlierLife, reapOnEnd, workingDaemon } from './workers/reap.js';
 import { sweepEvery } from './workers/owned.js'; import { peerReader } from './workers/peer.js';
 import { ownChildren } from './workers/owner-mark.js';
 import type { Config } from './core/config.js';
-import { taskIn, type Store } from './memory/store.js'; import { pendingTimers } from './providers/timers-said.js';
+import { taskIn, type Store } from './memory/store.js'; import { pendingTimers, timersHolding } from './providers/timers-said.js';
 import { endLeftTurns } from './memory/left-turns.js';
 import { SHUT_UNDER } from './harness/turn.js';
 
@@ -205,7 +205,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   const awake = keepAwake({ bus, store: shared.value.store, away: new Set(gone.away.flatMap((a) => a.goals)), lid: lidHold(paths.home) });
   // A repo nobody stands in, with no work, no task waiting for a slot and no schedule due, lets go of its attachment
   // after the daemon's own wait (`idle.ts idleRepos`); the next attach boots it again.
-  const idle = { afterMs: IDLE_MS, holds: (folder: string) => ({ clients: standing(folder), working: awake.holdingIn(folder) }) };
+  const idle = { afterMs: IDLE_MS, holds: (folder: string) => ({ clients: standing(folder), working: awake.holdingIn(folder), timers: timersHolding(shared.value.store, { folder, now: Date.now() }) }) };
   const repos = createRepos({ shared: shared.value, boot: { db: paths.db, workers: 'cold' }, first: first.value, cwd, bootFor: welcome.bootFor, idle });
   welcome.start();
   // Each repo an update paused work in boots and resumes its own rows.
@@ -280,7 +280,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
     onClientGone: () => asker.denyAll(), offers: () => offersOf(shared.value.config().scale), opened: () => { void notice.check(); }, once: commands, grace: (ms) => cardsGrace({ ...shared.value.config(), relay: dial.relay() ?? shared.value.config().relay }, ms),
     awake,
     // The file is read first: what holds the daemon is then asked at the moment it decides.
-    holds: async () => ({ schedules: await repos.scheduled(IDLE_MS), working: awake.holding() || laterRunning().length > 0, waiting: shared.value.slots.state().waiting + shared.value.slots.reviews().waiting, phone: dial.phone(), browser: browserLink()?.status().state === 'connected', learning: learning() }),
+    holds: async () => ({ schedules: await repos.scheduled(IDLE_MS), working: awake.holding() || laterRunning().length > 0, waiting: shared.value.slots.state().waiting + shared.value.slots.reviews().waiting, phone: dial.phone(), browser: browserLink()?.status().state === 'connected', learning: learning(), timers: timersHolding(shared.value.store, { now: Date.now() }) }),
     touch: repos.touch,
     stop: async () => {
       dial.stop();

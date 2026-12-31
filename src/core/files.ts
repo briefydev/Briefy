@@ -1,6 +1,6 @@
 // Files inside one root (R3): resolve safely, read, list, search — shared by the front's read-only tools and
 // the raw worker's tools. Nothing here writes, and `removeTree` alone removes.
-import { lstat, readFile, realpath, rm } from 'node:fs/promises';
+import { lstat, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { cutAt, pageOf } from './fit.js';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
@@ -197,3 +197,9 @@ export const searchFiles = async (root: string, pattern: string, scope: SearchSc
 const REMOVE_RETRIES = 5;
 const REMOVE_RETRY_MS = 50;
 export const removeTree = (path: string): Promise<void> => rm(path, { recursive: true, force: true, maxRetries: REMOVE_RETRIES, retryDelay: REMOVE_RETRY_MS });
+
+/** Whether `path` names a regular file now; a path that cannot be read is none. */
+export const isFile = async (path: string): Promise<boolean> => {
+  const r = await tryCatch(() => stat(path));
+  return r.ok && r.value.isFile();
+};

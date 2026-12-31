@@ -65,7 +65,7 @@ export type ReposOptions = {
    *  daemon stops — a test's, an eval's.
    *  `holds` is what only the daemon knows (its clients, its work); the slots are read from `shared`, the
    *  schedules from the config file. */
-  readonly idle?: Pick<IdleOptions, 'afterMs' | 'after'> & { readonly holds: (folder: string) => Pick<RepoHolds, 'clients' | 'working'> };
+  readonly idle?: Pick<IdleOptions, 'afterMs' | 'after'> & { readonly holds: (folder: string) => Pick<RepoHolds, 'clients' | 'working' | 'timers'> };
 };
 
 /** An attachment on its way out: the stale one, and its stop — which runs after its front's turn. `final` is one

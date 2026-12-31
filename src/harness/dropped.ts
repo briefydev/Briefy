@@ -2,12 +2,10 @@
 // (`sent-pictures.ts`), or one typed so — read where they are, before anything is copied into a project
 // (`project-files.ts`, `offer-init.ts`). A path written in prose, or one only the chat wrote, is a reference and stays as
 // written, for goal inputs to read as they always have (`goal-external-files.ts`); a login or a key is named, never copied.
-import { stat } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { inside } from '../core/files.js';
+import { inside, isFile } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { fromHome } from '../core/repo.js';
-import { tryCatch } from '../core/result.js';
 import { riskOf } from '../core/secrets.js';
 import { keptSecret } from '../workers/jail.js';
 import { outsideReferences } from './goal-external-files.js';
@@ -25,11 +23,6 @@ const LOOKUPS = 32;
 
 /** A path as a person's words spell it: home's `~/`, absolute, or the folder's own. */
 const resolvedIn = (text: string, o: Where): string => resolve(o.cwd, fromHome(text, o.home));
-
-const isFile = async (path: string): Promise<boolean> => {
-  const r = await tryCatch(() => stat(path));
-  return r.ok && r.value.isFile();
-};
 
 /** The shortest run of words after a mention's `@` that holds a space and names a file, or null. */
 const spacedRun = async (rest: string, o: Where, spend: () => boolean): Promise<string | null> => {
