@@ -529,6 +529,6 @@ export type SettingsKeep = z.input<typeof settingsSetParams>;
 
 /** `tour.offer` (task row 54): whether the welcome card goes up — to a first run only — and what this machine
  *  already has ready, one phrase each. */
-export const tourOffered = z.object({ offer: z.boolean(), found: z.array(z.string()) });
+export const tourOffered = z.object({ offer: z.boolean(), found: z.array(z.string()), /** Who reads the work, said after the model where the pane has room; '' where nothing names one. */ review: z.string().default('') });
 /** `tour.start`: the dry run's repo, which the client moves into, and its one task. */
 export const tourStarted = z.object({ folder: z.string(), taskId: z.string() });

@@ -2088,4 +2088,6 @@ To keep your own work in the sandbox: `/settings own-work sandbox`, or `/setting
   hooks or servers once you trust the folder on their own screen.
 - **One model family can grade itself.** The reviewer defaults to your model family's
   *other* model. A family with only one model reviews itself; `/models` says so, and `/role reviewer <model>` crosses
-  to another.
+  to another. A CLI on its own default model names no model until its first turn, so `/model` and the welcome card
+  name no reviewer for it yet; a worker that never reports its model is reviewed on your reviewer, and a review that
+  lands on the writer's own model is marked not independent.

@@ -37,6 +37,7 @@ const mustDiffer = (role: Role): boolean => INDEPENDENT[role] !== undefined;
 export const PRECEDENCE = ['pinned to this task', 'chosen for this role', 'pinned for this repo', 'follows the model you chose', 'measured in this repo', 'detected default'] as const;
 /** The rules that are your word, not Briefy's (task row 125): only these may put work on your API key. */
 export const YOURS: ReadonlySet<string> = new Set(PRECEDENCE.slice(0, PRECEDENCE.indexOf('measured in this repo')));
+/** The rules where the user named this role's model itself, not the chat's model it follows. */ export const PICKED: ReadonlySet<string> = new Set(PRECEDENCE.slice(0, PRECEDENCE.indexOf('follows the model you chose')));
 type Decided = (typeof PRECEDENCE)[number] | 'fell back' | 'key off' | 'signed out';
 /** The rules that say your choice is not what runs, and why. */
 export const LOST_BY: ReadonlySet<string> = new Set<Decided>(['fell back', 'key off', 'signed out']);
@@ -51,6 +52,7 @@ export type RoleRow = {
   readonly why: string;
   /** The worker model's line, where it reached this row (`lined`) — absent where the row stays on the precedence's model. */
   readonly line?: ModelLine;
+  /** A family with no other model: the role runs on the writer's own model, whatever the writer names. */ readonly alone?: true;
 };
 
 export type RoleInput = {
@@ -237,7 +239,7 @@ const independent = (i: RoleInput, role: Role, against: string): RoleRow => {
   if (pick !== null) return { role, model: identityOf(fam.id, pick.model), by: 'follows the model you chose', why: `${WANTS[role]} — ${pick.how}` };
   // One model in the family: it grades itself. Name that model rather than the bare adapter, or `collide` cannot
   // see the overlap it exists to report and `/models` withholds the warning on the machine that needs it most.
-  return { role, model: identityOf(fam.id, fam.models[0] ?? (wrote.adapter === fam.id ? wrote.model : null)), by: 'follows the model you chose', why: `the same model as the worker, so it ${doing} — not independent; /role ${role} <adapter:model> crosses` };
+  return { role, model: identityOf(fam.id, fam.models[0] ?? (wrote.adapter === fam.id ? wrote.model : null)), by: 'follows the model you chose', alone: true, why: `the same model as the worker, so it ${doing} — not independent; /role ${role} <adapter:model> crosses` };
 };
 
 const decided = (i: RoleInput, role: Role, against: string): RoleRow => {
@@ -319,7 +321,7 @@ export const modelSaid = (row: Pick<RoleRow, 'model'>): string => nameOf(row.mod
 /** The one reason a row runs what it runs, in a newcomer's words. A fallback's own words already say what was lost
  *  and how to get it back. */
 const PLAIN_BY: Readonly<Record<string, string>> = { 'pinned to this task': 'you pinned this task to it', 'chosen for this role': 'you chose it', 'pinned for this repo': 'this repo is pinned to it', 'follows the model you chose': 'the same as your chat', 'measured in this repo': 'it has finished the most work here' };
-const APART: Readonly<Partial<Record<Role, string>>> = { reviewer: "never the writer's model" };
+const APART: Readonly<Partial<Record<Role, string>>> = { reviewer: "never the writer's model" }; /** Against a writer whose model is unknown until it reports one (`review.ts`): no promise of which model. */ const NOT_KNOWN = "the writer's model is not known yet, so it is kept apart per task";
 /** **The one reason a role runs what it does, for every surface** — `/role`, `/model`, `/models`, and the picker and
  *  settings rows, which are sent it (`handlers.ts front.list`). '' where nothing was chosen: a reason is said where it
  *  is yours, or where something was lost. */
@@ -329,7 +331,7 @@ export const reasonOf = (row: RoleRow, rows: readonly RoleRow[]): string => {
   if (LOST_BY.has(row.by)) return row.why;
   if (row.role === 'front') return '/use changes it';
   if (apart === undefined || row.by !== 'follows the model you chose') return PLAIN_BY[row.by] ?? row.why;
-  return collapses(rows).includes(row.role) ? `the same model as the worker, so it ${INDEPENDENT[row.role] ?? ''} — /role ${row.role} <model> names another` : apart;
+  return sameAsWriter(rows).includes(row.role) ? `the same model as the worker, so it ${INDEPENDENT[row.role] ?? ''} — /role ${row.role} <model> names another` : writerKnown(rows) ? apart : NOT_KNOWN;
 };
 
 /** What a role runs, and why (`reasonOf`): `reviewer: sonnet-5-5 — never the writer's model`. */
@@ -339,23 +341,22 @@ export const roleRunsSaid = (row: RoleRow, rows: readonly RoleRow[]): string => 
 };
 
 
-/** The roles that must differ from the model that writes here and do not: a machine with one model, or a choice
- *  that made it so. Judged on the identities the table names; what a task *actually* ran is judged
- *  per task, by disposition (16.4). The roles come off `INDEPENDENT`, which says which must differ (R7). */
+/** The roles that must differ from the model that writes here and do not: a machine with one model, or a choice that made it so. Judged on
+ *  the identities the table names; what a task *actually* ran is judged per task, by disposition (16.4). The roles come off `INDEPENDENT` (R7). */
 export const collapses = (rows: readonly RoleRow[]): readonly Role[] => {
   const wrote = rows.find((r) => r.role === 'worker')?.model ?? '';
-  // `collide`, not string equality — the same question the review loop and the take policy already ask, so the
-  // three cannot drift (R7). It also tolerates a vendor that dates the id it served, which `===` never did.
-  // This only became correct once the worker row named a model: against a bare adapter `collide` fails closed
-  // and would have called every machine collapsed.
+  // `collide`, the question the review loop and the take policy ask (R7), which tolerates a dated id. It fails closed
+  // on a bare writer: right for a gate, and why what a surface says asks `sameAsWriter`.
   return rows.filter((r) => mustDiffer(r.role) && wrote !== '' && r.model !== '' && collide(wrote, r.model)).map((r) => r.role);
 };
+/** Whether the worker row names the writer's model, not only its CLI. */ export const writerKnown = (rows: readonly RoleRow[]): boolean => splitIdentity(rows.find((r) => r.role === 'worker')?.model ?? '').model !== '';
+/** **The roles known to run on the writer's own model**, the question for what a surface says: both name the same model, or the family has no other. A gate asks `collapses`, which fails closed on an unknown writer. */
+export const sameAsWriter = (rows: readonly RoleRow[]): readonly Role[] => collapses(rows).filter((role) => rows.find((r) => r.role === role)?.alone === true || writerKnown(rows));
 
-/** What a pick says when it leaves the table collapsed — '' when it does not. Said after the choice rather than
- *  drawn beside it, because a pick that quietly left the review on the writer's own model is how
- *  "independent" turns into a word on a row nobody opened. */
+/** What a pick says when it leaves the table collapsed — '' when it does not. Said after the choice rather than drawn beside it, because a pick
+ *  that quietly left the review on the writer's own model is how "independent" turns into a word on a row nobody opened. An unknown writer is said as that. */
 export const collapseWarning = (rows: readonly RoleRow[]): string => {
-  const roles = collapses(rows);
-  const writes = rows.find((r) => r.role === 'worker')?.model ?? '';
-  return roles.length === 0 ? '' : `${roles.join(' and ')} ${roles.length === 1 ? 'runs' : 'run'} on ${writes}, the model that writes — not independent; /role ${roles[0] ?? ''} <adapter:model> names another`;
+  const roles = sameAsWriter(rows), unsure = collapses(rows).filter((r) => !roles.includes(r)), writes = rows.find((r) => r.role === 'worker')?.model ?? '';
+  if (roles.length === 0) return unsure.length === 0 ? '' : `${unsure.join(' and ')}: ${unsure.some((u) => PICKED.has(rows.find((r) => r.role === u)?.by ?? '')) ? "the writer's model is not known yet, so a review that lands on it is marked not independent" : NOT_KNOWN}`;
+  return `${roles.join(' and ')} ${roles.length === 1 ? 'runs' : 'run'} on ${writes}, the model that writes — not independent; /role ${roles[0] ?? ''} <adapter:model> names another`;
 };

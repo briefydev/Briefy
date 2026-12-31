@@ -64,6 +64,27 @@ describe('the welcome card (task row 54)', () => {
     expect(rows.slice(1, 3)).toEqual(['small is signed out — pick it, then l on its card signs you in', 'ready: sandbox: seatbelt']);
   });
 
+  // Who reads the work stands after the model on `ready:`. The room keeps its newest rows, so where it is too low for
+  // all it holds the card's top would go first: there the card is drawn without it. Where the room has the rows, it stays.
+  it('names who reviews after the model, and leaves it out only where the room is too low for the whole card', () => {
+    const WIDTH = 49, ui = keyContext().ui;
+    const found = ['Model M via your plan sign-in (/model changes it)', 'sandbox: seatbelt', 'no checks declared yet — /checks ci has your agent declare them'];
+    for (const review of ['work reviewed by Model R', 'work reviewed by Model R, as you chose', 'the same model writes and reviews the work', 'review on (/role reviewer names the model)', 'review off (/review on)']) {
+      const lines = welcomeShown({ found, review }, { ui, question: null, popup: null, fronts: null }).lines;
+      const whole = text(welcomeRows(lines, WIDTH)), short = text(welcomeRows(lines, WIDTH, { short: true }));
+      expect([review, whole.join(' ').includes(review), short.join(' ').includes(review)]).toEqual([review, true, false]);
+      const drawn = (room: number): string => text(transcriptBlocks(initial('front'), WIDTH, lines, { look, room })[0] ?? []).join(' ');
+      // The live edge keeps two rows of air under the card.
+      expect([review, drawn(whole.length + 2).includes(review), drawn(whole.length + 1).includes(review)]).toEqual([review, true, false]);
+      expect(text(transcriptBlocks(initial('front'), WIDTH, lines, { look })[0] ?? []).join(' ')).toContain(review);
+    }
+    const list = frontList();
+    const fronts = { ...list, fronts: list.fronts.map((f) => (f.selected ? { ...f, login: { signedIn: false, billing: null, plan: null } } : f)) };
+    const out = welcomeShown({ found, review: 'work reviewed by Model R' }, { ui, question: null, popup: null, fronts }).lines;
+    expect(text(welcomeRows(out, 200))[2]).toBe(`ready: work reviewed by Model R, ${found.slice(1).join(', ')}`);
+    expect(text(welcomeRows(welcomeShown({ found, review: '' }, { ui, question: null, popup: null, fronts: null }).lines, 200))[1]).toBe(`ready: ${found.join(', ')}`);
+  });
+
   // The plan of 2026-12-12: the card promised that every line goes to a worker in its own copy, checked and reviewed, while
   // the chat makes small changes itself, in the person's folder. It says what Briefy does.
   it('promises what Briefy does: small things here, undone with ^Z; bigger work on its own branch, checked, reviewed, merged', () => {

@@ -13,14 +13,16 @@ import { CHAT_UNCHOSEN } from '../providers/logins.js';
 import * as jailBackend from '../workers/jail-backend.js';
 import type { Front } from './front.js';
 import { TOUR_METHODS, tourRoutes } from './tour-routes.js';
+import { modelSaid, type RoleRow } from './roles.js';
+import type { ReviewMode } from './review.js';
 
 /** What the card reads of the machine: the chat's list, and whether the plan login that runs tasks is signed in. */
 type Row = ReturnType<Front['list']>[number];
-type Machine = { readonly fronts?: readonly Row[]; readonly sessionLogin?: boolean; readonly repo?: string };
+type Machine = { readonly fronts?: readonly Row[]; readonly sessionLogin?: boolean; readonly repo?: string; readonly roles?: readonly RoleRow[]; readonly review?: ReviewMode };
 
 /** The real first-run route table, with stand-ins for the dry run and saved configuration. */
 const routesAt = (folder: string, m: Machine = {}): ReturnType<typeof tourRoutes> => {
-  const bare = { repo: m.repo ?? '', folder, front: { list: () => m.fronts ?? [] }, auth: { sessionLogin: m.sessionLogin ?? false } };
+  const bare = { repo: m.repo ?? '', folder, front: { list: () => m.fronts ?? [] }, auth: { sessionLogin: m.sessionLogin ?? false }, tasks: { roles: () => m.roles ?? [], reviewMode: () => m.review ?? 'on' } };
   const dryRun = { start: () => Promise.resolve(err('not in this test')), end: () => Promise.resolve() };
   return tourRoutes({ dryRun, config: () => DEFAULT_CONFIG, save: () => Promise.resolve(), store: { tasks: () => ok([]) }, of: () => bare });
 };
@@ -106,3 +108,42 @@ describe('the welcome card’s line about the model', () => {
   });
 });
 
+/** The card's line about the review, as the daemon offers it beside what is ready. */
+const reviewed = async (m: Machine): Promise<string> => {
+  const offered = await routesAt(join(homedir(), 'code', 'snake'), m).get('tour.offer')?.({ repo: '' });
+  const read = tourOffered.safeParse(offered?.ok === true ? offered.value : null);
+  return read.success ? read.data.review : 'unread';
+};
+const writes = (model: string): RoleRow => ({ role: 'worker', model, by: 'detected default', why: '' });
+const reads = (model: string, by: RoleRow['by'] = 'detected default', alone?: true): RoleRow => ({ role: 'reviewer', model, by, why: '', ...(alone === undefined ? {} : { alone }) });
+
+// The welcome card names who reads the work, off the role table every surface reads: the worker's work is what is
+// reviewed, and where nothing names a reviewer that answers, the card says nothing rather than guess.
+describe('the welcome card’s line about the review', () => {
+  it('names the reviewer the table names, says where the user chose it, and says when one model writes and reviews', async () => {
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.5')] })).toBe(`work reviewed by ${modelSaid({ model: 'codex:gpt-5.5' })}`);
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('opencode:model-o', 'chosen for this role')] })).toBe(`work reviewed by ${modelSaid({ model: 'opencode:model-o' })}, as you chose`);
+    // No writer named (every adapter bills a key): which model reviews is decided per task, so none is named.
+    expect(await reviewed({ roles: [writes(''), reads('opencode:model-o')] })).toBe('review on (/role reviewer names the model)');
+    // One model on the machine, or the user's own choice of the same model for both: the same words either way.
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.4')] })).toBe('the same model writes and reviews the work');
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.4', 'chosen for this role')] })).toBe('the same model writes and reviews the work');
+  });
+
+  // An installed CLI on its own default names no model: the gate keeps the review apart per task, so the card neither
+  // says the writer reviews itself nor names a reviewer — unless the family has no other model, or the user chose one.
+  it('names no reviewer against a writer whose model is unknown, and says one model only where the family has one', async () => {
+    expect(await reviewed({ roles: [writes('codex'), reads('codex:gpt-5.5', 'follows the model you chose')] })).toBe('review on (/role reviewer names the model)');
+    expect(await reviewed({ roles: [writes('codex'), reads('codex:gpt-5.4', 'follows the model you chose', true)] })).toBe('the same model writes and reviews the work');
+    expect(await reviewed({ roles: [writes('codex'), reads('codex:gpt-5.5', 'chosen for this role')] })).toBe(`work reviewed by ${modelSaid({ model: 'codex:gpt-5.5' })}, as you chose`);
+    // Following the chat's model is not a choice of the reviewer: no "as you chose".
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.5', 'follows the model you chose')] })).toBe(`work reviewed by ${modelSaid({ model: 'codex:gpt-5.5' })}`);
+  });
+
+  it('says review is off where it is, and nothing where no reviewer answers: none, unnamed, fallen back or signed out', async () => {
+    expect(await reviewed({ review: 'off', roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.5')] })).toBe('review off (/review on)');
+    for (const roles of [[], [writes('codex:gpt-5.4'), reads('')], [writes('codex:gpt-5.4'), reads('codex:gpt-5.5', 'fell back')], [writes('codex:gpt-5.4'), reads('codex:gpt-5.5', 'signed out')]]) {
+      expect(await reviewed({ roles })).toBe('');
+    }
+  });
+});
