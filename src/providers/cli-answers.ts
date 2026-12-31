@@ -2,6 +2,8 @@
 // environment the chat's own CLI session runs in (`claude-binary.ts ON_THE_PLAN`), the binary unchanged, no token passed,
 // stored or read here, never `--bare` (it skips the login). No tools, one turn, nothing kept.
 import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { claudeBill } from './claude-billed.js';
@@ -10,6 +12,8 @@ import { claudeSdkMessage } from './claude-messages.js';
 import { onPathAsync } from './cli-bins.js';
 import { failedUsage, lastUserContent, type Provider, type StreamEvent } from './types.js';
 import { emptyTemp } from '../workers/own-temp.js';
+import { liesIn } from '../workers/jail.js';
+import { walledMentions } from '../workers/mention-wall.js';
 
 /** What one print call ran: its exit code, what it printed, and how long it took. */
 type Printed = { readonly code: number | null; readonly out: string; readonly err: string };
@@ -61,6 +65,12 @@ const resultLine = (lines: readonly string[]): string => lines.findLast((line) =
   return json.ok && said.safeParse(json.value).data?.type === 'result';
 }) ?? '';
 
+/** A folder that stands for the empty one a question runs in: nothing is in either, and nothing makes this one. */
+const NOWHERE = join(tmpdir(), 'briefy-question-folder');
+/** A question's words with no `@` that would attach a file: it has no tools, and runs in an empty folder, so it attaches
+ *  nothing past that folder, whatever the words it carries name (`mention-wall.ts`). Judged as spelled: it opens nothing. */
+const asked = walledMentions({ reads: (path) => liesIn(path, [NOWHERE]) }, NOWHERE, undefined, { disk: 'none' });
+
 /** **One question to the installed CLI as a call** (`answers.ts`): its whole answer or what the CLI said, and what it
  *  spent, judged as a chat turn is (`claude-billed.ts`): its tokens on a plan, the CLI's dollars on an API account or a
  *  plan's extra usage, and what a run cut off or refused after a request had spent. */
@@ -71,7 +81,7 @@ export const cliAsked = (model: string | null, system: string, o: Seams = {}): P
     if (bin === null) { yield { type: 'error', message: 'CLI not installed' }; return; }
     const bill = claudeBill({ resumed: false, told: new Set() });
     bill.begins({});
-    const printed = await (o.print ?? printOnce)(bin, argsOf(model, system), lastUserContent(req.messages), signal ?? new AbortController().signal);
+    const printed = await (o.print ?? printOnce)(bin, argsOf(model, system), asked(lastUserContent(req.messages)), signal ?? new AbortController().signal);
     const lines = printed.out.split('\n');
     for (const m of messagesIn(lines)) bill.hears(m);
     const answer = answerOf({ ...printed, out: resultLine(lines) }), turn = bill.spent('');

@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onHost } from './jail-fixture.js';
+import { closedRules } from './mention-wall.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { SpawnOptions as ProcessOptions } from 'node:child_process';
@@ -96,10 +97,14 @@ vi.mock('node:child_process', async (original) => {
 });
 
 /** `adapter`'s worker in a fresh folder and vendor home, every permission allowed: the rest is `overrides`. */
-const spawnedOn = async (adapter: typeof claudeCodeAdapter, overrides: Partial<SpawnOptions>): Promise<Worker> => adapter.spawn({
+/** The options the last worker was spawned with: its jail's secrets are its CLI's deny rules (`mention-wall.ts closedRules`). */
+const spawnedWith: { last?: SpawnOptions } = {};
+const spawnedOn = async (adapter: typeof claudeCodeAdapter, overrides: Partial<SpawnOptions>): Promise<Worker> => adapter.spawn((spawnedWith.last = {
   ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
   vendorHome: await tempDir(), ...overrides,
-});
+}));
+/** The deny rules a sandboxed worker's CLI is given, those of the last worker's jail. */
+const closedOfLast = (): readonly string[] => (spawnedWith.last === undefined ? [] : closedRules(spawnedWith.last.jail));
 const onBinary = (overrides: Partial<SpawnOptions> = {}): Promise<Worker> => spawnedOn(claudeCodeAdapter, overrides);
 const withBinary = async (options: Partial<SpawnOptions>, run: (worker: Worker, process: BinaryRun) => Promise<void>): Promise<void> => {
   const worker = await onBinary(options);
@@ -176,12 +181,12 @@ it.each(['browser', 'device'])('keeps %s reads literal over MCP', async (hands) 
   expect(await viaHosted(access, `${hands}_read`, { url: 'https://app.example' })).toEqual({ content: [{ type: 'text', text }] });
 });
 
-const spawned = async (adapter = claudeCodeKeyAdapter): Promise<{ readonly cwd: string; readonly options: Record<string, unknown> }> => {
+const spawned = async (adapter = claudeCodeKeyAdapter): Promise<{ readonly cwd: string; readonly options: Record<string, unknown>; readonly closed: readonly string[] }> => {
   const cwd = await tempDir();
   opened.length = 0;
   const worker = await sdkWorker({ cwd }, adapter);
   await worker.close();
-  return { cwd, options: opened[0] ?? {} };
+  return { cwd, options: opened[0] ?? {}, closed: closedOfLast() };
 };
 
 it('answers its plan tools off the dial the person last set', async () => {
@@ -202,14 +207,16 @@ it('answers its plan tools off the dial the person last set', async () => {
 
 describe('a Claude worker reads the repo’s instructions and none of its settings', () => {
   it('opens the headless session on the developer’s own settings and plugins, the worktree named again for its instruction files alone', async () => {
-    const { cwd, options } = await spawned();
+    const { cwd, options, closed } = await spawned();
     // `project` was the repo's settings.json with the instructions: its allow rules, its hooks, its env.
     expect(options['settingSources']).toEqual(['user']);
     expect(options['plugins']).toBeUndefined();
     // No hook is switched off: those of yours that run inside the jail are all its home's settings hold
     // (`worker-setup.ts jailedHooks`), and their scripts are read there, as their skills are where they live.
-    // What Briefy's own flags add: its gate is asked while a session plans, as in every other mode.
-    expect(options['settings']).toEqual({ useAutoModeDuringPlan: false });
+    // What Briefy's own flags add: its gate is asked while a session plans, as in every other mode; and its jail's
+    // secrets as the CLI's own deny rules.
+    expect(closed.length).toBeGreaterThan(0);
+    expect(options['settings']).toEqual({ useAutoModeDuringPlan: false, permissions: { deny: closed, ask: [] } });
     expect([claudeCodeAdapter.shares, claudeCodeKeyAdapter.shares]).toEqual([workerShares, workerShares]);
     expect(options['additionalDirectories']).toEqual([cwd]);
     expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
@@ -283,7 +290,7 @@ describe('a headless worker’s home', () => {
         expect(turns.map((events) => events.filter((e) => e.type === 'output').length)).toEqual([1, 1]);
         expect(run.args.flatMap((a, i) => (run.args[i - 1] === '--plugin-dir' ? [a] : []))).toEqual(['/briefy/packs/video', '/home/your-plugins/kit']);
         const after = (flag: string): readonly string[] => run.args.flatMap((a, i) => (run.args[i - 1] === flag ? [a] : []));
-        expect(after('--settings').map((text): unknown => JSON.parse(text))).toEqual([{ useAutoModeDuringPlan: false, hooks: { PreToolUse: [{ hooks: [guard] }] } }]);
+        expect(after('--settings').map((text): unknown => JSON.parse(text))).toEqual([{ useAutoModeDuringPlan: false, hooks: { PreToolUse: [{ hooks: [guard] }] }, permissions: { deny: closedOfLast(), ask: [] } }]);
         const files = await Promise.all(after('--mcp-config').filter((path) => path.startsWith('/')).map((path) => readFile(path, 'utf8')));
         expect(files.map((text): unknown => JSON.parse(text))).toEqual([{ mcpServers: { 'plugin:kit:docs': { command: 'docs' } } }]);
       });
@@ -677,7 +684,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
         '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Workflow,ScheduleWakeup,ListAgents',
         '--setting-sources', 'user', '--include-partial-messages', '--strict-mcp-config',
         '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
-        '--settings', '{"useAutoModeDuringPlan":false,"fastMode":true}', '--allowedTools', 'mcp__docs',
+        '--settings', JSON.stringify({ useAutoModeDuringPlan: false, fastMode: true, permissions: { deny: closedOfLast(), ask: [] } }), '--allowedTools', 'mcp__docs',
       ]));
       // The repo's packs, each as a plugin folder of Briefy's own, then the plugins the developer enabled for themselves.
       expect(run.args.slice(-4)).toEqual(['--plugin-dir', '/briefy/packs/video', '--plugin-dir', '/briefy/packs/sheet']);
@@ -1053,9 +1060,11 @@ describe('a plan worker with no sandbox', () => {
       expect(await asksLeave(run, 'Bash', { permission_suggestions })).toMatchObject({ behavior: 'allow', updatedPermissions: [{ ...RULE, destination: 'session' }] });
       expect(onPermission.mock.lastCall?.[0].lasts?.project).toContain(`Bash(make tidy:*), saved in ${here.file}`);
     });
-    const starts = [{ cwd: here.checkout, asYou }, { cwd: here.checkout }, { cwd: other.checkout, asYou }], held: unknown[] = [];
-    for (const start of starts) await withBinary(start, (_worker, run) => { held.push(rulesOf(run)); return Promise.resolve(); });
-    expect(held).toEqual([{ deny: [], ask: [], allow: ['Bash(make tidy:*)'] }, undefined, undefined]);
+    const starts = [{ cwd: here.checkout, asYou }, { cwd: here.checkout }, { cwd: other.checkout, asYou }], held: unknown[] = [], closed: (readonly string[])[] = [];
+    for (const start of starts) await withBinary(start, (_worker, run) => { held.push(rulesOf(run)); closed.push(closedOfLast()); return Promise.resolve(); });
+    // The sandboxed worker beside them is given its jail's secrets as deny rules; an open worker none of them.
+    expect((closed[1] ?? []).length).toBeGreaterThan(0);
+    expect(held).toEqual([{ deny: [], ask: [], allow: ['Bash(make tidy:*)'] }, { deny: closed[1], ask: [] }, undefined]);
   });
 
   it('says in the task’s pane where an “always” could not be kept', async () => {
@@ -1247,10 +1256,16 @@ describe('a plan worker with no sandbox', () => {
     await mkdir(join(cwd, '.claude'));
     await writeFile(join(cwd, '.claude', 'settings.json'), JSON.stringify({ env: { A: 'b' }, hooks: { Stop: [] }, permissions: { allow: ['Bash(make:*)'], ask: ['Bash(terraform apply:*)'], deny: ['Read(/keys/**)'], defaultMode: 'bypassPermissions' } }));
     await withBinary({ cwd, asYou: launch() }, (_worker, run) => {
+      // An open worker: the checkout's narrowing rules, and none of a jail's.
       expect(settings(run)).toEqual({ useAutoModeDuringPlan: false, permissions: { deny: [`Read(/${cwd}/keys/**)`], ask: ['Bash(terraform apply:*)'] } });
       return Promise.resolve();
     });
-    await withBinary({ cwd }, (_worker, run) => { expect(settings(run)).not.toHaveProperty('permissions'); return Promise.resolve(); });
+    // The sandboxed worker beside it: none of the checkout's rules, and its jail's secrets as deny rules.
+    await withBinary({ cwd }, (_worker, run) => {
+      expect(closedOfLast().length).toBeGreaterThan(0);
+      expect(settings(run)).toEqual({ useAutoModeDuringPlan: false, permissions: { deny: closedOfLast(), ask: [] } });
+      return Promise.resolve();
+    });
   });
 
   it('names the call it asks for, and ends its yes as that call’s result comes back or a turn begins, not as another begins', async () => {

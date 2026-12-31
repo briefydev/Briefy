@@ -55,6 +55,7 @@ import { sharedMemoryOf } from './claude-memory.js';
 import { sharedLogin } from '../providers/login-homes.js';
 import { cliLogin } from '../providers/claude-status.js';
 import { outside, type Jail } from './jail.js';
+import { askedFor, closedRules, wallOf } from './mention-wall.js';
 import type { ShutChats } from './jail-shut.js';
 import { broughtIn, savedOutputs, sessionLog, shutChats, takeChat } from './own-chats.js';
 import { jailedCommands } from './jail-prefix.js';
@@ -108,9 +109,9 @@ const EFFORT = (level: string): readonly string[] => ['--effort', level];
  *  older one shares no memory — its jail opens no folder it would not use. */
 const MEMORY_FROM = '2.1.282';
 
-type Settled = { readonly own?: OwnStart | undefined; readonly asksIn?: string | undefined; readonly shell?: Readonly<Record<string, string>> | undefined; readonly memory?: string | undefined; readonly statusLine?: Readonly<Record<string, unknown>> };
-const settingsOf = ({ own, asksIn, shell, memory, statusLine }: Settled): Readonly<Record<string, unknown>> => ({
-  ...(own === undefined ? ROOM_SETTINGS : { ...OPEN_SETTINGS, ...asksSettings(asksIn), permissions: openPermissions(own) }), ...(shell === undefined ? {} : { env: shell }),
+type Settled = { /** What no worker reads, as the CLI's own deny rules (`mention-wall.ts closedRules`). */ readonly closed?: readonly string[] | undefined; readonly own?: OwnStart | undefined; readonly asksIn?: string | undefined; readonly shell?: Readonly<Record<string, string>> | undefined; readonly memory?: string | undefined; readonly statusLine?: Readonly<Record<string, unknown>> };
+const settingsOf = ({ own, asksIn, shell, memory, statusLine, closed }: Settled): Readonly<Record<string, unknown>> => ({
+  ...(own === undefined ? { ...ROOM_SETTINGS, ...(closed === undefined ? {} : { permissions: { deny: [...closed] } }) } : { ...OPEN_SETTINGS, ...asksSettings(asksIn), permissions: openPermissions(own) }), ...(shell === undefined ? {} : { env: shell }),
   ...(memory === undefined ? {} : { autoMemoryDirectory: memory }), ...(statusLine === undefined ? {} : { statusLine }),
 });
 
@@ -123,7 +124,7 @@ const READS: SessionReads = { shell: '$SHELL', callsIn: claudeCalls, record: { r
  *  chose, or taken up again at the effort it last ran at (`--resume` keeps the model, not the effort:
  *  `session-log.ts lastEffort`) — or, a switch's (`retune`, task row 113), on the model it chose: `--model` names "the
  *  model for the current session", a resumed one too (2.1.295's `--help`) — and a new one's first prompt. */
-export const roomArgs = (o: Chosen & { readonly asksIn?: string | undefined; readonly facts: string; readonly cwd: string; readonly session: string; readonly resume: boolean; readonly retune?: true | undefined; readonly mcp: string | null; readonly version: string; readonly first?: string | undefined; readonly memory?: string | undefined; /** What a session with no sandbox starts with. */ readonly own?: OwnStart | undefined; /** What its commands run through (`jailedCommands`), as flag settings too. */ readonly shell?: Readonly<Record<string, string>>; /** `--plugin-dir` flags for your plugins (`own-plugins.ts`). */ readonly plugins?: readonly string[]; /** The jail's wall as its own HTTP hook (`wall-hook.ts`). */ readonly wall?: readonly Readonly<Record<string, unknown>>[]; /** The status line that saves the CLI's own numbers and hands them to yours (`claude-meter.ts`, task row 115). */ readonly statusLine?: Readonly<Record<string, unknown>>; /** The room's word (`room-home.ts roomWord`): Briefy's browser alone where none is given. */ readonly word?: string; /** Its permission dialog is a card too (`hooks.ts PermissionAnswer`): its hook waits for one. */ readonly asks?: boolean }): readonly string[] => {
+export const roomArgs = (o: Chosen & { readonly asksIn?: string | undefined; readonly facts: string; readonly cwd: string; readonly session: string; readonly resume: boolean; readonly retune?: true | undefined; readonly mcp: string | null; readonly version: string; readonly first?: string | undefined; readonly memory?: string | undefined; /** What a session with no sandbox starts with. */ readonly own?: OwnStart | undefined; /** What its commands run through (`jailedCommands`), as flag settings too. */ readonly shell?: Readonly<Record<string, string>>; readonly closed?: readonly string[]; /** `--plugin-dir` flags for your plugins (`own-plugins.ts`). */ readonly plugins?: readonly string[]; /** The jail's wall as its own HTTP hook (`wall-hook.ts`). */ readonly wall?: readonly Readonly<Record<string, unknown>>[]; /** The status line that saves the CLI's own numbers and hands them to yours (`claude-meter.ts`, task row 115). */ readonly statusLine?: Readonly<Record<string, unknown>>; /** The room's word (`room-home.ts roomWord`): Briefy's browser alone where none is given. */ readonly word?: string; /** Its permission dialog is a card too (`hooks.ts PermissionAnswer`): its hook waits for one. */ readonly asks?: boolean }): readonly string[] => {
   const effort = newer(EFFORT_FROM, o.version) ? undefined : o.effort;
   return [
     '--settings', roomHookSettings(o.facts, settingsOf(o), o.wall, { asks: o.asks === true, reads: o.own === undefined ? undefined : READS }),
@@ -168,7 +169,7 @@ const chosenIn = (home: string, log: string): ChosenSources => ({ file: { path: 
 /** What holds its commands and its file tools to the sandbox: its shell's launcher, and a hook its CLI asks over HTTP, which
  *  nothing in the sandbox can answer for Briefy (`wall-hook.ts`). A session with no sandbox has neither. */
 type Launch = {
-  readonly args: Pick<Parameters<typeof roomArgs>[0], 'own' | 'asksIn' | 'shell' | 'wall' | 'memory'>;
+  readonly args: Pick<Parameters<typeof roomArgs>[0], 'own' | 'asksIn' | 'shell' | 'wall' | 'memory' | 'closed'>;
   readonly env: Readonly<Record<string, string>>;
   /** The user's settings as this session reads them, where not as a terminal of theirs does. */
   readonly read?: ReturnType<typeof openSettings>;
@@ -177,8 +178,13 @@ type Launch = {
 const launchOf = (o: Pick<SpawnOptions, 'cwd' | 'workerId' | 'asksIn'>, { own, memory }: Pick<RoomSpawn, 'own' | 'memory'>, { home, jail }: { readonly home: string; readonly jail: Jail }): Launch => {
   if (own !== undefined) return { args: { own, asksIn: o.asksIn, memory: memoryIn(home) }, env: openReads(own), read: openSettings(own), close: () => undefined };
   const wall = wallHook({ rules: jail.rules, cwd: o.cwd }), shell = jailedCommands(jail, o.workerId);
-  return { args: { shell, wall: wall.hooks, memory }, env: { ...INSTRUCTIONS_ONLY, ...shell }, close: wall.close };
+  return { args: { shell, wall: wall.hooks, memory, closed: closedRules(jail) }, env: { ...INSTRUCTIONS_ONLY, ...shell }, close: wall.close };
 };
+
+/** A room's first prompt, which may be words a teammate or a program sent (`/tell`): in a room in the jail, walled as every
+ *  line to this CLI is (`mention-wall.ts`). */
+const firstOf = (r: Pick<RoomSpawn, 'first' | 'own'>, at: { readonly jail: Jail; readonly cwd: string }): string | undefined =>
+  (r.first === undefined ? undefined : wallOf(at.jail.rules, at.cwd, { open: r.own !== undefined })(r.first));
 
 /** Whether it goes on with a conversation its home holds: its own, or a copy of one of the user's. */
 const takesUp = ({ resume, proof }: Pick<RoomSpawn, 'resume' | 'proof'>, shut: ShutChats | undefined): boolean => resume || (shut !== undefined && proof !== true);
@@ -204,7 +210,9 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   hooksAwaitTrust: true,
   firstHookMs: PTY.trustedFirstHookMs,
   brought: broughtIn,
-  prepare: async ({ home, reads, own }) => {
+  prepare: async ({ home, reads, own, opening, cwd }) => {
+    // The places the first prompt names are asked now, off the thread, so it is judged at the open as a send is.
+    await askedFor(opening?.first, cwd);
     await mcpFolder();
     const left = [...await laySkills(ownSkills(), join(home, 'skills'), { reads }), ...await syncedSaid(dirname(ownSkills()), 'plugins')];
     for (const line of left) log(`your setup, in a room: ${line}`);
@@ -232,7 +240,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
       ...(r.permit === undefined ? {} : { permit: r.permit }),
       capability,
       file: r.cli.file,
-      args: roomArgs({ facts, ...launch.args, cwd: o.cwd, session: r.session, resume, mcp: servers.path, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (kept ? lastEffort(log) : r.effort), version: r.cli.version, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
+      args: roomArgs({ facts, ...launch.args, cwd: o.cwd, session: r.session, resume, mcp: servers.path, plugins: pluginFlags(home), first: firstOf(r, { jail, cwd: o.cwd }), model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (kept ? lastEffort(log) : r.effort), version: r.cli.version, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
       env: () => ({ ...spawnEnv(o), ...QUIET_CLI, ...ROOM_TERMINAL, CLAUDE_CONFIG_DIR: home, ...sharedLogin(), ...launch.env, CLAUDE_CODE_DISABLE_AGENT_VIEW: '1', CLAUDE_CODE_PROJECT_DIR_NAME: o.workerId }),
       factsDir: facts,
       titles: ROOM_TITLES,

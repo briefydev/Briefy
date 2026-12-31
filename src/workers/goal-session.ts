@@ -8,6 +8,7 @@ import type { Store } from '../memory/store.js';
 import { toldIn } from '../providers/claude-billed.js';
 import { ON_THE_PLAN } from '../providers/claude-binary.js';
 import { claudeChatProvider } from '../providers/claude-chat.js';
+import { walledChat } from '../providers/walled-chat.js';
 import { claudeAccount } from '../providers/claude-status.js';
 import { costUsd, ownCodexChat } from '../providers/models.js';
 import { codexGoalThread } from '../providers/codex-goal.js';
@@ -173,7 +174,7 @@ const yesOf = ({ vendor, key, asks }: OnKey, model: string): ReturnType<typeof y
 };
 
 export const goalSessions = (d: Deps): GoalSessions => {
-  const onPlan = d.codexOnPlan ?? (() => codexBilling() === 'plan'), spare = d.spare ?? SPARE, open = d.open ?? installed, account = d.account ?? ((binary) => claudeAccount(binary, { ...process.env, ...ON_THE_PLAN }));
+  const onPlan = d.codexOnPlan ?? (() => codexBilling() === 'plan'), spare = d.spare ?? SPARE, open = (o: Opening & Place): Provider => walledChat((d.open ?? installed)(o), o.cwd), account = d.account ?? ((binary) => claudeAccount(binary, { ...process.env, ...ON_THE_PLAN }));
   /** A session that waits was opened with one tool's prompt, so it serves goals on that tool alone. */
   const keyOf = (place: Place, tool: GoalTool<Move>): string => JSON.stringify([place, tool.prompt]);
   const sessionAt = (place: Place, waited: Awaited<ReturnType<Spare['take']>>, o: Opening): Provider => {
@@ -220,7 +221,7 @@ export const goalSessions = (d: Deps): GoalSessions => {
       let to: Dispatch = () => Promise.resolve(err('no goal has started'));
       const opened = await (d.chatThread ?? codexGoalThread)({ ...openingOf(tool), dispatch: (...call) => to(...call), cwd: d.cwd, ...(effort === null ? {} : { effort }) });
       if (!opened.ok) { refused.push(opened.error); return opened; }
-      const talk = goalTalk({ tool, model: model ?? 'default', signal, book, open: ({ dispatch }) => { to = dispatch; return opened.value; } });
+      const talk = goalTalk({ tool, model: model ?? 'default', signal, book, open: ({ dispatch }) => { to = dispatch; return walledChat(opened.value, d.cwd); } });
       held.push({ tool, gone: talk.gone });
       return ok({ ...talk, on: onSaid(on) });
     } });

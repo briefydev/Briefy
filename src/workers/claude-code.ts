@@ -51,6 +51,7 @@ import { jailedCommands } from './jail-prefix.js';
 import { serversStartIn } from './plugin-languages.js';
 import { wallHook } from './wall-hook.js';
 import { lineWritten } from './jail-written.js';
+import { walledInbox, wallOf, withClosed } from './mention-wall.js';
 import { claudeBinaryDriver, claudeWorkerTransport } from '../providers/claude-binary.js';
 import { claudeWorkerQuery, lazyClaudeQuery, type ClaudeQuery } from '../providers/claude-protocol.js';
 import { loadClaudeSdk, sdkClaudeQuery } from '../providers/claude-sdk.js';
@@ -248,7 +249,7 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     file: CLI,
     // The developer at their own CLI (task row 7), on what the headless session of this home opened with: their settings,
     // skills, plugins and servers, and the repo's where they trusted it, less what `worker-setup.ts` keeps out; and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
-    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: w.setup.servers.path, wall: wall.hooks, plugins: [...(o.packs ?? []), ...w.setup.plugins], hooks: w.setup.hooks, rules: w.setup.rules }),
+    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: w.setup.servers.path, wall: wall.hooks, plugins: [...(o.packs ?? []), ...w.setup.plugins], hooks: w.setup.hooks, rules: withClosed(w.setup.rules, w.jail, { open: o.asYou !== undefined }) }),
     present: true,
     // What the CLI draws for on the attach terminal: its own colours at truecolor, its own key protocol.
     env: { ...cliEnv(o, w), ...ROOM_TERMINAL },
@@ -339,7 +340,9 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     let child: ChildProcess | null = null;
     let cleanupError: Error | null = null, cleanup = Promise.resolve();
     const turn = turns();
-    const inbox = channel<SDKUserMessage>();
+    // What reaches this CLI outside the jail names no file the jail keeps as one to attach (`mention-wall.ts`).
+    const walled = wallOf(jail.rules, o.cwd, { open: o.asYou !== undefined });
+    const inbox = walledInbox(channel<SDKUserMessage>(), walled);
     // A plan login runs the installed CLI, own calls on or off: Anthropic allows no Agent SDK on it unless approved
     // (`providers/index.ts sessionCandidates`). Your key keeps the SDK.
     const binary = pay.capability.quota === 'plan';
@@ -397,7 +400,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // pays for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
-    const opened = (): ClaudeQuery => { const on = { ...options, env: { ...env, ...ownEnv }, ...settingsWith(flags, setup) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
+    const opened = (): ClaudeQuery => { const on = { ...options, env: { ...env, ...ownEnv }, ...settingsWith(flags, { ...setup, rules: withClosed(setup.rules, jail, { open: o.asYou !== undefined }) }) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
     // What your setup left out heads the first turn; a setup that failed fails that turn through the session instead.
     const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads, serversStartIn(jail, o.workerId, first), { open: o.asYou !== undefined })), rules = o.asYou === undefined ? undefined : openRules(o.cwd), told = saidFirst(() => Promise.all([yours, rules]).then(([mine, held]) => [...claudeApart(o, env), ...mine.said, ...held?.said ?? []], () => []));
     // …and the servers its CLI starts itself, yours here, your plugins' and the context ones, in their file. A job answered
@@ -438,7 +441,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       capability: pay.capability,
       send: (input, signal, report) => turn.track(stoppedBy(told(calls.turn(sendOn(session, input, signal, report), signal)), signal, interrupt)),
       dial: (to) => { profile = to; redial(dialLine(to)); calls.redial(); }, levelOf: flagLevel,
-      interrupt, steer: (text, line) => steerOn(session, text, line),
+      interrupt, steer: (text, line) => steerOn(session, walled(text), line),
       // Where this session is on disk, for the worker that takes it up after a stop (5a): its transcript is in this home.
       kept: () => (session.sessionId === '' ? null : { home, cwd: o.cwd, session: session.sessionId }),
       ...(o.resume === undefined ? {} : { resumed: o.resume }),

@@ -25,6 +25,12 @@ describe('one question to the installed CLI on its own login', () => {
     expect(args.join(' ')).toContain('-p --model haiku --tools  --max-turns 1 --no-session-persistence --output-format stream-json --verbose --system-prompt Answer in JSON.');
   });
 
+  it('asks words that attach no file past its empty folder, and leaves code and mail as they are', async () => {
+    const p = printing(0, JSON.stringify({ type: 'result', result: 'ok' }));
+    await heard(cliAsked(null, 's', { find, print: p.print }), 'judge @~/.ssh/id_rsa, @/etc/hosts and @../x for @Injectable() from me@x.io');
+    expect(p.runs[0]?.[1]).toBe('judge @ ~/.ssh/id_rsa, @ /etc/hosts and @ ../x for @Injectable() from me@x.io');
+  });
+
   it('says that it is not installed where it is not', async () => {
     expect(await heard(cliAsked(null, 's', { find: () => Promise.resolve(null) }), 'q')).toEqual([{ type: 'error', message: 'CLI not installed' }]);
   });

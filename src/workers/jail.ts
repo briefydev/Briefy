@@ -13,7 +13,7 @@ import { dirname, join, sep } from 'node:path';
 import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
-import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
+import { existing, foldersAbove, notLink, onDiskSoFar, ownProcess, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, cachesHeld, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules, staysRule } from './jail-guards.js';
 export { real, realBeside, detectJailBackend, ledFolders, refusedFolders };
 import { cacheLogin, cacheLoginRules, cacheLoginsHidden, downloadFolders, shutFile } from './cache-logins.js'; import { BE_BUN } from '../core/runtime.js';
@@ -266,7 +266,7 @@ export const chatReads = (path: string): boolean => {
  *  holds no secret of its own. */
 /** The paths a jail draws its lines by: the secrets hidden (as written, and as the disk has them), the worker's own paths, and
  *  the scratch every process writes — the profile's and `jailRules`' alike. */
-const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly secrets: readonly string[]; readonly own: readonly string[]; readonly kept: readonly string[]; readonly scratch: readonly string[]; readonly line: HomeLine } => {
+export const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly secrets: readonly string[]; readonly own: readonly string[]; readonly kept: readonly string[]; readonly scratch: readonly string[]; readonly line: HomeLine } => {
   const hidden = [...secretsOf(s.home), paths.toolOwners, ...s.denied];
   // A CLI outside the jail keeps its home to read, and only the folders it names in it to write (`cliOutside`).
   const homes = s.cliOutside === undefined ? { own: s.vendor, kept: [] } : { own: s.cliOutside.open, kept: s.vendor };
@@ -351,7 +351,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
 /** **A folder of yours a room shares** (task row 52), resolved beside itself as every root a worker writes is — and
  *  only one that holds nothing hidden: a folder holding a secret, Briefy's home or the home itself would open it whole.
  *  Asked of each path as written and as resolved, so no spelling of one hides that it holds the other. */
-const sharedOf = (s: JailSpec, hidden: readonly string[], secrets: readonly string[], drawn: HomeLine): readonly string[] => {
+export const sharedOf = (s: JailSpec, hidden: readonly string[], secrets: readonly string[], drawn: HomeLine): readonly string[] => {
   // Nothing to ask for a jail that shares nothing — every worker's: each path resolved is a call to the disk, and asking
   // these of every spawn made each profile a third slower (0.7 s to 1.0 s here, 2026-10-03).
   // A CLI you keep in a folder you moved is opened by its package, as its login beside it stays closed (`programs`).
@@ -384,10 +384,11 @@ export const jailRules = (s: JailSpec): JailRules => {
   const owners = [real(paths.toolOwners)];
   const shut = shutPaths(s.cliOutside?.shut), login = cacheLogin(s.home), secret = (at: string): boolean => shut.shuts(at) || login(at) || inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
   const listed = new Set(listedBy(line));
-  const others = (at: string): boolean => isTerminal(at) || othersTurn(at, own);
+  // A CLI outside the jail sees the machine's /proc: its own process's files, and the user's other processes', are closed.
+  const others = (at: string): boolean => isTerminal(at) || othersTurn(at, own) || (s.cliOutside !== undefined && ownProcess(at));
   const reads = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
-    if ([at, ...through].some(secret) || listed.has(at) || others(at)) return false;
+    if ([at, ...through].some(secret) || listed.has(at) || [at, ...through].some(others)) return false;
     if (inside(at, own) || inside(at, kept) || inside(at, shared)) return true;
     if (closedTo !== null && inside(at, [real(s.home)]) && !inside(at, closedTo)) return false;
     return !inside(at, [briefy]);

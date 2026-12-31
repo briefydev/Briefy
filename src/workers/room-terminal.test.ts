@@ -97,7 +97,7 @@ const openRoom = async (o: { readonly resume: boolean; readonly left?: string } 
 
 /** A room on a program of the test's own, which writes what it heard to the file it is handed; with an opening screen
  *  the room answers, and its CLI's refusal, where given. */
-const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal, 'opening' | 'refusal' | 'told' | 'browser' | 'answerBrowser' | 'unheard' | 'promptSaid'> & { readonly titles?: Titles } = { told: () => undefined }): Promise<{ readonly room: ReturnType<typeof roomTerminal>; readonly log: string; readonly facts: string }> => {
+const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal, 'opening' | 'refusal' | 'told' | 'browser' | 'answerBrowser' | 'unheard' | 'promptSaid' | 'wallAsk'> & { readonly titles?: Titles } = { told: () => undefined }): Promise<{ readonly room: ReturnType<typeof roomTerminal>; readonly log: string; readonly facts: string }> => {
   const dir = await tempDir();
   const facts = join(dir, 'facts');
   mkdirSync(facts);
@@ -273,6 +273,23 @@ describe('a room', () => {
     expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, PTY.draftWaitMs));
     expect(JSON.parse(readFileSync(log, 'utf8'))).toBe('x');
+    await room.close();
+  });
+
+  onHost('drops a draft whose places are still being asked once a key of yours comes: nothing of it is typed', async () => {
+    const answers: (() => void)[] = [];
+    const wallAsk = (): Promise<unknown> => new Promise<void>((answer) => { answers.push(answer); });
+    const { room, log } = await bareRoom((heard) => `process.stdout.write('\\x1b[?2004h> ');process.stdin.setRawMode(true);let got='';process.stdin.on('data',(d)=>{got+=d;require('node:fs').writeFileSync(${heard},JSON.stringify(got));});`, { told: () => undefined, wallAsk });
+    const typed: boolean[] = [];
+    expect(await until(() => room.draft?.({ ask: 'see @late.png', evidence: '', typed: (was) => { typed.push(was); } }) === true, WAIT_MS)).toBe(true);
+    // The key comes while the draft's place is still being asked; then the place answers.
+    const key = (): boolean => { room.screen?.type(Buffer.from('x')); return true; };
+    expect(await until(() => answers.length > 0 && key(), WAIT_MS)).toBe(true);
+    expect(await until(() => existsSync(log), WAIT_MS)).toBe(true);
+    answers.forEach((answer) => { answer(); });
+    expect(await until(() => typed.length > 0, WAIT_MS)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, PTY.draftWaitMs));
+    expect([JSON.parse(readFileSync(log, 'utf8')), typed]).toEqual(['x', [false]]);
     await room.close();
   });
 

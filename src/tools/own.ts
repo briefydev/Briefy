@@ -13,7 +13,7 @@ import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
 import type { FileDoing, HarnessAsk, Launch, OwnCall } from '../providers/types.js';
 import { agentShared, loginNamed } from '../workers/agent-homes.js';
-import { keptSecret, liesIn, secretToRead } from '../workers/jail.js';
+import { chatReads, keptSecret, liesIn, ownHome, secretToRead } from '../workers/jail.js';
 import { ownSecret } from '../workers/own-secret.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { projectAt } from './call-place.js';
@@ -192,6 +192,11 @@ const whySecret = (cwd: string, { path: named, saved }: OwnRead, own?: 'open'): 
   if (!secretToRead(path) || given || agentShared(path)) return null;
   return [path, onDiskSoFar(path)].some(loginNamed) ? HOLDS : BESIDE;
 };
+/** **Whether the chat's CLI may attach a path a mention names** without a card: a read of it would ask nothing, as the
+ *  chat's own reads are held (`whySecret`, with Briefy's own keys), and Briefy's own home is closed but for what the chat
+ *  reads of it (`chatReads`). Words no one typed at their own composer are held to it. */
+export const mentionReads = (cwd: string) => (path: string): boolean =>
+  whySecret(cwd, { kind: 'read', path }, 'open') === null && !(ownHome(path) && !chatReads(path));
 /** The first place a read names that asks, and why, or null: a search names where it looks and each file it is held to. A
  *  `*` may stand for nothing, so `.env*` names `.env`. A search of the project is no read beside logins where the project
  *  only lies in a hidden folder. `own`: in a session with no sandbox, where Briefy's own keys and tokens

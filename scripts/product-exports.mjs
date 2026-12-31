@@ -120,6 +120,7 @@ const TEST_ONLY = {
   'src/providers/answers-fixture.ts': 'a row whose door without tools answers as a test tells it and counts its closes, for the tests of a question put outside the conversation; the product asks the rows you signed in to',
   'src/providers/openai-fixture.ts': 'OpenAI\'s auth endpoints and a store\'s doors, faked for the tests of Briefy\'s Sign in with ChatGPT (task row 106); the product talks to OpenAI itself',
   'src/harness/model-fixture.ts': 'a front model that writes down what each turn sent it (task row 62); the product never stands a model up to listen',
+  'src/workers/wall-fixture.ts': 'a home and a worktree for the tests of the words and rules a CLI outside the jail is given',
   'src/workers/jail-fixture.ts': 'whether a test runs inside one of Briefy\'s jails, and the skip for a test that needs the machine itself (2026-10-13), a program such a test runs in a process of its own, and whether a process it ran has ended; the product sets the mark, it never reads it',
   'src/ui/screen-fixture.ts': 'the event stamper and the look the conversation tests draw with (task row 62); the product stamps on the bus',
   'src/ui/screens/diff-fixture.ts': 'scripted Changes views, pane sizes and sentinel-backed frames for diff goldens and manual captures; the product draws live supplied state, never these scripted frames',
