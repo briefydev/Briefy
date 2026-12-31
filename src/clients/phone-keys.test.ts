@@ -188,7 +188,7 @@ describe('a card as a registered phone reads it', () => {
     expect((await s.whole(p, s.raise().id)).text.split('\n').slice(0, 2)).toEqual(['Runs as you, with no sandbox', expect.stringMatching(/^In /u)]);
     // A plain line made for a call run as you says so itself: the card says it once.
     const asYou = { ...PUSH.detail, reach: 'runs as you, outside the sandbox: shell in the worktree', plain: 'Send commits to origin, as you, with no sandbox' };
-    expect((await s.whole(p, s.raise({ ...PUSH, detail: asYou }).id)).text.split('\n').slice(0, 2)).toEqual(['Send commits to origin, as you, with no sandbox', expect.not.stringContaining('with no sandbox')]);
+    expect((await s.whole(p, s.raise({ ...PUSH, detail: asYou }).id)).text.split('\n').slice(0, 2)).toEqual(['Send commits to origin, as you, with no sandbox · irreversible', expect.not.stringContaining('with no sandbox')]);
   });
 
   it('shows every character of the call, and of the phone’s name', async () => {
