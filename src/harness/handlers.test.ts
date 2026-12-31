@@ -92,6 +92,8 @@ const PATHS: Readonly<Record<string, string>> = {
   'task.into': 'the board row menu\'s land it on another branch, and the merge box\'s third answer: the branch box\'s Enter (task row 123) · /into',
   'turn.cancel': 'Esc · ^C while a turn runs',
   'chat.clear': 'clear from the / menu, then Enter — the client empties the room itself, and the daemon starts a new conversation (task row 104)',
+  'chat.list': 'chats from the / menu, then Enter — the dialog lists the folder’s chats, and its last row Enter shows older ones',
+  'chat.open': 'chats from the / menu, then Enter on a chat — the conversation goes on in that chat',
   'turn.steer': 'Enter on the composer while Briefy answers: the line goes into that answer where the front can take it, else it waits in the queue; its `ref` comes back on `turn.steered` (task row 81)',
   'turn.unsteer': '↑ on an empty composer with lines waiting (Esc stops the answer): the last of them, back in the composer, is taken back from the answer that had not read it yet',
   'action.get': '`briefy say --request-id <id>` from a shell: a script asks what became of the line it named (front-door E1) — never a developer action in the room',

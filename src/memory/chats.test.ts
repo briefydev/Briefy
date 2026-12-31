@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createBus, type Event, type Stamped } from '../core/events.js';
-import { ok, valuesOf } from '../core/result.js';
+import { repoKey } from '../core/same-path.js';
+import { chatBack, chatStart, chatWindows } from '../harness/chat-start.js';
+import { err, ok, valuesOf } from '../core/result.js';
 import { freshStore } from '../harness/fixture.js';
 import { lastSaved, turnsKept } from '../providers/thread-carry.js';
-import { CHAT_MARKS, chatsOf, recentIn, windowsOf } from './chats.js';
+import { CHAT_MARKS, chatOpened, chatsListed, chatsOf, recentIn, windowsOf } from './chats.js';
 import type { EventWindow } from './store-events.js';
 
 const cleared = (seq: number): Stamped => ({ type: 'chat.cleared', seq, at: seq });
@@ -97,4 +99,85 @@ describe('a chat read across its stretches', () => {
     expect(turnsKept(store, open(), { id: 'fake:a' }).map((t) => [t.asked, t.said])).toEqual([['first', 'on first'], ['after', 'on after']]);
     store.close();
   });
+  it('gives a turn no CLI at all where the rows that say who answered lie past the newest it reads, never another chat’s', () => {
+    const later = Array.from({ length: 400 }, (): Event => ({ type: 'front.selected', candidate: 'two', reason: 'picked' }));
+    const { store, open } = said([{ type: 'front.selected', candidate: 'one', reason: 'picked' }, ...turn('a', 'first'), { type: 'chat.cleared' }, ...later, ...turn('b', 'between'), { type: 'chat.restored', from: 0, apart: true }, ...turn('c', 'after')]);
+    // `two` was on when `after` was asked; who answered `first` is past the 400 newest of those rows, so it is not said.
+    expect(turnsKept(store, open(), { id: 'two' }).map((t) => [t.asked, t.by])).toEqual([['first', undefined], ['after', 'two']]);
+    store.close();
+  });
+
+  it('after ^Z put back a chat gone back to, goes on with its own stretches, apart from the chats held while the folder was out', () => {
+    const store = freshStore(), folder = '/folder', at = createBus((event) => store.nextSeq(event)).forRepo(repoKey(folder)), key = repoKey(folder);
+    for (const e of [...turn('a', 'first'), { type: 'chat.cleared' } as const, ...turn('b', 'between'), { type: 'chat.restored', from: 0, apart: true } as const, ...turn('c', 'after')]) at.emit(e);
+    // What the sidebar keeps for ^Z as the folder leaves (`repo-rows.ts chatFrom`): the chat gone back to.
+    const chat = chatStart(store, key);
+    expect(chat).toBe(0);
+    at.emit({ type: 'chat.cleared' });
+    for (const e of turn('d', 'held while out')) at.emit(e);
+    chatBack(createBus((event) => store.nextSeq(event)), folder, chat);
+    for (const e of turn('e', 'back')) at.emit(e);
+    expect(valuesOf(store.recent(['chat.restored'], 1, key))).toMatchObject([{ from: 0, apart: true }]);
+    expect(turnsKept(store, chatWindows(store, key), { id: 'fake:a' }).map((t) => t.asked)).toEqual(['first', 'after', 'back']);
+    store.close();
+  });
+});
+
+describe('the chats a folder lists, and going on with one', () => {
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 2));
+  const line = (id: string, input: string, from?: string): readonly Event[] => [{ type: 'turn.started', turnId: id, kind: 'chat', input, ...(from === undefined ? {} : { from }) }, { type: 'turn.done', turnId: id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: null, totalMs: 1 }];
+  /** A folder whose first chat came before `born`, then one with no line, then two with lines, the last open. */
+  const folder = async () => {
+    const store = freshStore(), bus = createBus((event) => store.nextSeq(event)), say = (events: readonly Event[]): void => { for (const e of events) bus.emit(e); };
+    say(line('a', 'before the folder was made'));
+    await tick();
+    const empty = bus.emit({ type: 'chat.cleared' }), born = empty?.at ?? 0;
+    say([{ type: 'turn.started', turnId: 'x', kind: 'event', input: 'news only' }]);
+    const said = bus.emit({ type: 'chat.cleared' })?.seq ?? 0;
+    say(line('b', `${'long '.repeat(60)}\nsecond line`, 'phone'));
+    await tick();
+    const now = bus.emit({ type: 'chat.cleared' })?.seq ?? 0;
+    say(line('c', 'now'));
+    return { store, born, empty: empty?.seq ?? 0, said, now };
+  };
+
+  it('holds only chats with a line sent to them since the folder was made, newest spoken in first, the first line cut and its sender kept', async () => {
+    const { store, born, said, now } = await folder();
+    const listed = chatsListed(store, born, {});
+    expect(listed).toMatchObject(ok({ rows: [{ id: now, first: 'now', open: true }, { id: said, first: `${'long '.repeat(40)}…`, from: 'phone', open: false }], older: 0 }));
+    expect(listed.ok && listed.value.rows.every((r) => r.last >= r.at && r.at >= born)).toBe(true);
+    expect(chatsListed(store, born, { limit: 1 })).toMatchObject(ok({ rows: [{ id: now }], older: 1 }));
+    // Read from before the folder's birth, the first chat is one too.
+    expect(chatsListed(store, 0, {})).toMatchObject(ok({ rows: [{ id: now }, { id: said }, { id: 0 }] }));
+    store.close();
+  });
+
+  it('lists a chat by its first line with words, its kept pictures left out, else by its pictures or as having no words', () => {
+    const store = freshStore(), bus = createBus((event) => store.nextSeq(event));
+    const inputs = ['\n\n  hello there', '@~/drops/1-paste.png\nlook at this', '@~/drops/1-sent-0.png @~/drops/1-sent-1.jpg', '@~/drops/2-paste.png', '   ', '@/elsewhere/shot.png'];
+    for (const [n, input] of inputs.entries()) {
+      if (n > 0) bus.emit({ type: 'chat.cleared' });
+      for (const e of line(`t${String(n)}`, input)) bus.emit(e);
+    }
+    const listed = chatsListed(store, 0, {});
+    expect(listed.ok ? listed.value.rows.map((r) => r.first).toSorted() : listed.error).toEqual(['(no words)', '1 picture', '2 pictures', '@/elsewhere/shot.png', 'hello there', 'look at this']);
+    store.close();
+  });
+
+  it('goes on only with a chat the list gives, and says what became of the answer that ran and of the lines sent while it did', async () => {
+    const { store, born, empty, said, now } = await folder();
+    const went: number[] = [];
+    const opening = (o: { readonly waits?: number; readonly stopped?: boolean } = {}) => ({ store, at: born, waiting: () => o.waits ?? 0, reread: (id: number) => { went.push(id); return Promise.resolve(o.stopped ?? false); } });
+    const NONE = err('This folder has no chat by that id: /chats lists them.');
+    // Older than the folder, a chat with no line in it, and one that never was.
+    expect([await chatOpened(opening(), 0), await chatOpened(opening(), empty), await chatOpened(opening(), 999_999)]).toEqual([NONE, NONE, NONE]);
+    expect(await chatOpened(opening(), now)).toEqual(ok('“now” is the chat open now.'));
+    expect(went).toEqual([]);
+    const first = `${'long '.repeat(40)}…`;
+    expect(await chatOpened(opening(), said)).toEqual(ok(`Back in “${first}”.`));
+    expect(await chatOpened(opening({ waits: 2, stopped: true }), said)).toEqual(ok(`Back in “${first}”. The answer that was running stopped; what it said stays in the chat you left. The 2 lines you sent while it ran go to this chat next.`));
+    expect(went).toEqual([said, said]);
+    store.close();
+  });
+
 });

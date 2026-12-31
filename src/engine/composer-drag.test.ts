@@ -86,7 +86,7 @@ const rig = (text: string, copy: (text: string) => void = () => undefined): Rig 
 const BLANK_VIEW = { tour: () => undefined,
   transcript: () => undefined, pick: () => undefined, unqueue: () => undefined, sendNow: () => undefined, pressHovered: () => undefined, copySelection: () => undefined, jumpTurn: () => undefined, editPlan: () => undefined, editDraft: () => undefined, pastePicture: () => undefined, openCheckout: () => undefined,
   signIn: () => undefined, roomSignIn: () => undefined, dismissLogin: () => undefined, attachRepo: () => undefined, review: () => undefined,
-  reviewKey: () => undefined, rowMenu: () => undefined, boardMenu: () => undefined, menuAct: () => undefined, browse: () => undefined, fileTask: () => undefined, openRoom: () => undefined, goRoom: () => undefined, openSwitch: () => undefined, switchTask: () => undefined, openLine: () => undefined, lineBox: () => undefined, settingsKeep: () => undefined,
+  reviewKey: () => undefined, rowMenu: () => undefined, boardMenu: () => undefined, menuAct: () => undefined, browse: () => undefined, fileTask: () => undefined, openRoom: () => undefined, goRoom: () => undefined, openSwitch: () => undefined, switchTask: () => undefined, chats: () => undefined, openLine: () => undefined, lineBox: () => undefined, settingsKeep: () => undefined,
   scrollModal: () => undefined, runLine: () => undefined,
 };
 

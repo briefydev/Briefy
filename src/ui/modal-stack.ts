@@ -17,7 +17,7 @@ import type { Question } from './state.js';
 /** The facts that decide what is open. The frame's input and the key router's context both carry them, so
  *  either can ask, and neither needs the other built first. */
 export type Facts = {
-  readonly ui: Pick<Ui, 'settings' | 'commandForm' | 'dial' | 'picking' | 'newTask' | 'newPick' | 'browse' | 'screen' | 'surface' | 'cardHidden' | 'cardKeys' | 'summoned' | 'timeline' | 'osPicker' | 'focus' | 'attached' | 'rowMenu' | 'confirm' | 'usage'>;
+  readonly ui: Pick<Ui, 'settings' | 'commandForm' | 'dial' | 'picking' | 'newTask' | 'newPick' | 'browse' | 'screen' | 'surface' | 'cardHidden' | 'cardKeys' | 'summoned' | 'timeline' | 'osPicker' | 'focus' | 'attached' | 'rowMenu' | 'confirm' | 'usage' | 'chats'>;
   readonly question: Question | null;
   readonly popup: Popup;
   readonly fronts: FrontListResult | null;
@@ -94,6 +94,7 @@ const STACK: readonly (readonly [ModalId, (f: Facts) => boolean])[] = [
   ['command', (f) => (f.ui.commandForm ?? null) !== null && !f.ui.picking],
   ['newTask', (f) => f.ui.newTask !== null && !(f.ui.picking && f.ui.newPick?.choosingWorker === true)],
   ['browse', (f) => f.ui.browse !== null],
+  ['chats', (f) => (f.ui.chats ?? null) !== null],
   ['view', (f) => viewShown(f) !== null],
   ['card', (f) => cardShown(f) !== null],
   // The box an act that cannot be undone asks first (task row 74): opened by your own click a moment ago, so it stands

@@ -130,6 +130,11 @@ const ROWS: Readonly<Record<string, (c: KeyContext, at: ModalAt, pick: number | 
   },
   settings: (c, at, pick) => settings(c, at, pick),
   browse: (c, _at, pick) => browse(c, pick),
+  // `/chats`: as the folder browser, a press walks the bar and a press on the bar's row is its Enter.
+  chats: (c, _at, pick) => {
+    const box = c.ui.chats ?? null;
+    return box === null || pick === null ? null : box.at === pick ? { key: { return: true } } : { set: { chats: { ...box, at: pick } } };
+  },
   view: (c, at) => view(c, at),
   newTask: (c, at, pick) => newTask(c, at, pick),
   // The box an act that cannot be undone asks first (task row 74): a press on an answer is that answer, as `card`'s is.

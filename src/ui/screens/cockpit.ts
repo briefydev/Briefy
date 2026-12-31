@@ -40,7 +40,7 @@ import { drawRowMenu, type RowMenuSheet } from './row-menu.js';
 import type { Look } from '../caps.js';
 
 /** Every dialog the cockpit opens, by name. */
-export type ModalId = 'command' | 'settings' | 'dial' | 'usage' | 'picker' | 'menu' | 'newTask' | 'browse' | 'view' | 'card' | 'timeline' | 'osPicker' | 'confirm';
+export type ModalId = 'command' | 'settings' | 'dial' | 'usage' | 'picker' | 'menu' | 'newTask' | 'browse' | 'view' | 'card' | 'timeline' | 'osPicker' | 'confirm' | 'chats';
 
 /** One dialog, in the reference CLI's grammar (`dialog.ts`): what kind it is, what it says about itself, its
  *  rows, and the keys it answers. The drawing is `cockpit-dialog.ts`'s; a builder only fills these in. */
