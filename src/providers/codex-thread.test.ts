@@ -56,7 +56,15 @@ const binaries: string[] = [];
 const processes: Readonly<Record<string, unknown>>[] = [];
 const logins: { readonly ownLogin?: true; readonly owner?: object; readonly confined?: Confined }[] = [];
 let alive = true;
-const listeners = new Map<string, (n: Notice) => void>();
+/** Every listener of a thread, as the app server keeps them (`codex-app.ts listen`): two providers may hold a thread of one id. */
+const heard = new Map<string, Set<(n: Notice) => void>>();
+const listeners = {
+  get: (threadId: string): ((n: Notice) => void) | undefined => {
+    const set = heard.get(threadId);
+    return set === undefined ? undefined : (n) => { for (const on of [...set]) on(n); };
+  },
+  has: (threadId: string): boolean => heard.has(threadId),
+};
 const answerers = new Map<string, Answerer>();
 const usage = (input: number, output: number): Record<string, number> => ({ totalTokens: input + output, inputTokens: input, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: output, reasoningOutputTokens: 0 });
 
@@ -120,8 +128,13 @@ const server: AppServer = {
     return Promise.resolve(ok({}));
   },
   listen: (threadId, on) => {
-    listeners.set(threadId, on);
-    return () => { listeners.delete(threadId); };
+    const set = heard.get(threadId) ?? new Set();
+    set.add(on);
+    heard.set(threadId, set);
+    return () => {
+      set.delete(on);
+      if (set.size === 0) heard.delete(threadId);
+    };
   },
   alive: () => alive,
   // Where an approval is answered (task row 99): kept, so a test can put one to the thread that asked.
@@ -234,6 +247,7 @@ const fresh = (): void => {
   binaries.length = 0;
   processes.length = 0;
   logins.length = 0;
+  heard.clear();
   alive = true;
 };
 /** A fresh turn stopped on Esc a moment in, which ends as stopped: every interrupt it sent. */
