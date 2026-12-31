@@ -557,7 +557,8 @@ describe('/settings, typed', () => {
     expect(routeLine('/settings fast mode', ctx).opens).toEqual({ settings: { ...SETTINGS_OPEN, search: 'fast mode' } });
     expect(routeLine('/settings plan-chat on', ctx)).toEqual({ go: 'turn', id: '' });
     expect(routeLine('/settings plan-chat off', ctx)).toEqual({ go: 'turn', id: '' });
-    expect(routeLine('/settings own-work sandbox', ctx)).toEqual({ go: 'turn', id: '' });
+    // Bare, it asks how it stands, which the daemon answers (`settings-said.ts ownWorkLine`).
+    expect(['/settings own-work sandbox', '/settings own-work'].map((line) => routeLine(line, ctx))).toEqual(Array(2).fill({ go: 'turn', id: '' }));
     // The keep-or-move answer is the daemon's to keep too; a bare `chat` is still a word searched for.
     expect(['/settings chat keep', '/settings chat move'].map((line) => routeLine(line, ctx))).toEqual(Array(2).fill({ go: 'turn', id: '' }));
     expect(routeLine('/settings chat', ctx).opens).toEqual({ settings: { ...SETTINGS_OPEN, search: 'chat' } });
