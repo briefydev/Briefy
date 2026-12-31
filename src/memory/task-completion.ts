@@ -23,13 +23,29 @@ export const taskAcceptedPart = (book: Pick<EventLog, 'events'>, row: TaskRow): 
 export const completionRequest = (book: Pick<EventLog, 'events'>, row: TaskRow): string => {
   const told = book.events(row.id, 1, ['task.told']);
   if (!told.ok) throw told.error;
-  const accepted = taskAcceptedPart(book, row);
-  return hash(JSON.stringify([
-    row.id, row.repo, row.brief, row.mode, row.taskHash, row.base, row.branch, row.tested,
-    row.rulesHash, row.cardHash, row.goalId, row.reviewOf, row.dependsOn,
-    row.shortRequest ?? null, told.value[0]?.seq ?? 0, ...(accepted === undefined ? [] : [accepted]),
-  ]));
+  return requestOf(row, told.value[0]?.seq ?? 0, taskAcceptedPart(book, row));
 };
+/** The request's hash with `told`, the seq of the newest tell it includes, in the place a tell takes. */
+const requestOf = (row: TaskRow, told: number, accepted: AcceptedPartRef | undefined): string => hash(JSON.stringify([
+  row.id, row.repo, row.brief, row.mode, row.taskHash, row.base, row.branch, row.tested,
+  row.rulesHash, row.cardHash, row.goalId, row.reviewOf, row.dependsOn,
+  row.shortRequest ?? null, told, ...(accepted === undefined ? [] : [accepted]),
+]));
+/** Where the order's hash holds a tell's seq: none is negative. */
+const NO_TELL = -1;
+/** **What a native assignment may act under**: the request without its tells. A tell is the user's own line, which the
+ *  worker reads at its next checkpoint, and the completion proof (`completionRequest`) still holds it. With `captured`,
+ *  a request handed to the worker, it must be this order with any of its tells or none: a changed brief, goal, rules,
+ *  card or accepted part refuses. */
+export const actionRequest = (book: Pick<Store, 'task' | 'events'>, id: string, captured?: string): Result<string, Error> => attempt(() => {
+  const row = requiredTask(book, id), accepted = taskAcceptedPart(book, row);
+  if (captured !== undefined) {
+    const tells = book.events(row.id, Number.MAX_SAFE_INTEGER, ['task.told']);
+    if (!tells.ok) throw tells.error;
+    if (![0, ...tells.value.map((e) => e.seq)].some((seq) => requestOf(row, seq, accepted) === captured)) throw new Error('the task’s order changed after it was handed to its worker');
+  }
+  return requestOf(row, NO_TELL, accepted);
+});
 /** A required row distinguishes failed reads from absent task identities. */
 export const requiredTask = (store: Pick<Store, 'task'>, id: string): TaskRow => {
   const row = store.task(id);

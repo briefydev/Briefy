@@ -481,10 +481,10 @@ export type WorkerScreen = {
 
 /** Only a caller that settles through git salvage may defer a missing-report problem. */
 export type NativeRequestAuthority = { readonly expected: string; readonly current: () => Result<string, string> };
-/** Whether a checkpoint asked after the request changed (a tell) is paid for under the request as it stands. Never on
- *  the route whose worker stays bound to the request it started with (`native-request.ts`): that turn is refused
- *  there, and a claim made for it first would stay open with nothing to settle it. */
-export const checkpointFollows = (route: AdapterId, checkpoint: boolean | undefined): boolean => checkpoint === true && route !== 'codex-native';
+/** Whether a checkpoint asked after the request changed (a tell) is paid for under the request as it stands: on every
+ *  route, the native one too, whose worker stays bound to the task's order and not to its tells (`actionRequest`). Where
+ *  the order itself changed, the native turn is refused, and the next dispatch closes its claim as unknown. */
+export const checkpointFollows = (checkpoint: boolean | undefined): boolean => checkpoint === true;
 /** `callRoom`: for a route that bounds each call (`raw.ts`), asked before each call at its most tokens — '' to send it,
  *  else the words it is held in, and it is not sent. Controller-owned: no model text reaches it. */
 export type SendOptions = { readonly invocation?: import('./worker-invocation.js').WorkerInvocation; readonly nativeRequest?: NativeRequestAuthority; readonly noReport?: 'defer'; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly callRoom?: (tokens: number) => string };
