@@ -177,6 +177,26 @@ describe('a folder made again under a gone folder’s name', () => {
   });
 });
 
+/** A daemon whose chat said `line` and was then cleared; with `holding`, its new thread answers no turn until it is stopped. */
+const clearedAfter = async (line: string, o: { readonly holding?: boolean } = {}): Promise<Booted> => {
+  const [cwd, db] = await onStore();
+  const b = await daemon(cwd, db);
+  await b.front.run(line);
+  hold.on = o.holding === true;
+  await b.front.clear();
+  hold.on = false;
+  return b;
+};
+/** A turn begun on a holding thread: what the bus says from here on, the turn, and its id. */
+const inFlight = async (b: Booted) => {
+  const { seen } = observed(b);
+  const long = b.front.run('think about it for a long while');
+  await vi.waitFor(() => {
+    expect(seen.some((e) => e.type === 'turn.started')).toBe(true);
+  });
+  return { seen, long, turnId: seen.find((e) => e.type === 'turn.started')?.turnId };
+};
+
 describe('/clear', () => {
   it('opens a new thread with nothing carried, and the replay and the next daemon read from the mark', async () => {
     const [cwd, db] = await onStore();
@@ -218,12 +238,7 @@ describe('/clear', () => {
     hold.on = true;
     const b = await daemon(cwd, db);
     hold.on = false;
-    const { seen } = observed(b);
-    const long = b.front.run('think about it for a long while');
-    await vi.waitFor(() => {
-      expect(seen.some((e) => e.type === 'turn.started')).toBe(true);
-    });
-    const turnId = seen.find((e) => e.type === 'turn.started')?.turnId;
+    const { seen, long, turnId } = await inFlight(b);
     await b.front.clear();
     await long;
     // Stopped as moved, never drawn as a failure: the room, the phone and Telegram read `moved` (the review of row 104).
@@ -233,6 +248,49 @@ describe('/clear', () => {
     expect(seen.slice(mark).filter((e) => 'turnId' in e && e.turnId === turnId)).toEqual([]);
     await b.front.run('and now?');
     expect(await replayed(b)).toEqual(['and now?']);
+    await b.stop();
+  });
+});
+
+/** A daemon call in `b`'s folder, and the rows `chat.list` answers. */
+const chatCall = async (b: Booted, method: string, params: unknown) => handlersFor(b).handlers.get(method)?.(params);
+const listedRows = z.object({ rows: z.array(z.object({ id: z.number(), first: z.string(), open: z.boolean() })), older: z.number() });
+
+describe('another chat gone back to', () => {
+
+  it('goes on in that chat, opened once on its own turns and none of the chat left', async () => {
+    const b = await clearedAfter('how do I run the parser?');
+    await b.front.run('what changed?');
+    const listed = await chatCall(b, 'chat.list', {}), { rows, older } = listedRows.parse(listed?.ok === true ? listed.value : null);
+    expect([rows.map((r) => [r.first, r.open]).toSorted(), older, rows.find((r) => !r.open)?.id]).toEqual([[['how do I run the parser?', false], ['what changed?', true]], 0, 0]);
+    const before = { ...threads };
+    expect(await chatCall(b, 'chat.open', { id: 0 })).toEqual(ok('Back in “how do I run the parser?”.'));
+    // Its own mark came back to it on the bus, and opened no second thread.
+    await b.front.idle();
+    expect(threads).toEqual({ opened: before.opened + 1, closed: before.closed + 1 });
+    expect(await replayed(b)).toEqual(['how do I run the parser?']);
+    sent.length = 0;
+    await b.front.run('go on');
+    expect(sent[0]).toMatch(HEAD);
+    expect(sent[0]).toContain('- asked: how do I run the parser?');
+    expect(sent[0]).not.toContain('what changed?');
+    expect(await replayed(b)).toEqual(['how do I run the parser?', 'go on']);
+    await b.stop();
+  });
+
+  it('stops the answer in flight with its words before the mark, and the line sent while it ran goes to that chat next, said', async () => {
+    const b = await clearedAfter('how do I run the parser?', { holding: true });
+    const { seen, long, turnId } = await inFlight(b);
+    const waiting = b.front.run('and this');
+    await vi.waitFor(() => {
+      expect(b.front.waiting()).toHaveLength(1);
+    });
+    expect(await chatCall(b, 'chat.open', { id: 0 })).toEqual(ok('Back in “how do I run the parser?”. The answer that was running stopped; what it said stays in the chat you left. The line you sent while it ran goes to this chat next.'));
+    await Promise.all([long, waiting]);
+    expect(seen.find((e) => e.type === 'turn.error' && e.turnId === turnId)).toMatchObject({ message: 'another chat gone back to', moved: true });
+    const mark = seen.findIndex((e) => e.type === 'chat.restored');
+    expect(seen.slice(mark).filter((e) => 'turnId' in e && e.turnId === turnId)).toEqual([]);
+    expect(await replayed(b)).toEqual(['how do I run the parser?', 'and this']);
     await b.stop();
   });
 });
@@ -275,15 +333,38 @@ describe('a folder that leaves the sidebar', () => {
   // The review of row 104: a leave's clear still queued on the folder's lane when ^Z landed marked over the restore and
   // emptied the room again. The reread says the restore again when the start moved since: ^Z's word is the last.
   it('says the restore again when a clear marked over it before the conversation was read back', async () => {
-    const [cwd, db] = await onStore();
-    const b = await daemon(cwd, db);
-    await b.front.run('what changed?');
-    await b.front.clear();
+    const b = await clearedAfter('what changed?');
     expect(await replayed(b)).toEqual([]);
     await b.front.reread(0);
     expect(await replayed(b)).toEqual(['what changed?']);
     await b.stop();
   });
+
+  // Where the folder is attached, the front's own mark comes back to it on the bus (`repos.ts`).
+  it('ends in the last chat asked for, one thread each, where two are asked for without waiting', () =>
+    withOther(async (here) => {
+      for (const line of ['how do I run the parser?', 'what changed?']) { await here.front.run(line); await here.front.clear(); }
+      await here.front.run('a third chat');
+      const listed = await chatCall(here, 'chat.list', {}), { rows } = listedRows.parse(listed?.ok === true ? listed.value : null);
+      const changed = rows.find((r) => r.first === 'what changed?')?.id ?? -1, before = { ...threads };
+      await Promise.all([chatCall(here, 'chat.open', { id: 0 }), chatCall(here, 'chat.open', { id: changed })]);
+      await here.front.idle();
+      expect(threads).toEqual({ opened: before.opened + 2, closed: before.closed + 2 });
+      expect(await replayed(here)).toEqual(['what changed?']);
+    }));
+
+  it('ends in a new chat where a clear is asked for after another chat, without waiting', () =>
+    withOther(async (here) => {
+      await here.front.run('how do I run the parser?');
+      await here.front.clear();
+      await here.front.run('what changed?');
+      await Promise.all([chatCall(here, 'chat.open', { id: 0 }), here.front.clear()]);
+      await here.front.idle();
+      expect(await replayed(here)).toEqual([]);
+      sent.length = 0;
+      await here.front.run('fresh');
+      expect(sent[0]).not.toMatch(HEAD);
+    }));
 
   it('gives the front standing in it a new thread, and ^Z reads the conversation back into one', () =>
     withOther(async (here, other) => {

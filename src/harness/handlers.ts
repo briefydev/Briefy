@@ -16,7 +16,7 @@ import { reverseDecision } from './answerer.js';
 import { dismissFinding } from './dismiss.js';
 import { removeRow } from './crew.js';
 import { restoreLine } from './repo-leave.js';
-import { chatBack, sinceStart } from './chat-start.js'; import { recentIn } from '../memory/chats.js';
+import { chatBack, sinceStart } from './chat-start.js'; import { bornAt, chatOpened, chatsListed, recentIn } from '../memory/chats.js'; import { chatOpenParams } from '../core/rpc-chats.js';
 import { renewUndo } from './renew.js';
 import { asKind, listMemories } from '../memory/view.js'; import { toldIn } from '../memory/store-repo.js';
 import { ONE_FACT } from '../memory/kinds.js';
@@ -139,6 +139,8 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('chat.clear', () => front.clear().then(() => ok('')));
   // Walked on the diff reader's thread, not the loop (`diff-hub.ts`): every other call is answered meanwhile.
   handlers.set('repo.files', () => inRepo((root) => filesOff(root, FILES_LIMIT)));
+  handlers.set('chat.list', (params) => Promise.resolve(chatsListed(store, bornAt(b.folder), params)));
+  handlers.set('chat.open', taking(chatOpenParams, 'chat.open needs {id}', (p) => chatOpened({ store, at: bornAt(b.folder), waiting: () => b.front.waiting().length, reread: b.front.reread }, p.id)));
   handlers.set('chat.usage', (params) => Promise.resolve(chatUsageSaid(store, { repo: b.repo, start: sinceStart(store, b.folder) }, params)));
   handlers.set('transcript.tail', (params) => {
     const p = tailParams.safeParse(params ?? {});

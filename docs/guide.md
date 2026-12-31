@@ -723,6 +723,12 @@ A chat on the installed CLI marked ✳ (the ✳ stands before its name in Briefy
 another model of that CLI. `/clear` starts a new one. Where the CLI no longer has the conversation, the chat says so and
 starts from its newest turns.
 
+`/chats` lists the chats in this folder, newest first, each by the first line you sent it and when it was last used;
+a chat started from a phone or another client says so. Enter goes on with the chat under the bar: it opens with its
+own turns and its own saved CLI session, and the chat you leave is kept as it was. An answer that is running stops,
+and what it said so far stays in the chat you left; a line you sent while it ran goes to the chat you went back to.
+When there are more than fifty, the last row shows the older ones.
+
 Integrated plan chat applies to a chat kept with `/settings chat keep` and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. An installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
 
 The model picker lists the installed Codex's models for the chat before it has answered once. Cursor and Copilot name theirs
@@ -1032,6 +1038,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `/model` · `/models` · `/role` · `/key` | which models answer and work · your API keys |
 | `/memory` · `/why` · `/forget` | what Briefy keeps for you |
 | `/budget [day] [usd]` | what was spent and the two spend limits · set the limit for planned work, or with `day` the day's |
+| `/clear` · `/chats` | start a new conversation · go back to an earlier one in this folder |
 | `/settings` · `/help` | every setting · every command |
 
 In Settings, changes save as you make them. Under the list, each choice says what it does and its default. A value you

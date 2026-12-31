@@ -12,6 +12,7 @@ import { addressOf } from '../ui/breakpoint.js';
 import { addressedCard } from '../ui/card-model.js';
 import { openAgents, openForm, openFromForm, openRoomOn, type RoomDeps } from './room-open.js';
 import { switchFromForm } from './switch-form.js';
+import { openChats } from './chats-open.js';
 import type { SwitchAsk } from '../ui/new-form.js';
 import { headlessHere, signInChatgpt } from './room-sign-in.js';
 import type { RoomPick } from '../core/rpc.js';
@@ -34,6 +35,7 @@ const ROOM_LINE = /^\/(?:drive|room)(?:\s+(\S+))?$/u;
  *  agent keys in use, `revoke` cuts one, and `race` and `spec` say what they need. */
 /** `/agents`: what `▸ agents` on the tab strip opens, typed. */
 const AGENTS = '/agents';
+const CHATS = '/chats';
 /** `/chatgpt sign in` (or `login`): Briefy's own ChatGPT sign-in, run here (task row 107). */
 const CHATGPT_SIGN_IN = /^\/chatgpt\s+(?:sign\s*in|log\s*in)$/iu;
 const DAEMON_ROOM_WORDS: ReadonlySet<string> = new Set(['login', 'keys', 'revoke', 'race', 'spec', 'resume']);
@@ -151,7 +153,7 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
   };
 
   /** A line answered before it is routed: the client's own, or one the dry run takes. */
-  const taken = (text: string, shown: string): boolean => reviewLine(text.trim()) || bringLine(text.trim(), shown) || ownLine(text, shown) || d.takes(text);
+  const taken = (text: string, shown: string): boolean => reviewLine(text.trim()) || bringLine(text.trim(), shown) || (text.trim() === CHATS && openChats(s, d.changed)) || ownLine(text, shown) || d.takes(text);
   /** A line sent from Briefy's line over a room shuts it: the keys go back to the CLI (`room-keys.ts openLine`). **A
    *  command keeps it open** (task row 107): `/done 4` typed there handed the keys straight back to the CLI, and the
    *  ready card it asked for waited behind `ctrl+q answer` — a command is talk with Briefy, and Esc still goes back. */
