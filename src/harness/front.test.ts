@@ -986,7 +986,7 @@ describe('the repo’s explicit CLI chat choice', () => {
   it('keeps a card a command of the CLI’s own raised under its shown turn until that command ends, whatever line ends meanwhile', async () => {
     const opened = await speaking(), { front, h, spoken, owns, own } = opened;
     owns('cmd-1');
-    spoken(() => true);
+    const end = spoken(() => true);
     const shown = h.seen.findLast((e) => e.type === 'turn.started');
     const asked = own.question?.('Take the file out?', ['yes', 'no']);
     await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); });
@@ -995,6 +995,8 @@ describe('the repo’s explicit CLI chat choice', () => {
     await outlives(opened, front.run('and the folder'));
     // Taken down once with its command, and a late answer to it is refused.
     expect([h.asker.pending(), h.asker.answer(card.questionId, 'yes'), (await asked)?.ok]).toEqual([[], false, false]);
+    // The chat's close waits for a turn of the CLI's own to end.
+    end({ stopped: true });
   });
 
   it('keeps a command of the CLI’s own to the seat it runs in: a card the other seat raises meanwhile is not its', async () => {
