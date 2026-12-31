@@ -113,9 +113,10 @@ export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 
    *  same model opens a new thread with nothing carried, and `chat.cleared` marks where the conversation now starts —
    *  what the transcript, the recap and the guess read from. Resolves once the mark is said. */
   readonly clear: () => Promise<void>;
-  /** **The conversation put back** (`^Z` after leaving): a new thread that opens on its newest turns, as a boot's does;
-   *  `from` is where the conversation starts again, as `chat.restored` said it. */
-  readonly reread: (from: number) => Promise<void>;
+  /** **Another chat gone back to** (`chat.open`, `^Z` after leaving): the answer in flight stops, its words kept, and a new
+   *  thread opens on that chat's newest turns, as a boot's does; `from` is the chat, as `chat.restored` says it. Whether
+   *  an answer was stopped. */
+  readonly reread: (from: number) => Promise<boolean>;
   /** **The folder grew into a repo under this front** (`boot.ts grow`): after the turn in flight, the prefix is built again
    *  on the repo's card and the conversation reopened on it, its newest turns read back — as `reread` does. */
   readonly refit: () => Promise<void>;
@@ -129,7 +130,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 
 /** What a filing is told of a line the user typed at this machine; a turn the chat takes by itself answers none. */
 const atMachine = (here: boolean | undefined): { readonly atMachine?: true } => (here === true ? { atMachine: true } : {});
 /** Why a turn stopped and the thread was new, when the conversation started again (task row 104). */
-const CLEARED = 'a new conversation';
+const CLEARED = 'a new conversation', GONE_BACK = 'another chat gone back to';
 
 export const createFront = (o: FrontOptions): Result<Front, string> => {
   const run = randomUUID();
@@ -200,6 +201,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   o.bus.emit({ type: 'front.selected', candidate: choice.candidate.id, reason: choice.reason });
   let n = 0;
   let inFlight: AbortController | null = null;
+  let onChat: number | undefined; // The chat gone back to last, no clear since: its own mark coming back is not read again.
   const boxes = createBoxStops();
   /** The turn's stop as its tools hear it: Esc, or the turn over — never the model's own controller, which the
    *  session may still be listening on after the turn. */
@@ -357,20 +359,21 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // After the acts that wait, before the lines and turns that wait: the turn in flight stops first, so its last words land
     // before the mark, and every line not yet begun is the new conversation's (task row 104). Stopped as moved.
     clear: () => {
-      handed.drop();
+      onChat = undefined; handed.drop();
       front.cancel({ moved: CLEARED });
       return lane.run(async () => {
         await reopen(session, CLEARED, { blank: true });
         o.bus.emit({ type: 'chat.cleared' });
       }, { ahead: true });
     },
-    // `^Z`'s word is the last one: a leave's clear still queued here when it landed marks over it, so it is said again.
-    reread: (from) => {
-      return lane.run(async () => {
-        if (chatStart(o.store) !== from) o.bus.emit({ type: 'chat.restored', from });
-        await reopen(session, 'its conversation put back');
-        resumed(session);
-      });
+    // As a clear: the turn in flight stops, its last words before the mark, and the chat left lets its work go. The last
+    // word is the one said: a leave's clear still queued when it landed marks over it, so it is said again.
+    reread: async (from) => {
+      if (onChat === from) return false;
+      onChat = from; handed.drop();
+      const stopped = front.cancel({ moved: GONE_BACK });
+      await lane.run(async () => { if (chatStart(o.store) !== from) o.bus.emit({ type: 'chat.restored', from, apart: true }); await reopen(session, 'its conversation put back'); resumed(session); }, { ahead: true });
+      return stopped;
     },
     // A refit queued behind a turn the front closed under opens nothing: a session opened after `close` is never closed.
     refit: () => lane.run(async () => {

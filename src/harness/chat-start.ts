@@ -7,10 +7,9 @@
 // ends its chat; one made again under its name — or under its other casing, which a gone path compares as
 // (`same-path.ts`) — would open on the old folder's conversation: a new `V_Test` replaying the deleted `V_test`'s chat.
 // Nothing can have been said in a folder before it existed.
-import { statSync } from 'node:fs';
 import type { EventBus } from '../core/events.js';
 import { repoKey } from '../core/same-path.js';
-import { CHAT_MARKS, chatsOf, windowsOf, type Chat } from '../memory/chats.js';
+import { bornAt, CHAT_MARKS, chatsOf, windowsOf, type Chat } from '../memory/chats.js';
 import type { Store } from '../memory/store.js';
 import type { EventWindow } from '../memory/store-events.js';
 
@@ -25,21 +24,11 @@ export const chatStart = (store: Pick<Store, 'recent'>, folder?: string): number
 /** The open chat's windows for a `recent` read, none before `at`. */
 export const chatWindows = (store: Pick<Store, 'recent'>, folder?: string, at = 0): readonly EventWindow[] => windowsOf(openChat(store, folder), at);
 
-/** When the disk says the folder was made; 0 where it cannot say (a gone folder, a disk that keeps no birth). */
-const bornAt = (folder: string): number => {
-  try {
-    const born = statSync(folder).birthtimeMs;
-    return born > 0 ? Math.floor(born) : 0;
-  } catch {
-    return 0;
-  }
-};
-
 /** The same, as the windows a `recent` read of the conversation takes: its stretches, and from the folder's birth. */
 export const sinceStart = (store: Pick<Store, 'recent'>, folder: string): readonly EventWindow[] => chatWindows(store, undefined, bornAt(folder));
 
-/** `^Z` after leaving (`repo.restore`): the conversation reads from where it began before leaving cleared it — in that
- *  folder's own stream, whichever folder the `^Z` was pressed in. Nothing where leaving cleared nothing. */
+/** `^Z` after leaving (`repo.restore`): the chat leaving cleared goes on, apart from any held while the folder was out —
+ *  in that folder's own stream, whichever folder the `^Z` was pressed in. Nothing where leaving cleared nothing. */
 export const chatBack = (bus: Pick<EventBus, 'forRepo'>, folder: string, from: number | undefined): void => {
-  if (from !== undefined) bus.forRepo(repoKey(folder)).emit({ type: 'chat.restored', from });
+  if (from !== undefined) bus.forRepo(repoKey(folder)).emit({ type: 'chat.restored', from, apart: true });
 };
