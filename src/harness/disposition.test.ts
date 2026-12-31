@@ -664,52 +664,66 @@ describe('a verdict no check ran', () => {
   // person's /remove, a merge or a green after a green decides nothing more.
   describe('held by a red, then done again on the reviewed commit', () => {
     type Run = 'passed' | 'failed';
-    const doneAgain = async (o: { readonly first: Run; readonly legs: readonly Run[]; readonly patch?: TaskPatch; readonly refused?: string }) => {
+    /** One leg: its verdict, if it gives one, and what the row says first. `decides` is the merges and holds counted once
+     *  a leg that must decide has; a leg that must decide nothing has none, and a later deciding leg's count shows it. */
+    type Leg = { readonly verdict?: Run; readonly patch?: TaskPatch; readonly decides?: { readonly merges: number; readonly holds: number } };
+    const doneAgain = async (o: { readonly first: Run; readonly legs: readonly Leg[]; readonly patch?: TaskPatch; readonly refused?: string }) => {
       const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' }, undefined, undefined, o.refused === undefined ? {} : { refused: o.refused });
       const id = filedTask(h, 'the work, done again', { state: 'done', branch: 'briefy/task-again', adapter: 'codex', model: 'm1' });
       const verdict = (evidence: Run): void => { const passed = evidence === 'passed'; h.bus.emit({ type: 'task.verified', taskId: id, passed, checks: [{ name: 'test', ok: passed, evidence, rule: '' }] }); };
       const holds = (): number => h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id).length;
+      const counted = (): { readonly merges: number; readonly holds: number } => ({ merges: merged.length, holds: holds() });
       verdict(o.first);
       await reviewedClear(h, id, cwd);
       await vi.waitFor(() => { expect(holds() + merged.length).toBe(1); });
       const branch = taskIn(h.store, id)?.branch ?? '';
       h.store.updateTask(id, { review: { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', branch]).trim() }, ...o.patch });
-      const after: { readonly merges: number; readonly holds: number }[] = [];
+      // A leg's decision is fixed as its done is heard (`decided-again.ts`); only one that decides waits on git after.
       for (const leg of o.legs) {
-        verdict(leg);
+        if (leg.patch !== undefined) h.store.updateTask(id, leg.patch);
+        if (leg.verdict !== undefined) verdict(leg.verdict);
         h.bus.emit({ type: 'task.done', taskId: id, summary: 'the work', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch, firstDone: false, reviewOf: null });
-        await settled();
-        after.push({ merges: merged.length, holds: holds() });
+        const { decides } = leg;
+        if (decides !== undefined) await vi.waitFor(() => { expect(counted()).toEqual(decides); });
       }
-      return { id, merged, after };
+      return { id, merged, counted };
     };
 
     it.each([
-      { why: 'the verdict after the hold passed', legs: ['passed'] },
-      { why: 'a red leg came before the green one', legs: ['failed', 'passed'] },
+      { why: 'the verdict after the hold passed', legs: [{ verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
+      { why: 'a red leg came before the green one', legs: [{ verdict: 'failed' }, { verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
     ] as const)('takes it once where $why, the hold said once', async ({ legs }) => {
       const s = await doneAgain({ first: 'failed', legs });
-      await vi.waitFor(() => { expect(s.merged).toEqual([s.id]); });
-      expect(s.after.map((a) => a.holds)).toEqual(legs.map(() => 1));
+      expect([s.merged, s.counted()]).toEqual([[s.id], { merges: 1, holds: 1 }]);
     });
 
+    // Each leg that must decide nothing is followed by one that must: one merge in all shows the first took none.
     it.each([
-      { why: 'the new verdict is still red', legs: ['failed'], patch: {} },
-      { why: 'the person removed it since', legs: ['passed'], patch: { dismissedAt: 1 } },
+      { why: 'the new verdict is still red', patch: {}, legs: [{ verdict: 'failed' }, { verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
+      { why: 'the person removed it since', patch: { dismissedAt: 1 }, legs: [{ verdict: 'passed' }, { patch: { dismissedAt: 0 }, decides: { merges: 1, holds: 1 } }] },
     ] as const)('leaves it held, said once, where $why', async ({ legs, patch }) => {
       const s = await doneAgain({ first: 'failed', legs, patch });
-      expect([s.merged, s.after.at(-1)?.holds]).toEqual([[], 1]);
+      expect([s.merged, s.counted()]).toEqual([[s.id], { merges: 1, holds: 1 }]);
     });
 
     it('merges a clean take once, however often it is done again', async () => {
-      const s = await doneAgain({ first: 'passed', legs: ['passed'], patch: { state: 'merged' } });
-      expect([s.merged, s.after.at(-1)?.holds]).toEqual([[s.id], 0]);
+      const s = await doneAgain({ first: 'passed', patch: { state: 'merged' }, legs: [
+        { verdict: 'passed' },
+        { patch: { state: 'done' }, verdict: 'failed' },
+        { verdict: 'passed', decides: { merges: 2, holds: 0 } },
+      ] });
+      expect([s.merged, s.counted()]).toEqual([[s.id, s.id], { merges: 2, holds: 0 }]);
     });
 
+    // A refused take is said as a hold of its own; a green after a green tries nothing, the next green after a red does.
     it('tries a refused take once more on the next green only after a red, and says it once', async () => {
-      const s = await doneAgain({ first: 'failed', legs: ['passed', 'passed'], refused: 'the checkout has uncommitted changes' });
-      expect(s.after[1]).toEqual(s.after[0]);
-      expect(s.after[0]?.merges).toBe(1);
+      const s = await doneAgain({ first: 'failed', refused: 'the checkout has uncommitted changes', legs: [
+        { verdict: 'passed', decides: { merges: 1, holds: 2 } },
+        { verdict: 'passed' },
+        { verdict: 'failed' },
+        { verdict: 'passed', decides: { merges: 2, holds: 3 } },
+      ] });
+      expect(s.counted()).toEqual({ merges: 2, holds: 3 });
     });
   });
 
