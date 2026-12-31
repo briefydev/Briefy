@@ -1,6 +1,5 @@
-// A goal's task between its plan and its worker (row 59): what it says while it waits on the tasks it builds on, and
-// the brief it starts with once they have landed. Out of `goals.ts` at the 300-line rule (R6) — the goal's lifecycle
-// stays there; these are the two things a dependent is handed on the way in.
+// A goal's task between its plan and its worker: what it says while it waits on the tasks it builds on, the brief it
+// starts with once they have landed, and its resume. The goal's lifecycle stays in `goals.ts`.
 import { PLAN } from '../core/budgets.js';
 import { waitFor, type Wait } from '../core/wait.js';
 import { afterOf } from '../core/words.js';
@@ -65,32 +64,28 @@ export const goalFilesOfTask = (store: Pick<Store, 'task'>, taskId: string): str
 };
 
 /** What a task of the goal waits on, said on its row once: `after #131` while its predecessors run or land, `starting`
- *  the moment it is launched. It said `queued` — a slot's word — through the whole of their run, so a goal of five
- *  read as five tasks waiting for a slot that was free. Said again only when the line changes: every step of the
- *  goal walks its queued rows, and a row that rewrites the same sentence looks like it is doing something. */
+ *  the moment it is launched, never a slot's `queued`. Said again only when the line changes: every step of the goal
+ *  walks its queued rows, and a row that rewrites the same sentence looks like it is doing something. */
 export const says = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: EventBus }, row: TaskRow, line: string, wait?: Wait): void => {
   // An `after #N` is a dependency on those tasks landing (E4): typed here, where every goal's wait is said.
   const after = afterOf(line);
   if (row.lastAction !== line) waiting(o, row.id, line, { wait: wait ?? (after.length > 0 ? waitFor.dependency(after) : undefined) });
 };
 
-/** Whether its goal starts this row: a review, and the fix a review asks for, are started by the review loop that filed
- *  them (A3) — never by the goal's step, nor handed back to the goal on a `/resume` (S262). */
+/** Whether its goal starts this row: a review, and the fix it asks for, start in the review loop that filed them. */
 export const goalStarts = (row: Pick<TaskRow, 'reviewOf'>): boolean => row.reviewOf === null;
 
 /** A goal's task paused before it ever ran: no branch of its own to resume on. */
 export const neverRan = (row: TaskRow): row is TaskRow & { readonly goalId: string } => row.goalId !== null && row.state === 'paused' && (row.branch ?? '') === '';
 
-/** A task that never ran, queued again by its `/resume`: the pause is said nowhere on its row any more — #1338 sat
- *  queued 7 h under `paused for an update; /resume to continue` (S262). */
+/** A task that never ran, queued again by its `/resume`: the pause is said nowhere on its row any more. */
 export const queuedAgain = (o: TaskMoves & { readonly bus: EventBus }, taskId: string): void => {
   rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'queued', fromStates: ['queued', 'paused'], lastAction: '', summary: '' }, { type: 'task.resumed' }));
 };
 
-/** `/resume` of a task of a goal that was paused before it ever ran (S197, #649 review) — still `after #N`, or held in
- *  the slot queue: run on its own it started at once, off HEAD and without its predecessors' reports. It is queued
- *  again and `relaunch` hands it to its goal, which starts it once they have landed, from the goal branch. Null for
- *  any other task: no goal, one its goal does not start (`goalStarts`), not paused, or with a branch to resume on. */
+/** `/resume` of a goal's task paused before it ever ran: queued again, and `relaunch` hands it to its goal, which starts
+ *  it from the goal branch once its predecessors have landed, never off HEAD without their reports. Null for any other
+ *  task: no goal, one its goal does not start (`goalStarts`), not paused, or with a branch to resume on. */
 export const backToGoal = (o: { readonly store: Pick<Store, 'goal' | 'tasks' | 'task' | 'writeRowEvent'>; readonly bus: EventBus }, taskId: string, relaunch: (goalId: string) => void): string | null => {
   const row = taskIn(o.store, taskId);
   if (row === undefined || !neverRan(row) || !goalStarts(row)) return null;
@@ -102,27 +97,24 @@ export const backToGoal = (o: { readonly store: Pick<Store, 'goal' | 'tasks' | '
   return `task #${taskId} is back in goal ${row.goalId}: it starts when the tasks it builds on have landed`;
 };
 
-/** The commit a run was asked to start from, kept on its row before it queues (#1483): a review paused in the slot queue
- *  for an update was cut from main by the next daemon, as its `from` lived in that run alone. `base` is where a task is
- *  cut from, as a delegated contract's (`delegated.ts`); only an `unstamped` row is written, as any other's is its own. */
+/** The commit a run was asked to start from, kept on its row before it queues, so a later daemon cuts it from there and
+ *  not from main. Only an `unstamped` row is written, as any other's base is its own. */
 export const keepStart = (o: { readonly store: Pick<Store, 'updateTask'>; readonly repo: string }, row: TaskRow | undefined, from: string | undefined): Promise<void> => {
   if (from === undefined || row === undefined || !unstamped(row)) return Promise.resolve();
   return daemonGit(o.repo, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`]).then((sha) => { if (sha.ok && sha.value !== '') o.store.updateTask(row.id, { base: sha.value }); });
 };
 
-/** What `keepStart` kept on a row, read back until the row cuts a branch: undefined where it kept nothing. Not only while
- *  `unstamped`: `identify` stamps the row before its branch is cut (`tasks.ts attempt`), and a row stopped between the two
- *  was cut from main (the #1509 re-check). */
+/** What `keepStart` kept on a row, read back until the row cuts a branch, even once `identify` has stamped it (`tasks.ts
+ *  attempt`): undefined where it kept nothing. */
 const keptStart = (row: TaskRow): string | undefined => {
   const base = row.base ?? '';
   return (row.branch ?? '') === '' && base !== '' ? base : undefined;
 };
 
-/** Where a resumed task starts: the branch it already has, else — a goal's task that never cut one, blocked or stranded
- *  by a restart — its goal's branch, so it sees what the goal's earlier tasks landed (S165: #426 was cut from main).
- *  Else the commit its run was asked to start from (`keepStart`). Undefined for any other task, which keeps the base it
- *  always had. Goals that cannot be read are an error, never "no goal branch": that cut the task from main again,
- *  silently — S165 hidden (#797 review). */
+/** Where a resumed task starts: the branch it already has, else (a goal's task that never cut one) its goal's branch,
+ *  so it sees what the goal's earlier tasks landed, else the commit its run was asked to start from (`keepStart`).
+ *  Undefined for any other task. Goals that cannot be read are an error, never "no goal branch", which would cut the
+ *  task from main without a word. */
 export const startsFrom = (store: Pick<Store, 'goals'>, row: TaskRow): Result<string | undefined, string> => {
   const own = row.branch ?? '';
   const queued = keptStart(row);
@@ -152,14 +144,13 @@ export const resumableRow = (o: TaskRunnerOptions, taskId: string, row: TaskRow 
   return ok(row);
 };
 
-/** A `/resume` taken, and what it says: a goal's task that never ran goes back to its goal (`backToGoal`), or — a review
- *  or its fix — to the review loop that filed it (`refile`, S262); any other resumes from its last checkpoint, with what
- *  was settled since it stopped (`retry-limits.ts settledCarry`) — read beside its row's summary, so one held at its
- *  checks acts on the words before they run again (S220). */
-export const resumeOn = (o: { readonly runner: Pick<TaskRunner, 'resume' | 'resumable'>; readonly relaunch: ((taskId: string) => string | null) | undefined; readonly refile?: (taskId: string) => string | null }, taskId: string, settled: string): string => {
+/** A `/resume` taken: a goal's task that never ran goes back to its goal (`backToGoal`), a review or its fix to the
+ *  review loop that filed it (`refile`); any other resumes from its last checkpoint with what was settled since it
+ *  stopped (`retry-limits.ts settledCarry`), read beside its row's summary. `from` says which it took. */
+export const resumeOn = (o: { readonly runner: Pick<TaskRunner, 'resume' | 'resumable'>; readonly relaunch: ((taskId: string) => string | null) | undefined; readonly refile?: (taskId: string) => string | null }, taskId: string, settled: string): { readonly said: string; readonly from: 'checkpoint' | 'elsewhere' } => {
   const back = o.relaunch?.(taskId) ?? o.refile?.(taskId) ?? null;
-  if (back !== null) return back;
+  if (back !== null) return { said: back, from: 'elsewhere' };
   const row = o.runner.resumable(taskId);
   void o.runner.resume(taskId, settledCarry(settled, row.ok ? row.value.summary : '').carry);
-  return `task #${taskId} resumes from its last checkpoint${settled.trim() === '' ? '' : `, told: ${settled.trim()}`}`;
+  return { said: `task #${taskId} resumes from its last checkpoint${settled.trim() === '' ? '' : `, told: ${settled.trim()}`}`, from: 'checkpoint' };
 };

@@ -2,17 +2,21 @@ import { fakeDone } from './completion-fixture.js';
 // **Where work lands, said one way everywhere** (task row 123): kept when the work opens — this repo's rule, else the branch
 // your checkout is on — never moved by your checkout after that, changed only by you, and the merge, the undo and the CLI
 // all read the one value.
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { daemonGit } from '../workers/daemon-git.js';
 import { readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
 import { BRANCH_FILE } from '../workers/rules-files.js';
 import { tempDir, tempRepo } from '../workers/fixture.js';
 import { holdSettings } from '../core/setting.js';
-import { intoSaid, landingNow, landingOf, landOn, sayLanding, sayPublished, toldOf } from './lands-on.js';
+import { intoSaid, landingNow, landingOf, landOn, movedSince, sayLanding, sayPublished, toldOf } from './lands-on.js';
+import { taskIn } from '../memory/store.js';
 import { mergeTask, revertMerge } from './results.js';
 import { whileMerging } from './landed.js';
 import { board, git as sh, readyTask, type Ready } from './task-fixture.js';
+
+vi.mock('../workers/daemon-git.js', { spy: true });
 
 /** Every `task.landing` said on the bus, as a client hears it. */
 const heard = (): { readonly bus: ReturnType<typeof createBus>; readonly said: Extract<Stamped, { type: 'task.landing' }>[] } => {
@@ -165,6 +169,20 @@ describe('you land it elsewhere (`/into`)', () => {
     r.store.updateTask(r.id, { brief: '', name: '', landsOn: '' });
     expect(await intoSaid(d, [r.id])).toEqual({ ok: true, value: `planned work lands on no branch yet · /into ${r.id} <branch> lands it elsewhere` });
     expect(await landOn(d, r.id, 'level')).toEqual({ ok: true, value: 'planned work lands on level now — it was none' });
+  });
+
+  it('says at a resume what the branch it lands on has and its own lacks, and nothing where it lacks none', async () => {
+    const r = await readyTask(), row = (): ReturnType<typeof taskIn> => taskIn(r.store, r.id), resumed = { from: 'checkpoint' } as const;
+    r.store.updateTask(r.id, { landsOn: 'main' });
+    expect(await movedSince(r.repo, row(), resumed)).toBe('');
+    // Its two commits landed whole by a merge: only the merge commit is missing from the branch, never its own work.
+    sh(r.repo, ['merge', '-q', '--no-ff', '-m', 'landed', board(r.store, r.id)?.branch ?? '']);
+    expect(await movedSince(r.repo, row(), resumed)).toBe(` · main has 1 commit this branch does not; it goes on without them, and /merge ${r.id} joins the two`);
+    const asked = vi.mocked(daemonGit).mock.calls.length;
+    expect([await movedSince(r.repo, row(), { from: 'checkpoint', by: 'briefy' }), await movedSince(r.repo, row(), { from: 'elsewhere' })]).toEqual(['', '']);
+    expect(vi.mocked(daemonGit).mock.calls.length).toBe(asked);
+    r.store.updateTask(r.id, { landsOn: 'gone' });
+    expect(await movedSince(r.repo, row(), resumed)).toBe('');
   });
 });
 
