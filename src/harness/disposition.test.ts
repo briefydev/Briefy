@@ -680,13 +680,14 @@ describe('a verdict no check ran', () => {
       h.store.updateTask(id, { review: { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', branch]).trim() }, ...o.patch });
       // A leg's decision is fixed as its done is heard (`decided-again.ts`); only one that decides waits on git after.
       for (const leg of o.legs) {
-        if (leg.patch !== undefined) h.store.updateTask(id, leg.patch);
+        // A write the store refuses would leave the row as it was, and the leg would test nothing.
+        if (leg.patch !== undefined) expect(h.store.updateTask(id, leg.patch).ok).toBe(true);
         if (leg.verdict !== undefined) verdict(leg.verdict);
         h.bus.emit({ type: 'task.done', taskId: id, summary: 'the work', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch, firstDone: false, reviewOf: null });
         const { decides } = leg;
         if (decides !== undefined) await vi.waitFor(() => { expect(counted()).toEqual(decides); });
       }
-      return { id, merged, counted };
+      return { id, merged, counted, store: h.store };
     };
 
     // A leg that must decide nothing is followed by one that must: one merge in all shows the first took none.
@@ -699,13 +700,12 @@ describe('a verdict no check ran', () => {
       expect([s.merged, s.counted()]).toEqual([[s.id], { merges: 1, holds: 1 }]);
     });
 
-    it('merges a clean take once, however often it is done again', async () => {
-      const s = await doneAgain({ first: 'passed', patch: { state: 'merged' }, legs: [
-        { verdict: 'passed' },
-        { patch: { state: 'done' }, verdict: 'failed' },
-        { verdict: 'passed', decides: { merges: 2, holds: 0 } },
-      ] });
-      expect([s.merged, s.counted()]).toEqual([[s.id, s.id], { merges: 2, holds: 0 }]);
+    // Merged work comes back to done only through the user's undo (`task.reverted`); no row write brings it back.
+    it('never merges merged work again, whatever verdicts follow', async () => {
+      const s = await doneAgain({ first: 'passed', patch: { state: 'merged' }, legs: [{ verdict: 'passed' }, { verdict: 'failed' }, { verdict: 'passed' }] });
+      // A merged row is turned away before git is read, so two turns see every leg decided.
+      await settled();
+      expect([s.merged, s.counted(), s.store.updateTask(s.id, { state: 'done' }).ok]).toEqual([[s.id], { merges: 1, holds: 0 }, false]);
     });
 
     // A refused take is said as a hold of its own; a green after a green tries nothing, the next green after a red does.
