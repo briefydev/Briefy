@@ -39,8 +39,25 @@ describe('a line a phone reads', () => {
     const rows = [{ id: '5', lastAction: 'closed · failed to resume: exit 1 — ^A a tries again', costUsd: 0.1, room: null }];
     expect(phoneWords(rows)).toEqual([{ id: '5', lastAction: 'closed · failed to resume: exit 1 — your words from here try again', costUsd: 0.1, room: null }]);
     // Data stands as the computer shows it: what a card's call was given, a typed line, the line a command was judged in.
-    const card = { type: 'question.asked', questionId: 'q1', text: 'run: tmux send-keys ^A a', options: ['allow', 'deny'], input: { command: 'tmux send-keys ^A a' } };
-    expect(phoneWords(card)).toEqual({ ...card, text: 'run: tmux send-keys ^A a at your Mac' });
+    // A card is shown as it is answered, its words and its answers, in an event and in a list; what each answer does is Briefy's.
+    const card = { type: 'question.asked', questionId: 'q1', text: 'run: tmux send-keys ^A a', options: ['allow', 'deny'], input: { command: 'tmux send-keys ^A a' }, outcomes: { allow: 'it runs — ^A a tries again' } };
+    expect(phoneWords(card)).toEqual({ ...card, outcomes: { allow: 'it runs — your words from here try again' } });
+    expect(phoneWords({ pending: [{ questionId: 'q2', text: 'stop with ^Q?', options: ['^Q now', 'later'] }] })).toEqual({ pending: [{ questionId: 'q2', text: 'stop with ^Q?', options: ['^Q now', 'later'] }] });
+    // Someone's own words in an event stand as they came: the chat model's, an agent's, a command's output, a report.
+    const said = 'press ^Q, then ^A x · /merge 3 lands it on main';
+    const own = [
+      { type: 'turn.delta', turnId: 't1', text: said }, { type: 'worker.text', taskId: '3', workerId: 'w', text: said }, { type: 'worker.delta', taskId: '3', workerId: 'w', text: said },
+      { type: 'turn.unmodeled', turnId: 't1', kind: 'x', text: said }, { type: 'worker.unmodeled', taskId: '3', workerId: 'w', kind: 'x', text: said },
+      { type: 'worker.result', taskId: '3', workerId: 'w', id: 'c', tail: said, ok: true, lines: [said] }, { type: 'worker.progress', taskId: '3', workerId: 'w', id: 'p', lines: [said] },
+      { type: 'task.done', taskId: '3', summary: said }, { type: 'task.edited', taskId: '3', sha: 'a', files: [], subject: said }, { type: 'task.answered', taskId: '3', question: said, answer: said, from: 'user' },
+      ...['memory.written', 'memory.duplicate', 'memory.expired', 'memory.disputed', 'memory.forgotten', 'memory.why'].map((type) => ({ type, id: 1, text: said })),
+    ];
+    expect(phoneWords(own)).toEqual(own);
+    // Briefy's own line in the same kind of event is still said as a phone reads it.
+    expect(phoneWords({ type: 'task.failed', taskId: '3', message: 'failed to resume: exit 1 — ^A a tries again' })).toEqual({ type: 'task.failed', taskId: '3', message: 'failed to resume: exit 1 — your words from here try again' });
+    // A type that names a member every object has is no event of the list: its lines are still said for a phone.
+    expect(['constructor', '__proto__', 'toString'].map((type) => phoneWords({ type, text: 'closed — ^A a tries again' }))).toEqual(
+      ['constructor', '__proto__', 'toString'].map((type) => ({ type, text: 'closed — your words from here try again' })));
     const typed = { type: 'turn.started', turnId: 't1', kind: 'line', input: 'stop it with ^Q' };
     expect(phoneWords(typed)).toEqual(typed);
     const judged = { type: 'chat.judged', turnId: 't1', line: 'echo "x · /merge 3 lands it on main"', command: 'echo "x · /merge 3 lands it on main"' };

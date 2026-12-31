@@ -50,12 +50,23 @@ const cardHere = (value: Readonly<Record<string, unknown>>): Readonly<Record<str
 /** Data, not Briefy's lines, wherever it stands: what a call or a card was given, what came back, a command, a task's
  *  line. A phone shows it as the computer does. */
 const DATA = new Set(['input', 'output', 'command', 'brief']);
-/** The same for one field of one event: the line a command was judged in is the user's. */
-const DATA_OF: Readonly<Record<string, string>> = { 'chat.judged': 'line' };
+/** The same for the fields of one event that hold someone's own words: the line a command was judged in, the chat
+ *  model's and an agent's words, a command's output, a worker's summary, a commit's subject, a fact kept for the user,
+ *  and a task's question and its answer. */
+const MEMORY = ['text'];
+const DATA_OF: ReadonlyMap<string, readonly string[]> = new Map(Object.entries({
+  'chat.judged': ['line'], 'turn.delta': ['text'], 'turn.unmodeled': ['text'], 'worker.text': ['text'], 'worker.delta': ['text'], 'worker.unmodeled': ['text'],
+  'worker.result': ['tail', 'lines'], 'worker.progress': ['lines'], 'task.done': ['summary'], 'task.edited': ['subject'], 'task.answered': ['question', 'answer'],
+  'memory.written': MEMORY, 'memory.duplicate': MEMORY, 'memory.expired': MEMORY, 'memory.disputed': MEMORY, 'memory.forgotten': MEMORY, 'memory.why': MEMORY,
+}));
+/** A card, in an event or in a list: its words and its answers are shown as the user answers them, and an answer is
+ *  matched back to its option as it was sent. What it costs and what each answer does are Briefy's lines. */
+const CARD = ['text', 'options'];
+const isCard = (value: Readonly<Record<string, unknown>>): boolean => typeof value['questionId'] === 'string' && Array.isArray(value['options']);
 /** Answers given whole: a card's text is what is signed, and a diff, a room's screen and a session are data. */
 export const ANSWERED_WHOLE: ReadonlySet<string> = new Set(['card.whole', 'task.diff', 'task.screen', 'task.session']);
 const isData = (value: Readonly<Record<string, unknown>>, key: string): boolean =>
-  DATA.has(key) || (typeof value['type'] === 'string' && DATA_OF[value['type']] === key);
+  DATA.has(key) || (typeof value['type'] === 'string' && DATA_OF.get(value['type'])?.includes(key) === true) || (isCard(value) && CARD.includes(key));
 
 /** Every string of Briefy's own in what goes to a phone — an event, a call's answer, a board's rows — as a phone reads it. */
 export const phoneWords = (value: unknown): unknown => {
