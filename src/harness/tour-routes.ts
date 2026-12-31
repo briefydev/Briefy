@@ -59,7 +59,7 @@ const reviewLine = (rows: readonly RoleRow[]): string => {
 const sandboxLine = (repo: string): string => {
   const jail = detectJailBackend();
   if (!jail.ok) return 'no sandbox yet — `briefy doctor` says how to add one';
-  return jail.value === 'off' ? 'sandbox off (BRIEFY_JAIL=off)' : `sandbox: ${jail.value}${ownWorkOpens(repo) ? ', for all work but your own' : ''}`;
+  return jail.value === 'off' ? 'sandbox off (BRIEFY_JAIL=off)' : `sandbox: ${jail.value}${ownWorkOpens(repo) ? ', for all work but the chat’s own' : ''}`;
 };
 
 const NOT_YET = 'not a git repo yet — your first task makes it one';
