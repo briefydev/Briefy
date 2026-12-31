@@ -917,6 +917,8 @@ describe('an attachment nobody uses', () => {
       expect(i.stood.repos.all()).not.toContain(i.before);
       await sleepsOn(i);
       await scheduling([overdue]);
+      // Released here and to be woken, so the daemon stays for it.
+      expect(await i.stood.repos.scheduled(1000)).toBe(1);
       await wakes(i);
       expect(i.stood.repos.all()).not.toContain(i.before);
     });
@@ -952,7 +954,7 @@ describe('an attachment nobody uses', () => {
   });
 
   // A start opens no folder for a line on a clock (2026-11-25): one it was down for waits for its folder to be opened.
-  it('opens no folder at the daemon\'s start, however due its line is', async () => {
+  it('opens no folder at the daemon\'s start, however due its line is, and is not held by a line it cannot run', async () => {
     const [due, opened] = [await rootOf(madeRepo()), await rootOf(madeRepo())];
     await scheduling([{ folder: repoKey(due), when: 'hour', line: 'the hourly line', last: 0 }]);
     const stood = await standUp(madeRepo(), {}, { repos: { idle: { afterMs: 1000, holds: () => LET_GO, after: () => () => undefined } } });
@@ -960,6 +962,38 @@ describe('an attachment nobody uses', () => {
       await attachedTo(stood, opened);
       expect(stood.repos.rebooting(repoKey(due))).toBeNull();
       expect(stood.repos.all().filter((b) => sameKey(b.folder, due))).toEqual([]);
+      // Nothing can run it until the folder is opened, so neither its missed time nor one due within the wait holds the daemon.
+      expect(await stood.repos.scheduled(1000)).toBe(0);
+      await scheduling([{ folder: repoKey(due), when: halfADayOff(), line: 'the nightly line', last: Date.now() }]);
+      expect(await stood.repos.scheduled(HALF_DAY_MS * 2)).toBe(0);
+      /** How many hold the daemon with one missed hourly line kept under `folder`. */
+      const holdsFor = async (folder: string): Promise<number> => {
+        await scheduling([{ folder: repoKey(folder), when: 'hour', line: 'the hourly line', last: 0 }]);
+        return stood.repos.scheduled(1000);
+      };
+      // The same missed line in the folder that is open holds it.
+      expect(await holdsFor(opened)).toBe(1);
+      // A line an earlier build kept under the subfolder a folder was opened in holds too, as that folder's clock runs it;
+      // a repository of its own inside an open one does not.
+      const sub = join(await rootOf(madeRepo()), 'sub');
+      mkdirSync(sub);
+      await attachedTo(stood, sub);
+      expect(await holdsFor(sub)).toBe(1);
+      const inner = join(opened, 'inner');
+      execFileSync('git', ['init', '-q', inner]);
+      expect(await holdsFor(inner)).toBe(0);
+    } finally {
+      await stood.close();
+    }
+  });
+
+  it('is held by a line an earlier build kept under the subfolder the daemon started in', async () => {
+    const sub = join(await rootOf(madeRepo()), 'sub');
+    mkdirSync(sub);
+    await scheduling([{ folder: repoKey(sub), when: 'hour', line: 'the hourly line', last: 0 }]);
+    const stood = await standUp(sub, {}, { repos: { idle: { afterMs: 1000, holds: () => LET_GO, after: () => () => undefined } } });
+    try {
+      expect(await stood.repos.scheduled(1000)).toBe(1);
     } finally {
       await stood.close();
     }

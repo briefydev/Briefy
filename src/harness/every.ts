@@ -99,7 +99,7 @@ const mine = async (folder: string, cwd: string): Promise<readonly Kept[]> => {
 const sameLine = (a: Kept, b: Kept): boolean => a.folder === b.folder && a.when === b.when && a.line === b.line;
 
 /** How many of `kept` run within `ms` of `now`: due and not run yet, or due again by then. Work yet to run, which
- *  keeps an idle daemon up (`idle.ts`); one further off runs once at the daemon's next start. */
+ *  keeps an idle daemon up (`idle.ts`); one further off runs once when its folder is next opened. */
 export const dueWithin = (kept: readonly Kept[], ms: number, now: number): number =>
   kept.filter((s) => {
     const when = whenOf(s.when.split(' '))?.when;

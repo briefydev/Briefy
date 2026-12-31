@@ -31,6 +31,8 @@ export type Repos = {
   /** The successor of an attachment being replaced right now — dropped as stale, the next one not yet booted —
    *  or `null` when nothing at this folder is in that window. `''` is the daemon's own folder, as for `of`. */
   readonly rebooting: (folder: string) => Promise<Result<Booted, string>> | null;
+  /** Lines on a clock due within `afterMs` in folders that can run them now: attached, or released here and to be woken. */
+  readonly scheduled: (afterMs: number) => Promise<number>;
   readonly all: () => readonly Booted[]; /** The folders whose attachment is on its way in or out now, each with its end: `all` names none of them. */ readonly moving: () => readonly { readonly at: string; readonly ends: Promise<unknown> }[];
   /** Stop a folder's attachment and forget it for good — the dry run's repo when it ends (task row 54): no call naming
    *  it boots it again, only an explicit attach. Nothing at that folder is a no-op. */
@@ -100,6 +102,8 @@ export const createRepos = (o: ReposOptions): Repos => {
   const retiringFronts = new Set<Promise<void>>();
   // The folders released for want of use, until one boots again: a call naming one boots it, as a re-attach would.
   const asleep = new Set<string>();
+  // The folder each attachment booted in: its clock also runs lines an earlier build kept there (`every.ts mine`).
+  const bootedIn = new Map<string, string>([[o.first.folder, repoKey(o.cwd)]]);
   // The attachment the daemon started in, for every call that carries no repo (the relay, the phone, Telegram):
   // `null` once it has been dropped as stale, until `start` boots the same folder again — a dead attachment must
   // never be served silently (R20 review), and a re-booted first must be served rather than nothing.
@@ -112,9 +116,8 @@ export const createRepos = (o: ReposOptions): Repos => {
 
   /** What an attach writes about the repo: an adoption puts an archived row back; anything else only remembers. A bare
    *  folder is never remembered (§4b) — but one you removed comes back on `/repo add` as a repo does, or the line its
-   *  removal said "puts it back" would bring back nothing. **Every client hears a row the sidebar did not have**
-   *  (2026-10-13): only a row put back was said, so a folder added in one window never reached another's sidebar, and
-   *  the chat there stayed on the folder that had left (`engine/repo-events.ts followed`). */
+   *  removal said "puts it back" would bring back nothing. **Every client hears a row the sidebar did not have**, so a
+   *  folder added in one window reaches another's sidebar and its chat follows (`engine/repo-events.ts followed`). */
   const noted = async (booted: Booted, a: { readonly adopt?: boolean }): Promise<void> => {
     const key = booted.repo === '' ? booted.folder : booted.repo;
     const adopt = a.adopt === true;
@@ -133,6 +136,7 @@ export const createRepos = (o: ReposOptions): Repos => {
   const start = async (cwd: string): Promise<Result<Booted, string>> => {
     const booted = await attachRepo(o.shared, { ...o.boot, ...o.bootFor?.(cwd), cwd });
     if (booted.ok) attached.set(booted.value.folder, booted.value);
+    if (booted.ok) bootedIn.set(booted.value.folder, repoKey(cwd));
     if (booted.ok) asleep.delete(booted.value.folder);
     if (booted.ok && booted.value.folder === o.first.folder) first = booted.value;
     return booted;
@@ -337,9 +341,7 @@ export const createRepos = (o: ReposOptions): Repos => {
     return pending;
   };
   const attachOnce: Repos['attach'] = async (cwd, a = {}) => {
-    // git's silence is not git's answer (R20 review, row 4): a spawn that failed or a folder git could not
-    // enter used to read as `''`, which dropped the live attachment below and re-booted the folder as bare.
-    // The attach stops here instead and says so; the attachment it would have judged is left as it is.
+    // git's silence is not git's answer: read as `''` it would drop the live attachment and boot the folder bare, so the attach stops and says so.
     const asked = available(await repoRoot(cwd));
     if (!asked.ok) return asked;
     const root = repoKey(asked.value);
@@ -382,11 +384,8 @@ export const createRepos = (o: ReposOptions): Repos => {
 
   return {
     attach,
-    // A dropped attachment leaves the map at once (a dead one must never be served), and its successor is not
-    // there until git has answered and the pool has booted: a call in that window used to be told "no repo
-    // attached — call repo.attach first" about a folder the client had attached a second ago (T32; found by
-    // E75's by-hand row: the very next call after `! git init`). The stop and the boot are both memoised, so
-    // waiting on the attach is waiting on the successor, whoever asked for it.
+    // A dropped attachment leaves the map at once (a dead one must never be served), and its successor is not there
+    // until git has answered and the pool has booted: a call in that window waits on the memoised attach instead.
     // …and a folder released for want of use boots again on the call that names it — the daemon's own on a call that
     // names none (the relay, the phone, Telegram), while it is released.
     rebooting: (folder) => {
@@ -402,6 +401,7 @@ export const createRepos = (o: ReposOptions): Repos => {
     of: (repo) => attached.get(repo) ?? (repo === '' ? first : null),
     offer: o.shared.offer,
     prepare: o.shared.prepare,
+    scheduled: async (afterMs) => dueWithin(((await schedulesKept())?.running ?? []).filter((s) => [...attached.keys(), ...asleep, ...[...attached.keys()].map((k) => bootedIn.get(k) ?? k)].some((k) => sameKey(k, s.folder))), afterMs, Date.now()),
     all: () => [...attached.values()], moving: () => [...[...attaching].map(([ends, at]) => ({ at, ends })), ...[...stopping].map(([at, { done: ends }]) => ({ at, ends }))],
     release,
     touch,
