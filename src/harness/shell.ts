@@ -129,14 +129,14 @@ export const holdsAHome = async (dir: string): Promise<boolean> => {
 
 /** **The look's jail**: the folder to read but your secrets and Briefy's home, nothing to write but its ignored build
  *  folders, localhost and no further. It holds what Briefy runs unasked: the project's own check after the
- *  chat's change. No backend is a visible refusal, never an unconfined fallback. */
-export const shellJail = async (cwd: string): Promise<Result<Jail, string>> => {
+ *  chat's change. No backend is a visible refusal, never an unconfined fallback. `cache`: as a sandboxed line's, so its tools read the downloads in Briefy's tool home (`scratch.ts scratchEnv`). */
+export const shellJail = async (cwd: string, cache?: string): Promise<Result<Jail, string>> => {
   const backend = detectJailBackend();
   if (!backend.ok || backend.value === 'off') return err('This machine has no jail to run the check in.');
   const checkout = await shellCheckout(cwd);
   if (!checkout.ok) return checkout;
   const { repo, builds, guarded } = checkout.value;
-  return ok(jailFor({ backend: backend.value, chat: true, worktree: repo, home: homedir(), guarded, vendor: [], writable: builds, net: 'local', denied: [], shared: await agentReads(), readOnly: { root: repo, writable: builds } }));
+  return ok(jailFor({ backend: backend.value, chat: true, worktree: repo, home: homedir(), guarded, vendor: [], writable: builds, net: 'local', denied: [], shared: await agentReads(), readOnly: { root: repo, writable: builds }, ...(cache === undefined ? {} : { cache }) }));
 };
 
 /** The words of a command line as the shell splits them, quotes taken off: enough to tell what a word is to its
