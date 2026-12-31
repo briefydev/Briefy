@@ -12,7 +12,7 @@ import { unchosenSaid } from '../providers/front.js';
 import { SIGN_IN_SHORT } from '../providers/logins.js';
 import { detectJailBackend } from '../workers/jail.js';
 import type { Booted } from './booted.js';
-import { declaredChecks } from './checks.js'; import { collapses, LOST_BY, modelSaid, YOURS, type RoleRow } from './roles.js';
+import { declaredChecks } from './checks.js'; import { LOST_BY, modelSaid, PICKED, sameAsWriter, writerKnown, type RoleRow } from './roles.js';
 import type { DryRun } from './dry-run.js';
 import type { Handler } from './handlers.js';
 
@@ -54,8 +54,7 @@ const modelLine = (b: Seen | null): string => {
 const reviewLine = (rows: readonly RoleRow[]): string => {
   const row = rows.find((r) => r.role === 'reviewer');
   if (row === undefined || row.model === '' || LOST_BY.has(row.by)) return '';
-  if (collapses(rows).includes('reviewer')) return 'the same model writes and reviews the work';
-  return `work reviewed by ${modelSaid(row)}${YOURS.has(row.by) ? ', as you chose' : ''}`;
+  return sameAsWriter(rows).includes('reviewer') ? 'the same model writes and reviews the work' : PICKED.has(row.by) ? `work reviewed by ${modelSaid(row)}, as you chose` : writerKnown(rows) ? `work reviewed by ${modelSaid(row)}` : 'review on (/role reviewer names the model)';
 };
 const sandboxLine = (repo: string): string => {
   const jail = detectJailBackend();

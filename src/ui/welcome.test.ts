@@ -69,7 +69,7 @@ describe('the welcome card (task row 54)', () => {
   it('names who reviews after the model, and leaves it out only where the room is too low for the whole card', () => {
     const WIDTH = 49, ui = keyContext().ui;
     const found = ['Model M via your plan sign-in (/model changes it)', 'sandbox: seatbelt', 'no checks declared yet — /checks ci has your agent declare them'];
-    for (const review of ['work reviewed by Model R', 'work reviewed by Model R, as you chose', 'the same model writes and reviews the work', 'review off (/review on)']) {
+    for (const review of ['work reviewed by Model R', 'work reviewed by Model R, as you chose', 'the same model writes and reviews the work', 'review on (/role reviewer names the model)', 'review off (/review on)']) {
       const lines = welcomeShown({ found, review }, { ui, question: null, popup: null, fronts: null }).lines;
       const whole = text(welcomeRows(lines, WIDTH)), short = text(welcomeRows(lines, WIDTH, { short: true }));
       expect([review, whole.join(' ').includes(review), short.join(' ').includes(review)]).toEqual([review, true, false]);

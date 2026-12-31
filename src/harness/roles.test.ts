@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { ADAPTER_IDS, familyOfAdapter, identityOf } from '../workers/adapter.js';
 import { KEYS } from '../providers/keys.js';
-import { collapseWarning, collapses, modelForRole, roleRows, roleRunsSaid, tableRows, unnamedWriter, workerModelOn, type RoleInput, type RoleRow } from './roles.js';
+import { collapseWarning, collapses, modelForRole, reasonOf, roleRows, roleRunsSaid, sameAsWriter, tableRows, unnamedWriter, workerModelOn, type RoleInput, type RoleRow } from './roles.js';
 
 const [ONE = 'codex', TWO = 'raw-openai'] = ADAPTER_IDS;
 const frontOn = (id: typeof ONE, model: string): string => `${familyOfAdapter(id) ?? id}:${model}`;
@@ -80,6 +80,27 @@ describe('a model per role — everything follows the model you chose', () => {
     expect(collapseWarning(rows)).toContain('reviewer runs on');
     expect(collapses(roleRows(machine))).toEqual([]);
     expect(collapseWarning(roleRows(machine))).toBe('');
+  });
+
+  // What a surface says asks whether the reviewer is known to be the writer's model; `collapses`, the gate's question,
+  // fails closed on a writer that names only its CLI and stays as it is.
+  describe('says the reviewer runs on the writer’s model only where that is known', () => {
+    const one: RoleInput = { ...machine, adapters: [{ id: TWO, models: ['two-only'] }], front: frontOn(TWO, 'two-only'), fronts: [frontOn(TWO, 'two-only')] };
+    const worker = (model: string): RoleRow => ({ role: 'worker', model, by: 'detected default', why: '' });
+    const reviewerOf = (i: RoleInput, against: string): RoleRow => roleRows(i, against).find((r) => r.role === 'reviewer') ?? worker('');
+    const picked = (model: string): RoleRow => ({ role: 'reviewer', model, by: 'chosen for this role', why: 'the picker (/model)' });
+    const said = (rows: readonly RoleRow[]): readonly unknown[] => [collapses(rows), sameAsWriter(rows), reasonOf(rows[1] ?? worker(''), rows), collapseWarning(rows)];
+    const itself = 'the same model as the worker, so it reviews itself — /role reviewer <model> names another';
+    const notKnown = 'the writer\'s model is not known yet, so it is kept apart per task';
+    it.each([
+      ['a bare writer in a family of two', [worker(ONE), reviewerOf(machine, ONE)], [['reviewer'], [], notKnown, `reviewer: ${notKnown}`]],
+      ['a bare writer in a family of one', [worker(TWO), reviewerOf(one, TWO)], [['reviewer'], ['reviewer'], itself, `reviewer runs on ${TWO}, the model that writes — not independent; /role reviewer <adapter:model> names another`]],
+      ['both named, the same model', [worker(identityOf(ONE, 'one-small')), { ...reviewerOf(machine, ONE), model: identityOf(ONE, 'one-small') }], [['reviewer'], ['reviewer'], itself, `reviewer runs on ${identityOf(ONE, 'one-small')}, the model that writes — not independent; /role reviewer <adapter:model> names another`]],
+      ['both named, different models', [worker(identityOf(ONE, 'one-small')), reviewerOf(machine, identityOf(ONE, 'one-small'))], [[], [], 'never the writer\'s model', '']],
+      ['a chosen reviewer and a bare writer', [worker(ONE), picked(identityOf(ONE, 'one-strong'))], [['reviewer'], [], 'you chose it', 'reviewer: the writer\'s model is not known yet, so a review that lands on it is marked not independent']],
+    ] satisfies readonly (readonly [string, readonly RoleRow[], readonly unknown[]])[])('%s', (_case, rows, expected) => {
+      expect(said(rows)).toEqual(expected);
+    });
   });
 
   it('a family of three reviews on its strongest model that is not the writer’s', () => {

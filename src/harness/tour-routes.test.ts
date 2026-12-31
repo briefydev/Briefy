@@ -115,7 +115,7 @@ const reviewed = async (m: Machine): Promise<string> => {
   return read.success ? read.data.review : 'unread';
 };
 const writes = (model: string): RoleRow => ({ role: 'worker', model, by: 'detected default', why: '' });
-const reads = (model: string, by: RoleRow['by'] = 'detected default'): RoleRow => ({ role: 'reviewer', model, by, why: '' });
+const reads = (model: string, by: RoleRow['by'] = 'detected default', alone?: true): RoleRow => ({ role: 'reviewer', model, by, why: '', ...(alone === undefined ? {} : { alone }) });
 
 // The welcome card names who reads the work, off the role table every surface reads: the worker's work is what is
 // reviewed, and where nothing names a reviewer that answers, the card says nothing rather than guess.
@@ -123,11 +123,21 @@ describe('the welcome card’s line about the review', () => {
   it('names the reviewer the table names, says where the user chose it, and says when one model writes and reviews', async () => {
     expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.5')] })).toBe(`work reviewed by ${modelSaid({ model: 'codex:gpt-5.5' })}`);
     expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('opencode:model-o', 'chosen for this role')] })).toBe(`work reviewed by ${modelSaid({ model: 'opencode:model-o' })}, as you chose`);
-    // No writer named (every adapter bills a key): nothing is claimed of a vendor, only who reviews.
-    expect(await reviewed({ roles: [writes(''), reads('opencode:model-o')] })).toBe(`work reviewed by ${modelSaid({ model: 'opencode:model-o' })}`);
+    // No writer named (every adapter bills a key): which model reviews is decided per task, so none is named.
+    expect(await reviewed({ roles: [writes(''), reads('opencode:model-o')] })).toBe('review on (/role reviewer names the model)');
     // One model on the machine, or the user's own choice of the same model for both: the same words either way.
     expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.4')] })).toBe('the same model writes and reviews the work');
     expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.4', 'chosen for this role')] })).toBe('the same model writes and reviews the work');
+  });
+
+  // An installed CLI on its own default names no model: the gate keeps the review apart per task, so the card neither
+  // says the writer reviews itself nor names a reviewer — unless the family has no other model, or the user chose one.
+  it('names no reviewer against a writer whose model is unknown, and says one model only where the family has one', async () => {
+    expect(await reviewed({ roles: [writes('codex'), reads('codex:gpt-5.5', 'follows the model you chose')] })).toBe('review on (/role reviewer names the model)');
+    expect(await reviewed({ roles: [writes('codex'), reads('codex:gpt-5.4', 'follows the model you chose', true)] })).toBe('the same model writes and reviews the work');
+    expect(await reviewed({ roles: [writes('codex'), reads('codex:gpt-5.5', 'chosen for this role')] })).toBe(`work reviewed by ${modelSaid({ model: 'codex:gpt-5.5' })}, as you chose`);
+    // Following the chat's model is not a choice of the reviewer: no "as you chose".
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.5', 'follows the model you chose')] })).toBe(`work reviewed by ${modelSaid({ model: 'codex:gpt-5.5' })}`);
   });
 
   it('says review is off where it is, and nothing where no reviewer answers: none, unnamed, fallen back or signed out', async () => {
