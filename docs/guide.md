@@ -237,7 +237,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   no kept or not, and a project whose checks all keep files counts as one with none. Where it comes beside other
   first checks, the card says that "leave it" keeps that build out too. A branch that is the check file alone, or work you
   drove in a tab, always gets the card. `/checks ci` typed at your terminal lands its checks with its work and clears
-  that no; from a phone, `briefy say` or MCP it gets the card like any other. A standalone task's check commands
+  that no; from `briefy say` or MCP it gets the card like any other. A phone cannot send `/checks`: it is not among
+  the commands a phone may run. A standalone task's check commands
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
   planned work, or one with no landing branch, reads them at the commit it started from. A check the task's own
   branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
