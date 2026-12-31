@@ -54,7 +54,7 @@ type SettingsSaid = { readonly row: string; readonly text: string; readonly bad:
 export type Ui = WheelSet & CommandUi & CardHeld & {
 
   /** The first run (task row 54): the welcome card while it stands — what the machine already has ready — or null. */
-  readonly welcome: { readonly found: readonly string[] } | null;
+  readonly welcome: { readonly found: readonly string[]; readonly review?: string } | null;
   /** The dry run while this session is in it: where Esc takes it back to, as `/repo` would name it. */
   readonly tour: { readonly back: string; /** The lines typed in the run, for your project's composer. */ readonly kept?: string } | null;
   readonly focus: Focus;
