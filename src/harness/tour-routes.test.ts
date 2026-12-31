@@ -56,7 +56,7 @@ const NO_CHAT_YET = 'no chat model yet — `briefy doctor` says the ways to add 
 describe('the welcome card’s line about checks', () => {
   it('says no checks are declared yet, in short, and how to declare them', async () => {
     const said = await found(join(homedir(), 'code', 'snake'), { repo: 'snake' });
-    expect(said[2]).toBe('no checks declared yet — /checks ci has your agent declare them');
+    expect(said[2]).toBe('no checks declared — /checks ci adds them if you want them');
   });
 });
 

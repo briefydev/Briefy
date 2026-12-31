@@ -16,7 +16,7 @@ import { emptyReport, type Report } from '../workers/report.js';
 import { failureKey } from './arbiter.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
-import { changedIn, clean, command, DECLARE_ONE, gateOf, PROJECT_CHECK, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
+import { changedIn, clean, command, gateOf, PROJECT_CHECK, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED, UNGATED_OWN } from '../core/words.js';
 import { checkStatus } from '../core/check-mark.js';
@@ -603,6 +603,18 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
   });
 });
 
+describe('a goal’s later part, where the goal forked from a project with no checks', () => {
+  it('counts as its own only the checks the part itself added, never those an earlier part brought', async () => {
+    const { dir } = await committedRepo({ 'README.md': 'shop\n' });
+    const fork = headSha(dir);
+    await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'earlier', run: 'false' }] }) }, 'part 1 brings a red check');
+    const partBase = headSha(dir);
+    await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'earlier', run: 'false' }, { name: 'mine', run: 'true' }] }), 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'part 2 adds its own');
+    const gate = await gateOf(dir, partBase, fork);
+    expect([gate.declared, gate.added.map((c) => c.name)]).toEqual([[], ['mine']]);
+  });
+});
+
 describe('the gate is the repo’s, never the spec’s', () => {
   // The verifier is never handed the brief: what runs is the contract's, on the branch as committed.
   it('judges by the contract alone: no accept: row, and none for what a worker graded itself', async () => {
@@ -613,32 +625,42 @@ describe('the gate is the repo’s, never the spec’s', () => {
     expect(v.passed).toBe(true);
   });
 
-  it('sends code that no declared check proves back once with the ask to declare one, then lets it on ungated with the note', async () => {
+  it('lets code that no declared check proves land ungated at once, and sends nothing back for a check', async () => {
     const { dir } = await committedRepo({ 'README.md': 'sum\n' });
     const base = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
     const first = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']) });
-    expect([first.passed, first.checks.find((c) => c.name === PROJECT_CHECK)]).toEqual([false, { name: 'project check', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
-    // The brief says nothing of how a check is declared: the ask carries the shape, to the worker alone. What is kept of
-    // the verdict, and so shown to the person, is the fact.
-    const ask = 'to its "checks" as {"name","run"}', kept = JSON.stringify(verifiedRows(first));
-    expect([verifierPrompt(first).includes(`${UNPROVEN}\n`), verifierPrompt(first).includes(ask), kept.includes(UNPROVEN), kept.includes(ask), kept.includes('your report')]).toEqual([true, true, true, false, false]);
-    const again = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']), sentBack: (name) => name === 'project check' });
-    expect([again.passed, again.ungated, again.checks.find((c) => c.name === 'project check')]).toEqual([true, true, { name: 'project check', ok: true, warning: true, evidence: `warning: ${UNPROVEN}` }]);
-    // A change to no code, and code a declared check ran on, owe nothing.
-    const coded = headSha(dir);
-    await commitFiles(dir, { 'README.md': 'sum two numbers\n' }, 'say it');
-    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: coded, mode: 'implement', report: report(['README.md']) })).passed).toBe(true);
-    await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'syntax', run: 'node --check sum.js' }] }) }, 'declare');
-    const declared = headSha(dir);
-    await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => b + a;\n' }, 'swap');
-    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: declared, mode: 'implement', report: report(['sum.js']) })).checks.some((c) => c.name === 'project check')).toBe(false);
-    // A declared check that does not reach the change proves nothing of it: the same ask, by the same answer.
+    expect([first.passed, first.ungated, first.checks.some((c) => c.name === PROJECT_CHECK), first.checks.some((c) => c.once === true)]).toEqual([true, true, false, false]);
+    // The contract row is what says it: no check gated this work.
+    expect(first.checks.find((c) => c.name === 'checks')?.evidence.startsWith('ungated')).toBe(true);
+    // A declared check that does not reach the change proves nothing of it: ungated, and still nothing asked.
     await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }] }) }, 'narrow it');
     const narrow = headSha(dir);
     await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b + 0;\n' }, 'again');
     const unreached = await verifyWorktree({ jail: unjailed(), cwd: dir, base: narrow, mode: 'implement', report: report(['sum.js']) });
-    expect([unreached.ungated, unreached.checks.find((c) => c.name === 'project check')]).toEqual([true, { name: 'project check', ok: false, evidence: UNPROVEN, log: DECLARE_ONE }]);
+    expect([unreached.passed, unreached.ungated, unreached.checks.some((c) => c.name === PROJECT_CHECK)]).toEqual([true, true, false]);
+  });
+
+  it('holds a task to its own red check where the project declares checks or the user asked for them, and elsewhere sends it back once', async () => {
+    const red = { '.briefy.json': JSON.stringify({ checks: [{ name: 'mine', run: 'false' }] }), 'sum.js': 'export const sum = (a, b) => a + b;\n' };
+    const { dir } = await committedRepo({ 'README.md': 'sum\n' });
+    const base = headSha(dir);
+    await commitFiles(dir, red, 'add sum and a check');
+    const own = (v: Verification): Check | undefined => v.checks.find((c) => c.name === 'the task’s own checks');
+    // No checks declared, not asked for: back once with its reason, then a note that holds nothing.
+    const once = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['.briefy.json', 'sum.js']) });
+    expect([once.passed, own(once)?.ok, own(once)?.once]).toEqual([false, false, true]);
+    const noted = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['.briefy.json', 'sum.js']), sentBack: (name) => name === 'the task’s own checks' });
+    expect([noted.passed, own(noted)?.ok, own(noted)?.warning]).toEqual([true, true, true]);
+    // A `/checks` task: proving its checks is its job, so a red one refuses it, heard before or not.
+    const asked = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['.briefy.json', 'sum.js']), asked: true, sentBack: () => true });
+    expect([asked.passed, own(asked)?.ok, own(asked)?.once]).toEqual([false, false, undefined]);
+    // A project that declares checks: the task's own red one refuses it, as before.
+    const { dir: gated } = await committedRepo({ '.briefy.json': JSON.stringify({ checks: [{ name: 'ok', run: 'true' }] }) });
+    const from = headSha(gated);
+    await commitFiles(gated, { '.briefy.json': JSON.stringify({ checks: [{ name: 'ok', run: 'true' }, { name: 'mine', run: 'false' }] }), 'sum.js': red['sum.js'] }, 'add one');
+    const held = await verifyWorktree({ jail: unjailed(), cwd: gated, base: from, mode: 'implement', report: report(['.briefy.json', 'sum.js']), sentBack: () => true });
+    expect([held.passed, own(held)?.ok]).toEqual([false, false]);
   });
 
   it('says a deleted test file on the verdict, and never refuses the work for it', async () => {

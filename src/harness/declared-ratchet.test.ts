@@ -12,6 +12,7 @@ import { createCurator } from '../memory/curator.js';
 import { createPrRoad } from './pr-auto.js';
 import { mergeTask } from './results.js';
 import { answering, board, git, readyTask, type Card } from './task-fixture.js';
+import type { Origin } from '../memory/work-origin.js';
 import { createBus } from '../core/events.js';
 
 const MAIN = 'never merge to main';
@@ -70,6 +71,15 @@ describe('ratchetOf', () => {
     expect(ratchetOf(declared({ merge: 'squash' }), declared({ merge: 'rebase', policy: 'light', attribution: 'model' })).looser).toEqual(['changes policy from (unset) to light', 'changes merge from squash to rebase', 'changes attribution from (unset) to model']);
   });
 
+  it('marks the first checks: none or no slow checks before, some after — and never a first file of rules or limits alone', () => {
+    const none: Declaration = { checks: [] };
+    expect(ratchetOf(none, { checks: [{ name: 'unit', run: 'npm test' }] })).toEqual({ tighter: ["adds the check 'unit'"], looser: [], first: true });
+    expect(ratchetOf(none, { checks: [], slowChecks: [{ name: 'full', verdict: 'v/{tree}.json' }] }).first).toBe(true);
+    expect(ratchetOf(none, { checks: [], ask: [MAIN], limits: { queued: 4 } }).first).toBeUndefined();
+    expect(ratchetOf({ checks: [], slowChecks: [{ name: 'full', verdict: 'v/{tree}.json' }] }, { checks: [{ name: 'unit', run: 'npm test' }], slowChecks: [{ name: 'full', verdict: 'v/{tree}.json' }] }).first).toBeUndefined();
+    expect(ratchetOf('malformed', { checks: [{ name: 'unit', run: 'npm test' }] }).first).toBeUndefined();
+  });
+
   it('reads a declaration that does not read, on either side, as looser — and nothing moved as nothing', () => {
     expect(ratchetOf(declared(), 'malformed').looser).toEqual([`leaves ${DECLARATION} unreadable`]);
     expect(ratchetOf('malformed', declared()).looser).toEqual([`replaces a ${DECLARATION} that did not read`]);
@@ -77,7 +87,10 @@ describe('ratchetOf', () => {
   });
 });
 
-const BASE = { checks: [], ask: [MAIN] };
+const UNIT = { name: 'unit', run: 'true' };
+const BASE = { checks: [UNIT], ask: [MAIN] };
+const NO_CHECKS = { checks: [], ask: [MAIN] };
+const NO = 'refs/briefy/declared-no';
 const text = (o: object): string => `${JSON.stringify(o, null, 2)}\n`;
 
 type Merged = { readonly repo: string; readonly id: string; readonly ok: boolean; readonly said: string; readonly cards: readonly Card[]; readonly answered: string; readonly head: string; readonly theirs: string };
@@ -90,31 +103,66 @@ const nextDeclared = (bus: EventBus): Promise<string> =>
     });
   });
 
+/** `base`: the team's declaration, `null` for none; `alone`: the branch changes nothing else; `origin`: the door it was
+ *  filed through; `no`: the project's no to first checks is kept. */
+type Merging = { readonly word?: string; readonly way?: 'merge' | 'rebase'; readonly auto?: true; readonly base?: object | null; readonly alone?: true; readonly origin?: Origin; readonly no?: true };
+
+/** The team's declaration, committed where there is one, and the project's no where it is kept. */
+const teamDeclares = (repo: string, base: object | null, o: Merging): void => {
+  if (base !== null || o.way !== undefined) {
+    writeFileSync(join(repo, DECLARATION), text({ ...base, ...(o.way === undefined ? {} : { merge: o.way }) }));
+    git(repo, ['add', DECLARATION]);
+    git(repo, ['commit', '-q', '-m', 'the team’s declaration']);
+  }
+  if (o.no === true) git(repo, ['update-ref', NO, 'HEAD']);
+};
+
+/** The worker's commit: its version of the declaration, and with `alone` nothing else left of its work. */
+const workerWrites = (path: string, version: string, o: Merging): void => {
+  if (o.alone === true) git(path, ['rm', '-q', 'WORK.md']);
+  writeFileSync(join(path, DECLARATION), version);
+  git(path, ['add', DECLARATION]);
+  git(path, ['commit', '-q', '-am', 'the worker edits the declaration']);
+};
+
 /** A task whose worker rewrote the declaration as `theirs`, merged the way `way` names, its card answered `word`. */
-const merging = async (theirs: object, o: { readonly word?: string; readonly way?: 'merge' | 'rebase'; readonly auto?: true } = {}): Promise<Merged> => {
-  const way = o.way === undefined ? {} : { merge: o.way };
-  const r = await readyTask({ before: (repo) => {
-    writeFileSync(join(repo, DECLARATION), text({ ...BASE, ...way }));
-    git(repo, ['commit', '-q', '-am', 'the team’s declaration']);
-  } });
-  writeFileSync(join(r.path, DECLARATION), text({ ...BASE, ...way, ...theirs }));
-  git(r.path, ['commit', '-q', '-am', 'the worker edits the declaration']);
+const versionOf = (base: object | null, theirs: object, o: Merging): string => text({ ...(base ?? {}), ...(o.way === undefined ? {} : { merge: o.way }), ...theirs });
+const merging = async (theirs: object, o: Merging = {}): Promise<Merged> => {
+  const base = o.base === undefined ? BASE : o.base, version = versionOf(base, theirs, o);
+  const r = await readyTask({ ...(o.origin === undefined ? {} : { origin: o.origin }), before: (repo) => { teamDeclares(repo, base, o); } });
+  workerWrites(r.path, version, o);
   const { asker, bus, cards } = answering(o.word ?? 'leave it');
   const answered = nextDeclared(bus);
   const done = await mergeTask({ store: r.store, bus, asker }, r.repo, r.id, { auto: o.auto === true });
-  const said = done.ok ? done.value : done.error;
-  return { repo: r.repo, id: r.id, ok: done.ok && board(r.store, r.id)?.state === 'merged', said, cards, answered: said.includes('a card asks') || o.auto === true ? await answered : '', head: git(r.repo, ['show', `HEAD:${DECLARATION}`]), theirs: text({ ...BASE, ...way, ...theirs }) };
+  const said = done.ok ? done.value : done.error, merged = done.ok && board(r.store, r.id)?.state === 'merged';
+  return { repo: r.repo, id: r.id, ok: merged, said, cards, answered: said.includes('a card asks') || o.auto === true ? await answered : '', head: git(r.repo, ['show', `HEAD:${DECLARATION}`]), theirs: version };
 };
 
 const refs = (repo: string): string => git(repo, ['for-each-ref', '--format=%(refname)', 'refs/briefy/declared/']).trim();
 
+type Ready = Awaited<ReturnType<typeof readyTask>>;
+/** The worker's `version` merged with nobody attached: the card cannot go up, and its question is kept in git. */
+const unattended = async (r: Ready, version: string): Promise<Awaited<ReturnType<typeof mergeTask>>> => {
+  writeFileSync(join(r.path, DECLARATION), version);
+  git(r.path, ['add', DECLARATION]);
+  git(r.path, ['commit', '-q', '-m', 'the worker edits the declaration']);
+  return mergeTask({ bus: createBus(), store: r.store }, r.repo, r.id);
+};
+/** The next start, its card answered `word`: the merge road is where a repo's boot asks what merges left. */
+const nextStart = (r: Ready, word: string): { readonly answered: Promise<string>; readonly cards: readonly Card[]; readonly stop: () => Promise<void> } => {
+  const { asker, bus, cards } = answering(word);
+  const answered = nextDeclared(bus);
+  const road = createPrRoad({ store: r.store, bus, asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, dial: () => 'full-auto', auto: () => true, start: () => undefined, everyMs: 3_600_000 });
+  return { answered, cards, stop: () => road.stop() };
+};
+
 describe('a merge whose branch moved the declaration', () => {
   it('lands a tightening with the work, silently, and the merge line names it', async () => {
-    const m = await merging({ checks: [{ name: 'e2e', run: 'true' }] });
+    const m = await merging({ checks: [UNIT, { name: 'e2e', run: 'true' }] });
     expect([m.ok, m.head, m.cards]).toEqual([true, m.theirs, []]);
     expect(m.said).toContain(`${DECLARATION} tightened: adds the check 'e2e'`);
     // On full-auto nobody reads the merge's own line, so the room says it.
-    expect((await merging({ checks: [{ name: 'e2e', run: 'true' }] }, { auto: true })).answered).toBe(`${DECLARATION} tightened: adds the check 'e2e'`);
+    expect((await merging({ checks: [UNIT, { name: 'e2e', run: 'true' }] }, { auto: true })).answered).toBe(`${DECLARATION} tightened: adds the check 'e2e'`);
   });
 
   it('merges the work but keeps yours where it loosens — squash, --no-ff and rebase alike', async () => {
@@ -141,17 +189,78 @@ describe('a merge whose branch moved the declaration', () => {
 
   it('keeps the question in git, so a card nobody could answer is asked again at the next start', async () => {
     const r = await readyTask();
-    writeFileSync(join(r.path, DECLARATION), text({ checks: [], merge: 'rebase' }));
-    git(r.path, ['commit', '-q', '-am', 'the worker changes how branches land']);
-    // Merged with nobody attached: the card could not go up, and the question is kept all the same.
-    const unattended = await mergeTask({ bus: createBus(), store: r.store }, r.repo, r.id);
-    expect([unattended.ok, refs(r.repo)], unattended.ok ? '' : unattended.error).toEqual([true, `refs/briefy/declared/${r.id}`]);
-    const { asker, bus, cards } = answering('take it');
-    const answered = nextDeclared(bus);
-    // The next start: the merge road is where a repo's boot builds its merging, and it asks what merges left.
-    const road = createPrRoad({ store: r.store, bus, asker, curator: createCurator(r.store, bus, r.repo), cwd: r.repo, repo: r.repo, dial: () => 'full-auto', auto: () => true, start: () => undefined, everyMs: 3_600_000 });
-    expect(await answered).toBe(`${DECLARATION} · took the worker's version`);
-    expect([cards[0]?.text.includes('changes merge from (unset) to rebase'), refs(r.repo), git(r.repo, ['show', `HEAD:${DECLARATION}`])]).toEqual([true, '', text({ checks: [], merge: 'rebase' })]);
-    await road.stop();
+    const merged = await unattended(r, text({ checks: [], merge: 'rebase' }));
+    expect([merged.ok, refs(r.repo)], merged.ok ? '' : merged.error).toEqual([true, `refs/briefy/declared/${r.id}`]);
+    const start = nextStart(r, 'take it');
+    expect(await start.answered).toBe(`${DECLARATION} · took the worker's version`);
+    expect([start.cards[0]?.text.includes('changes merge from (unset) to rebase'), refs(r.repo), git(r.repo, ['show', `HEAD:${DECLARATION}`])]).toEqual([true, '', text({ checks: [], merge: 'rebase' })]);
+    await start.stop();
+  });
+});
+
+const hasNo = (repo: string): boolean => git(repo, ['for-each-ref', '--format=%(refname)', NO]).trim() === NO;
+const E2E = { checks: [{ name: 'e2e', run: 'true' }] };
+
+describe('a branch that brings a project its first checks', () => {
+  it('lands the rest of the work and keeps its check file out until a card asks, in words of first checks — none declared or an empty list alike', async () => {
+    for (const base of [null, NO_CHECKS] as const) {
+      const m = await merging(E2E, { base });
+      expect([m.ok, git(m.repo, ['show', 'HEAD:WORK.md']), m.head === m.theirs, m.cards.length]).toEqual([true, 'the worker wrote this\n', false, 1]);
+      expect(m.said).toContain(`kept your ${DECLARATION} — the worker's version adds the check 'e2e'; a card asks whether to take it`);
+      expect(m.cards[0]?.text).toContain("added this project's first checks");
+      expect(m.cards[0]?.costs['leave it']).toBe('this project stays without checks; Briefy does not ask again; /checks ci adds them');
+    }
+  });
+
+  it('keeps the no on "leave it", and from then on keeps first checks out with a line and no card', async () => {
+    const left = await merging(E2E, { base: NO_CHECKS });
+    expect([left.answered, hasNo(left.repo)]).toEqual([`${DECLARATION} · this project stays without checks; Briefy does not ask again; /checks ci adds them`, true]);
+    const later = await merging(E2E, { base: NO_CHECKS, no: true });
+    expect([later.ok, later.cards, later.head === later.theirs, hasNo(later.repo)]).toEqual([true, [], false, true]);
+    expect(later.said).toContain('kept this project without checks, as you chose');
+  });
+
+  it('clears the no on "take it", and the project has the checks', async () => {
+    const m = await merging(E2E, { base: NO_CHECKS, word: 'take it' });
+    expect([m.answered, m.head, hasNo(m.repo)]).toEqual([`${DECLARATION} · took the worker's version`, m.theirs, false]);
+  });
+
+  it('lands a /checks task typed at the terminal as before, and clears a kept no; the same line from elsewhere goes the card’s way', async () => {
+    const asked = await merging(E2E, { base: NO_CHECKS, no: true, origin: { kind: 'command', ref: '/checks' } });
+    expect([asked.ok, asked.head, asked.cards, hasNo(asked.repo)]).toEqual([true, asked.theirs, [], false]);
+    expect(asked.said).toContain(`${DECLARATION} tightened: adds the check 'e2e'`);
+    const sent = await merging(E2E, { base: NO_CHECKS, no: true, origin: { kind: 'command', ref: '' } });
+    expect([sent.head === sent.theirs, hasNo(sent.repo)]).toEqual([false, true]);
+  });
+
+  it('asks on a card where the branch is the check file alone, a no kept or not, and lands nothing else — squash, --no-ff and rebase alike', async () => {
+    for (const way of [undefined, 'merge', 'rebase'] as const) {
+      const before = await merging(E2E, { base: NO_CHECKS, no: true, alone: true, ...(way === undefined ? {} : { way }) });
+      expect([way, before.ok, before.cards.length, before.head === before.theirs, git(before.repo, ['status', '--porcelain'])]).toEqual([way, true, 1, false, '']);
+      expect(before.said).toContain(`nothing else of feat/task-${before.id} landed`);
+      expect(before.said).not.toContain('nothing to commit');
+    }
+  });
+
+  it('asks the ordinary question, and keeps no no, where the project got checks before the card was answered', async () => {
+    const r = await readyTask({ before: (repo) => {
+      writeFileSync(join(repo, DECLARATION), text(NO_CHECKS));
+      git(repo, ['add', DECLARATION]);
+      git(repo, ['commit', '-q', '-m', 'none yet']);
+    } });
+    expect((await unattended(r, text(E2E))).ok).toBe(true);
+    // Meanwhile the project gets a check of its own: the worker's file is no longer its first.
+    writeFileSync(join(r.repo, DECLARATION), text({ checks: [UNIT] }));
+    git(r.repo, ['commit', '-q', '-am', 'the team declares unit']);
+    const start = nextStart(r, 'leave it');
+    expect(await start.answered).toBe(`${DECLARATION} · kept yours; the worker's version was left`);
+    expect([start.cards[0]?.text.includes('first checks'), start.cards[0]?.text.includes('never loosen it on its own'), hasNo(r.repo)]).toEqual([false, true, false]);
+    await start.stop();
+  });
+
+  it('keeps no no where the card was not answered: nobody there, and the question waits in git', async () => {
+    const r = await readyTask();
+    expect((await unattended(r, text(E2E))).ok).toBe(true);
+    expect([refs(r.repo), hasNo(r.repo)]).toEqual([`refs/briefy/declared/${r.id}`, false]);
   });
 });

@@ -1,0 +1,95 @@
+// **What a landing does with the checks a branch brings to `.briefy.json`**, decided from structured facts alone: the
+// ratchet's moves, the task's origin, what else the branch changed and the project's kept answer. The git side, which
+// reads those facts and puts a kept file back, is `harness/declared-ratchet.ts` and `harness/declared-offer.ts`.
+import { DECLARATION } from './prefer.js';
+import type { Result } from './result.js';
+
+/** Where an offer's question is kept, one ref per task, at the worker's commit (`harness/declared-offer.ts`). */
+export const OFFERS = 'refs/briefy/declared/';
+/** **The project's answer to first checks**: set by "leave it" on a first offer, cleared by "take it" or a landed
+ *  `/checks` task. Outside `OFFERS`, so it is never asked as a question. */
+export const KEPT_NO = 'refs/briefy/declared-no';
+
+/** The ref of a task the user filed with `/checks` at their own terminal: proving its checks is its whole job. */
+export const ASKED_CHECKS = '/checks';
+
+/** Which way a branch moved the declaration (`declared-ratchet.ts ratchetOf`); `first`: the fork declared no checks and
+ *  no slow checks, and the branch declares some. */
+export type Moved = { readonly tighter: readonly string[]; readonly looser: readonly string[]; readonly first?: true };
+
+/** `asked`: a `/checks` task typed here. `alone`: the branch changed nothing but the declaration, or the user drove the
+ *  work in a tab, so the file is the work and is never dropped without a card. `no`: the project's kept answer to first
+ *  checks. `pending`: a card about first checks already waits. */
+export type KeepBy = { readonly asked: boolean; readonly alone: boolean; readonly no: boolean; readonly pending: boolean };
+
+/** `land`: the file lands with the work. `ask`: yours is kept and a card asks. `kept-no` and `pending`: yours is kept and
+ *  nothing more is asked, for the reason each names. */
+export type Keep = 'land' | 'ask' | 'kept-no' | 'pending';
+
+const firstKept = (by: KeepBy): Keep => {
+  if (by.alone) return 'ask';
+  if (by.no) return 'kept-no';
+  return by.pending ? 'pending' : 'ask';
+};
+
+export const keepOf = (moved: Moved | null, by: KeepBy): Keep => {
+  if (moved === null) return 'land';
+  if (moved.looser.length > 0) return 'ask';
+  return moved.first === true && !by.asked ? firstKept(by) : 'land';
+};
+
+/** What `/checks` adds while the project's no is kept, so nobody wonders why nothing asks. */
+export const NO_KEPT_SAID = 'you chose to keep this project without checks: a worker\'s first checks are kept out and not asked about; /checks ci adds them';
+
+/** Whether a row was filed by `/checks` at the user's own terminal. */
+export const askedChecks = (origin: { readonly kind: string; readonly ref: string } | undefined): boolean => origin?.kind === 'command' && origin.ref === ASKED_CHECKS;
+
+const LINES: Readonly<Record<Exclude<Keep, 'land'>, (moves: string) => string>> = {
+  ask: (moves) => `kept your ${DECLARATION} — the worker's version ${moves}; a card asks whether to take it`,
+  'kept-no': (moves) => `kept this project without checks, as you chose — the worker's version ${moves}; /checks ci adds them`,
+  pending: (moves) => `kept your ${DECLARATION} — the worker's version ${moves}; a card about this project's first checks already asks`,
+};
+
+/** The merge line's word on the declaration: what tightened, or that yours was kept, why, and what the worker's would have done. */
+export const keptLine = (moved: Moved | null, keep: Keep): string => {
+  if (moved === null) return '';
+  return keep === 'land' ? `${DECLARATION} tightened: ${moved.tighter.join(', ')}` : LINES[keep]([...moved.looser, ...moved.tighter].join(', '));
+};
+
+/** The card's question and what each answer does, worded when it is asked: `first` judged against your file as it is then. */
+export const offerWords = (id: string, moved: Moved): { readonly question: string; readonly take: string; readonly leave: string } => {
+  const moves = [...moved.looser, ...moved.tighter].join(', ');
+  return moved.first === true
+    ? {
+        question: `#${id}'s worker added this project's first checks to ${DECLARATION}: its version ${moves}. They were not landed; the rest of the work was. Take them?`,
+        take: `writes the worker's ${DECLARATION} and commits it on your branch: every task here must then pass these checks`,
+        leave: 'this project stays without checks; Briefy does not ask again; /checks ci adds them',
+      }
+    : {
+        question: `#${id}'s worker changed ${DECLARATION}, and a worker may tighten it but never loosen it on its own: its version ${moves}. Your ${DECLARATION} was kept and the rest of the work merged. Take the worker's version?`,
+        take: `writes the worker's ${DECLARATION} and commits it on your branch`,
+        leave: `your ${DECLARATION} stays as it is, and the worker's is dropped`,
+      };
+};
+
+/** git in the repo the work lands in, and the ratchet's comparison of two commits (`harness/declared-ratchet.ts`). */
+export type KeepReader = { readonly git: (args: readonly string[]) => Promise<Result<string, string>>; readonly moved: (from: string, to: string) => Promise<Moved | null> };
+
+const firstPending = async (r: KeepReader): Promise<boolean> => {
+  const listed = await r.git(['for-each-ref', '--format=%(refname)', OFFERS]);
+  const refs = listed.ok ? listed.value.split('\n').filter((ref) => ref.startsWith(OFFERS)) : [];
+  return (await Promise.all(refs.map((ref) => r.moved('HEAD', ref)))).some((m) => m?.first === true);
+};
+
+/** **What the landing does with the branch's declaration**, its facts read where it lands. A landed `/checks` task clears the no. */
+export const keepFor = async (r: KeepReader, row: { readonly branch: string; readonly origin?: { readonly kind: string; readonly ref: string } | undefined }): Promise<{ readonly moved: Moved | null; readonly keep: Keep }> => {
+  const fork = await r.git(['merge-base', 'HEAD', row.branch]);
+  const moved = fork.ok ? await r.moved(fork.value.trim(), row.branch) : null;
+  if (moved?.first !== true) return { moved, keep: keepOf(moved, { asked: false, alone: false, no: false, pending: false }) };
+  const changed = await r.git(['diff', '--name-only', `HEAD...${row.branch}`]);
+  const alone = row.origin?.kind === 'room' || (changed.ok && changed.value.trim() === DECLARATION);
+  const [no, pending] = await Promise.all([r.git(['rev-parse', '-q', '--verify', KEPT_NO]), firstPending(r)]);
+  const asked = askedChecks(row.origin), keep = keepOf(moved, { asked, alone, no: no.ok, pending });
+  if (asked && keep === 'land') await r.git(['update-ref', '-d', KEPT_NO]);
+  return { moved, keep };
+};

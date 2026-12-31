@@ -12,7 +12,8 @@ import { DECLARATION, declaredIdentity } from './checks.js';
 import { oneAtATime } from '../core/serialize.js';
 import { settingIn } from '../core/setting.js';
 import type { MergeWay } from '../core/prefer.js';
-import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
+import { movedBetween, putBack, type Ratchet } from './declared-ratchet.js';
+import { keepFor, type Keep } from '../core/declared-keep.js';
 import { settleDocs } from './docs-append.js';
 import { placeOfOrigin } from './lands-on.js';
 import type { Separate } from '../memory/task-filing.js';
@@ -22,7 +23,7 @@ import { ownTemp } from '../workers/own-temp.js';
 
 /** Enough of a row to land it: which branch, the checkout to replay in where it still has one, and what to call it
  *  in a sentence the developer reads. */
-export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string } & Partial<Separate>;
+export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string; readonly origin?: { readonly kind: string; readonly ref: string } | undefined } & Partial<Separate>;
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 /** git in the developer's repo, and git in the task's own checkout — the worker's directory, whose git is the
@@ -319,7 +320,9 @@ const mergeOrSettle = async (git: Git, repo: string, args: readonly string[]): P
   return (await settleDocs(git, repo)) ? ok(false) : merged;
 };
 
-/** `keep`: the branch loosened the declaration, so yours goes back in before the commit that lands the rest
+/** What a landing answers where it made no commit: yours put back left nothing of the branch to land. */
+const NOTHING = 'nothing';
+/** `keep`: yours goes back in before the commit that lands the rest
  *  (`declared-ratchet.ts`) — which is why `--no-ff` then stops short of committing, and only then. */
 const by = async (git: Gits, repo: string, way: MergeWay, o: { readonly row: Landable; readonly message: string; readonly keep: boolean }): Promise<Result<string, string>> => {
   const { row, message, keep } = o;
@@ -328,8 +331,11 @@ const by = async (git: Gits, repo: string, way: MergeWay, o: { readonly row: Lan
   if (!merged.ok) return err(merged.error);
   if (merged.value) return ok('');
   const kept = keep ? await putBack(git.repo, repo, 'HEAD') : ok('');
-  return kept.ok ? git.repo(repo, ['commit', '-m', message]) : kept;
+  return kept.ok ? committed(git.repo, repo, { message, empty: keep && way === 'squash' }) : kept;
 };
+/** With yours put back, a squash of a branch that changed only the declaration stages nothing: it lands no commit. */
+const committed = async (git: Git, repo: string, o: { readonly message: string; readonly empty: boolean }): Promise<Result<string, string>> =>
+  o.empty && (await git(repo, ['diff', '--cached', '--quiet'])).ok ? ok(NOTHING) : git(repo, ['commit', '-m', o.message]);
 
 /** **A landing the repo's own commit-msg hook refused** (task #214): undone, and made once more in its short form
  *  (`worded`), never around the hook. A failure the hook had no part in — or one it could not be asked about — stays
@@ -371,7 +377,7 @@ export const landingSaid = async (repo: string, row: Pick<Landable, 'kind' | key
 /** What landed: its paths, which way it moved the declaration, and — where yours was kept — the worker's own tip,
  *  whose version is then offered (`declared-offer.ts`); '' where nothing was kept. `dropped`, `why` and `own`: the lines the
  *  repo's commit-msg hook kept out of its message, the hook's words, and whose message landed instead (`worded`). */
-export type Landed = { readonly files: readonly string[]; readonly moved: Ratchet | null; readonly theirs: string } & Pick<Worded, 'dropped' | 'why' | 'own'>;
+export type Landed = { readonly files: readonly string[]; readonly moved: Ratchet | null; readonly keep: Keep; readonly theirs: string } & Pick<Worded, 'dropped' | 'why' | 'own'>;
 
 /** Land it, and answer with what landed. The paths are read here because only this knows what shape the landing
  *  took: `ORIG_HEAD` is the commit the checkout was on for every one of the three — `HEAD^1` is a worker's commit
@@ -380,13 +386,12 @@ export type Landed = { readonly files: readonly string[]; readonly moved: Ratche
 export const landWork = async (git: Gits, repo: string, row: Landable, how: { readonly message: string; /** As it was decided for the repo itself, where `repo` is a trial of it. */ readonly way?: MergeWay }): Promise<Result<Landed, string>> => {
   const { message } = how;
   const way = how.way ?? await wayFor(repo, row);
-  const moved = await movedBy(git.repo, repo, row.branch);
-  const keep = loosens(moved);
-  const theirs = keep ? await git.repo(repo, ['rev-parse', row.branch]) : ok('');
+  const { moved, keep: kept } = await keepFor({ git: (args) => git.repo(repo, args), moved: (from, to) => movedBetween(git.repo, repo, from, to) }, row), keep = kept !== 'land';
+  const theirs = kept === 'ask' ? await git.repo(repo, ['rev-parse', row.branch]) : ok('');
   if (!theirs.ok) return theirs;
   const landed = await by(git, repo, way, { row, message, keep });
   const said: Result<Worded, string> = landed.ok ? ok({ message, dropped: [], why: '' }) : await reworded(git, repo, way, { row, message, keep, failed: landed.error });
   if (!said.ok) return said;
-  const files = await git.repo(repo, ['diff', '--name-only', 'ORIG_HEAD', 'HEAD']);
-  return ok({ files: files.ok ? files.value.trim().split('\n').filter((l) => l !== '') : [], moved, theirs: theirs.value.trim(), dropped: said.value.dropped, why: said.value.why, ...(said.value.own === true ? { own: true as const } : {}) });
+  const files = landed.ok && landed.value === NOTHING ? ok('') : await git.repo(repo, ['diff', '--name-only', 'ORIG_HEAD', 'HEAD']);
+  return ok({ files: files.ok ? files.value.trim().split('\n').filter((l) => l !== '') : [], moved, keep: kept, theirs: theirs.value.trim(), dropped: said.value.dropped, why: said.value.why, ...(said.value.own === true ? { own: true as const } : {}) });
 };

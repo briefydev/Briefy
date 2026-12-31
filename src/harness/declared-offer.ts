@@ -1,12 +1,8 @@
 // **The worker's declaration, offered** — the ratchet's second half (`declared-ratchet.ts`). A merge that kept your
-// `.briefy.json` has already landed the rest of the work; this asks, once, whether to take the worker's version. It
-// is asked on every dial, full-auto too, because nothing waits on the answer: the work is in either way.
-//
-// **It outlives a restart.** A card lives in the daemon's memory (`ask.ts`), so it is gone when the daemon is — the
-// plan card's fate (`restart.ts`). This question is kept in git instead: a ref in Briefy's own namespace,
-// `refs/briefy/declared/<id>`, at the worker's commit. The ref *is* the question — written when yours is kept, read
-// back at every start (`reofferDeclared`, from the merge road's boot), deleted when the card is answered — and it
-// keeps the worker's version readable (`git show refs/briefy/declared/4:.briefy.json`) whatever becomes of the branch.
+// `.briefy.json` has already landed the rest of the work; this asks, once, whether to take the worker's version, on
+// every dial, since nothing waits on the answer. A card dies with the daemon (`ask.ts`), so the question is a ref,
+// `refs/briefy/declared/<id>` at the worker's commit: written when yours is kept, asked again at every start
+// (`reofferDeclared`), deleted on an answer, and readable as `git show refs/briefy/declared/4:.briefy.json` meanwhile.
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,19 +10,16 @@ import type { EventBus } from '../core/events.js';
 import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { NO_CLIENT, type Asker } from './ask.js';
+import { KEPT_NO, OFFERS as REFS, offerWords } from '../core/declared-keep.js';
 import { commitDeclaration, DECLARATION } from './checks.js';
-import { movedBetween, type Ratchet } from './declared-ratchet.js';
+import { movedBetween } from './declared-ratchet.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 export type Offer = { readonly git: Git; readonly repo: string; readonly asker: Asker | undefined; readonly bus: EventBus };
 
-const REFS = 'refs/briefy/declared/';
 const TAKE = 'take it';
 const LEAVE = 'leave it';
-
-const question = (id: string, m: Ratchet): string =>
-  `#${id}'s worker changed ${DECLARATION}, and a worker may tighten it but never loosen it on its own: its version ${[...m.looser, ...m.tighter].join(', ')}. Your ${DECLARATION} was kept and the rest of the work merged. Take the worker's version?`;
 
 /** Take it: the worker's file written and committed the way an added check commits one (`checks.ts`), on the
  *  checkout's lock, and only over the file your branch holds — never over an edit of yours not yet committed. */
@@ -40,11 +33,17 @@ const take = (o: Offer, ref: string): Promise<Result<string, string>> =>
     const committed = await commitDeclaration(o.repo, `Take the ${DECLARATION} a worker proposed`);
     if (!committed.ok) return committed;
     await o.git(o.repo, ['update-ref', '-d', ref]);
+    await o.git(o.repo, ['update-ref', '-d', KEPT_NO]);
     return ok(`${DECLARATION} · took the worker's version`);
   });
 
-const leave = async (o: Offer, ref: string): Promise<Result<string, string>> =>
-  mapOk(await o.git(o.repo, ['update-ref', '-d', ref]), () => `${DECLARATION} · kept yours; the worker's version was left`);
+/** Left: on a first offer, as it reads when answered, the project's no is kept, at the commit that was offered. */
+const leave = async (o: Offer, ref: string, { first }: { readonly first: boolean }): Promise<Result<string, string>> => {
+  const at = first ? await o.git(o.repo, ['rev-parse', ref]) : ok('');
+  const kept = first && at.ok ? await o.git(o.repo, ['update-ref', KEPT_NO, at.value.trim()]) : at;
+  if (!kept.ok) return err(`${DECLARATION} · the worker's version was left, but this project's no could not be kept, so a first check file is asked about again: ${kept.error}`);
+  return mapOk(await o.git(o.repo, ['update-ref', '-d', ref]), () => (first ? `${DECLARATION} · this project stays without checks; Briefy does not ask again; /checks ci adds them` : `${DECLARATION} · kept yours; the worker's version was left`));
+};
 
 /** The card for one kept version. Nothing left to ask — yours already says what the worker's does — drops it. With
  *  nobody there to answer (the last client left), it waits for the next one. */
@@ -55,8 +54,9 @@ const ask = async (o: Offer & { readonly asker: Asker }, id: string): Promise<vo
     await o.git(o.repo, ['update-ref', '-d', ref]);
     return;
   }
-  const answer = await o.asker.ask(question(id, moved), [TAKE, LEAVE], {
-    consequences: { [TAKE]: `writes the worker's ${DECLARATION} and commits it on your branch`, [LEAVE]: `your ${DECLARATION} stays as it is, and the worker's is dropped` },
+  const words = offerWords(id, moved);
+  const answer = await o.asker.ask(words.question, [TAKE, LEAVE], {
+    consequences: { [TAKE]: words.take, [LEAVE]: words.leave },
     // The ref it is kept in outlives the daemon, and the next boot asks it again (`reofferDeclared`).
     kept: true,
   });
@@ -64,7 +64,9 @@ const ask = async (o: Offer & { readonly asker: Asker }, id: string): Promise<vo
     await ask(o, id);
     return;
   }
-  const said = answer === TAKE ? await take(o, ref) : await leave(o, ref);
+  // A closed card, a cut-off or a restart is no answer: the ref stays, the next start asks again, and no no is kept.
+  if (answer !== TAKE && answer !== LEAVE) return;
+  const said = answer === TAKE ? await take(o, ref) : await leave(o, ref, { first: moved.first === true });
   o.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: said.ok ? said.value : said.error });
 };
 

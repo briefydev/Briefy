@@ -180,7 +180,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
   const line = await gated(git, repo, { id: l.id, label: l.label, into: l.into, tip: tip.value, sha: sha.value, still: l.still, queued: typeof l.queue === 'string', own: l.own, onRed: l.onRed, move });
   if (!line.ok) return line;
   const files = await git(repo, ['diff', '--name-only', tip.value, sha.value]);
-  return ok({ sha: sha.value, files: files.ok ? files.value.trim().split('\n').filter((f) => f !== '') : [], line: line.value.line, gated: line.value.gated, moved: null, theirs: '', dropped: said.value.dropped, why: said.value.why });
+  return ok({ sha: sha.value, files: files.ok ? files.value.trim().split('\n').filter((f) => f !== '') : [], line: line.value.line, gated: line.value.gated, moved: null, keep: 'land', theirs: '', dropped: said.value.dropped, why: said.value.why });
 };
 
 /** **Where and how this merge lands** (task row 93): on your checkout's branch as it always did, or on your setting's

@@ -365,7 +365,10 @@ passed on the same committed tree before is not run again, and still says what t
 - A task's own new checks run beside the project's: a check the task's `.briefy.json` declares under a name the
   project's does not use is run the same way, in the same sandbox, and keeps and measures its own files. It is the
   task's own evidence and never the gate until it lands, also where the project declares no check: only the checks
-  declared on the branch the task lands on vouch, and a verdict none of them ran for is `ungated`. The checks
+  declared on the branch the task lands on vouch, and a verdict none of them ran for is `ungated`. A red one sends its
+  task back where the project declares checks or the task was filed with `/checks`; elsewhere it goes back once and
+  is then a note. In a goal that forked from a project with no checks, an earlier part's checks are not the
+  project's for the later parts: they reach the project only through the goal's card. The checks
   contract line says so: `.briefy.json: render · the branch added render-short, run as the task's own: no gate until it lands`. A
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.

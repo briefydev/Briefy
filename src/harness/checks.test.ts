@@ -265,6 +265,33 @@ describe('the checks contract', () => {
     expect(await taskChecks(lease, undefined)).toEqual({ ok: true, value: { ref: base, checks: [full] } });
   });
 
+  /** A goal's branch off `cwd`'s, where its first part commits `checks`; answers where a later part starts. */
+  const partOne = async (cwd: string, checks: readonly { readonly name: string; readonly run: string }[]): Promise<string> => {
+    execFileSync('git', ['-C', cwd, 'branch', 'briefy/goal-1']);
+    execFileSync('git', ['-C', cwd, 'checkout', '-q', 'briefy/goal-1']);
+    await writeFile(join(cwd, DECLARATION), declarationText(checks));
+    commitAll(cwd, 'part 1 edits the declaration');
+    const partBase = head(cwd);
+    execFileSync('git', ['-C', cwd, 'checkout', '-q', '-']);
+    return partBase;
+  };
+
+  it('reads a goal’s later part at the goal’s fork where the project declared no checks, so an earlier part’s are not the project’s', async () => {
+    const cwd = await fixtureRepo({ 'README.md': 'shop\n' }, 'goal-fork');
+    const fork = head(cwd);
+    const partBase = await partOne(cwd, [{ name: 'mine', run: 'false' }]);
+    const lease = { worktree: { path: cwd, base: partBase, repo: cwd } };
+    expect(await taskChecks(lease, { landsOn: null, goalId: 'g1' })).toEqual({ ok: true, value: { ref: fork, checks: [] } });
+    // A task of no goal is read as ever: at its base.
+    expect(await taskChecks(lease, { landsOn: null })).toEqual({ ok: true, value: { ref: partBase, checks: [{ name: 'mine', run: 'false' }] } });
+  });
+
+  it('reads a goal’s later part at its base, as ever, where the goal’s fork declared checks: a command an earlier part moved is the one it runs', async () => {
+    const cwd = await fixtureRepo({ [DECLARATION]: declarationText([{ name: 'test', run: 'npm test' }]) }, 'goal-declared');
+    const partBase = await partOne(cwd, [{ name: 'test', run: 'npm test -- tests/' }]);
+    expect(await taskChecks({ worktree: { path: cwd, base: partBase, repo: cwd } }, { landsOn: null, goalId: 'g1' })).toEqual({ ok: true, value: { ref: partBase, checks: [{ name: 'test', run: 'npm test -- tests/' }] } });
+  });
+
   // The review of #218: a git that failed read the checks at the base, and nothing said so.
   it('refuses in git’s own words, never the base, where git failed to read the landing branch', async () => {
     const r = await taskChecks({ worktree: { path: await tempDir(), base: 'abc123' } }, { landsOn: 'main' });

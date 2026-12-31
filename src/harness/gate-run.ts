@@ -86,7 +86,7 @@ const committedClean = async (o: { readonly cwd: string; readonly repo: string |
 
 type Watched = {
   readonly lease: { readonly worktree: Pick<Worktree, 'path' | 'base' | 'repo'>; readonly jail: Jail; readonly mode: string; readonly answer?: true };
-  readonly row: () => Pick<TaskRow, 'landsOn' | 'base' | 'mustPass'> | undefined;
+  readonly row: () => (Pick<TaskRow, 'landsOn' | 'base' | 'mustPass'> & { readonly goalId?: string | null }) | undefined;
 };
 
 /** **What the progress watch runs on a clean, committed tree**: the gate the verifier runs on it, its inputs read as the
