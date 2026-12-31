@@ -12,7 +12,7 @@ import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
 import { ok, type Result } from '../core/result.js';
 import { checkJail } from '../workers/shared-checks.js';
 import { checkoutAt } from './throwaway.js';
-import { clean, command, touchedIn, type Check } from './verify.js';
+import { clean, command, OWN_REFUSED, touchedIn, type Check } from './verify.js';
 import { ownChangedAt, pinnedCheck } from '../workers/check-files.js';
 import { lacking, onPackages, stoodOn, type Packages, type Stood } from '../workers/check-packages.js';
 import { lackedIn, lackedShort } from '../workers/lacked-below.js';
@@ -69,8 +69,10 @@ const checkWords = (c: Check): string => {
     const failing = (c.failing ?? []).length === 0 ? '' : `failing test files: ${(c.failing ?? []).join(', ')}; `;
     return `${c.name} ✗ (${beside(c)}${reached === undefined ? lastWords(c.evidence) : `timed out; ${failing}${reached.replace('· ', '')}`})`;
   }
-  return isFlaky(c) ? `${c.name} ✓ (flaky: red, then green on a re-run · ${lastWords(c.evidence)})` : `${c.name} ✓`;
+  return passWords(c);
 };
+/** A pass as said; the task's own red check noted where nothing gates the project keeps its words, as the goal's card is the only place it shows. */
+const passWords = (c: Check): string => (isFlaky(c) ? `${c.name} ✓ (flaky: red, then green on a re-run · ${lastWords(c.evidence)})` : c.warning === true && c.name === OWN_REFUSED ? `${c.name} ⚠ (${lastWords(c.evidence)})` : `${c.name} ✓`);
 
 /** Handed each run of a check, with all it printed: the main watch's, which reads the killed ones. */
 type Timed = (name: string, run: CheckRun) => void;

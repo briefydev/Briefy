@@ -162,7 +162,7 @@ describe('the user merges a goal held only by completion judgment', () => {
       if (args[0] === 'rev-list') return Promise.resolve(ok(commitsInRange(args[2])));
       return Promise.resolve(ok(''));
     });
-    io.land.mockReset().mockResolvedValue(ok({ files: ['answer.ts'], sha: 'queued-commit', line: '', gated: undefined, moved: null, theirs: '', dropped: [], why: '', omitted: '' }));
+    io.land.mockReset().mockResolvedValue(ok({ files: ['answer.ts'], sha: 'queued-commit', line: '', gated: undefined, moved: null, keep: 'land' as const, theirs: '', dropped: [], why: '', omitted: '' }));
   });
 
   /** A goal awaiting its judgment, on its fork base, its task on its branch. */

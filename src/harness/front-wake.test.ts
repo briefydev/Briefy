@@ -158,7 +158,7 @@ describe('what the daemon wakes the front with', () => {
     bus.emit({ ...done, taskId: '3', branch: '' });
     await until(() => pushed.length === 1, WAIT_MS);
     wake.stop();
-    expect(pushed).toEqual([`${EVENT_PREFIX}task #3 done — added split · ungated — no checks ran · no check is declared in .briefy.json, so only a review, where one runs, gates work here: /checks ci has your agent write them · /report 3 has the details`]);
+    expect(pushed).toEqual([`${EVENT_PREFIX}task #3 done — added split · ungated — no checks ran · no check is declared in .briefy.json, so only a review, where one runs, gates work here; /checks ci adds checks if you want them · /report 3 has the details`]);
   });
 
   // Row 41 (2026-10-01): the row said `ungated` and the front, told only "done", reported a pass.

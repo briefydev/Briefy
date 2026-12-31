@@ -220,12 +220,22 @@ const checksAt = async (cwd: string, landsOn: string | null | undefined, base: s
   return tip.value ?? base;
 };
 
+/** **A goal's part, where the goal forked from a project with no checks**, reads at that fork: an earlier part's checks
+ *  reach the project only through the goal's card. Null, read as ever, where the fork declares any or cannot be read. */
+type PartOf = { readonly path: string; readonly base: string; readonly repo?: string };
+const noneDeclared = (d: Awaited<ReturnType<typeof declaredChecks>>): boolean => d.source !== 'malformed' && d.checks.length + (d.slowChecks ?? []).length === 0;
+const unaskedInGoal = async (w: PartOf, row: { readonly goalId?: string | null } | undefined): Promise<string | null> => {
+  const fork = (row?.goalId ?? null) === null || w.repo === undefined ? null : await daemonGit(w.repo, ['merge-base', 'HEAD', w.base]);
+  const at = fork?.ok === true ? fork.value.trim() : '';
+  return at !== '' && noneDeclared(await declaredChecks(w.path, at)) ? at : null;
+};
+
 /** A task's checks and the commit they are read at, from its checkout and its row: the one lookup the progress watch
  *  and the verifier share, so the row's checks and the verdict's are read at one ref — or, where git failed, its words,
  *  which the row says and the verifier refuses with. */
 export type TaskChecks = { readonly ref: string; readonly checks: readonly DeclaredCheck[] };
-export const taskChecks = async (lease: { readonly worktree: { readonly path: string; readonly base: string } }, row: { readonly landsOn?: string | null } | undefined): Promise<Result<TaskChecks, string>> => {
-  const ref = await tryCatch(() => checksAt(lease.worktree.path, row?.landsOn, lease.worktree.base));
+export const taskChecks = async (lease: { readonly worktree: { readonly path: string; readonly base: string; readonly repo?: string } }, row: { readonly landsOn?: string | null; readonly goalId?: string | null } | undefined): Promise<Result<TaskChecks, string>> => {
+  const ref = await tryCatch(async () => (await unaskedInGoal(lease.worktree, row)) ?? checksAt(lease.worktree.path, row?.landsOn, lease.worktree.base));
   return ref.ok ? ok({ ref: ref.value, checks: (await declaredChecks(lease.worktree.path, ref.value)).checks }) : err(ref.error.message);
 };
 

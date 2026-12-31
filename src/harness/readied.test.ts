@@ -74,16 +74,17 @@ const answering = async (legs: readonly (Readonly<Record<string, unknown>> | nul
 };
 
 describe('a task sent back', () => {
-  // The repo declares no check, so the first report goes back once, and the round that answers it only declares one.
+  // The repo declares no check, and the first round brings a red check of its own: it goes back once, and the round that
+  // answers it only mends that check.
   it('says what every round did, the work first, on its row, its report and its done line, and still after it is resumed', async () => {
-    const said = [HEADLINE, 'Declare a check that runs dbl', 'Say in the readme what dbl does'];
-    const files = [{ 'dbl.mjs': BUILT }, { [DECLARATION]: declarationText([{ name: 'ran', run: 'true' }]) }, { 'readme.md': 'dbl doubles\n' }];
+    const said = [HEADLINE, 'Make the dbl check pass', 'Say in the readme what dbl does'];
+    const files = [{ 'dbl.mjs': BUILT, [DECLARATION]: declarationText([{ name: 'dbl', run: 'false' }]) }, { [DECLARATION]: declarationText([{ name: 'dbl', run: 'true' }]) }, { 'readme.md': 'dbl doubles\n' }];
     let legs = 0;
     const worker = adapterOf((o) => async function* leg() {
       const at = legs;
       legs += 1;
       await commitFiles(o.cwd, files[at] ?? {}, `builder: ${String(at)}`);
-      yield reportWith(said[at] ?? '', files.slice(0, at + 1).flatMap((f) => Object.keys(f)));
+      yield reportWith(said[at] ?? '', [...new Set(files.slice(0, at + 1).flatMap((f) => Object.keys(f)))]);
     });
     const { b, seen } = await observe(worker, await fixtureRepo({ 'dbl.mjs': 'export const dbl = () => 0;\n' }, 'base'));
     await unattended(b);

@@ -1,15 +1,11 @@
-// **A worker may tighten the repo's declaration, never loosen it on its own**.
+// **A worker may tighten the repo's declaration, never loosen it on its own**, nor give a project its first checks.
 //
-// `.briefy.json` is the team's gate (`checks.ts`): the checks every task is held to, the rules the repo ships (`ask`),
-// what it may run at once (`limits`), how heavy a worker it wants, how branches land and whether commits name a
-// model. A task's own gate reads it at the task's base, so a worker's edit is inert for that task — but a plain merge
-// would carry the edit into the developer's branch without a word (`verify.ts changedIn` hides the file), and from then
-// on it would govern every task after: a check removed, a rule dropped, a limit raised.
-//
-// So a merge reads which way the branch moved it since it forked (`ratchetOf`, the one comparison). Tighter — a
-// check or a rule added, a limit lowered — lands with the merge, and the merge line names it. Anything else still
-// merges the work, because full-auto never blocks on this, but the landing puts the developer's own file back
-// (`putBack`, in `merge-way.ts`) and the worker's version becomes a card (`declared-offer.ts`).
+// `.briefy.json` is the team's gate (`checks.ts`): its checks, rules (`ask`), limits, worker weight, landing and
+// attribution. A task's gate reads it at its base, but a plain merge would carry a worker's edit into the developer's
+// branch without a word, and it would govern every task after. So a merge reads which way the branch moved it
+// (`ratchetOf`): tighter lands and is named; looser, or first checks nobody asked for, still merges the work while the
+// developer's file goes back (`putBack`) and a card offers the worker's (`core/declared-keep.ts`, `declared-offer.ts`).
+import type { Moved } from '../core/declared-keep.js';
 import { DEFAULT_LIMITS, WRITABLE } from '../core/limits.js';
 import { valueOr, type Result } from '../core/result.js';
 import { DECLARATION, declarationOf, type Declaration } from './checks.js';
@@ -20,8 +16,8 @@ type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, stri
  *  no checks — what its tasks are held to — so a worker writing the first file adds each check it names. */
 type Side = Declaration | 'malformed';
 
-/** Which way a change moved the declaration, each move in words: `adds the check 'e2e'`. */
-export type Ratchet = { readonly tighter: readonly string[]; readonly looser: readonly string[] };
+/** Which way a change moved the declaration, each move in words: `adds the check 'e2e'`; `first` where it declares the first checks. */
+export type Ratchet = Moved;
 
 type NamedCheck = { readonly name: string };
 
@@ -88,8 +84,8 @@ export const ratchetOf = (was: Side, now: Side): Ratchet => {
   const words: Ratchet = { tighter: [], looser: WORDS.filter((k) => was[k] !== now[k]).map((k) => `changes ${k} from ${was[k] ?? '(unset)'} to ${now[k] ?? '(unset)'}`) };
   const slow = checksMoved(was.slowChecks ?? [], now.slowChecks ?? [], { kind: 'slow check', value: (c) => `read verdict \`${c.verdict}\`` });
   const checks = checksMoved(was.checks, now.checks, { kind: 'check', value: checkSaid });
-  const moves = [checks, slow, askMoved(was.ask ?? [], now.ask ?? []), limitsMoved(was.limits, now.limits), words];
-  return { tighter: moves.flatMap((m) => m.tighter), looser: moves.flatMap((m) => m.looser) };
+  const moves = [checks, slow, askMoved(was.ask ?? [], now.ask ?? []), limitsMoved(was.limits, now.limits), words], counted = (d: Declaration): number => d.checks.length + (d.slowChecks ?? []).length;
+  return { tighter: moves.flatMap((m) => m.tighter), looser: moves.flatMap((m) => m.looser), ...(counted(was) === 0 && counted(now) > 0 ? { first: true as const } : {}) };
 };
 
 const textAt = async (git: Git, repo: string, ref: string): Promise<string | null> => valueOr(await git(repo, ['show', `${ref}:${DECLARATION}`]), null);
@@ -104,24 +100,9 @@ export const movedBetween = async (git: Git, repo: string, from: string, to: str
   return moved.tighter.length + moved.looser.length === 0 ? null : moved;
 };
 
-/** Which way a branch moved it since it forked from the checkout's branch: what its merge would carry in. */
-export const movedBy = async (git: Git, repo: string, branch: string): Promise<Ratchet | null> => {
-  const fork = await git(repo, ['merge-base', 'HEAD', branch]);
-  return fork.ok ? movedBetween(git, repo, fork.value.trim(), branch) : null;
-};
-
-/** Whether a merge must keep your file: anything but tighter. */
-export const loosens = (moved: Ratchet | null): boolean => moved !== null && moved.looser.length > 0;
-
 /** The declaration `from` holds, put back into what is about to be committed in `cwd` — or taken out where `from`
  *  had none. */
 export const putBack = async (git: Git, cwd: string, from: string): Promise<Result<string, string>> => {
   const had = await git(cwd, ['cat-file', '-e', `${from}:${DECLARATION}`]);
   return had.ok ? git(cwd, ['checkout', from, '--', DECLARATION]) : git(cwd, ['rm', '-q', '-f', '--', DECLARATION]);
-};
-
-/** The merge line's word on it: what tightened, or that yours was kept and what the worker's would have done. */
-export const declaredLine = (moved: Ratchet | null): string => {
-  if (moved === null) return '';
-  return loosens(moved) ? `kept your ${DECLARATION} — the worker's version ${moved.looser.join(', ')}; a card asks whether to take it` : `${DECLARATION} tightened: ${moved.tighter.join(', ')}`;
 };

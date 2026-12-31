@@ -20,7 +20,7 @@ import { toolHome } from '../core/paths.js';
 import { readyTask } from './task-fixture.js';
 import { transcriptLines } from '../ui/conversation.js';
 import { initial, reduce } from '../ui/state.js';
-import { repoChecks, type Check } from './verify.js';
+import { OWN_REFUSED, repoChecks, type Check } from './verify.js';
 import * as verifier from './verify.js';
 import { insideJail, onHost } from '../workers/jail-fixture.js';
 import { osShuts } from '../workers/jail-net-fixture.js';
@@ -36,6 +36,12 @@ import { restoreTaskCompletion } from './task-completion.js';
 it('says once what the checks’ packages were, where they may not be the ones the lockfile names', () => {
   const packages = 'a clean install failed';
   expect(checksLine([{ name: 'test', ok: true, evidence: '', packages }, { name: 'lint', ok: true, evidence: '', packages }])).toBe('test ✓ · lint ✓ · a clean install failed');
+});
+
+// A goal's card is where an earlier part's check meets the later parts' work: noted, it still names what went red.
+it('keeps the words of a task’s own red check noted where nothing gates the project, and only of that one', () => {
+  const own: Check = { name: OWN_REFUSED, ok: true, warning: true, evidence: 'e2e: 1 failed' }, other: Check = { name: 'test files', ok: true, warning: true, evidence: 'lost cases' };
+  expect(checksLine([own, other])).toBe(`${OWN_REFUSED} ⚠ (e2e: 1 failed) · test files ✓`);
 });
 
 it('names the failing file, test and assertion before counts on task and goal checks', () => {
