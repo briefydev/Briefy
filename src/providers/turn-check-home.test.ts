@@ -25,8 +25,14 @@ const TOOL_HOMES = (): readonly string[] => [join(toolHome(), 'cargo'), join(too
 /** A turn that edits a file, its check red now and green on the files it began with: the cache each run was given. */
 const caches = async (launch: Launch | undefined): Promise<{ readonly due: string | null; readonly given: readonly (string | undefined)[] }> => {
   const cwd = await tempRepo(), bus = createBus(), given: (string | undefined)[] = [];
-  const checking: Checking = { run: (_cwd, _c, on) => { given.push(on.cache); return Promise.resolve(on.tree === undefined ? RED : { ok: true, output: '' }); }, files: CHECKING.files };
+  let read: Promise<unknown> = Promise.resolve();
+  const files: Checking['files'] = (at) => { const tree = CHECKING.files(at); read = tree; return tree; };
+  const checking: Checking = { run: (_cwd, _c, on) => { given.push(on.cache); return Promise.resolve(on.tree === undefined ? RED : { ok: true, output: '' }); }, files };
   const check = turnCheck({ bus, turnId: 't1', cwd, checks: Promise.resolve([CHECK]), launch }, checking);
+  // The files the turn began with are read before its first call, as a real turn's are while the model answers: a call
+  // heard during that read voids it (`turnCheck` `taken`), and no run on the files before would follow.
+  await setImmediate();
+  await read;
   await setImmediate();
   bus.emit({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'edit', input: { path: 'src/main.rs' } });
   await writeFile(join(cwd, 'main.rs'), 'fn main() {}\n');
