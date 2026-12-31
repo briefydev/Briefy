@@ -1,10 +1,12 @@
 // `/chats`'s two daemon calls (`ui/chats-box.ts`): the list read when the dialog opens and again for older chats, and
-// going on with a chat. The box says a call is under way, so a second Enter asks nothing; a refusal stays in it in the
-// daemon's own words, and an answer that lands after the box closed changes nothing.
+// going on with a chat. The box says a call is under way, so a second Enter asks nothing. A list that lands after the box
+// closed changes nothing; the answer to going on with a chat is said either way, and a refusal stays in the box where
+// one is still open.
 import { chatListResult } from '../core/rpc-chats.js';
 import { CHATS_OPENING, CHATS_PAGE, firstAt, type ChatsAsk, type ChatsBox } from '../ui/chats-box.js';
 import type { Result } from '../core/result.js';
 import type { Session } from './session.js';
+import { FAILED, type Tell } from '../ui/live.js';
 
 /** The box with nothing under way and no refusal, `extra` laid over it. */
 const settled = (box: ChatsBox, extra: Partial<ChatsBox>): ChatsBox => ({ list: box.list, limit: box.limit, at: box.at, ...extra });
@@ -30,19 +32,20 @@ export const openChats = (s: Session, changed: () => void): true => {
   return true;
 };
 
-/** Going on with a chat: the box closes and the daemon's reply is said, or the refusal stays in the box. */
-const opened = (s: Session, o: { readonly say: (text: string) => void; readonly changed: () => void }, r: Result<unknown, string>): void => {
+/** Going on with a chat: the box closes and the daemon's reply is said, closed meanwhile or not, since the chat moved
+ *  either way; a refusal stays in the box, or is said where Esc closed it. */
+const opened = (s: Session, o: { readonly say: Tell; readonly changed: () => void }, r: Result<unknown, string>): void => {
   const box = open(s);
-  if (box === null) return;
   if (r.ok) {
-    s.patch({ chats: null });
+    if (box !== null) s.patch({ chats: null });
     if (typeof r.value === 'string') o.say(r.value);
-  } else s.patch({ chats: settled(box, { refused: r.error }) });
+  } else if (box === null) o.say(r.error, '', FAILED);
+  else s.patch({ chats: settled(box, { refused: r.error }) });
   o.changed();
 };
 
 /** A key's ask: older chats, or another chat gone on with. The box is marked busy first, so the next Enter waits. */
-export const chatsAsked = (s: Session, o: { readonly say: (text: string) => void; readonly changed: () => void }, ask: ChatsAsk): void => {
+export const chatsAsked = (s: Session, o: { readonly say: Tell; readonly changed: () => void }, ask: ChatsAsk): void => {
   const box = open(s);
   if (box === null || box.busy === true) return;
   s.patch({ chats: { ...box, busy: true } });

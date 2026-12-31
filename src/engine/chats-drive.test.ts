@@ -16,10 +16,14 @@ const listed = (params: unknown): unknown => {
 };
 const answer = (m: string, p: unknown): unknown => (m === 'chat.list' ? listed(p) : m === 'chat.open' ? 'Back in “why does the upload test hang?”.' : null);
 const screen = (m: Mounted): string => m.frame().join('\n');
+/** The dialog is closed. */
+const shut = (m: Mounted): void => {
+  expect(m.app.state().ui.chats ?? null).toBeNull();
+};
 const barRow = (m: Mounted): string => m.frame().find((r) => /❯ \d+\./u.test(r)) ?? '';
 
-const opened = async (o: { readonly refuse?: (method: string) => string | null } = {}): Promise<Mounted> => {
-  const m = mount({ answer, ...(o.refuse === undefined ? {} : { refuse: o.refuse }) });
+const opened = async (o: { readonly refuse?: (method: string) => string | null; readonly answer?: (method: string, params: unknown) => unknown } = {}): Promise<Mounted> => {
+  const m = mount({ answer: o.answer ?? answer, ...(o.refuse === undefined ? {} : { refuse: o.refuse }) });
   typeLine(m, '/chats');
   await settle();
   return m;
@@ -34,7 +38,7 @@ describe('/chats', () => {
     m.term.feed('\r');
     await settle();
     expect(askedFor(m, 'chat.open')).toEqual([{ id: 2 }]);
-    expect(m.app.state().ui.chats ?? null).toBeNull();
+    shut(m);
     expect(screen(m)).toContain('Back in “why does the upload test hang?”.');
     m.term.feed('next');
     m.app.flush();
@@ -46,12 +50,12 @@ describe('/chats', () => {
     m.term.feed(`${ESC}[A`);
     m.term.feed('\r');
     await settle();
-    expect(m.app.state().ui.chats ?? null).toBeNull();
+    shut(m);
     typeLine(m, '/chats');
     await settle();
     m.term.feed(ESC);
     await settle();
-    expect(m.app.state().ui.chats ?? null).toBeNull();
+    shut(m);
     expect(askedFor(m, 'chat.open')).toEqual([]);
   });
 
@@ -74,6 +78,20 @@ describe('/chats', () => {
     clickOn(m, 'rename the flags');
     await settle();
     expect(askedFor(m, 'chat.open')).toEqual([{ id: 3 }]);
+  });
+
+  it('says what the switch did when Esc closed the dialog before the daemon answered, and the dialog stays shut', async () => {
+    let land: (said: unknown) => void = () => undefined;
+    const held = new Promise<unknown>((r) => { land = r; });
+    const m = await opened({ answer: (method, p) => (method === 'chat.open' ? held : answer(method, p)) });
+    m.term.feed('\r');
+    m.term.feed(ESC);
+    await settle();
+    shut(m);
+    land('Back in “why does the upload test hang?”. The answer that was running stopped; what it said stays in the chat you left.');
+    await settle();
+    expect(screen(m)).toContain('The answer that was running stopped');
+    shut(m);
   });
 
   it('keeps a refusal in the dialog in the daemon’s own words', async () => {

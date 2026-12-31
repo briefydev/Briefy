@@ -4,6 +4,7 @@
 import type { ChatList, ChatRow } from '../core/rpc-chats.js';
 import { wrapPlain } from './markdown.js';
 import { widthOf, type Cell } from './paint/model.js';
+import { clipWords } from './paint/lay.js';
 import { about, ABOUT_INDENT, BLANK, indented, OPTION_INDENT, options, type Key, type Option } from './screens/dialog.js';
 import type { Modal } from './screens/cockpit.js';
 import { OPTION_DIGITS } from './keys.js';
@@ -69,14 +70,10 @@ export const whenWords = (at: number, now: number): string => {
 
 /** How many lines a row's first line may take in the list: a long one cannot fill the dialog. */
 const ROW_LINES = 2;
-const ELLIPSIS = '…';
-/** The row's words cut to `ROW_LINES` lines of `room`, with `…` where cut. */
+/** The row's words cut to `ROW_LINES` lines of `room`, the last cut by its width in cells with `…`. */
 const cutTo = (text: string, room: number): string => {
   const lines = wrapPlain(text, room);
-  if (lines.length <= ROW_LINES) return text;
-  const kept = lines.slice(0, ROW_LINES);
-  const last = (kept.pop() ?? '').slice(0, Math.max(0, room - widthOf(ELLIPSIS))).trimEnd();
-  return [...kept, `${last}${ELLIPSIS}`].join(' ');
+  return lines.length <= ROW_LINES ? text : [...lines.slice(0, ROW_LINES - 1), clipWords(lines.slice(ROW_LINES - 1).join(' '), room)].join(' ');
 };
 
 /** One chat as a row: its first line, the time at the right, and who sent the line where it was not this composer. */

@@ -14,6 +14,7 @@ import { reduceTranscript } from '../ui/transcript.js';
 import type { ApplyInput } from '../ui/commands.js';
 import type { Client, There } from '../ui/client.js';
 import type { Reviewer } from '../ui/review-actions.js';
+import type { Tell } from '../ui/live.js';
 import type { Role } from '../core/roles.js';
 import { handedThere, type Handed, type Program } from '../ui/handover.js';
 import type { Session } from './session.js';
@@ -54,7 +55,7 @@ export type ViewDeps = {
   readonly io: Handed;
   /** Bytes to the terminal: the clipboard sequence a copy sends (T18 row 7). */
   readonly write: (bytes: string) => void;
-  readonly say: (text: string) => void;
+  readonly say: Tell;
   readonly pick: (index: number, role: Role) => Promise<void>;
   readonly reviewer: Reviewer;
   readonly update: (f: (e: Editor) => Editor) => void;

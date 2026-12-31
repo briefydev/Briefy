@@ -160,9 +160,9 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   /** The mode dial is open. ⇧⇥ opens it and moves through it; Esc or Enter closes it (§4a P4). A dial that
    *  changes the mode without showing what the other three do is a keystroke, not a control. */
   readonly dial: boolean;
+  readonly chats?: import('./chats-box.js').ChatsBox | null; /** `/chats`: the folder's chats to go on with one (`chats-box.ts`). */
   /** The card of what an agent has left — its context and its plan's windows (task row 115): a click on the bar's gauge
    *  opens it on the task the bar was about (null: the chat's own model), Esc closes it. Absent or null is closed. */
-  readonly chats?: import('./chats-box.js').ChatsBox | null; /** `/chats`: the folder's chats to go on with one (`chats-box.ts`). */
   readonly usage?: { readonly taskId: string | null; /** The page it is on; absent, the card itself. */ readonly page?: 'details' | 'workers' | 'chat'; /** This chat's every call is counted, once, not its newest at each turn. */ readonly all?: true; /** `s` was pressed: ↵ asks for the full status. */ readonly status?: true } | null;
   /** What is open over the panes: a view an **event** built — `/why` (S3), a gate that refused (S2), a plan card
    *  (S6) — or one a **command** asked for (pass 4 §2: `/report`, `/memory`, `/checks`). Esc closes it. */
