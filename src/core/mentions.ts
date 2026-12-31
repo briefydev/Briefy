@@ -46,12 +46,12 @@ export const mentioned = async (line: string, at: number, cwd: string, spend: ()
   return null;
 };
 
-/** Every picture file a line mentions, each once, in the order it first comes. */
-export const mentionedFiles = async (line: string, cwd: string): Promise<readonly string[]> => {
-  const found: string[] = [], spend = lookups(MAX_LOOKUPS);
+/** Every picture file a line mentions, each once, in the order it first comes: where it is, and how the line spells it. */
+export const mentionedFiles = async (line: string, cwd: string): Promise<readonly { readonly path: string; readonly spelled: string }[]> => {
+  const found: { readonly path: string; readonly spelled: string }[] = [], spend = lookups(MAX_LOOKUPS);
   for (let at = line.indexOf('@'); at !== -1; at = line.indexOf('@', at + 1)) {
     const one = startsWord(line, at) ? await mentioned(line, at, cwd, spend) : null;
-    if (one !== null && !found.includes(one.path)) found.push(one.path);
+    if (one !== null && !found.some((f) => f.path === one.path)) found.push({ path: one.path, spelled: line.slice(at + 1, one.end) });
   }
   return found;
 };

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +6,14 @@ import { freshStore } from '../harness/fixture.js';
 import { lineOn, type Origin } from '../memory/work-origin.js';
 import { unnamedPictures } from '../memory/task-pictures.js';
 import { paths } from '../core/paths.js';
+import { mentionsFor } from '../ui/drop.js';
+
+// The composer spells a drop under home `~/…` (`ui/drop.ts`): home here is the one Briefy's own test home sits in.
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>();
+  const { dirname: up } = await import('node:path');
+  return { ...os, homedir: (): string => up(process.env['BRIEFY_HOME'] ?? os.homedir()) };
+});
 import { gitIn, headSha, tempDir, tempRepo } from './fixture.js';
 import { stillPng as png } from './picture-fixture.js';
 import { picturesFor } from './pictures.js';
@@ -25,6 +33,15 @@ const filed = (text: string, by?: 'typed' | 'phone') => {
   return { store, id: id.value };
 };
 const read = async (text: string, by?: 'typed' | 'phone') => { const { store, id } = filed(text, by); return picturesFor(store, id)(); };
+
+/** What each of a goal's parts, filed with these briefs, is shown. */
+const partsShown = async (store: ReturnType<typeof freshStore>, goal: string, briefs: readonly string[]): Promise<readonly (readonly string[])[]> =>
+  Promise.all(briefs.map(async (brief) => {
+    const id = store.addTaskFrom({ kind: 'goal', ref: goal }, brief, 'implement');
+    if (!id.ok) throw id.error;
+    store.updateTask(id.value, { goalId: goal });
+    return (await picturesFor(store, id.value)()).pictures.map((p) => p.shown);
+  }));
 
 describe('the pictures a worker is shown', () => {
   it.each(['typed', 'phone'] as const)('reads a drop a %s line mentions as the picture it is', async (by) => {
@@ -88,9 +105,25 @@ describe('the pictures a worker is shown', () => {
     const goal = store.addGoalFrom(lineOn(TYPED, { id: 'turn-1', text: `build it like @${a} and @${b}`, by: 'typed' }), 'build it');
     if (!goal.ok) throw goal.error;
     const briefs = [`make the header as in ${a}`, 'write the tests'];
-    const parts = briefs.map((brief) => { const id = store.addTaskFrom({ kind: 'goal', ref: goal.value }, brief, 'implement'); if (!id.ok) throw id.error; store.updateTask(id.value, { goalId: goal.value }); return id.value; });
-    const shown = await Promise.all(parts.map(async (id) => (await picturesFor(store, id)()).pictures.map((p) => p.shown)));
+    const shown = await partsShown(store, goal.value, briefs);
     expect([shown, await unnamedPictures(store, goal.value, briefs)]).toEqual([[[a], []], [b]]);
+  });
+
+  it('matches a part by the line’s own spelling of a drop, and says the picture by it', async () => {
+    const store = freshStore(), a = dropped(png(20, 20, 4)), b = dropped(png(20, 20, 5));
+    const [spelledA = '', spelledB = ''] = [a, b].map((p) => mentionsFor([p], '').trim().slice(1));
+    expect(spelledA.startsWith('~/')).toBe(true);
+    const goal = store.addGoalFrom(lineOn(TYPED, { id: 'turn-1', text: `build it like ${mentionsFor([a, b], '')}`, by: 'typed' }), 'build it');
+    if (!goal.ok) throw goal.error;
+    const briefs = [`make the header as in ${spelledA}`, `make the footer as in ${b}`];
+    const shown = await partsShown(store, goal.value, briefs);
+    expect([shown, await unnamedPictures(store, goal.value, briefs)]).toEqual([[[spelledA], [spelledB]], []]);
+  });
+
+  it('takes a relative mention for a file of the repo, never a drop', async () => {
+    const name = `${randomUUID()}.png`;
+    dropped(png(20, 20), name);
+    expect(await read(`see @${name}`, 'typed')).toEqual({ pictures: [], asFiles: [] });
   });
 
   it('shows a review the pictures of the task it reviews', async () => {

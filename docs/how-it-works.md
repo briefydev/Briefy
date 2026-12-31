@@ -267,7 +267,7 @@ line's words. Only a line you sent counts: one you typed at Briefy's own compose
 the line's own connection says. A line from Slack, Telegram, a program or an issue, and a turn Briefy wakes the chat
 for, gives none, whatever paths its words name. A line kept before Briefy recorded who sent it gives none either.
 
-Which files: in a project Briefy made for the line, each copy as its commit holds it, so a later change in the checkout
+Which files: in a project Briefy made, each copy as its commit holds it, so a later change in the checkout
 is not read; in a repo you made yourself, a picture Briefy itself kept in its drops (a phone's picture, a pasted
 screenshot) that the line mentions. A Finder file dropped from elsewhere into your own repo stays a path in the text:
 the worker reads it where it is. A goal's part gets the goal's pictures that its own brief names by path; one that no

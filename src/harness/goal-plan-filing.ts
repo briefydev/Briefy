@@ -5,7 +5,7 @@ import { briefOf, plannedFiles, type Plan, type Planned } from '../core/goal.js'
 import type { PendingEvent, Stamped } from '../core/events.js';
 import { acceptedGoalParts, goalPartEvents, partsOrRows, saveGoalParts } from '../memory/goal-parts.js';
 import { taskIn, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
-import { goalParent } from '../memory/goal-requirements.js'; import { unnamedPictures } from '../memory/task-pictures.js';
+import { goalParent } from '../memory/goal-requirements.js'; import { unnamedPictures } from '../memory/task-pictures.js'; import { log } from '../core/log.js';
 import { filedAs } from '../memory/work-origin.js';
 import type { GoalsOptions } from './goals.js';
 import { bindFiledParent, planRequest } from './accounting-parent.js';
@@ -135,7 +135,7 @@ export const filePlanTasks = (o: PlanFiling, goalId: string | null, plan: Plan):
     return ids;
   }), (ids) => {
     plan.tasks.forEach((task, index) => { pin(o, ids[index] ?? '', task); });
-    for (const event of notices) o.bus.inject(event); if (goalId !== null && o.continuedFrom === undefined) void unnamedPictures(o.store, goalId, plan.tasks.map(briefFor)).then((unnamed) => { for (const source of unnamed) o.bus.emit({ type: 'goal.input-warning', goalId, source, reason: 'no part of the plan names it', unseen: 'picture' }); });
+    for (const event of notices) o.bus.inject(event); if (goalId !== null && o.continuedFrom === undefined) void unnamedPictures(o.store, goalId, plan.tasks.map(briefFor)).then((unnamed) => { for (const source of unnamed) o.bus.emit({ type: 'goal.input-warning', goalId, source, reason: 'no part of the plan names it', unseen: 'picture' }); }).catch((e: unknown) => { log(`goal ${goalId}: its pictures could not be read: ${e instanceof Error ? e.message : String(e)}`); });
   });
   return saved.ok ? ok(saved.value) : err(saved.error.message);
 };
