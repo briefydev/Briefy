@@ -177,12 +177,14 @@ describe('the addendum, section A', () => {
     const live = text(streaming(answer)).split('\n');
     expect(live).toEqual(['❯ compare them', '', '⏺ Two options.', '', ...steps.map((step) => `  ${step}`), '  why ▸']);
     const settled = ended(answer);
-    // Its end adds only how long it is (T62 row 3): more rows than the dock shows at rest.
-    expect(text(settled).split('\n')).toEqual([...live, '  26 lines — scroll up for the start']);
+    // Its end adds the line it ends on, after the fold (`screens/streamed.ts writtenFold`), and how long it is (T62 row
+    // 3): the rows it draws, more than the dock shows at rest. The rows shown live stay as they were, in order.
+    const ending = ['', '  The second is cheaper.'];
+    expect(text(settled).split('\n')).toEqual([...live, ...ending, '  28 lines — scroll up for the start']);
     // The first-time walk, 2026-11-28: on the Briefy tab the dock is the whole work area, the whole answer was in view,
     // and `22 lines` stood under it saying nothing. Measured against the dock as it stands, it says only what is so.
-    expect(text(settled, { room: 40 }).split('\n')).toEqual(live);
-    expect(text(settled, { room: 25 }).split('\n')).toEqual([...live, '  26 lines — scroll up for the start']);
+    expect(text(settled, { room: 40 }).split('\n')).toEqual([...live, ...ending]);
+    expect(text(settled, { room: 25 }).split('\n')).toEqual([...live, ...ending, '  28 lines — scroll up for the start']);
     // Opened, the rest is under the fold, the table whole.
     const opened = text(settled, { folds: { 'front:why:t9': true } }).split('\n');
     expect(opened.slice(27, 29)).toEqual(['  why ▾', '']);

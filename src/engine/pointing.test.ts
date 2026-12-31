@@ -591,14 +591,17 @@ describe('a press on a row of the dock’s own conversation (T19 rows 6–7)', (
 
   it('`why ▸` opens the rest of the answer under it, keyed as the front’s fold, and shuts it again', () => {
     const { s, frame, rowOf, click } = onDock();
-    expect(frame().some((r) => r.includes('const r = await fn(req)'))).toBe(false);
+    // The list is folded; the code the answer ends on stands after the fold, shut or open (`screens/streamed.ts writtenFold`).
+    const shown = (): readonly boolean[] => ['#60 filed it', 'const r = await fn(req)'].map((text) => frame().some((r) => r.includes(text)));
+    expect(shown()).toEqual([false, true]);
     const why = rowOf('why ▸');
     click(why.x, why.y);
     expect(s.state().ui.callFolds).toEqual({ 'front:why:t1': true });
-    expect(frame().some((r) => r.includes('const r = await fn(req)'))).toBe(true);
+    expect(shown()).toEqual([true, true]);
     const open = rowOf('why ▾');
     click(open.x, open.y);
     expect(s.state().ui.callFolds).toEqual({ 'front:why:t1': false });
+    expect(shown()).toEqual([false, true]);
   });
 
   it('a code block’s caption copies its lines; a task id selects the task', () => {
