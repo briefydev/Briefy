@@ -68,13 +68,40 @@ const handled = async (merged?: string): Promise<{ readonly r: Ready; readonly b
   return { r, bus };
 };
 
+/** `file` written with `text` in `dir`, and committed there as `message`. */
+const committed = (dir: string, [file, text]: readonly [string, string], message: string): void => {
+  writeFileSync(join(dir, file), text);
+  git(dir, ['add', file]);
+  git(dir, ['commit', '-q', '-m', message]);
+};
+const YOURS = ['yours.txt', 'yours\n'] as const, OLD = ['OLD.md', 'old\n'] as const;
+
+/** The sweep run over `r`, which leaves its row as it was and says no merge; the bus it ran on, recorded. */
+const sweptAlone = async (r: Ready, state = 'done'): Promise<ReturnType<typeof recording>> => {
+  const heard = recording(r.store);
+  expect((await sweptOnto({ store: r.store, bus: heard.bus, repo: r.repo }, '')).ok).toBe(true);
+  expect([board(r.store, r.id)?.state, heard.seen.filter((e) => e.type === 'task.merged')]).toEqual([state, []]);
+  return heard;
+};
+
 /** A finished task cherry-picked by hand onto your branch after it moved: the work is there under commits of main's own. */
 const pickedOntoMain = async (): Promise<Ready> => {
   const r = await readyTask();
-  writeFileSync(join(r.repo, 'yours.txt'), 'yours\n');
-  git(r.repo, ['add', 'yours.txt']);
-  git(r.repo, ['commit', '-q', '-m', 'your branch moved']);
+  committed(r.repo, YOURS, 'your branch moved');
   git(r.repo, ['cherry-pick', branchOf(r)]);
+  return r;
+};
+
+/** A finished task of two commits with a file of the base deleted, its net change squashed by hand onto your branch after
+ *  that moved; `then` is what your branch does after. */
+const squashedOntoMain = async (then: (repo: string) => void = () => undefined): Promise<Ready> => {
+  const r = await readyTask({ before: (repo) => { committed(repo, OLD, 'old'); } });
+  git(r.path, ['rm', '-q', 'OLD.md']);
+  committed(r.path, ['with space.md', 'more\n'], 'more, and old gone');
+  committed(r.repo, YOURS, 'your branch moved');
+  git(r.repo, ['merge', '-q', '--squash', branchOf(r)]);
+  git(r.repo, ['commit', '-q', '-m', 'squashed by hand']);
+  then(r.repo);
   return r;
 };
 
@@ -344,13 +371,9 @@ describe('work already in your landing branch', () => {
     const branch = branchOf(r), own = tipOf(r, branch);
     git(r.repo, ['worktree', 'remove', '--force', r.path]);
     git(r.repo, ['branch', '-q', '-D', branch]);
-    writeFileSync(join(r.repo, 'later.txt'), 'another task\n');
-    git(r.repo, ['add', 'later.txt']);
-    git(r.repo, ['commit', '-q', '-m', 'another task, landed']);
+    committed(r.repo, ['later.txt', 'another task\n'], 'another task, landed');
     git(r.repo, ['branch', branch, 'main']);
-    const { bus, seen } = recording(r.store);
-    expect((await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok).toBe(true);
-    expect([board(r.store, r.id)?.state, seen.filter((e) => e.type === 'task.merged')]).toEqual(['done', []]);
+    await sweptAlone(r);
     // Rebased since it finished, by a landing whose save was lost or by hand: the same patch, under a new name.
     git(r.repo, ['branch', '-q', '-f', branch, own]);
     git(r.repo, ['checkout', '-q', branch]);
@@ -358,7 +381,7 @@ describe('work already in your landing branch', () => {
     expect(tipOf(r, branch)).not.toBe(own);
     git(r.repo, ['checkout', '-q', 'main']);
     git(r.repo, ['merge', '-q', '--ff-only', branch]);
-    await sweptMerged(r, bus);
+    await sweptMerged(r, recording(r.store).bus);
   });
 
   it('is merged where its commit landed by hand with its lines changed, as a rebase over the lines around it changes them', async () => {
@@ -373,11 +396,9 @@ describe('work already in your landing branch', () => {
 
   it.each(['paused', 'failed'] as const)('is merged once in your branch though its row says %s, by the merged event, and left as it was while it is not', async (state) => {
     const r = await readyTask();
-    const { bus, seen } = recording(r.store);
     // A task pauses only from a run (the store's own order of states).
     expect([...(state === 'paused' ? ['queued' as const] : []), state].every((s) => r.store.updateTask(r.id, { state: s }).ok)).toBe(true);
-    expect((await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok).toBe(true);
-    expect([board(r.store, r.id)?.state, seen.filter((e) => e.type === 'task.merged')]).toEqual([state, []]);
+    const { bus, seen } = await sweptAlone(r, state);
     git(r.repo, ['merge', '-q', '--no-ff', '-m', 'merged by the chat', branchOf(r)]);
     await sweptMerged(r, bus);
     expect(seen.filter((e) => e.type === 'task.merged')).toMatchObject([{ taskId: r.id, branch: branchOf(r), into: 'main' }]);
@@ -416,6 +437,30 @@ describe('work already in your landing branch', () => {
     git(back.repo, ['revert', '--no-edit', 'HEAD']);
     // Taken back, the work is not in the tree: it is merged as any work is, its file landing again.
     expect(await refusal(back, createBus())).toBe(`merged: merged task #1 (${branchOf(back)}) into main — 1 file landed: WORK.md`);
+  });
+
+  // A squash has no commit of the work's under any name: the work's every path reading in your branch as on its own is the fact.
+  it('is merged, saying so, where your branch holds its every path as its squash left them, a file it deleted gone too', async () => {
+    const r = await squashedOntoMain();
+    const { bus, seen } = recording(r.store);
+    await sweptMerged(r, bus);
+    expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual(['squashed']);
+  });
+
+  it.each([
+    { what: 'one of its paths changed since', then: (repo: string) => { committed(repo, ['with space.md', 'yours now\n'], 'changed'); } },
+    { what: 'a file it deleted back', then: (repo: string) => { committed(repo, OLD, 'back'); } },
+    { what: 'the squash taken back', then: (repo: string) => { git(repo, ['revert', '--no-edit', 'HEAD']); } },
+  ])('is left as it is where its squash is not all there: $what', async ({ then }) => {
+    await sweptAlone(await squashedOntoMain(then));
+  });
+
+  it('is never merged by content where its net change is nothing', async () => {
+    const r = await readyTask();
+    git(r.path, ['rm', '-q', 'WORK.md']);
+    git(r.path, ['commit', '-q', '-m', 'took it back']);
+    committed(r.repo, YOURS, 'your branch moved');
+    await sweptAlone(r);
   });
 
   onHost('is merged after the turn that landed it — the chat’s shell, your own terminal', async () => {

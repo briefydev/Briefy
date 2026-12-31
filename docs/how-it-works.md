@@ -26,7 +26,11 @@ is named with why, and the rest still go back.
 
 Work you merge yourself, by hand or with the chat's own git, is marked merged after the next turn. No check runs on
 such a merge, so where the task's newest verdict holds it, the merged line carries that verdict's words as a note:
-`task #3 merged · note: accepted over red checks: test`.
+`task #3 merged · note: accepted over red checks: test`. A squash counts once every file the work changed, deletions
+included, reads in its landing branch exactly as on the work's own branch; the note then says `squashed`. Briefy closes
+a task when its work reaches the branch it lands on. If you merged it into another branch, `/into 3 release` makes that
+its landing branch and `/merge 3` then marks it merged, keeping its branch and giving back its checkout as after any
+merge.
 
 Planned work's tasks collect on its branch and wait for its checks before publishing as one pull request,
 with the merge queue on or off. For **Improve uploads** (g1), `/pr 3` is refused if **Add rate limiting** (#3)
