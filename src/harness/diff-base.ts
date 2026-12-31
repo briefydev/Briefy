@@ -1,8 +1,6 @@
-// **What a task's diff is read from** (2026-10-15): the point its branch left the branch it lands on, never the commit
-// its checkout was leased at. A resume leases the checkout again at the task's own HEAD, so a diff from the lease read
-// nothing — #202 was refused twice as "nothing was committed" with one commit of two files on its branch — and a task
-// that merged main in was charged with main's files (#203's "report omits front-state.ts, spend.ts"). The verifier,
-// the salvaged report and the timed-out leg's check all read their diff from here, through one function.
+// **What a task's diff is read from**: the point its branch left the branch it lands on, never the commit its checkout
+// was leased at, which a resume sets to the task's own HEAD. The verifier, the salvaged report and the timed-out leg's
+// check all read their diff from here.
 import { err, mapErr, mapOk, ok, type Result } from '../core/result.js';
 import { daemonGit } from '../workers/daemon-git.js';
 
@@ -44,10 +42,8 @@ const rowHolds = async (cwd: string, head: string, row: string): Promise<Result<
 export const unstamped = (row: { readonly branch?: string | null; readonly taskHash?: string }): boolean => (row.branch ?? '') === '' && row.taskHash === '';
 
 /** The base a starting task's row keeps (`tasks.ts begin`): the one it recorded when its branch was made, where the
- *  checkout's HEAD descends from it, else the lease's. A row id another repo's task held first named that repo's base
- *  (S85), a commit this checkout does not have. Where git fails the row's stays, which `diffBase` refuses in its words.
- *  A row that has cut no branch yet recorded only where it was filed or asked to start: the lease, cut for it now, is
- *  where it forked — what landed while it queued is not this task's work. */
+ *  checkout's HEAD descends from it (a reused row id may name another repo's commit), else the lease's; where git fails
+ *  the row's stays. A row with no branch yet takes the lease, cut for it now: what landed while it queued is not its. */
 export const keptBase = async (lease: { readonly worktree: { readonly path: string; readonly base: string } }, row: { readonly base?: string | null; readonly branch?: string | null } | undefined): Promise<string> => {
   const recorded = row?.base ?? '';
   if (recorded === '' || (row?.branch ?? '') === '') return lease.worktree.base;
@@ -55,12 +51,9 @@ export const keptBase = async (lease: { readonly worktree: { readonly path: stri
   return !holds.ok || holds.value ? recorded : lease.worktree.base;
 };
 
-/** **Where the work a person reads starts** (the diff pane, a review, `/diff`; 2026-10-23): the row's base — or, where
- *  the branch has since taken in newer work of the branch it lands on, the point it last took it in, so that branch's
- *  own commits are never read as the task's (as #203's check was charged with main's files). #1218 started on 10-21 and
- *  merged main on 10-23: read from its row, its pane held 1,434 files and 5 MB — two days of main beside its own move —
- *  and each read of it took the daemon 0.6–1.3 s. A fork that is the branch's own tip (its work landed whole) or no
- *  newer than the row's base (a goal's task, cut from its goal's branch) leaves the row's. */
+/** **Where the work a person reads starts** (the diff pane, a review, `/diff`): the row's base, or the point the branch
+ *  last took in newer work of the branch it lands on, so that branch's commits are never read as the task's. A fork that
+ *  is the branch's own tip (landed whole) or no newer than the row's base (a goal's task) leaves the row's. */
 export const laterFork = async (cwd: string, o: { readonly branch: string; readonly landing: string; readonly rowBase: string }): Promise<string> => {
   if (!usable(o.branch) || !usable(o.landing) || !usable(o.rowBase)) return o.rowBase;
   const fork = await forkFrom(cwd, o);

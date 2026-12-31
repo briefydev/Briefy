@@ -10,6 +10,7 @@ import { titleOf } from '../ui/work-title.js';
 import { writeBranchFile } from '../workers/own-files.js';
 import { checkoutBranch, git as repoGit } from './landed.js';
 import { placeOf } from '../core/git-host.js';
+import { daemonGit } from '../workers/daemon-git.js';
 
 /** The branch your setting lands this repo's work on: its own first, then one held everywhere. Null where none is set. */
 export const intoSet = (repo: string): string | null => settingIn('into', repo)?.value ?? null;
@@ -120,6 +121,19 @@ export const landOn = async (d: Titled, taskId: string, branch: string): Promise
     const was = row.landsOn === null || row.landsOn === want ? '' : ` — it was ${row.landsOn === '' ? 'none' : row.landsOn}`;
     return ok(`${titleOf(taskId, d.store) || 'planned work'} lands on ${want} now${was}${await alongWith(d.repo, row.base, want)}`);
   });
+};
+
+const filled = (v: string | null | undefined): v is string => v !== null && v !== undefined && v !== '';
+const COUNT_MS = 5_000; // past this, the reply goes without its count
+/** **What a resumed task goes on without**, asked once it has started from its checkpoint and only for a reply someone
+ *  reads: the commits the branch it lands on has and its branch does not, and that `/merge` joins the two. Nothing
+ *  where there are none, git cannot say in time, or the row keeps no landing. */
+export const movedSince = async (repo: string, row: TaskRow | undefined, asked: { readonly from: 'checkpoint' | 'elsewhere'; readonly by?: 'briefy' | undefined }): Promise<string> => {
+  const { id, branch, landsOn: onto } = row ?? { id: '' };
+  if (asked.from !== 'checkpoint' || asked.by === 'briefy' || !filled(branch) || !filled(onto)) return '';
+  const counted = await daemonGit(repo, ['rev-list', '--count', `refs/heads/${branch}..refs/heads/${onto}`], { timeout: COUNT_MS });
+  const n = counted.ok ? Number(counted.value) : 0;
+  return n > 0 ? ` · ${onto} has ${String(n)} commit${n === 1 ? '' : 's'} this branch does not; it goes on without them, and /merge ${id} joins the two` : '';
 };
 
 /** **What else a merge there brings** (task row 123): the work was cut from a commit; where the branch it now lands on

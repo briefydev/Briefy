@@ -4,7 +4,8 @@
 import { err, ok, type Result } from '../core/result.js';
 import { isGoalId } from '../core/goal.js';
 import { toldWords, type EventBus, type TellBy } from '../core/events.js';
-import type { Store } from '../memory/store.js';
+import { taskIn, type Store } from '../memory/store.js';
+import { movedSince } from './lands-on.js';
 import type { TaskControls } from '../tools/types.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
 import { NOT_A_PROJECT } from '../workers/worktree.js';
@@ -89,14 +90,15 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   },
   adapters: () => (workers?.ids() ?? []), notHere: () => (workers ? null : { why: noPool, installed: d.installed().map((a) => a.capability.id) }),
   ...switchDoor(workers, noPool),
-  resume: (taskId, settled = '', by, ownerResume) => {
-    if (isGoalId(taskId)) return Promise.resolve(dial.goals?.unpause(taskId) ?? err('no goal runner yet')); if (!workers) return Promise.resolve(err(noPool));
+  resume: async (taskId, settled = '', by, ownerResume) => {
+    if (isGoalId(taskId)) return dial.goals?.unpause(taskId) ?? err('no goal runner yet'); if (!workers) return err(noPool);
     // Whether the run could start at all is known now; nobody waits for the run itself.
     const allowed = resumeWithWords({ store, bus }, workers.runner.resumable(taskId), { text: settled, by, ownerResume });
-    if (!allowed.ok) return Promise.resolve(err(allowed.error));
+    if (!allowed.ok) return err(allowed.error);
     // Said to the task as a tell is, so the brief it resumes on carries them above its line (`answers.ts ownersWord`).
     const resumed = resumeOn({ runner: workers.runner, relaunch: dial.goals?.relaunch, refile: (id) => dial.review?.resumeFiled(id) ?? null }, taskId, settled);
-    return Promise.resolve(ok(dial.profile === 'plan' ? `${resumed} · ${UNDER_PLAN}` : resumed));
+    const said = `${resumed.said}${await movedSince(d.repo, taskIn(store, taskId), { from: resumed.from, by })}`;
+    return ok(dial.profile === 'plan' ? `${said} · ${UNDER_PLAN}` : said);
   },
   };
 };

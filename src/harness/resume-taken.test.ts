@@ -140,8 +140,10 @@ describe('a resume taken (row 41)', () => {
   it('is work about to start on the row and on the bus from that moment, not from its worker’s start', async () => {
     for (const how of ['paused', 'stranded'] as const) {
       const { b, seen, over } = await stopped(how);
+      // The run is asked for before anything the reply adds is read from git.
+      const asked = b.runner === null ? null : vi.spyOn(b.runner, 'resume');
       const taken = b.tasks.resume('1');
-      expect(rowOf(b, '1')).toMatchObject({ state: 'queued', lastAction: '' });
+      expect([rowOf(b, '1'), asked?.mock.calls.length]).toMatchObject([{ state: 'queued', lastAction: '' }, 1]);
       expect(seen.flatMap((e) => (e.type === 'task.resumed' ? [e.taskId] : []))).toEqual(['1']);
       expect(seen.some((e) => e.type === 'task.started')).toBe(false);
       expect((await taken).ok).toBe(true);

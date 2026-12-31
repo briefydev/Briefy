@@ -502,6 +502,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   or on its branch.
 - **Any stopped task goes on.** When #3's checks refuse its report, or it stops on a conflict in its own brief,
   `/resume 3` sends it back with what stopped it, and `/resume 3 <what holds>` with your words. Its attempts start over.
+  It goes on from its own branch, never rebased; where the branch it lands on has commits its branch does not, the reply
+  says how many, and `/merge 3` joins the two.
   Asked in the chat, a resume carries your words only where the chat passes whole lines you typed, as you typed them;
   any other wording is Briefy's.
 
