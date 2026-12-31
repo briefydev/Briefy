@@ -1660,11 +1660,10 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await provider.close();
   });
 
-  /** The turn of the CLI's own that is open, stopped: a bare interrupt, answered with `receipt`, and the result it ends on. */
-  const stopsOwn = async ({ run, stops }: Awaited<ReturnType<typeof namingChat>>, receipt: Record<string, unknown> = {}): Promise<void> => {
+  /** The turn of the CLI's own that is open, stopped: a bare interrupt, which the stand-in answers, and the result it ends on. */
+  const stopsOwn = async ({ run, stops }: Awaited<ReturnType<typeof namingChat>>): Promise<void> => {
     expect(stops[0]?.()).toBe(true);
-    const stop = z.object({ request_id: z.string(), request: z.object({ subtype: z.literal('interrupt') }).strict() }).parse(await binaryWrite(run, 'control_request'));
-    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: stop.request_id, response: receipt } });
+    z.object({ request: z.object({ subtype: z.literal('interrupt') }).strict() }).parse(await binaryWrite(run, 'control_request'));
     run.emit({ ...chatResult(''), subtype: 'error_during_execution', is_error: true, result_index: 1 });
   };
   it('opens a turn the CLI started on its own on its first words, stops it while it is at work, and says no failure for it', async () => {
@@ -1717,7 +1716,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const next = binaryEvents(provider.stream(asked('auto', 'and the folder')));
     const line = z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid;
     // A stop with no cancel_queued: the CLI keeps the line queued.
-    await stopsOwn(chat, { still_queued: [line] });
+    await stopsOwn(chat);
     begins(run, line);
     run.emit(binaryDelta('Done.'));
     run.emit({ ...chatResult('Done.'), result_index: 2 });
