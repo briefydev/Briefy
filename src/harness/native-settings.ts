@@ -13,8 +13,8 @@ const routes = (c: Config, o: { readonly enabled: boolean }): Partial<Config> =>
   roles: Object.fromEntries(Object.entries(c.roles).map(([repo, roles]) => [repo, Object.fromEntries(Object.entries(roles).map(([role, id]) => [role, route(id, o)]))])),
 });
 
-const loginCommand = async (): Promise<Result<string, string>> => mapOk(await nativeSignIn(), ({ command, args }) => [command, ...args].map(quoted).join(' '));
-export const nativeLoginCommand = async (): Promise<string> => orError(await loginCommand());
+const loginCommand = async (o: { readonly create?: boolean } = {}): Promise<Result<string, string>> => mapOk(await nativeSignIn(o), ({ command, args }) => [command, ...args].map(quoted).join(' '));
+export const nativeLoginCommand = async (): Promise<string> => orError(await loginCommand({ create: false }));
 
 const status = async (current: Config['nativeCodex']): Promise<string> => `Own Codex login: ${current.enabled ? 'enabled' : 'off'} · optional weekly stop ${current.stopAt === null ? 'off' : `${String(current.stopAt)}%`}\nSign in once for Briefy; your own Codex login stays separate.\n${await nativeLoginCommand()}\n/codex-login native | sharing · /codex-login stop off|<percent> · /codex-login keep-going`;
 
