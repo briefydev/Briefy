@@ -10,6 +10,7 @@ import { askedElsewhere, type OwnDecided } from './own.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
+import { namesOf } from '../core/snap-kept.js';
 import { coversPushes } from './hard-limit.js';
 import { forcedSaid, mayLast, pushNamed, spends, type Named } from './named-push.js';
 import type { Push } from './push-ask.js';
@@ -69,9 +70,10 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
       if (onlyLooks(call.command, { cwd: call.from ?? ctx.cwd })) return false;
       const snap = await takeSnap(await projectAt(ctx.cwd, call.from));
       if (snap.ok) snaps.set(id, { snap: snap.value, command: call.command });
-      else if (!unkept.has(snap.error)) {
-        unkept.add(snap.error);
-        ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind: 'no copy', text: `^Z cannot put back what this chat’s commands change here: ${snap.error}. the CLI’s own check still decides each one.` });
+      const text = snap.ok ? (snap.value.unkept.length === 0 ? null : `^Z cannot put back ${namesOf(snap.value.unkept)} here: no copy was kept.`) : `^Z cannot put back what this chat’s commands change here: ${snap.error}. the CLI’s own check still decides each one.`;
+      if (text !== null && !unkept.has(text)) {
+        unkept.add(text);
+        ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind: 'no copy', text });
       }
       return false;
     },

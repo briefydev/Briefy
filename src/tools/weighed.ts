@@ -6,7 +6,7 @@ import { typedHere } from '../core/relay.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { inForce } from '../harness/shadow.js';
 import { plainlyLooks } from '../harness/modes.js';
-import { takeSnap, type Snap } from '../harness/snapshot.js';
+import { takeSnap, uncopiedWhy, type Snap } from '../harness/snapshot.js';
 import { turnScratch } from '../harness/turn-scratch.js';
 import type { OwnCall } from '../providers/types.js';
 import { describePermission } from '../workers/describe.js';
@@ -40,9 +40,9 @@ export const weighed = async (call: Command, ctx: ToolContext, kept?: Snap): Pro
   if (limit !== null) return { why: limit, snap: null };
   if (onlyLooks(command, ctx)) return { why: null, snap: null };
   if (dial === null) return { why: '', snap: null };
-  if (kept !== undefined) return { why: null, snap: kept };
+  if (kept !== undefined) return { why: uncopiedWhy(kept), snap: kept };
   const snap = await takeSnap(ctx.cwd);
-  return snap.ok ? { why: null, snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
+  return snap.ok ? { why: uncopiedWhy(snap.value), snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
 };
 
 /** The project a line run in `from` works on, kept where that line may run a model, once it has its yes: `^Z` takes back what that model edits. */

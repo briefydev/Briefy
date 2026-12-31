@@ -1,16 +1,51 @@
 // The undo snapshot a line takes instead of a card (the review of #568): `^Z` never writes through a link, never takes
 // the person's later work, keeps git-ignored files but not folders git ignores whole, never half restores, and its
 // copies are swept a day on.
-import { describe, expect, it } from 'vitest';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Stamped } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import { fixtureRepo, tempDir } from '../workers/fixture.js';
-import { EDITS, putProjectBack, settleSnap, takeSnap } from './snapshot.js';
+import { putProjectBack, settleSnap, takeSnap, uncopiedWhy, type Snap } from './snapshot.js';
+import { EDITS } from '../core/snap-kept.js';
 import { recording } from './fixture.js';
 
+/** The disk as a test sets it: where `clones` is set, a forced clone is that, but of the sources `fails` names, which
+ *  it refuses after writing part of the file; `cuts` names those any other copy stops halfway on. `removed`: every
+ *  path removed. */
+const disk = vi.hoisted(() => {
+  const fails: (src: string) => boolean = () => false, removed: string[] = [];
+  return { clones: false, fails, cuts: fails, removed };
+});
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  /** A clone costs no bytes: a large file's stands as an empty one, as only its size is read here. */
+  const clone = async (src: string, dest: string): Promise<void> => ((await fs.lstat(src)).size > 1_048_576 ? fs.writeFile(dest, '') : fs.copyFile(src, dest));
+  const copyFile = async (src: string, dest: string, mode?: number): Promise<void> => {
+    const forced = mode !== undefined && (mode & constants.COPYFILE_FICLONE_FORCE) === constants.COPYFILE_FICLONE_FORCE;
+    if (!forced && !disk.cuts(src)) return fs.copyFile(src, dest, mode);
+    if (disk.clones && !disk.fails(src)) return clone(src, dest);
+    await fs.writeFile(dest, 'half');
+    throw new Error('the disk does not clone this file');
+  };
+  const rm: typeof fs.rm = async (path, options) => {
+    disk.removed.push(String(path));
+    return fs.rm(path, options);
+  };
+  return { ...fs, copyFile, rm };
+});
+afterEach(() => { Object.assign(disk, { clones: false, fails: () => false, cuts: () => false, removed: [] }); });
+
 const folder = async (): Promise<string> => realpathSync(await tempDir());
+const MIB = 1_048_576;
+/** A file of `mib` MiB that holds no blocks: its size is all a snapshot reads of it. */
+const sparse = (path: string, mib: number): void => { writeFileSync(path, ''); truncateSync(path, mib * MIB); };
+const kept = async (dir: string): Promise<Snap> => {
+  const snap = await takeSnap(dir);
+  if (!snap.ok) throw new Error(snap.error);
+  return snap.value;
+};
 
 /** `dir` kept, changed as the line `ran`, settled, changed as the person did `later`, and taken back by `^Z`. */
 const backAfter = async (dir: string, ran: () => void, later: () => void = () => undefined): Promise<{ readonly said: string; readonly events: readonly Stamped[] }> => {
@@ -84,5 +119,83 @@ describe('an undo snapshot put back', () => {
     const { events } = await backAfter(dir, () => { writeFileSync(join(dir, 'a.txt'), 'b'); });
     const id = events.find((e) => e.type === 'chat.ran');
     expect([existsSync(old), existsSync(join(paths.home, EDITS, id?.type === 'chat.ran' ? id.id : 'x'))]).toEqual([false, false]);
+  });
+});
+
+describe('an undo snapshot of a folder with a large file', () => {
+  it('copies a file the disk will not clone, names one past the cap of whole copies, and ^Z puts back the rest', async () => {
+    Object.assign(disk, { clones: true, fails: (src: string) => src.endsWith('notes.txt') || src.endsWith('film.mov') });
+    const dir = await folder();
+    for (const [name, text] of [['a.txt', 'a'], ['b.txt', 'b'], ['notes.txt', 'notes']] as const) writeFileSync(join(dir, name), text);
+    sparse(join(dir, 'film.mov'), 100);
+    const snap = await kept(dir);
+    expect([snap.unkept, uncopiedWhy(snap), existsSync(join(snap.dir, 'film.mov')), readFileSync(join(snap.dir, 'notes.txt'), 'utf8')]).toEqual([['film.mov'], 'no copy was kept for ^Z of film.mov', false, 'notes']);
+    const { bus, seen } = recording();
+    for (const name of ['a.txt', 'b.txt', 'notes.txt', 'film.mov']) writeFileSync(join(dir, name), 'changed');
+    await settleSnap(snap, 'the line', { bus, turnId: 't1' });
+    const ran = seen.find((e) => e.type === 'chat.ran');
+    const back = await putProjectBack({ id: ran?.type === 'chat.ran' ? ran.id : '' }, bus);
+    expect(back).toEqual({ ok: true, value: 'not put back, as no copy was kept: film.mov' });
+    expect(['a.txt', 'b.txt', 'notes.txt', 'film.mov'].map((name) => readFileSync(join(dir, name), 'utf8'))).toEqual(['a', 'b', 'notes', 'changed']);
+  });
+
+  it('keeps a disk that clones nothing to the cap of whole copies, as before', async () => {
+    const [small, large] = await Promise.all([folder(), folder()]);
+    writeFileSync(join(small, 'a.txt'), 'a');
+    sparse(join(large, 'film.mov'), 100);
+    expect((await kept(small)).unkept).toEqual([]);
+    expect(await takeSnap(large)).toEqual({ ok: false, error: 'the project holds more than 1,024 files or 64 MB, or a folder that cannot be read' });
+  });
+
+  it('lets the oldest snapshot’s copies go past 2 GiB, keeps the newest, and its ^Z says why', async () => {
+    disk.clones = true;
+    const dir = await folder(), { bus, seen } = recording();
+    for (const name of ['one.db', 'two.db', 'three.db']) {
+      sparse(join(dir, name), 900);
+      const snap = await kept(dir);
+      writeFileSync(join(dir, name), 'rewritten');
+      await settleSnap(snap, `make ${name}`, { bus, turnId: name });
+      const ran = seen.at(-1);
+      const at = (Date.now() - 1000 * (3 - seen.length)) / 1000;
+      if (ran?.type === 'chat.ran') utimesSync(join(paths.home, EDITS, `${ran.id}.json`), at, at);
+    }
+    const ids = seen.flatMap((e) => (e.type === 'chat.ran' ? [e.id] : []));
+    expect(ids.map((id) => existsSync(join(paths.home, EDITS, id)))).toEqual([false, true, true]);
+    expect(await putProjectBack({ id: ids[0] }, bus)).toEqual({ ok: false, error: 'its copy was let go to free disk space, so it cannot be put back' });
+  });
+
+  it('changes nothing where a copy ^Z needs is gone, or its manifest says the copies were let go', async () => {
+    const dir = await folder(), { bus, seen } = recording();
+    for (const name of ['a.txt', 'b.txt']) writeFileSync(join(dir, name), 'was');
+    const snap = await kept(dir);
+    for (const name of ['a.txt', 'b.txt']) writeFileSync(join(dir, name), 'now');
+    await settleSnap(snap, 'the line', { bus, turnId: 't1' });
+    const ran = seen.find((e) => e.type === 'chat.ran'), id = ran?.type === 'chat.ran' ? ran.id : '';
+    rmSync(join(snap.dir, 'b.txt'));
+    expect(await putProjectBack({ id }, bus)).toEqual({ ok: false, error: 'the copy of b.txt is gone, so nothing was put back' });
+    const kept1 = join(paths.home, EDITS, `${id}.json`);
+    writeFileSync(join(snap.dir, 'b.txt'), 'was');
+    writeFileSync(kept1, JSON.stringify({ ...JSON.parse(readFileSync(kept1, 'utf8')), gone: true }));
+    expect(await putProjectBack({ id }, bus)).toEqual({ ok: false, error: 'its copy was let go to free disk space, so it cannot be put back' });
+    expect([readFileSync(join(dir, 'a.txt'), 'utf8'), readFileSync(join(dir, 'b.txt'), 'utf8'), readdirSync(dir).length]).toEqual(['now', 'now', 2]);
+  });
+
+  it('puts a file back over the file there by a rename, never removing it first', async () => {
+    const dir = await folder();
+    writeFileSync(join(dir, 'a.txt'), 'was');
+    await backAfter(dir, () => { writeFileSync(join(dir, 'a.txt'), 'now'); });
+    expect([readFileSync(join(dir, 'a.txt'), 'utf8'), readdirSync(dir), disk.removed.includes(join(dir, 'a.txt'))]).toEqual(['was', ['a.txt'], false]);
+  });
+
+  it('leaves the file there as it is, with no half copy beside it, where the copy back stops halfway', async () => {
+    const dir = await folder(), { bus, seen } = recording();
+    writeFileSync(join(dir, 'a.txt'), 'was');
+    const snap = await kept(dir);
+    writeFileSync(join(dir, 'a.txt'), 'now');
+    await settleSnap(snap, 'the line', { bus, turnId: 't1' });
+    const ran = seen.find((e) => e.type === 'chat.ran');
+    disk.cuts = (src: string) => src.endsWith('a.txt');
+    const back = await putProjectBack({ id: ran?.type === 'chat.ran' ? ran.id : '' }, bus);
+    expect([back.ok, readdirSync(dir), readFileSync(join(dir, 'a.txt'), 'utf8')]).toEqual([false, ['a.txt'], 'now']);
   });
 });
