@@ -1,7 +1,9 @@
 // The mark a check's row wears, read in one place by the client's screens and by the reports written as text.
 import type { Stamped } from './events.js';
 
-type CheckRow = Pick<Extract<Stamped, { type: 'task.verified' }>['checks'][number], 'ok' | 'evidence' | 'warning' | 'ungated' | 'notChecked' | 'empty'>;
+/** One check's row in a stored verdict. */
+export type VerifiedRow = Extract<Stamped, { type: 'task.verified' }>['checks'][number];
+type CheckRow = Pick<VerifiedRow, 'ok' | 'evidence' | 'warning' | 'ungated' | 'notChecked' | 'empty'>;
 export type CheckStatus = 'ok' | 'noted' | 'fail' | 'not run';
 
 /** `noted`: it held nothing up and has something to say, which is no plain pass. */

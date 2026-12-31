@@ -7,7 +7,8 @@
 import { createConnection, type Socket } from 'node:net';
 import { z } from 'zod';
 import { CLIENT, HOST } from '../core/budgets.js';
-import { readStamped, stampedSchema, type Stamped } from '../core/events.js';
+import { stampedSchema, type Stamped } from '../core/events.js';
+import { readStamped } from '../core/read-stamped.js';
 import { encode, idOf, inbound, lineSplitter } from '../core/rpc.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { logClient, UNKNOWN_TYPE, unappliedLine } from '../core/stalls.js';

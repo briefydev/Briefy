@@ -6,6 +6,7 @@ import { err } from '../core/result.js';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { claudeBinaryDriver, claudeUserRefusal, installedWith } from './claude-binary.js';
 import { claudeControls } from './claude-controls.js';
+import { timersHeard, withTimers, type TimersHeard } from './claude-timers.js';
 import { wholeHarness, type Shell } from './claude-own.js';
 import { projectsRead } from './claude-trust.js';
 import { claudeWorkerQuery, type ClaudeQuery } from './claude-protocol.js';
@@ -22,7 +23,7 @@ import { windowGiven } from './context-size.js';
 import { shortOf } from './models.js';
 
 /** No `binary`: the installed CLI the driver finds on the PATH. No `frontTools`: the tools go straight to `dispatch`. */
-type ChatOptions = SessionOptions & CliTurnOptions & Pick<CandidateContext, 'planChat'> & { readonly binary?: string; readonly frontTools?: FrontTools | undefined };
+type ChatOptions = SessionOptions & CliTurnOptions & Pick<CandidateContext, 'planChat'> & { readonly binary?: string; readonly frontTools?: FrontTools | undefined; readonly heard?: TimersHeard | undefined };
 type Transport = Parameters<typeof claudeBinaryDriver>[1];
 type Lease = { readonly owner: string; readonly turn: string };
 /** Read by a helper still working in the background: what it puts in its report is all the chat hears of it. */
@@ -102,7 +103,7 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
   let session = mcpSession(server(null));
   return claudeWorkerQuery(inbox, (observer) => {
     const driver = claudeBinaryDriver({ ...(o.binary === undefined ? {} : { binary: o.binary }), cwd: o.cwd, ...savedOn(o), observer, controls: {
-      ...claudeControls(o.harness?.options ?? {}),
+      ...withTimers(claudeControls(o.harness?.options ?? {}), o.heard),
       // The turn's own session at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
       mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => session.reply(message, signal) } },
     } }, transport ?? installedWith(() => environment(o, shell)));
@@ -135,7 +136,9 @@ const lostBy = (cause: unknown): 'gone' | 'failed' => (cause instanceof StartRef
 const claudeChatSeat = (o: ChatOptions, transport?: Transport): Seat => {
   let query: ClaudeQuery | null = null;
   let started: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
-  const provider = claudeSessionProvider(o, (inbox) => query = chatQuery(o, inbox, transport, (opened) => { started = opened.then(() => 'held', lostBy); }));
+  // Only a chat that keeps its conversation keeps timers: an aside's end with it.
+  const heard = o.on === undefined ? undefined : timersHeard();
+  const provider = claudeSessionProvider(o, (inbox) => query = chatQuery({ ...o, heard }, inbox, transport, (opened) => { started = opened.then(() => 'held', lostBy); }));
   const spent = async (): Promise<boolean> => (await provider.saved?.kept?.()) === 'failed';
   const kept = async (): Promise<'held' | 'gone' | 'failed' | 'new'> => {
     const was = typeof o.on?.resume === 'string' ? await started : 'new';
@@ -149,7 +152,7 @@ const claudeChatSeat = (o: ChatOptions, transport?: Transport): Seat => {
     if (await spent()) throw new Error('its session had ended');
     return query.permits(mode);
   };
-  return { permits, provider: { ...provider, ...saved, async *stream(req, signal) {
+  return { permits, provider: { ...provider, ...saved, ...(heard === undefined ? {} : { timers: heard.listen }), async *stream(req, signal) {
     if (o.planChat?.() === false) { yield { type: 'error', message: PLAN_CHAT_SETUP }; return; }
     const refused = claudeUserRefusal(req);
     if (refused !== null) { yield { type: 'error', message: refused }; return; }

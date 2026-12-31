@@ -55,7 +55,7 @@ const DATA = new Set(['input', 'output', 'command', 'brief']);
  *  and a task's question and its answer. */
 const MEMORY = ['text'];
 const DATA_OF: ReadonlyMap<string, readonly string[]> = new Map(Object.entries({
-  'chat.judged': ['line'], 'turn.delta': ['text'], 'turn.unmodeled': ['text'], 'worker.text': ['text'], 'worker.delta': ['text'], 'worker.unmodeled': ['text'],
+  'chat.judged': ['line'], 'chat.timer': ['prompt'], 'turn.delta': ['text'], 'turn.unmodeled': ['text'], 'worker.text': ['text'], 'worker.delta': ['text'], 'worker.unmodeled': ['text'],
   'worker.result': ['tail', 'lines'], 'worker.progress': ['lines'], 'task.done': ['summary'], 'task.edited': ['subject'], 'task.answered': ['question', 'answer'],
   'memory.written': MEMORY, 'memory.duplicate': MEMORY, 'memory.expired': MEMORY, 'memory.disputed': MEMORY, 'memory.forgotten': MEMORY, 'memory.why': MEMORY,
 }));

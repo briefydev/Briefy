@@ -485,8 +485,18 @@ const toldForm = (e: Extract<Stamped, { type: 'task.told' }>): Pair | null =>
 const reposForm = (e: Extract<Stamped, { type: 'chat.repos' }>): Pair =>
   pair({ key: `repos:${String(e.seq)}`, ...(e.left === 0 ? {} : { ink: 'fail' }), verb: 'briefy', subject: e.left === 0 ? 'moved aside the repositories a line made below the project' : 'a repository below the project was not moved aside', result: e.said });
 
+/** **A reminder the chat had set, where its CLI will not run it** (`providers/timers-said.ts`): said once, in its own row. */
+const timerForm = (e: Extract<Stamped, { type: 'chat.timer' }>): Pair => {
+  const named = `the reminder “${e.prompt}”`;
+  const subject = e.said === 'missed' ? `${named} was due at ${e.when} while the chat was closed`
+    : e.said === 'unset' ? `${named} (${e.when}) is no longer set in this chat`
+      : `${named} (${e.when}) will not run while the chat that set it is closed${e.why === undefined ? '' : `: ${e.why}`}`;
+  return pair({ key: `timer:${String(e.seq)}`, verb: 'briefy', subject });
+};
+
+const chatNote = (e: Stamped): Line | null => (e.type === 'chat.repos' ? reposForm(e) : e.type === 'chat.timer' ? timerForm(e) : null);
 const noticeForm = (e: Stamped): Line | null =>
-  e.type === 'tour.step' ? { kind: 'step', n: e.n, of: e.of, text: e.text, fail: e.fail, ...(e.taskId === undefined ? {} : { task: e.taskId }) } : e.type === 'store.degraded' ? degradedForm(e) : e.type === 'repo.renewed' ? renewedForm(e) : e.type === 'repo.joined' ? joinedForm(e) : e.type === 'worker.quota' ? backForm(e) : e.type === 'task.review-accepted' ? accepted(e) : e.type === 'task.told' ? toldForm(e) : e.type === 'chat.repos' ? reposForm(e) : null;
+  e.type === 'tour.step' ? { kind: 'step', n: e.n, of: e.of, text: e.text, fail: e.fail, ...(e.taskId === undefined ? {} : { task: e.taskId }) } : e.type === 'store.degraded' ? degradedForm(e) : e.type === 'repo.renewed' ? renewedForm(e) : e.type === 'repo.joined' ? joinedForm(e) : e.type === 'worker.quota' ? backForm(e) : e.type === 'task.review-accepted' ? accepted(e) : e.type === 'task.told' ? toldForm(e) : chatNote(e);
 /** The one form this event is worth in the conversation, or `null` when the board already says it. `proved`: what stood
  *  behind each task, which its finish and its merge cannot read off their own events. */
 export const formOf = (e: Stamped, proved: Proved = {}): Line | null =>

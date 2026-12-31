@@ -72,7 +72,7 @@ import { reapEarlierLife, reapOnEnd, workingDaemon } from './workers/reap.js';
 import { sweepEvery } from './workers/owned.js'; import { peerReader } from './workers/peer.js';
 import { ownChildren } from './workers/owner-mark.js';
 import type { Config } from './core/config.js';
-import { taskIn, type Store } from './memory/store.js';
+import { taskIn, type Store } from './memory/store.js'; import { pendingTimers } from './providers/timers-said.js';
 import { endLeftTurns } from './memory/left-turns.js';
 import { SHUT_UNDER } from './harness/turn.js';
 
@@ -226,7 +226,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   const spanning = new Map<string, (...asked: Parameters<Handler>) => Result<unknown, string> | Promise<Result<unknown, string>>>([
     ['repos.list', () => withOrigin(repos.rows())],
     // …and, for a phone (2026-11-24), where a new project may go and the folder made there, added as `/repo add` adds one.
-    ['folders.list', () => ok(foldersNear(known()))], ['daemon.held', () => ok(heldIn(repos.all()))], ['daemon.stop', stopHandler({ mark: () => markStopped(), windows })], ...projectRoutes({ known, adopt: (folder) => repos.attach(folder, { adopt: true }) }),
+    ['folders.list', () => ok(foldersNear(known()))], ['daemon.held', () => ok(heldIn(repos.all()))], ['daemon.timers', () => ok(pendingTimers(shared.value.store, Date.now()))], ['daemon.stop', stopHandler({ mark: () => markStopped(), windows })], ...projectRoutes({ known, adopt: (folder) => repos.attach(folder, { adopt: true }) }),
     // `briefy memory import` while the daemon runs (one writer).
     ['memory.import', (params) => importedBy(shared.value.store, bus, params)],
   ]);

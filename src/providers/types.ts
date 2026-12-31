@@ -11,6 +11,7 @@ import type { Cause, Fault } from '../core/fault.js';
 import type { JsonSchema } from '../core/schema.js';
 import { PHONE_FROM } from '../core/relay.js';
 import type { Jail } from '../workers/jail.js';
+import type { ChatTimer } from '../core/chat-timers.js';
 
 type ProviderId = 'openai' | 'anthropic' | 'claude-session' | 'codex-thread' | 'codex-native-thread' | 'acp';
 
@@ -359,6 +360,8 @@ export type Provider = {
   /** **A command its CLI began on its own is at work**: the listener hears its id as it begins, and null as it ends, is
    *  stopped or the CLI goes, with the seat it runs in where there are two. A card raised meanwhile is that command's. */
   readonly owns?: (listener: (id: string | null, launch?: Launch) => void) => void;
+  /** **The timers its CLI has set**, heard each time that list changes after a turn: the session's id and the list. */
+  readonly timers?: (listener: (session: string, timers: readonly ChatTimer[]) => void) => void;
   /** **The conversation its CLI saved**, on a path opened to save one (`OpenedOn`): `named` hears its id as a turn first
    *  says it, and again with the CLI's running totals once a turn is counted; `kept` is what became of the one it was opened on, absent where it was opened on none: `new` where it is said to have been opened on none, `gone` only where the
    *  CLI itself says it has it no longer, `failed` where the CLI did not start for any other reason. */

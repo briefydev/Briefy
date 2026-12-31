@@ -3,6 +3,7 @@
 // the rows the harness wrote: a task that ended done or merged is a success, one that failed or was blocked is not,
 // and one still open is not counted. Elapsed is filed to its last change, so time queued is inside it.
 import type { TaskRow } from '../memory/store.js';
+import { DONE_STATES as SUCCESS, FAILED_STATES as FAILURE } from './landing.js';
 
 const MINUTE = 60_000;
 /** The upper edge of each length band, in minutes; the last band is open. */
@@ -16,9 +17,6 @@ const TARGET = 0.8;
 /** Fewer ended tasks than this in a band say nothing either way. */
 export const MIN_SAMPLE = 5;
 const PERCENT = 100;
-
-const SUCCESS: ReadonlySet<string> = new Set(['done', 'merged']);
-const FAILURE: ReadonlySet<string> = new Set(['failed', 'blocked']);
 
 type Band = { readonly label: string; readonly ended: number; readonly finished: number };
 export type RouteSizes = { readonly route: string; readonly bands: readonly Band[]; /** The longest band, from the shortest up, in which every band so far holds the target on enough tasks; null for none. */ readonly holdsTo: string | null };

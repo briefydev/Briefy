@@ -2,6 +2,7 @@
 // repo: a worker asking before it acts, a check red, work sent back once, and a task ready to take.
 import type { Config } from '../core/config.js';
 import { taskOfEvent, type EventBus, type Stamped } from '../core/events.js';
+import type { VerifiedRow as Row } from '../core/check-mark.js';
 import type { ConfigPatch } from './choices.js';
 import { checksLine } from './merge-after.js';
 
@@ -19,7 +20,6 @@ const offered = (e: Stamped): string | null => {
  *  A task of planned work has no offer of its own — its goal's offer comes later. */
 const READY = 'ready to take: ↓ onto its offer · d shows the diff · m merges it';
 
-type Row = Extract<Stamped, { type: 'task.verified' }>['checks'][number];
 const redIn = (e: Stamped): readonly Row[] => (e.type === 'task.verified' && !e.passed ? e.checks.filter((c) => !c.ok && c.warning !== true) : []);
 /** Every red of it goes back once and then on (`verify.ts onceOnly`): none is the project's, and none holds the work. */
 const goesOn = (e: Stamped): boolean => { const red = redIn(e); return red.length > 0 && red.every((c) => c.once === true); };

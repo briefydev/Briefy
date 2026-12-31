@@ -736,6 +736,16 @@ A chat on the installed CLI marked ✳ (the ✳ stands before its name in Briefy
 another model of that CLI. `/clear` starts a new one. Where the CLI no longer has the conversation, the chat says so and
 starts from its newest turns.
 
+Reminders that this CLI sets in the chat (with `/loop` or a scheduled prompt) run only while that chat's CLI runs.
+Briefy keeps the list that the CLI reports after each turn and says what happens to each reminder:
+- When `/clear`, another chat or another CLI takes the chat's place, Briefy says the reminder will not run while the chat
+  that set it is closed. The chat you leave can be opened again from `/chats`, and its CLI may bring the reminder back.
+- When a one-time reminder came due while its chat was closed, Briefy says it was due then, as soon as that chat opens
+  again, and does not send it to the model.
+- When a reopened chat no longer lists a reminder, Briefy says it is no longer set.
+
+`briefy stop` names the reminders still to come in the chats that are open, and never refuses to stop because of them.
+
 `/chats` lists the chats in this folder, newest first, each by the first line you sent it and when it was last used;
 a chat started from a phone or another client says so. Enter goes on with the chat under the bar: it opens with its
 own turns and its own saved CLI session, and the chat you leave is kept as it was. An answer that is running stops,

@@ -6,7 +6,8 @@
 // go in as the events they are; the board's rows as `task.row`, as a live client hears them. Anything a resume cannot
 // cover — no event heard yet, a gap past the daemon's limit, a store that never gave that seq, a call that did not
 // answer — is the full read it always was (`reconnect.ts refresh`).
-import { LIVE_EVENTS, type Stamped, readStamped } from '../core/events.js';
+import { LIVE_EVENTS, type Stamped } from '../core/events.js';
+import { readStamped } from '../core/read-stamped.js';
 import { boardSince, statusResult, transcriptSince, type BoardRow, type StatusResult } from '../core/rpc.js';
 import { endings, questionOf } from './attach.js';
 import type { Holder } from './reconnect.js';

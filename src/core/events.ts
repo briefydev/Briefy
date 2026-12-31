@@ -1,7 +1,7 @@
 // The single event stream (R16): every state change is one of these; TUI, ledger and evals only ever read it.
 // The zod schema is the source of the type, so the socket client parses events with the same definition (R7).
 import { z } from 'zod';
-import { exactEnum, isUnknown, rawOf, unreadFrom, wireEnum, type Unknown } from './schema.js';
+import { exactEnum, isUnknown, rawOf, wireEnum, type Unknown } from './schema.js';
 export { isUnknown, rawOf, type Unknown };
 import { keptWhen, MEMORY_KINDS, memoryKind as knownKind, provenance } from '../memory/kinds.js';
 
@@ -197,6 +197,14 @@ const eventSchema = z.discriminatedUnion('type', [
   /** How the work the chat handed out stood when a closing turn of its own had answered on it, so the next Briefy tells
    *  none of it twice. */
   z.object({ type: z.literal('chat.followed'), work: z.array(z.object({ id: z.string(), state: z.string() })) }),
+  /** **The timers the chat's CLI said are set** (its Stop hook's `session_crons`), in the CLI session `session`, each
+   *  prompt masked as stored words are; an empty list where none is. `left`: stored again as said, while the chat that set
+   *  them is not the open one. */
+  z.object({ type: z.literal('chat.timers'), session: z.string(), timers: z.array(z.object({ id: z.string(), schedule: z.string(), recurring: z.boolean(), prompt: z.string() })), left: z.literal(true).optional() }),
+  /** **A reminder the chat had set, said where its CLI will not run it**: `left` where the chat went on without the
+   *  conversation that set it, which can be opened again; `missed` where its minute passed while the chat was closed;
+   *  `unset` where a resumed chat no longer lists it. `when` is its local minute or its cron. */
+  z.object({ type: z.literal('chat.timer'), said: wireEnum(['left', 'missed', 'unset']), prompt: z.string(), when: z.string(), why: z.string().optional() }),
   /** **The chat's old ledger** (2026-10-17 to 2026-12-13): one item a turn kept — a decision, a promise or a fact — and
    *  below, its settling. Nothing writes or reads either now: the conversation is the CLI's own, and a standing rule is
    *  kept with `remember`. Both stay in the schema so the rows a store already holds still parse. */
@@ -592,18 +600,6 @@ const eventSchema = z.discriminatedUnion('type', [
 export const MASKED = '••••';
 
 export const stampedSchema = z.intersection(eventSchema, z.object({ seq: z.number(), at: z.number(), repo: z.string().optional() }));
-
-const numbered = z.object({ seq: z.number() });
-/** **One event as a client was sent it: read, or counted.** An event of a type or shape this build has no reader for
- *  (a newer daemon's) is none, and is counted once under its seq as a thing this build cannot show
- *  (`schema.ts unreadTotal`), however often it is replayed. */
-export const readStamped = (raw: unknown): readonly Stamped[] => {
-  const read = stampedSchema.safeParse(raw);
-  if (read.success) return [read.data];
-  const seq = numbered.safeParse(raw);
-  unreadFrom(`event:${seq.success ? String(seq.data.seq) : 'unnumbered'}`, 1);
-  return [];
-};
 
 /** An answer that opens with this is an ack for a delegated line (`→ implement #12 · done when: …`). The client
  *  drops it where the task's block already says it (`state.ts appendDelta`), and the store never joins it to the

@@ -5,7 +5,7 @@
 // the frame's batch can fold a live event before the answer lands, or after. What was read and heard is kept as the
 // task's window, which a pane scrolled to its top pages back through (`timeline-pages.ts`).
 import { WORKER } from '../core/budgets.js';
-import { type Stamped, readStamped } from '../core/events.js';
+import { readStamped, type Stamped } from '../core/read-stamped.js';
 import type { Client } from '../ui/client.js';
 import { tabOf, type Cockpit } from '../ui/cockpit-tree.js';
 import { isTimeline, withHistory, type Watched } from '../ui/screens/live-worker.js';

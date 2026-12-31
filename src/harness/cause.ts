@@ -15,6 +15,7 @@ import { everyEvent } from '../memory/every-event.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
 import { DEPENDABILITY_EVENTS, dependabilityLine, dependabilityOf, dependabilityTarget, type Dependability } from './dependability.js';
 import { blockingOf } from './severity.js';
+import { DONE_STATES as FINISHED, FAILED_STATES as ENDED_BADLY } from './landing.js';
 import { PLAN_LIMIT } from '../workers/room-refusal.js';
 
 type Cause = 'conflict' | 'stopped' | 'blocked' | 'setup' | 'quota' | 'vendor' | 'protocol' | 'budget' | 'flake' | 'checks' | 'other';
@@ -52,7 +53,6 @@ export const tally = (messages: readonly string[]): readonly (readonly [Cause, n
   return [...counts].sort((a, b) => b[1] - a[1]);
 };
 
-const ENDED_BADLY: ReadonlySet<string> = new Set(['failed', 'blocked']);
 const NEWEST = 3;
 const SAID_CHARS = 90;
 
@@ -76,7 +76,6 @@ const DAY_EVENTS: readonly string[] = [...new Set([
   'task.reviewed', 'task.failed', 'task.paused', 'task.told', 'task.alert', 'task.merged', 'goal.merged',
   'turn.started', 'turn.steered', ...DEPENDABILITY_EVENTS,
 ])];
-const FINISHED: ReadonlySet<string> = new Set(['done', 'merged']);
 
 type Stop = 'review' | 'failed' | 'paused' | 'told' | 'queue';
 const STOPS: readonly Stop[] = ['review', 'failed', 'paused', 'told', 'queue'];

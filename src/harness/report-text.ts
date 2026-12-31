@@ -3,9 +3,8 @@
 // 2026-11-29 it says what the checks said and what the task made: asked to open the film the board showed kept, the chat
 // read a report with neither, searched the disk — Briefy's store is hidden from its shell — and said the film was never
 // kept. What a task made is the record's (`core/made.ts`), in the record's words.
-import { CHECK_MARK, checkStatus } from '../core/check-mark.js';
+import { CHECK_MARK, checkStatus, type VerifiedRow as Row } from '../core/check-mark.js';
 import type { RowReview } from '../core/board-row.js';
-import type { Stamped } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
 import { keptOnCheck, madeLines } from '../core/made.js';
 import { madeOf } from './made-of.js';
@@ -21,7 +20,6 @@ const EVIDENCE_CHARS = 120;
 
 const section = (name: string, items: readonly string[]): readonly string[] => (items.length === 0 ? [] : ['', `${name}:`, ...items.map((i) => `  ${i}`)]);
 
-type Row = Extract<Stamped, { type: 'task.verified' }>['checks'][number];
 /** One check: its mark, its name on one line, and what it kept or its first words. */
 const checkLine = (c: Row): string => {
   const kept = keptOnCheck(c), said = c.evidence.trim().split('\n')[0] ?? '';
