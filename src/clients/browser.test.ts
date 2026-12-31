@@ -476,7 +476,7 @@ describe('createBrowserLink', () => {
     // The panel's own socket: proved, hello with its proof, and the cards waiting come first.
     const panel = await panelAt(s.port, token);
     await NEXT();
-    expect(panel.heard).toEqual([{ type: 'line', text: 'merge?', options: ['y', 'n'], questionId: 'q1' }, { type: 'rows', rows: [] }]);
+    expect(panel.heard).toEqual([{ type: 'takes', pictures: true }, { type: 'line', text: 'merge?', options: ['y', 'n'], questionId: 'q1' }, { type: 'rows', rows: [] }]);
     expect(calls).toEqual(['hello', 'status', 'board.list', 'front.list', 'settings.get']);
     // An extension on the same key counts the panels open beside it.
     await extension(s.port, token, 1);
