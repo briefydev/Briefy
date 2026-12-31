@@ -1608,3 +1608,140 @@ describe('a chat turn asks for the level its request carries', () => {
     expect(sent('thread/start')[0]).toMatchObject({ config: { project_doc_max_bytes: 0 } });
   });
 });
+
+describe('a turn Codex begins with no line of the chat open', () => {
+  type End = Parameters<ReturnType<Parameters<NonNullable<ReturnType<typeof codexThreadProvider>['speaks']>>[0]>>[0];
+  /** A chat that has answered one line, and what the front hears of the CLI's own turns. */
+  const heard = async (own?: OwnDoor) => {
+    fresh();
+    answerers.clear();
+    const ends: End[] = [], stops: (() => boolean)[] = [], owned: (string | null)[] = [];
+    const p = codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', ...(own === undefined ? {} : { own, tools: [tool('board')], dispatch: () => Promise.resolve(ok(null)) }) });
+    p.speaks?.((stop) => { stops.push(stop); return (e) => { ends.push(e); }; });
+    p.owns?.((id) => { owned.push(id); });
+    expect(await answerOf(p, 'first')).toBe('reply to first');
+    return { p, ends, stops, owned };
+  };
+  const tell = (method: string, params: Record<string, unknown>): void => { listeners.get('th1')?.({ method, params: { threadId: 'th1', ...params } }); };
+  const begins = (id: string): void => { tell('turn/started', { turn: { id, status: 'inProgress' } }); };
+  const completes = (id: string, status = 'completed'): void => { tell('turn/completed', { turn: { id, status, error: null } }); };
+  const says = (id: string, words: string): void => {
+    tell('item/started', { turnId: id, item: { type: 'agentMessage', id: `${id}-m`, text: '', phase: null } });
+    tell('item/agentMessage/delta', { turnId: id, itemId: `${id}-m`, delta: words });
+    tell('item/completed', { turnId: id, item: { type: 'agentMessage', id: `${id}-m`, text: words, phase: null } });
+  };
+
+  /** The server's `turn/start` for the line `second`: `first` runs as it is asked, and its turn says `tokenUsage`. */
+  const nextStart = (first: () => void, tokenUsage?: unknown) => {
+    const original = server.call.bind(server);
+    return vi.spyOn(server, 'call').mockImplementation((method, params) => {
+      if (method !== 'turn/start') return original(method, params);
+      first();
+      setTimeout(() => { answer('th1', 'second', tokenUsage); }, 0);
+      return Promise.resolve(ok({ turn: { id: 'tu1' } }));
+    });
+  };
+
+  it('shows its words as the CLI’s own turn, and leaves its tokens to the next answer, which the ledger records', async () => {
+    const { p, ends, owned } = await heard();
+    const wire = nextStart(() => undefined, { total: usage(1300, 60), last: usage(100, 10), modelContextWindow: 258_400 });
+    try {
+      begins('cli1');
+      says('cli1', 'the build is green');
+      tell('thread/tokenUsage/updated', { turnId: 'cli1', tokenUsage: { total: usage(1200, 50), last: usage(200, 10), modelContextWindow: 258_400 } });
+      completes('cli1');
+      expect(ends).toEqual([{ words: 'the build is green' }]);
+      expect(owned).toEqual(['cli1', null]);
+      const next = await events(p, request('second'));
+      expect(next.find((e) => e.type === 'done')).toMatchObject({ usage: { input: 300, output: 20 } });
+    } finally {
+      wire.mockRestore();
+      await p.close();
+    }
+  });
+
+  it('takes the turn `turn/start` answers with as the line’s own, even where it began before the answer', async () => {
+    const { p, ends } = await heard();
+    const wire = nextStart(() => { begins('tu1'); });
+    try {
+      expect(await answerOf(p, 'second')).toBe('reply to second');
+      expect(ends).toEqual([]);
+    } finally {
+      wire.mockRestore();
+      await p.close();
+    }
+  });
+
+  it('sends a line only once the CLI’s own turn has ended, so the line is never steered into it', async () => {
+    const { p, ends } = await heard();
+    begins('cli1');
+    const line = answerOf(p, 'second');
+    await new Promise((settled) => { setTimeout(settled, 20); });
+    expect(sent('turn/start')).toHaveLength(1);
+    says('cli1', 'done waiting');
+    completes('cli1');
+    expect(await line).toBe('reply to second');
+    expect(sent('turn/start')).toHaveLength(2);
+    expect(ends).toHaveLength(1);
+    expect(ends[0]).toMatchObject({ words: 'done waiting' });
+    await p.close();
+  });
+
+  it('is stopped on its own id, and ends with its reason where the chat lets the thread go', async () => {
+    const { p, ends, stops } = await heard();
+    begins('cli1');
+    expect(stops[0]?.()).toBe(true);
+    expect(sent('turn/interrupt')).toEqual([{ threadId: 'th1', turnId: 'cli1' }]);
+    completes('cli1', 'interrupted');
+    expect(stops[0]?.()).toBe(false);
+    begins('cli2');
+    await p.close();
+    expect(ends).toEqual([{ stopped: true }, { failed: 'the chat let go of its Codex thread' }]);
+  });
+
+  it('gives a stopped turn up once the server has not ended it in time, and then sends the waiting line', async () => {
+    const { p, ends, stops } = await heard();
+    begins('cli1');
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      expect(stops[0]?.()).toBe(true);
+      // The stand-in answers every interrupt as the end of `tu1`, which is no turn here.
+      await vi.advanceTimersByTimeAsync(1);
+      const line = events(p, request('second'));
+      await vi.advanceTimersByTimeAsync(DRAINED_MS - 2000);
+      expect(sent('turn/start')).toHaveLength(1);
+      expect(ends).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(ends).toEqual([{ stopped: true }]);
+      expect(sent('turn/start')).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await line).find((e) => e.type === 'done')).toBeDefined();
+      completes('cli1', 'interrupted');
+      expect(ends).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      await p.close();
+    }
+  });
+
+  it('ends with the reason where the process goes', async () => {
+    const { p, ends } = await heard();
+    begins('cli1');
+    tell(GONE, { reason: 'app-server exited' });
+    expect(ends).toEqual([{ failed: 'app-server exited' }]);
+    await p.close();
+  });
+
+  it('reads a change it asks about from what it said of it, as any turn’s, with nobody’s rights widened', async () => {
+    const permitted: OwnCall[] = [];
+    const own: OwnDoor = { permit: (call) => { permitted.push(call); return Promise.resolve(null); }, forbid: () => null, seen: () => undefined, said: () => undefined };
+    const { p, owned } = await heard(own);
+    begins('cli1');
+    tell('item/started', { turnId: 'cli1', item: { type: 'fileChange', id: 'f1', changes: [{ path: '/tmp/made.ts', kind: { type: 'add' }, diff: '+made' }], status: 'inProgress' } });
+    expect(await answerers.get('th1')?.('item/fileChange/requestApproval', { threadId: 'th1', turnId: 'cli1', itemId: 'f1' })).toEqual({ decision: 'accept' });
+    expect(permitted.map((call) => call.kind)).toEqual(['edit']);
+    expect(owned).toEqual(['cli1']);
+    completes('cli1');
+    await p.close();
+  });
+});
