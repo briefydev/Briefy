@@ -16,7 +16,7 @@ import { composeRow } from '../engine/grid.js';
 import { routeKey } from './keymap.js';
 import { createReviewer } from './review-actions.js';
 import { startReview, type Review } from './review.js';
-import { liveReview, NOT_REVIEWED } from './screens/live-review.js';
+import { liveReview, NOT_REVIEWED, workerModel } from './screens/live-review.js';
 import { REVIEW_KEYS, reviewScreen } from './screens/review.js';
 import { canvasOf } from './screens/canvas.js';
 import { cellsWide } from './paint/lay.js';
@@ -106,6 +106,9 @@ describe('the review pane', () => {
     expect(liveReview({ review: { ...r, reviewer: '' }, brief: 'add a' }).model).toBe(NOT_REVIEWED);
     // The worker's model stands beside the reviewer's where it is known, and nothing where it is not.
     expect([liveReview({ review: r, brief: 'add a', worker: 'm1' }).model, liveReview({ review: r, brief: 'add a', worker: '' }).model]).toEqual(['the-reviewer · worker m1', 'the-reviewer']);
+    // A task handed on has several workers, the older ones rotated: the model named is its newest worker's.
+    const tree = { tasks: { '7': { workers: ['w1', 'w2'] } }, workers: { w1: { model: 'old-model' }, w2: { model: 'm2' } } };
+    expect([workerModel(tree, '7'), workerModel(tree, '8')]).toEqual(['m2', '']);
     // The change's lock file, out of its hunks, is said under the head (walk 2, 2026-11-28: the review listed 11 files of 12).
     const locked = reviewScreen(liveReview({ review: { ...r, quiet: [{ file: 'package-lock.json' }] }, brief: 'add a' }), 98).rows.map((row) => text(row.cells).trimEnd());
     expect(locked).toContain(' and package-lock.json — a lock file, not shown');

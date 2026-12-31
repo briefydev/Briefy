@@ -10,6 +10,8 @@ import type { DiffView } from '../live.js';
 import type { Screen } from '../paint/model.js';
 import { activeFindings, findingsHere, type Review, type ReviewHunk } from '../review.js';
 import { lengthWords } from '../usage.js';
+import type { TaskNode, WorkerNode } from '../tree.js';
+import { modelOf } from '../worker-model.js';
 import type { Rect } from './layout.js';
 import { findingReview, REVIEW_KEYS, type File, type Hunk, type Review as ReviewView } from './review.js';
 
@@ -52,6 +54,9 @@ const filesOf = (r: Review): readonly File[] => {
 
 /** `worker`: the model the task's worker ran on, '' where it is not known. */
 export type ReviewInput = { readonly review: Review; readonly brief: string; readonly worker?: string };
+
+/** The model a task's newest worker ran on: a task handed on or resumed keeps its older, rotated workers first. */
+export const workerModel = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'workers'>>>; readonly workers: Readonly<Record<string, Pick<WorkerNode, 'model' | 'unnamed'>>> }, taskId: string): string => { const w = tree.workers[tree.tasks[taskId]?.workers.at(-1) ?? '']; return w === undefined ? '' : modelOf(w); };
 
 /** The header names the reviewer that ran — never the task's own worker, whose model it is not (T64 row 3). */
 export const NOT_REVIEWED = 'not reviewed yet';
