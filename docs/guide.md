@@ -972,8 +972,12 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   first line of its brief and the start of its summary, says in `more` when either is longer, and `task` gets one
   task's whole. A command still waiting behind another on the same task or checkout when its sender leaves is not run,
   and the chat says so in one row; a `/merge` runs all the same.
-- **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card; `/linear` turns labelled Linear issues
-  into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
+- **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card. It runs from
+  Briefy's background process: with no window open, that process stays up for a schedule due before its next idle check,
+  and otherwise closes after 15 minutes with no window and no work. A time that passes while it is closed, or not open in
+  that folder, runs once when Briefy is next opened there; one that passes while the computer sleeps with that folder
+  open runs once soon after waking; never once per time missed. `/linear` turns labelled
+  Linear issues into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
   "On it" on it under your login, and its pull request closes it. A GitHub Enterprise host whose name does not say
   GitHub is looked at once `gh` is signed in to it; any other host is not asked, which `briefy doctor` says. An issue's words past 4,000 characters are not in the
