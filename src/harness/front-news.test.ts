@@ -680,24 +680,35 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
 
   // A picture goes to a worker only from a line its own door says the person sent, at their composer or on their phone:
   // never from another sender's line, or a turn Briefy woke, whatever path its words name (`memory/task-pictures.ts`).
-  it('shows a task the pictures of a line only the person sent at their own composer or phone', async () => {
-    const { b, over, stop } = await given([]), drop = join(paths.home, 'drops', `shot-${String(Date.now())}.png`);
+  /** A picture in Briefy's own drops, as the composer keeps one. */
+  const dropped = (name: string): string => {
+    const drop = join(paths.home, 'drops', `${name}-${String(Date.now())}.png`);
     mkdirSync(join(paths.home, 'drops'), { recursive: true });
     writeFileSync(drop, stillPng(64, 48));
+    return drop;
+  };
+
+  it('shows a task the pictures of a line only the person sent at their own composer or phone', async () => {
+    const { b, stop } = await given([]), drop = dropped('shot');
     const filed: string[] = [];
     b.bus.subscribe((e) => { if (e.type === 'task.created') filed.push(e.taskId); });
     await b.front.run(`add a header like @${drop}`, { here: true, sender: 'typed' });
     await b.front.run(`add a footer like @${drop}`, { door: 'remote', from: PHONE_FROM, sender: 'phone' });
     await b.front.run(`add a menu like @${drop}`, { door: 'remote', from: PHONE_FROM, sender: 'slack' });
     await b.front.run(`add a logo like @${drop}`, { from: 'a program', sender: 'program' });
-    calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: `add a badge like @${drop}`, mode: 'implement' } } : null);
-    // As every task the chat handed out, the one that ends is running first; its end wakes the chat.
-    b.store.updateTask(filed[0] ?? '', { state: 'running' });
-    await over(filed[0] ?? '');
-    // The woken turn files its task by itself, after the turn it ended: its fifth task is waited for, never assumed.
-    await vi.waitFor(() => { expect(filed).toHaveLength(5); }, { timeout: 10_000 });
     const shown = await Promise.all(filed.map(async (id) => (await picturesFor(b.store, id)()).pictures.map((p) => p.shown)));
-    expect(shown).toEqual([[drop], [drop], [], [], []]);
+    expect(shown).toEqual([[drop], [drop], [], []]);
+    await stop();
+  });
+
+  // Were a woken turn's line recorded as the person's (`by`), its words' drop would be read as attached, and the list would
+  // hold the drop instead of nothing.
+  it('shows no picture to a task the chat files in a turn it takes by itself, though its words name a drop', async () => {
+    const { b, ids: [id = ''], over, stop } = await given([['add split', true]]), drop = dropped('woken');
+    calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: `add a badge like @${drop}`, mode: 'implement' } } : null);
+    expect(await over(id)).toEqual(['yours', 'yours']);
+    const rows = b.store.tasks(), woken = rows.ok ? rows.value[1]?.id ?? '' : '';
+    expect([woken === '', (await picturesFor(b.store, woken)()).pictures]).toEqual([false, []]);
     await stop();
   });
 

@@ -4,10 +4,11 @@
 // What counts, read off the CLI's messages, never off their words:
 //  - answered: the first top-level `assistant` message with no `error`, or a `result` that succeeded. Once answered, the
 //    session holds real work: a stop or a failure after it never clears it or sends a picture again.
-//  - the CLI took a picture out: an `assistant` message with `error: 'invalid_request'` between the first answer and
-//    the next thing that starts another request (a tool's result, or the result). The CLI removes an image the service
-//    could not process and sends the rest again by itself, then says so; outside that window the same mark may be about
-//    an image the agent read itself.
+//  - the CLI took a picture out: an `assistant` message with `error: 'invalid_request'` and `api_error: 'media_removed'`,
+//    from the push until the next request after the first answer (a tool's result, or the result). The CLI removes an
+//    image the service could not process, says so, and sends the rest again by itself, all before the first answer; in
+//    that window every image in the request is the opening's own. Later the same mark may be about an image the agent
+//    read itself.
 //  - refused: the result that ends an unanswered opening has `api_error_status` 400, 413 or 422. The words go once more,
 //    on a fresh session, without the pictures. Any other unanswered end (a stop, the network, a limit, a cause not known)
 //    keeps the words and pictures for the next send, which starts the session anew, so no conversation holds a picture
@@ -41,12 +42,8 @@ export const tapped = (tap: Tap, q: Session['q'], inbox: Session['inbox']): Pick
 });
 
 const answers = (m: SDKMessage): boolean => (m.type === 'assistant' && m.parent_tool_use_id === null && m.error === undefined) || (m.type === 'result' && m.subtype === 'success' && !m.is_error);
-/** The CLI's own word that it took media out of the request: where it names which kind went, an image. */
-const removedMedia = (m: SDKMessage): boolean => {
-  if (m.type !== 'assistant' || m.error !== 'invalid_request') return false;
-  const named = 'api_error' in m ? m.api_error : 'apiError' in m ? m.apiError : undefined;
-  return named === undefined || named === 'media_removed';
-};
+/** The CLI's own word that it took media out of the request. */
+const removedMedia = (m: SDKMessage): boolean => m.type === 'assistant' && m.error === 'invalid_request' && 'api_error' in m && m.api_error === 'media_removed';
 /** What starts another request after an answer: a tool's result going back, or the turn's end. */
 const nextRequest = (m: SDKMessage): boolean => m.type === 'user' || m.type === 'result';
 /** The statuses of a request the service would not take as it was. */
@@ -111,7 +108,8 @@ async function* picturesOf(opening: Opening, read: () => Promise<Pictures>): Asy
   return opening.spent ? NO_PICTURES : opening.pictures;
 }
 
-/** What one send of the opening came to: whether it was answered, whether the window for the CLI's notice is open,
+/** What one send of the opening came to: whether it was answered, whether the window for the CLI's notice is open (from
+ *  the push),
  *  whether the notice came, whether the row may be said and was, and the status of the result that ended it unanswered. */
 type Seen = { answered: boolean; window: boolean; removed: boolean; ready: boolean; told: boolean; status: number | null };
 /** Each message as the session reads it, before it is told: the opening's state is written here, where it is known, so
@@ -122,14 +120,16 @@ const watching = (seen: Seen, o: { readonly opening: Opening; readonly carried: 
   if (!seen.answered && m.type === 'result') seen.status = statusOf(m);
   if (o.carried && refusedBy(seen)) o.opening.spent = true;
 };
-/** A message inside the window: the CLI's notice, or what closes it, after which the row may be said. */
+/** A message inside the window: the CLI's notice, or the next request after the first answer, which closes it; then the
+ *  row may be said. */
 const inWindow = (seen: Seen, m: SDKMessage): void => {
   if (removedMedia(m)) seen.removed = true;
-  else if (nextRequest(m)) [seen.window, seen.ready] = [false, true];
+  else if (seen.answered && nextRequest(m)) [seen.window, seen.ready] = [false, true];
 };
-/** The first answer: the opening holds for good, and the window opens on an answer that may run on (a result closes it). */
+/** The first answer: the opening holds for good. An answer that is the result itself closes the window at once. */
 const answeredBy = (seen: Seen, opening: Opening, m: SDKMessage): void => {
-  [seen.answered, seen.window, seen.ready, opening.answered, opening.cleared] = [true, m.type === 'assistant', m.type !== 'assistant', true, true];
+  [seen.answered, opening.answered, opening.cleared] = [true, true, true];
+  if (m.type === 'result') [seen.window, seen.ready] = [false, true];
   delete opening.words;
 };
 
@@ -142,7 +142,7 @@ const tells = (seen: Seen, o: { readonly carried: boolean; readonly ev: WorkerEv
 /** One send of the opening message with its pictures, all it says passed on as it comes, and the row said as the window
  *  for the CLI's notice closes, before the events of what closed it. Until it is answered the session is not clean. */
 async function* withPictures(s: Sending, opening: Opening, words: readonly string[], o: Send & { readonly pictures: Pictures }): AsyncGenerator<WorkerEvent, Seen> {
-  const seen: Seen = { answered: false, window: false, removed: false, ready: false, told: false, status: null };
+  const seen: Seen = { answered: false, window: true, removed: false, ready: false, told: false, status: null };
   const carried = o.pictures.pictures.length > 0, shown = list(o.pictures.pictures.map((p) => p.shown));
   opening.cleared = false;
   opening.tap.watch = watching(seen, { opening, carried });

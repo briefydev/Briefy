@@ -18,8 +18,10 @@ const answered = (uuid: string): readonly SDKMessage[] => [{ ...SAID, uuid: rand
 const failed = (status: number | null) => (uuid: string): readonly SDKMessage[] => [{ ...OK, uuid: randomUUID(), user_message_uuid: uuid, is_error: true, api_error_status: status, result: 'API Error' }];
 /** The service's refusal of the message as it was: a 400. */
 const refused = failed(400);
-/** The CLI's word that it took an image out of the request and sent the rest again. */
-const removedNotice = (): SDKMessage => ({ ...SAID, uuid: randomUUID(), error: 'invalid_request' });
+/** The CLI's word that it took an image out of the request, which it says before it sends the rest again; and the same
+ *  error with no such mark. */
+const removedNotice = (): SDKMessage => claudeSdkMessage({ ...SAID, uuid: randomUUID(), error: 'invalid_request', api_error: 'media_removed' });
+const bareInvalid = (): SDKMessage => ({ ...SAID, uuid: randomUUID(), error: 'invalid_request' });
 /** A tool's result going back to the model, which starts the next request. */
 const toolResult = (): SDKMessage => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }] }, parent_tool_use_id: null, session_id: SESSION_ID, uuid: randomUUID() });
 /** A send that ended with no answer: the stream ends, as a lost network or a cut process ends it. */
@@ -144,9 +146,10 @@ describe('pictures go with the opening message of a fresh session until it is an
   });
 
   it.each([
-    ['right after the answer', (uuid: string) => [{ ...SAID, uuid: randomUUID() }, removedNotice(), ...answered(uuid).slice(1)], 'the service could not take a picture of this message; the agent has the paths'],
-    ['after a tool result went back', (uuid: string) => [{ ...SAID, uuid: randomUUID() }, toolResult(), removedNotice(), ...answered(uuid)], 'sent Files/a.png as pictures'],
-  ])('reads the CLI’s word that it took a picture out only %s, and sends nothing again', async (_, reply, note) => {
+    ['before the first answer, as the CLI says it', (uuid: string) => [removedNotice(), { ...SAID, uuid: randomUUID() }, toolResult(), ...answered(uuid)], 'the service could not take a picture of this message; the agent has the paths'],
+    ['not after the tool result went back', (uuid: string) => [{ ...SAID, uuid: randomUUID() }, toolResult(), removedNotice(), ...answered(uuid)], 'sent Files/a.png as pictures'],
+    ['not without its media_removed mark', (uuid: string) => [bareInvalid(), { ...SAID, uuid: randomUUID() }, toolResult(), ...answered(uuid)], 'sent Files/a.png as pictures'],
+  ])('reads the CLI’s word that it took a picture out %s, and sends nothing again', async (_, reply, note) => {
     const { first: events, pushed } = await twoSends([reply, answered]);
     expect([pushed.length, pictureNotes(events)]).toEqual([2, [note]]);
   });

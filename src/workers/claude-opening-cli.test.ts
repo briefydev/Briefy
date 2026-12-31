@@ -26,7 +26,11 @@ const pictures = (asked: Asked | undefined): number => (asked === undefined ? -1
 /** How many messages of the user's a request carries. */
 const userTurns = (asked: Asked | undefined): number => (asked?.messages ?? []).filter((m) => typeof m === 'object' && m !== null && 'role' in m && m.role === 'user').length;
 /** What makes a session the same worker: its model, its system prompt and its tools. */
-const worker = (asked: Asked | undefined): readonly unknown[] => [asked?.model, JSON.stringify(asked?.system), asked?.tools.map((t) => t.name)];
+// The CLI heads each conversation's system prompt with a billing mark of its own (`x-anthropic-billing-header: …`), which a
+// new conversation changes; it is no setting of the worker, so it is the one block left out.
+const BILLING_MARK = 'x-anthropic-billing-header';
+const systemOf = (system: unknown): unknown => (Array.isArray(system) ? system.filter((block: unknown) => !(typeof block === 'object' && block !== null && 'text' in block && typeof block.text === 'string' && block.text.startsWith(BILLING_MARK))) : system);
+const worker = (asked: Asked | undefined): readonly unknown[] => [asked?.model, JSON.stringify(systemOf(asked?.system)), asked?.tools.map((t) => t.name)];
 
 /** The fields of a raw message that the opening and a reader of a red run need. */
 const RAW_FIELDS = ['type', 'subtype', 'error', 'is_error', 'api_error_status', 'api_error', 'apiError', 'trigger', 'new_conversation_id', 'user_message_uuid', 'user_message_uuids', 'session_id', 'uuid', 'parent_tool_use_id'];
@@ -93,7 +97,7 @@ onHost('keeps an opening that was answered with a tool call and then stopped: th
   } finally { await c.close(); }
 }, CLI_MS);
 
-onHost('reads the CLI’s word that it took the picture out, between the first answer and the tool result, and sends nothing again', async () => {
+onHost('reads the CLI’s word, said before the first answer, that it took the picture out, and sends nothing again', async () => {
   const c = await session((nth) => (nth === 2 ? { tool: 'look', input: { at: 'header' } } : words(nth)), { refuses: holdsPicture });
   try {
     const first = await c.send('fix the header');

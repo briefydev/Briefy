@@ -281,10 +281,14 @@ picture where that CLI's settings, yours or the machine's managed ones, send cal
 a cloud provider switch, or a model mapping). Settings managed by the server or an MDM profile are not read for this.
 
 Pictures go with the first message of a fresh session only, until the model has answered it once; a resumed session
-already holds them in its conversation. Where the model's service refuses that message, the session starts anew and
-the same words go again without the pictures, once, and the row says so. Where a send ends before any answer (offline,
-a limit, a stop), the next send starts the session anew with the words and pictures again, so no conversation holds a
-picture twice. A daemon that stopped before the first answer reopens the session it saved, which gets the paths alone.
+already holds them in its conversation, and a session that was answered keeps its work whatever ends the turn. The
+row says the pictures were sent once the first answer is followed by a tool's result or the turn's end. Where the
+service cannot process a picture, the CLI takes it out and sends the rest by itself, and the row says the service could
+not take a picture of this message and the agent has the paths. Where the service refuses the whole message as it was
+(a request it calls invalid, too large or unprocessable), the session starts anew and the same words go once more
+without the pictures, and the row says so. Any other end before an answer (offline, a limit, a stop) keeps the words
+and pictures for the next send, which starts the session anew, so no conversation holds a picture twice. A daemon that
+stopped before the first answer reopens the session it saved, which gets the paths alone.
 
 A worker that does your own work, outside the sandbox, could write in Briefy's drops folder itself: it runs as you, so
 this gives it nothing it did not have. Workers of other vendors are given the paths alone for now.
