@@ -679,7 +679,7 @@ describe('a verdict no check ran', () => {
       await reviewedClear(h, id, cwd);
       await vi.waitFor(() => { expect(holds() + merged.length).toBe(1); });
       const branch = taskIn(h.store, id)?.branch ?? '';
-      h.store.updateTask(id, { review: { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', branch]).trim() }, ...o.patch });
+      expect(h.store.updateTask(id, { review: { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', branch]).trim() }, ...o.patch }).ok).toBe(true);
       // A leg's decision is fixed as its done is heard (`decided-again.ts`); only one that decides waits on git after.
       for (const leg of o.legs) {
         // A write the store refuses would leave the row as it was, and the leg would test nothing.
@@ -1150,7 +1150,7 @@ describe('a request that mentions a pull request', () => {
     const branch = taskIn(h.store, id)?.branch ?? '';
     h.store.updateTask(id, { reviewFindings: JSON.stringify([{ path: 'src/cli.js', line: 1, severity: 'must-fix', claim: 'the flag prints nothing' }]) });
     const done = async (upTo: string): Promise<void> => {
-      h.store.updateTask(id, { review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo } });
+      expect(h.store.updateTask(id, { review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo } }).ok).toBe(true);
       h.bus.emit({ type: 'task.done', taskId: id, summary: 'add --json flag', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch, firstDone: false, reviewOf: null });
       await settled();
     };
