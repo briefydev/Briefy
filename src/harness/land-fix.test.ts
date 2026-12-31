@@ -16,7 +16,7 @@ import { board, branchOf, filedTask, git, readyTask, type Ready } from './task-f
 import { onHost } from '../workers/jail-fixture.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { sweptOnto, whileMerging, workOf } from './landed.js';
-import { freshStore, recording } from './fixture.js';
+import { freshStore, keepingIn, recording } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { approvedGoalDone, existingGoalDone } from './accepted-goal-fixture.js';
 
@@ -381,6 +381,23 @@ describe('work already in your landing branch', () => {
     git(r.repo, ['merge', '-q', '--no-ff', '-m', 'merged by the chat', branchOf(r)]);
     await sweptMerged(r, bus);
     expect(seen.filter((e) => e.type === 'task.merged')).toMatchObject([{ taskId: r.id, branch: branchOf(r), into: 'main' }]);
+  });
+
+  // No check runs on a merge made outside Briefy, by hand or by the chat's own git: the red its newest verdict holds is its note.
+  // A task with a pull request has none: GitHub's own checks decided that merge.
+  it.each([
+    { passed: false, pr: false, note: ['accepted over red checks: test'] },
+    { passed: true, pr: false, note: [undefined] },
+    { passed: false, pr: true, note: [undefined] },
+  ])('says what its newest verdict holds on a merge made outside Briefy (passed $passed, pull request $pr)', async ({ passed, pr, note }) => {
+    const r = await readyTask();
+    if (pr) r.store.keepPr(r.id, { repo: r.repo, number: 7, branch: branchOf(r), base: 'main', pushed: 'head' });
+    const { bus, seen } = recording(r.store);
+    keepingIn(r.store).emit({ type: 'task.verified', taskId: r.id, passed, checks: [{ name: 'test', ok: passed, evidence: passed ? 'passed' : '1 failed', rule: '' }] });
+    git(r.repo, ['merge', '-q', '--no-ff', '-m', 'merged by hand past its red', branchOf(r)]);
+    await sweptMerged(r, bus);
+    const notes = seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []));
+    expect(notes).toEqual(note);
   });
 
   it('is merged when it is asked to merge, never refused as "nothing to merge" and offered again', async () => {

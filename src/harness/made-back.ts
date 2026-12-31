@@ -14,9 +14,7 @@ import { ownCheckoutsRemoved } from '../workers/cut.js';
 import { toLog, type Said } from '../workers/ignored-aside.js';
 import { emptied } from './copied-in.js';
 import type { Placed } from './project-files.js';
-
-/** What the birth said Briefy made (`repo.initialised` `made`): the folder, where it is, its copies, its ignore file. */
-export type MadeHere = { readonly folder: string; readonly place: string; readonly copies: readonly { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore: string };
+import type { BornFor as BornHere, MadeFor as MadeHere } from '../core/undo.js';
 
 /** Whether a copy's original is still where it came from, the same size, and not in Briefy's drops. */
 const originalThere = async (copy: MadeHere['copies'][number]): Promise<boolean> => {
@@ -48,9 +46,6 @@ export const madeBack = async (made: MadeHere, own: readonly string[], said: Sai
   const placed: readonly Placed[] = made.copies.map((c) => ({ ...c, copy: true, keep: true }));
   return (await emptied(made.folder, placed, { copied: true, ignore: made.ignore })) ? `Briefy took back ${made.place}, with its safety net and the copies; your originals stay where they are` : `${made.place} stays: Briefy took back what it made there, and what is left in it is not Briefy’s`;
 };
-
-/** A folder Briefy set up for a line with no card (`repo.initialised` `setup`): where, and the ignore file it wrote. */
-export type BornHere = { readonly folder: string; readonly ignore: string };
 
 /** Whether the safety net holds only Briefy's first commit: no other commit, remote or stash. */
 const onlyBriefys = async (folder: string): Promise<boolean> => {

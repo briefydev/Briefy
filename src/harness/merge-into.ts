@@ -10,7 +10,7 @@
 //
 // **The merge in your checkout is made the same way round**: in a trial — a throwaway checkout of your branch's tip
 // (`throwaway.ts checkoutAt`) — held to the gate there, and your branch moves up to it, fast-forward, only once it is green.
-import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
+import { err, mapOk, ok, tryCatch, type Git, type Result } from '../core/result.js';
 import type { MergeWay } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
 import { reachingAs } from '../workers/check-door.js';
@@ -26,8 +26,6 @@ import { writeTaskBriefAt } from '../workers/rules-files.js';
 import { secretLanding } from '../workers/landed-secrets.js';
 import { secretsHidden } from '../providers/keys.js';
 import { landWork, wayFor, worded, type Gits, type Landable, type Landed } from './merge-way.js'; import { leftAsWas } from '../core/declared-keep.js';
-
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 /** The branch your setting lands work on, where it is not the one your checkout is on: null where none is set, or where
  *  your checkout stands on it already — that merge is the usual one. A branch this repo does not have is said, not guessed. */

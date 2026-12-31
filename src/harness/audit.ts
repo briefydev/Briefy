@@ -56,8 +56,8 @@ const cvss = z.object({ score: z.number().optional() }).optional();
 /** npm and pnpm: `via` holds an advisory object per real finding, or a package name (a string) for a chain to
  *  another vulnerable package — the objects are the findings. `fixAvailable` is `false`, `true`, or the version to
  *  move to. */
-const npmVia = z.object({ title: z.string().default(''), url: z.string().default(''), severity: z.string().default(''), cwe: z.array(z.string()).default([]), cvss });
-const npmVuln = z.object({ severity: z.string().default(''), fixAvailable: z.union([z.boolean(), z.object({ name: z.string().optional(), version: z.string().optional() })]).default(false), via: z.array(z.union([npmVia, z.string()])).default([]) });
+const advisory = z.object({ title: z.string().default(''), url: z.string().default(''), severity: z.string().default(''), cwe: z.array(z.string()).default([]), cvss });
+const npmVuln = z.object({ severity: z.string().default(''), fixAvailable: z.union([z.boolean(), z.object({ name: z.string().optional(), version: z.string().optional() })]).default(false), via: z.array(z.union([advisory, z.string()])).default([]) });
 const npmReport = z.object({ vulnerabilities: z.record(z.string(), npmVuln) });
 
 const npmFix = (fix: z.infer<typeof npmVuln>['fixAvailable']): string =>
@@ -69,8 +69,7 @@ const fromNpm = (report: z.infer<typeof npmReport>): readonly Advisory[] =>
   );
 
 /** bun: a flat map of package name to its advisories, each already an object — no chains, no `fixAvailable`. */
-const bunAdvisory = z.object({ title: z.string().default(''), url: z.string().default(''), severity: z.string().default(''), cwe: z.array(z.string()).default([]), cvss });
-const bunReport = z.record(z.string(), z.array(bunAdvisory));
+const bunReport = z.record(z.string(), z.array(advisory));
 
 const fromBun = (report: z.infer<typeof bunReport>): readonly Advisory[] =>
   Object.entries(report).flatMap(([pkg, list]) => list.map((a) => ({ pkg, severity: a.severity.toLowerCase(), title: a.title, url: a.url, cwe: a.cwe, fix: '' })));
