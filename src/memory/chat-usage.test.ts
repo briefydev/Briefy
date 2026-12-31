@@ -4,6 +4,7 @@ import { createBus } from '../core/events.js';
 import { freshStore } from '../harness/fixture.js';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
+import { settledCall } from './fixture.js';
 import type { InvocationStart } from './invocation-usage.js';
 import type { EventWindow } from './store-events.js';
 
@@ -19,8 +20,7 @@ const call = (store: Store, id: string, o: { readonly start?: Partial<Invocation
   const parent = { repo, ref: id, at: saved.value.request.at, ...(o.origin === undefined ? {} : { origin: o.origin }) };
   expect(store.beginInvocation({ id, parent, dispatchId: null, requestHash: id, taskId: null, goalId: null, workerId: 'front', path: 'fake:a', role: 'front', model: 'a', ...o.start }).ok).toBe(true);
   if (o.usage === undefined) return;
-  if (o.usage !== null) expect(store.observeInvocation(id, { usage: o.usage, completeness: 'complete', terminal: true }).ok).toBe(true);
-  expect(store.endInvocation(id, { outcome: 'success' }).ok).toBe(true);
+  settledCall(store, id, o.usage);
 };
 const PLENTY = 100;
 const read = (store: Store, repo = REPO, from: readonly EventWindow[] = FROM_THE_START) => {

@@ -6,6 +6,7 @@ import type { Compiled } from './compile.js';
 import type { MemoryKind } from './kinds.js';
 import { BASE_VERSION, openStore, SCHEMA_VERSION, STEPS, type Store } from './store.js';
 import { fakeDone } from '../harness/completion-fixture.js';
+import type { Usage } from '../providers/types.js';
 
 /** One rule, and the card that names the repo: the rules a test of the rules' own files writes. */
 export const ONE_RULE: Compiled = { rules: '- one', card: '- repo: x', feedback: '', profile: '', dropped: {} };
@@ -113,4 +114,12 @@ export const openedAt = (path = ':memory:', reading?: true): Store => {
 export const valueOf = <T>(r: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: Error }): T => {
   if (!r.ok) throw r.error;
   return r.value;
+};
+
+/** A begun call ended as a success, having said it used `usage`; null for one that ended without saying. */
+export const settledCall = (store: Pick<Store, 'observeInvocation' | 'endInvocation'>, id: string, usage: Usage | null): void => {
+  const seen = usage === null ? null : store.observeInvocation(id, { usage, completeness: 'complete', terminal: true });
+  if (seen?.ok === false) throw seen.error;
+  const ended = store.endInvocation(id, { outcome: 'success' });
+  if (!ended.ok) throw ended.error;
 };

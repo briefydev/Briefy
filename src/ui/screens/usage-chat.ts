@@ -1,4 +1,5 @@
 // The usage card's page for this chat: what it has used since it started, a row for each model it was on.
+import { OWN_CALLS as OWN } from '../../core/own-calls.js';
 import type { ChatModelRow, ChatUsageResult } from '../../core/rpc.js';
 import { bold, c, p, type Cell } from '../paint/model.js';
 import { cellsWide, clipWords } from '../paint/lay.js';
@@ -9,7 +10,6 @@ import { wrapRuns } from './wrap.js';
 
 type Rows = readonly (readonly Cell[])[];
 
-const OWN = 'Briefy’s own calls';
 const HEADS = ['in', 'cached', 'out', 'cost'] as const;
 const GAP = 2;
 /** The fewest cells a name keeps on the row of its numbers, Briefy’s own whole; with less, it has a row of its own. */

@@ -19,6 +19,8 @@ import { openedView } from '../ui/opened-wire.js';
 import { reportOf } from './results.js';
 import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
 import { fakeDone } from './completion-fixture.js';
+import { OWN_CALLS } from '../core/own-calls.js';
+import { settledCall } from '../memory/fixture.js';
 
 const overDay = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): string => {
   const allowance = dayHeld(store, dayUsd, now, { plan });
@@ -221,6 +223,58 @@ describe('what today spent, beside all time', () => {
       expect(costText({ store })).toContain('2k tokens in and out, plus 238k read from or written to the cache, over 1 turn');
       store.addUsage({ taskId: null, workerId: 'w', path: 'worker', role: 'builder', input: 10, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 0, cacheKnown: false });
       expect(costText({ store })).toContain('(some turns did not report theirs), over 2 turns');
+    });
+  });
+
+  /** A chat call settled with 15 tokens: Briefy's own where it was made on a background request of no line. */
+  const chatCall = (store: Store, id: string, origin?: 'legacy-work'): void => {
+    const saved = store.takeRequest('/repo', id, 'words');
+    if (!saved.ok) throw saved.error;
+    const parent = { repo: '/repo', ref: id, at: saved.value.request.at, ...(origin === undefined ? {} : { origin }) };
+    expect(store.beginInvocation({ id, parent, dispatchId: null, requestHash: id, taskId: null, goalId: null, workerId: 'front', path: 'fake:a', role: 'front', model: 'a' }).ok).toBe(true);
+    settledCall(store, id, { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 });
+  };
+
+  // A picked model's check and the question on variable names were said as "2 turns" before anyone typed a line.
+  it('names Briefy’s own calls apart, keeps them in the totals, and says no line has had a turn while they are all', () => {
+    onClock(START, (store) => {
+      chatCall(store, 'pick', 'legacy-work');
+      chatCall(store, 'names', 'legacy-work');
+      const before = costText({ store });
+      expect(before).toContain(`30 tokens over 2 turns, all 2 ${OWN_CALLS}, made for no line you sent`);
+      expect(before).toContain('; no turn for a line of yours yet · 2 of 2 turns ran where no price is known');
+      expect(usageText({ store }, Date.now()).split('\n').at(-1)).toMatch(new RegExp(`^  of these turns, all 2 ${OWN_CALLS}, made for no line you sent \\(.*\\)$`, 'u'));
+      chatCall(store, 'line');
+      const after = costText({ store });
+      expect(after).toContain(`45 tokens over 3 turns, 2 of them ${OWN_CALLS}, made for no line you sent`);
+      expect(after).not.toContain('no turn for a line of yours');
+      // A count that cannot be read leaves the share out; the totals stand.
+      const unread = { ...store, ownUsage: () => err(new Error('unreadable')) };
+      expect(costText({ store: unread })).toContain('45 tokens over 3 turns · 3 of 3 turns ran where no price is known');
+      expect(usageText({ store: unread }, Date.now())).not.toContain(OWN_CALLS);
+    });
+  });
+
+  // The day's lines read the day alone: a line answered yesterday is still a turn for a line, said nowhere as missing.
+  it('says no line has had a turn only of all time, never of the day', () => {
+    onClock(START, (store) => {
+      chatCall(store, 'yesterday');
+      const now = START + A_DAY_AND_A_MINUTE;
+      vi.setSystemTime(now);
+      chatCall(store, 'pick', 'legacy-work');
+      const day = usageText({ store }, now);
+      expect(day.split('\n').at(-1)).toMatch(new RegExp(`^  of these turns, that one ${OWN_CALLS}, made for no line you sent \\(.*\\)$`, 'u'));
+      expect(day).not.toContain('no turn for a line of yours');
+      expect(costText({ store }, now)).toContain(`over 2 turns, 1 of them ${OWN_CALLS}, `);
+      expect(costText({ store }, now)).not.toContain('no turn for a line of yours');
+    });
+  });
+
+  it('says nothing of Briefy’s own calls where there are none', () => {
+    onClock(START, (store) => {
+      chatCall(store, 'line');
+      expect(costText({ store })).not.toContain(OWN_CALLS);
+      expect(usageText({ store }, Date.now())).not.toContain(OWN_CALLS);
     });
   });
 });

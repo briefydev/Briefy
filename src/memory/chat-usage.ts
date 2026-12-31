@@ -19,6 +19,9 @@ export type ChatUsageStore = {
   /** The newest `most` calls, and whether older ones were left out. Null for no repo: every folder without one books its
    *  calls under the same empty key. */
   readonly chatUsage: (repo: string, start: Start, most: number) => Result<{ readonly calls: readonly ChatCall[]; readonly older: boolean } | null, Error>;
+  /** How many ledger rows stamped at or after `since` are the chat's own calls, made for no line: under the filter
+   *  `store-usage.ts usage` reads the rows by, so the two counts agree. */
+  readonly ownUsage: (filter: { readonly since?: number }) => Result<number, Error>;
 };
 
 /** A chat's calls by when they were made, so its newest are read without walking the repo's others. Made where missing at
@@ -43,7 +46,10 @@ export const chatUsageStore = (db: Db): ChatUsageStore => {
     SELECT g.n AS gone, i.id, json_extract(i.start, '$.path') AS path, json_extract(i.start, '$.model') AS model, json_extract(i.start, '$.parent.origin') AS origin,
     i.usage_state, u.model AS served, u.input, u.output, u.cache_read, u.cache_write, u.cache_known, u.cost_usd
     FROM gone g LEFT JOIN calls i ON 1 LEFT JOIN usage u ON u.invocation_id = i.id ORDER BY i.at, i.id, u.id`);
+  const own = db.prepare(`SELECT COUNT(*) AS n FROM usage u JOIN invocations i ON i.id = u.invocation_id WHERE i.worker_id = 'front' AND i.task_id IS NULL
+    AND json_extract(i.start, '$.parent.origin') = 'legacy-work' AND (? IS NULL OR u.at >= ?)`);
   return {
+    ownUsage: ({ since }) => attempt(() => Number(own.get(since ?? null, since ?? null)?.['n'] ?? 0)),
     chatUsage: (repo, start, most) => attempt(() => {
       if (repo === '') return null;
       const spans = JSON.stringify(start.map((w) => [w.seq ?? 0, w.before ?? null]));
