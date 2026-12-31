@@ -38,6 +38,7 @@ const ALIASES: Readonly<Record<string, string>> = { '/quit': '/exit', '/q': '/ex
 const CLIENT_OWN: readonly Command[] = [
   { name: '/exit', args: '', takes: [[]], help: 'Leave Briefy', more: 'Your tasks keep running in the background.', group: 'system' },
   { name: '/clear', args: '', takes: [[]], help: 'Start a new conversation', more: 'The chat starts fresh. Tasks, the board and memory stay.', group: 'system' },
+  { name: '/chats', args: '', takes: [[]], help: 'Go back to an earlier conversation in this folder', more: 'Lists the chats, newest first. Enter goes on with one, and the one you leave is kept.', group: 'system' },
   { name: '/motion', args: '', takes: [[]], help: 'Turn motion off or on', more: 'The shimmer, the star and the flashes.', group: 'system' },
   { name: '/details', args: '', takes: [[]], help: 'Open or close every fold of a worker pane', more: 'Ctrl+O does the same.', group: 'system' },
   { name: '/tour', args: '', takes: [[]], help: 'Run the free dry run again', more: 'One whole task on a throwaway repo.', group: 'system' },

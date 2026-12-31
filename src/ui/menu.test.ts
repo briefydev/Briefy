@@ -3,12 +3,12 @@ import { MENU_COMMANDS } from '../core/commands.js';
 import { applyMention, mentionAt, slashItems } from './menu.js';
 
 describe('slash menu and mentions', () => {
-  // The registry's listed names plus the client's own five. Counted off the registry as well as written out, so
+  // The registry's listed names plus the client's own six. Counted off the registry as well as written out, so
   // the day one is added or cut both say so.
-  const LISTED = MENU_COMMANDS.length + 5;
+  const LISTED = MENU_COMMANDS.length + 6;
   it('lists every command on a bare slash, filters by prefix, forgives one typo, and opens guided commands and keeps arguments for expert shortcuts', () => {
     expect(slashItems('/')).toHaveLength(LISTED);
-    expect(slashItems("/")).toHaveLength(57);
+    expect(slashItems("/")).toHaveLength(58);
     expect(slashItems('/dr').map((i) => i.label)).toEqual(['/drop', '/drive']);
     expect(slashItems('/merg').map((i) => i.label)).toEqual(['/merge']);
     expect(slashItems('/mrege').map((i) => i.label)).toEqual(['/merge']);
@@ -51,7 +51,7 @@ describe('slash menu and mentions', () => {
     // Every further character filters the list; none of them may make the dialog disappear (§6).
     for (const draft of ['/', '/s', '/st', '/sta', '/stat', '/statu', '/status']) expect(slashItems(draft).length).toBeGreaterThan(0);
     // A space after the slash narrows nothing, so it is still the whole menu.
-    expect(slashItems('/ ')).toHaveLength(MENU_COMMANDS.length + 5);
+    expect(slashItems('/ ')).toHaveLength(MENU_COMMANDS.length + 6);
     // Two letters no command begins with: one row, and it is not runnable as a command name.
     const none = slashItems('/zq');
     expect(none).toHaveLength(1);

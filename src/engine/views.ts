@@ -21,6 +21,7 @@ import { updateLine } from './card-line.js';
 import { pressHovered } from './presses.js';
 import { copyText, jumpTurn, selectedText } from './select.js';
 import { openSwitch } from './switch-form.js';
+import { chatsAsked } from './chats-open.js';
 import { lineFromBox, openLine } from './line-box.js';
 import { keepTyped } from './settings-keep.js';
 import { headlessHere, signInRoom } from './room-sign-in.js';
@@ -168,6 +169,9 @@ export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
       openSwitch(s, taskId, d.changed);
     },
     switchTask: d.switchTask,
+    chats: (ask) => {
+      chatsAsked(s, { say: d.say, changed: d.changed }, ask);
+    },
     openLine: (box) => {
       openLine(s, box);
     },

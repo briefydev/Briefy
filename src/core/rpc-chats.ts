@@ -7,6 +7,10 @@ const CHATS_DEFAULT = 50;
 export const chatListParams = z.object({ limit: z.number().int().positive().default(CHATS_DEFAULT) });
 /** A chat as it is listed: its id, the first line sent to it, cut with `…` where long, and who sent it where not the
  *  person's own composer; when that line came and when the chat was last spoken in; whether it is the one open. */
-export type ChatRow = { readonly id: number; readonly first: string; readonly from?: string; readonly at: number; readonly last: number; readonly open: boolean };
+const chatRow = z.object({ id: z.number(), first: z.string(), from: z.string().optional(), at: z.number(), last: z.number(), open: z.boolean() });
+export type ChatRow = z.infer<typeof chatRow>;
+/** What `chat.list` answers: the rows, newest spoken in first, and how many older chats the limit left out. */
+export const chatListResult = z.object({ rows: z.array(chatRow), older: z.number().int().nonnegative() });
+export type ChatList = z.infer<typeof chatListResult>;
 /** `chat.open`: go on with another chat of this folder, by its id in `chat.list`. */
 export const chatOpenParams = z.object({ id: z.number().int().nonnegative() });

@@ -7,6 +7,7 @@
 // alone is asked; what it declines goes to the composer, never to a dialog it is covering. The dialogs underneath wait,
 // and get the keys back when it goes.
 import { browseCommands, confirmKey, dialKey, modalKeys, newTaskKey, rowMenuKey, timelineKey } from './keymap-dialogs.js';
+import { chatsKey } from './chats-box.js';
 import { settingsKey } from './settings-keys.js';
 import { commandKey } from './command-keys.js';
 import type { Command, KeyContext } from './keymap.js';
@@ -46,6 +47,7 @@ const usageScroll = (c: KeyContext): Command[] => {
 const DIALOG_KEYS: Readonly<Record<ModalId, (c: KeyContext) => Command[] | null>> = {
   command: commandKey,
   timeline: (c) => (c.ui.timeline === null ? null : timelineKey(c, c.ui.timeline)),
+  chats: (c) => (c.ui.chats === undefined || c.ui.chats === null ? null : chatsKey(c, c.ui.chats)),
   settings: (c) => (c.ui.settings === null ? null : settingsKey(c, c.ui.settings)),
   dial: dialKey,
   // The card of what an agent has left (task row 115): Enter is its one act, the switch form on its task — the move a used-up
@@ -124,7 +126,7 @@ const overBox = (c: KeyContext): readonly Command[] | null => (leaves(c) && typi
 
 /** The dialogs with no box to type in, and what closes each. */
 const UNBOXED: Readonly<Partial<Record<ModalId, Partial<KeyContext['ui']>>>> = {
-  usage: { usage: null }, picker: PICKER_SHUT, dial: { dial: false, dialPick: null }, timeline: { timeline: null },
+  usage: { usage: null }, picker: PICKER_SHUT, dial: { dial: false, dialPick: null }, timeline: { timeline: null }, chats: { chats: null },
 };
 const types = ({ input, key }: KeyContext): boolean => input.trim() !== '' && ![key.ctrl, key.meta, key.super, key.return, key.tab, key.escape, key.backspace, key.delete].some(Boolean);
 /** **What is typed at a dialog with no box is a line**, past the keys the dialog names: it closes, and the text goes to
