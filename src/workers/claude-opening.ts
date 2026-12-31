@@ -94,6 +94,8 @@ function* clearRead(s: Sending, m: SDKMessage, c: { readonly uuid: string; reado
   yield* fromMessage(m, s).filter(spendOf);
   if (!answersLine(m, c)) return null;
   if (!c.reset.seen || m.is_error) { yield ended; return false; }
+  // A new conversation: the next message names it (`named`), and resume, park and the terminal follow, as they read it live.
+  s.sessionId = '';
   s.context = null;
   return true;
 }
@@ -109,29 +111,50 @@ async function* picturesOf(opening: Opening, read: () => Promise<Pictures>): Asy
   return opening.spent ? NO_PICTURES : opening.pictures;
 }
 
-/** What one send of the opening came to. */
-type Seen = { answered: boolean; window: boolean; removed: boolean; status: number | null };
-const watching = (seen: Seen) => (m: SDKMessage): void => {
-  if (!seen.answered && answers(m)) { seen.answered = true; seen.window = m.type === 'assistant'; return; }
-  if (seen.window && removedMedia(m)) seen.removed = true;
-  else if (seen.window && nextRequest(m)) seen.window = false;
+/** What one send of the opening came to: whether it was answered, whether the window for the CLI's notice is open,
+ *  whether the notice came, whether the row may be said and was, and the status of the result that ended it unanswered. */
+type Seen = { answered: boolean; window: boolean; removed: boolean; ready: boolean; told: boolean; status: number | null };
+/** Each message as the session reads it, before it is told: the opening's state is written here, where it is known, so
+ *  a send its reader leaves early leaves it right. */
+const watching = (seen: Seen, o: { readonly opening: Opening; readonly carried: boolean }) => (m: SDKMessage): void => {
+  if (!seen.answered && answers(m)) { answeredBy(seen, o.opening, m); return; }
+  if (seen.window) inWindow(seen, m);
   if (!seen.answered && m.type === 'result') seen.status = statusOf(m);
+  if (o.carried && refusedBy(seen)) o.opening.spent = true;
+};
+/** A message inside the window: the CLI's notice, or what closes it, after which the row may be said. */
+const inWindow = (seen: Seen, m: SDKMessage): void => {
+  if (removedMedia(m)) seen.removed = true;
+  else if (nextRequest(m)) [seen.window, seen.ready] = [false, true];
+};
+/** The first answer: the opening holds for good, and the window opens on an answer that may run on (a result closes it). */
+const answeredBy = (seen: Seen, opening: Opening, m: SDKMessage): void => {
+  [seen.answered, seen.window, seen.ready, opening.answered, opening.cleared] = [true, m.type === 'assistant', m.type !== 'assistant', true, true];
+  delete opening.words;
 };
 
 /** Whether an unanswered opening ended on a request the service would not take as it was. */
 const refusedBy = (seen: Seen): boolean => !seen.answered && seen.status !== null && REFUSED.has(seen.status);
 
-/** One send of the opening message with its pictures, all it says passed on as it comes. */
+/** Whether an event is told: a refusal's result, which the words go again after, is said as its spend alone. */
+const tells = (seen: Seen, o: { readonly carried: boolean; readonly ev: WorkerEvent }): boolean => !(o.carried && refusedBy(seen)) || spendOf(o.ev);
+
+/** One send of the opening message with its pictures, all it says passed on as it comes, and the row said as the window
+ *  for the CLI's notice closes, before the events of what closed it. Until it is answered the session is not clean. */
 async function* withPictures(s: Sending, opening: Opening, words: readonly string[], o: Send & { readonly pictures: Pictures }): AsyncGenerator<WorkerEvent, Seen> {
-  const seen: Seen = { answered: false, window: false, removed: false, status: null };
-  opening.tap.watch = watching(seen);
+  const seen: Seen = { answered: false, window: false, removed: false, ready: false, told: false, status: null };
+  const carried = o.pictures.pictures.length > 0, shown = list(o.pictures.pictures.map((p) => p.shown));
+  opening.cleared = false;
+  opening.tap.watch = watching(seen, { opening, carried });
   opening.tap.content = blocksOf(o.pictures, words);
-  // The watch reads each message before it is told: a refusal's result, which the words go again after, is said as its
-  // spend alone, so the user sees one error only where the words are refused too.
-  const carried = o.pictures.pictures.length > 0;
   try {
-    for await (const ev of sendOn(s, words.join('\n\n'), o.signal, o.report)) if (!(carried && refusedBy(seen)) || spendOf(ev)) yield ev;
+    for await (const ev of sendOn(s, words.join('\n\n'), o.signal, o.report)) {
+      if (carried && seen.ready && !seen.told) { seen.told = true; yield answeredWith(seen, shown); }
+      if (tells(seen, { carried, ev })) yield ev;
+    }
   } finally { delete opening.tap.watch; delete opening.tap.content; }
+  // A stop inside the window: the row comes with the send's end.
+  if (carried && seen.answered && !seen.told) { seen.told = true; yield answeredWith(seen, shown); }
   return seen;
 }
 
@@ -148,16 +171,9 @@ const answeredWith = (seen: Seen, shown: string): WorkerEvent =>
 
 /** The opening message sent until it is answered: refused, once more on a new session without its pictures. */
 async function* unanswered(s: Sending, opening: Opening, input: string, o: Send & { readonly pictures: Pictures }): AsyncGenerator<WorkerEvent> {
-  const carried = o.pictures.pictures.length > 0, shown = list(o.pictures.pictures.map((p) => p.shown));
   const seen = yield* withPictures(s, opening, wordsFor(opening, input), o);
-  opening.answered = seen.answered;
-  opening.cleared = seen.answered;
-  // Answered, the words are in the conversation for good: no new session needs them again.
-  if (seen.answered) delete opening.words;
-  if (seen.answered && carried) yield answeredWith(seen, shown);
-  if (!carried || !refusedBy(seen)) return;
-  opening.spent = true;
-  yield said(`the service refused the first message; it went again without ${shown}`);
+  if (!opening.spent || !refusedBy(seen)) return;
+  yield said(`the service refused the first message; it went again without ${list(o.pictures.pictures.map((p) => p.shown))}`);
   yield* openingSend(s, opening, opening.words ?? input, o);
 }
 

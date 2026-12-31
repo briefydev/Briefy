@@ -30,7 +30,7 @@ const userTurns = (asked: Asked | undefined): number => (asked?.messages ?? []).
 const worker = (asked: Asked | undefined): readonly unknown[] => [asked?.model, JSON.stringify(asked?.system), asked?.tools.map((t) => t.name)];
 
 /** The fields of a raw message that the opening and a reader of a red run need. */
-const RAW_FIELDS = ['type', 'subtype', 'error', 'is_error', 'api_error_status', 'api_error', 'apiError', 'trigger', 'user_message_uuid', 'user_message_uuids', 'session_id', 'uuid', 'parent_tool_use_id'];
+const RAW_FIELDS = ['type', 'subtype', 'error', 'is_error', 'api_error_status', 'api_error', 'apiError', 'trigger', 'new_conversation_id', 'user_message_uuid', 'user_message_uuids', 'session_id', 'uuid', 'parent_tool_use_id'];
 const rawOf = (m: SDKMessage): Readonly<Record<string, unknown>> => Object.fromEntries(Object.entries(m).filter(([key]) => RAW_FIELDS.includes(key)));
 /** A raw message's kind, with the content block types of a message, to place it in the order they came. */
 const placed = (m: Readonly<Record<string, unknown>>, kept: SDKMessage): string => {
@@ -55,11 +55,14 @@ const session = async (says: Parameters<typeof standIn>[0], meets: Parameters<ty
   };
   /** Everything one run shows, for the reader of a red one. */
   const shown = (): string => JSON.stringify({ asked: model.asked.map((a) => ({ model: a.model, tools: a.tools.length, pictures: pictures(a), userTurns: userTurns(a) })), raw: raw.map((r) => r.at), rawFields: raw.map((r) => r.fields), events }, null, 1);
-  return { asked: model.asked, raw, send, shown, interrupt: () => q.interrupt(), close: async () => { inbox.close(); await q.close(); model.close(); } };
+  return { asked: model.asked, raw, send, shown, sessionId: () => s.sessionId, interrupt: () => q.interrupt(), close: async () => { inbox.close(); await q.close(); model.close(); } };
 };
 /** Errors that reached the user; the scripted model writes no report, which every send says too. */
 const errors = (events: readonly WorkerEvent[]): number => events.filter((e) => e.type === 'error' && e.message !== NO_REPORT).length;
 const notes = (events: readonly WorkerEvent[]): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === 'pictures' ? [e.text] : []));
+/** The session id on the last result read. */
+const lastResultSession = (raw: readonly { readonly fields: Readonly<Record<string, unknown>> }[]): unknown => raw.filter((r) => r.fields['type'] === 'result').at(-1)?.fields['session_id'];
+const firstResultSession = (raw: readonly { readonly fields: Readonly<Record<string, unknown>> }[]): unknown => raw.find((r) => r.fields['type'] === 'result')?.fields['session_id'];
 const resets = (raw: readonly { readonly fields: Readonly<Record<string, unknown>> }[]): number => raw.filter((r) => r.fields['type'] === 'conversation_reset').length;
 const words = (nth: number) => ({ words: `words ${String(nth)}` });
 const holdsPicture = (asked: { readonly messages: readonly unknown[] }): string | null => (JSON.stringify(asked.messages).includes(PICTURE) ? 'Could not process image' : null);
@@ -108,8 +111,11 @@ onHost('starts the same worker anew after a stop before any answer, by a confirm
   const c = await session(words, { holds: (nth) => (nth === 1 ? held.promise : undefined) });
   try {
     await stopped(c, held, 1);
+    const before = c.sessionId();
     const events = await c.send('fix the header'), [first] = c.asked, last = c.asked.at(-1);
     expect([resets(c.raw), pictures(last), userTurns(last), worker(last), notes(events), errors(events)], c.shown()).toEqual([1, 1, 1, worker(first), [SENT], 0]);
+    // The new conversation is the one named from then on: what resume, park and the terminal open.
+    expect([c.sessionId() === lastResultSession(c.raw), c.sessionId() !== before, before !== ''], `${before} → ${c.sessionId()}\n${c.shown()}`).toEqual([true, true, true]);
   } finally { await c.close(); }
 }, CLI_MS);
 
@@ -119,5 +125,6 @@ onHost('sends the words once more without the picture after a 400 the CLI cannot
     const events = await c.send('fix the header'), last = c.asked.at(-1);
     const statuses = c.raw.filter((r) => r.fields['type'] === 'result').map((r) => r.fields['api_error_status']);
     expect([statuses[0], resets(c.raw), pictures(c.asked[0]), pictures(last), userTurns(last), notes(events), errors(events)], c.shown()).toEqual([400, 1, 1, 0, 1, [AGAIN], 1]);
+    expect([c.sessionId() === lastResultSession(c.raw), c.sessionId() !== firstResultSession(c.raw)], `${String(firstResultSession(c.raw))} → ${c.sessionId()}\n${c.shown()}`).toEqual([true, true]);
   } finally { await c.close(); }
 }, CLI_MS);

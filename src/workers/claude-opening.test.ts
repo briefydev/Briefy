@@ -153,6 +153,24 @@ describe('pictures go with the opening message of a fresh session until it is an
     expect([pushed.length, notes(events)]).toEqual([2, [note]]);
   });
 
+  it.each([
+    ['after the first answer', 'usage', [['Picture Files/a.png:', 'image', 'fix the header'], ['and the footer']]],
+    ['before any answer', 'thinking', [['Picture Files/a.png:', 'image', 'fix the header'], ['/clear'], ['Picture Files/a.png:', 'image', 'fix the header', 'and the footer']]],
+  ])('keeps the opening right where its reader leaves the send %s', async (_, leaveOn, expected) => {
+    const { opening, s, pushed, read } = onePicture([(uuid) => [...thought(), ...answered(uuid)], cleared, answered]);
+    for await (const e of openingSend(s, opening, 'fix the header', { read })) if (e.type === leaveOn) break;
+    await drained(openingSend(s, opening, 'and the footer', { read }));
+    expect(pushed.map(shape)).toEqual(expected);
+  });
+
+  it('says the pictures were sent as the window closes, before the first tool result’s event', async () => {
+    const { opening, s, read } = onePicture([(uuid) => [{ ...SAID, uuid: randomUUID() }, toolResult(), ...answered(uuid)]]);
+    const seen: string[] = [];
+    for await (const e of openingSend(s, opening, 'fix the header', { read })) seen.push(e.type === 'unmodeled' && e.kind === 'pictures' ? `row: ${e.text}` : e.type);
+    expect(seen.indexOf('row: sent Files/a.png as pictures')).toBeGreaterThanOrEqual(0);
+    expect(seen.indexOf('row: sent Files/a.png as pictures')).toBeLessThan(seen.indexOf('result'));
+  });
+
   it('ends a send whose clear is not confirmed with the session’s end, and clears again on the next', async () => {
     const { opening, s, pushed, read } = onePicture([cut, unconfirmed, cleared, answered]);
     await drained(openingSend(s, opening, 'fix the header', { read }));
