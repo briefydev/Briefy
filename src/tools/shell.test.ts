@@ -987,11 +987,11 @@ describe('an undo snapshot instead of a card', () => {
     writeFileSync(join(big, 'data.csv'), 'a\na\n');
     const at = watched(big, 'auto-edits');
     expect(await at.gate.call('c', 'shell', { command: 'rm data.csv' })).toEqual({ ok: false, error: 'denied by user: shell' });
-    expect([at.asked, existsSync(join(big, 'data.csv'))]).toEqual([['No copy was kept for ^Z: the project holds more than 20,000 files or 256 MB, or a folder that cannot be read. Run “rm data.csv”?'], true]);
+    expect([at.asked, existsSync(join(big, 'data.csv'))]).toEqual([['No copy was kept for ^Z: the project holds more than 20,000 files, or a folder that cannot be read. Run “rm data.csv”?'], true]);
     // Outside the sandbox the card still says first that no copy was kept.
     const outside = watched(big, 'auto-edits');
     await outside.gate.call('o', 'shell', { command: 'rm data.csv', outside: true });
-    expect(outside.asked).toEqual(['No copy was kept for ^Z: the project holds more than 20,000 files or 256 MB, or a folder that cannot be read; and it runs outside Briefy’s sandbox, as you, with your logins. Run “rm data.csv”?']);
+    expect(outside.asked).toEqual(['No copy was kept for ^Z: the project holds more than 20,000 files, or a folder that cannot be read; and it runs outside Briefy’s sandbox, as you, with your logins. Run “rm data.csv”?']);
     expect(await cardsFor(big, 'full-auto', { command: `python3 -c "print(1)"` })).toBe(1);
     // A line that only reads needs no copy.
     expect(await cardsFor(big, 'full-auto', { command: 'cat data.csv' })).toBe(0);
