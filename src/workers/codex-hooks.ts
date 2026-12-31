@@ -19,7 +19,7 @@ import { quoted } from '../core/shell.js';
 import { folderOf, fromItsFolder } from '../providers/command-actions.js';
 import type { SpawnOptions } from './adapter.js';
 import { commandFor, LONGEST_S, roomHookCommand, roomWaitFor, watchHooks, type Hook, type HookAnswer, type RoomAsks } from './hooks.js';
-import { walledCall } from './jail-calls.js';
+import { callAsked } from './jail-calls.js';
 import { writeMade } from './room-home.js';
 import { commandOf, fieldOf, guardRefusal, PATCH_TOOL, patchChanges, patchedFiles } from './tool-calls.js';
 
@@ -146,9 +146,9 @@ const denied = (reason: string): HookAnswer => ({ permissionDecision: 'deny', pe
 /** Why the first of `calls` is refused, as a terminal worker's call is without its card (`pty-worker.ts
  *  preToolVerdict`): the jail's lines, then `forbid` (with the call's own id, where its route gives one), each asked
  *  once per call. Null lets them all run. The native route's asks are answered here too (`native-asks.ts`). */
-export const heldRefusal = (o: CallHolder, calls: readonly HeldCall[], id?: string): string | null => {
+export const heldRefusal = async (o: CallHolder, calls: readonly HeldCall[], id?: string): Promise<string | null> => {
   for (const [name, args] of calls) {
-    const walled = walledCall(o.jail.rules, o.cwd, name, args);
+    const walled = await callAsked({ rules: o.jail.rules, cwd: o.cwd }, name, args);
     if (walled !== null) return walled;
     const rule = o.forbid(name, args, id);
     if (rule !== null) return guardRefusal(rule);
@@ -173,7 +173,7 @@ type Holder = CallHolder & { readonly refused?: (call: Refused) => void; readonl
 const refusalOf = async (o: Holder, hook: PreToolUse, signal: AbortSignal | undefined): Promise<string | null> => {
   const calls = briefyCalls(hook, o.cwd), id = hook.tool_use_id;
   if (calls.length === 0) return 'briefy could not read which files this patch writes, so it was not applied';
-  return heldRefusal(o, calls, id) ?? await o.asks?.(askedCalls(hook, o.cwd), { id, signal }) ?? null;
+  return await heldRefusal(o, calls, id) ?? await o.asks?.(askedCalls(hook, o.cwd), { id, signal }) ?? null;
 };
 
 /** An allowed command with the line put before it; null, nothing to say, for any other call. */

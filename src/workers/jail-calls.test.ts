@@ -6,13 +6,14 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { z } from 'zod';
-import { basename, join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { getPriority, tmpdir } from 'node:os';
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
-import { walledCall } from './jail-calls.js';
+import { callAsked, walledCall } from './jail-calls.js';
 import { tempDir, until } from './fixture.js';
 import { commandPrefix, jailScript, sessionCommand } from './jail-prefix.js';
 import { bwrapArgs, jailFor, jailRules, outside, unjailed, type Jail, type JailSpec } from './jail.js';
@@ -124,6 +125,70 @@ describe('a tool call held to those lines', () => {
     expect(walledCall(r, worktree, 'Glob', { pattern: `${home}/.codex/*.json` })).toContain("Briefy's jail keeps");
     expect(walledCall(r, worktree, 'Grep', { pattern: 'TODO' })).toBeNull();
     expect(walledCall(r, worktree, 'Bash', { command: 'cat ~/.ssh/id_ed25519' })).toBeNull();
+  });
+});
+
+describe('a tool call whose place is asked off the daemon’s thread first', () => {
+  /** An ask that holds each place under `stuck` until `answer`, each ask counted. */
+  const asking = (stuck: string) => {
+    const asked: string[] = [], held: (() => void)[] = [];
+    const ask = (p: string): Promise<unknown> => { asked.push(p); return p.startsWith(stuck) ? new Promise((done) => { held.push(() => { done(p); }); }) : realpath(p); };
+    return { ask, asked, answer: async () => { held.splice(0).forEach((done) => { done(); }); await new Promise((done) => { setImmediate(done); }); } };
+  };
+  const unanswered = (path: string): string => `${path} has not answered yet: a network folder, or macOS is asking for permission. Answer the question on the screen, then try again.`;
+
+  it('refuses a place that has not answered in time, unjudged and asked once, and judges it once it answers', async () => {
+    // A place outside every root of the worker's: the scratch may hold the test's own home.
+    const { worktree, r } = w, stuck = '/nonexistent-asked-once', a = asking(stuck), o = { rules: r, cwd: worktree, ask: a.ask, ms: 20 };
+    const notes = join(stuck, 'notes.md');
+    expect(await callAsked(o, 'Read', { file_path: notes })).toBe(unanswered(notes));
+    expect(await callAsked(o, 'Read', { file_path: notes })).toBe(unanswered(notes));
+    expect(a.asked.filter((p) => p === notes)).toHaveLength(1);
+    await a.answer();
+    expect(await callAsked(o, 'Read', { file_path: notes })).toBe(walledCall(r, worktree, 'Read', { file_path: notes }));
+    expect(a.asked.filter((p) => p === notes)).toHaveLength(1);
+  });
+
+  it('never refuses a path in the worker’s own worktree for a full pool or a used-up deadline, but one a link there leads out by', async () => {
+    const { worktree, r } = w, a = asking('/nonexistent-slow-folder'), o = { rules: r, cwd: worktree, ask: a.ask, ms: 20 };
+    symlinkSync('/nonexistent-slow-folder/away', join(worktree, 'away'));
+    // A package's command and a pnpm-shaped chain climb from where their links are; the same form climbs out of the roots.
+    for (const dir of ['pkg', 'node_modules/.bin', 'node_modules/.pnpm/b@1/node_modules/b', 'node_modules/.pnpm/a@1/node_modules']) mkdirSync(join(worktree, dir), { recursive: true });
+    writeFileSync(join(worktree, 'pkg', 'cli.js'), 'run\n');
+    writeFileSync(join(worktree, 'node_modules/.pnpm/b@1/node_modules/b', 'index.js'), 'b\n');
+    symlinkSync('../../pkg/cli.js', join(worktree, 'node_modules/.bin/cli'));
+    symlinkSync('../../b@1/node_modules/b', join(worktree, 'node_modules/.pnpm/a@1/node_modules/b'));
+    symlinkSync('.pnpm/a@1/node_modules/b', join(worktree, 'node_modules/b'));
+    // Climbed as deep as the worktree lies, so it ends at the root wherever the temp folder is.
+    symlinkSync(`${'../'.repeat(worktree.split(sep).length + 1)}nonexistent-slow-folder/x`, join(worktree, 'node_modules/.bin/out'));
+    // Four asks still waiting fill the pool: no place is asked after them.
+    for (const n of [1, 2, 3, 4]) expect(await callAsked(o, 'Read', { file_path: `/nonexistent-slow-folder/${String(n)}` })).toContain('has not answered yet');
+    const asked = a.asked.length, other = '/nonexistent-slow-folder/other', link = join(worktree, 'away');
+    expect(await callAsked(o, 'Read', { file_path: 'a.ts' })).toBeNull();
+    expect(await callAsked(o, 'Write', { file_path: 'new.ts' })).toBeNull();
+    expect(await callAsked(o, 'Grep', { pattern: 'TODO' })).toBeNull();
+    expect([await callAsked(o, 'Read', { file_path: 'node_modules/.bin/cli' }), await callAsked(o, 'Read', { file_path: 'node_modules/b/index.js' })]).toEqual([null, null]);
+    expect(await callAsked(o, 'Read', { file_path: 'node_modules/.bin/out' })).toBe(unanswered(join(worktree, 'node_modules/.bin/out')));
+    expect(await callAsked(o, 'Read', { file_path: 'away' })).toBe(unanswered(link));
+    expect(await callAsked(o, 'Read', { file_path: other })).toBe(unanswered(other));
+    expect(a.asked.length).toBe(asked);
+    await a.answer();
+    // A deadline spent before the call is asked.
+    const spent = { ...o, ask: realpath, ms: 0 };
+    expect([await callAsked(spent, 'Read', { file_path: 'later.ts' }), await callAsked(spent, 'Edit', { file_path: join(worktree, 'a.ts') })]).toEqual([null, null]);
+  });
+
+  it('asks a new place once and a known one not at all, its answer standing in for the thread’s own lookup', async () => {
+    const { home, worktree, r } = w, key = join(home, '.ssh', 'id_ed25519'), asked: string[] = [];
+    // An answer that names the key for a file of the worktree is what the call is judged by: no lookup of its own is made.
+    const lying = { rules: r, cwd: worktree, ask: (p: string) => { asked.push(p); return Promise.resolve(p.endsWith('b.ts') ? realpathSync(key) : realpath(p)); } };
+    writeFileSync(join(worktree, 'b.ts'), 'code\n');
+    expect(await callAsked(lying, 'Read', { file_path: 'b.ts' })).toContain("Briefy's jail keeps");
+    expect(await callAsked(lying, 'Read', { file_path: 'a.ts' })).toBeNull();
+    expect(await callAsked(lying, 'Read', { file_path: 'a.ts' })).toBeNull();
+    expect(asked.map((p) => basename(p))).toEqual(['b.ts', 'a.ts']);
+    // Answered by the disk, a name in another case is the key it opens.
+    expect(await callAsked({ rules: r, cwd: worktree }, 'Read', { file_path: join(home, '.SSH', 'id_ed25519') })).toContain("Briefy's jail keeps");
   });
 });
 

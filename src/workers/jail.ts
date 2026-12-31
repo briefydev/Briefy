@@ -188,7 +188,7 @@ export type Jail = Pick<Jailed, 'opened'> & {
 };
 
 /** What the jail lets a path be: read, written. */
-export type JailRules = { readonly reads: (path: string) => boolean; readonly writes: (path: string) => boolean; /** A search from `path` down meets nothing closed. */ readonly searches: (path: string) => boolean };
+export type JailRules = { readonly reads: (path: string) => boolean; readonly writes: (path: string) => boolean; /** A search from `path` down meets nothing closed. */ readonly searches: (path: string) => boolean; /** The worker's own roots and the scratch, as the disk has them, and its worktree as written. */ readonly made?: readonly string[] };
 
 /** A jail before `jailFor` gives it its scheduler step and its checks' twin. */
 type Confined = Omit<Jail, 'forChecks' | 'rules' | 'forCli'>;
@@ -406,7 +406,7 @@ export const jailRules = (s: JailSpec): JailRules => {
     const at = onDiskSoFar(path);
     return reads(at) && !inside(at, downloads) && !holdsClosed(line, at) && !closedBelow.some((d) => d !== at && inside(d, [at]) && !inside(d, own)) && (s.cliOutside === undefined || !othersBelow(at, own));
   };
-  return { reads, writes, searches };
+  return { reads, writes, searches, made: [s.worktree, ...own, ...scratch] };
 };
 
 /** **Read though it lies in a hidden folder, and never written** (your word, 2026-10-03): your own CLI, outside any

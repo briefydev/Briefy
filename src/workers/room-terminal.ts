@@ -22,7 +22,7 @@ import type { RoomNews, RoomSpawn, SpawnOptions, Worker, WorkerEvent, WorkerScre
 import { answerAsk, factsEnv, watchAsks } from './browser-asks.js';
 import { describePermission } from './describe.js';
 import { watchHooks, type Hook, type HookAnswer, type HookContext, type HookDialect, type PermissionAnswer } from './hooks.js';
-import { walledCall } from './jail-calls.js';
+import { callAsked } from './jail-calls.js';
 import { unmarked, wallOf } from './mention-wall.js';
 import { openingAnswer, type Opening } from './room-opening.js';
 import { refusedIn, watchRefusals, type Refusal } from './room-refusal.js';
@@ -102,7 +102,7 @@ const floorAnswer = async (o: Pick<RoomTerminal, 'forbid' | 'judge' | 'calls' | 
   if (o.calls !== undefined) return openAnswer(o.calls, o.floor, hook, waiting);
   // The jail's own lines first, never a question (task row 106, `jail-calls.ts`): a CLI whose file tools run outside the
   // jail is held to what the jail refused it before — a login, a key, Briefy's home, a write outside its worktree.
-  const walled = walledCall(o.jail.rules, o.cwd, hook.tool_name, hook.tool_input);
+  const walled = await callAsked({ rules: o.jail.rules, cwd: o.cwd }, hook.tool_name, hook.tool_input);
   if (walled !== null) return { permissionDecision: 'deny', permissionDecisionReason: walled };
   const { forbid, floor } = o;
   const checked = o.judge === undefined ? null : await o.judge(hook.tool_name, hook.tool_input);

@@ -54,7 +54,7 @@ export const nativeBrowser = (o: CallHolder & Pick<SpawnOptions, 'browser' | 'se
       const input = tool.schema.safeParse(call.arguments);
       if (!input.success) return refused(`Invalid arguments for ${tool.name}; nothing ran.`);
       const scope = tool.name === BROWSER_TOOL ? workerActRefusal(access, call.arguments['action'], allowed.value) : null;
-      const why = scope ?? heldRefusal(o, [[`mcp__${OWN_SERVER}__${tool.name}`, input.data]], call.callId);
+      const why = scope ?? await heldRefusal(o, [[`mcp__${OWN_SERVER}__${tool.name}`, input.data]], call.callId);
       if (why !== null) return refused(why);
       const done = await tryCatch(() => tool.run(input.data, allowed.value));
       return done.ok ? nativeReply(done.value) : refused(done.error.message);

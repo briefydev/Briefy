@@ -15,7 +15,7 @@ import { attempt } from '../core/result.js';
 import { bodyOf } from '../browser/channel.js';
 import { doorAgain } from './env.js';
 import { answerJson } from './hooks.js';
-import { walledCall } from './jail-calls.js';
+import { callAsked } from './jail-calls.js';
 import type { JailRules } from './jail.js';
 
 /** What one door holds: the lines its calls are held to, the folder its CLI works in, and its token. */
@@ -39,11 +39,11 @@ const denied = (reason: string): string => answerJson({ permissionDecision: 'den
 
 /** The wall's word on one call: deny with the jail's reason, or nothing — the command hook decides the rest. A call it
  *  cannot read is refused, never waved through: this hook is the wall. */
-const verdict = (door: Door, body: string): string => {
+const verdict = async (door: Door, body: string): Promise<string> => {
   const raw = attempt((): unknown => JSON.parse(body));
   const call = raw.ok ? callShape.safeParse(raw.value) : null;
   if (call?.success !== true) return denied('the hook sent something briefy could not read');
-  const wall = walledCall(door.rules, door.cwd, call.data.tool_name, call.data.tool_input);
+  const wall = await callAsked(door, call.data.tool_name, call.data.tool_input);
   return wall === null ? '' : denied(wall);
 };
 
@@ -61,8 +61,9 @@ const answer = (req: IncomingMessage, res: ServerResponse): void => {
     res.writeHead(NOT_HERE).end();
     return;
   }
-  void bodyOf(req, BODY_LIMIT).then((body) => {
-    res.writeHead(ANSWERED, { 'content-type': 'application/json' }).end(verdict(door, body));
+  // Any failure on the way is a refusal: this hook is the wall, and a request left unanswered is no verdict.
+  void bodyOf(req, BODY_LIMIT).then((body) => verdict(door, body)).catch(() => denied('briefy could not check this call')).then((said) => {
+    res.writeHead(ANSWERED, { 'content-type': 'application/json' }).end(said);
   });
 };
 

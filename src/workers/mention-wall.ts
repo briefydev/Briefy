@@ -3,12 +3,13 @@
 import { realpathSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { withAbort } from '../core/abort.js';
 import type { Channel } from '../core/channel.js';
 import type { Setup } from './claude-arguments.js';
 import { jailSpecOf, linesOf, sharedOf, type Jail, type JailRules } from './jail.js';
+import { ANSWER_MS, ASKED_AT_ONCE, askOne, isAnswered, type Ask } from './place-answers.js';
 
 /** A character a CLI reads as part of a path's last word: a mention never ends just before one, nor before a `/`. */
 const GOES_ON = /[A-Za-z0-9_/]/u;
@@ -27,27 +28,6 @@ const ATS = /[@\uFF20\uFE6B]/gu;
 const HIDDEN = /(?!\s)[\p{Cc}\p{Cf}]/u;
 
 type Look = (path: string) => string;
-type Ask = (path: string) => Promise<unknown>;
-
-/** **A place is opened on the daemon's one thread only once it has answered.** Under Bun a real path opens the place, and
- *  an automounted `/home` or a folder behind a privacy prompt holds that call until someone answers (`core/same-path.ts`).
- *  So before words are walled, each place they name is asked once, off the thread and with a time limit; one that does
- *  not answer in time is never asked again, and a mention of a place not known to answer is broken unread. */
-const ANSWER_MS = 1500, ASKED_AT_ONCE = 4, STILL_ASKED_MOST = 4, KNOWN_MOST = 4096;
-const answered = new Set<string>(), unanswering = new Set<string>();
-/** Asks that ran past their limit and still wait in the thread pool: past a few, no place is asked. */
-let stillAsked = 0;
-const beyond = (at: string): boolean => { for (let p = at; ; p = dirname(p)) { if (unanswering.has(p)) return true; if (dirname(p) === p) return false; } };
-const askOne = async (at: string, ask: Ask, until: number): Promise<void> => {
-  if (answered.has(at) || beyond(at) || stillAsked >= STILL_ASKED_MOST || Date.now() >= until) return;
-  // One that answers late, as a question the user answers after the limit, is opened from then on.
-  const state = { late: false, settled: false };
-  const asked = ask(at).then(() => true, () => true).finally(() => { state.settled = true; if (state.late) { stillAsked -= 1; unanswering.delete(at); answered.add(at); } });
-  const intime = await Promise.race([asked, new Promise<false>((done) => { setTimeout(() => { done(false); }, until - Date.now()).unref(); })]);
-  if (answered.size >= KNOWN_MOST) answered.clear();
-  if (intime || state.settled) answered.add(at);
-  else { state.late = true; stillAsked += 1; unanswering.add(at); }
-};
 /** Where in the words the person's own typing is: its `@`s are theirs to make. */
 type Spared = { readonly from: number; readonly to: number };
 /** One text's judging: its answers kept, and what it may still spend. */
@@ -111,13 +91,13 @@ const placesIn = (words: string, j: Judging): readonly string[] => {
 };
 
 export const walledMentions = (rules: Pick<JailRules, 'reads'>, cwd: string, home: string = homedir(), o: WallOptions = {}): Wall => {
-  const opened = o.disk === 'none' ? (): boolean => true : (path: string): boolean => answered.has(path);
+  const opened = o.disk === 'none' ? (): boolean => true : isAnswered;
   const judging = (): Judging => ({ reads: (path) => opened(path) && rules.reads(path), look: o.disk === 'none' ? NONE : (o.look ?? realpathSync), cwd, home, known: new Map(), spelled: 0, lookups: 0 });
   const asking = async (places: readonly string[], until: number): Promise<void> => {
     for (let i = 0; i < places.length; i += ASKED_AT_ONCE) await Promise.all(places.slice(i, i + ASKED_AT_ONCE).map((p) => askOne(p, o.ask ?? realpath, until)));
   };
   const ready = (words: string): Promise<void> | null => {
-    const places = o.disk === 'none' ? [] : placesIn(words, judging()).filter((p) => !answered.has(p));
+    const places = o.disk === 'none' ? [] : placesIn(words, judging()).filter((p) => !isAnswered(p));
     return places.length === 0 ? null : asking(places, Date.now() + (o.ms ?? ANSWER_MS));
   };
   return Object.assign((words: string, spare?: Spared) => walledNow(judging(), words, spare), { ready });

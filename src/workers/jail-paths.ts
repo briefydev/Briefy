@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSy
 import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { attempt, tryCatch } from '../core/result.js';
+import { givenAt } from './place-answers.js';
 
 /** Every folder from `home` down to `dir`, `home` first. */
 export const foldersDown = (home: string, dir: string): readonly string[] =>
@@ -80,8 +81,11 @@ export const selfMounts = (dirs: readonly string[]): readonly string[] => [...di
 /** A path as the disk has it: links followed, and every name in the case it was made in — a case-blind disk (macOS)
  *  opens `~/.SSH/id_rsa` as the key, and the kernel's rules match the disk's own names, not what a caller typed. */
 const onDisk = (path: string): string => resolvedAt(path) ?? path;
-/** The same, or null for one that is not there. */
+/** The same, or null for one that is not there: as the place just answered off the thread, where it did
+ *  (`place-answers.ts givenWhile`), since the async lookup is the same native call. */
 const resolvedAt = (path: string): string | null => {
+  const answer = givenAt(path);
+  if (answer !== undefined) return answer;
   const resolved = attempt(() => realpathSync.native(path));
   return resolved.ok ? resolved.value : null;
 };

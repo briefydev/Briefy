@@ -24,7 +24,7 @@ import { lifecycleLine } from '../providers/claude-steered.js';
 import { fetchRefusal } from './fetch-site.js';
 import { ruledWhereMade } from './final-call.js';
 import { denialOf, rateLimited, wordsOf, type AskSaid, type SpawnOptions, type SteeredLine, type WorkerEvent } from './adapter.js';
-import { walledCall } from './jail-calls.js';
+import { callAsked } from './jail-calls.js';
 import { describePermission, inBackground } from './describe.js';
 import { fields } from '../core/json.js';
 import { answerOf, filterOutput } from './filter.js';
@@ -459,7 +459,7 @@ type Refusing = { readonly forbid: (tool: string, input: unknown, id?: string) =
  *  (`final-call.ts`), it answers as it did: a sub-agent is counted by its call's id, a site's answer holds for the worker. */
 export const refusalOf = (o: Refusing) => async (tool: string, input: unknown, id?: string): Promise<string | null> => {
   // A worker's; the chat runs in no jail, as you do (`claude-own.ts`).
-  const walled = o.jail === undefined || o.cwd === undefined ? null : walledCall(o.jail.rules, o.cwd, tool, input);
+  const walled = o.jail === undefined || o.cwd === undefined ? null : await callAsked({ rules: o.jail.rules, cwd: o.cwd }, tool, input);
   if (walled !== null) return walled;
   const reason = await o.forbid(tool, input, id);
   // The CLI's own fetch leaves outside the proxy: its host is asked here as the proxy would (`fetch-site.ts`).
