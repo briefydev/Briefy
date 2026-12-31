@@ -10,9 +10,8 @@ import { STAND_IN, standIn } from '../providers/stand-in-fixture.js';
 import type { WorkerEvent } from './adapter.js';
 import { openingOf, openingSend, tapped } from './claude-opening.js';
 import { onHost } from './jail-fixture.js';
-import { stillPng } from './picture-fixture.js';
+import { pictureNotes, sentErrors, stillPng } from './picture-fixture.js';
 import type { Pictures } from './pictures.js';
-import { NO_REPORT } from './report.js';
 
 const PICTURE = stillPng(64, 48, 9).toString('base64'), SHOWN = '~/.briefy/drops/shot.png';
 const read = (): Promise<Pictures> => Promise.resolve({ pictures: [{ shown: SHOWN, kind: 'image/png', data: PICTURE }], asFiles: [] });
@@ -57,9 +56,6 @@ const session = async (says: Parameters<typeof standIn>[0], meets: Parameters<ty
   const shown = (): string => JSON.stringify({ asked: model.asked.map((a) => ({ model: a.model, tools: a.tools.length, pictures: pictures(a), userTurns: userTurns(a) })), raw: raw.map((r) => r.at), rawFields: raw.map((r) => r.fields), events }, null, 1);
   return { asked: model.asked, raw, send, shown, sessionId: () => s.sessionId, interrupt: () => q.interrupt(), close: async () => { inbox.close(); await q.close(); model.close(); } };
 };
-/** Errors that reached the user; the scripted model writes no report, which every send says too. */
-const errors = (events: readonly WorkerEvent[]): number => events.filter((e) => e.type === 'error' && e.message !== NO_REPORT).length;
-const notes = (events: readonly WorkerEvent[]): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === 'pictures' ? [e.text] : []));
 /** The session id on the last result read. */
 const lastResultSession = (raw: readonly { readonly fields: Readonly<Record<string, unknown>> }[]): unknown => raw.filter((r) => r.fields['type'] === 'result').at(-1)?.fields['session_id'];
 const firstResultSession = (raw: readonly { readonly fields: Readonly<Record<string, unknown>> }[]): unknown => raw.find((r) => r.fields['type'] === 'result')?.fields['session_id'];
@@ -83,7 +79,7 @@ onHost('sends a picture as an image block with its kind and label, once, and say
     const first = await c.send('fix the header');
     await c.send('and the footer');
     const [one, two] = c.asked;
-    expect([c.asked.length, one && bodyOf(one).includes('"media_type":"image/png"'), pictures(one), one && bodyOf(one).includes(`Picture ${SHOWN}:`), pictures(two), notes(first), errors(first)], c.shown()).toEqual([2, true, 1, true, 1, [SENT], 0]);
+    expect([c.asked.length, one && bodyOf(one).includes('"media_type":"image/png"'), pictures(one), one && bodyOf(one).includes(`Picture ${SHOWN}:`), pictures(two), pictureNotes(first), sentErrors(first)], c.shown()).toEqual([2, true, 1, true, 1, [SENT], 0]);
   } finally { await c.close(); }
 }, CLI_MS);
 
@@ -93,7 +89,7 @@ onHost('keeps an opening that was answered with a tool call and then stopped: th
   try {
     await stopped(c, held, 2);
     const next = await c.send('and the footer'), last = c.asked.at(-1);
-    expect([resets(c.raw), pictures(last), errors(next)], c.shown()).toEqual([0, 1, 0]);
+    expect([resets(c.raw), pictures(last), sentErrors(next)], c.shown()).toEqual([0, 1, 0]);
   } finally { await c.close(); }
 }, CLI_MS);
 
@@ -102,7 +98,7 @@ onHost('reads the CLI’s word that it took the picture out, between the first a
   try {
     const first = await c.send('fix the header');
     const next = await c.send('and the footer'), last = c.asked.at(-1);
-    expect([pictures(c.asked[0]), pictures(c.asked[1]), notes(first), resets(c.raw), pictures(last), errors(first), errors(next)], c.shown()).toEqual([1, 0, [REMOVED], 0, 0, 0, 0]);
+    expect([pictures(c.asked[0]), pictures(c.asked[1]), pictureNotes(first), resets(c.raw), pictures(last), sentErrors(first), sentErrors(next)], c.shown()).toEqual([1, 0, [REMOVED], 0, 0, 0, 0]);
   } finally { await c.close(); }
 }, CLI_MS);
 
@@ -113,7 +109,7 @@ onHost('starts the same worker anew after a stop before any answer, by a confirm
     await stopped(c, held, 1);
     const before = c.sessionId();
     const events = await c.send('fix the header'), [first] = c.asked, last = c.asked.at(-1);
-    expect([resets(c.raw), pictures(last), userTurns(last), worker(last), notes(events), errors(events)], c.shown()).toEqual([1, 1, 1, worker(first), [SENT], 0]);
+    expect([resets(c.raw), pictures(last), userTurns(last), worker(last), pictureNotes(events), sentErrors(events)], c.shown()).toEqual([1, 1, 1, worker(first), [SENT], 0]);
     // The new conversation is the one named from then on: what resume, park and the terminal open.
     expect([c.sessionId() === lastResultSession(c.raw), c.sessionId() !== before, before !== ''], `${before} → ${c.sessionId()}\n${c.shown()}`).toEqual([true, true, true]);
   } finally { await c.close(); }
@@ -124,7 +120,7 @@ onHost('sends the words once more without the picture after a 400 the CLI cannot
   try {
     const events = await c.send('fix the header'), last = c.asked.at(-1);
     const statuses = c.raw.filter((r) => r.fields['type'] === 'result').map((r) => r.fields['api_error_status']);
-    expect([statuses[0], resets(c.raw), pictures(c.asked[0]), pictures(last), userTurns(last), notes(events), errors(events)], c.shown()).toEqual([400, 1, 1, 0, 1, [AGAIN], 1]);
+    expect([statuses[0], resets(c.raw), pictures(c.asked[0]), pictures(last), userTurns(last), pictureNotes(events), sentErrors(events)], c.shown()).toEqual([400, 1, 1, 0, 1, [AGAIN], 1]);
     expect([c.sessionId() === lastResultSession(c.raw), c.sessionId() !== firstResultSession(c.raw)], `${String(firstResultSession(c.raw))} → ${c.sessionId()}\n${c.shown()}`).toEqual([true, true]);
   } finally { await c.close(); }
 }, CLI_MS);

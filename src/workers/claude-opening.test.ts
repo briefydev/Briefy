@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { WorkerEvent } from './adapter.js';
 import { openingOf, openingSend, tapped, type Opening } from './claude-opening.js';
 import { NO_PICTURES, type Pictures } from './pictures.js';
 import { HEADLESS_TURN, SESSION_ID } from './transcripts/headless-turn.js';
 import { drained } from './stream-fixture.js';
+import { pictureNotes, sentErrors } from './picture-fixture.js';
 import { claudeSdkMessage } from '../providers/claude-messages.js';
 
 const RESULT = HEADLESS_TURN.find((m) => m.type === 'result');
@@ -64,8 +64,6 @@ const twoSends = async (replies: Parameters<typeof sessionOf>[0], second = 'and 
   await drained(openingSend(s, opening, second, { read }));
   return { first, pushed: pushed.map(shape) };
 };
-const notes = (events: readonly WorkerEvent[]): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === 'pictures' ? [e.text] : []));
-const errors = (events: readonly WorkerEvent[]): number => events.filter((e) => e.type === 'error').length;
 /** What a pushed message carried: its pictures' labels and its words, or the plain text it went as. */
 const shape = (content: SDKUserMessage['message']['content']): readonly string[] =>
   typeof content === 'string' ? [content] : content.map((b) => (b.type === 'image' ? 'image' : b.type === 'text' ? b.text : b.type));
@@ -80,7 +78,7 @@ describe('pictures go with the opening message of a fresh session until it is an
     const first = await drained(openingSend(s, opening, 'fix the header', { read }));
     await drained(openingSend(s, opening, 'and the footer', { read }));
     expect(pushed.map(shape)).toEqual([[...shown.flatMap((path) => [`Picture ${path}:`, 'image']), 'fix the header'], ['and the footer']]);
-    expect([read.mock.calls.length, notes(first), errors(first)]).toEqual([1, [`sent ${shown.join(', ')} as pictures`], 0]);
+    expect([read.mock.calls.length, pictureNotes(first), sentErrors(first)]).toEqual([1, [`sent ${shown.join(', ')} as pictures`], 0]);
   });
 
   it('passes on what comes before the answer as it comes, holding nothing back', async () => {
@@ -96,7 +94,7 @@ describe('pictures go with the opening message of a fresh session until it is an
     const opening = openingOf(undefined);
     const { s, pushed } = sessionOf([answered], opening);
     const events = await drained(openingSend(s, opening, 'fix the header', { read: () => Promise.resolve(NO_PICTURES) }));
-    expect([pushed, notes(events)]).toEqual([['fix the header'], []]);
+    expect([pushed, pictureNotes(events)]).toEqual([['fix the header'], []]);
   });
 
   it('shows a resumed session no pictures and reads none', async () => {
@@ -111,7 +109,7 @@ describe('pictures go with the opening message of a fresh session until it is an
     const first = await drained(openingSend(s, opening, 'fix the header', { read }));
     const again = await drained(openingSend(s, opening, 'where were you?', { read }));
     expect(pushed.map(shape)).toEqual([['Picture Files/a.png:', 'image', 'fix the header'], ['/clear'], ['Picture Files/a.png:', 'image', 'fix the header', 'where were you?']]);
-    expect([errors(first), notes(first), errors(again), notes(again)]).toEqual([1, [], 0, ['sent Files/a.png as pictures']]);
+    expect([sentErrors(first), pictureNotes(first), sentErrors(again), pictureNotes(again)]).toEqual([1, [], 0, ['sent Files/a.png as pictures']]);
   });
 
   it('keeps the pictures for the next send after a stop before any answer', async () => {
@@ -126,18 +124,18 @@ describe('pictures go with the opening message of a fresh session until it is an
   it('sends the same words again on a new session without the pictures once the service refuses them, and says so', async () => {
     const { first: events, pushed } = await twoSends([refused, cleared, answered, answered]);
     expect(pushed).toEqual([['Picture Files/a.png:', 'image', 'fix the header'], ['/clear'], ['fix the header'], ['and the footer']]);
-    expect([errors(events), events.some((e) => e.type === 'usage'), notes(events)]).toEqual([0, true, ['the service refused the first message; it went again without Files/a.png']]);
+    expect([sentErrors(events), events.some((e) => e.type === 'usage'), pictureNotes(events)]).toEqual([0, true, ['the service refused the first message; it went again without Files/a.png']]);
   });
 
   it('ends the send with the error where the words alone are refused too', async () => {
     const { opening, s, pushed, read } = onePicture([refused, cleared, refused]);
     const events = await drained(openingSend(s, opening, 'fix the header', { read }));
-    expect([pushed.length, errors(events)]).toEqual([3, 1]);
+    expect([pushed.length, sentErrors(events)]).toEqual([3, 1]);
   });
 
   it.each([['no status', null], ['a limit', 429], ['a server fault', 500]])('keeps words and pictures for a fresh session after an unanswered end with %s', async (_, status) => {
     const { first, pushed } = await twoSends([failed(status), cleared, answered], 'fix the header');
-    expect([pushed, notes(first)]).toEqual([[['Picture Files/a.png:', 'image', 'fix the header'], ['/clear'], ['Picture Files/a.png:', 'image', 'fix the header']], []]);
+    expect([pushed, pictureNotes(first)]).toEqual([[['Picture Files/a.png:', 'image', 'fix the header'], ['/clear'], ['Picture Files/a.png:', 'image', 'fix the header']], []]);
   });
 
   it('keeps an opening answered once it was answered, though its turn then stopped: no clear, no picture again', async () => {
@@ -150,7 +148,7 @@ describe('pictures go with the opening message of a fresh session until it is an
     ['after a tool result went back', (uuid: string) => [{ ...SAID, uuid: randomUUID() }, toolResult(), removedNotice(), ...answered(uuid)], 'sent Files/a.png as pictures'],
   ])('reads the CLI’s word that it took a picture out only %s, and sends nothing again', async (_, reply, note) => {
     const { first: events, pushed } = await twoSends([reply, answered]);
-    expect([pushed.length, notes(events)]).toEqual([2, [note]]);
+    expect([pushed.length, pictureNotes(events)]).toEqual([2, [note]]);
   });
 
   it.each([
@@ -176,7 +174,7 @@ describe('pictures go with the opening message of a fresh session until it is an
     await drained(openingSend(s, opening, 'fix the header', { read }));
     const stuck = await drained(openingSend(s, opening, 'fix the header', { read }));
     const again = await drained(openingSend(s, opening, 'fix the header', { read }));
-    expect([errors(stuck), pushed.map(shape).slice(1), errors(again)]).toEqual([1, [['/clear'], ['/clear'], ['Picture Files/a.png:', 'image', 'fix the header']], 0]);
+    expect([sentErrors(stuck), pushed.map(shape).slice(1), sentErrors(again)]).toEqual([1, [['/clear'], ['/clear'], ['Picture Files/a.png:', 'image', 'fix the header']], 0]);
   });
 
   it('says each picture that goes as a file only, once', async () => {
@@ -185,6 +183,6 @@ describe('pictures go with the opening message of a fresh session until it is an
     const read = (): Promise<Pictures> => Promise.resolve({ pictures: [], asFiles: [{ shown: 'Files/big.png', why: 'over 4.5 MB' }] });
     const first = await drained(openingSend(s, opening, 'fix the header', { read }));
     const second = await drained(openingSend(s, opening, 'and the footer', { read }));
-    expect([notes(first), notes(second)]).toEqual([['Files/big.png as a file only: over 4.5 MB'], []]);
+    expect([pictureNotes(first), pictureNotes(second)]).toEqual([['Files/big.png as a file only: over 4.5 MB'], []]);
   });
 });
