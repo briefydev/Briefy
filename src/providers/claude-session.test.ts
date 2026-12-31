@@ -1664,7 +1664,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
   const stopsOwn = async ({ run, stops }: Awaited<ReturnType<typeof namingChat>>): Promise<void> => {
     expect(stops[0]?.()).toBe(true);
     z.object({ request: z.object({ subtype: z.literal('interrupt') }).strict() }).parse(await binaryWrite(run, 'control_request'));
-    run.emit({ ...chatResult(''), subtype: 'error_during_execution', is_error: true, result_index: 1 });
+    run.emit({ ...chatResult(''), subtype: 'error_during_execution', is_error: true, errors: ['stopped'], result_index: 1 });
   };
   it('opens a turn the CLI started on its own on its first words, stops it while it is at work, and says no failure for it', async () => {
     const chat = await reminded(), { provider, spoken, stops, run } = chat;
