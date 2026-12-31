@@ -39,6 +39,8 @@
 // The tasks a session with no sandbox was asked for (`memory/work-origin.ts sessionsOpened`) are one read of the store, as the daemon
 // starts and where another sender's words are recorded for work, never on a timer.
 // This preserves atomicity, not a measured latency bound or permission for unrelated synchronous calls.
+// A call whose place did not answer in time is judged by `jail-calls.ts madeAlone`, one lstat and one readlink, on the loop:
+// async, they would queue behind that place. It never follows a link out of the worker's roots and stops past LINKS_MOST.
 //
 // What a file reaches is its imports, followed from `daemon.ts` (`test-near.ts importersOf`, read the other way): a
 // thread's module is started by its path (`core/runtime.ts threadOf`), never imported, so the threads' work is not
