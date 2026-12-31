@@ -17,7 +17,7 @@ import { createBus } from '../core/events.js';
 import { ok } from '../core/result.js';
 import { paths } from '../core/paths.js';
 import type { Chrome } from './browser-fixture.js';
-import type { Cases, Eyes } from './browser-stand.js';
+import { closedAfter, type Cases, type Eyes } from './browser-stand.js';
 import { chromeStarted } from './chrome-start.js';
 import { caseGroup, write, type Checks } from './kit.js';
 import type { Group } from './runner.js';
@@ -74,11 +74,10 @@ const ownChromeUp = async (o: OwnOptions): Promise<{ readonly chrome: Chrome; re
 /** An eval on the own Chrome (E104): the fixture served, the cases run in order, then everything closed. */
 export const onOwnChrome = async <F extends { readonly close: () => Promise<void> }>(evalId: string, serve: () => Promise<F>, cases: Cases<OwnStand, F>, o: OwnOptions = {}): Promise<Group<Checks>[]> => {
   const { chrome, s } = await ownChromeUp(o);
-  const f = await serve();
-  const group = await caseGroup(evalId, 'own-chrome', cases(s, chrome, f));
-  await chrome.close();
-  await s.own.stop();
-  await browserLink()?.stop();
-  await f.close();
-  return [group];
+  let f: F | undefined;
+  return closedAfter(async () => {
+    const app = await serve();
+    f = app;
+    return [await caseGroup(evalId, 'own-chrome', cases(s, chrome, app))];
+  }, [() => chrome.close(), () => s.own.stop(), () => browserLink()?.stop(), () => f?.close()]);
 };
