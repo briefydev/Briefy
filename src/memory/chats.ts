@@ -3,6 +3,7 @@
 // its start. Every reader of a conversation reads it through these stretches.
 import { statSync } from 'node:fs';
 import type { Stamped } from '../core/events.js';
+import { PICTURE_ENDS } from '../core/files.js';
 import { chatListParams, type ChatRow } from '../core/rpc-chats.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Store } from './store.js';
@@ -65,6 +66,8 @@ export const bornAt = (folder: string): number => {
 
 /** How long a chat's first line is listed, at most. */
 const FIRST_CHARS = 200;
+/** A first line with no words in it, as it is listed. */
+const NO_WORDS = '(no words)';
 /** Turn starts read at a time while a chat's first line is looked for. */
 const PAGE = 50;
 const STARTS: readonly string[] = ['turn.started'];
@@ -84,9 +87,16 @@ const firstLine = (store: Pick<Store, 'recent'>, windows: readonly EventWindow[]
   }
   return ok(undefined);
 };
+/** A picture Briefy kept for a line and named in it in its own spelling (`ui/drop.ts`, `harness/sent-pictures.ts`). */
+const KEPT_PICTURE = new RegExp(String.raw`^@~/drops/\S+${PICTURE_ENDS}$`, 'iu');
+const wordsOf = (line: string): readonly string[] => line.split(/\s+/u).filter((w) => w !== '');
+/** A chat's first line as it is listed: the first with words, its kept pictures left out; where none has words, how many
+ *  pictures it sent, or that it had no words. */
 const cut = (input: string): string => {
-  const line = input.split('\n')[0] ?? '';
-  return line.length > FIRST_CHARS ? `${line.slice(0, FIRST_CHARS)}…` : line;
+  const line = input.split('\n').map((l) => wordsOf(l).filter((w) => !KEPT_PICTURE.test(w)).join(' ')).find((l) => l !== '');
+  if (line !== undefined) return line.length > FIRST_CHARS ? `${line.slice(0, FIRST_CHARS)}…` : line;
+  const pictures = wordsOf(input).filter((w) => KEPT_PICTURE.test(w)).length;
+  return pictures === 0 ? NO_WORDS : `${String(pictures)} ${pictures === 1 ? 'picture' : 'pictures'}`;
 };
 
 /** **The folder's chats** that hold a line sent to them, none older than `at`, the folder's birth: newest spoken in first. */

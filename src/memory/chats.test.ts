@@ -152,6 +152,18 @@ describe('the chats a folder lists, and going on with one', () => {
     store.close();
   });
 
+  it('lists a chat by its first line with words, its kept pictures left out, else by its pictures or as having no words', () => {
+    const store = freshStore(), bus = createBus((event) => store.nextSeq(event));
+    const inputs = ['\n\n  hello there', '@~/drops/1-paste.png\nlook at this', '@~/drops/1-sent-0.png @~/drops/1-sent-1.jpg', '@~/drops/2-paste.png', '   ', '@/elsewhere/shot.png'];
+    for (const [n, input] of inputs.entries()) {
+      if (n > 0) bus.emit({ type: 'chat.cleared' });
+      for (const e of line(`t${String(n)}`, input)) bus.emit(e);
+    }
+    const listed = chatsListed(store, 0, {});
+    expect(listed.ok ? listed.value.rows.map((r) => r.first).toSorted() : listed.error).toEqual(['(no words)', '1 picture', '2 pictures', '@/elsewhere/shot.png', 'hello there', 'look at this']);
+    store.close();
+  });
+
   it('goes on only with a chat the list gives, and says what became of the answer that ran and of the lines sent while it did', async () => {
     const { store, born, empty, said, now } = await folder();
     const went: number[] = [];

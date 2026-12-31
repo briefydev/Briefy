@@ -252,17 +252,19 @@ describe('/clear', () => {
   });
 });
 
+/** A daemon call in `b`'s folder, and the rows `chat.list` answers. */
+const chatCall = async (b: Booted, method: string, params: unknown) => handlersFor(b).handlers.get(method)?.(params);
+const listedRows = z.object({ rows: z.array(z.object({ id: z.number(), first: z.string(), open: z.boolean() })), older: z.number() });
+
 describe('another chat gone back to', () => {
-  const call = async (b: Booted, method: string, params: unknown) => handlersFor(b).handlers.get(method)?.(params);
-  const listedRows = z.object({ rows: z.array(z.object({ id: z.number(), first: z.string(), open: z.boolean() })), older: z.number() });
 
   it('goes on in that chat, opened once on its own turns and none of the chat left', async () => {
     const b = await clearedAfter('how do I run the parser?');
     await b.front.run('what changed?');
-    const listed = await call(b, 'chat.list', {}), { rows, older } = listedRows.parse(listed?.ok === true ? listed.value : null);
+    const listed = await chatCall(b, 'chat.list', {}), { rows, older } = listedRows.parse(listed?.ok === true ? listed.value : null);
     expect([rows.map((r) => [r.first, r.open]).toSorted(), older, rows.find((r) => !r.open)?.id]).toEqual([[['how do I run the parser?', false], ['what changed?', true]], 0, 0]);
     const before = { ...threads };
-    expect(await call(b, 'chat.open', { id: 0 })).toEqual(ok('Back in “how do I run the parser?”.'));
+    expect(await chatCall(b, 'chat.open', { id: 0 })).toEqual(ok('Back in “how do I run the parser?”.'));
     // Its own mark came back to it on the bus, and opened no second thread.
     await b.front.idle();
     expect(threads).toEqual({ opened: before.opened + 1, closed: before.closed + 1 });
@@ -283,7 +285,7 @@ describe('another chat gone back to', () => {
     await vi.waitFor(() => {
       expect(b.front.waiting()).toHaveLength(1);
     });
-    expect(await call(b, 'chat.open', { id: 0 })).toEqual(ok('Back in “how do I run the parser?”. The answer that was running stopped; what it said stays in the chat you left. The line you sent while it ran goes to this chat next.'));
+    expect(await chatCall(b, 'chat.open', { id: 0 })).toEqual(ok('Back in “how do I run the parser?”. The answer that was running stopped; what it said stays in the chat you left. The line you sent while it ran goes to this chat next.'));
     await Promise.all([long, waiting]);
     expect(seen.find((e) => e.type === 'turn.error' && e.turnId === turnId)).toMatchObject({ message: 'another chat gone back to', moved: true });
     const mark = seen.findIndex((e) => e.type === 'chat.restored');
@@ -337,6 +339,32 @@ describe('a folder that leaves the sidebar', () => {
     expect(await replayed(b)).toEqual(['what changed?']);
     await b.stop();
   });
+
+  // Where the folder is attached, the front's own mark comes back to it on the bus (`repos.ts`).
+  it('ends in the last chat asked for, one thread each, where two are asked for without waiting', () =>
+    withOther(async (here) => {
+      for (const line of ['how do I run the parser?', 'what changed?']) { await here.front.run(line); await here.front.clear(); }
+      await here.front.run('a third chat');
+      const listed = await chatCall(here, 'chat.list', {}), { rows } = listedRows.parse(listed?.ok === true ? listed.value : null);
+      const changed = rows.find((r) => r.first === 'what changed?')?.id ?? -1, before = { ...threads };
+      await Promise.all([chatCall(here, 'chat.open', { id: 0 }), chatCall(here, 'chat.open', { id: changed })]);
+      await here.front.idle();
+      expect(threads).toEqual({ opened: before.opened + 2, closed: before.closed + 2 });
+      expect(await replayed(here)).toEqual(['what changed?']);
+    }));
+
+  it('ends in a new chat where a clear is asked for after another chat, without waiting', () =>
+    withOther(async (here) => {
+      await here.front.run('how do I run the parser?');
+      await here.front.clear();
+      await here.front.run('what changed?');
+      await Promise.all([chatCall(here, 'chat.open', { id: 0 }), here.front.clear()]);
+      await here.front.idle();
+      expect(await replayed(here)).toEqual([]);
+      sent.length = 0;
+      await here.front.run('fresh');
+      expect(sent[0]).not.toMatch(HEAD);
+    }));
 
   it('gives the front standing in it a new thread, and ^Z reads the conversation back into one', () =>
     withOther(async (here, other) => {

@@ -201,7 +201,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   o.bus.emit({ type: 'front.selected', candidate: choice.candidate.id, reason: choice.reason });
   let n = 0;
   let inFlight: AbortController | null = null;
-  let onChat: number | undefined; // The chat gone back to last, no clear since: its own mark coming back is not read again.
+  let marking = false; // While this front says its own restore: that mark, coming back on the bus, is not read again.
   const boxes = createBoxStops();
   /** The turn's stop as its tools hear it: Esc, or the turn over — never the model's own controller, which the
    *  session may still be listening on after the turn. */
@@ -359,7 +359,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // After the acts that wait, before the lines and turns that wait: the turn in flight stops first, so its last words land
     // before the mark, and every line not yet begun is the new conversation's (task row 104). Stopped as moved.
     clear: () => {
-      onChat = undefined; handed.drop();
+      handed.drop();
       front.cancel({ moved: CLEARED });
       return lane.run(async () => {
         await reopen(session, CLEARED, { blank: true });
@@ -369,10 +369,10 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // As a clear: the turn in flight stops, its last words before the mark, and the chat left lets its work go. The last
     // word is the one said: a leave's clear still queued when it landed marks over it, so it is said again.
     reread: async (from) => {
-      if (onChat === from) return false;
-      onChat = from; handed.drop();
+      if (marking) return false;
+      handed.drop();
       const stopped = front.cancel({ moved: GONE_BACK });
-      await lane.run(async () => { if (chatStart(o.store) !== from) o.bus.emit({ type: 'chat.restored', from, apart: true }); await reopen(session, 'its conversation put back'); resumed(session); }, { ahead: true });
+      await lane.run(async () => { if (chatStart(o.store) !== from) try { marking = true; o.bus.emit({ type: 'chat.restored', from, apart: true }); } finally { marking = false; } await reopen(session, 'its conversation put back'); resumed(session); }, { ahead: true });
       return stopped;
     },
     // A refit queued behind a turn the front closed under opens nothing: a session opened after `close` is never closed.
