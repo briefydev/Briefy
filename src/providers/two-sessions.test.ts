@@ -157,6 +157,16 @@ describe('the chat’s two sessions', () => {
     expect(c.opened.map((s) => s.on.resume)).toEqual([null, 'lost', null]);
   });
 
+  it('names the conversation a session last had beside the other’s, after its CLI said it lacks it, until it names a new one', async () => {
+    const box = chat({ on: { resume: 'kept' } });
+    await box.provider.saved?.anew?.({ blank: true });
+    await box.line('mine');
+    const yours = chat({ on: { resume: null, yours: { resume: 'lost' } }, kept: () => 'gone' });
+    await yours.provider.sits?.({ mine: true }, new AbortController().signal);
+    await yours.line('theirs');
+    expect([box.rows.at(-1), yours.rows.at(-1)]).toMatchObject([{ launch: 'yours', other: { id: 'kept' } }, { id: 'sandbox-1', other: { id: 'lost' } }]);
+  });
+
   it('opens only the sandbox’s session again where that one failed', async () => {
     const c = chat();
     await c.line('mine');
