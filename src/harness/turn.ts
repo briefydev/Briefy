@@ -11,7 +11,7 @@ import { faulted, tryAgain, withCause, type Cause, type Fault } from '../core/fa
 import type { ChatMessage, ChatRequest, Finish, Image, Launch, Provider, Reading, ReplayBlock, SaidLine, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, CAPPED, shortOf } from '../providers/models.js';
 import { untilFirstWord, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
-import { addUsage, answered, EMPTY_USAGE } from '../providers/types.js';
+import { addUsage, answered, EMPTY_USAGE, typedOf } from '../providers/types.js';
 import { CANCELLED, LEFT, type Dispatcher } from './dispatch.js';
 import { turnEnd, type TurnEnd } from '../providers/turn-check.js';
 import { receiptOf } from './turn-checked.js';
@@ -207,7 +207,7 @@ const toolResults = async (cards: HeldByCards, calls: readonly ToolCall[], befor
 };
 
 /** The line as the model is sent it: the state in front of it where there is one, and its pictures. */
-const lineOf = (t: TurnOptions): ChatMessage => ({ role: 'user', content: t.content ?? t.input, ...(t.images === undefined || t.images.length === 0 ? {} : { images: t.images }) });
+const lineOf = (t: TurnOptions): ChatMessage => ({ role: 'user', content: t.content ?? t.input, ...typedOf(t.input, t.from), ...(t.images === undefined || t.images.length === 0 ? {} : { images: t.images }) });
 
 /** What a turn had done when it ended early (S55): the calls it ran, whether it had said a word, and how long it ran. */
 type SoFar = { readonly ran: readonly string[]; readonly open: readonly string[]; readonly left: readonly string[]; readonly said: boolean; readonly ms: number; readonly pressed: string };

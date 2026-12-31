@@ -250,7 +250,8 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
     const { bus, dispatcher } = stand();
     const sent: ChatRequest[] = [];
     const r = await runTurn({ turnId: 't1', kind: 'chat', input: '@shot.png what is this', content: '[image: shot.png] what is this', images: [image], provider: { ...toolless('a red circle', { sent }), toolMode: 'dispatch' }, request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus });
-    expect(sent[0]?.messages.at(-1)).toEqual({ role: 'user', content: '[image: shot.png] what is this', images: [image] });
+    // The line the person typed rides with it, so the words it is sent are walled but for those (`providers/walled-chat.ts`).
+    expect(sent[0]?.messages.at(-1)).toEqual({ role: 'user', content: '[image: shot.png] what is this', images: [image], typed: '@shot.png what is this' });
     expect(r.ok && r.value.messages[0]).toEqual(sent[0]?.messages.at(-1));
   });
 

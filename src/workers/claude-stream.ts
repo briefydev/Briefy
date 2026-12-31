@@ -15,7 +15,7 @@ import { WORKER } from '../core/budgets.js';
 import type { ModelTotals, Usage } from '../providers/types.js';
 import { billingOf, consumedIds, cutShort, paid, priced, replayUsage, usageEvent } from './claude-usage.js';
 import { planLimitOf, planWindowsOf } from '../providers/plan-limits.js';
-import { tryCatch } from '../core/result.js';
+import { tryCatch } from '../core/result.js'; import { pushedWhenReady } from './mention-wall.js';
 import { contextOf } from '../providers/claude-compacted.js';
 import { textDelta, thoughtOf, type Thought } from '../providers/claude-session.js';
 import { writingStep, type Writing } from '../providers/calling.js';
@@ -118,7 +118,7 @@ const writtenNow = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => {
 };
 
 /** The session, and the two ends of it: the query to read and the inbox to write. */
-export type Session = Marks & { readonly q: Pick<Query, 'next'> & Pick<ClaudeQuery, 'steer'>; readonly inbox: { push: (m: SDKUserMessage) => void; close: () => void } };
+export type Session = Marks & { readonly q: Pick<Query, 'next'> & Pick<ClaudeQuery, 'steer'>; readonly inbox: { push: (m: SDKUserMessage) => void; close: () => void }; /** What a send's words wait for before they are pushed (`mention-wall.ts readyInOrder`). */ readonly ready?: ((words: string) => Promise<void> | null) | undefined };
 
 /** The CLI's word on the plan's window, as a quota event (`providers/plan-limits.ts`, one reading for a worker and the chat). */
 const quotaEvent = (m: Extract<SDKMessage, { type: 'rate_limit_event' }>): WorkerEvent => ({ type: 'quota', ...planLimitOf(m), ...planWindowsOf(m.rate_limit_info) });
@@ -286,7 +286,10 @@ const READ: ReadonlySet<string> = new Set<Kind>(['stream_event', 'rate_limit_eve
 const SAID_BLOCKS: ReadonlySet<string> = new Set(['text', 'thinking', 'redacted_thinking', 'tool_use', 'tool_result', 'image']);
 
 /** What a send uses of a session: the stream it reads, the inbox it writes, and the marks. */
-type Sending = Marks & { readonly q: Pick<Session['q'], 'next' | 'steer'>; readonly inbox: Pick<Session['inbox'], 'push'>; reading?: ReturnType<Query['next']> };
+type Sending = Marks & { readonly q: Pick<Session['q'], 'next' | 'steer'>; readonly inbox: Pick<Session['inbox'], 'push'>; readonly ready?: Session['ready']; reading?: ReturnType<Query['next']> };
+/** The session's next message, or why it has none, read once `before` has settled where the send still waits for it: at
+ *  once otherwise, as before any wall. A stop ends the read, and an aborted read stays the session's. */
+const readAfter = (s: Sending, signal: AbortSignal | undefined, before: Promise<void> | null): ReturnType<typeof tryCatch<IteratorResult<SDKMessage, void>>> => { const read = (): ReturnType<typeof tryCatch<IteratorResult<SDKMessage, void>>> => tryCatch(() => (s.modelTotals === undefined ? withAbort(s.q.next(), signal) : readOn(s, signal))); return before === null ? read() : before.then(read); };
 
 /** An aborted read remains owned by the session until its next send consumes the late frame. */
 const readOn = async (s: Sending, signal?: AbortSignal): ReturnType<Query['next']> => {
@@ -373,10 +376,10 @@ const spendOf = (ev: WorkerEvent): boolean => ev.type === 'usage' || ev.type ===
 
 async function* sendOnce(s: Sending, input: string, steered: Steered, o: { readonly signal?: AbortSignal | undefined; readonly report?: ReportContext | undefined }): AsyncGenerator<WorkerEvent> {
   const uuid = randomUUID(), asked = { answered: false };
-  let said: readonly WorkerEvent[] = [];
-  s.inbox.push({ type: 'user', message: { role: 'user', content: input }, parent_tool_use_id: null, session_id: s.sessionId, uuid });
+  // Pushed once its words' places have answered, never after a stop in that wait (`mention-wall.ts pushedWhenReady`).
+  let said: readonly WorkerEvent[] = [], waiting = pushedWhenReady(s.ready, input, () => { s.inbox.push({ type: 'user', message: { role: 'user', content: input }, parent_tool_use_id: null, session_id: s.sessionId, uuid }); }, o.signal);
   for (;;) {
-    const next = await tryCatch(() => s.modelTotals === undefined ? withAbort(s.q.next(), o.signal) : readOn(s, o.signal));
+    const next = await readAfter(s, o.signal, waiting); waiting = null;
     if (!next.ok || next.value.done) {
       yield* cutShort(s, uuid);
       // Its own line answered, the send ends at that report; a steered line no turn finished goes back (`sendOn`).

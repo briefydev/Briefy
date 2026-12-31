@@ -9,6 +9,7 @@ import { REPOS_CLOSED } from '../core/submodules.js';
 import type { Result } from '../core/result.js';
 import type { Cause, Fault } from '../core/fault.js';
 import type { JsonSchema } from '../core/schema.js';
+import { PHONE_FROM } from '../core/relay.js';
 import type { Jail } from '../workers/jail.js';
 
 type ProviderId = 'openai' | 'anthropic' | 'claude-session' | 'codex-thread' | 'codex-native-thread' | 'acp';
@@ -177,7 +178,8 @@ export type ReplayBlock =
   | { readonly type: 'tool_use'; readonly id: string; readonly name: string; readonly input: unknown };
 
 export type ChatMessage =
-  | { readonly role: 'user'; readonly content: string; readonly images?: readonly Image[]; readonly pdf?: Pdf }
+  /** `typed`: the line in `content` as the person typed it, where they did (`typedOf`); the rest is others' words. */
+  | { readonly role: 'user'; readonly content: string; readonly typed?: string; readonly images?: readonly Image[]; readonly pdf?: Pdf }
   /** `replay`: the same answer as its vendor returned it, where the path keeps one — what that path sends back. */
   | { readonly role: 'assistant'; readonly content: string; readonly toolCalls: readonly ToolCall[]; readonly replay?: readonly ReplayBlock[] }
   | { readonly role: 'tool'; readonly callId: string; readonly name: string; readonly output: string; readonly isError: boolean };
@@ -376,6 +378,9 @@ export const fixedToolsRefusal = (req: Pick<ChatRequest, 'tools' | 'toolChoice'>
 };
 
 /** Stateful providers keep their own history and send only the newest user turn. */
+/** A line's words as the person typed them, at a window of Briefy's or on their paired phone: what a reader may attach
+ *  from them is theirs to name. A line any other sender gave is not (`harness/front-actions.ts lineFrom`). */
+export const typedOf = (input: string, from: string | undefined): { readonly typed?: string } => (from === undefined || from === PHONE_FROM ? { typed: input } : {});
 export const lastUserContent = (messages: readonly ChatMessage[]): string =>
   messages.findLast((m) => m.role === 'user')?.content ?? '';
 /** …and its pictures, if any (T6). */

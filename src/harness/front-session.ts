@@ -14,7 +14,7 @@ import { err, tryCatch, type Result } from '../core/result.js';
 import { folderKey } from '../core/same-path.js';
 import { factsOf } from '../providers/catalog.js';
 import { ownWorkOpens } from '../core/setting.js';
-import { openedOn, satOn } from '../providers/two-sessions.js';
+import { openedOn, satOn } from '../providers/two-sessions.js'; import { walledChat } from '../providers/walled-chat.js';
 import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
 import { causeIn } from '../core/fault.js';
@@ -102,7 +102,7 @@ const guessed = (s: Session, line: string): void => {
 /** The chat on `c`, on the conversation its CLI last saved for this folder since it started, whatever another CLI saved after it, or a new one. */
 export const chatOn = (o: SessionDeps, c: Candidate, blank = false): Provider => {
   const row = blank || c.saves === undefined ? undefined : lastSaved(o.store, c.saves, { start: sinceStart(o.store, folderKey(o.cwd, o.repo)) });
-  return c.open(openedOn(row, c.saves));
+  return walledChat(c.open(openedOn(row, c.saves)), o.cwd);
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string, blank = false): void => {

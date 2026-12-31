@@ -30,7 +30,8 @@ import { ALIVE_MS, recordedStream, stillest } from './stream-fixture.js';
 import { cachedInputRatio, costUsd } from '../providers/models.js';
 import { spentOf } from '../harness/spend.js';
 import { VITEST_FAIL } from '../harness/test-run-fixture.js';
-import type { ApiKeySource, CanUseTool, ModelUsage, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { ApiKeySource, CanUseTool, ModelUsage, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { channel } from '../core/channel.js';
 import { ASK_USE_ID, CACHE_READ, CONTEXT_TOKENS, COST_USD, HEADLESS_TURN, INPUT_TOKENS, OUTPUT_TOKENS, RESUMED_TOTAL_USD, RESUMED_TURN, RESUMED_TURN_USD, SESSION_ID, TOOL_USE_ID } from './transcripts/headless-turn.js';
 
 /** A recorded message the SDK would have handed over: an object that says its type (`stream-fixture.ts` reads JSON). */
@@ -623,6 +624,42 @@ describe('a line steered into the send that is running', () => {
     const s = steering((first, steered) => [answering(first), { ...answering(steered), result: 'done with the test too' }]);
     const events = await drained(sendOn(s, 'a leg'));
     expect([said(events), events.filter((e) => e.type === 'usage').length, ends(s)]).toEqual([[1, []], 2, [1, 0]]);
+  });
+});
+
+// A send waits for the places its words name before its message leaves (`mention-wall.ts readyInOrder`): one stopped or
+// closed in that wait never reaches the CLI, so nothing works on after the stop with nobody reading.
+describe('a send whose words’ places are still being asked', () => {
+  /** `ready` held on its first call until `answer`, and nothing to wait for after it. */
+  const held = () => {
+    let answer = (): void => undefined;
+    const gate = new Promise<void>((done) => { answer = done; });
+    let calls = 0;
+    return { answer: () => { answer(); }, ready: (): Promise<void> | null => { calls += 1; return calls === 1 ? gate : null; } };
+  };
+  const errors = (events: readonly WorkerEvent[]): readonly string[] => events.filter((e) => e.type === 'error').map((e) => e.message);
+
+  it('sends the CLI nothing when stopped in that wait, ends as a stopped send, and the next send gets its own answer', async () => {
+    const wait = held(), s = { ...sessionOf([(uuid) => [answering(uuid)]]), ready: wait.ready }, stop = new AbortController();
+    const stopping = drained(sendOn(s, 'look at @slow/notes.md', stop.signal));
+    stop.abort();
+    wait.answer();
+    const stopped = await stopping, plain = new AbortController();
+    plain.abort();
+    const asStopped = await drained(sendOn(sessionOf([]), 'no wait', plain.signal));
+    expect([s.sent, errors(stopped)]).toEqual([[], errors(asStopped)]);
+    const next = await drained(sendOn(s, 'and then this'));
+    expect([s.sent.length, next.filter((e) => e.type === 'output').length, errors(next)]).toEqual([1, 1, []]);
+  });
+
+  it('sends the CLI nothing when its session closes in that wait', async () => {
+    const wait = held(), inbox = channel<SDKUserMessage>(), s = { ...sessionOf([]), inbox, ready: wait.ready };
+    const sending = drained(sendOn(s, 'look at @slow/notes.md'));
+    inbox.close();
+    wait.answer();
+    const ended = await sending, reached: SDKUserMessage[] = [];
+    for await (const m of inbox) reached.push(m);
+    expect([reached, errors(ended)]).toEqual([[], ['worker session ended']]);
   });
 });
 

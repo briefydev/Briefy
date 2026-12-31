@@ -2,7 +2,7 @@
 // what a path really is, a writable root resolved beside itself, a link left where a root was.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { attempt, tryCatch } from '../core/result.js';
 
 /** Every folder from `home` down to `dir`, `home` first. */
@@ -189,3 +189,8 @@ export const matchedOnDisk = async (path: string): Promise<string> => {
 
 /** The folders above `path`, outermost first, the root left out: `/a/b/c` → `/a`, `/a/b`. */
 export const foldersAbove = (path: string): readonly string[] => { const up = dirname(path); return up === path || up === sep ? [] : [...foldersAbove(up), up]; };
+
+/** A process's own files, as Linux shows them: `/proc/<pid>`, `/proc/self` and `/proc/thread-self`, and the names that
+ *  lead there (`/dev/fd`, `/dev/stdin` and the like). The rest of `/proc` is the machine's, not a process's. */
+const OWN_PROCESS = /^\/(?:proc\/(?:\d+|self|thread-self)|dev\/(?:fd|stdin|stdout|stderr))(?:\/|$)/u;
+export const ownProcess = (path: string): boolean => OWN_PROCESS.test(resolve(path));

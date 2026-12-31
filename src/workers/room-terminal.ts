@@ -23,6 +23,7 @@ import { answerAsk, factsEnv, watchAsks } from './browser-asks.js';
 import { describePermission } from './describe.js';
 import { watchHooks, type Hook, type HookAnswer, type HookContext, type HookDialect, type PermissionAnswer } from './hooks.js';
 import { walledCall } from './jail-calls.js';
+import { unmarked, wallOf } from './mention-wall.js';
 import { openingAnswer, type Opening } from './room-opening.js';
 import { refusedIn, watchRefusals, type Refusal } from './room-refusal.js';
 import { watchSignedOut } from './room-signed-out.js';
@@ -56,6 +57,8 @@ export type RoomTerminal = SpawnOptions &
     readonly meter?: MeterSource;
     /** Its prompt hook carries words to the model (`hooks.ts HookContext`, task row 123) — proven per CLI, so only where. */
     readonly tells?: true;
+    /** How a draft's places are asked, for a test (`mention-wall.ts`). */
+    readonly wallAsk?: (path: string) => Promise<unknown>;
   };
 
 /** How often a room's stillness is looked at: ten times in the silence it measures. */
@@ -306,15 +309,20 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
     draft: (d) => {
       if (!vt.paste()) return false;
       const asked = Date.now();
-      const line = d.ask.replace(/\s+/gu, ' ').trim();
-      const typed = [line, d.evidence === '' ? '' : `${PASTE_ON}${d.evidence.replaceAll(PASTE_OFF, '')}${PASTE_OFF}`].filter((part) => part !== '').join(' ');
-      const typeWhenStill = (): void => {
+      const walled = wallOf(o.jail.rules, o.cwd, { open: o.asYou !== undefined, ...(o.wallAsk === undefined ? {} : { ask: o.wallAsk }) }), evidence = unmarked(d.evidence, PASTE_OFF);
+      // In a room in the jail, a draft's line and evidence are held to its reads (`mention-wall.ts`), once its places are asked.
+      const typedOf = (): string => [walled(d.ask.replace(/\s+/gu, ' ').trim()), d.evidence === '' ? '' : `${PASTE_ON}${walled(evidence)}${PASTE_OFF}`].filter((part) => part !== '').join(' ');
+      const typeWhenStill = (typed: string): void => {
         if (keyed >= asked || closing) { d.typed?.(false); return; }
         const still = Date.now() - wrote;
         if (still >= PTY.draftQuietMs || Date.now() - asked >= PTY.draftWaitMs) { screen.type(Buffer.from(typed)); d.typed?.(true); }
-        else setTimeout(typeWhenStill, PTY.draftQuietMs - still);
+        else setTimeout(() => { typeWhenStill(typed); }, PTY.draftQuietMs - still);
       };
-      typeWhenStill();
+      // A key or a close while its places are asked drops it, as one while the screen settles does. With none to ask, it is
+      // typed in the same tick, as before any wall.
+      const waits = walled.ready(`${d.ask}\n${evidence}`);
+      if (waits === null) typeWhenStill(typedOf());
+      else void waits.then(() => { typeWhenStill(typedOf()); });
       return true;
     },
     close: async () => {
