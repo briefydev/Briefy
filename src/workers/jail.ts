@@ -384,11 +384,12 @@ export const jailRules = (s: JailSpec): JailRules => {
   const owners = [real(paths.toolOwners)];
   const shut = shutPaths(s.cliOutside?.shut), login = cacheLogin(s.home), secret = (at: string): boolean => shut.shuts(at) || login(at) || inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
   const listed = new Set(listedBy(line));
-  // A CLI outside the jail sees the machine's /proc: its own process's files, and the user's other processes', are closed.
-  const others = (at: string): boolean => isTerminal(at) || othersTurn(at, own) || (s.cliOutside !== undefined && ownProcess(at));
+  // A CLI outside the jail sees the machine's /proc: its own process's files, and the user's other processes', are closed,
+  // by the place they lead to and by the name as written, which Linux resolves past.
+  const others = (at: string): boolean => isTerminal(at) || othersTurn(at, own) || (s.cliOutside !== undefined && ownProcess(at)), spelledToo = (path: string): readonly string[] => (s.cliOutside === undefined ? [] : [path]);
   const reads = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
-    if ([at, ...through].some(secret) || listed.has(at) || [at, ...through].some(others)) return false;
+    if ([at, ...through].some(secret) || listed.has(at) || [at, ...through, ...spelledToo(path)].some(others)) return false;
     if (inside(at, own) || inside(at, kept) || inside(at, shared)) return true;
     if (closedTo !== null && inside(at, [real(s.home)]) && !inside(at, closedTo)) return false;
     return !inside(at, [briefy]);
@@ -396,7 +397,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && !others(at) && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !login(p) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
+    return checkout && ![at, ...spelledToo(path)].some(others) && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !login(p) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole. The
   // sandbox leaves the turns' folders out of a search made in it; a CLI outside it makes its own.

@@ -115,9 +115,15 @@ describe('the words a CLI outside the jail reads before its model', () => {
   });
 
   it('closes a process’s own files to a CLI outside the jail, in every spelling, and leaves the rest of /proc', () => {
-    const { jail } = world(), outside = jail.forCli([]).rules;
-    const own = ['/proc/self/environ', '/proc/self', '/proc/thread-self/environ', '/proc/4242/environ', '/proc//self/../self/cmdline', '/dev/fd/3', '/dev/stdin'];
-    expect([own.filter((p) => outside.reads(p)), ['/proc/cpuinfo', '/proc/meminfo'].map((p) => outside.reads(p))]).toEqual([[], [true, true]]);
+    const { jail, worktree } = world(), outside = jail.forCli([]).rules;
+    // Judged by the name as written as well as by where it leads: Linux resolves these past every name below.
+    const own = ['/proc/self/environ', '/proc/self', '/proc/thread-self/environ', '/proc/4242/environ', '/proc//self/../self/cmdline', '/dev/fd/3', '/dev/stdin', '/proc/self/fd/0', '/proc/self/cwd/a.ts', '/proc/self/root/etc/hosts', '/proc/1/root/etc/hosts', '/dev/../proc/self/environ'];
+    // A link in the worktree is judged by the place it leads to: there, a process's own files.
+    symlinkSync('/proc/self/environ', join(worktree, 'environ'));
+    expect([own.filter((p) => outside.reads(p)), own.filter((p) => outside.writes(p)), outside.reads(join(worktree, 'environ'))]).toEqual([[], [], false]);
+    expect(['/proc/cpuinfo', '/proc/meminfo', join(worktree, 'a.ts')].map((p) => outside.reads(p))).toEqual([true, true, true]);
+    // A jailed process is judged as before: by where a path leads alone.
+    expect(jail.rules.reads(join(worktree, 'a.ts'))).toBe(true);
     expect(closedRules(jail, 'linux')).toEqual(expect.arrayContaining(['Read(//proc/self/**)', 'Read(//proc/[0-9]*/**)', 'Read(//dev/fd/**)']));
     expect(closedRules(jail, 'darwin').filter((r) => r.includes('//proc/'))).toEqual([]);
   });
