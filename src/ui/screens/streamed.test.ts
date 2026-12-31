@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { replyRows, withCursor } from './reply.js';
 import { blocksOf } from './blocks.js';
-import { flowStep, foldAt, shownOf, streamedBlocks } from './streamed.js';
+import { flowStep, foldAt, shownOf, streamedBlocks, writtenFold } from './streamed.js';
 import { textOf } from '../paint/model.js';
 import { transcriptRows } from '../conversation.js';
 import { tailLines } from '../screen-fixture.js';
@@ -138,6 +138,26 @@ describe('where an answer folds is decided as it streams', () => {
     expect(at(`one\ntwo\n\n${lines(40)}\n\nthree`)).toBeNull();
     expect(at(`- one\n\n${lines(40)}\n\nthree`)).toBeNull();
     expect(at('just one line')).toBeNull();
+  });
+
+  // What a reply ends on — a question it needs answered, an offer — is never behind the fold once it is written, nor is a
+  // heading left standing with what it names folded away. While it streams the fold is `foldAt`'s, so the ending only
+  // opens when the reply is written: nothing drawn shuts again.
+  const QUESTIONS = '**What I need from you**\n1. What was the opening balance?\n2. What are the right dates?\n3. Can you check a statement?';
+  const written = (source: string): { readonly at: number; readonly until: number } | null => writtenFold(blocksOf(source));
+  it('keeps the ending a written reply ends on, and the heading over it, out of the fold', () => {
+    const t5 = `The answer.\n\n${lines(23)}\n\n${QUESTIONS}`;
+    expect([at(t5), written(t5)]).toEqual([2, null]);
+    // Folded in the middle, the ending stands after `why ▸`.
+    expect(written(`The answer.\n\n${lines(23)}\n\nMore.\n\n${QUESTIONS}`)).toEqual({ at: 2, until: 3 });
+    // A bold run inside a sentence is no heading: the list alone is the ending.
+    expect(written(`The answer.\n\n${lines(23)}\n\nSee **this** first.\n\n- a\n- b`)).toEqual({ at: 2, until: 3 });
+    expect(written(`The answer.\n\n${lines(23)}\n\n**See this first.**\n\n- a\n- b`)).toBeNull();
+  });
+
+  it('still folds a long last block, such as a huge table, with its heading', () => {
+    const table = `**Totals**\n\n| a | b |\n|---|---|\n${'| 1 | 2 |\n'.repeat(30)}`;
+    expect(written(`The answer.\n\n${lines(23)}\n\n${table}`)).toEqual({ at: 2, until: 4 });
   });
 });
 

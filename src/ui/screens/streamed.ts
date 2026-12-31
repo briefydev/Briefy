@@ -191,8 +191,31 @@ export const foldAt = (blocks: readonly Block[]): number | null => {
   return null;
 };
 
-/** A paragraph that ends on a colon: what follows it is what it promised. */
-const introduced = (b: Block | undefined): boolean => b?.kind === 'text' && leadIn(b.runs);
+/** A heading, or a paragraph that is all bold and so stands as one: it names what follows. Bold inside a sentence is
+ *  no heading. */
+const titled = (b: Block | undefined): boolean =>
+  b?.kind === 'heading' || (b?.kind === 'text' && b.runs.some((r) => r.text.trim() !== '') && b.runs.every((r) => r.text.trim() === '' || r.paint?.bold === true));
+
+/** A paragraph that ends on a colon, or a heading: what follows it is what it promised. */
+const introduced = (b: Block | undefined): boolean => (b?.kind === 'text' && leadIn(b.runs)) || titled(b);
+
+/** Where a written reply's ending starts: its last block, with the line that introduces it. */
+const endingAt = (blocks: readonly Block[]): number => {
+  const last = blocks.length - 1;
+  return last > 0 && introduced(blocks[last - 1]) ? last - 1 : last;
+};
+
+/** **A written reply's fold**: `foldAt`'s, but what the reply ends on — a question, an offer, what it needs from you —
+ *  stays out from under it, drawn after `why ▸` (`until`), with the line that introduces it. An ending longer than
+ *  `FOLD_AFTER` folds as any other block, so a huge last table still folds. Decided once the reply is written: while it
+ *  streams, the block that is last may not be last a moment later, so `foldAt` alone holds, and the ending only opens. */
+export const writtenFold = (blocks: readonly Block[]): { readonly at: number; readonly until: number } | null => {
+  const at = foldAt(blocks);
+  if (at === null) return null;
+  const end = endingAt(blocks);
+  if (blocks.slice(end).reduce((n, b) => n + saidIn(b), 0) > FOLD_AFTER) return { at, until: blocks.length };
+  return at >= end ? null : { at, until: end };
+};
 
 /** An answer's head: a paragraph or a table that is no lead-in. */
 const headed = (b: Block | undefined): boolean => b?.kind === 'table' || (b?.kind === 'text' && !leadIn(b.runs));
