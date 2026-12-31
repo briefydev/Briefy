@@ -13,7 +13,8 @@ export const unquoted = (text: string): string => (text.length > 1 && text.start
 /** What follows a mention's `@`: a quoted path, or one run without spaces. */
 export const MENTIONED = String.raw`"[^"\n]*"|\S+`;
 
-const QUOTED = /^"[^"\n]*"(?=\s|$)/u;
+/** A quoted path: its closing quote is its end, whatever follows. */
+const QUOTED = /^"[^"\n]*"/u;
 const PICTURE_NAME = new RegExp(String.raw`${PICTURE_ENDS}$`, 'iu');
 /** A picture's extension at the end of a run of words: before a space or their end. */
 const ENDS_PICTURE = new RegExp(String.raw`${PICTURE_ENDS}(?=\s|$)`, 'giu');

@@ -30,6 +30,8 @@ describe('pictured (2026-09-24)', () => {
     await writeFile(notes, 'words');
     const p = await pictured(`@"${shot}" and @"${notes}"`, '/elsewhere');
     expect([p.text, p.images.length]).toEqual([`[image: Screenshot 2026-09-24 at 1.20.00 AM.png] and @"${notes}"`, 1]);
+    const comma = await pictured(`look at @"${shot}", then fix it`, '/elsewhere');
+    expect([comma.text, comma.images.length]).toEqual(['look at [image: Screenshot 2026-09-24 at 1.20.00 AM.png], then fix it', 1]);
   });
 
   it('reads a mention inside the repo by its short path, and two in one line', async () => {
