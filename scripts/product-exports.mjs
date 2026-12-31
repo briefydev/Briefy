@@ -135,6 +135,7 @@ const TEST_ONLY = {
   'src/providers/stand-in-fixture.ts': 'a scripted model on this machine for the real installed CLI, with no sign-in, for the tests of what that CLI itself does; the product\'s CLI speaks to its own vendor',
   'src/providers/own-fixture.ts': 'the door a model\'s own harness reaches Briefy through, faked once for both chat paths\' tests (task row 99); the product\'s door is the front\'s own',
   'src/workers/fixture.ts': 'a worker with no rules, for the tests that only care what the harness does with one',
+  'src/workers/picture-fixture.ts': 'builds a small PNG of a given size for the tests of which pictures a worker is shown; the product reads the user\'s own files',
   'src/memory/zstd-fixture.ts': 'counts the tapes this process compressed or decompressed, for the tests that prove a tape is made and read on the jobs thread (scale step 1); no product path counts them',
   'src/workers/thread-fixture.ts': 'counts the questions put to a thread by kind, for the tests that prove asks share one read or that a picture was dropped (scale step 1); no product path counts them',
   'src/workers/mask-fixture.ts': 'a stand-in vendor\'s port and a room masked before it, for the forwarder\'s tests (keyless rooms, task row 26); the product makes its forwarders in each door',
