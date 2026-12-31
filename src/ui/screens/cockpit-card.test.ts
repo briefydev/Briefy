@@ -23,6 +23,7 @@ import { questionOf } from '../../engine/attach.js';
 import { NO_KEYS, routeKey } from '../keymap.js';
 import type { FrameInput } from './frame.js';
 import type { Question } from '../state.js';
+import { CLI_OWN_ASKS } from '../../core/words.js';
 
 /** A shell line long enough to wrap past the rows a dialog has on a forty-row terminal. */
 const LONG = Array.from({ length: 300 }, (_, i) => `argument-${String(i)}`).join(' ; ');
@@ -71,6 +72,13 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     // The retained region carries the change; the card belongs only to the modal.
     expect(v.board).toMatchObject({ subject: { opens: '58' }, tab: 'changes' });
     expect(v.board).not.toHaveProperty('card');
+  });
+
+  it('says who asks above what is asked on a card a command of the chat’s own raised, and on no other', () => {
+    const rows = said(cockpitFrom({ ...asked(), question: { ...ASKING, cliOwn: true } }).modals?.at(-1));
+    const at = rows.findIndex((line) => line.includes(CLI_OWN_ASKS.slice(0, 20)));
+    expect([at >= 0, at < rows.findIndex((line) => line.includes('argument-0'))]).toEqual([true, true]);
+    expect(said(top(asked())).some((line) => line.includes(CLI_OWN_ASKS.slice(0, 20)))).toBe(false);
   });
 
   it('says the risk on a row of its own, once, and offers the answers the model actually has', () => {

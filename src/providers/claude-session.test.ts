@@ -1,5 +1,6 @@
 import { claudeSessionProvider, windowOf } from './claude-session.js';
-import { ClaudeProtocol, claudeWorkerQuery, lazyClaudeQuery, type BinaryObserver, type BinaryProcess, type ClaudeQuery } from './claude-protocol.js';
+import { ClaudeProtocol, claudeWorkerQuery, lazyClaudeQuery, type BinaryProcess, type ClaudeQuery } from './claude-protocol.js';
+import type { BinaryObserver } from './claude-unasked.js';
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 // A session takes its tools at creation, not per request (R20 pass 6, B7). A scripted CLI answers each message the
 // session is sent, and the installed CLI's start is read back from its arguments rather than a flag trusted.
@@ -1562,7 +1563,8 @@ describe('the installed-binary front (no plan login is exercised)', () => {
   const namingChat = async (line: string, o: { readonly held?: readonly string[]; readonly signal?: AbortSignal } = {}) => {
     const fixture = binaryFixture(o.held);
     const { provider } = binarySession(fixture);
-    const spoken: string[] = [], stops: (() => boolean)[] = [];
+    const spoken: string[] = [], stops: (() => boolean)[] = [], owned: (string | null)[] = [];
+    provider.owns?.((id) => { owned.push(id); });
     provider.speaks?.((stop) => {
       stops.push(stop);
       return (end) => { spoken.push('words' in end ? end.words : 'failed' in end ? end.failed : 'stopped'); };
@@ -1570,7 +1572,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const first = binaryEvents(provider.stream(asked('auto', line), o.signal));
     const run = await fixture.next();
     run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none', session_id: BINARY_SESSION, capabilities: ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'] });
-    return { provider, spoken, stops, first, run, sent: z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid };
+    return { provider, spoken, stops, owned, first, run, sent: z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid };
   };
   const begins = (at: BinaryRun, id: string): void => { at.emit({ type: 'command_lifecycle', state: 'started', command_uuid: id }); };
   /** A timer the CLI set fires, as 2.1.358 sends it: a lifecycle under an id of its own, words, a result with no origin. */
@@ -1667,7 +1669,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     run.emit({ ...chatResult(''), subtype: 'error_during_execution', is_error: true, errors: ['stopped'], result_index: 1 });
   };
   it('opens a turn the CLI started on its own on its first words, stops it while it is at work, and says no failure for it', async () => {
-    const chat = await reminded(), { provider, spoken, stops, run } = chat;
+    const chat = await reminded(), { provider, spoken, stops, owned, run } = chat;
     const interrupts = (): number => run.send.mock.calls.filter(([line]) => line.includes('"subtype":"interrupt"')).length;
     begins(run, 'timer-fire');
     // A helper agent's words open nothing: the turn opens on its own.
@@ -1680,7 +1682,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     // The next fire is its own turn: the stopped one ended stopped, and its stop asks nothing of the CLI any more.
     timerFires(run, 2);
     await vi.waitFor(() => { expect(spoken).toEqual(['stopped', 'Reminder: check the post.']); });
-    expect([stops.length, stops[0]?.(), interrupts()]).toEqual([2, false, 1]);
+    expect([stops.length, stops[0]?.(), interrupts(), owned]).toEqual([2, false, 1, ['timer-fire', null, 'timer-fire', null]]);
     await provider.close();
   });
 
@@ -1724,6 +1726,15 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     // Its turn over, nothing of the CLI's own is at work: its stop asks nothing.
     expect(stops[0]?.()).toBe(false);
     await provider.close();
+  });
+
+  it('names the command of its own at work as it begins, and says none as it ends or the chat closes', async () => {
+    const { provider, owned, run } = await ownOpen();
+    run.emit({ ...chatResult('Reminder: check the post.'), result_index: 1 });
+    begins(run, 'timer-fire-2');
+    await vi.waitFor(() => { expect(owned).toEqual(['timer-fire', null, 'timer-fire-2']); });
+    await provider.close();
+    expect(owned).toEqual(['timer-fire', null, 'timer-fire-2', null]);
   });
 
   it('says the words of a turn of its own that finished before its stop reached it', async () => {

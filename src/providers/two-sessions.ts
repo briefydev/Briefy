@@ -65,14 +65,15 @@ const CLAUDE_WORDS: SeatWords = {
 };
 
 type Row = NonNullable<Parameters<Parameters<NonNullable<Provider['saved']>['named']>[0]>[2]>;
-type Listener<K extends 'hears' | 'speaks' | 'tune'> = Parameters<NonNullable<Provider[K]>>[0];
-type Heard = { named?: Parameters<NonNullable<Provider['saved']>['named']>[0]; hears?: Listener<'hears'>; speaks?: Listener<'speaks'>; level?: Listener<'tune'> };
+type Listener<K extends 'hears' | 'speaks' | 'owns' | 'tune'> = Parameters<NonNullable<Provider[K]>>[0];
+type Heard = { named?: Parameters<NonNullable<Provider['saved']>['named']>[0]; hears?: Listener<'hears'>; speaks?: Listener<'speaks'>; owns?: Listener<'owns'>; level?: Listener<'tune'> };
 
 /** A session opened, and heard for as long as it lives. */
 const opener = (o: Seats, heard: Heard, last: () => { readonly launch: Launch; readonly turn: string }) => (launch: Launch, on: OpenedOn): Seat => {
   const seat = o.open(launch, on, () => last().launch === launch && last().turn === o.turn()), { provider } = seat;
   provider.hears?.((line) => { if (last().launch === launch) heard.hears?.(line); });
   provider.speaks?.((stop) => heard.speaks?.(stop) ?? (() => undefined));
+  provider.owns?.((id) => { heard.owns?.(id, launch); });
   return seat;
 };
 
@@ -220,6 +221,7 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     },
     hears: (listener) => { heard.hears = listener; },
     speaks: (listener) => { heard.speaks = listener; },
+    owns: (listener) => { heard.owns = listener; },
     ...(saved === undefined ? {} : { saved: {
       named: (listener) => { heard.named = listener; },
       kept: () => box.provider.saved?.kept?.() ?? Promise.resolve('new'),

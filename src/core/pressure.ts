@@ -63,7 +63,7 @@ export type Start = { readonly adapter: string; readonly billed?: true; readonly
 /** The cap a start meets now, and why it is under the user's number — '' when nothing presses. */
 export type Admission = { readonly cap: number; readonly why: string };
 
-const WEEK_MS = 604_800_000;
+export const WEEK_MS = 604_800_000;
 
 /** How long each window the vendor names is: its spend is paced against its own clock, never another's. */
 const WINDOW_MS: Readonly<Record<string, number>> = {

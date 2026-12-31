@@ -224,11 +224,12 @@ export const placeUi = (opening: Ui['cockpit'], place: Place | undefined, kept: 
   place === undefined ? { cockpit: cockpitKept(opening, kept, tree), selected: null, boardAt: null, commandReads: {} } : { cockpit: place.cockpit, selected: place.selected, boardAt: place.boardAt, commandReads: place.commandReads ?? {} };
 
 /** Whose a pending card is: the task it belongs to, and the goal a plan card is of. */
-const cardOwner = (q: StatusResult['pending'][number]): Pick<Question, 'taskId' | 'goalId' | 'callId' | 'turnId'> => ({
+const cardOwner = (q: StatusResult['pending'][number]): Pick<Question, 'taskId' | 'goalId' | 'callId' | 'turnId' | 'cliOwn'> => ({
   ...(q.taskId === undefined || q.taskId === '' ? {} : { taskId: q.taskId }),
   ...(q.goalId === undefined || q.goalId === '' ? {} : { goalId: q.goalId }),
   ...(q.callId === undefined ? {} : { callId: q.callId }),
   ...(q.turnId === undefined ? {} : { turnId: q.turnId }),
+  ...(q.cliOwn === true ? { cliOwn: true } : {}),
 });
 
 /** A pending card as the room keeps it, under the repo the daemon says it is for: `status` lists every repo's cards. */

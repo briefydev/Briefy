@@ -10,7 +10,7 @@ import { goalRows, type TaskRow, type UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid, paidByKey, type CliLogin } from '../providers/keys.js';
 import { rowsCalled, severalCalled } from '../providers/front.js';
-import { costUsd } from '../providers/models.js';
+import { costUsd, PER_MILLION } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
 import { modelSaid, roleRunsSaid, type RoleRow } from './roles.js';
 import { workerFaces } from '../providers/index.js';
@@ -26,7 +26,6 @@ import { keepSetting } from '../core/config.js';
 import { EVERY } from '../core/setting.js';
 import { err, ok, type Result } from '../core/result.js';
 
-const PER_MILLION = 1_000_000;
 
 /** Every line below reads the same rows the same way, and a store that cannot answer says so in its own words. */
 const tasksOf = (o: FrontOptions): { readonly rows: readonly TaskRow[]; readonly failed: string } => {

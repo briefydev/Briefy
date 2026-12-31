@@ -10,7 +10,8 @@ import { PTY } from '../core/budgets.js';
 import { CLIENT_APP } from '../workers/claude-home.js';
 import { tooOld } from '../workers/room-cli.js';
 import { cliVersion, onPathAsync } from './cli-bins.js';
-import { ClaudeProtocol, type BinaryControls, type BinaryExit, type BinaryObserver, type BinaryProcess, type ProtocolCounts } from './claude-protocol.js';
+import { ClaudeProtocol, type BinaryControls, type BinaryExit, type BinaryProcess, type ProtocolCounts } from './claude-protocol.js';
+import type { BinaryObserver } from './claude-unasked.js';
 import { watchedStart } from './claude-start.js';
 import { lastUserContent, lastUserImages, type ChatRequest } from './types.js';
 

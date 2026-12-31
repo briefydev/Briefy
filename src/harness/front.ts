@@ -30,7 +30,7 @@ import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
 import { asideFor, chatOn, meterFor, managed, managedDoor, modelTurn, moved, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
-import { EVENT_PREFIX, sentLine, turnKey, turnRef, workInBrief, type FrontOption } from './front-state.js';
+import { atMachine, EVENT_PREFIX, sentLine, turnKey, turnRef, workInBrief, type FrontOption } from './front-state.js';
 import { createTold } from './front-told.js';
 import { createWake, shownNews, standsOf, type SaidNews } from './front-wake.js'; import { goalShut } from './goal-waits.js';
 import { planShut } from './front-offline.js';
@@ -41,7 +41,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { chatAnswers, cutAmong, handedOut, type AskChat } from './front-follow.js';
 import { frontRequestAnswer, frontRequestValue } from './front-request.js';
 import { log } from '../core/log.js'; import { steering, type Steer } from './front-steer.js'; import { pictured } from './front-images.js'; import { showing } from '../providers/picture.js';
-import { local, saidIn, answeredHere, doorOf, cliTurn, type CliTurn } from './front-local.js';
+import { local, saidIn, answeredHere, doorOf, cliTurn, cardOwner, type CliTurn } from './front-local.js';
 import { chatStart } from './chat-start.js';
 import { planChatChoice } from './choices.js';
 import type { FrontOptions } from './front-options.js'; import { CUT_OFF, cutBy, whyCut } from '../core/cut-off.js'; import { laterId } from '../memory/store-later.js';
@@ -120,8 +120,6 @@ export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 
   readonly settings: { readonly line: (line: string) => Promise<Result<string, string>>; readonly fleet: () => FleetStatus; /** For the user's own terminal alone, which the caller has checked. */ readonly ownWork: (p: OwnWorkSet) => Promise<Result<string, string>> };
 };
 
-/** What a filing is told of a line the user typed at this machine; a turn the chat takes by itself answers none. */
-const atMachine = (here: boolean | undefined): { readonly atMachine?: true } => (here === true ? { atMachine: true } : {});
 /** Why a turn stopped and the thread was new, when the conversation started again (task row 104). */
 const CLEARED = 'a new conversation', GONE_BACK = 'another chat gone back to';
 
@@ -132,8 +130,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let turnId = 't0';
   // **Whose turn this is**: the gate tells an act the person's line named from one the model thought of on the news.
   let turnKind: TurnKind = 'chat';
-  // The turns the chat's CLI began on its own, open now, by id.
+  // The turns the chat's CLI began on its own, open now, by id, and the command of its own at work in each seat (`Provider.owns`), whose cards outlast the line's turn.
   const cliTurns = new Map<string, CliTurn>();
+  const ownAt = new Map<Launch | undefined, string>();
   let turnLine = '';
   // …and where it was typed: the model's own acts on a phone's turn run through the phone's commands alone.
   let turnDoor: Door = 'here';
@@ -167,10 +166,10 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   /** Every card a line or a command raises — through the asker or the git offer — names its turn, and the call that ran it. */
   const raisedBy = (via: FrontOptions, by: { readonly turnId: string; readonly callId?: string }): FrontOptions => ({ ...via, asker: { ...via.asker, ask: (text, options, extra) => via.asker.ask(text, options, { ...extra, ...by }) }, offer: (folder, asked) => via.offer(folder, { ...asked, ...by }) });
   const owned = (via: FrontOptions, own: Own = lane.own(), parent = via.parentRequest): FrontOptions => ({ ...via, ...(parent === undefined ? {} : { parentRequest: parent }), bus: { ...via.bus, emit: (e) => own(() => via.bus.emit(e)) }, tasks: { ...via.tasks, resume: (id, settled, by, ownerResume) => own(() => via.tasks.resume(id, settled, by, ownerResume)), join: (goalId, brief, mode, after) => own(() => via.tasks.join(goalId, brief, mode, after)) } });
-  const context = (parent?: RequestIdentity): ToolContext => {
+  const context = (parent?: RequestIdentity, launch?: Launch): ToolContext => {
     const signals = [cancellationSignal(), toolStop?.signal].filter((signal) => signal !== undefined);
     const stopping = signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }, off = whyCut(turnCut);
-    const at: ToolContext = { cwd: o.cwd, repo: o.repo, bus: o.bus, store: seen(o).store, goalStore: o.store, curator: seat() === 'yours' ? forOwner(o.curator, o.store, { typed: typedBy('delegated') }) : o.curator, tasks: o.tasks, run, turnId, turnKind, turnLine, turnDoor, answering: questions.waits, ...(turnFrom.from === undefined ? {} : { turnFrom: turnFrom.from }), ...(turnHere ? { turnHere } : {}), ...(seat() === 'yours' ? { asYou: true } : {}), ask: (text, options, extra) => asker.ask(text, options, { ...extra, ...hereCard(), turnId, stopsWithTurn: turnKey(turnId), ...cardStop({ kind: turnKind, door: turnDoor, from: turnFrom.from }, stopping, extra?.signal) }), ...stopping, ...(o.chatDrive === undefined ? {} : { drive: o.chatDrive({ turnId, line: turnLine, ...(parent === undefined ? {} : { parentRequest: parent }), ...stopping }) }), file: (line, said) => { const own = lane.own(), ref = turnRef(run, parent, turnId), filed = { kind: 'delegated', ref } as const, origin = turnPhone ? byPhone(filed) : filed, asPerson = seat() === 'yours' ? mine.asPersonIn(turnTerminal) : undefined; handed.by(ref); return withinStop(stopping.signal, () => delegated(growingDoor(() => owned({ ...ownWork(doors()), off }, own, parent), o.growth, stopping.signal), line, { ...said, waits: true, person: true, ...atMachine(turnHere && turnKind !== 'event'), origin: asPerson?.(origin) ?? origin, ...turnFrom, ...sentLine(run, parent, turnId, turnLine) })); }, command: (line, said) => Promise.resolve(commandOn(owned(told.doing(raisedBy({ ...seen(doors()), off, unasked: turnKind === 'event' && fullAutoOn(turn.tasks) }, { turnId, ...(said?.callId === undefined ? {} : { callId: said.callId }) }), said?.callId, line), undefined, parent), line, turnDoor, { ownerResume: false, here: seat() === 'yours', terminal: turnTerminal, sender: 'delegated', turn: turnId })).then(saidIn), ...undoFor(o.undo, () => ({ ...hereCard(), own: mine.traced })) };
+    const at: ToolContext = { cwd: o.cwd, repo: o.repo, bus: o.bus, store: seen(o).store, goalStore: o.store, curator: seat() === 'yours' ? forOwner(o.curator, o.store, { typed: typedBy('delegated') }) : o.curator, tasks: o.tasks, run, turnId, turnKind, turnLine, turnDoor, answering: questions.waits, ...(turnFrom.from === undefined ? {} : { turnFrom: turnFrom.from }), ...(turnHere ? { turnHere } : {}), ...(seat() === 'yours' ? { asYou: true } : {}), ask: (text, options, extra) => asker.ask(text, options, { ...extra, ...hereCard(), ...cardOwner(ownAt.get(launch) ?? null, cliTurns, turnId), ...cardStop({ kind: turnKind, door: turnDoor, from: turnFrom.from }, ownAt.has(launch) ? {} : stopping, extra?.signal) }), ...stopping, ...(o.chatDrive === undefined ? {} : { drive: o.chatDrive({ turnId, line: turnLine, ...(parent === undefined ? {} : { parentRequest: parent }), ...stopping }) }), file: (line, said) => { const own = lane.own(), ref = turnRef(run, parent, turnId), filed = { kind: 'delegated', ref } as const, origin = turnPhone ? byPhone(filed) : filed, asPerson = seat() === 'yours' ? mine.asPersonIn(turnTerminal) : undefined; handed.by(ref); return withinStop(stopping.signal, () => delegated(growingDoor(() => owned({ ...ownWork(doors()), off }, own, parent), o.growth, stopping.signal), line, { ...said, waits: true, person: true, ...atMachine(turnHere && turnKind !== 'event'), origin: asPerson?.(origin) ?? origin, ...turnFrom, ...sentLine(run, parent, turnId, turnLine) })); }, command: (line, said) => Promise.resolve(commandOn(owned(told.doing(raisedBy({ ...seen(doors()), off, unasked: turnKind === 'event' && fullAutoOn(turn.tasks) }, { turnId, ...(said?.callId === undefined ? {} : { callId: said.callId }) }), said?.callId, line), undefined, parent), line, turnDoor, { ownerResume: false, here: seat() === 'yours', terminal: turnTerminal, sender: 'delegated', turn: turnId })).then(saidIn), ...undoFor(o.undo, () => ({ ...hereCard(), own: mine.traced })) };
     const turn = seat() === 'yours' ? onOwnDial(at) : at;
     return turn;
   };
@@ -182,14 +181,14 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // Read each time it is asked, never once at boot: what each sign-in offers lands behind the boot (`discovery.ts`).
   // The model's own harness asks through the same dial and shows its calls as these do (task row 99).
   const cli = cliInstallation(), acp = acpInstallation(), ready = async (): Promise<void> => { await Promise.all([cli.ready(), acp.ready(), planInstallation.ready()]); }; void ready();
-  const ctx: CandidateContext = { get prefix() { return opened.of('sandbox').text; }, prefixFor: (launch) => opened.of(launch).text, cwd: o.cwd, tools: managed(o.registry), dispatch, frontTools, own: createOwnDoor({ permits, context, turn: () => turnId }), planChat: planChatChoice(o.chat, o.preferred), cliBin: cli.binary, planBin: planInstallation.binary, acpBin: acp.binary, toolOwner: () => toolOwner };
+  const ctx: CandidateContext = { get prefix() { return opened.of('sandbox').text; }, prefixFor: (launch) => opened.of(launch).text, cwd: o.cwd, tools: managed(o.registry), dispatch, frontTools, own: createOwnDoor({ permits, context: (launch) => context(undefined, launch), turn: () => turnId }), planChat: planChatChoice(o.chat, o.preferred), cliBin: cli.binary, planBin: planInstallation.binary, acpBin: acp.binary, toolOwner: () => toolOwner };
   const keepChat = (): string => o.chat?.answer() ?? '', legacy = (): readonly Candidate[] => legacyCandidates(o.auth, ctx), available = (): readonly Candidate[] => keepChat() === 'keep' ? legacy() : candidates(o.auth, ctx), preferred = (): string | null => o.keys === undefined ? o.preferred : o.keys.preferred(), exact = (): boolean => keepChat() !== 'keep';
   // A machine with no model still gets a daemon: the offline front says what to do, and everything that is not a
   // conversation — tasks, the board, memory, every command — works exactly as it does with one (R22, §13).
   const choice = startingFront(available(), exact() ? (o.roles().front ?? null) : preferred(), { keepChat: keepChat(), planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) });
   if (!choice) return err('no front available: no API key, no plan login (R22)');
   const session: Session = { o, candidate: choice.candidate, provider: chatOn(o, choice.candidate), prefix: opened.of('sandbox').text, specs: [], dispatcher, history: [], hidden: { count: 0 }, recent: [], carry: null, inbox: [],
-    spoke: cliTurn(o, () => `t${String(n += 1)}`, cliTurns) };
+    own: { spoke: cliTurn(o, () => `t${String(n += 1)}`, cliTurns), owns: (id, launch) => { asker.withdraw(ownAt.get(launch) ?? ''); if (id === null) ownAt.delete(launch); else ownAt.set(launch, id); } } };
   readied(session);
   // What this folder's front said before this boot: its first turn opens on the newest of it (task row 52).
   resumed(session);

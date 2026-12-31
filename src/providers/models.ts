@@ -162,7 +162,7 @@ export const capabilityOf = (model: string): Known | null => {
   return fetched === null ? null : { ...fetched, cacheMinTokens: null };
 };
 
-const PER_MILLION = 1_000_000;
+export const PER_MILLION = 1_000_000;
 
 /** USD per million output tokens — the one number that orders two priced models by cost without naming either of
  *  them (M17 E6, and R18 forbids naming them in a tracked file anyway). Null for a model nothing prices: unknown is

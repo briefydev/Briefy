@@ -20,7 +20,7 @@ import { freeFolder, freeName, inProject, namedDrops, placedIn, roomFor, secretL
 
 /** The size card's yes, and its no. */
 const COPY = 'copy them';
-const NOT_NOW = 'not now';
+export const NOT_NOW = 'not now';
 /** What the model and the `+` door hear when the size card was answered no, or stopped: nothing was made. */
 const NOT_COPIED_BIG = 'nothing was copied and no project was made — the line is in the person’s history (↑ brings it back). Say so; do not call delegate again this turn';
 /** What is said once a made project whose first commit failed for good is taken back (`givenBack`). */

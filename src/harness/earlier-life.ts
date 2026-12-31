@@ -12,7 +12,7 @@ import { closeSync, openSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { KEPT, WORKER } from '../core/budgets.js';
+import { DAY_MS, KEPT, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { plural } from '../core/words.js';
@@ -24,7 +24,6 @@ import { CHAT_PICTURES, CHECKOUT_PICTURES, scratchKey } from '../workers/scratch
 import { namedCheckouts } from './reclaim.js';
 import { EDITS } from './snapshot.js';
 
-const DAY_MS = 86_400_000;
 /** The daemon's own temp folders, by the prefix each maker gives them: a re-gate's throwaway checkout
  *  (`throwaway.ts`, now under the home), a folder probe's own git (`inspect.ts`). A day untouched is an earlier life's;
  *  a checkout whose maker is gone and that nothing uses goes at once (`workers/left-copies.ts`). */

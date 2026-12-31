@@ -356,6 +356,9 @@ export type Provider = {
   /** **A turn the model's CLI began when no line asked** — a timer it set fired, a command it left running ended. The
    *  listener opens it, given its own stop, and answers how it ends to the function it gives back, once. */
   readonly speaks?: (listener: Spoken) => void;
+  /** **A command its CLI began on its own is at work**: the listener hears its id as it begins, and null as it ends, is
+   *  stopped or the CLI goes, with the seat it runs in where there are two. A card raised meanwhile is that command's. */
+  readonly owns?: (listener: (id: string | null, launch?: Launch) => void) => void;
   /** **The conversation its CLI saved**, on a path opened to save one (`OpenedOn`): `named` hears its id as a turn first
    *  says it, and again with the CLI's running totals once a turn is counted; `kept` is what became of the one it was opened on, absent where it was opened on none: `new` where it is said to have been opened on none, `gone` only where the
    *  CLI itself says it has it no longer, `failed` where the CLI did not start for any other reason. */

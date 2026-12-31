@@ -158,8 +158,8 @@ export const phoneLink = (url: string, id: string, key: string, sealKey: string)
 /** A token as the relay keeps it: its sha256, hex. */
 export const tokenHash = async (token: string): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), (b) => b.toString(HEX).padStart(BYTE_DIGITS, '0')).join('');
-const HEX = 16;
-const BYTE_DIGITS = 2;
+export const HEX = 16;
+export const BYTE_DIGITS = 2;
 
 /** `/d/<id>/events` → { side: 'daemon', id, what: 'events' }; anything else is not a relay path. */
 export const parseRelayPath = (path: string): { readonly side: 'daemon' | 'phone'; readonly id: string; readonly what: string } | null => {

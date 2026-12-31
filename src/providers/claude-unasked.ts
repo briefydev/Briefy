@@ -43,8 +43,20 @@ export const matchesTurn = (m: Frame, uuid: string | undefined): boolean =>
 export const childStream = (m: Frame, type: string): boolean => type === 'stream_event' && typeof m.parent_tool_use_id === 'string';
 /** `stopped`: the frame is the result of a turn of the CLI's own that a stop ended. `opens`: its first content to show. */
 export type Between = { readonly stopped: boolean; readonly opens: boolean };
+/** A worker needs background completions and usage too, including between its own sends. */
+export type BinaryObserver = {
+  readonly message: (value: unknown) => void;
+  readonly ended: (cause: Error) => void;
+  readonly foregroundOnly?: true;
+  /** What the CLI says in a turn it started itself, between the person's lines (`unasked`). Absent: it stays in the stream. */
+  readonly between?: (value: unknown, o: Between) => void;
+  /** The id of a command the CLI began on its own as it begins, and null as it ends or the CLI goes (`Whose`). */
+  readonly owns?: (id: string | null) => void;
+};
 
 export class Whose {
+  /** `told` hears the id of a command of the CLI's own as it begins, and null as it ends. */
+  constructor(private readonly told: (id: string | null) => void = () => undefined) {}
   private asked = false;
   /** A command Briefy never sent has begun, and its result has not come: the CLI's own turn is at work. */
   private foreign = false;
@@ -73,7 +85,15 @@ export class Whose {
    *  sent, never a command of the CLI's own, such as its scheduler's fire. A frame or an open turn naming no id is theirs. */
   begins(uuid: string | undefined, open: { readonly uuid?: string } | null): void {
     if (uuid === undefined || (open !== null && open.uuid === undefined) || this.sent.delete(uuid)) this.asked = true;
-    else this.foreign = true;
+    else if (!this.foreign) {
+      this.foreign = true;
+      this.told(uuid);
+    }
+  }
+  /** The CLI is gone: a command of its own at work has ended with it. */
+  gone(): void {
+    if (this.foreign) this.told(null);
+    this.foreign = false;
   }
   /** A result counted as new: false for one said again, which ends no turn and is said nowhere. */
   counts(m: Frame): boolean {
@@ -104,7 +124,7 @@ export class Whose {
     const theirs = forPerson(m, line);
     if (theirs && this.saidAgain(m)) return false;
     this.asked = false;
-    this.foreign = false;
+    this.gone();
     this.halted = false;
     this.shown = false;
     return !theirs || (o.named && !begun && !names(m, line) && (o.turn === null || foreign) && this.counts(m));

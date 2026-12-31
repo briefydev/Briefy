@@ -16,7 +16,7 @@ import { isPlanChat } from '../providers/logins.js';
 import { FEATURES, FEATURE_NAMES, isFeature, type Feature } from './features.js';
 
 const INDENT = 2;
-const MAX_PERCENT = 100;
+export const MAX_PERCENT = 100;
 
 /** **One step of the file's history**: the fields as an older build wrote them, to the fields the next one reads. Each
  *  runs once on a file, in this order, and the file's `version` is how many it has had — so a field renamed long ago

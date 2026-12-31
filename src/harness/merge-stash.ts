@@ -4,6 +4,7 @@
 // Boot restores pending refs before any merge resumes. A claim prevents a second application after a cut during apply.
 import { attempt, err, ok, valueOr, type Result } from '../core/result.js';
 import { git } from '../core/git-output.js';
+import { BYTE_DIGITS, HEX } from '../core/relay.js';
 import { repoRoot } from '../core/repo.js';
 import { repoKey } from '../core/same-path.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -23,8 +24,6 @@ const WORK = /^(task #|goal )(.+)$/su;
 const ENTRY = /^refs\/briefy\/aside\/(task|goal)\/([\w%-]+)\t([a-f\d]+)$/u;
 const PREFIX = { task: 'task #', goal: 'goal ' } as const;
 type Aside = { readonly stash: string; readonly work: string; readonly ref: string };
-const HEX = 16;
-const BYTE_DIGITS = 2;
 /** Ids stay readable in `git for-each-ref`; every other byte is %-escaped, so any id is one valid ref component. */
 const escaped = (id: string): string => [...new TextEncoder().encode(id)].map((b) => {
   const c = String.fromCharCode(b);

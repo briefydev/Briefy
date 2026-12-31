@@ -18,6 +18,7 @@ import { paneOf } from './findings.js';
 import { fixedIn } from './fix-line.js';
 import { blockingIn, blockingOf } from './severity.js';
 import { valuesOf } from '../core/result.js';
+import { PERCENT, WEEK_MS } from '../core/pressure.js';
 
 /** One acceptance line the user should not have to say twice: what it requires, where it came from, and what it
  *  is scoped to. `shall` is the SHALL half of an EARS line — `omissionsFor` supplies the WHEN. */
@@ -201,11 +202,8 @@ export const createLoop = (d: LoopDeps): Loop => {
 // a number the user is shown beside a claim about getting faster has to be countable, or it is an adjective
 // with a decimal point in it.
 
-/** "This week" — the window the one-go rate is read over, written the way `core/budgets.ts` writes a duration. */
-const WEEK_MS = 604_800_000;
 /** A cap on the week's milestones, not a window: at a verdict and a done per task it is thousands of tasks. */
 const WEEK_READ = 20_000;
-const PERCENT = 100;
 const DECIMALS = 1;
 
 export type LoopNumbers = {
