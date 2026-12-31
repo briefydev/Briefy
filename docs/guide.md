@@ -119,7 +119,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    goal's tasks land on the goal's own branch first: **Done today** marks them `on goal` until the goal is merged. A finished task whose review is
    still out reads `reviewing` under **Working**, and one Briefy is deciding on or merging by itself reads `finishing`: it
    needs you once there is something for you to decide. Code the chat changed itself gets
-   no review, and the line under that turn says `not reviewed`. Below
+   no review, and the line under that turn says `not reviewed`. Only a turn that edits a code file gets that line: one
+   that changes only documents or data files, such as a spreadsheet or a CSV, shows none, and is not reviewed either. Below
    full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
    board row goes there. Every open card counts under **Needs you**, one for a command the chat runs included; Enter on such a

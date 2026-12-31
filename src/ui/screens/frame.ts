@@ -42,6 +42,7 @@ import { planReader } from './reader.js';
 import type { Motion } from '../../engine/motion.js';
 import type { StatusLine } from '../status.js';
 import type { ImageProtocol } from '../paint/image.js';
+import { modelOf } from '../worker-model.js';
 
 /** One drawn line: its spans, what it stands for, and the row it was painted from where there was one (E60 reads inks). */
 export type Painted = { readonly line: Line; readonly hit: RowHit | null; readonly row?: Row; /** A picture placed at this row (T18 row 9): the painter draws it after the text, at the column the row says. */ readonly picture?: Row['picture']; /** The row the developer types into. Marked so a keystroke can repaint one row instead of replanning the whole frame (2.1d ii). */ readonly composer?: true; /** The column this row leaves the terminal's own cursor at, shown: a worker's screen, attached. */ readonly caret?: number; /** The row's own ground, so the pad that fills it to the terminal's width has a colour even when the row has no spans (2.1b iii). */ readonly bg?: string; /** Drawn from the window's own left edge, gutter and all: the floor's rows, so the rail's block starts where the window does. */ readonly bleed?: true };
@@ -181,7 +182,7 @@ const workerFull = (f: FrameInput, taskId: string): readonly Row[] => {
 const filesFull = (f: FrameInput): readonly Row[] => filesScreen(filesView({ repo: f.cwd, files: f.extra.files, state: f.ui.files ?? { query: '', index: 0, top: 0, from: 'input' }, preview: f.extra.preview, failed: f.extra.previewFailed, size: f.size })).rows;
 
 export const reviewFull = (f: FrameInput, r: Review): ReturnType<typeof reviewScreen> =>
-  reviewScreen(liveReview({ review: r, brief: f.live.tree.tasks[r.taskId]?.brief.split('\n')[0] ?? '' }), screenCols(f), { rows: f.size.rows, top: r.top });
+  reviewScreen(liveReview({ review: r, brief: f.live.tree.tasks[r.taskId]?.brief.split('\n')[0] ?? '', worker: modelOf(Object.values(f.live.tree.workers).find((w) => w.taskId === r.taskId) ?? { model: '' }) }), screenCols(f), { rows: f.size.rows, top: r.top });
 
 /** The whole conversation from the store, less-style: a header with the search, the lines in view, the keys. */
 const transcriptFull = (f: FrameInput, t: NonNullable<FrameInput['transcript']>): readonly Painted[] => {

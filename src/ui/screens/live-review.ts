@@ -50,12 +50,13 @@ const filesOf = (r: Review): readonly File[] => {
   });
 };
 
-export type ReviewInput = { readonly review: Review; readonly brief: string };
+/** `worker`: the model the task's worker ran on, '' where it is not known. */
+export type ReviewInput = { readonly review: Review; readonly brief: string; readonly worker?: string };
 
 /** The header names the reviewer that ran — never the task's own worker, whose model it is not (T64 row 3). */
 export const NOT_REVIEWED = 'not reviewed yet';
 
-const hunkReview = ({ review, brief }: ReviewInput): ReviewView => {
+const hunkReview = ({ review, brief, worker = '' }: ReviewInput): ReviewView => {
   const blockers = blockingIn(review.findings).length;
   const locks = [lockSaid(review.quiet ?? []), leftSaid(review.uncommitted ?? [])].filter((said) => said !== '').join(' · ');
   return {
@@ -63,7 +64,7 @@ const hunkReview = ({ review, brief }: ReviewInput): ReviewView => {
     of: `#${review.taskId} ${brief}`.trim(),
     hunks: `${String(review.hunks.length)} hunk${review.hunks.length === 1 ? '' : 's'}`,
     blockers: `${String(blockers)} must-fix`,
-    model: review.reviewer === '' ? NOT_REVIEWED : review.reviewer,
+    model: `${review.reviewer === '' ? NOT_REVIEWED : review.reviewer}${worker === '' ? '' : ` · worker ${worker}`}`,
     files: filesOf(review),
     keys: REVIEW_KEYS,
     ...((review.armed ?? null) === null ? {} : { said: review.said }),
@@ -116,5 +117,5 @@ export function liveReview(input: ReviewInput): ReviewView;
 export function liveReview(input: PaneInput, rect: Rect, look: Look): Screen;
 export function liveReview(input: ReviewInput | PaneInput, rect?: Rect, look?: Look): ReviewView | Screen {
   if ('now' in input && rect !== undefined && look !== undefined) return reviewPane(input, rect);
-  return hunkReview({ review: input.review, brief: 'brief' in input ? input.brief : '' });
+  return hunkReview('brief' in input ? input : { review: input.review, brief: '' });
 }
