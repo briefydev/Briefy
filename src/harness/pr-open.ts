@@ -12,7 +12,7 @@ import { taskIn, taskRows, type PrRow } from '../memory/store.js';
 import { cutHolds, takenBack } from './merge-wait.js';
 import { mayBriefy, type OwnDeps } from './own-delivery.js';
 import { gh as realGh, type Gh } from './gh.js';
-import { git, withBranch } from './results.js';
+import { git, withBranch, type Branched } from './results.js';
 import { prTitle, proofBody, videoIn } from './pr-body.js';
 import { remoteBase } from './base-sync.js';
 import { intoSet } from './lands-on.js';
@@ -88,8 +88,6 @@ export const prSnapshot = (store: PrDeps['store'], workId: string): PrRow => {
   if (read.value === null) throw new Error('PR disappeared during reconciliation');
   return read.value;
 };
-
-type Branched = Parameters<Parameters<typeof withBranch>[2]>[0];
 
 const ghOf = (d: PrDeps): Gh => d.gh ?? realGh;
 const bodyOf = (d: PrDeps, p: Publication, video?: string): string => publicationBody(d.store, proofBody(d.store, { id: p.workId, brief: p.brief, summary: p.summary, ...(video === undefined ? {} : { video }) }), p);

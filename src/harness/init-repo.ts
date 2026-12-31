@@ -6,14 +6,14 @@
 import { execFile } from 'node:child_process';
 import { lstat, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { cancellationSignal, withoutCancellation } from '../core/abort.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { fileSize } from '../core/words.js';
 import { ensureBorn } from '../workers/born.js';
-import { DISKS, type Disks } from './copied-in.js';
+import { DISKS, nearest, type Disks } from './copied-in.js';
 import { CANCELLED } from './dispatch.js';
 import type { Inspection } from './inspect.js';
 import { gitUntilExit, type FolderState } from '../core/repo.js';
@@ -28,13 +28,6 @@ const nameTheBranch = async (folder: string): Promise<void> => {
 };
 
 export type Initialised = { readonly files: number; readonly ignored: boolean };
-
-/** The nearest folder that is there, at or above `path`: Briefy's checkouts folder before its first task. */
-const nearest = async (path: string): Promise<string> => {
-  for (let at = path; ; at = dirname(at)) {
-    if ((await tryCatch(() => stat(at))).ok || dirname(at) === at) return at;
-  }
-};
 
 /** **Room for the safety net and the task's own copy, asked before anything is written**: git keeps a whole copy of
  *  every file in the first commit, on the folder's disk, and the task's checkout writes each file once more on the disk

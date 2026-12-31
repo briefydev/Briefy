@@ -15,15 +15,11 @@ import { addUsage, answered, EMPTY_USAGE, typedOf } from '../providers/types.js'
 import { CANCELLED, LEFT, type Dispatcher } from './dispatch.js';
 import { turnEnd, type TurnEnd } from '../providers/turn-check.js';
 import { receiptOf } from './turn-checked.js';
-import { answers, cut, unfinished } from './turn-ending.js';
+import { answers, cutOr, SHUT_UNDER, STOPPED, unfinished } from './turn-ending.js';
 import { heldByCards, type HeldByCards } from './turn-cards.js';
 import { fuller, shownLess } from '../workers/mask.js';
 
-/** What a turn the person stopped (Esc, or the next line taking over) ends as. */
-export const STOPPED = 'stopped — you interrupted it';
-/** What a turn ends as when Briefy itself stops or restarts under it (`front.ts close`): a stop, with what it had done,
- *  never the provider's own words for a closed session. */
-export const SHUT_UNDER = 'stopped — Briefy stopped or restarted while it was answering; send the line again';
+export { SHUT_UNDER, STOPPED };
 
 export type TurnOptions = {
   readonly parentRequest?: RequestIdentity;
@@ -211,17 +207,6 @@ const lineOf = (t: TurnOptions): ChatMessage => ({ role: 'user', content: t.cont
 
 /** What a turn had done when it ended early (S55): the calls it ran, whether it had said a word, and how long it ran. */
 type SoFar = { readonly ran: readonly string[]; readonly open: readonly string[]; readonly left: readonly string[]; readonly said: boolean; readonly ms: number; readonly pressed: string };
-/** The vendor's own word for a turn its session cut (`codex-heard.ts`), and how the chat says it. */
-const INTERRUPTED = 'interrupted';
-const CUT_BY_SESSION = 'stopped — its session interrupted it';
-
-/** **A cut turn says it was cut, and what it had done** (S55, `turn-ending.ts cut`): stopped by the person or a stop
- *  with a reason of its own, or cut by its vendor's session. Any other error is said as it is. */
-const cutOr = (t: TurnOptions, reason: unknown, error: string, so: SoFar): string => {
-  const stopped = t.signal?.aborted === true ? (typeof reason === 'string' ? reason : STOPPED) : null;
-  const why = stopped ?? (error === INTERRUPTED ? CUT_BY_SESSION : null);
-  return why === null ? error : cut({ why, ...so });
-};
 
 /** The messages as the next turn is sent them: exactly as this one sent them, so the cache holds; a path that writes its
  *  history into one prompt keeps the line as typed. */

@@ -83,7 +83,8 @@ export const withRow = async <T>(store: Store, id: string, then: (row: Work) => 
  *  work yet" the moment the work actually landed — `revertMerge` only runs on `merged`, so it had become
  *  unreachable in every case it exists for (R20 review). The branch is the work; the checkout was a place to do
  *  it. */
-export const withBranch = <T = string>(store: Store, id: string, then: (row: Work & { readonly branch: string; readonly named?: string }) => Promise<Result<T, string>>): Promise<Result<T, string>> => withRow(store, id, async (row) => {
+export type Branched = Work & { readonly branch: string; readonly named?: string };
+export const withBranch = <T = string>(store: Store, id: string, then: (row: Branched) => Promise<Result<T, string>>): Promise<Result<T, string>> => withRow(store, id, async (row) => {
   const { branch } = row;
   if (branch === null || branch === '') return err(`${label(row)} has no work yet`);
   // A merged task's branch may be set aside, out of your branch list: its work is read through Briefy's ref, and named by

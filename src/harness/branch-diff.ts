@@ -16,7 +16,7 @@ import { hunksOff, takeOff } from '../workers/diff-hub.js';
 import { advanceBranch, awayOf } from '../workers/head.js';
 import { uncommittedWork } from '../workers/worktree.js';
 import { changedIn, pathsIn, pathsOf, within, type Changed } from './changes.js';
-import { baseOf, DIFF_MAX_CHARS, git, inCheckout, label, rangeOf, STAT_LINES, uncommittedIn, withBranch, withWork } from './results.js';
+import { baseOf, DIFF_MAX_CHARS, git, inCheckout, label, rangeOf, STAT_LINES, uncommittedIn, withBranch, withWork, type Branched } from './results.js';
 import { liveTree } from './work-now.js';
 import { isFrom } from '../memory/work-origin.js';
 
@@ -33,8 +33,6 @@ const bodyOf = (diff: Result<string, string>, id: string, at: { readonly increme
   if (cut.text.length <= DIFF_MAX_CHARS) return { body: cut.text, shown: at.incremental && !cut.whole ? 0 : cut.files };
   return { body: `${cut.text.slice(0, DIFF_MAX_CHARS)}\n… diff cut`, shown: 0 };
 };
-
-type Branched = Parameters<Parameters<typeof withBranch>[2]>[0];
 
 /** The range a task's work is **shown** over, by every reader you look through: the checkout as it stands while the work
  *  is still being made (`work-now.ts`), and the branch once it is finished, which is what a merge and a review read. */

@@ -10,7 +10,7 @@
 // copy counted, said before anything is copied.
 import type { Stats } from 'node:fs';
 import { mkdir, open, rm, stat } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { cancellationSignal, withoutCancellation } from '../core/abort.js';
 import { copyCardId, COPY_THEM } from '../core/init-card.js';
 import { log } from '../core/log.js';
@@ -23,7 +23,7 @@ import { fileSize, plural } from '../core/words.js';
 import { ensureCommitIdentity, gitIn } from '../workers/worktree.js';
 import type { Asker } from './ask.js';
 import { commitOnly } from './checks.js';
-import { CHUNK, copiedInto, copying, COPY_STOPPED, DISKS, leftBehind, NOT_LET, unreadable, type Disks } from './copied-in.js';
+import { CHUNK, copiedInto, copying, COPY_STOPPED, DISKS, leftBehind, nearest, NOT_LET, unreadable, type Disks } from './copied-in.js';
 import { droppedIn, type Dropped, type Named } from './dropped.js';
 import { quotedPath } from '../core/mention.js';
 import { spelledAs } from './goal-external-files.js';
@@ -127,13 +127,6 @@ export const namedDrops = (d: Dropped): Result<Dropped['named'], string> => {
   return d.secret.length > 0 ? err(secretLine(d.secret)) : ok(d.named);
 };
 
-/** The nearest folder that is there, at or above `path`: where a folder not made yet will be made. */
-const nearest = async (path: string): Promise<{ readonly at: string }> => {
-  for (let at = path; ; at = dirname(at)) {
-    if ((await present(at)) !== null || dirname(at) === at) return { at };
-  }
-};
-
 /** What a copy-in needs on one disk: its copies, their safety net (git), the task's own copy where its checkout is on it. */
 type Room = { readonly copies: number; readonly safety: number; readonly checkout: number; readonly free: number };
 const NOTHING_COPIED = 'free some space and drop them again; nothing was copied';
@@ -158,11 +151,11 @@ const checkoutSaid = (kept: readonly Placed[], bytes: number, free: number): str
  *  each file once more (`workers/cut.ts`: git's checkout never clones), on the disk `work` — Briefy's checkouts — is on. */
 /** What a copy-in takes of the disk it goes to (`Room`), and whether the task's checkouts are on another disk. */
 const roomOf = async (project: string, kept: readonly Placed[], disks: Disks, work: string): Promise<{ readonly n: Room; readonly bytes: number; readonly apart: boolean; readonly checkouts: string }> => {
-  const there = (await nearest(project)).at;
+  const there = await nearest(project);
   const here = await disks.disk(there);
   const moved = await Promise.all(kept.map(async (p) => (p.copy && (await disks.disk(p.source)) !== here ? p.bytes : 0)));
   const bytes = kept.reduce((sum, p) => sum + p.bytes, 0);
-  const checkouts = (await nearest(work)).at;
+  const checkouts = await nearest(work);
   const apart = (await disks.disk(checkouts)) !== here;
   return { n: { copies: moved.reduce((sum, b) => sum + b, 0), safety: bytes, checkout: apart ? 0 : bytes, free: await disks.free(there) }, bytes, apart, checkouts };
 };
