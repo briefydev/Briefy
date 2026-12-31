@@ -4,7 +4,7 @@ import { allowanceFor, chatHeard, hasPlan, latestReadings, limitsDue, nativeConn
 import { kOf, usd } from '../paint/units.js';
 import { bold, c, p, type Cell } from '../paint/model.js';
 import { clipWords, cellsWide } from '../paint/lay.js';
-import { asOfWords, cacheWords, lengthSince, lengthWords, levelOf, limitName, limitUsed, resetWords, workerFill, type Level } from '../usage.js';
+import { asOfWords, cacheWords, lengthSince, lengthWords, levelOf, windowWords, workerFill, type Level } from '../usage.js';
 import { lastWorkerOf, type WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
 import type { FrontListResult } from '../../core/rpc.js';
@@ -51,12 +51,15 @@ const paired = (name: string, value: string, width: number, level: Level = 'ok')
 const reportedAt = (at: number | undefined, now: number): string =>
   at === undefined ? 'Report time unknown' : asOfWords(at, now);
 
-const limitRows = (l: Limit, now: number, width: number, readingAt: number | undefined): Rows => [
-  ...paired(l.name ?? limitName(l.minutes).replace(' limit', ''), limitUsed(l), width, levelOf(l.used)),
-  capsule(l.used / WHOLE, Math.min(TRACE_CELLS, width), levelOf(l.used)),
-  [c('t2', resetWords(l.resets, now).replace('resets ', 'Resets '))],
-  ...(l.at !== undefined && reportedAt(l.at, now) !== reportedAt(readingAt, now) ? [[c('t3', reportedAt(l.at, now))]] : []),
-];
+const limitRows = (l: Limit, now: number, width: number, readingAt: number | undefined): Rows => {
+  const [name, used, resets] = windowWords(l, now);
+  return [
+    ...paired(name, used, width, levelOf(l.used)),
+    capsule(l.used / WHOLE, Math.min(TRACE_CELLS, width), levelOf(l.used)),
+    [c('t2', resets)],
+    ...(l.at !== undefined && reportedAt(l.at, now) !== reportedAt(readingAt, now) ? [[c('t3', reportedAt(l.at, now))]] : []),
+  ];
+};
 
 const heading = (text: string): readonly Cell[] => [bold(c('t1', text))];
 

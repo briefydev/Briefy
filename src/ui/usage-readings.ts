@@ -6,7 +6,7 @@ import type { FrontListResult } from '../core/rpc.js';
 import type { Tree, WorkerNode } from './tree.js';
 import { ageDue } from './paint/living.js';
 import { isUnknown } from '../core/schema.js';
-import { lengthSince, limitName } from './usage.js';
+import { lengthSince, limitName, windowWords } from './usage.js';
 
 export type Payment = 'api' | 'local' | 'unknown' | 'plan';
 /** Billing is explicit when known. Unknown CLI billing is never assumed to be a subscription. */
@@ -127,6 +127,14 @@ const CLI_CHOICE = 'default';
 const limitsModel = (window: string, model: string): boolean => {
   const only = WINDOWS[window]?.model;
   return only === undefined || model === CLI_CHOICE || model.split('-').includes(only);
+};
+
+/** The plan's windows the selected chat's CLI last said, one row each in the usage card's words; none where no window gave
+ *  both a share and a reset, as on an API key. */
+export const planWindowLines = <F extends { readonly model: string; readonly selected: boolean }>(fronts: readonly F[], allowance: (f: F) => { readonly heard?: readonly HeardLimit[] }, now: number): readonly string[] => {
+  const on = fronts.find((f) => f.selected);
+  const meter = withHeard(undefined, on === undefined ? [] : (allowance(on).heard ?? []).filter((h) => limitsModel(h.window, on.model)));
+  return meter === undefined ? [] : openLimits(meter, now).map((l) => `plan · ${windowWords(l, now).join(' · ')}`);
 };
 
 /** What was said of the plan the chat selected here runs on, without the windows that limit another model than its own. */

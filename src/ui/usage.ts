@@ -53,6 +53,10 @@ export const sharePercent = (used: number): string => {
 /** A window's share: `7% used`, and `limit reached` once it is all gone. */
 export const limitUsed = (l: Limit): string => (l.used >= WHOLE ? 'limit reached' : l.used > WHOLE - 1 ? '>99% used' : `${String(usedPercent(l.used))}% used`);
 
+/** A plan window as the usage card says it: its name, its share, and when it starts over. */
+export const windowWords = (l: Limit, now: number): readonly [string, string, string] =>
+  [l.name ?? limitName(l.minutes).replace(' limit', ''), limitUsed(l), resetWords(l.resets, now).replace('resets ', 'Resets ')];
+
 /** The card and footer round the same context fraction; a small context does not get floored away. */
 export const contextPercent = (share: number): string => `${String(usedPercent(share * WHOLE))}%`;
 
