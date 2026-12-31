@@ -178,7 +178,7 @@ describe('rowsOf', () => {
       // The negotiated relay uses keptBoard.fill's separate boardResult call, then typed events.
       const panel = await onDaemon(answers);
       try {
-        expect(panel.p.said).toEqual([{ type: 'rows', rows: [{ id: '1', state: 'running', brief: 'compatibility row' }] }]);
+        expect(panel.p.said).toEqual([{ type: 'takes', pictures: true }, { type: 'rows', rows: [{ id: '1', state: 'running', brief: 'compatibility row' }] }]);
         readLine(encode({ method: 'event', params: { ...event, row: { ...raw, state: 'verifying' } } }), { ...reader, event: panel.c.emit });
         await tick(150);
         expect(panel.p.said.at(-1)).toEqual({ type: 'rows', rows: [{ id: '1', state: 'verifying', brief: 'compatibility row' }] });
@@ -228,10 +228,11 @@ describe('panelDoor', () => {
     expect(p.closed).toEqual([1000]);
   });
 
-  it('seats the panel: the cards waiting and the board on hello, then the bus as it comes', async () => {
+  it('seats the panel: that it takes pictures, the cards waiting and the board on hello, then the bus as it comes', async () => {
     const c = fakeClient({ status: STATUS, 'board.list': BOARD });
     const p = await seated(() => Promise.resolve(ok(c.client)));
     expect(p.said).toEqual([
+      { type: 'takes', pictures: true },
       { type: 'line', text: 'merge?\nyes — lands it', options: ['yes', 'no'], questionId: 'q1' },
       { type: 'rows', rows: [{ id: '1', state: 'done', brief: 'first line' }, { id: '2', state: 'running', brief: 'running one' }] },
     ]);

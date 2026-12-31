@@ -1,6 +1,6 @@
 // What the composer takes of the files pasted or dropped on it, before any is read: PNG and JPEG pictures, as many as a
 // line carries and as large as the panel's socket takes (`src/browser/sizes.ts`). What it leaves is said, by name.
-import type { SentImage } from '../src/browser/protocol.js';
+import type { SentImage, ToPanel } from '../src/browser/protocol.js';
 import { LOCAL_PICTURE_CHARS, PICTURES_PER_LINE } from '../src/browser/sizes.js';
 
 /** A file as the page is given it. */
@@ -40,6 +40,13 @@ export const takes = <F extends Offered>(offered: readonly F[], held: { readonly
   ].filter((s) => s !== '');
   return { taken, refused: said.length === 0 ? null : said.join(' ') };
 };
+
+/** Whether the daemon on this connection takes pictures: it says so first (`takes`), so anything else heard before it
+ *  is a daemon that drops them. */
+export type Sign = 'unknown' | 'takes' | 'drops';
+export const signAfter = (now: Sign, heard: ToPanel['type']): Sign => (heard === 'takes' ? 'takes' : now === 'unknown' ? 'drops' : now);
+/** Why pictures were not added where the daemon drops them. */
+export const notTaken = (names: readonly string[]): string => `${were(names)}: this Briefy does not take pictures from the side panel yet. Updating Briefy does.`;
 
 /** What a picture is called beside those held: a pasted one has no name of its own, and a second of a name is numbered. */
 export const nameFor = (held: readonly string[], given: string | null): string => {

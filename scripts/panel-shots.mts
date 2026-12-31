@@ -145,6 +145,7 @@ const KIND = 'report.pdf was not added: only PNG and JPEG pictures can be added 
 const FIFTH = 'One picture was not added: a line carries at most 4 pictures.';
 const LARGE = 'huge.png was not added: one line\'s pictures together can be at most 11 MB.';
 const READY = `document.querySelector('#send') !== null`;
+const OLDER = 'screenshot.png was not added: this Briefy does not take pictures from the side panel yet. Updating Briefy does.';
 const PICTURE_SCENES: Readonly<Record<string, Scene>> = {
   'pictures-one': { until: READY, after: offering('drop', pics('screenshot.png'), 'What is wrong on this page?'), proves: (p) => holds(p, ['screenshot.png'], null) },
   'pictures-four': { until: READY, after: offering('drop', pics('home.png', 'cart.png', 'pay.png', 'done.png'), 'Do these four match the design?'), proves: (p) => holds(p, ['home.png', 'cart.png', 'pay.png', 'done.png'], null) },
@@ -152,6 +153,7 @@ const PICTURE_SCENES: Readonly<Record<string, Scene>> = {
   'pictures-refused-kind': { until: READY, after: offering('drop', `other('report.pdf', 'application/pdf', 10), ${pics('screenshot.png')}`, 'What is wrong on this page?'), proves: (p) => holds(p, ['screenshot.png'], KIND) },
   'pictures-refused-fifth': { until: READY, after: offering('drop', pics('1.png', '2.png', '3.png', '4.png', '5.png'), 'Do these match the design?'), proves: (p) => holds(p, ['1.png', '2.png', '3.png', '4.png'], FIFTH) },
   'pictures-too-large': { until: READY, after: offering('drop', `other('huge.png', 'image/png', 12 * 1048576)`, 'What is wrong on this page?'), proves: (p) => holds(p, [], LARGE) },
+  'pictures-older-daemon': { door: 'older', until: `document.querySelectorAll('#rows .row').length === 3`, after: offering('drop', pics('screenshot.png'), 'What is wrong on this page?'), proves: (p) => holds(p, [], OLDER) },
   'pictures-removed': {
     until: READY,
     after: async (p) => { await offering('drop', pics('before.png', 'after.png'), 'Which is right?')(p); await p.press('#held .picture button'); await p.arrow('Down'); },

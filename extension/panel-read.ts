@@ -27,6 +27,7 @@ const READ: Readonly<Record<string, (p: Record<string, unknown>) => ToPanel | nu
   unstopped: (p) => ({ type: 'unstopped', turnId: str(p, 'turnId') }),
   rows: (p) => (Array.isArray(p['rows']) ? { type: 'rows', rows: p['rows'].filter(isRow), ...(isShare(p['finished']) ? { finished: p['finished'] } : {}) } : null),
   models: modelsIn,
+  takes: (p) => (p['pictures'] === true ? { type: 'takes', pictures: true } : null),
   ...OF_CHAT,
   error: (p) => ({ type: 'error', code: str(p, 'code'), text: str(p, 'text') }),
 };

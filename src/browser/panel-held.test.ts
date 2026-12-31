@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { charsOf, isSentAs, lineOf, nameFor, takes } from '../../extension/panel-held.js';
+import { charsOf, isSentAs, lineOf, nameFor, notTaken, signAfter, takes } from '../../extension/panel-held.js';
 import { LOCAL_PICTURE_CHARS } from './sizes.js';
 
 const png = (name: string, size = 1000) => ({ name, type: 'image/png', size });
@@ -39,5 +39,15 @@ describe('the pictures the side panel composer holds for the next line', () => {
   it('knows its line in the turn the daemon began, after the mentions of its pictures', () => {
     const sent = { input: 'What is wrong here?', pictured: true as const };
     expect([isSentAs(sent, 'What is wrong here? @~/.briefy/drops/1-sent-1.png'), isSentAs(sent, 'What is wrong here?'), isSentAs({ input: sent.input }, 'What is wrong here? @~/x.png'), isSentAs(sent, 'What is wrong')]).toEqual([true, true, false, false]);
+    // Where no picture went, an "@" the user typed after the same words is another line.
+    expect(isSentAs({ input: 'Ask' }, 'Ask @design about the header')).toBe(false);
+    // With pictures, only the mentions after a space follow the words.
+    expect([isSentAs(sent, 'What is wrong here? And there?'), isSentAs(sent, 'What is wrong here?@~/x.png')]).toEqual([false, false]);
+  });
+
+  it('holds pictures only where the daemon said first that it takes them', () => {
+    expect([signAfter('unknown', 'takes'), signAfter('unknown', 'rows'), signAfter('takes', 'rows'), signAfter('drops', 'line')]).toEqual(['takes', 'drops', 'takes', 'drops']);
+    expect(notTaken(['screenshot.png'])).toBe('screenshot.png was not added: this Briefy does not take pictures from the side panel yet. Updating Briefy does.');
+    expect(notTaken(['a.png', 'pasted picture'])).toBe('a.png and pasted picture were not added: this Briefy does not take pictures from the side panel yet. Updating Briefy does.');
   });
 });

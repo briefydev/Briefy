@@ -171,26 +171,27 @@ const refuse = (why: string): void => {
   showLink('refused', why);
 };
 /** Anything else said is the daemon taking the connection after it turned one away. */
-const accept = (): void => {
+const accept = (heard: ToPanel['type']): void => {
+  pictures.heard(heard);
   if (refused === null) return;
   refused = null;
   showLink('connected');
 };
-type OfTurn = Extract<ToPanel, { type: 'turn' | 'delta' | 'done' | 'step' | 'doing' | 'unstopped' }>;
+type OfTurn = Extract<ToPanel, { type: 'turn' | 'delta' | 'done' | 'step' | 'doing' | 'unstopped' | 'takes' }>;
 const hearTurn = (m: OfTurn): void => {
   if (m.type === 'turn') begun(m);
   else if (m.type === 'delta') goesOn(m.turnId, (reply) => { reply.text += m.text; });
   else if (m.type === 'step') stepped(m);
   else if (m.type === 'doing') goesOn(m.turnId, (reply) => { reply.now = m.text; });
   else if (m.type === 'unstopped') stop.missed(m.turnId);
-  else ended(m.turnId);
+  else if (m.type === 'done') ended(m.turnId);
 };
 const hear = (m: ToPanel): void => {
   if (m.type === 'error') {
     refuse(m.text);
     return;
   }
-  accept();
+  accept(m.type);
   if (m.type === 'line') card(m);
   else if (m.type === 'answered') taken(m);
   else if (m.type === 'rows') drawBoard(m, (rows) => { send({ type: 'finished', rows }); });
@@ -203,6 +204,7 @@ const hear = (m: ToPanel): void => {
 
 /** The connection is gone: what is said while it is down is not sent again, so no turn goes on past it. */
 const cutOff = (): void => {
+  pictures.heard('gone');
   sents.cutOff();
   lines.closeAll();
   turns.clear();

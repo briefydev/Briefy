@@ -1,18 +1,21 @@
 // Pictures pasted on the field or dropped on the panel wait above the field for the next line, each with a button that
 // takes it away; what is not taken is said under them (`panel-held.ts`). They go with the line as its `images`, and
 // the line keeps a small copy of each to draw them.
-import type { SentImage } from '../src/browser/protocol.js';
+import type { SentImage, ToPanel } from '../src/browser/protocol.js';
 import { glyph, made, must } from './page.js';
-import { lineOf, nameFor, takes, type Offered } from './panel-held.js';
+import { lineOf, nameFor, notTaken, signAfter, takes, type Offered, type Sign } from './panel-held.js';
 
 /** A picture as a sent line draws it. */
 export type Shown = { readonly name: string; readonly src: string };
 type Held = Shown & SentImage & { readonly thumb: string };
 export type Pictures = {
-  /** The line to send from the words typed, and what goes with it; null where there is nothing to send. */
+  /** The line to send from the words typed, and what goes with it; null where there is nothing to send, or its pictures
+   *  would reach no daemon that takes them. */
   readonly line: (typed: string) => { readonly input: string; readonly images: readonly SentImage[]; readonly shown: readonly Shown[] } | null;
   /** The pictures went with a line. */
   readonly sent: () => void;
+  /** Something the daemon said, or 'gone' for the connection: whether it takes pictures follows from it. */
+  readonly heard: (type: ToPanel['type'] | 'gone') => void;
   readonly any: () => boolean;
 };
 
@@ -68,7 +71,7 @@ export const picturesOf = (shown: readonly Shown[] | undefined): readonly HTMLEl
 type Options = { readonly field: HTMLElement; /** What is held changed. */ readonly onChange: () => void };
 export const installPictures = ({ field, onChange }: Options): Pictures => {
   const box = must('held'), why = must('refused'), heard = must('heard');
-  let held: Held[] = [], queue = Promise.resolve();
+  let held: Held[] = [], queue = Promise.resolve(), sign: Sign = 'unknown';
   const say = (refused: string | null): void => {
     why.textContent = refused ?? '';
     why.hidden = refused === null;
@@ -101,6 +104,10 @@ export const installPictures = ({ field, onChange }: Options): Pictures => {
   /** One offer at a time, so each counts what the one before it took. */
   const offer = (files: readonly File[], from: 'paste' | 'drop'): void => {
     queue = queue.then(async () => {
+      if (sign === 'drops') {
+        say(notTaken(files.reduce<string[]>((names, f) => [...names, nameFor(names, from === 'paste' ? null : f.name)], [])));
+        return;
+      }
       const { taken, refused } = takes<File & Offered>(files, { count: held.length, chars: held.reduce((n, p) => n + p.data.length, 0) });
       const unread: string[] = [];
       for (const file of taken) {
@@ -136,11 +143,20 @@ export const installPictures = ({ field, onChange }: Options): Pictures => {
   return {
     line: (typed) => {
       const input = lineOf(typed, held.map((p) => p.name));
-      return input === '' ? null : { input, images: held.map(({ mediaType, data }) => ({ mediaType, data })), shown: held.map(({ name, thumb }) => ({ name, src: thumb })) };
+      return input === '' || (held.length > 0 && sign !== 'takes') ? null : { input, images: held.map(({ mediaType, data }) => ({ mediaType, data })), shown: held.map(({ name, thumb }) => ({ name, src: thumb })) };
     },
     sent: () => {
       held = [];
       say(null);
+      draw();
+      onChange();
+    },
+    heard: (type) => {
+      sign = type === 'gone' ? 'unknown' : signAfter(sign, type);
+      if (sign !== 'drops' || held.length === 0) return;
+      const names = held.map((p) => p.name);
+      held = [];
+      say(notTaken(names));
       draw();
       onChange();
     },

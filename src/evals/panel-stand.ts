@@ -1,6 +1,7 @@
 // The built side panel open in the stand's Chrome (`browser-stand.ts`), at a width and in a theme, for its test and its
 // pictures. What it draws comes through the daemon's front door from a scripted client; the states with no daemon
-// behind them come from what its page finds as it starts: no agreement, no key, a socket that closes, a socket that says nothing.
+// behind them come from what its page finds as it starts: no agreement, no key, a socket that closes, a socket that says nothing;
+// an older daemon is the real one with a word taken out.
 import { sleep } from '../core/time.js';
 import { evaluate, type Chrome, type Page } from './browser-fixture.js';
 
@@ -20,6 +21,8 @@ const DOORS = {
   unpaired: storing(`{ agreed: true, host: 'Specified native messaging host not found.' }`),
   closed: socketThat(`setTimeout(() => { this.dispatchEvent(new Event('close')); this.onclose?.(); });`),
   silent: socketThat(''),
+  /** A daemon from before the panel sent pictures: the real door, less its word that it takes them. */
+  older: `{ const Real = WebSocket; globalThis.WebSocket = class extends Real { #heard = null; get onmessage() { return this.#heard; } set onmessage(f) { this.#heard = f; super.onmessage = (e) => { if (!String(e.data).includes('"type":"takes"')) f(e); }; } }; }`,
 } as const;
 
 /** `page`: the options page in the panel's place. */

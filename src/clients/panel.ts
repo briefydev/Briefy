@@ -110,6 +110,8 @@ const movesBoard = (e: Stamped): boolean => e.type.startsWith('task.') || e.type
 /** The panel's session, once it said hello: the daemon's events forwarded, the panel's words made calls. What
  *  comes back is the hearing, so words that arrived while the seat was being taken can be heard too. */
 const relay = (peer: Peer, client: Client, log: (line: string) => void): ((text: string) => void) => {
+  // Before anything else, so a panel knows from the first thing it hears whether a line's pictures would be dropped.
+  tell(peer, { type: 'takes', pictures: true });
   let context: TabContext | null = null;
   let rowsTimer: ReturnType<typeof setTimeout> | null = null;
   // Null until the daemon says it sends rows: until then, and from a daemon that does not, the board is read per burst.
