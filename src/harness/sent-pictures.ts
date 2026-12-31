@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { underHome } from '../core/repo.js'; import { NOT_A_PICTURE, PICTURES_NOT_KEPT, PICTURES_TOO_LARGE, TOO_MANY_PICTURES } from '../core/sent-refusals.js';
 import { LOCAL_PICTURE_CHARS, PICTURES_PER_LINE } from '../browser/sizes.js'; import { atWindow, type Who } from '../core/hello.js';
+import { mentionOf } from '../core/mention.js';
 import { err, ok, toError, type Result } from '../core/result.js';
 
 /** All of one line's pictures together, in base64 characters: the call crosses the relay sealed, in one message. */
@@ -42,7 +43,7 @@ export const withSentPictures = async (home: string, input: string, images: Sent
     for (const f of kept) await writeFile(f.path, f.bytes, { mode: 0o600 });
     // `~/…`, as a drop's own mention is spelled (`ui/drop.ts`): the line reaches the model and the phone, and a home's
     // path names its owner. The daemon reads `~/` back wherever it reads a mention.
-    return ok(`${input} ${kept.map((f) => `@${underHome(f.path, homedir())}`).join(' ')}`);
+    return ok(`${input} ${kept.map((f) => mentionOf(underHome(f.path, homedir()))).join(' ')}`);
   } catch (cause) {
     return err(`${PICTURES_NOT_KEPT}: ${toError(cause).message}`);
   }

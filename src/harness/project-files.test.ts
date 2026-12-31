@@ -41,7 +41,7 @@ const world = async (): Promise<{ readonly home: string; readonly downloads: str
 };
 
 const LINE = 'make a reel @~/Downloads/a.mov @~/Downloads/Screen Recording 1.mov with @~/Downloads/song.mp3 and @"~/Downloads/brief.pdf"';
-const COPIED = 'make a reel @Files/a.mov @Files/Screen Recording 1.mov with @Files/song.mp3 and @Files/brief.pdf';
+const COPIED = 'make a reel @Files/a.mov @"Files/Screen Recording 1.mov" with @Files/song.mp3 and @Files/brief.pdf';
 const git = (repo: string, ...args: string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
 /** A pre-commit hook in `repo` that refuses every commit, and the way to take it out again. */
 const refusingHook = (repo: string): (() => void) => {
@@ -70,6 +70,9 @@ describe('a line naming files outside its project', () => {
     expect(readFileSync(join(w.repo, 'Files', 'Screen Recording 1.mov'), 'utf8')).toBe('clip with spaces');
     expect(readdirSync(w.downloads).sort()).toEqual(['Screen Recording 1.mov', 'a.mov', 'brief.pdf', 'song.mp3']);
     expect(inProject(named, placed)(LINE)).toBe(COPIED);
+    // A drop now quotes a path with spaces: the quoted mention is the same file, named by its copy, quoted.
+    const quoted = 'cut @"~/Downloads/Screen Recording 1.mov" short';
+    expect([(await namedIn(w, quoted)).length, inProject(named, placed)(quoted)]).toEqual([1, 'cut @"Files/Screen Recording 1.mov" short']);
   });
 
   it('never copies the same bytes twice, and gives other bytes under a taken name a name of their own', async () => {

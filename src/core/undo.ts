@@ -5,6 +5,7 @@
 // repo is in now is not offered at all. Undoing a merge is itself a change to your branch, so it is offered with
 // what it will do said out loud; undoing a push is not offered, because it cannot be done from here.
 import { basename } from 'node:path';
+import { MENTIONED, unquoted } from './mention.js';
 import type { Stamped } from './events.js';
 import { err, ok, type Result } from './result.js';
 
@@ -37,9 +38,9 @@ type Lines = { readonly tasks: ReadonlyMap<string, readonly string[]>; readonly 
 /** A line's words as its confirm quotes them: one line, and short, with each `@path` mention (a dropped file's
  *  `ui/drop.ts mentionsFor`) shown by its file name — the person's words, not a temp folder's path. */
 const QUOTED = 60;
-const MENTION = /(?<=^|\s)@(\S+)/gu;
+const MENTION = new RegExp(String.raw`(?<=^|\s)@(${MENTIONED})`, 'gu');
 const quoted = (text: string): string => {
-  const one = text.replace(MENTION, (_, path: string) => `@${basename(path)}`).replace(/\s+/gu, ' ').trim();
+  const one = text.replace(MENTION, (_, path: string) => `@${basename(unquoted(path))}`).replace(/\s+/gu, ' ').trim();
   return `“${one.length > QUOTED ? `${one.slice(0, QUOTED - 1)}…` : one}”`;
 };
 

@@ -99,6 +99,8 @@ describe('undo', () => {
     const confirm = undo.kind === 'call' ? undo.confirm : '';
     expect(confirm).toBe('Take back your line “@shop.mov @logo.png make a reel, mail me@x.io”? #1 stops.');
     expect(confirm.split('/').length).toBe(1);
+    const spaced = lastUndo([{ type: 'task.created', taskId: '2', brief: 'b', compiled: null, line: { id: 'r1:t8', text: 'cut @"~/Movies/my shop.mov" short' }, seq: 51, at: 51 }]);
+    expect(spaced.kind === 'call' ? spaced.confirm : '').toBe('Take back your line “cut @my shop.mov short”? #2 stops.');
   });
 
   // A project made for a line with no card is taken back with the line, in the one confirm.

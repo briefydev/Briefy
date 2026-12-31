@@ -198,6 +198,8 @@ no remote or stash, and no task's copy holds work; your files stay as they are.
 Drop files on the terminal, or send pictures from the phone, and say what to do. A drop is the `@` mention it puts in
 your line; a path you type in prose, or one only the chat writes, is a reference and is never copied. Only your own
 lines copy files or start a project: an issue, a schedule or the supervisor filing work does neither.
+A path with a space in it is mentioned in quotes (`@"~/Downloads/my clip.mov"`). The installed CLI marked ✳ shows its
+worker a picture that the line mentions with `@`.
 
 A chat on your own API key can open a PDF itself: name one, and the model is sent it whole, up to 4.3 MB. It counts as
 ordinary tokens on your key, and stays in the conversation. One that is too big, has more pages than the model takes in a

@@ -30,10 +30,12 @@ describe('frecency (T19 row 3)', () => {
     let r: Recent = {};
     r = noted(r, '/merge 12', NOW - 2 * DAY);
     r = noted(r, 'read @src/a.ts and @src/b.ts, not @5', NOW - HOUR / 2);
+    r = noted(r, 'see @"docs/my notes.md"', NOW - HOUR / 2);
     r = noted(r, '/merge 13', NOW);
     expect(r['cmd:/merge']).toEqual({ n: 2, at: NOW });
     expect(r['file:src/a.ts']).toEqual({ n: 1, at: NOW - HOUR / 2 });
     expect(r['file:5']).toBeUndefined();
+    expect(r['file:docs/my notes.md']).toEqual({ n: 1, at: NOW - HOUR / 2 });
     expect(frecency(r, 'cmd:/merge', NOW)).toBe(2);
     expect(frecency({ 'cmd:/diff': { n: 4, at: NOW - 2 * DAY } }, 'cmd:/diff', NOW)).toBe(1);
     expect(frecency(r, 'cmd:/never', NOW)).toBe(0);
