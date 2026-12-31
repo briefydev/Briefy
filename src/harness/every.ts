@@ -133,7 +133,7 @@ const ADD = 'schedule', CANCEL = 'cancel';
 /** A new line is set only by a yes on its card: it spends each time it runs, with nobody there. */
 const setOn = async (ask: Asking['ask'], s: Kept, first: number): Promise<string> => {
   const at = new Date(first).toLocaleString();
-  if ((await ask(`Run “${s.line}” every ${s.when}, as if you typed it each time, first at ${at}? Each run spends usage, until /every off.`, [ADD, CANCEL])) !== ADD) return 'nothing was scheduled';
+  if ((await ask(`Run “${s.line}” every ${s.when}, as if you typed it each time, first at ${at}? Each run spends usage, until /every off. It runs while Briefy runs; a time it misses runs once, when Briefy next runs here.`, [ADD, CANCEL])) !== ADD) return 'nothing was scheduled';
   const saved = await writeConfig(paths.config, ({ schedules }) => ({ schedules: [...schedules, s] }));
   return saved.ok ? `every ${s.when}: “${s.line}” — filed then as if you typed it, first at ${at}${await waits(s.folder)}` : saved.error;
 };
