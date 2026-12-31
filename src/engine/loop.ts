@@ -14,6 +14,7 @@ import { burst } from '../ui/chords.js';
 import { createApply, createSubmit } from '../ui/commands.js';
 import { commandAction } from './command-flow.js';
 import { closesCards, keepsRefusedCards, sendsHeldAnswers } from './card-close.js';
+import { keepsLostLine } from './lost-line.js';
 import { draftFiles } from './draft-files.js';
 import { paths } from '../core/paths.js';
 import { createLive } from '../ui/live.js';
@@ -104,7 +105,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
     picked: () => { if (taskModelPicker(s.state().ui)) { s.patch(backToTask(s.state().ui)); painter.schedule(); } void tour.ready().then((moved) => { if (moved) painter.schedule(); }); }, fronts: () => s.state().extra.fronts, setFronts: (fronts) => { landFronts(s, fronts); }, busy: () => s.state().screen.busy });
   // A card answered from here closes here (row 10): one wrapper over the `call` the keys, a typed line and a
   // click all share, so no card is ever answered twice and the line typed next is the work it says it is.
-  const call = reloadCall(s, closesCards(s, createCall(tellsSent(s, client, painter.schedule), say, keepsRefusedCards(s, say))), o.finish);
+  const call = reloadCall(s, closesCards(s, createCall(tellsSent(s, client, painter.schedule), say, (m, p, e, said) => keepsRefusedCards(s, say)(m, p, e, said) || keepsLostLine(s, say)(m, p, e))), o.finish);
   const quit = (): void => { client.close(); o.finish(); };
   // `✕ exit` (2026-10-05): Briefy stopped whole, the daemon and every agent in it, then this screen (`exit.ts`).
   const exited = createExit({ client, say, quit });

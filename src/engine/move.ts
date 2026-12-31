@@ -39,7 +39,7 @@ import type { FrameInput } from '../ui/screens/frame.js';
 type Kept = { readonly ui: Partial<Ui>; readonly extra: Extra; readonly repo: readonly string[] };
 const stayed = (st: State, frame: FrameInput): Kept => ({
   ui: { newTask: st.ui.newTask, marks: st.ui.marks, diffFolds: st.ui.diffFolds, diffPin: st.ui.diffPin, ...(st.ui.rulesFresh === undefined ? {} : { rulesFresh: st.ui.rulesFresh }) },
-  extra: { ...emptyExtra, ...cacheOf(st.extra, st, frame), repos: st.extra.repos, screens: st.extra.screens, preview: st.extra.preview, previewFailed: st.extra.previewFailed },
+  extra: { ...emptyExtra, ...cacheOf(st.extra, st, frame), repos: st.extra.repos, screens: st.extra.screens, preview: st.extra.preview, previewFailed: st.extra.previewFailed, lost: st.extra.lost },
   repo: st.repo,
 });
 const arrived = (st: State, folder: string, place: Place | undefined): Kept => {

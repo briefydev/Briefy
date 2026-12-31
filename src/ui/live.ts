@@ -43,6 +43,8 @@ export type Extra = {
   /** The card answers the socket took down before the daemon said it took them (`card-close.ts keepsRefusedCards`):
    *  sent again once it is back, as the queue is, never typed again. */
   readonly held: readonly HeldAnswer[];
+  /** A line to the chat the socket took down, unconfirmed: given back when the daemon is back (`engine/lost-line.ts`). */
+  readonly lost?: { readonly text: string; readonly folder: string } | undefined;
   readonly turnStartedAt: number | null;
   readonly pool: Readonly<Record<string, string>>;
   readonly files: readonly string[];

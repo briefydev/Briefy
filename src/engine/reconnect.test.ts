@@ -26,6 +26,8 @@ import * as deck from '../ui/deck.js';
 import type { Wake } from '../revive.js';
 import { STOPPED_ON_PURPOSE } from '../core/stop-mark.js';
 import { answeredHere } from './local-card.js';
+import { giveBack, keepsLostLine, LOST } from './lost-line.js';
+import { DISCONNECTED } from '../ui/client.js';
 
 const CARD = { questionId: 'q9', text: 'push?', options: ['allow', 'deny'], kind: 'permission' as const };
 const CREATED: Stamped = { type: 'task.created', taskId: '7', brief: 'the daemon\'s own task', compiled: null, seq: 1, at: 1 };
@@ -110,6 +112,28 @@ describe('holderOf', () => {
     expect(second.calls).not.toContain('board.list');
     // A line to the chat goes again the same way; one sent under a name of its own is asked for by it, not sent twice.
     expect([(await line).ok, (await named).ok, second.asked.filter((a) => a.method === 'turn.run').map((a) => a.cid)]).toEqual([true, false, [first.asked.find((a) => a.method === 'turn.run')?.cid]]);
+  });
+
+  // Past the resend window a line is let go, a quit never waits on it, and one sent again goes to the folder it was sent in.
+  it('lets go of a line after the resend window, holds no quit, and sends it again to the folder it was sent in', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = mortal(), holder = holderOf(first.client);
+      holder.attach('/a');
+      first.die();
+      const late = holder.call('turn.run', { input: 'add a test' });
+      await vi.advanceTimersByTimeAsync(CLIENT.resendMs + 1);
+      const moved = holder.call('turn.run', { input: 'add a test' });
+      holder.attach('/b');
+      await vi.advanceTimersByTimeAsync(0);
+      const second = mortal();
+      holder.swap(second.client);
+      expect([await late, (await moved).ok, second.asked.filter((a) => a.method === 'turn.run').map((a) => a.params)]).toEqual([err(DISCONNECTED), true, [{ repo: '/a', input: 'add a test' }]]);
+      second.die();
+      const quitting = holder.call('turn.run', { input: 'one more' });
+      holder.close();
+      expect(await quitting).toEqual(err(DISCONNECTED));
+    } finally { vi.useRealTimers(); }
   });
 
   it('a close of its own is not a death', () => {
@@ -325,6 +349,28 @@ describe('createReconnect', () => {
     expect(s.state().editor.text).toBe('open linkedin.com');
     expect(second.calls).toContain('repo.attach');
     stop();
+  });
+
+  // The line the socket took down comes back where it was typed once the daemon is back, and never over a draft.
+  it('gives a lost line back into the empty input box once the daemon is back, and leaves it in ↑ beside a draft', async () => {
+    for (const draft of ['', 'a draft']) {
+      let up = false;
+      const second = mortal(), { s, said, stop, first } = rig(() => (up ? ok(second.client) : err('ECONNREFUSED')));
+      s.updateEditor((e) => reduceEditor(e, { type: 'set', text: draft }));
+      first.die();
+      expect(keepsLostLine(s, (t) => { said.push(t); })('turn.run', { input: 'add a test' }, DISCONNECTED)).toBe(true);
+      up = true;
+      await until(() => !s.state().extra.gone);
+      expect([s.state().editor.text, said]).toEqual([draft === '' ? 'add a test' : 'a draft', [`${LOST} You get it back when Briefy is back.`, BACK, `${LOST} ${draft === '' ? 'It is back in the input box.' : 'Press ↑ to get it back.'}`]]);
+      stop();
+    }
+  });
+
+  it('leaves a line lost while another folder was on screen in ↑, and says so', () => {
+    const s = session(mortal().client), said: string[] = [];
+    s.setExtra((x) => ({ ...x, lost: { text: 'add a test', folder: '/elsewhere' } }));
+    giveBack(s, (t) => { said.push(t); });
+    expect([s.state().editor.text, said, s.state().extra.lost]).toEqual(['', [`${LOST} Press ↑ to get it back.`], undefined]);
   });
 
   it('keeps the + box, and the words half typed into it, across a reconnect to the same folder (2026-10-01)', async () => {
