@@ -857,11 +857,14 @@ describe('a chat its CLI saves', () => {
   });
 
   // Measured on 2.1.357: told to take up an id it has not, the CLI ends with 1 before it answers `initialize`, its result
-  // naming the reason. A bad flag or setting ends with 1 there too, and sends no result.
+  // naming the reason. The CLI the Agent SDK 0.3.325 ships names none (`claude-lost-session.test.ts`). A bad flag or
+  // setting ends with 1 there too, and sends no result.
   const refusal = (reason?: string): Record<string, unknown> => ({ ...binaryResult(), subtype: 'error_during_execution', is_error: true, num_turns: 0, session_id: BINARY_SESSION, errors: ['said'], ...(reason === undefined ? {} : { startup_failure_reason: reason }) });
+  /** What that CLI wrote, whole but for its usage. */
+  const shipped = { type: 'result', subtype: 'error_during_execution', duration_ms: 0, duration_api_ms: 0, is_error: true, num_turns: 0, stop_reason: null, session_id: BINARY_SESSION, total_cost_usd: 0, usage: binaryResult()['usage'], modelUsage: {}, permission_denials: [], uuid: 'f840ce02-83ca-4f0c-95c6-646b490783ef', errors: [`No conversation found with session ID: ${BINARY_SESSION}`], result_index: 0 };
   it.each([
     { why: 'names the conversation as not found', frame: refusal('resume_target_not_found'), kept: 'gone' },
-    { why: 'refuses it and names no reason, as an older one does', frame: refusal(), kept: 'gone' },
+    { why: 'refuses it and names no reason, as the CLI the Agent SDK ships does', frame: shipped, kept: 'gone' },
     { why: 'names another reason', frame: refusal('config_file_invalid'), kept: 'failed' },
     { why: 'ends with no result', frame: null, kept: 'failed' },
     { why: 'opens on a line that is no JSON', frame: 'A new version is out', kept: 'failed' },

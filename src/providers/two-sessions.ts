@@ -81,6 +81,8 @@ const opener = (o: Seats, heard: Heard, last: () => { readonly launch: Launch; r
  *  (`blank`) where it saves none. Once let go, nothing asked of it before opens it again. */
 const yoursOn = (open: (on: OpenedOn) => Seat, o: { readonly mode: () => string; readonly level: () => Heard['level']; readonly refused: SeatWords['refused']; readonly blank: () => void }, first: OpenedOn) => {
   let seat: Promise<Seat> | null = null, on = first, holds = false, live: Seat | null = null, closings = 0;
+  /** The conversation it last had: one its CLI said it lacks is named until a new one is, since a start that failed proves nothing. */
+  let had = first;
   /** Throws where it was let go after `since`. */
   const still = (since: number): void => { if (closings !== since) throw new Error(SET_TO_SANDBOX); };
   const start = async (): Promise<Seat> => {
@@ -112,8 +114,8 @@ const yoursOn = (open: (on: OpenedOn) => Seat, o: { readonly mode: () => string;
     await tryCatch(async () => last?.provider.close());
   };
   return {
-    live: () => live, on: () => on, letGo, start: () => seat ??= start(),
-    saved: (id: string, totals: OpenedOn['totals']) => { on = { resume: id, totals }; holds = true; },
+    live: () => live, had: () => had, letGo, start: () => seat ??= start(),
+    saved: (id: string, totals: OpenedOn['totals']) => { on = had = { resume: id, totals }; holds = true; },
     /** A whole turn is in its conversation from then on, where its CLI names none it saved. */
     answered: () => { if (live !== null && live.provider.saved === undefined) holds = true; },
     /** Its seat once it took the dial's mode, thrown with why where it did not; tried once more on a new process where
@@ -147,16 +149,16 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
   let last: { readonly launch: Launch; readonly turn: string } = { launch: 'sandbox', turn: '' };
   let running: Provider | null = null, closed = false, notes: string[] = [];
   const open = opener(o, heard, () => last);
-  let boxAt: OpenedOn = { resume: on.resume, totals: on.totals };
+  let boxAt: OpenedOn = { resume: on.resume, totals: on.totals }, boxHad = boxAt;
   const otherOf = (at: OpenedOn): Pick<Row, 'other'> => (at.resume === null ? {} : { other: { id: at.resume, totals: at.totals } });
   const boxed = (): Seat => {
     const seat = open('sandbox', boxAt);
-    seat.provider.saved?.named((id, totals, of) => { boxAt = { resume: id, totals }; heard.named?.(id, totals, { ...of, ...otherOf(yours.on()) }); });
+    seat.provider.saved?.named((id, totals, of) => { boxAt = boxHad = { resume: id, totals }; heard.named?.(id, totals, { ...of, ...otherOf(yours.had()) }); });
     return seat;
   };
   const yours = yoursOn((from) => {
     const seat = open('yours', from);
-    seat.provider.saved?.named((id, totals) => { yours.saved(id, totals); heard.named?.(id, totals, { launch: 'yours', ...otherOf(boxAt) }); });
+    seat.provider.saved?.named((id, totals) => { yours.saved(id, totals); heard.named?.(id, totals, { launch: 'yours', ...otherOf(boxHad) }); });
     return seat;
   }, { mode: o.mode, level: () => heard.level, refused: words.refused, blank: () => { threads.yours = {}; } }, on.yours ?? { resume: null });
   let box = boxed();
