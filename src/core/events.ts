@@ -191,8 +191,9 @@ const eventSchema = z.discriminatedUnion('type', [
    *  own seq is where the transcript, the front's recap and the guess at your next line read from; nothing before it
    *  is deleted. Stamped with the folder whose chat it is, wherever the line that caused it was typed. */
   z.object({ type: z.literal('chat.cleared') }),
-  /** …and back to `from` (`^Z` after leaving): the conversation reads from that seq again — 0 is its first line. */
-  z.object({ type: z.literal('chat.restored'), from: z.number() }),
+  /** …and back to `from` (`^Z` after leaving): the conversation reads from that seq again — 0 is its first line. `apart`:
+   *  the chat that began at `from` goes on, without what came between (`memory/chats.ts`). */
+  z.object({ type: z.literal('chat.restored'), from: z.number(), apart: z.literal(true).optional() }),
   /** How the work the chat handed out stood when a closing turn of its own had answered on it, so the next Briefy tells
    *  none of it twice. */
   z.object({ type: z.literal('chat.followed'), work: z.array(z.object({ id: z.string(), state: z.string() })) }),

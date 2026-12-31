@@ -3,6 +3,7 @@
 // (`turn.acted`).
 import type { Stamped, TurnKind } from '../core/events.js';
 import { valuesOf } from '../core/result.js';
+import { recentIn } from './chats.js';
 import type { Store } from './store.js';
 import type { EventWindow } from './store-events.js';
 
@@ -39,9 +40,9 @@ type Chat = { readonly provider: { readonly keepsHistory: boolean }; readonly o:
 type Line = { readonly bare?: string; readonly kind: TurnKind; readonly launch?: Started['launch'] };
 /** What goes in front of a line, with those presses where `carry` does not hold them. A history kept here holds how each
  *  turn ended, and a turn the chat takes by itself as the person is told no words of a page. */
-export const withPresses = (s: Chat, t: Line, carry: string | null, since: () => EventWindow): string | null => {
+export const withPresses = (s: Chat, t: Line, carry: string | null, since: () => readonly EventWindow[]): string | null => {
   if (!s.provider.keepsHistory || t.bare !== undefined || (t.kind === 'event' && t.launch === 'yours')) return carry;
-  const said = untold(valuesOf(s.o.store.recent(PRESS_ROWS, READ, undefined, since())), t.launch);
+  const said = untold(valuesOf(recentIn(s.o.store, { types: PRESS_ROWS, limit: READ }, since())), t.launch);
   if (said === '' || carry?.includes(said) === true) return carry;
   const note = `An earlier turn ended before its goal on a page or in an app was answered (the names in quotes are the screen's own words): ${said}.`;
   return carry === null ? note : `${carry}\n\n${note}`;

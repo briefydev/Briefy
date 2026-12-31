@@ -16,7 +16,7 @@ import { reverseDecision } from './answerer.js';
 import { dismissFinding } from './dismiss.js';
 import { removeRow } from './crew.js';
 import { restoreLine } from './repo-leave.js';
-import { chatBack, sinceStart } from './chat-start.js';
+import { chatBack, sinceStart } from './chat-start.js'; import { recentIn } from '../memory/chats.js';
 import { renewUndo } from './renew.js';
 import { asKind, listMemories } from '../memory/view.js'; import { toldIn } from '../memory/store-repo.js';
 import { ONE_FACT } from '../memory/kinds.js';
@@ -142,7 +142,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('chat.usage', (params) => Promise.resolve(chatUsageSaid(store, { repo: b.repo, start: sinceStart(store, b.folder) }, params)));
   handlers.set('transcript.tail', (params) => {
     const p = tailParams.safeParse(params ?? {});
-    return Promise.resolve(p.success ? mapErr(store.recent(REPLAYED_EVENTS, p.data.limit, undefined, sinceStart(store, b.folder)), (e) => e.message) : err('transcript.tail needs {limit?}'));
+    return Promise.resolve(p.success ? mapErr(recentIn(store, { types: REPLAYED_EVENTS, limit: p.data.limit }, sinceStart(store, b.folder)), (e) => e.message) : err('transcript.tail needs {limit?}'));
   });
   handlers.set('task.tell', taking(tellParams, 'task.tell needs {taskId, text}', async (p, who) => (await heardFrom(who))(p.taskId, () => b.tasks.tell(p.taskId, p.text))));
   // A worker's real terminal (M17 17.2): the screen as data — whole, or as what changed since the client's

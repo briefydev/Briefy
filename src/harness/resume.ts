@@ -30,9 +30,9 @@ const packedBehind = (store: Pick<Store, 'recent' | 'goneSeq'>, after: number): 
 const transcriptSince = (store: Pick<Store, 'recent' | 'lastSeq' | 'goneSeq'>, folder: string): Handler =>
   taking(transcriptSinceParams, 'transcript.since needs {seq, limit?}', ({ seq, limit }) => {
     const after = Math.floor(seq);
-    const start = sinceStart(store, folder);
-    // Begun again since (a `/clear`, the folder left): what the client holds is from before the start.
-    if (after > store.lastSeq() || start.seq > after + 1) return ok({ events: [], more: true });
+    const start = sinceStart(store, folder).at(-1) ?? {};
+    // Begun again since (a `/clear`, the folder left, another chat gone back to): what the client holds is from before it.
+    if (after > store.lastSeq() || (start.seq ?? 0) > after + 1) return ok({ events: [], more: true });
     const behind = packedBehind(store, after);
     if (!behind.ok) return mapErr(behind, (e) => e.message);
     if (behind.value) return ok({ events: [], more: true });

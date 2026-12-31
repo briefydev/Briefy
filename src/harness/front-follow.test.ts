@@ -150,6 +150,8 @@ describe('the work a turn handed out', () => {
     ['that a turn failed', [{ type: 'turn.error', turnId: 't2', message: 'the vendor is down' }], true],
     ['that the person stopped it', [{ type: 'turn.error', turnId: 't2', message: 'stopped', stopped: true }], false],
     ['that it was cleared', [{ type: 'chat.cleared' }], false],
+    ['that another chat was gone back to', [{ type: 'chat.restored', from: 0, apart: true }], false],
+    ['that ^Z put its chat back after leaving', [{ type: 'chat.restored', from: 0 }], true],
   ] satisfies readonly (readonly [string, readonly Event[], boolean])[])('is followed by the next Briefy where the chat last said %s', (_said, events, follows) => {
     expect(followedAfter(events)).toBe(follows);
   });

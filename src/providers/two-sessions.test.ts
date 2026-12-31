@@ -148,7 +148,7 @@ describe('the chat’s two sessions', () => {
     expect([savedOf(both, 'codex'), savedOf(row('old'), 'codex')]).toEqual([['theirs', 'mine'], []]);
     // Another CLI's conversation, saved later: the chat comes back to its Codex threads, so neither is archived.
     const store = { recent: () => ok([both, row('c1', {}, 'cursor')]), repoKeys: () => ok([]) };
-    expect([...savedThreads(store, () => 0)]).toEqual(['theirs', 'mine']);
+    expect([...savedThreads(store, () => [{ seq: 0 }])]).toEqual(['theirs', 'mine']);
   });
 
   it('opens the person’s session on none where the CLI no longer has its conversation, and says it holds nothing', async () => {

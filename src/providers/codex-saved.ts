@@ -8,6 +8,7 @@ import { configLayers } from './codex-imposed.js';
 import { bridgeName, installedArchive, installedResume, type Held } from './codex-installed.js';
 import { named } from './command-actions.js';
 import type { Store } from '../memory/store.js';
+import type { EventWindow } from '../memory/store-events.js';
 import type { Way } from './codex-policy.js';
 import { lastSaved } from './thread-carry.js';
 import { savedOf } from './two-sessions.js';
@@ -109,5 +110,5 @@ export const takenUp = async (server: AppServer, o: Taking): Promise<{ readonly 
 };
 
 /** The threads the folders' chats go on in, each folder's read from where its chat `starts`. */
-export const savedThreads = (store: Pick<Store, 'recent' | 'repoKeys'>, starts: (folder: string) => number): ReadonlySet<string> =>
-  new Set(['', ...valuesOf(store.repoKeys())].flatMap((folder) => savedOf(lastSaved(store, 'codex', { folder, start: { seq: starts(folder) } }), 'codex')));
+export const savedThreads = (store: Pick<Store, 'recent' | 'repoKeys'>, starts: (folder: string) => readonly EventWindow[]): ReadonlySet<string> =>
+  new Set(['', ...valuesOf(store.repoKeys())].flatMap((folder) => savedOf(lastSaved(store, 'codex', { folder, start: starts(folder) }), 'codex')));

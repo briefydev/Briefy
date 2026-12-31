@@ -43,11 +43,12 @@ const leftOpen = (store: Rows): Left => {
   const goals = store.goals(), rows = [...taskRows(store).filter((row) => row.dismissedAt === 0), ...(goals.ok ? goals.value : [])], filed = rows.filter((row) => isFrom(row, 'delegated'));
   let letGo = 0, told: Stood = [];
   const resumed = new Set<string>();
-  if (filed.length > 0) everyEvent(store, ['chat.cleared', 'turn.error', 'chat.followed', 'task.resumed', 'goal.resumed'], { from: { at: Math.min(...filed.map((row) => row.at)) } }, (e) => {
+  if (filed.length > 0) everyEvent(store, ['chat.cleared', 'chat.restored', 'turn.error', 'chat.followed', 'task.resumed', 'goal.resumed'], { from: { at: Math.min(...filed.map((row) => row.at)) } }, (e) => {
     const id = resumedBy(e);
     if (id !== null) { resumed.add(id); told = told.filter((t) => t.id !== id); }
     else if (e.type === 'chat.followed') told = e.work;
-    else if (e.type === 'chat.cleared' || (e.type === 'turn.error' && e.stopped === true)) { letGo = e.at; resumed.clear(); }
+    // Another chat gone back to lets the one left go, as a clear does: the work's own news tells the person its end.
+    else if (e.type === 'chat.cleared' || (e.type === 'chat.restored' && e.apart === true) || (e.type === 'turn.error' && e.stopped === true)) { letGo = e.at; resumed.clear(); }
   });
   const ours = filed.filter((row) => row.at > letGo), past = ours.map((row) => row.id), open = (row: { readonly state: string }): boolean => standing(row.state) !== 'over';
   const again = rows.filter((row) => resumed.has(row.id) && open(row)).map((row) => rowsNamed(store, row.id).map(({ id }) => id)).filter((named) => named.some((id) => past.includes(id))).flat();

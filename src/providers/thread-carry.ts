@@ -4,7 +4,9 @@ import { FRONT } from '../core/budgets.js';
 import type { Stamped, TurnKind } from '../core/events.js';
 import { valuesOf } from '../core/result.js';
 import { approxTokens, fitted } from '../core/tokens.js';
+import { recentIn } from '../memory/chats.js';
 import type { Store } from '../memory/store.js';
+import type { EventWindow } from '../memory/store-events.js';
 import { picturesFull } from './picture.js';
 import type { ChatMessage, Launch } from './types.js';
 
@@ -116,14 +118,15 @@ export const answeredIn = (rows: readonly Stamped[], now?: Chosen): Carried[] =>
   return turns;
 };
 /** The newest turns of the conversation that began at `start`. Who answered may have been settled before it. */
-export const turnsKept = (store: Pick<Store, 'recent'>, start: Parameters<Store['recent']>[3], now: Chosen): Carried[] => {
-  const rows = [...valuesOf(store.recent(WHO_ROWS, RECAP_ROWS)), ...valuesOf(store.recent(TURN_ROWS, RECAP_ROWS, undefined, start))];
+export const turnsKept = (store: Pick<Store, 'recent'>, start: readonly EventWindow[], now: Chosen): Carried[] => {
+  const rows = [...valuesOf(store.recent(WHO_ROWS, RECAP_ROWS)), ...valuesOf(recentIn(store, { types: TURN_ROWS, limit: RECAP_ROWS }, start))];
   return answeredIn(rows.toSorted((a, b) => a.seq - b.seq), now);
 };
 
-/** The row of the conversation `by` saved last since `start`, whatever another CLI saved after it. */
-export const lastSaved = (store: Pick<Store, 'recent'>, by: string, { folder, start }: { readonly folder?: string; readonly start: Parameters<Store['recent']>[3] }): Stamped | undefined =>
-  valuesOf(store.recent(['front.saved'], RECAP_ROWS, folder, start)).findLast((e) => e.type === 'front.saved' && e.by === by);
+/** The row of the conversation `by` saved last in the chat `start` reads, whatever another CLI saved after it: never one
+ *  of another chat, whose session and totals are not this one's. */
+export const lastSaved = (store: Pick<Store, 'recent'>, by: string, { folder, start }: { readonly folder?: string; readonly start: readonly EventWindow[] }): Stamped | undefined =>
+  valuesOf(recentIn(store, { types: ['front.saved'], limit: RECAP_ROWS, repo: folder }, start)).findLast((e) => e.type === 'front.saved' && e.by === by);
 
 const BESIDE = 'This chat also answered these lines, in its other session. Oldest first, for context only:';
 const ELSEWHERE = 'This chat also answered these lines since your last answer here, on another CLI or model or in its other session. Oldest first, for context only:';
