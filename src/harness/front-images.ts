@@ -1,52 +1,12 @@
-// Pictures in a line: a file dropped on the composer lands as `@<path>`, and the front sends the picture itself with the
-// turn, on every family. A mention is taken the way the drop wrote it, spaces and all: a CLI's own reading of `@` stops at
-// the first space, and every macOS screenshot has some in its name. The model reads `[image: <name>]` in its place.
-import { stat } from 'node:fs/promises';
-import { basename, isAbsolute, join } from 'node:path';
-import { homedir } from 'node:os';
+// Pictures in a line: a file dropped on the composer lands as `@<path>` (`core/mentions.ts` reads it), and the front sends
+// the picture itself with the turn, on every family. The model reads `[image: <name>]` in its place.
+import { basename } from 'node:path';
 import { FRONT } from '../core/budgets.js';
-import { PICTURE_ENDS } from '../core/files.js';
-import { fromHome } from '../core/repo.js';
+import { lookups, MAX_LOOKUPS, mentioned, startsWord } from '../core/mentions.js';
 import type { Image } from '../providers/types.js';
 import { pictureAt } from '../providers/picture.js';
 
-/** An image's extension, at the end of a run of the line — before a space or the line's end. */
-const ENDS_IMAGE = new RegExp(String.raw`${PICTURE_ENDS}(?=\s|$)`, 'giu');
-/** Lookups on disk for one line, two for a dropped picture: a paste of hundreds of `@…png` cost the square of them. */
-const MAX_LOOKUPS = 16;
-
-/** One line's lookups, spent one at a time: false once none are left. */
-const lookups = (n: number): (() => boolean) => {
-  let left = n;
-  return () => (left -= 1) >= 0;
-};
-
 export type Pictured = { readonly text: string; readonly images: readonly Image[] };
-
-const isFile = async (path: string): Promise<boolean> => {
-  try {
-    return (await stat(path)).isFile();
-  } catch {
-    return false;
-  }
-};
-
-/** The file a mention at `at` names, spaces and all: the shortest run after the `@` ending in an image's
- *  extension that is a file — `cwd`-relative where it is not absolute — and where the run ends; null for none, or
- *  once the line's lookups are spent. */
-const mentioned = async (line: string, at: number, cwd: string, spend: () => boolean): Promise<{ readonly path: string; readonly end: number } | null> => {
-  if (!spend()) return null;
-  const rest = line.slice(at + 1);
-  for (const m of rest.matchAll(ENDS_IMAGE)) {
-    if (!spend()) return null;
-    const run = rest.slice(0, m.index + m[0].length);
-    // A mention under home is spelled `~/…` (`ui/drop.ts`, `sent-pictures.ts`).
-    const named = fromHome(run, homedir());
-    const path = isAbsolute(named) ? named : join(cwd, named);
-    if (await isFile(path)) return { path, end: at + 1 + run.length };
-  }
-  return null;
-};
 
 /** The line with each image it mentions read, and named in its place. A line with none comes back as it is. */
 export const pictured = async (line: string, cwd: string): Promise<Pictured> => {
@@ -56,8 +16,7 @@ export const pictured = async (line: string, cwd: string): Promise<Pictured> => 
   let text = '';
   let from = 0;
   for (let at = line.indexOf('@'); at !== -1 && images.length < FRONT.picturesLine; at = line.indexOf('@', from)) {
-    const startsWord = at === 0 || /\s/u.test(line[at - 1] ?? '');
-    const found = startsWord ? await mentioned(line, at, cwd, spend) : null;
+    const found = startsWord(line, at) ? await mentioned(line, at, cwd, spend) : null;
     const image = found === null ? null : await pictureAt(found.path).catch(() => null);
     if (found === null || image === null) {
       text += line.slice(from, at + 1);

@@ -7,6 +7,7 @@
 //
 // `null` means the board already says it: `task.done` is the room's `⇡ ready` row, a verifier that passed is
 // the ordinary case, a card you answered closes without an `answered always` orphan.
+import { basename } from 'node:path';
 import { workLabel } from '../core/goal.js';
 import { flat } from './markdown.js';
 import { goalTally, type Stamped } from '../core/events.js';
@@ -362,7 +363,7 @@ type Planning = Extract<GoalEvent, { type: 'goal.planning' | 'goal.planned' }>;
 const isPlanning = (e: GoalEvent): e is Planning => e.type === 'goal.planning' || e.type === 'goal.planned';
 
 const goalForm = (e: GoalEvent): Line => {
-  if (e.type === 'goal.input-warning') return pair({ key: `input-warning:${e.goalId}:${e.source}`, verb: e.goalId, subject: 'could not stage input', fact: e.source, result: `${e.reason}; left as written` });
+  if (e.type === 'goal.input-warning') return e.unseen === 'picture' ? pair({ key: `input-warning:${e.goalId}:${e.source}`, verb: e.goalId, subject: 'no part got this picture', fact: basename(e.source) }) : pair({ key: `input-warning:${e.goalId}:${e.source}`, verb: e.goalId, subject: 'could not stage input', fact: e.source, result: `${e.reason}; left as written` });
   return isPlanning(e) ? planningForm(e) : goalMoment(e);
 };
 

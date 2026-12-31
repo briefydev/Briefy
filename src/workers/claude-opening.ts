@@ -44,10 +44,16 @@ const blocksOf = (p: Pictures, words: readonly string[]): Content => [
 ];
 
 /** A session started anew by the CLI's own `/clear`: the one before stays on disk, and this worker names the new one. Its
- *  error ends the send: the opening never goes twice into one conversation. */
+ *  result says the CLI's running totals as they now stand, which the next turn is measured from (`claude-usage.ts`); the
+ *  context is the new session's, unknown until its first request. Its error ends the send: the opening never goes twice
+ *  into one conversation. */
 async function* cleared(s: Sending, signal: AbortSignal | undefined): AsyncGenerator<WorkerEvent, boolean> {
-  for await (const ev of sendOn(s, '/clear', signal)) if (ev.type === 'error') { yield ev; return false; }
+  for await (const ev of sendOn(s, '/clear', signal)) {
+    if (ev.type === 'error') { yield ev; return false; }
+    if (ev.type === 'usage') yield ev;
+  }
   s.sessionId = '';
+  s.context = null;
   return true;
 }
 
@@ -62,16 +68,17 @@ async function* picturesOf(opening: Opening, read: () => Promise<Pictures>): Asy
   return opening.refused ? NO_PICTURES : opening.pictures;
 }
 
-/** One send of the opening message with its pictures. Until it is answered, what it says is held: a refusal's own words
- *  are not an answer, and are dropped with it. */
-async function* withPictures(s: Sending, opening: Opening, words: readonly string[], o: Send & { readonly pictures: Pictures }): AsyncGenerator<WorkerEvent, { readonly answered: boolean; readonly refused: boolean; readonly held: readonly WorkerEvent[] }> {
-  const seen = { answered: false, refused: false }, held: WorkerEvent[] = [];
+/** One send of the opening message with its pictures, all it says passed on as it comes. The CLI's messages are read
+ *  before they are told (`tapped`), so from a refusal on nothing more of the send is: not the refusal's words, its error
+ *  or its result, which are no answer. Its usage still is. */
+async function* withPictures(s: Sending, opening: Opening, words: readonly string[], o: Send & { readonly pictures: Pictures }): AsyncGenerator<WorkerEvent, { readonly answered: boolean; readonly refused: boolean }> {
+  const seen = { answered: false, refused: false }, carried = o.pictures.pictures.length > 0;
   opening.tap.watch = (m) => { if (answers(m)) seen.answered = true; else if (!seen.answered && refuses(m)) seen.refused = true; };
   opening.tap.content = blocksOf(o.pictures, words);
   try {
-    for await (const ev of sendOn(s, words.join('\n\n'), o.signal, o.report)) if (seen.answered) { yield* held.splice(0); yield ev; } else held.push(ev);
+    for await (const ev of sendOn(s, words.join('\n\n'), o.signal, o.report)) if (!(carried && seen.refused) || ev.type === 'usage') yield ev;
   } finally { delete opening.tap.watch; delete opening.tap.content; }
-  return { ...seen, held };
+  return seen;
 }
 
 /** A new session gets the opening words again, and this send's own after them where they differ. */
@@ -87,8 +94,10 @@ async function* unanswered(s: Sending, opening: Opening, input: string, o: Send 
   const sent = yield* withPictures(s, opening, wordsFor(opening, input), o);
   opening.answered = sent.answered;
   opening.cleared = sent.answered;
+  // Answered, the words are in the conversation for good: no new session needs them again.
+  if (sent.answered) delete opening.words;
   if (sent.answered && carried) yield said(`handed over ${shown} as pictures`);
-  if (sent.answered || !(sent.refused && carried)) { yield* sent.held; return; }
+  if (sent.answered || !(sent.refused && carried)) return;
   // Refused: the same message again on a new session, as text; an error of that send ends it as any other does.
   opening.refused = true;
   yield said(`the service refused the first message; it went again without ${shown}`);

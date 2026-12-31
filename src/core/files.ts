@@ -13,6 +13,9 @@ const MAX_DEPTH = 12;
 
 /** The endings a picture's file has, for a pattern to be made of. */
 export const PICTURE_ENDS = String.raw`\.(?:png|jpe?g|webp|gif|heic)`;
+const PICTURE_END = new RegExp(`${PICTURE_ENDS}$`, 'iu');
+/** A file this reads as a picture, by its name. */
+export const isPicture = (path: string): boolean => PICTURE_END.test(path);
 
 /** Whether `path` is `dir` or lies in it — as written, never resolved. */
 export const within = (path: string, dir: string): boolean => path === dir || path.startsWith(`${dir}${sep}`);

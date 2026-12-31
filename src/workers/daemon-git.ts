@@ -373,7 +373,7 @@ export const withEmptyStore = async <T>(path: string, excludes: string, use: (ru
  *  stdin (a patch), `index` is an index file of the caller's own in place of the checkout's (the turn ledger's
  *  snapshots, `room-ledger.ts`: your staging is never touched), and the two bounds are the caller's own, as they
  *  were before it came through here. */
-type Io = { readonly raw?: boolean; readonly input?: string; readonly index?: string; readonly maxBuffer?: number; readonly timeout?: number; /** Only stdout's NUL-separated records matching this pattern are answered (`spawn-wire.ts keep`). */ readonly keep?: string };
+type Io = { readonly raw?: boolean; readonly input?: string; readonly index?: string; readonly maxBuffer?: number; readonly timeout?: number; /** A blob's bytes as base64 (`spawn-wire.ts encoding`). */ readonly encoding?: 'base64'; /** Only stdout's NUL-separated records matching this pattern are answered (`spawn-wire.ts keep`). */ readonly keep?: string };
 /** A listing's own bounds: how much git may write, and which records cross back. */
 export type Bounds = Pick<Io, 'maxBuffer' | 'keep'>;
 

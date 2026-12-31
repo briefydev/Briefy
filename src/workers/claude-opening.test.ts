@@ -6,6 +6,7 @@ import { openingOf, openingSend, tapped, type Opening } from './claude-opening.j
 import { NO_PICTURES, type Pictures } from './pictures.js';
 import { HEADLESS_TURN, SESSION_ID } from './transcripts/headless-turn.js';
 import { drained } from './stream-fixture.js';
+import { claudeSdkMessage } from '../providers/claude-messages.js';
 
 const RESULT = HEADLESS_TURN.find((m) => m.type === 'result');
 const ASSISTANT = HEADLESS_TURN.find((m) => m.type === 'assistant' && m.parent_tool_use_id === null);
@@ -17,6 +18,11 @@ const answered = (uuid: string): readonly SDKMessage[] => [{ ...SAID, uuid: rand
 const refused = (uuid: string): readonly SDKMessage[] => [{ ...SAID, uuid: randomUUID(), error: 'invalid_request' }, { ...OK, uuid: randomUUID(), user_message_uuid: uuid, is_error: true, result: 'Invalid request' }];
 /** A send that ended with no answer: the stream ends, as a lost network or a cut process ends it. */
 const cut = (): readonly SDKMessage[] => [];
+/** The model thinking before it answers: its thinking block opening and closing, as the CLI streams them. */
+const thought = (): readonly SDKMessage[] => [
+  claudeSdkMessage({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }, parent_tool_use_id: null, uuid: randomUUID(), session_id: SESSION_ID }),
+  claudeSdkMessage({ type: 'stream_event', event: { type: 'content_block_stop', index: 0 }, parent_tool_use_id: null, uuid: randomUUID(), session_id: SESSION_ID }),
+];
 const cleared = (uuid: string): readonly SDKMessage[] => [{ ...OK, uuid: randomUUID(), user_message_uuid: uuid }];
 
 const picture = (shown: string): Pictures['pictures'][number] => ({ shown, kind: 'image/png', data: Buffer.from(shown).toString('base64') });
@@ -56,6 +62,14 @@ describe('pictures go with the opening message of a fresh session until it is an
     await drained(openingSend(s, opening, 'and the footer', { read }));
     expect(pushed.map(shape)).toEqual([[...shown.flatMap((path) => [`Picture ${path}:`, 'image']), 'fix the header'], ['and the footer']]);
     expect([read.mock.calls.length, notes(first), errors(first)]).toEqual([1, [`handed over ${shown.join(', ')} as pictures`], 0]);
+  });
+
+  it('passes on what comes before the answer as it comes, holding nothing back', async () => {
+    const { opening, s, read } = onePicture([(uuid) => [...thought(), ...answered(uuid)]]);
+    const seen: string[] = [];
+    for await (const e of openingSend(s, opening, 'fix the header', { read })) seen.push(e.type);
+    expect(seen.slice(0, 2)).toEqual(['thinking', 'thinking']);
+    expect(seen.indexOf('thinking')).toBeLessThan(seen.indexOf('text'));
   });
 
   it('sends a message with no pictures as plain text, as before', async () => {

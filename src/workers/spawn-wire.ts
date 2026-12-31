@@ -17,6 +17,8 @@ export type Run = {
   /** A pattern: only the NUL-separated records of stdout that match it are answered. A listing of every file in a
    *  large repo is read on the process thread, and the few records its caller wants cross to the daemon's loop. */
   readonly keep?: string;
+  /** How stdout is answered: `base64` for a file's own bytes, which text would not carry. */
+  readonly encoding?: 'base64';
 };
 
 /** One query of a database that is another program's, for the rows as they are. */

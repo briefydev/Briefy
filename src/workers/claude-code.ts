@@ -437,7 +437,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     return {
       id: o.workerId,
       capability: pay.capability,
-      send: (input, signal, report, sent) => turn.track(stoppedBy(told(calls.turn(openingSend(session, opening, input, { signal, report, read: onClaude(sent?.pictures, o.model) }), signal)), signal, interrupt)),
+      send: (input, signal, report, sent) => turn.track(stoppedBy(told(calls.turn(openingSend(session, opening, input, { signal, report, read: onClaude(sent?.pictures) }), signal)), signal, interrupt)),
       dial: (to) => { profile = to; redial(dialLine(to)); calls.redial(); }, levelOf: flagLevel,
       interrupt, steer: (text, line) => steerOn(session, text, line),
       // Where this session is on disk, for the worker that takes it up after a stop (5a): its transcript is in this home.

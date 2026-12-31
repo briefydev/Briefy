@@ -5,7 +5,6 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { FRONT } from '../core/budgets.js';
-import { PICTURE_ENDS } from '../core/files.js';
 import { attempt, err, tryCatch } from '../core/result.js';
 import { pngSizeOf } from '../ui/paint/png.js';
 import { pdfMessage } from './pdf.js';
@@ -104,9 +103,7 @@ export const drawnOf = async (images: readonly Encoded[], draw: (picture: Drawn,
   }
 };
 
-/** A file this reads as a picture, by its name. */
-const ENDS = new RegExp(`${PICTURE_ENDS}$`, 'iu');
-export const isPicture = (path: string): boolean => ENDS.test(path);
+export { isPicture } from '../core/files.js';
 
 /** What `read_file` answers of one: where it is. Its pixels follow the call's answers, as a message of their own. */
 const opened = z.object({ picture: z.string() });

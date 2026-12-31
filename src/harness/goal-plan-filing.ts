@@ -135,7 +135,7 @@ export const filePlanTasks = (o: PlanFiling, goalId: string | null, plan: Plan):
     return ids;
   }), (ids) => {
     plan.tasks.forEach((task, index) => { pin(o, ids[index] ?? '', task); });
-    for (const event of notices) o.bus.inject(event); if (goalId !== null && o.continuedFrom === undefined) for (const source of unnamedPictures(o.store, goalId, plan.tasks.map(briefFor))) o.bus.emit({ type: 'goal.input-warning', goalId, source, reason: 'no part of the plan names it' });
+    for (const event of notices) o.bus.inject(event); if (goalId !== null && o.continuedFrom === undefined) void unnamedPictures(o.store, goalId, plan.tasks.map(briefFor)).then((unnamed) => { for (const source of unnamed) o.bus.emit({ type: 'goal.input-warning', goalId, source, reason: 'no part of the plan names it', unseen: 'picture' }); });
   });
   return saved.ok ? ok(saved.value) : err(saved.error.message);
 };

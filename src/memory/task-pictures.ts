@@ -6,10 +6,10 @@
 //    mentioned in that line as `@<path>`. A file mentioned from anywhere else stays a path in the text.
 // A review takes the pictures of the task it reviews, one step; a goal's part, those of its goal's line its own brief
 // names exactly. A merge or queue fix takes none.
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { isPicture } from '../core/files.js';
+import { mentionedFiles } from '../core/mentions.js';
 import { paths } from '../core/paths.js';
-import { fromHome } from '../core/repo.js';
 import type { Store } from './store.js';
 import { goalIn } from './store-goals.js';
 import { taskIn, type TaskRow } from './store-tasks.js';
@@ -21,7 +21,6 @@ type Reading = Pick<Store, 'task' | 'goal' | 'events' | 'recent'>;
 
 /** How far back a line's copies are looked for: one older than this is named by its path alone. */
 const COPIES_READ = 500;
-const MENTION = '@';
 
 /** The line that filed a task, as `task.created` keeps it. */
 const lineOf = (store: Reading, taskId: string): Line | undefined => {
@@ -30,13 +29,10 @@ const lineOf = (store: Reading, taskId: string): Line | undefined => {
   return created?.type === 'task.created' ? created.line : undefined;
 };
 
-/** Briefy's own drops: the mentions of the line that name a file directly in that folder. */
-const dropsIn = (line: Line, home: string): readonly Attached[] => {
+/** Briefy's own drops: the files the line mentions directly in that folder, read as the composer's drop wrote them. */
+const dropsIn = async (line: Line): Promise<readonly Attached[]> => {
   const drops = join(paths.home, 'drops');
-  return line.text.split(/\s+/u).filter((word) => word.startsWith(MENTION)).flatMap((word): Attached[] => {
-    const path = resolve(fromHome(word.slice(MENTION.length), home));
-    return dirname(path) === drops ? [{ shown: word.slice(MENTION.length), from: { drop: path } }] : [];
-  });
+  return (await mentionedFiles(line.text, drops)).flatMap((path): Attached[] => (dirname(path) === drops ? [{ shown: path, from: { drop: path } }] : []));
 };
 
 /** The copies a project Briefy made kept for this line. */
@@ -47,26 +43,26 @@ const copiesFor = (store: Reading, line: Line): readonly Attached[] => {
 };
 
 /** What the person attached to a line of theirs; nothing for a line their door did not send. */
-const attachedTo = (store: Reading, line: Line | undefined, home: string): readonly Attached[] =>
-  line?.by === 'typed' || line?.by === 'phone' ? [...copiesFor(store, line), ...dropsIn(line, home)] : [];
+const attachedTo = async (store: Reading, line: Line | undefined): Promise<readonly Attached[]> =>
+  line?.by === 'typed' || line?.by === 'phone' ? [...copiesFor(store, line), ...(await dropsIn(line))] : [];
 
-/** The task's own pictures: its line's, or, for a goal's part, its goal's that its brief names exactly. */
-const ownOf = (store: Reading, row: TaskRow, home: string): readonly Attached[] => {
+/** The task's own: its line's, or, for a goal's part, its goal's that its brief names exactly. */
+const ownOf = async (store: Reading, row: TaskRow): Promise<readonly Attached[]> => {
   const line = lineOf(store, row.id);
-  if (line !== undefined) return attachedTo(store, line, home);
+  if (line !== undefined) return attachedTo(store, line);
   if (row.origin?.kind !== 'goal' || row.goalId === null) return [];
   const goal = goalIn(store, row.goalId);
-  return attachedTo(store, goal?.origin?.facts?.line, home).filter((a) => row.brief.includes(a.shown));
+  return (await attachedTo(store, goal?.origin?.facts?.line)).filter((a) => row.brief.includes(a.shown));
 };
 
-/** The pictures a worker of this task may be shown: its own, or for a review those of the task it reviews. */
-export const taskPictures = (store: Reading, taskId: string, home: string = homedir()): readonly Attached[] => {
+/** The files a worker of this task may be shown: its own, or for a review those of the task it reviews. Which of them
+ *  are pictures is read off their bytes (`workers/pictures.ts`). */
+export const taskPictures = async (store: Reading, taskId: string): Promise<readonly Attached[]> => {
   const row = taskIn(store, taskId);
-  if (row === undefined) return [];
-  const of = row.reviewOf === null ? row : taskIn(store, row.reviewOf);
-  return of === undefined ? [] : ownOf(store, of, home);
+  const of = row === undefined || row.reviewOf === null ? row : taskIn(store, row.reviewOf);
+  return of === undefined ? [] : ownOf(store, of);
 };
 
-/** A goal's pictures that no part of its plan names: said on the goal, so nobody takes them for seen. */
-export const unnamedPictures = (store: Reading, goalId: string, briefs: readonly string[], home: string = homedir()): readonly string[] =>
-  attachedTo(store, goalIn(store, goalId)?.origin?.facts?.line, home).map((a) => a.shown).filter((shown) => !briefs.some((brief) => brief.includes(shown)));
+/** A goal's pictures that no part of its plan names, by their names: said on the goal, so nobody takes them for seen. */
+export const unnamedPictures = async (store: Reading, goalId: string, briefs: readonly string[]): Promise<readonly string[]> =>
+  (await attachedTo(store, goalIn(store, goalId)?.origin?.facts?.line)).map((a) => a.shown).filter((shown) => isPicture(shown) && !briefs.some((brief) => brief.includes(shown)));

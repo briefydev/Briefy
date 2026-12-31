@@ -260,6 +260,35 @@ Not there yet: a dropped folder is left as written, not copied; the phone does n
 line, so its line is not sent again there (a terminal's is), and the chat says so; and macOS's privacy prompt is not
 explained before it appears.
 
+### Pictures a worker sees
+
+A worker on the installed CLI marked ✳ is shown the pictures you attached to the line that filed its task, as pictures, beside the
+line's words. Only a line you sent counts: one you typed at Briefy's own composer, or sent from your paired phone, as
+the line's own connection says. A line from Slack, Telegram, a program or an issue, and a turn Briefy wakes the chat
+for, gives none, whatever paths its words name. A line kept before Briefy recorded who sent it gives none either.
+
+Which files: in a project Briefy made for the line, each copy as its commit holds it, so a later change in the checkout
+is not read; in a repo you made yourself, a picture Briefy itself kept in its drops (a phone's picture, a pasted
+screenshot) that the line mentions. A Finder file dropped from elsewhere into your own repo stays a path in the text:
+the worker reads it where it is. A goal's part gets the goal's pictures that its own brief names by path; one that no
+part names is said on the goal ("no part got this picture"). A review gets the pictures of the task it reviews, and a
+fresh worker of the same task gets them again. A fix Briefy files for a merge, a queue or a pull request gets none.
+
+Up to four go with a message, as PNG, JPEG or WebP, each at most 4.5 MB and 8000 pixels on a side, never resized. A
+file that is no picture is left to the text as before. A picture that cannot go (a GIF, an iPhone's HEIC, an animated
+or broken one, one past a limit, a fifth) goes as its path, and one line on the task's row says why. So does every
+picture where that CLI's settings, yours or the machine's managed ones, send calls elsewhere (a base URL of their own,
+a cloud provider switch, or a model mapping). Settings managed by the server or an MDM profile are not read for this.
+
+Pictures go with the first message of a fresh session only, until the model has answered it once; a resumed session
+already holds them in its conversation. Where the model's service refuses that message, the session starts anew and
+the same words go again without the pictures, once, and the row says so. Where a send ends before any answer (offline,
+a limit, a stop), the next send starts the session anew with the words and pictures again, so no conversation holds a
+picture twice. A daemon that stopped before the first answer reopens the session it saved, which gets the paths alone.
+
+A worker that does your own work, outside the sandbox, could write in Briefy's drops folder itself: it runs as you, so
+this gives it nothing it did not have. Workers of other vendors are given the paths alone for now.
+
 ## Packs
 
 A worker reads none of your settings and none of the repo's, so it starts with no skill for work that is not code: a

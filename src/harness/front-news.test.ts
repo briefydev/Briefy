@@ -4,8 +4,10 @@
 // bus: a done task and a merge are said as they landed with nothing sent to the model, and a failure is still its.
 import { describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { commitFiles, gitSync, tempDir, tempRepo, until } from '../workers/fixture.js';
+import { stillPng } from '../workers/picture-fixture.js';
+import { picturesFor } from '../workers/pictures.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import { writeConfig } from '../core/config.js';
@@ -673,6 +675,25 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     const rows = b.store.tasks(), ids = rows.ok ? rows.value.map((r) => r.id) : [];
     expect(rowsSay(b.store)).toEqual([['typed', true], ['program', undefined]]);
     expect(ids.map(ownWorkIn(() => b.store, () => undefined).traced)).toEqual([true, false]);
+    await stop();
+  });
+
+  // A picture goes to a worker only from a line its own door says the person sent, at their composer or on their phone:
+  // never from another sender's line, or a turn Briefy woke, whatever path its words name (`memory/task-pictures.ts`).
+  it('shows a task the pictures of a line only the person sent at their own composer or phone', async () => {
+    const { b, over, stop } = await given([]), drop = join(paths.home, 'drops', `shot-${String(Date.now())}.png`);
+    mkdirSync(join(paths.home, 'drops'), { recursive: true });
+    writeFileSync(drop, stillPng(64, 48));
+    const filed: string[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'task.created') filed.push(e.taskId); });
+    await b.front.run(`add a header like @${drop}`, { here: true, sender: 'typed' });
+    await b.front.run(`add a footer like @${drop}`, { door: 'remote', from: PHONE_FROM, sender: 'phone' });
+    await b.front.run(`add a menu like @${drop}`, { door: 'remote', from: PHONE_FROM, sender: 'slack' });
+    await b.front.run(`add a logo like @${drop}`, { from: 'a program', sender: 'program' });
+    calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: `add a badge like @${drop}`, mode: 'implement' } } : null);
+    await over(filed[0] ?? '');
+    const shown = await Promise.all(filed.map(async (id) => (await picturesFor(b.store, id)()).pictures.map((p) => p.shown)));
+    expect(shown).toEqual([[drop], [drop], [], [], []]);
     await stop();
   });
 

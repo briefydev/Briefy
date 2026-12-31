@@ -25,7 +25,7 @@ const kept = (stdout: string, keep: string | undefined): string => {
 const ran = (k: number, r: Run, signal: AbortSignal): Promise<FromSpawn> =>
   new Promise((resolve) => {
     let result: FromSpawn | undefined;
-    const child = execFile(r.file, [...r.args], { signal, killSignal: 'SIGKILL', encoding: 'utf8', env: { ...r.env }, ...(r.cwd === undefined ? {} : { cwd: r.cwd }), ...(r.maxBuffer === undefined ? {} : { maxBuffer: r.maxBuffer }), ...(r.timeout === undefined ? {} : { timeout: r.timeout }) }, (e, stdout, stderr) => {
+    const child = execFile(r.file, [...r.args], { signal, killSignal: 'SIGKILL', encoding: r.encoding ?? 'utf8', env: { ...r.env }, ...(r.cwd === undefined ? {} : { cwd: r.cwd }), ...(r.maxBuffer === undefined ? {} : { maxBuffer: r.maxBuffer }), ...(r.timeout === undefined ? {} : { timeout: r.timeout }) }, (e, stdout, stderr) => {
       result = { k, t: 'ran', stdout: e === null ? kept(stdout, r.keep) : stdout, stderr, ...(e === null ? {} : { failed: failedOf(e) }) };
     });
     // Abort's callback may precede exit. Keep the request owned until the child's pipes and process close.

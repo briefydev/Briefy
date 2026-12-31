@@ -3,23 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshStore } from '../harness/fixture.js';
-import type { Origin } from '../memory/work-origin.js';
+import { lineOn, type Origin } from '../memory/work-origin.js';
+import { unnamedPictures } from '../memory/task-pictures.js';
 import { paths } from '../core/paths.js';
 import { gitIn, headSha, tempDir, tempRepo } from './fixture.js';
+import { stillPng as png } from './picture-fixture.js';
 import { picturesFor } from './pictures.js';
-
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const IHDR_BYTES = 13;
-/** A still PNG of this size: its signature, its header chunk and the start of its image data, which is all that is read. */
-const png = (width: number, height: number, mark = 0): Buffer => {
-  const header = Buffer.alloc(IHDR_BYTES);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.writeUInt8(8, 8);
-  header.writeUInt8(2, 9);
-  const length = (n: number): Buffer => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
-  return Buffer.concat([Buffer.from(PNG_SIGNATURE), length(IHDR_BYTES), Buffer.from('IHDR'), header, Buffer.alloc(4), length(1), Buffer.from('IDAT'), Buffer.from([mark]), Buffer.alloc(4)]);
-};
 
 const drops = (): string => { const at = join(paths.home, 'drops'); mkdirSync(at, { recursive: true }); return at; };
 const dropped = (bytes: Buffer, name = `${randomUUID()}.png`): string => { const at = join(drops(), name); writeFileSync(at, bytes); return at; };
@@ -76,6 +65,40 @@ describe('the pictures a worker is shown', () => {
     const at = [1, 2, 3, 4, 5].map((n) => dropped(png(10, 10, n)));
     const got = await read(at.map((path) => `@${path}`).join(' '), 'typed');
     expect([got.pictures.map((p) => p.shown), got.asFiles]).toEqual([at.slice(0, 4), [{ shown: at[4], why: 'more than 4 pictures in one message' }]]);
+  });
+
+  it('reads a mention the way the drop wrote it: a space in its name, the same path twice once, and a comma behind it no mention', async () => {
+    const bytes = png(10, 10, 7), at = dropped(bytes, `Screen Shot ${randomUUID()}.png`);
+    expect((await read(`see @${at} and again @${at}`, 'typed')).pictures.map((p) => p.shown)).toEqual([at]);
+    expect(await read(`see @${at}, please`, 'typed')).toEqual({ pictures: [], asFiles: [] });
+  });
+
+  it('counts only pictures against the four, and says nothing of the files that are no picture', async () => {
+    const folder = await tempRepo(), names = ['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf', 'e.txt', 'shot.png'], picture = png(32, 32, 3);
+    for (const name of names) writeFileSync(join(folder, name), name === 'shot.png' ? picture : `%PDF-1.7 ${name}`);
+    gitIn(folder, ['add', '-A']);
+    gitIn(folder, ['commit', '-q', '-m', 'copied']);
+    const { store, id } = filed('the brief and its papers', 'typed');
+    store.appendEvent({ type: 'files.copied', folder, commit: headSha(folder), files: names.map((at) => ({ source: `/Users/someone/${at}`, at, bytes: 1 })), line: { id: 'turn-1', text: 'the brief and its papers', by: 'typed' }, seq: 2, at: Date.now() });
+    expect(await picturesFor(store, id)()).toEqual({ pictures: [{ shown: 'shot.png', kind: 'image/png', data: picture.toString('base64') }], asFiles: [] });
+  });
+
+  it('shows a goal’s part only the goal’s pictures its brief names, and says the one no part names', async () => {
+    const store = freshStore(), a = dropped(png(20, 20, 1)), b = dropped(png(20, 20, 2));
+    const goal = store.addGoalFrom(lineOn(TYPED, { id: 'turn-1', text: `build it like @${a} and @${b}`, by: 'typed' }), 'build it');
+    if (!goal.ok) throw goal.error;
+    const briefs = [`make the header as in ${a}`, 'write the tests'];
+    const parts = briefs.map((brief) => { const id = store.addTaskFrom({ kind: 'goal', ref: goal.value }, brief, 'implement'); if (!id.ok) throw id.error; store.updateTask(id.value, { goalId: goal.value }); return id.value; });
+    const shown = await Promise.all(parts.map(async (id) => (await picturesFor(store, id)()).pictures.map((p) => p.shown)));
+    expect([shown, await unnamedPictures(store, goal.value, briefs)]).toEqual([[[a], []], [b]]);
+  });
+
+  it('shows a review the pictures of the task it reviews', async () => {
+    const at = dropped(png(20, 20)), { store, id } = filed(`the header, see @${at}`, 'typed');
+    const review = store.addTaskFrom(TYPED, 'review the header', 'review');
+    if (!review.ok) throw review.error;
+    store.updateTask(review.value, { reviewOf: id });
+    expect((await picturesFor(store, review.value)()).pictures.map((p) => p.shown)).toEqual([at]);
   });
 
   it('reads a made project’s copy as its commit holds it, not as the checkout holds it since', async () => {
