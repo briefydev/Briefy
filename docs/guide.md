@@ -844,7 +844,10 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   this project's tasks. It offers the levels that the model that answers takes, so for another agent choose a model
   first. **Auto** leaves the level to the CLI. A CLI that offers no effort says, once it has answered a line, that it
   sets the effort itself. **Low** here asks nothing about fast mode; `/effort low` in the terminal does. Where more holds
-  than the marked level, the line's tooltip says it. A line you send stands in the chat at once, with who is
+  than the marked level, the line's tooltip says it. A picture pasted in the field, or a file dropped on the panel, waits
+  above the field for your next line, and its **×** takes it away. A line carries up to four PNG or JPEG pictures, at most
+  11 MB together; the panel names each file it did not add and says why. Pictures sent without words go under their file
+  names, a pasted one as "pasted picture", and the line you sent shows its pictures. A line you send stands in the chat at once, with who is
   starting or waited for and for how long, and **Stop** works from there on. An answered question folds to one line, which
   opens it again. While a turn runs, its steps stand over the reply and fold into
   one line when it ends; press that line to open them again. Work in the browser shows there its site, how long it has

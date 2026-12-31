@@ -1,5 +1,5 @@
 // The composer's own keys on the page: Esc stops the answer under way and the arrows walk the lines typed earlier, as
-// `panel-keys.ts` decides. Enter stays with the form.
+// `panel-keys.ts` decides. Enter stays with the form. The starting lines write into it too.
 import { must } from './page.js';
 import { composerKey, historyOf, rowsAround, type Drawn, type Field, type History } from './panel-keys.js';
 import type { Lines } from './panel-lines.js';
@@ -60,5 +60,16 @@ export const installComposer = (o: Options): History => {
   };
   o.input.addEventListener('input', history.reset);
   o.input.addEventListener('keydown', (e) => { if (composerKey(composer, e)) e.preventDefault(); });
+  // A starting line goes under what is written there already, and is sent by nobody but the user. It is about the page
+  // beside the panel, so pressing it names that page.
+  for (const start of document.querySelectorAll<HTMLElement>('[data-start]')) {
+    start.addEventListener('click', () => {
+      if (area === null) return;
+      area.value = [area.value.trim(), start.dataset['start'] ?? ''].filter((l) => l !== '').join('\n');
+      o.fit();
+      area.focus();
+      void chrome.runtime.sendMessage({ type: 'this-tab', pageOnly: true });
+    });
+  }
   return history;
 };

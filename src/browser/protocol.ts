@@ -378,7 +378,8 @@ export type PanelEffort = z.infer<typeof panelEffort>;
  *  stopped nothing; `rows` is the board, on hello and after every task event; `models` is what the chat can be on, on
  *  hello and whenever it changes, `next` naming a choice still waiting for the answers before it;
  *  `cleared` is the chat begun anew, by whoever did it, and `kept` answers `held` where it was not; `uncleared` answers a
- *  `clear` that would have ended an answer. A turn's `seq` is its place in the conversation. */
+ *  `clear` that would have ended an answer; `takes`, said first, is what this daemon takes from the panel beyond words.
+ *  A turn's `seq` is its place in the conversation. */
 export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('line'), text: z.string(), options: z.array(z.string()).optional(), /** The options are ticked, and sent together. */ several: z.literal(true).optional(), questionId: z.string().optional(), /** A task asks it, not the chat. */ task: z.literal(true).optional() }),
   z.object({ type: z.literal('answered'), questionId: z.string(), answer: z.string(), /** Closed with nobody's answer. */ closed: z.literal(true).optional() }),
@@ -399,6 +400,8 @@ export const toPanel = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cleared') }),
   z.object({ type: z.literal('kept') }),
   z.object({ type: z.literal('uncleared') }),
+  /** `pictures`: a `turn` may carry `images`. A daemon that says nothing of it drops them. */
+  z.object({ type: z.literal('takes'), pictures: z.literal(true) }),
   errorMessage,
 ]);
 export type ToPanel = z.infer<typeof toPanel>;

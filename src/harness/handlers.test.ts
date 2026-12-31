@@ -20,7 +20,7 @@ import { paths } from '../core/paths.js';
 import type { Stamped } from '../core/events.js';
 import { boardPage, boardResult, frontListResult, frontToolsResult, previewResult, statusResult, STOP_NAMES_TURN, TASK_EVENT_LIMIT } from '../core/rpc.js';
 import { PANEL_CLIENT, whoOf, type Who } from '../core/hello.js';
-import { LOCAL_PICTURE_CHARS } from '../browser/channel.js';
+import { LOCAL_PICTURE_CHARS } from '../browser/sizes.js';
 import { SENT_NAME, SENT_PICTURE_CHARS } from './sent-pictures.js';
 import { PICTURES_TOO_LARGE } from '../core/sent-refusals.js';
 import { saidOnTheBus } from '../ui/client.js';

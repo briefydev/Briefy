@@ -10,16 +10,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { Duplex } from 'node:stream';
 import { err, ok, type Result } from '../core/result.js';
 import { listenLocal } from '../workers/env.js';
+import { MAX_TEXT } from './sizes.js';
 
 /** RFC 6455 §1.3: what the accept key is hashed with. */
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-/** The largest text message taken (T3): a page's snapshot is well under it, and anything past it is not a message. */
-const MB = 1_048_576;
-const MAX_MB = 16;
-const MAX_TEXT = MAX_MB * MB;
-/** One line's pictures from a window of Briefy's on this machine, in base64 characters: one message of this socket,
- *  less a megabyte for the line's words and the JSON around them. A relayed line keeps the relay's own cap. */
-export const LOCAL_PICTURE_CHARS = MAX_TEXT - MB;
 /** §5.2: the opcodes; control frames have the high bit of the nibble set. */
 const OP = { continuation: 0x0, text: 0x1, binary: 0x2, close: 0x8, ping: 0x9, pong: 0xa } as const;
 const CONTROL = 0x8;

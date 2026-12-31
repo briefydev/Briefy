@@ -20,6 +20,7 @@ import { isClearLine } from './panel-keys.js';
 import { installLines, type Line } from './panel-lines.js';
 import { showLink } from './panel-link.js';
 import { installModels } from './panel-model.js';
+import { installPictures } from './panel-pictures.js';
 import { messageOf } from './panel-read.js';
 import { installSents } from './panel-sent.js';
 import type { Step } from './panel-steps.js';
@@ -61,7 +62,7 @@ const lines = installLines({
 });
 /** The composer's words as they would be sent. */
 const typed = (): string => (input instanceof HTMLTextAreaElement ? input.value.trim() : '');
-const stop = installStop({ onStop: (turnId) => { send({ type: 'stop', turnId }); }, empty: () => typed() === '' });
+const stop = installStop({ onStop: (turnId) => { send({ type: 'stop', turnId }); }, empty: () => typed() === '' && !pictures.any() });
 
 const models = installModels({ onUse: (id) => { send({ type: 'use', id }); }, onEffort: (word) => { send({ type: 'effort', word }); } });
 
@@ -170,26 +171,27 @@ const refuse = (why: string): void => {
   showLink('refused', why);
 };
 /** Anything else said is the daemon taking the connection after it turned one away. */
-const accept = (): void => {
+const accept = (heard: ToPanel['type']): void => {
+  pictures.heard(heard);
   if (refused === null) return;
   refused = null;
   showLink('connected');
 };
-type OfTurn = Extract<ToPanel, { type: 'turn' | 'delta' | 'done' | 'step' | 'doing' | 'unstopped' }>;
+type OfTurn = Extract<ToPanel, { type: 'turn' | 'delta' | 'done' | 'step' | 'doing' | 'unstopped' | 'takes' }>;
 const hearTurn = (m: OfTurn): void => {
   if (m.type === 'turn') begun(m);
   else if (m.type === 'delta') goesOn(m.turnId, (reply) => { reply.text += m.text; });
   else if (m.type === 'step') stepped(m);
   else if (m.type === 'doing') goesOn(m.turnId, (reply) => { reply.now = m.text; });
   else if (m.type === 'unstopped') stop.missed(m.turnId);
-  else ended(m.turnId);
+  else if (m.type === 'done') ended(m.turnId);
 };
 const hear = (m: ToPanel): void => {
   if (m.type === 'error') {
     refuse(m.text);
     return;
   }
-  accept();
+  accept(m.type);
   if (m.type === 'line') card(m);
   else if (m.type === 'answered') taken(m);
   else if (m.type === 'rows') drawBoard(m, (rows) => { send({ type: 'finished', rows }); });
@@ -202,6 +204,7 @@ const hear = (m: ToPanel): void => {
 
 /** The connection is gone: what is said while it is down is not sent again, so no turn goes on past it. */
 const cutOff = (): void => {
+  pictures.heard('gone');
   sents.cutOff();
   lines.closeAll();
   turns.clear();
@@ -293,12 +296,16 @@ const fitField = (): void => {
 };
 input.addEventListener('input', fitField);
 const history = installComposer({ input, lines, stop, fit: fitField });
+const pictures = installPictures({ field: input, onChange: () => { stop.draw(); } });
 
 const submit = (): void => {
-  const text = typed();
-  if (text === '' || refused !== null || !ready()) return;
-  if (isClearLine(text)) askClear();
-  else send({ type: 'turn', input: text, ref: sents.send(text) });
+  const line = pictures.line(typed());
+  if (line === null || refused !== null || !ready()) return;
+  if (line.images.length === 0 && isClearLine(line.input)) askClear();
+  else {
+    send({ type: 'turn', input: line.input, ref: sents.send(line.input, line.shown), ...(line.images.length === 0 ? {} : { images: [...line.images] }) });
+    pictures.sent();
+  }
   if (input instanceof HTMLTextAreaElement) input.value = '';
   history.reset();
   fitField();
@@ -314,17 +321,6 @@ input.addEventListener('keydown', (e) => {
     submit();
   }
 });
-/** A starting line goes into the composer, under what is written there already, and is sent by nobody but the user. It is
- *  about the page beside the panel, so pressing it names that page. */
-for (const start of document.querySelectorAll<HTMLElement>('[data-start]')) {
-  start.addEventListener('click', () => {
-    if (!(input instanceof HTMLTextAreaElement)) return;
-    input.value = [input.value.trim(), start.dataset['start'] ?? ''].filter((l) => l !== '').join('\n');
-    fitField();
-    input.focus();
-    void chrome.runtime.sendMessage({ type: 'this-tab', pageOnly: true });
-  });
-}
 must('tab').addEventListener('click', () => {
   void chrome.runtime.sendMessage({ type: 'this-tab' });
 });

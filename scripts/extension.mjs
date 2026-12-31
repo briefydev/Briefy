@@ -22,7 +22,7 @@ import { parseArgs } from 'node:util';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ext = join(root, 'extension');
 /** The modules of `src` the extension runs, by their names there: each imports nothing itself. */
-const SHARED = ['core/fit', 'core/card-words', 'core/time'];
+const SHARED = ['core/fit', 'core/card-words', 'core/time', 'browser/sizes'];
 /** The side panel's Markdown reader, one file with no import of its own, and its licence. */
 const READER = { from: 'markdown-it/browser', file: join(root, 'node_modules', 'markdown-it', 'dist', 'browser', 'markdown-it.esm.min.mjs'), licence: join(root, 'node_modules', 'markdown-it', 'LICENSE') };
 /** The pages, their styles and the mark, copied as they are. */
