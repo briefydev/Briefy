@@ -7,9 +7,7 @@
 // the developer's (`cli-bins.ts pickNewest`), kept with the list. The parsers are pure and tested with the
 // vendors' real shapes; the probes are the seam a test replaces.
 import type { ModelInfo, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
-import { promisify } from 'node:util';
 import { z } from 'zod';
 import { withAbort } from '../core/abort.js';
 import { statusOf } from './cause.js';
@@ -23,6 +21,7 @@ import { loadClaudeSdk } from './claude-sdk.js';
 import { bareModel } from './models.js';
 import { OPENAI_URL } from './openai.js';
 import { nativeCatalog } from './native-session.js';
+import { codexAsked } from './codex-asked.js';
 
 /** A stuck login, not a slow one: the two CLIs answered in 0.9 s and 1.5 s when this was measured. */
 const PROBE_CEILING_MS = 20_000;
@@ -33,7 +32,6 @@ const CATALOG_BYTES = 8_388_608;
  *  the same model as one of the named rows, so it would draw twice. */
 const DEFAULT_ALIAS = 'default';
 
-const run = promisify(execFile);
 type DiscoveryMode = { readonly messagesKey?: string | null };
 
 /** A model as the first vendor's key lists it: `maxOutput`, the most one answer may write, where the list says. */
@@ -101,7 +99,7 @@ export const liveSession = async (bin: string | null, mode: DiscoveryMode = {}):
 /** The CLI's own catalog, as it prints it: the picker's list here, a sealed thread's tools (`codex-sealed.ts`). */
 export const liveCodex = async (bin: string | null): Promise<string> => {
   if (bin === null) throw new Error(noCodex());
-  return (await run(bin, ['debug', 'models'], { maxBuffer: CATALOG_BYTES })).stdout;
+  return codexAsked(bin, ['debug', 'models'], { maxBuffer: CATALOG_BYTES });
 };
 
 export const liveMessagesKey = async (key: string): Promise<readonly Listed[]> => {
