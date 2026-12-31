@@ -1644,7 +1644,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     cancel.abort(new Error('cancelled'));
     const stop = z.object({ request_id: z.string(), request: z.object({ subtype: z.literal('interrupt'), cancel_queued: z.literal(true) }) }).parse(await binaryWrite(run, 'control_request'));
     run.emit({ type: 'control_response', response: { subtype: 'success', request_id: stop.request_id, response: {} } });
-    run.emit({ ...chatResult(''), subtype: 'error_during_execution', is_error: true, result_index: 0 });
+    run.emit({ ...chatResult(''), subtype: 'error_during_execution', is_error: true, errors: ['stopped'], result_index: 0 });
     run.emit({ type: 'command_lifecycle', state: 'cancelled', command_uuid: sent });
     expectBinaryError(await first, /cancelled/u);
     const next = binaryEvents(provider.stream(asked('auto', 'and now?')));

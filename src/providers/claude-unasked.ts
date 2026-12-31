@@ -39,10 +39,12 @@ export class Whose {
   /** A result counted as new: false for one said again, which ends no turn and is said nowhere. */
   counts(m: Frame): boolean {
     if (m.result_index === undefined) return true;
-    if (m.result_index <= this.last) return false;
+    if (this.saidAgain(m)) return false;
     this.last = m.result_index;
     return true;
   }
+  /** A result whose place in the run (`result_index`) a counted result already took. */
+  private saidAgain(m: Frame): boolean { return m.result_index !== undefined && m.result_index <= this.last; }
   /** **Whether this is of a turn the CLI started itself** (2026-12-15: "the command finished" came glued to the answer of
    *  the line typed after it). A word is the person's once a line of theirs has begun; a CLI that does not name beginnings
    *  (`named`) shows that only by a turn running (`turn`: its line's id, null for none). */
@@ -56,14 +58,15 @@ export class Whose {
    *  person's began and that names none is the CLI's own, whatever origin it names or lacks, where no line is open or a
    *  command of the CLI's own was heard begin: a timer that fired before the line was sent ends before it begins. With
    *  neither, a line open ends on it as before, so a line the CLI runs with no beginning said never hangs. One said
-   *  again is left to the turn's reader, which drops it. */
+   *  again is left to the turn's reader, which drops it. A result whose origin says it is not the person's is the CLI's
+   *  own whatever its place, and uses up none: the person's next result may carry the same `result_index`. */
   private ends(m: Frame, o: { readonly turn: string | undefined | null; readonly named: boolean }): boolean {
-    if (m.result_index !== undefined && m.result_index <= this.last) return false;
     const begun = this.asked, foreign = this.foreign, line = o.turn ?? undefined;
+    const theirs = forPerson(m, line);
+    if (theirs && this.saidAgain(m)) return false;
     this.asked = false;
     this.foreign = false;
-    const own = (o.named && !begun && !names(m, line) && (o.turn === null || foreign)) || !forPerson(m, line);
-    return own && this.counts(m);
+    return !theirs || (o.named && !begun && !names(m, line) && (o.turn === null || foreign) && this.counts(m));
   }
 }
 
