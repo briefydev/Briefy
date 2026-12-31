@@ -11,7 +11,7 @@ import { realpath } from 'node:fs/promises';
 import { tryCatch, valueOr, type Result } from '../core/result.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
 import { marksOf, spentTable, type Spent } from '../workers/cpu.js';
-import { ownerOf, SAME_OWNER_S } from '../workers/owned.js';
+import { MS, ownerOf, SAME_OWNER_S } from '../workers/owned.js';
 import { markOf, thisOwner } from '../workers/owner-mark.js';
 import { cwdsOf } from '../workers/weigh.js';
 import type { EventBus } from '../core/events.js';
@@ -23,7 +23,6 @@ const EVERY_MS = 60_000;
 export const LOOKS = 10;
 /** What a process must have spent since the last look to count toward its task's budget. */
 const HEAVY = 0.5;
-const MS = 1000;
 
 /** What the watch reads of an attached repo (`booted.ts Booted`): its rows, where a task over its budget is
  *  said, and a worker's terminal, which a pool's worker has only while you have it open. */

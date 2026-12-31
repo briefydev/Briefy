@@ -7,7 +7,7 @@ import { toError } from '../core/result.js';
 import { claudeHookReply, claudeMcpReply, TAKES_NONE, takesMode } from './claude-controls.js';
 import type { mcpManifest } from './mcp-rpc.js';
 import { claudeSdkMessage } from './claude-messages.js';
-import { childStream, endsLine, forPerson, interruptOf, matchesTurn, STEERS, Whose, type Between, type Stop } from './claude-unasked.js';
+import { childStream, endsLine, forPerson, interruptOf, matchesTurn, STEERS, Whose, type Between, type BinaryObserver, type Stop } from './claude-unasked.js';
 
 export type BinaryExit = { readonly code: number | null; readonly error: string };
 export type BinaryProcess = {
@@ -25,14 +25,6 @@ export type BinaryControls = {
     readonly manifest: ReturnType<typeof mcpManifest>;
     readonly message: (message: unknown, signal: AbortSignal) => Promise<unknown>;
   }>>;
-};
-/** A worker needs background completions and usage too, including between its own sends. */
-export type BinaryObserver = {
-  readonly message: (value: unknown) => void;
-  readonly ended: (cause: Error) => void;
-  readonly foregroundOnly?: true;
-  /** What the CLI says in a turn it started itself, between the person's lines (`unasked`). Absent: it stays in the stream. */
-  readonly between?: (value: unknown, o: Between) => void;
 };
 export type ProtocolCounts = { spawns: number; sentBytes: number; receivedBytes: number };
 const envelope = z.object({ type: z.string() });
@@ -53,7 +45,7 @@ export class ClaudeProtocol {
   private readonly pending = new Map<string, Pending>();
   private readonly callbacks = new Map<string, AbortController>();
   private turn: Turn | null = null;
-  private readonly whose = new Whose();
+  private readonly whose = new Whose((id) => { this.notifications.observer?.owns?.(id); });
   private serial = 0;
   private failure: Error | null = null;
   private closing: Promise<void> | null = null;
@@ -145,6 +137,7 @@ export class ClaudeProtocol {
   private fail(cause: Error): void {
     const first = this.failure === null;
     this.failure ??= cause;
+    this.whose.gone();
     for (const waiting of this.pending.values()) waiting.reject(cause);
     this.pending.clear();
     for (const callback of this.callbacks.values()) callback.abort(cause);
@@ -257,7 +250,7 @@ type WorkerSource = {
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
-export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { /** Whether its process ended, or never started: it answers nothing more. */ readonly ended?: () => boolean; readonly interrupt: (o?: Stop) => Promise<unknown>; /** The permission mode put to the live session (`claude-controls.ts takesMode`). */ readonly permits?: (mode: string) => Promise<string | null>; /** Settles once the CLI is open: it fails where the CLI did not start. */ readonly ready?: () => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself (`Between`). */ readonly between?: (listener: (m: SDKMessage, o: Between) => void) => void; /** Hears that its process failed, or null where it was closed. */ readonly ends?: (listener: (cause: Error | null) => void) => void; /** `ClaudeProtocol.stopsOwn`, where the reader has one. */ readonly stopsOwn?: () => boolean; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
+export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { /** Whether its process ended, or never started: it answers nothing more. */ readonly ended?: () => boolean; readonly interrupt: (o?: Stop) => Promise<unknown>; /** The permission mode put to the live session (`claude-controls.ts takesMode`). */ readonly permits?: (mode: string) => Promise<string | null>; /** Settles once the CLI is open: it fails where the CLI did not start. */ readonly ready?: () => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself (`Between`). */ readonly between?: (listener: (m: SDKMessage, o: Between) => void) => void; /** Hears that its process failed, or null where it was closed. */ readonly ends?: (listener: (cause: Error | null) => void) => void; /** `BinaryObserver.owns`. */ readonly owns?: (listener: (id: string | null) => void) => void; /** `ClaudeProtocol.stopsOwn`, where the reader has one. */ readonly stopsOwn?: () => boolean; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
 
 /** Start loading immediately, retain failures for the reader, and close even during construction. */
 export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery => {
@@ -286,9 +279,9 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
   const messages = channel<SDKMessage>(), output = messages[Symbol.asyncIterator]();
   let failure: Error | null = null;
   let turn: ReturnType<ClaudeProtocol['begin']> | null = null;
-  let gone: ((cause: Error | null) => void) | null = null;
+  let gone: ((cause: Error | null) => void) | null = null, owner: ((id: string | null) => void) | null = null;
   const failed = (cause: unknown): void => { failure ??= toError(cause); messages.close(); gone?.(failure); };
-  const source = open({ ...options, ...(options.foregroundOnly === true ? { between: (value: unknown, o: Between) => { aside?.(claudeSdkMessage(value), o); } } : {}), message: (value) => { messages.push(claudeSdkMessage(value)); }, ended: failed });
+  const source = open({ ...options, ...(options.foregroundOnly === true ? { between: (value: unknown, o: Between) => { aside?.(claudeSdkMessage(value), o); }, owns: (id: string | null) => { owner?.(id); } } : {}), message: (value) => { messages.push(claudeSdkMessage(value)); }, ended: failed });
   // Held once ready, so a steer is decided at once: an await between it and the send would let the turn's result in.
   let ready: ClaudeProtocol | null = null;
   const pumping = (async (): Promise<void> => {
@@ -316,6 +309,7 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
     },
     between: (listener) => { aside = listener; },
     ends: (listener) => { gone = listener; },
+    owns: (listener) => { owner = listener; },
     stopsOwn: () => ready?.stopsOwn() ?? false,
     steer: (content, uuid) => ready?.steer(content, source.sessionId(), uuid) ?? false,
     unsteer: async (uuid) => (await ready?.control({ subtype: 'cancel_async_message', message_uuid: uuid }))?.['cancelled'] === true,

@@ -153,7 +153,7 @@ export const answersCard = (card: Pick<PendingQuestion, 'options' | 'kind'>, lin
 
 /** Everything a card carries beside its text and its options, all optional and none of it behaviour. One declaration, for
  *  `AskExtra` and the pending card alike, so a field never reaches one of them and not the other. */
-type Carried = { readonly input?: unknown; /** More than one option may be picked. */ readonly several?: true; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; /** The front's turn it was raised in. */ readonly turnId?: string; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** What each answer does, keyed by the answer. */ readonly effects?: AnswerEffects; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; /** Raised by the chat or a worker that runs as the user: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; };
+type Carried = { readonly input?: unknown; /** More than one option may be picked. */ readonly several?: true; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; /** The front's turn it was raised in. */ readonly turnId?: string; /** Raised by a command the chat's CLI began on its own while a line of the user's waits: the card is not that line's. */ readonly cliOwn?: true; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** What each answer does, keyed by the answer. */ readonly effects?: AnswerEffects; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; /** Raised by the chat or a worker that runs as the user: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; };
 
 /** What `carried` reads it from: an ask's extra, or a `question.asked` event, whose absent fields are `undefined`. */
 type Carrying = { readonly [K in keyof Carried]?: Carried[K] | undefined } | undefined;
@@ -174,8 +174,8 @@ const beside = (extra: Carrying): Pick<Carried, 'kind' | 'consequences' | 'outco
 });
 
 /** Whose goal a plan card is (`plan-card.ts`): its row and dialog show that goal's kept words. */
-const goalOf = (extra: Carrying): Pick<Carried, 'goalId'> => (extra?.goalId === undefined || extra.goalId === '' ? {} : { goalId: extra.goalId });
-const carried = (extra: Carrying): Carried => ({ ...about(extra), ...goalOf(extra), ...beside(extra), ...(extra?.effects === undefined ? {} : { effects: seenKeys(extra.effects) }), ...(extra?.here === true ? { here: true } : {}), ...(extra?.several === true ? { several: true } : {}) });
+const whose = (extra: Carrying): Pick<Carried, 'goalId' | 'cliOwn'> => ({ ...(extra?.goalId === undefined || extra.goalId === '' ? {} : { goalId: extra.goalId }), ...(extra?.cliOwn === true ? { cliOwn: true } : {}) });
+const carried = (extra: Carrying): Carried => ({ ...about(extra), ...whose(extra), ...beside(extra), ...(extra?.effects === undefined ? {} : { effects: seenKeys(extra.effects) }), ...(extra?.here === true ? { here: true } : {}), ...(extra?.several === true ? { several: true } : {}) });
 
 /** What the **card** keeps, which is a little more than what the event carries: a permission's own facts. The
  *  event has them already (`permission.request`), so the client that was there builds the card from those; this

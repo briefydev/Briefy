@@ -11,7 +11,7 @@ import { taken } from '../core/taken.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
-import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
+import type { HarnessAsk, Launch, OwnCall, OwnDoor } from '../providers/types.js';
 import { alwaysYours, askedBy, askedElsewhere, decidedAt, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
 import { ownLaunch } from '../tools/own-launch.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
@@ -56,7 +56,7 @@ const onTypedLine = (ctx: ToolContext): boolean => personTyped(ctx) && (ctx.turn
 const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] =>
   ({ remote: ctx.turnDoor === 'remote', theirs: (ctx.asYou === true && ctx.turnDoor !== 'remote') || onTypedLine(ctx) });
 
-export const createOwnDoor = (o: { readonly permits: Permits; readonly context: () => ToolContext; readonly turn?: () => string }): OwnDoor => {
+export const createOwnDoor = (o: { readonly permits: Permits; readonly context: (launch?: Launch) => ToolContext; readonly turn?: () => string }): OwnDoor => {
   const open = new Map<string, Open>();
   /** The files this turn has kept already: `^Z` goes back to before the turn's first edit of each. */
   const keptIn = new Map<string, Set<string>>();
@@ -88,7 +88,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   const commands = ownCommands(dialled);
   return {
     typed: () => onTypedLine(o.context()), asYou: ownLaunch({ context: o.context, commands, turn: o.turn }),
-    apart: (mine, launch) => createOwnDoor({ ...o, context: () => sessionTurn(o.context(), { mine: mine(), launch }) }),
+    apart: (mine, launch) => createOwnDoor({ ...o, context: () => sessionTurn(o.context(launch), { mine: mine(), launch }) }),
     measured: async (id) => {
       const kept = commands.kept(id);
       if (kept !== null) return kept;
@@ -97,8 +97,10 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       if (line !== null) lines.set(id, line);
       return line;
     },
-    permit: async (call, _signal, callId, asked = { reason: '', person: false }) => {
-      const ctx = await plannedTurn(call, callId === undefined ? o.context() : forCall(o.context(), callId), asked);
+    permit: async (call, signal, callId, asked = { reason: '', person: false }) => {
+      // Its cards end with the CLI's question too: its cancel, the chat's close or the CLI's exit takes them down.
+      const turn = callId === undefined ? o.context() : forCall(o.context(), callId), ask: ToolContext['ask'] = (text, options, extra) => turn.ask(text, options, { ...extra, signal: AbortSignal.any([signal, extra?.signal].filter((s) => s !== undefined)) });
+      const ctx = await plannedTurn(call, { ...turn, ask }, asked);
       if (typeof ctx === 'string') return ctx;
       if (call.kind === 'shell') return ownRefusal(call, onTurn(ctx)) ?? commands.permit(call, ctx, { callId, asked });
       const at = await decidedAt(ctx, call);

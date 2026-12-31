@@ -236,7 +236,7 @@ export const ROOM_AUTONOMY = {
 } as const;
 
 export const GRANT = { ttlMs: 604_800_000 } as const; // 7 days
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 /** How long a grant lasts, as every card that offers one says it. */
 export const GRANT_LASTS = `for ${String(Math.round(GRANT.ttlMs / DAY_MS))} days`;
 

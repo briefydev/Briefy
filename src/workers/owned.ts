@@ -31,7 +31,7 @@ const run = promisify(execFile);
  *  none, or where its environment could not be read, which `unread` says) and a short name for a person. */
 export type Held = Proc & { readonly start: number; readonly mark: string | null; readonly name: string; readonly pgid?: number; readonly unread?: true };
 
-const MS = 1000;
+export const MS = 1000;
 const KB = 1024;
 /** How far two readings of one process's start may differ: a runtime's clock against the table's, read to the second. */
 export const SAME_OWNER_S = 60;

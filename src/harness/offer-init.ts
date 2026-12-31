@@ -28,10 +28,9 @@ import { countFiles, inspect, type Inspection } from './inspect.js';
 import { log } from '../core/log.js';
 import { initRepo } from './init-repo.js';
 import { diskKind, type DiskKind } from './local-disk.js';
-import { callOf, createMade, settledNow, unaskedBy } from './made-project.js';
+import { callOf, createMade, NOT_NOW, settledNow, unaskedBy } from './made-project.js';
 
 const SET_UP = 'set it up';
-const NOT_NOW = 'not now';
 const STAYS_OFF = 'chat works; tasks stay off';
 /** The empty folder's two answers: a `y`/`n` card reads `Yes` / `No` (`ui/card-model.ts`), as every confirmation does. */
 const YES = 'y';

@@ -320,3 +320,5 @@ export const alike = (a: string, b: string): number => {
   return shared / Math.min(wa.size, wb.size);
 };
 
+/** What a card marked `cliOwn` says of who asks, on every screen that draws one. */
+export const CLI_OWN_ASKS = 'Asked by the chat’s own reminder or background work, not by your line.';

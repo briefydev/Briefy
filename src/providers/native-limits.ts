@@ -12,7 +12,7 @@ const window = z.object({ usedPercent: z.number().nonnegative(), windowDurationM
 const snapshot = z.object({ limitId: z.string().nullish(), primary: window.nullish(), secondary: window.nullish(), spendControlReached: z.boolean().nullish() });
 const response = z.object({ rateLimits: snapshot, rateLimitsByLimitId: z.record(z.string(), snapshot).nullish(), ordinaryUsageAllowed: z.boolean().nullish() });
 /** Match the native login's 85% heads-up; the wire reports percentages, not a status enum. */
-const HEADS_UP = 85;
+export const HEADS_UP = 85;
 export const nativeWeeklyQuota = (used: number, resetsAt: number | null): PlanLimit => ({
   status: used >= WHOLE ? 'rejected' : used >= HEADS_UP ? 'allowed_warning' : 'allowed',
   utilization: used / WHOLE, resetsAt, window: 'seven_day',

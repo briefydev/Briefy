@@ -64,8 +64,8 @@ const mostReserved = (_start: unknown, most: number): number => most;
 
 export type Session = {
   readonly o: SessionDeps;
-  /** Opens a turn the model's CLI began when no line asked (`Provider.speaks`). */
-  readonly spoke?: Spoken;
+  /** What the model's CLI began when no line asked: its turn, opened (`Provider.speaks`), and its command at work (`owns`). */
+  readonly own?: { readonly spoke: Spoken; readonly owns: (id: string | null, launch?: Launch) => void };
   candidate: Candidate;
   provider: Provider;
   /** Built again when the folder grows into a repo (`front.ts refit`). */
@@ -145,7 +145,8 @@ export const readied = (s: Session): void => {
   s.provider.hears?.((line) => { guessed(s, line); });
   const by = s.candidate.saves;
   if (by !== undefined) s.provider.saved?.named((id, totals, of) => { s.o.bus.emit({ type: 'front.saved', by, id, ...(totals === undefined ? {} : { totals }), ...of }); });
-  s.provider.speaks?.((stop) => s.spoke?.(stop) ?? (() => undefined));
+  s.provider.speaks?.((stop) => s.own?.spoke(stop) ?? (() => undefined));
+  s.provider.owns?.((id, launch) => { s.own?.owns(id, launch); });
 };
 
 /** The effort chosen here, as near as the chat's model offers one (`levelFor`), else `KEY_EFFORT` on a model Briefy calls

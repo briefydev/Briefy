@@ -145,3 +145,5 @@ export const sentLine = (run: string, request: { readonly ref: string } | undefi
 /** The key a front turn's cards are raised under, so the turn's end takes them down (`ask.ts withdraw`). */
 export const turnKey = (turnId: string): string => `turn:${turnId}`;
 export type FrontOption = { readonly id: string; readonly model: string; readonly mark: string; readonly short: string; readonly quota: Billing; readonly priced: boolean; readonly selected: boolean };
+/** What a filing is told of a line the user typed at this machine; a turn the chat takes by itself answers none. */
+export const atMachine = (here: boolean | undefined): { readonly atMachine?: true } => (here === true ? { atMachine: true } : {});

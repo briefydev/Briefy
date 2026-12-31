@@ -6,6 +6,7 @@ import { CARD_HERE, CARD_IN_WORDS, CARD_SECRET, CARD_SENDS_ONE } from '../core/c
 import type { Door, Via } from '../core/relay.js';
 import { pausedLine } from '../core/words.js';
 import type { Stamped } from '../core/events.js';
+import { CLI_OWN_ASKS } from '../core/words.js';
 import { writtenLine } from '../memory/rules.js';
 import type { Client } from '../ui/client.js';
 import { repoCalled } from '../ui/repo-name.js';
@@ -32,9 +33,9 @@ const answersAt = (q: { readonly options: readonly string[]; readonly several?: 
  *  reattach (T10): the same text and the same answers either way (R29). The buttons carry a label and nothing
  *  else, so what each answer costs goes in the message — a card that names its consequences must name them
  *  wherever it can be answered. */
-export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly several?: true | undefined; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly here?: true | undefined; readonly repo?: string | undefined }, place: Place = {}): Outbound => {
+export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly several?: true | undefined; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly here?: true | undefined; readonly repo?: string | undefined; readonly cliOwn?: true | undefined }, place: Place = {}): Outbound => {
   const repo = repoCalled(q.repo);
-  const text = withCosts(repo === '' ? q.text : `${repo}: ${q.text}`, q.consequences);
+  const text = withCosts(`${repo === '' ? '' : `${repo}: `}${q.text}${q.cliOwn === true ? `\n${CLI_OWN_ASKS}` : ''}`, q.consequences);
   if (q.here === true) return { text: `${text}\n${CARD_HERE}`, questionId: q.questionId };
   if (q.secret !== true && q.options.length > 0) return { ...answersAt(q, text, place), questionId: q.questionId };
   return { text: `${text}\n${q.secret === true ? CARD_SECRET : CARD_IN_WORDS}`, questionId: q.questionId };

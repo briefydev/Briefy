@@ -50,6 +50,9 @@ describe('screen reducer', () => {
     s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'Setting up git.', seq: 2, at: 500, repo: '' });
     s = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'set up git?', options: ['set it up', 'not now'], turnId: 't1', seq: 2, at: 1000, repo: '' });
     s = reduce(s, { type: 'question.asked', questionId: 'q2', text: 'a worker asks', options: ['y', 'n'], taskId: '7', seq: 3, at: 2000, repo: '' });
+    s = reduce(s, { type: 'question.asked', questionId: 'q3', text: 'copy the folder?', options: ['y', 'n'], turnId: 't1', cliOwn: true, seq: 3, at: 2000, repo: '' });
+    expect(s.questions.map((q) => q.cliOwn)).toEqual([undefined, undefined, true]);
+    s = reduce(s, { type: 'question.answered', questionId: 'q3', answer: 'n', seq: 3, at: 2000, repo: '' });
     s = reduce(s, { type: 'question.answered', questionId: 'q1', answer: 'not now', seq: 4, at: 3_601_000, repo: '' });
     s = reduce(s, { type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 3_612_000, seq: 5, at: 3_612_000, repo: '' });
     expect(s.lines.flatMap((l) => (l.kind === 'ended' ? [[l.ms, l.waited]] : []))).toEqual([[12_000, 3_600_000]]);

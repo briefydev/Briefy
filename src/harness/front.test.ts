@@ -31,7 +31,7 @@ import { CANCELLED } from './dispatch.js';
 import { createElsewhere } from './repo-rows.js';
 import { createRegistry, type Registry } from '../tools/registry.js';
 import { defineTool } from '../tools/types.js';
-import { EMPTY_USAGE, type ChatRequest, type Provider, type Spoken } from '../providers/types.js';
+import { EMPTY_USAGE, type ChatRequest, type Launch, type OwnDoor, type Provider, type Spoken } from '../providers/types.js';
 import { offlineCandidate } from '../providers/offline.js';
 import * as providers from '../providers/index.js';
 import * as state from './front-state.js';
@@ -938,13 +938,26 @@ describe('the repo’s explicit CLI chat choice', () => {
 
   // A timer the chat's CLI set fired between lines: Esc stopped nothing, and the screen said nothing had stopped.
   /** A chat on a CLI whose turns of its own it hears, its first line answered, and its listener for those turns. */
-  const speaking = async (): Promise<ReturnType<typeof chat> & { readonly spoken: Spoken }> => {
-    const id = 'openai-api:gpt-5-nano', heard = Promise.withResolvers<Spoken>();
+  type Speaking = ReturnType<typeof chat> & { readonly spoken: Spoken; readonly owns: (id: string | null, launch?: Launch) => void; readonly own: OwnDoor; readonly hold: (until: Promise<unknown>) => void };
+  /** …with what it hears of a command its CLI began on its own (`owns`), its own door, and a way to hold its next answer. */
+  const speaking = async (): Promise<Speaking> => {
+    const id = 'openai-api:gpt-5-nano', heard = Promise.withResolvers<Spoken>(), owned = Promise.withResolvers<(id: string | null, launch?: Launch) => void>(), door = Promise.withResolvers<OwnDoor>();
+    let held: Promise<unknown> = Promise.resolve();
+    const stream: Provider['stream'] = async function* (req) { await held; yield* model([]).stream(req); };
     available([], id);
-    vi.mocked(providers.candidates).mockReturnValue([{ ...offlineCandidate(), id, open: () => ({ ...model([]), speaks: heard.resolve }) }]);
+    vi.mocked(providers.candidates).mockImplementation((_auth, ctx) => {
+      if (ctx.own !== undefined) door.resolve(ctx.own);
+      return [{ ...offlineCandidate(), id, open: () => ({ ...model([]), stream, speaks: heard.resolve, owns: owned.resolve }) }];
+    });
     const opened = chosenOn(id);
     expect((await opened.front.run('remind me at 9:55')).ok).toBe(true);
-    return { ...opened, spoken: await heard.promise };
+    return { ...opened, spoken: await heard.promise, owns: await owned.promise, own: await door.promise, hold: (until) => { held = until; } };
+  };
+  /** The newest card's question as the bus told it, and the turn it was raised in. */
+  const lastCard = (h: Speaking['h']): Extract<Stamped, { type: 'question.asked' }> => {
+    const asked = h.seen.findLast((e) => e.type === 'question.asked');
+    if (asked?.type !== 'question.asked') throw new Error('no card');
+    return asked;
   };
   it('shows a turn the chat’s CLI began on its own until it ends, stops it on Esc by its id, and waits for it to go idle', async () => {
     const { front, h, spoken } = await speaking(), stop = vi.fn(() => true);
@@ -962,6 +975,53 @@ describe('the repo’s explicit CLI chat choice', () => {
     await vi.waitFor(() => { expect(idle).toBe(true); });
     expect([front.owning(), front.cancel(undefined, own.turnId), stop.mock.calls.length]).toEqual([false, false, 1]);
     expect(h.seen.filter((e) => (e.type === 'turn.error' || e.type === 'turn.done') && e.turnId === own.turnId)).toEqual([expect.objectContaining({ type: 'turn.error', message: 'stopped' })]);
+  });
+
+  /** The card outlives `line`, a turn of the person's, and goes as the command of the CLI's own that raised it ends. */
+  const outlives = async ({ h, owns }: Speaking, line: ReturnType<Front['run']>): Promise<void> => {
+    expect((await line).ok).toBe(true);
+    expect(h.asker.pending()).toHaveLength(1);
+    owns(null);
+  };
+  it('keeps a card a command of the CLI’s own raised under its shown turn until that command ends, whatever line ends meanwhile', async () => {
+    const opened = await speaking(), { front, h, spoken, owns, own } = opened;
+    owns('cmd-1');
+    const end = spoken(() => true);
+    const shown = h.seen.findLast((e) => e.type === 'turn.started');
+    const asked = own.question?.('Take the file out?', ['yes', 'no']);
+    await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); });
+    const card = lastCard(h);
+    expect([card.turnId, 'cliOwn' in card]).toEqual([shown?.type === 'turn.started' ? shown.turnId : null, false]);
+    await outlives(opened, front.run('and the folder'));
+    // Taken down once with its command, and a late answer to it is refused.
+    expect([h.asker.pending(), h.asker.answer(card.questionId, 'yes'), (await asked)?.ok]).toEqual([[], false, false]);
+    // The chat's close waits for a turn of the CLI's own to end.
+    end({ stopped: true });
+  });
+
+  it('keeps a command of the CLI’s own to the seat it runs in: a card the other seat raises meanwhile is not its', async () => {
+    const { h, owns, own } = await speaking();
+    owns('cmd-3', 'sandbox');
+    void own.apart?.(() => true, 'yours').question?.('Push the branch?', ['yes', 'no']);
+    await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); });
+    expect('cliOwn' in lastCard(h)).toBe(false);
+    owns(null, 'sandbox');
+    expect(h.asker.pending()).toHaveLength(1);
+  });
+
+  it('marks a card a command of the CLI’s own raised while a line waits as not that line’s, and takes it down with the command', async () => {
+    const opened = await speaking(), { front, h, owns, own, hold } = opened, release = Promise.withResolvers<undefined>();
+    hold(release.promise);
+    const line = front.run('take the file out');
+    await vi.waitFor(() => { expect(h.seen.filter((e) => e.type === 'turn.started' && e.kind === 'chat')).toHaveLength(2); });
+    const waiting = h.seen.findLast((e) => e.type === 'turn.started');
+    owns('cmd-2');
+    void own.question?.('Copy the folder?', ['yes', 'no']);
+    await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); });
+    expect(lastCard(h)).toMatchObject({ turnId: waiting?.type === 'turn.started' ? waiting.turnId : null, cliOwn: true });
+    release.resolve(undefined);
+    await outlives(opened, line);
+    expect(h.asker.pending()).toEqual([]);
   });
 
   it('answers a turn the chat’s CLI began on its own in its words, or its failure, each in its own turn', async () => {

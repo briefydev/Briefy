@@ -2,7 +2,7 @@
 // it onto the checkout's last commit before the directory goes, so after a reclaim the branch names the tip the
 // worker left — even a commit made on a detached HEAD nothing had moved it to. A checkout holding work nobody committed
 // stays until the user answers the keep/delete card.
-import { WORKER } from '../core/budgets.js';
+import { DAY_MS, WORKER } from '../core/budgets.js';
 import { goalWasDropped, type EventBus } from '../core/events.js';
 import { plural, taskWord } from '../core/words.js';
 import { filesNamed } from '../core/changes.js'; import { heldFiles } from '../workers/worktree.js';
@@ -18,7 +18,6 @@ import { dropGoalFiles, dropInstallsOf, makeGoalFiles } from '../workers/scratch
 import { attempt, orThrow } from '../core/result.js';
 import { feedbackKept, feedbackOwed, SESSION_HOLD_MS } from './kept-session.js';
 
-const DAY_MS = 86_400_000;
 /** A task of such a goal that is itself finished. A task can be resumed after its goal was dropped, and the goal's
  *  row does not move when it is — so the task's own state and its own age decide, never the goal's alone (R20). */
 const FINISHED: ReadonlySet<string> = new Set(['done', 'failed', 'merged']);

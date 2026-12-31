@@ -1,11 +1,10 @@
 // Explicit product preferences only. The user runs the vendor's one sign-in; no account settings or credentials change.
-import type { Config } from '../core/config.js';
+import { MAX_PERCENT, type Config } from '../core/config.js';
 import { err, mapOk, ok, orError, type Result } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { nativeSignIn } from '../providers/native-chat.js';
 
 type Deps = { readonly config: () => Config; readonly save: (patch: Partial<Config>) => Promise<void> };
-const MAX_PERCENT = 100;
 const route = (id: string, o: { readonly enabled: boolean }): string => o.enabled ? id.replace(/^codex-thread(?=:|$)/u, 'codex-native-thread').replace(/^codex(?=:|$)/u, 'codex-native') : id.replace(/^codex-native-thread(?=:|$)/u, 'codex-thread').replace(/^codex-native(?=:|$)/u, 'codex');
 const routes = (c: Config, o: { readonly enabled: boolean }): Partial<Config> => ({
   front: c.front === null ? null : route(c.front, o), pin: route(c.pin, o),

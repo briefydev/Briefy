@@ -6,7 +6,7 @@ import { faulted } from '../core/fault.js';
 import { NATIVE_REFUSED, nativeUnread, usageUntil } from '../core/words.js';
 import { stopNativeOwner } from '../providers/native-owner.js';
 import { nativeSession } from '../providers/native-session.js';
-import { nativeLimits, nativeLimitNotice, type NativeLimits } from '../providers/native-limits.js';
+import { HEADS_UP, nativeLimitNotice, nativeLimits, type NativeLimits } from '../providers/native-limits.js';
 import { useNativeControl, type NativeControl } from '../providers/native-control.js';
 import type { AppServer } from '../providers/codex-app.js';
 import type { Config } from '../core/config.js';
@@ -14,7 +14,6 @@ import type { Shared } from './boot.js';
 import { nativeSettings } from './native-settings.js';
 
 const MS_PER_MINUTE = 60000;
-const HEADS_UP = 85;
 const FULL = 100;
 const KEEP = 'Keep going';
 const STOP = 'Stop here';

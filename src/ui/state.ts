@@ -92,7 +92,7 @@ export type Question = {
   /** The front's call the card asks leave for (task row 100): that call's row says it waits on you. */
   readonly callId?: string;
   /** The chat's turn it was raised in, within its repo; absent on a card no turn raised, and from an older daemon. */
-  readonly turnId?: string;
+  readonly turnId?: string; /** Raised by a command the chat's CLI began on its own while a line of yours waits: not that line's. */ readonly cliOwn?: true;
 };
 
 /** The card on screen and whether your keys are its yet (`engine/card-ready.ts`): `drawn` once the terminal has shown it,
@@ -475,10 +475,10 @@ const reduceTool = (s: Screen, e: Extract<Rest, { type: 'tool.called' | 'tool.re
 };
 
 /** What a card says beside its text: a secret's mask, what each answer costs, and what each makes true. */
-const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'several' | 'secret' | 'here' | 'consequences' | 'outcomes'> => ({
+const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'several' | 'secret' | 'here' | 'consequences' | 'outcomes' | 'cliOwn'> => ({
   ...(e.several === true ? { several: true } : {}), ...(e.goalId === undefined || e.goalId === '' ? {} : { goalId: e.goalId }), ...(e.secret === true ? { secret: true } : {}), ...(e.here === true ? { here: true } : {}),
   ...(e.consequences === undefined ? {} : { consequences: e.consequences }),
-  ...(e.outcomes === undefined ? {} : { outcomes: e.outcomes }),
+  ...(e.outcomes === undefined ? {} : { outcomes: e.outcomes }), ...(e.cliOwn === true ? { cliOwn: true } : {}),
 });
 
 /** A question is a card kept until it is answered; answered, it closes — no `answered always` orphan (UITodo C). */

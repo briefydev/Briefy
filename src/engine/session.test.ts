@@ -111,6 +111,8 @@ describe('session.event across repos', () => {
   it('gives back the chat’s own card about a folder with no window yet, on a reconnect after its turn ended', () => {
     const card = questionOf({ questionId: 'q1', text: 'set up git?', options: ['y', 'n'], repo: '/w/new', callId: 'c1', turnId: 't1' });
     expect(card.turnId).toBe('t1');
+    // A card a command of the CLI's own raised says so after a reconnect too.
+    expect([card.cliOwn, questionOf({ questionId: 'q2', text: 'copy it?', options: ['y', 'n'], turnId: 't1', cliOwn: true }).cliOwn]).toEqual([undefined, true]);
     const tail = [
       { type: 'tool.called' as const, turnId: 't1', callId: 'c1', name: 'delegate', input: {}, seq: 1, at: 1, repo: '/w/checker' },
       { type: 'turn.started' as const, turnId: 't2', kind: 'chat' as const, input: 'and then?', seq: 2, at: 2, repo: '/w/checker' },

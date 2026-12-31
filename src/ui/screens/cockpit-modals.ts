@@ -11,6 +11,7 @@
 import { workLabel } from '../../core/goal.js';
 import { seenText } from '../../core/seen-text.js';
 import { usageModal } from './usage-card.js';
+import { CLI_OWN_ASKS } from '../../core/words.js';
 import { runsNoWorker } from '../../workers/adapter.js';
 import { spawns } from '../../harness/roles.js';
 import { DIAL_SAID, PROFILES } from '../../harness/modes.js';
@@ -258,8 +259,10 @@ const moreOf = (f: FrameInput): string => {
  *  scrolled: under the command at every scroll. */
 const aboutOf = (q: Question, room: number, o: { readonly whole: boolean }): { readonly about: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[] } => {
   const shadow = q.shadow === undefined ? [] : about(q.shadow, { room, ink: 'overlay1' }), change = changeOf(q.input, room, o);
-  if (q.detail !== undefined) return { about: [...about(q.detail.run, { room }), ...change], under: [...(q.detail.why === undefined ? [] : about(q.detail.why, { room, ink: 'overlay1' })), ...shadow] };
-  return { about: [...(oneSentence(q.text, room) ? [] : about(q.text, { room })), ...change], under: shadow };
+  // Who asks, above what is asked, where a line of yours waits that the card is not from.
+  const asker = q.cliOwn === true ? about(CLI_OWN_ASKS, { room, ink: 'overlay1' }) : [];
+  if (q.detail !== undefined) return { about: [...asker, ...about(q.detail.run, { room }), ...change], under: [...(q.detail.why === undefined ? [] : about(q.detail.why, { room, ink: 'overlay1' })), ...shadow] };
+  return { about: [...asker, ...(oneSentence(q.text, room) ? [] : about(q.text, { room })), ...change], under: shadow };
 };
 
 /** **The change itself, on the card that asks leave for it** (the walk, 2026-12-08: manual mode asked "change
