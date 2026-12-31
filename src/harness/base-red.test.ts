@@ -1,8 +1,8 @@
 // Was a refused check red before the task began? Asked of a real repo: the commit the task started from is checked out and
 // the same check runs there.
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ok } from '../core/result.js';
 import { fixtureRepo, gitSync } from '../workers/fixture.js';
 import { baseRedOn, type Runs } from './base-red.js';
@@ -11,19 +11,27 @@ import type { Check } from './verify.js';
 
 const red = (evidence: string, more: Partial<Check> = {}): Check => ({ name: 'test', ok: false, evidence, ...more });
 const run = (...cases: readonly string[]): string => `${cases.map((c) => ` FAIL  ${c}`).join('\n')}\n Test Files  1 failed (1)\n      Tests  ${String(cases.length)} failed | 2 passed (${String(cases.length + 2)})`;
-/** A task one commit past its base, whose `test` is declared; `says` answers each run made on the base. */
-const taskPast = async (changed: string, says: (dir: string) => Check, mustPass: readonly string[] = []): Promise<{ readonly repo: string; readonly ask: (check: Check) => ReturnType<ReturnType<typeof baseRedOn>>; readonly ran: string[] }> => {
-  const h = bootHarness(), repo = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'npx vitest run' }] }), 'a.ts': 'one\n' }, 'the start');
+type Asking = { readonly repo: string; readonly ask: (check: Check) => ReturnType<ReturnType<typeof baseRedOn>>; readonly ran: string[] };
+/** A task one commit past its base `start`, that commit writing `changed`; `says` answers each run made on the base. */
+const taskOn = async (o: { readonly start: Readonly<Record<string, string>>; readonly changed: Readonly<Record<string, string>>; readonly mustPass?: readonly string[] }, says: (dir: string) => Check): Promise<Asking> => {
+  const h = bootHarness(), repo = await fixtureRepo(o.start, 'the start');
   const base = gitSync(repo, ['rev-parse', 'HEAD']).trim();
-  writeFileSync(join(repo, changed), 'two\n');
+  for (const [path, body] of Object.entries(o.changed)) {
+    mkdirSync(join(repo, path, '..'), { recursive: true });
+    writeFileSync(join(repo, path), body);
+  }
   gitSync(repo, ['add', '-A']);
   gitSync(repo, ['commit', '-q', '-m', 'the change']);
-  h.store.addTaskFrom({ kind: 'delegated', ref: 't1' }, 'make the test pass\nDone when: test', 'implement', { mustPass });
+  h.store.addTaskFrom({ kind: 'delegated', ref: 't1' }, 'make the test pass\nDone when: test', 'implement', { mustPass: o.mustPass ?? [] });
   h.store.updateTask('1', { worktree: repo, base, repo });
   const ran: string[] = [];
   const runs: Runs = (dir) => ok((c) => { ran.push(c.run); return Promise.resolve(says(dir)); });
   return { repo, ask: (check) => baseRedOn(h.store, runs)('1', [check]), ran };
 };
+const declaring = (run: string): string => JSON.stringify({ checks: [{ name: 'test', run }] });
+/** A task one commit past its base, whose `test` is declared there. */
+const taskPast = (changed: string, says: (dir: string) => Check, mustPass: readonly string[] = []): Promise<Asking> =>
+  taskOn({ start: { '.briefy.json': declaring('npx vitest run'), 'a.ts': 'one\n' }, changed: { [changed]: 'two\n' }, mustPass }, says);
 const FAILS = run('a.test.ts > adds');
 
 /** How many of the red cases were red there too: none where the base's run does not show it. */
@@ -79,5 +87,35 @@ describe('the starting commit', () => {
     const t = await taskPast('a.test.ts', () => red(FAILS));
     expect((await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).red).toEqual([]);
     expect(t.ran).toEqual([]);
+  });
+});
+
+// A check the task's branch declares itself, as `/checks` adds one: asked of the starting commit with the branch's command.
+describe('a check the task declared itself', () => {
+  const declared = (changed: Readonly<Record<string, string>>, says: (dir: string) => Check, run = 'npx vitest run'): Promise<Asking> =>
+    taskOn({ start: { 'a.ts': 'one\n', 'a.test.ts': 'red\n' }, changed: { ...changed, '.briefy.json': declaring(run) } }, says);
+  const failing = red(FAILS, { failing: ['a.test.ts'] });
+
+  it('is run on the starting commit with the branch’s command, and a red the same there is set apart', async () => {
+    const t = await declared({}, () => red(FAILS));
+    expect(await t.ask(failing)).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }] });
+    expect(t.ran).toEqual(["npx vitest run 'a.test.ts'"]);
+  });
+
+  it('green on the starting commit, the red is the task’s', async () => {
+    const t = await declared({}, () => ({ name: 'test', ok: true, evidence: 'Tests  3 passed (3)' }));
+    expect((await t.ask(failing)).red).toEqual([]);
+  });
+
+  it('whose failing test file the task changed is the task’s, and nothing is run', async () => {
+    const t = await declared({ 'a.test.ts': 'changed\n' }, () => red(FAILS));
+    expect([(await t.ask(failing)).red, t.ran]).toEqual([[], []]);
+  });
+
+  it('that needs a file only the branch has fails otherwise on the starting commit, and stays the task’s', async () => {
+    const script = join('scripts', 'ci.sh');
+    const t = await declared({ [script]: 'npx vitest run\n' }, (dir) => red(existsSync(join(dir, script)) ? FAILS : `sh: ${script}: No such file or directory`), `sh ${script}`);
+    expect((await t.ask(red(FAILS))).red).toEqual([]);
+    expect(t.ran).toEqual([`sh ${script}`]);
   });
 });

@@ -10,6 +10,7 @@ import * as gitOutput from '../core/git-output.js';
 import { goalIn, taskIn, taskRows, type Store } from '../memory/store.js';
 import type { TaskPatch } from '../memory/store-tasks.js';
 import { DECLARATION, declarationText } from './checks.js';
+import { OWN_REFUSED } from './verify.js';
 import { createDisposition, disposeOf, unfinishedOf, type DispositionInput, type DispositionOptions } from './disposition.js';
 import { filedTask, freshStore, markCutOff, recordedHarness, recording, settled } from './fixture.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
@@ -737,6 +738,16 @@ describe('a verdict no check ran', () => {
     h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
     h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'still red, as before: 4 tests already failing on main — the verifier: red on the base too', onBase: { tests: 4, branch: 'main' } });
     await heldSaying({ h, id, cwd }, `not taken — still red, as before: 4 tests already failing on main — /merge ${id} checks it again and lands it if green, /drop ${id} discards it`);
+    expect(merged).toEqual([]);
+  });
+
+  // `/checks` declared a check that was red on main before it: the file is kept for the user, never merged by itself.
+  it('holds a task whose own check was already red on the base, said still red, as before', async () => {
+    const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(h, 'declare the checks this repo runs', { state: 'done', branch: 'briefy/task-own', adapter: 'codex', model: 'm1' });
+    h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: OWN_REFUSED, ok: false, evidence: 'test: 1 failed', rule: '' }] });
+    h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'still red, as before: 1 test already failing on main — the verifier: test failed the same way before this task began', onBase: { tests: 1, branch: 'main' } });
+    await heldSaying({ h, id, cwd }, `not taken — still red, as before: 1 test already failing on main — yours to /merge ${id} or /drop ${id}`);
     expect(merged).toEqual([]);
   });
 });

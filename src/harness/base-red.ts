@@ -8,7 +8,7 @@ import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { reachingAs } from '../workers/check-door.js';
 import { loadedRunOf, unclocked } from './check-words.js';
-import { taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
+import { declaredChecks, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
 import { failedCasesOf, withFiles } from './red-alone.js';
 import { git } from './results.js';
@@ -56,17 +56,17 @@ const landsOn = (store: Pick<Store, 'goal'>, row: TaskRow): string => {
 };
 
 type Asked = { readonly check: Check; readonly run: DeclaredCheck };
-/** The refused checks worth a run on the base, on their failing files alone; none the task was filed to turn green (`mustPass`) or whose failing file is its own. */
+/** The refused checks worth a run on the base, on their failing files alone; none the task was filed to turn green (`mustPass`) or whose failing file is its own. One the branch declares itself runs on the base all the same. */
 const askable = async (row: TaskRow, red: readonly Check[]): Promise<{ readonly cwd: string; readonly base: string; readonly asked: readonly Asked[] } | null> => {
   const cwd = row.worktree ?? '', from = row.base ?? '';
   if (cwd === '' || from === '') return null;
   const lease = { worktree: { path: cwd, base: from } };
-  const [base, declared] = [await taskDiffBase(lease, row), await taskChecks(lease, row)];
+  const [base, declared, branch] = [await taskDiffBase(lease, row), await taskChecks(lease, row), await declaredChecks(cwd, 'HEAD')];
   const changed = base.ok ? await git(cwd, ['diff', '--name-only', '-z', `${base.value}..HEAD`]) : base;
   if (!base.ok || !declared.ok || !changed.ok) return null;
   const own = new Set(changed.value.split('\0'));
   const asked = red.flatMap((check) => {
-    const run = declared.value.checks.find((d) => d.name === check.name), files = filesOf(check);
+    const run = [...declared.value.checks, ...branch.checks].find((d) => d.name === check.name), files = filesOf(check);
     return run === undefined || row.mustPass?.includes(run.name) === true || files.some((f) => own.has(f)) ? [] : [{ check, run: files.length === 0 ? run : { ...run, run: withFiles(run.run, files) } }];
   });
   return asked.length === 0 ? null : { cwd, base: base.value, asked };
