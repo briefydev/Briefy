@@ -14,7 +14,7 @@ import { answersChoice, calledOf, chooseFront, cliChoice, cliInstallation, listC
 import { onSandboxed, refitOnKeys, stopPlanChat } from './front-refit.js';
 import { asYouIn, candidates, keyGate, keysIn, legacyCandidates, loginsBehind, type Candidate, type CandidateContext } from '../providers/index.js';
 import { acpInstallation } from '../providers/acp.js';
-import type { Billing, Launch } from '../providers/types.js';
+import type { Launch } from '../providers/types.js';
 import type { ToolContext } from '../tools/types.js'; import { onOwnDial } from '../tools/own.js';
 import { ownAnswer } from './ask.js';
 import type { Once } from './answerer.js';
@@ -30,7 +30,7 @@ import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
 import { asideFor, chatOn, meterFor, managed, managedDoor, modelTurn, moved, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
-import { EVENT_PREFIX, workInBrief } from './front-state.js';
+import { EVENT_PREFIX, sentLine, turnKey, turnRef, workInBrief, type FrontOption } from './front-state.js';
 import { createTold } from './front-told.js';
 import { createWake, shownNews, standsOf, type SaidNews } from './front-wake.js'; import { goalShut } from './goal-waits.js';
 import { planShut } from './front-offline.js';
@@ -41,22 +41,13 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { chatAnswers, cutAmong, handedOut, type AskChat } from './front-follow.js';
 import { frontRequestAnswer, frontRequestValue } from './front-request.js';
 import { log } from '../core/log.js'; import { steering, type Steer } from './front-steer.js'; import { pictured } from './front-images.js'; import { showing } from '../providers/picture.js';
-import { local, saidIn, answeredHere, doorOf } from './front-local.js';
+import { local, saidIn, answeredHere, doorOf, cliTurn, type CliTurn } from './front-local.js';
 import { chatStart } from './chat-start.js';
 import { planChatChoice } from './choices.js';
 import type { FrontOptions } from './front-options.js'; import { CUT_OFF, cutBy, whyCut } from '../core/cut-off.js'; import { laterId } from '../memory/store-later.js';
 import { endTurn } from './turn-scratch.js';
 
 export type { FrontOptions } from './front-options.js';
-
-/** The key a front turn's cards are raised under, so the turn's end takes them down (`ask.ts withdraw`). */
-const turnKey = (turnId: string): string => `turn:${turnId}`;
-/** The line a person sent, keyed by its request's own id (`delegated.ts Said.line`): turn ids start again at every boot
- *  and in every front. With no request, this front's own run and the turn. A news turn's line is '', and files none. */
-const turnRef = (run: string, request: RequestIdentity | undefined, turn: string): string => request?.ref ?? `${run}:${turn}`;
-const sentLine = (run: string, request: RequestIdentity | undefined, turn: string, text: string): { readonly line?: { readonly id: string; readonly text: string } } => (text === '' ? {} : { line: { id: turnRef(run, request, turn), text } });
-
-type FrontOption = { readonly id: string; readonly model: string; readonly mark: string; readonly short: string; readonly quota: Billing; readonly priced: boolean; readonly selected: boolean };
 
 export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 'traced' | 'fromPhone' | 'shared' | 'started' | 'ranSandboxed' | 'sharedRun' | 'restsOn' | 'ownContext' | 'terminalOf'> & {
   readonly candidate: string;
@@ -89,6 +80,8 @@ export type Front = FrontTools & Pick<Taken, 'again'> & Pick<OwnWork, 'heard' | 
    *  What a drop waits on before `close` (`repos.ts`): the folder can become a repo inside this front's own turn, which
    *  closing at once would cut off. Shutdown does not wait: `close` alone is immediate. */
   readonly idle: () => Promise<void>;
+  /** A turn the chat's CLI began on its own is open (`front-local.ts cliTurn`). */
+  readonly owning: () => boolean;
   /** The lines waiting for the conversation's turn (`front-lane.ts waiting`). */
   readonly waiting: () => readonly WaitingLine[];
   /** Choose (or clear, with '') the model for one role, for this repo (16.5b). The front is chosen by `select`. */
@@ -139,6 +132,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let turnId = 't0';
   // **Whose turn this is**: the gate tells an act the person's line named from one the model thought of on the news.
   let turnKind: TurnKind = 'chat';
+  // The turns the chat's CLI began on its own, open now, by id.
+  const cliTurns = new Map<string, CliTurn>();
   let turnLine = '';
   // …and where it was typed: the model's own acts on a phone's turn run through the phone's commands alone.
   let turnDoor: Door = 'here';
@@ -194,7 +189,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const choice = startingFront(available(), exact() ? (o.roles().front ?? null) : preferred(), { keepChat: keepChat(), planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) });
   if (!choice) return err('no front available: no API key, no plan login (R22)');
   const session: Session = { o, candidate: choice.candidate, provider: chatOn(o, choice.candidate), prefix: opened.of('sandbox').text, specs: [], dispatcher, history: [], hidden: { count: 0 }, recent: [], carry: null, inbox: [],
-    spoke: (words) => { void local(o, `t${String(n += 1)}`, { kind: 'event', input: `${EVENT_PREFIX}the chat spoke`, answer: () => words }); } };
+    spoke: cliTurn(o, () => `t${String(n += 1)}`, cliTurns) };
   readied(session);
   // What this folder's front said before this boot: its first turn opens on the newest of it (task row 52).
   resumed(session);
@@ -349,9 +344,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       gone: (said) => { const at = `${turnLine}\n`.lastIndexOf(`\n${said}\n`); if (at >= 0) turnLine = turnLine.slice(0, at) + turnLine.slice(at + 1 + said.length); },
     }),
     cancel: (why, only) => {
-      // Esc reaches a `+` line too; a move (`/clear`, the folder grown into a repo) never stops the line that grew it.
+      // Esc reaches a `+` line too, and a turn the CLI began on its own (never its timer); a move (`/clear`, the folder grown into a repo) never stops the line that grew it.
       const boxed = typeof why === 'object' ? 0 : boxes.stop(only);
-      if (inFlight === null || (only !== undefined && only !== turnId)) return boxed > 0;
+      if (inFlight === null || (only !== undefined && only !== turnId)) return (only !== undefined && cliTurns.get(only)?.stop() === true) || boxed > 0;
       handed.drop();
       inFlight.abort(why);
       return true;
@@ -393,7 +388,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // not answer is kept and said in its CLI's words, with a sign-in offered only where the CLI whose own row signs in with
     // the same command says, asked then, that it is signed out: a model its plan refuses is no sign-in.
     select: async (id, opts) => { if (opts?.queued === true) return answersChoice(selection, id) ?? lane.run(() => front.select(id)); await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
-    idle: () => Promise.all([lane.drained(), actions.drained()]).then(() => undefined),
+    idle: () => Promise.all([lane.drained(), actions.drained(), ...[...cliTurns.values()].map((t) => t.done)]).then(() => undefined),
+    owning: () => cliTurns.size > 0,
     waiting: lane.waiting,
     close: async () => {
       closed = true;
@@ -405,9 +401,10 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       toolStop?.abort();
       await shells.close();
       unheld(); seated.off(); unkeyed(); unshut(); handed.stop();
-      // A line still waiting its turn starts now, sees the stop, and says so: before the store closes, not after it.
+      // A waiting line starts, sees the stop and says so, and a turn of the CLI's own ends: both before the store closes.
       await lane.drained();
       await session.provider.close();
+      await Promise.all([...cliTurns.values()].map((t) => t.done));
     },
   };
   return ok(front);

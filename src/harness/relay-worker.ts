@@ -10,7 +10,7 @@ import { parseRelayPath, WIRE_HEADER, wireOf } from '../core/relay.js';
 import { createRelayCore, type RelayCore } from './relay-core.js';
 import { ERASE, erasedId } from './relay-erase.js';
 import { PASS_HEADER, passRefusal } from './relay-pass.js';
-import { claimFor, fromDaemon, handleRelay, knockOf, toDaemon, type Claim, type RelayRequest, type RelayResponse } from './relay-http.js';
+import { claimFor, fromDaemon, handleRelay, knockOf, NOT_FOUND, toDaemon, UNAUTHORIZED, type Claim, type RelayRequest, type RelayResponse } from './relay-http.js';
 
 /** The little of the Workers runtime this file touches, declared here rather than pulled in as a dependency (R3). */
 type Socket = { readonly send: (message: string) => void; readonly close: (code?: number) => void };
@@ -29,8 +29,6 @@ export type RelayEnv = { readonly RELAY: ObjectNamespace; readonly PASS_KEY?: st
 declare const WebSocketPair: new () => Readonly<Record<0 | 1, Socket>>;
 declare const WebSocketRequestResponsePair: new (request: string, response: string) => unknown;
 
-const NOT_FOUND = 404;
-const UNAUTHORIZED = 401;
 const PAYMENT_REQUIRED = 402;
 const SWITCHING = 101;
 const DAEMON = 'daemon';

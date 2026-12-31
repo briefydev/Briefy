@@ -59,7 +59,7 @@ export type Check = RefusedHosts & { readonly name: string; readonly ok: boolean
  *  where the task added none. */
 export type Verification = { readonly passed: boolean; readonly checks: readonly Check[]; readonly own?: readonly Check[]; readonly ungated?: true; readonly timedOut?: true };
 
-const WARNING = 'warning: ';
+export const WARNING = 'warning: ';
 /** A check that never fails the round — the report's paperwork, against the work the branch holds: `fault` is what
  *  the report got wrong, or null, and `fine` what it got right. */
 const warned = (name: string, fault: string | null, fine: string): Check => (fault === null ? { name, ok: true, evidence: fine } : { name, ok: true, warning: true, evidence: `${WARNING}${fault}` });

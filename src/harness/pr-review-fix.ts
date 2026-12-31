@@ -23,10 +23,9 @@ import { everyPage } from './issues.js';
 import { git } from './results.js';
 import { pushChecked } from '../workers/landed-secrets.js';
 import { mayBriefy } from './own-delivery.js';
-import { sayPr } from './pr-open.js';
+import { sayPr, SHORT } from './pr-open.js';
 
 const MENTION = /@briefy\s+fix\b/iu;
-const SHORT = 8;
 const COMMENTS_CHARS = 6000, ASK_CHARS = 600;
 const START = 'start', LEAVE = 'leave it';
 

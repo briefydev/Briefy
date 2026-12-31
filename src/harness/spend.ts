@@ -190,7 +190,7 @@ export const taskUsage = (store: Store, id: string): UsageRead => {
   return row.ok && row.value !== null && row.value.room !== '' ? { ...usage.value, driven: true } : usage.value;
 };
 
-const USD_DECIMALS = 2;
+export const USD_DECIMALS = 2;
 
 /** **The accounting day's first millisecond**: the last 24 hours. One boundary for every reading of the day — the
  *  dollars the gate holds, the token line, and the usage line `/status` says — so their totals reconcile. */

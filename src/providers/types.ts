@@ -281,6 +281,10 @@ type ToolMode = 'dispatch' | 'managed' | 'none';
  *  `cost`: its price in dollars on `model`, null where nobody knows it. */
 export type Billed = { readonly path?: string; readonly cost: (usage: Usage, model?: string) => number | null };
 
+/** How a turn its CLI began on its own ended: its words ('' for none), why it failed, or that a stop ended it. */
+export type OwnEnd = { readonly words: string } | { readonly failed: string } | { readonly stopped: true };
+/** A turn its CLI began on its own, opened: `stop` stops it, false where it is over; the answer hears how it ended. */
+export type Spoken = (stop: () => boolean) => (end: OwnEnd) => void;
 export type Provider = {
   readonly id: ProviderId;
   readonly toolMode: ToolMode;
@@ -349,8 +353,9 @@ export type Provider = {
   /** **The path's own guess at your next line** (task row 96), where its vendor makes one after a turn: who hears it.
    *  It comes after the turn's `done`, so it never holds the turn up. */
   readonly hears?: (listener: (line: string) => void) => void;
-  /** **What the model says when no line asked** — a command it left running has ended: the words of that turn, whole. */
-  readonly speaks?: (listener: (words: string) => void) => void;
+  /** **A turn the model's CLI began when no line asked** — a timer it set fired, a command it left running ended. The
+   *  listener opens it, given its own stop, and answers how it ends to the function it gives back, once. */
+  readonly speaks?: (listener: Spoken) => void;
   /** **The conversation its CLI saved**, on a path opened to save one (`OpenedOn`): `named` hears its id as a turn first
    *  says it, and again with the CLI's running totals once a turn is counted; `kept` is what became of the one it was opened on, absent where it was opened on none: `new` where it is said to have been opened on none, `gone` only where the
    *  CLI itself says it has it no longer, `failed` where the CLI did not start for any other reason. */

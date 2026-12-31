@@ -7,7 +7,7 @@ type Summary = {
   readonly max: number;
 };
 
-const P50 = 0.5;
+export const P50 = 0.5;
 const P95 = 0.95;
 
 export const percentile = (sorted: readonly number[], p: number): number => {

@@ -2,9 +2,8 @@
 // output) is checked in that app when it reports: the daemon drives a goal there, the brief as a test. The worker's
 // launch is what starts the check, never the brief's words. A failed finding is a warning, never a refusal (D9).
 import type { DeviceGoals } from '../device/goals.js';
-import type { Check } from './verify.js';
+import { WARNING, type Check } from './verify.js';
 
-const WARNING = 'warning: ';
 
 const said = (fault: string, name = 'device'): Check => ({ name, ok: true, warning: true, evidence: `${WARNING}${fault}` });
 

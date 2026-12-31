@@ -7,7 +7,8 @@ import type { Channel } from '../core/channel.js';
 import { commandsListed } from '../core/cli-commands.js';
 import { fields } from '../core/json.js';
 import { TAKES_NONE, takesMode } from './claude-controls.js';
-import { lazyClaudeQuery, matchesTurn, metadata, STEERS, type ClaudeQuery } from './claude-protocol.js';
+import { lazyClaudeQuery, metadata, type ClaudeQuery } from './claude-protocol.js';
+import { matchesTurn, STEERS } from './claude-unasked.js';
 
 let sdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | undefined;
 export const loadClaudeSdk = (): NonNullable<typeof sdk> => sdk ??= import('@anthropic-ai/claude-agent-sdk');

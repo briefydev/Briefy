@@ -14,19 +14,18 @@ import { lstat, mkdir, open, realpath, rename, rm, stat, utimes, type FileHandle
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { featureOff, FILES_OFF } from '../core/config.js';
 import type { KeptFacts, KeptFile } from '../core/events.js';
-import { paths } from '../core/paths.js';
+import { OWNER_ONLY, paths } from '../core/paths.js';
 import type { DeclaredKeep } from '../core/prefer.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { inSeries } from '../core/series.js';
 import { oneAtATime } from '../core/serialize.js';
-import { fileSize, keptMiss } from '../core/words.js';
+import { fileSize, KB, keptMiss } from '../core/words.js';
 import type { DeclaredCheck } from './checks.js';
 import { codeOf } from './preview.js';
 import { declaresMeasures, factsOf, measurable, measuresFit, missesOf, SHEET, sheetOf, type Probe } from './kept-facts.js';
 import type { Check } from './verify.js';
 import { within } from '../core/files.js';
 
-const KB = 1024;
 const GB = KB * KB * KB;
 /** The most one kept file may weigh. A guess, not a measurement: an hour of 1080p video at a delivery bitrate is 3 to
  *  4 GB, and a file past this is more likely a mistake in the build than a deliverable. */
@@ -39,7 +38,6 @@ const PARTS = 'parts';
 /** How much of a file is read, hashed and written at a time. */
 const CHUNK_BYTES = KB * KB;
 /** A stored file and its parts are the owner's alone. */
-const OWNER_ONLY = 0o600;
 
 /** A path as the declaration wrote it, or why it cannot name a file of the checkout. */
 const named = (path: string): Result<string, string> => {

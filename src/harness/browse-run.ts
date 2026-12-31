@@ -5,11 +5,10 @@
 import { connect } from 'node:net';
 import type { Goals } from '../browser/goals.js';
 import { replaySaid, type Replayed } from '../browser/replay.js';
-import type { Check } from './verify.js';
+import { WARNING, type Check } from './verify.js';
 
 const LOOPBACK = '127.0.0.1';
 const PROBE_MS = 1500;
-const WARNING = 'warning: ';
 
 /** Whether something answers on the port right now: one connect, `PROBE_MS` at most. */
 export const serving = (port: number): Promise<boolean> =>

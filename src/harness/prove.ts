@@ -46,7 +46,7 @@ const MOST = 5;
 const TOKENS = 8000;
 const FILE_CHARS = 12_000;
 const SHORT = 8;
-const TAIL = 600;
+export const TAIL = 600;
 
 const SCRATCH = 'Return the test source and command as JSON. Briefy saves and runs those tests in an isolated writable scratch checkout and returns the source and result as evidence. Do not write into the reviewed checkout or execute commands yourself.';
 const RUNNER = "Use the repo's own test runner where it has one (its checks and package.json are below); with none, a small script that exits non-zero while the defect is there. `file` is a NEW path in the repo, never an existing file; `run` is the shell command, from the repo root, that runs only that test.";

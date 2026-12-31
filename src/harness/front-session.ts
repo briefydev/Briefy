@@ -19,7 +19,7 @@ import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
 import { causeIn } from '../core/fault.js';
 import { heardBack, heldFault, KEYS, onPlan, spentHold } from '../providers/keys.js';
-import { refusing, type ChatMessage, type Dispatch, type Effort, type Image, type Launch, type ManagedTool, type Provider, type SaidLine } from '../providers/types.js';
+import { refusing, type ChatMessage, type Dispatch, type Effort, type Image, type Launch, type ManagedTool, type Provider, type SaidLine, type Spoken } from '../providers/types.js';
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
 import type { Once } from './answerer.js';
@@ -64,8 +64,8 @@ const mostReserved = (_start: unknown, most: number): number => most;
 
 export type Session = {
   readonly o: SessionDeps;
-  /** Hears what the model says when no line asked (`Provider.speaks`). */
-  readonly spoke?: (words: string) => void;
+  /** Opens a turn the model's CLI began when no line asked (`Provider.speaks`). */
+  readonly spoke?: Spoken;
   candidate: Candidate;
   provider: Provider;
   /** Built again when the folder grows into a repo (`front.ts refit`). */
@@ -145,7 +145,7 @@ export const readied = (s: Session): void => {
   s.provider.hears?.((line) => { guessed(s, line); });
   const by = s.candidate.saves;
   if (by !== undefined) s.provider.saved?.named((id, totals, of) => { s.o.bus.emit({ type: 'front.saved', by, id, ...(totals === undefined ? {} : { totals }), ...of }); });
-  s.provider.speaks?.((words) => { s.spoke?.(words); });
+  s.provider.speaks?.((stop) => s.spoke?.(stop) ?? (() => undefined));
 };
 
 /** The effort chosen here, as near as the chat's model offers one (`levelFor`), else `KEY_EFFORT` on a model Briefy calls

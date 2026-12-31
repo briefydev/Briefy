@@ -13,7 +13,7 @@ import { outOfTheWay, removeBehind, removeWhere } from './left-behind.js';
 import type { Jail } from './jail.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 
-const PRIVATE = 0o700;
+export const PRIVATE = 0o700;
 const KEY_CHARS = 16;
 /** The folder of what sandboxed builds install, in the Maven repository they share. */
 const INSTALLED = 'installed';

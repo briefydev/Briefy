@@ -14,7 +14,7 @@ import { costUsd } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
 import { modelSaid, roleRunsSaid, type RoleRow } from './roles.js';
 import { workerFaces } from '../providers/index.js';
-import { dayStart, dayTokens, spentToday, usageOf } from './spend.js';
+import { dayStart, dayTokens, spentToday, usageOf, USD_DECIMALS } from './spend.js';
 import { NOT_A_REPO } from './booted.js';
 import { usageLines } from './spend-usage.js';
 import type { Front, FrontOptions } from './front.js';
@@ -26,7 +26,6 @@ import { keepSetting } from '../core/config.js';
 import { EVERY } from '../core/setting.js';
 import { err, ok, type Result } from '../core/result.js';
 
-const USD_DECIMALS = 2;
 const PER_MILLION = 1_000_000;
 
 /** Every line below reads the same rows the same way, and a store that cannot answer says so in its own words. */

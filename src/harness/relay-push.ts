@@ -28,7 +28,7 @@ const MAX_TICKETS = 8;
 /** The card's first line, as a Lock Screen shows it. */
 const HEADLINE_CHARS = 160;
 /** APNs takes a collapse id of at most 64 bytes. */
-const COLLAPSE_CHARS = 64;
+export const COLLAPSE_CHARS = 64;
 
 type Asked = Extract<Stamped, { type: 'question.asked' }>;
 

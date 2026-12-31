@@ -16,7 +16,7 @@ import { parseWorkerOutput } from '../workers/report.js';
 import { cardId, type Asker } from './ask.js';
 import { addDeclaredCheck } from './checks.js';
 import type { Gh } from './gh.js';
-import { prSnapshot, sayPr, sayPrState } from './pr-open.js';
+import { prSnapshot, sayPr, sayPrState, SHORT } from './pr-open.js';
 import { cutHolds } from './merge-wait.js';
 import { failureOf, type PrAct } from './pr-decide.js';
 import { logTail, OWN_MARK, restOf, type PrSaid } from './pr-read.js';
@@ -59,7 +59,6 @@ const priorFixes = (pr: PrRow): readonly { readonly id: string; readonly before:
     return match === null ? [] : [{ id: match[1] ?? '', before: match[2] ?? '', sha: match[3] ?? '' }];
   });
 
-const SHORT = 8;
 const SAID_CHARS = 6_000; // of one comment; past it the fix is told how to read the rest
 /** How the fix names a command that reproduces a red check, in its report's lessons. The command is read by what it
  *  starts with — a backquote, another mark, or only a blank — never by a blank traded back and forth (row 41): a

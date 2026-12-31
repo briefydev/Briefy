@@ -13,7 +13,7 @@ export const plural = (n: number, one: string): string => `${String(n)} ${one}${
 export const saidOnce = (said: readonly { readonly of: string; readonly what: string }[]): readonly { readonly what: string; readonly of: readonly string[] }[] =>
   [...Map.groupBy(said, (s) => s.what)].map(([what, all]) => ({ what, of: [...new Set(all.map((s) => s.of))] }));
 
-const KB = 1024;
+export const KB = 1024;
 const BYTES_PER_MB = KB * KB;
 const MB_DIGITS = 1;
 

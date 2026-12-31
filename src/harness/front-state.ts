@@ -10,6 +10,7 @@ import { CHECKOUT_UNREAD, FRONT_ONLY, taskWord } from '../core/words.js';
 import { taskIn, taskRows, type TaskRow } from '../memory/store.js';
 import { liveText, stateSaid, type Runs } from '../tools/board.js';
 import type { FrontOptions } from './front.js';
+import type { Billing } from '../providers/types.js';
 import { creditTold } from './credit.js';
 import { clip } from './landing.js';
 import { notesChanged, rulesChanged } from './prefix-segments.js';
@@ -136,3 +137,11 @@ export const stateNow = async (o: Facts, context?: TabContext | null, news: read
 /** The message the model is sent: the state, a blank line, then the line as typed. Only the model ever sees the
  *  first half — the transcript keeps the line, and the history the next turn is built on keeps the line. */
 export const withState = (state: string, input: string): string => `${state}\n\n${input}`;
+
+/** The line a person sent, keyed by its request's own id (`delegated.ts Said.line`): turn ids start again at every boot
+ *  and in every front. With no request, this front's own run and the turn. A news turn's line is '', and files none. */
+export const turnRef = (run: string, request: { readonly ref: string } | undefined, turn: string): string => request?.ref ?? `${run}:${turn}`;
+export const sentLine = (run: string, request: { readonly ref: string } | undefined, turn: string, text: string): { readonly line?: { readonly id: string; readonly text: string } } => (text === '' ? {} : { line: { id: turnRef(run, request, turn), text } });
+/** The key a front turn's cards are raised under, so the turn's end takes them down (`ask.ts withdraw`). */
+export const turnKey = (turnId: string): string => `turn:${turnId}`;
+export type FrontOption = { readonly id: string; readonly model: string; readonly mark: string; readonly short: string; readonly quota: Billing; readonly priced: boolean; readonly selected: boolean };

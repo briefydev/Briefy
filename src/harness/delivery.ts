@@ -8,7 +8,7 @@
 import { goalWasDropped, type Stamped } from '../core/events.js';
 import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
-import { percentile } from '../core/stats.js';
+import { P50, percentile } from '../core/stats.js';
 import { taking, type Handler } from './taking.js';
 import { goalRows, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { laneFor, type Lane } from '../core/semaphore.js';
@@ -31,7 +31,6 @@ export type Unit = { readonly id: string; readonly filedAt: number; readonly mer
 const NAMES_A_TASK = /^\/[a-z-]+\s+#?(g?\d+)\b/u;
 /** Past this many review/fix hops a chain is taken to end: a loop in the rows is never followed for ever. */
 const MAX_HOPS = 64;
-const P50 = 0.5;
 const P90 = 0.9;
 
 const rootOf = (rows: ReadonlyMap<string, DeliveryRow>, id: string): string => {
