@@ -6,7 +6,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { z } from 'zod';
-import { basename, join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { getPriority, tmpdir } from 'node:os';
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
@@ -159,7 +159,8 @@ describe('a tool call whose place is asked off the daemon’s thread first', () 
     symlinkSync('../../pkg/cli.js', join(worktree, 'node_modules/.bin/cli'));
     symlinkSync('../../b@1/node_modules/b', join(worktree, 'node_modules/.pnpm/a@1/node_modules/b'));
     symlinkSync('.pnpm/a@1/node_modules/b', join(worktree, 'node_modules/b'));
-    symlinkSync('../../../../../nonexistent-slow-folder/x', join(worktree, 'node_modules/.bin/out'));
+    // Climbed as deep as the worktree lies, so it ends at the root wherever the temp folder is.
+    symlinkSync(`${'../'.repeat(worktree.split(sep).length + 1)}nonexistent-slow-folder/x`, join(worktree, 'node_modules/.bin/out'));
     // Four asks still waiting fill the pool: no place is asked after them.
     for (const n of [1, 2, 3, 4]) expect(await callAsked(o, 'Read', { file_path: `/nonexistent-slow-folder/${String(n)}` })).toContain('has not answered yet');
     const asked = a.asked.length, other = '/nonexistent-slow-folder/other', link = join(worktree, 'away');
