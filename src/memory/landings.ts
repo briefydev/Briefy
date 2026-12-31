@@ -1,4 +1,5 @@
 // When a task's work landed: merged where it was going, or on its goal's branch while the goal is still open.
+import type { Store } from './store.js';
 
 export type Landings = {
   /** The transition to merged, kept once until the task starts again; unknown on old rows without a merge event. */
@@ -39,3 +40,9 @@ export const landingsIn = (row: Record<string, unknown>): Landings => ({
   ...(typeof row['goal_landed_at'] === 'number' ? { goalLandedAt: row['goal_landed_at'] } : {}),
   ...(row['unchanged'] === 1 ? { unchanged: true as const } : {}),
 });
+
+/** The row's last merge carried no file (`harness/merge-into.ts landHere`): no commit of its own to take back. */
+export const landedNothing = (store: Pick<Store, 'events'>, id: string): boolean => {
+  const said = store.events(id, Number.MAX_SAFE_INTEGER, ['task.merged', 'goal.merged']), last = said.ok ? said.value.at(-1) : undefined;
+  return (last?.type === 'task.merged' || last?.type === 'goal.merged') && last.nothing === true;
+};

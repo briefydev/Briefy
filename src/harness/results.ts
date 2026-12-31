@@ -28,7 +28,7 @@ import { findingsOf } from './findings.js';
 import { clearForMerge, clearHooks, NOTHING_CLEARED, type Cleared } from './merge-card.js';
 import { putAsideBack, stashCheckout, withRecoveredCheckout } from './merge-stash.js';
 import { hookPathsIn } from './hook-paths.js';
-import { declaredLine } from './declared-ratchet.js';
+import { askedChecks, KEPT_NO, keptAt, keptLine } from '../core/declared-keep.js'; import { landedNothing } from '../memory/landings.js';
 import { offerDeclared } from './declared-offer.js';
 import { taskUsage } from './spend.js';
 import { taskUsageLines } from './spend-usage.js';
@@ -285,7 +285,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     if (!landed.ok) return err(`${await refusedLanding(deps, { repo, onto }, row, landed.error)}${said(back)}`);
     const note = mergeNote(deps, row.id, by);
     const was = { onto, into: landing.value, auto: by.auto === true, ...(note === '' ? {} : { note }), said: [cleared.said, back], landed: landed.value, tip: reviews.tip.began };
-    if (queue.ref !== null) return onWord(await queuedSaid(deps, repo, row, { ...was, ref: queue.ref, said: [behind, ...was.said] }));
+    if (queue.ref !== null && landed.value.nothing !== true) return onWord(await queuedSaid(deps, repo, row, { ...was, ref: queue.ref, said: [behind, ...was.said] }));
     return onWord(await mergedSaid(deps, repo, row, was));
   }))));
 
@@ -297,7 +297,8 @@ type Landing = Work & { readonly branch: string };
 /** **The worker's declaration** (`declared-ratchet.ts`): a version kept out is kept in git and offered on a card nothing
  *  waits for. */
 const offerTheirs = async (deps: MergedDeps, repo: string, row: Work, landed: Landed2): Promise<void> => {
-  if (landed.theirs !== '') await offerDeclared({ git, repo, asker: deps.asker, bus: deps.bus }, row.id, landed.theirs);
+  if (landed.keep === 'ask') await offerDeclared({ git, repo, asker: deps.asker, bus: deps.bus }, row.id, landed.theirs);
+  if (landed.keep === 'pending') await git(repo, ['update-ref', keptAt(row.id), landed.theirs]);
 };
 
 /** **The row merged**, by the merge itself or by the queue: marked, a goal's tasks with it (`goal-tasks.ts`) — or they read
@@ -306,7 +307,8 @@ const offerTheirs = async (deps: MergedDeps, repo: string, row: Work, landed: La
 const landedRow = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Landing, o: Parameters<typeof markMerged>[2]): Promise<Result<void, string>> => {
   const saved = await reconcileMerged(deps, repo, row, o);
   if (!rowSaved(deps.bus, row.id, saved)) return err(saved.error.message);
-  await setAsideMerged(git, repo, row, { reclaimed: await reclaim(deps.store, repo, row, { bus: deps.bus }), sha: o.sha }); return ok(undefined);
+  if (askedChecks(row.origin)) await git(repo, ['update-ref', '-d', KEPT_NO]); // A /checks task in: the user's no to checks is over.
+  await setAsideMerged(git, repo, row, { reclaimed: await reclaim(deps.store, repo, row, { bus: deps.bus }), sha: o.sha, nothing: o.nothing }); return ok(undefined);
 };
 
 /** Queued (`merge-queue.ts`): the commit kept on the row, and the line says where it waits. */
@@ -317,12 +319,12 @@ const queuedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
 };
 
 const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was): Promise<Result<string, string>> => {
-  const { landed } = was, submodules = await submodulesIn(git, repo, landed.sha, landed.files); const saved = await landedRow(deps, repo, row, { files: landed.files, auto: was.auto, sha: landed.sha, into: was.into, gated: landed.gated, submodules, ...(was.note === undefined ? {} : { note: was.note }) }); if (!saved.ok) return saved;
+  const { landed } = was, submodules = await submodulesIn(git, repo, landed.sha, landed.files); const saved = await landedRow(deps, repo, row, { files: landed.files, auto: was.auto, sha: landed.sha, into: was.into, gated: landed.gated, submodules, ...(was.note === undefined ? {} : { note: was.note }), ...(landed.nothing === true ? { nothing: true as const } : {}) }); if (!saved.ok) return saved;
   // **The files its checks kept, into your project's Exports/** (`kept-saved.ts`), still inside the merge's lock: the line
   // ends on where they went, or why not, and the merge stands either way.
   const exported = await saveFinal(deps, repo, row, { tip: was.tip });
   // **The worker's declaration**: a tightening is named on this line — and, on full-auto, where the room draws it.
-  const declared = declaredLine(landed.moved);
+  const declared = `${keptLine(landed.moved, landed.keep, row.id)}${landed.nothing === true ? `; nothing else of ${row.branch} landed, so no commit was made` : ''}`;
   await offerTheirs(deps, repo, row, landed);
   if (was.auto && declared !== '') deps.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: declared });
   return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(submodulesSaid(submodules))}${said(exported)}`);
@@ -400,6 +402,7 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
   // Asked before the turn that merge holds: waited for, it would be undone the moment it is in. Its final may still be
   // copying too: an undo now would leave its record saying final (the review of round 2).
   stillMerging(id) ? withRow(deps.store, id, (row) => Promise.resolve(err(`${label(row)}’s merge is still finishing — press ^Z again once its line is in`))) : oneAtATime(repo, () => unlessCut(deps.off, () => withBranch(deps.store, id, async (row) => {
+    if (landedNothing(deps.store, row.id)) return err(`${label(row)}'s merge landed nothing, so there is nothing to undo`);
     const allowed = await cannotUndo(deps.store, repo, row);
     if (!allowed.ok) return err(allowed.error.message);
     const clean = await checkout(repo, { to: 'undo', needs: 'clean' });

@@ -20,7 +20,7 @@ export const NONE_DECLARED = `no checks declared in ${DECLARATION}, so Briefy ru
 /** The note for a declaration that names no check. */
 export const EMPTY_DECLARED = `${DECLARATION} declares no checks`;
 /** Said once in a repo, on its first finished work that no check gated. */
-export const UNGATED_HERE = `no check is declared in ${DECLARATION}, so only a review, where one runs, gates work here: /checks ci has your agent write them`;
+export const UNGATED_HERE = `no check is declared in ${DECLARATION}, so only a review, where one runs, gates work here; /checks ci adds checks if you want them`;
 
 /** Where a scoped form takes changed files or their tests, shell-quoted. */
 export const FILES = '{files}';

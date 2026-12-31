@@ -102,10 +102,11 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
    (SwiftPM, Bazel) runs one command outside it with `briefy outside`, once you allow it, on
    full-auto too, in a copy of the task's folder made when you were asked.
 4. **Check.** Briefy runs exactly the test, lint and typecheck commands `.briefy.json` declares, and guesses none.
-   Where your repository declares none, the agent may declare them on its branch, and `/checks ci` has it write them.
-   `/checks` shows them. A check the task's own branch declares is run and shown as the task's own, and gates nothing
-   until it lands: a repository with none has no gate, and the task says so. Code that no declared check ran on goes
-   back to the agent once, asking it to declare the check that does.
+   `/checks` shows them, and `/checks ci` has your agent write them if you want them. A repository with none has no
+   gate, and the task says so; its work is never sent back to ask for a check. A check a task brings on its own
+   branch is run as that task's own. A project's first checks land only on a card you answer, or from `/checks ci`
+   typed at your terminal; "leave it" keeps the project without checks, and Briefy does not ask again. On a pull
+   request `.briefy.json` is part of the diff, for whoever reviews it.
 5. **Review.** Another model reads the diff. A must-fix that comes with a check Briefy can run goes back to
    the worker once; Briefy runs the check again, and what is still red is a note on the work. The reviewer is never the
    model that wrote the work, except that a model family with only one model reviews itself.

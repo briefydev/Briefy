@@ -34,7 +34,7 @@ type Offered = { readonly offer: boolean; readonly found: readonly string[]; rea
 
 // The card's own short words, so it all fits an 80x24 pane; `briefy doctor` and the first task say them in full.
 const NO_CHAT_YET = 'no chat model yet — `briefy doctor` says the ways to add one; the dry run needs none';
-const NO_CHECKS_YET = 'no checks declared yet — /checks ci has your agent declare them';
+const NO_CHECKS_YET = 'no checks declared — /checks ci adds them if you want them';
 
 const BILLED: Readonly<Record<Billing, string>> = { plan: 'your plan sign-in', api: 'an API key', local: 'a local model' };
 

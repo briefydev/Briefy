@@ -21,8 +21,8 @@ export const setAside = async (git: Git, repo: string, row: { readonly id: strin
 
 /** Out of your branch list once nothing can advance it again: a task merged with a commit of its own, its checkout
  *  reclaimed or never kept. */
-export const setAsideMerged = async (git: Git, repo: string, row: { readonly id: string; readonly kind: string; readonly branch: string; readonly worktree: string | null }, after: { readonly reclaimed: string; readonly sha: string }): Promise<void> => {
-  if (row.kind === 'task' && after.sha !== '' && (after.reclaimed === 'gone' || row.worktree === null || row.worktree === '')) await unlessTaken(repo, row.branch, () => setAside(git, repo, row));
+export const setAsideMerged = async (git: Git, repo: string, row: { readonly id: string; readonly kind: string; readonly branch: string; readonly worktree: string | null }, after: { readonly reclaimed: string; readonly sha: string; readonly nothing?: true | undefined }): Promise<void> => {
+  if (row.kind === 'task' && (after.sha !== '' || after.nothing === true) && (after.reclaimed === 'gone' || row.worktree === null || row.worktree === '')) await unlessTaken(repo, row.branch, () => setAside(git, repo, row));
 };
 
 /** The ref a row's work is read through: its branch, or — set aside — Briefy's ref for it, `named` by the branch it

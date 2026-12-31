@@ -5,7 +5,7 @@ import { startTips } from './first-tips.js';
 import { briefLines } from './doctor.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
-import { UNPROVEN, verifyWorktree } from './verify.js';
+import { verifyWorktree } from './verify.js';
 import { verifiedRows } from './verified-check.js';
 import { emptyReport } from '../workers/report.js';
 import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
@@ -70,21 +70,17 @@ describe('one-time tips (task row 54)', () => {
   });
 
   // A new person's first task: a repo that declares no check, and work that lands. The verdicts are the verifier's own.
-  it('says of work no declared check proves that it goes on, never that nothing lands, and keeps the red tip for a red check', async () => {
+  it('says nothing of work no declared check proves, which lands without going back', async () => {
     const dir = await fixtureRepo({ 'README.md': 'shop\n' }, 'base'), base = headSha(dir), { bus, tips } = tipping(), app = bus.forRepo('/app');
     await commitFiles(dir, { 'multiply.js': 'export const multiply = (a, b) => a * b;\n' }, 'add multiply');
-    for (const v of await returnedOnce(dir, base, 'multiply.js')) app.emit({ type: 'task.verified', taskId: '1', passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
-    const text = 'no declared check of this repo ran on what task #1 changed, so nothing proves it. It goes back to its worker once, then goes on with a note saying so — that alone does not stop it landing. /checks ci has your agent declare the checks';
-    expect(tips.map((t) => t.text)).toEqual([text]);
-    const red = { name: 'test', ok: false, evidence: 'ℹ pass 5\nℹ fail 1', rule: '', declared: true as const };
-    app.emit({ type: 'task.verified', taskId: '2', passed: false, ungated: false, checks: [red] });
-    app.emit({ type: 'task.failed', taskId: '2', message: 'verifier: test failed' });
-    expect(tips.map((t) => t.text)).toEqual([text, 'test ✗ (tests: 1 failed, 5 passed), so task #2 is not done — nothing reaches your branch until your own checks pass']);
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: emptyReport({ summary: 'add multiply.js', changes: [{ path: 'multiply.js', kind: 'added', note: '' }] }) });
+    app.emit({ type: 'task.verified', taskId: '1', passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
+    expect([v.passed, tips]).toEqual([true, []]);
   });
 
-  it('names only what is red where work no check proves is refused for something else too', () => {
+  it('names only what is red where a check that goes back once is refused beside something else', () => {
     const { bus, tips } = tipping(), app = bus.forRepo('/app');
-    app.emit({ type: 'task.verified', taskId: '3', passed: false, ungated: true, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '' }, { name: 'project check', ok: false, evidence: UNPROVEN, rule: '', once: true }] });
+    app.emit({ type: 'task.verified', taskId: '3', passed: false, ungated: true, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '' }, { name: 'test files', ok: false, evidence: 'sum.test.js deleted', rule: '', once: true }] });
     app.emit({ type: 'task.failed', taskId: '3', message: 'verifier: committed failed' });
     expect(tips.map((t) => t.text)).toEqual(['committed ✗ (nothing was committed), so task #3 is not done — nothing reaches your branch until your own checks pass']);
   });

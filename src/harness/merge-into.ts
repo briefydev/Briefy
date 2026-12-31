@@ -25,7 +25,7 @@ import { checkoutAt } from './throwaway.js';
 import { writeTaskBriefAt } from '../workers/rules-files.js';
 import { secretLanding } from '../workers/landed-secrets.js';
 import { secretsHidden } from '../providers/keys.js';
-import { landWork, wayFor, worded, type Gits, type Landable, type Landed } from './merge-way.js';
+import { landWork, wayFor, worded, type Gits, type Landable, type Landed } from './merge-way.js'; import { leftAsWas } from '../core/declared-keep.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
@@ -52,7 +52,7 @@ export type Landing = { readonly branch: string; readonly id: string; readonly l
 
 /** Where work landed, as one answer whichever way it went: the paths, the commit, the gate's line and its record (S2) — and, for a merge in your
  *  checkout, the declaration's move and the worker's own version of it (`declared-ratchet.ts`); none past it. */
-type Placed = Landed & { readonly sha: string; readonly line: string; readonly gated: Gated | undefined };
+type Placed = Landed & { readonly sha: string; readonly line: string; readonly gated: Gated | undefined; /** Yours kept, the merge left your tree as it was: no commit, branch, gate or queue. */ readonly nothing?: true };
 /** …and, said on the merge's own line, why Briefy's co-author line stayed out where the credit allowed it (`credit.ts
  *  uncredited`); '' where it did not. */
 export type Landed2 = Placed & { readonly omitted: string };
@@ -129,13 +129,15 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     const made = await gits.repo(trial.value.dir, ['rev-parse', 'HEAD']);
     if (!made.ok) return made;
     const sha = made.value.trim();
+    const left = { keep: merged.value.keep, made: sha, tip, was: merged.value.theirs, branch: row.branch, replayed: replays, holder: row.worktree, checkout: gits.checkout };
+    if (await leftAsWas((args) => gits.repo(trial.value.dir, args), left)) return ok({ ...merged.value, files: [], sha: '', line: '', gated: undefined, nothing: true });
     const move = async (): Promise<Result<string, string>> => {
       // Before the branch moves, so no landing stands without it. Where it fails the undo says what it could not take back.
       if (replays) await gits.repo(repo, ['update-ref', landedFrom(sha), tip]);
       return how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha, still: () => how.still(sha) });
     };
     const line = await gated(gits.repo, repo, { id: row.id, label: row.label, into, tip, sha, still: how.still, queued: how.queue !== null, own: row.worktree, onRed: how.onRed, move });
-    return line.ok ? ok({ ...merged.value, sha, line: line.value.line, gated: line.value.gated }) : line;
+    return mapOk(line, (l) => ({ ...merged.value, sha, line: l.line, gated: l.gated }));
   } finally {
     await trial.value.drop();
   }
@@ -180,7 +182,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
   const line = await gated(git, repo, { id: l.id, label: l.label, into: l.into, tip: tip.value, sha: sha.value, still: l.still, queued: typeof l.queue === 'string', own: l.own, onRed: l.onRed, move });
   if (!line.ok) return line;
   const files = await git(repo, ['diff', '--name-only', tip.value, sha.value]);
-  return ok({ sha: sha.value, files: files.ok ? files.value.trim().split('\n').filter((f) => f !== '') : [], line: line.value.line, gated: line.value.gated, moved: null, theirs: '', dropped: said.value.dropped, why: said.value.why });
+  return ok({ sha: sha.value, files: files.ok ? files.value.trim().split('\n').filter((f) => f !== '') : [], line: line.value.line, gated: line.value.gated, moved: null, keep: 'land', theirs: '', dropped: said.value.dropped, why: said.value.why });
 };
 
 /** **Where and how this merge lands** (task row 93): on your checkout's branch as it always did, or on your setting's

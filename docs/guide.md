@@ -228,9 +228,13 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
   `prettier --check`), and the task's own verdict runs them before they land, as the task's own. Every worker is told
-  never to change or remove a declared check. Where none is declared and the branch brings none, the work goes back
-  once to ask for the check that proves it, and then goes on with a note that nothing did; the first such work in a repo says so on its done line, with
-  `/checks ci`. A standalone task's check commands
+  never to change or remove a declared check. Where none is declared, work is never sent back to ask for one; the
+  first such work in a repo says on its done line what gates work there, and that `/checks ci` adds checks. A branch
+  that brings a project its first checks, unasked, lands its work while your `.briefy.json` stays as it was, and a
+  card asks whether to take them: "take it" commits them on your branch, "leave it" keeps the project without
+  checks and Briefy does not ask again (`/checks` then says so). A branch that is the check file alone, or work you
+  drove in a tab, always gets the card. `/checks ci` typed at your terminal lands its checks with its work and clears
+  that no; from a phone, `briefy say` or MCP it gets the card like any other. A standalone task's check commands
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
   planned work, or one with no landing branch, reads them at the commit it started from. A check the task's own
   branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
@@ -287,9 +291,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   the tries are spent.
   A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy runs
   none of this project’s tests before work lands`. Where the task changed code and none of the checks declared where it lands ran on
-  that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
-  `ungated` with that said, and a check its own branch added does not change that: the verdict says only the task's
-  own checks ran. Nothing is written into your repo to hide that.
+  that change, the task finishes `ungated`, and a check its own branch added does not change that: the verdict says
+  only the task's own checks ran. Nothing is written into your repo to hide that.
+  A check the task's own branch adds gates that task alone: in a project that declares checks, or a task filed with
+  `/checks`, a red one sends it back like any other. In a project with none, a red one goes back once with its
+  reason and is then a note on the work, since no gate was chosen there.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). What follows about the
   sandbox holds for a sandboxed worker; [your own work](#what-runs-with-no-sandbox-and-why) may run with none. It
   starts with your
