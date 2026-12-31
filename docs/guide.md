@@ -384,7 +384,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   matching error text alone does not combine them. A check whose program could not start (the shell's exit 127 or 126,
   as when a tool is missing or the sandbox does not reach it) before any test was counted is shown not run, never
   failed, and still holds the task: it goes back to the worker once, in case the check names the wrong script, and the
-  same again waits for you. Where tests were counted first, it is the red they show.
+  same again waits for you. Where tests were counted first, it is the red they show. A program installed with nvm,
+  volta, asdf or Homebrew runs in the sandbox; one reached through a link you made into a folder of your home the
+  sandbox keeps closed does not.
   A worker sign-in or usage refusal holds affected tasks behind one shared card for that incident, keeping their
   selected login and billing route. **Check again** rechecks readiness; **Keep paused** leaves them for you to resume.
   A usage refusal is the vendor's own word: its plan's limit signal, the class its CLI gives the failure, or a 429

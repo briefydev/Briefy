@@ -254,7 +254,7 @@ export const RAN_NOTHING = 'ran nothing';
 /** The shell's own exits for a program it could not start (POSIX `sh`): not found, and found but not run. */
 const NOT_FOUND_EXIT = 127, NOT_RUN_EXIT = 126;
 export const couldNotStart = (exit: number | null | undefined): boolean => exit === NOT_FOUND_EXIT || exit === NOT_RUN_EXIT;
-export const COULD_NOT_START = 'could not start: a program it runs was not found, or could not be run, from inside the sandbox';
+export const COULD_NOT_START = 'could not start: a program it runs was not found, or could not be run, from inside the sandbox (one installed with nvm, volta, asdf or Homebrew can)';
 /** A run killed at its time cap (`checkLimitMs`), as the row and the task's timeline say it: no word about the work. */
 export const TIMED_OUT = 'timed out';
 
