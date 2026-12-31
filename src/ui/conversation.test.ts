@@ -2384,11 +2384,22 @@ describe('the answer shape (T19 row 6, D12) and what a reply’s rows stand for 
     const rows = transcriptRows(settledReply(LONG), 80, [], { look });
     // The turn was quick: it ends on its answer, with no `✳ … · done` line under it (the glass chat, 2026-10-14).
     // Under the fold, how long the answer is (T62 row 3): it is more rows than the dock shows at rest.
-    expect(text(rows.map((r) => paintRow(r, look)))).toEqual(['❯ why', '', '⏺ Because retry() calls handle() directly.', '', ...STEPS.map((step) => `  ${step}`), '  why ▸', '  26 lines — scroll up for the start']);
-    expect(rows.at(-2)?.hit).toEqual({ kind: 'call', id: 'why:t1', open: false });
+    // What it ends on, its code, stands after the fold (`screens/streamed.ts writtenFold`).
+    const drawn = text(rows.map((r) => paintRow(r, look)));
+    expect(drawn.slice(0, 28)).toEqual(['❯ why', '', '⏺ Because retry() calls handle() directly.', '', ...STEPS.map((step) => `  ${step}`), '  why ▸']);
+    expect([drawn.slice(28).some((r) => r.includes('const r = await fn(req)')), drawn.slice(28).some((r) => r.includes('What happens')), drawn.at(-1)]).toEqual([true, false, expect.stringMatching(/^ {2}\d+ lines — scroll up for the start$/u)]);
+    expect(rows[27]?.hit).toEqual({ kind: 'call', id: 'why:t1', open: false });
     const open = text(transcriptRows(settledReply(LONG), 80, [], { look, folds: { 'front:why:t1': true } }).map((r) => paintRow(r, look)));
     expect(open.slice(27, 30)).toEqual(['  why ▾', '', '  ▍What happens']);
     expect(open.some((r) => r.includes('const r = await fn(req)'))).toBe(true);
+  });
+  // A long report that ends on what it needs from the person, under a bold line.
+  it('never folds away the questions a reply ends on, at any width', () => {
+    const asks = `The answer.\n\n${STEPS.join('\n')}\n\n**What I need from you**\n1. What was the opening balance?\n2. What are the right dates?\n3. Can you check a statement?`;
+    for (const width of [80, 44]) {
+      const rows = text(transcriptRows(settledReply(asks), width, [], { look }).map((r) => paintRow(r, look)));
+      expect([rows.some((r) => r.includes('why ▸')), rows.some((r) => r.includes('What I need from you')), rows.some((r) => r.includes('Can you check a statement?'))]).toEqual([false, true, true]);
+    }
   });
   it('folds as the reply streams, so its end takes nothing back — and never a reply that opens with a heading, a list or several lines', () => {
     let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'why', seq: 1, at: 0, repo: '' });

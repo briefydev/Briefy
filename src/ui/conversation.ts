@@ -26,7 +26,7 @@ import { duration, shortClock, waitedSaid } from './paint/units.js';
 import { blocksOf, revealed } from './screens/blocks.js';
 import { DENIED } from './forms.js';
 import { pairHead, pairInk, runFoldOf } from './screens/pair-head.js';
-import { flowStep, foldAt, foldSource, shownOf } from './screens/streamed.js';
+import { flowStep, foldAt, foldSource, shownOf, writtenFold } from './screens/streamed.js';
 import { calledAfter, quiet } from './screens/said-turn.js';
 import { queuedOf, queueRows, type CardUp } from './screens/chat.js';
 import { statusRowOf } from './front-row.js';
@@ -232,7 +232,7 @@ const replySaid = (l: { readonly turnId: string; readonly text: string; readonly
   const shown = shownOf(l.text, reachOf(l, d.flow));
   if (shown.trim() === '') return [];
   const whole = blocksOf(foldSource(shown));
-  const folded = foldRows(l.turnId, whole, d, { w, at: foldAt(whole), cursor: true });
+  const at = foldAt(whole), folded = foldRows(l.turnId, whole, d, { w, at: at === null ? null : { at, until: whole.length }, cursor: true });
   return linkedRows(spoken(folded ?? streamingReplyRows(shown, w, d.reveal)), d);
 };
 
@@ -277,18 +277,18 @@ const lengthRows = (lines: number, room: number | undefined): readonly Row[] =>
  *  same map a worker's call folds keep (`callFolds`, `front:why:<turn>`), and drawn under it while open. */
 const shapedRows = (l: { readonly turnId: string; readonly text: string }, d: Draw, w: ReplyWidth): readonly Row[] => {
   const blocks = blocksOf(l.text);
-  return foldRows(l.turnId, blocks, d, { w, at: foldAt(blocks), cursor: false }) ?? replyRows(blocks, w);
+  return foldRows(l.turnId, blocks, d, { w, at: writtenFold(blocks), cursor: false }) ?? replyRows(blocks, w);
 };
 
-/** The reply folded at `at`: its head, `why ▸`, and the rest under it while the fold is open — the same rows while it
- *  streams (the cursor on the rest's end) as once it is done, so its end takes nothing back (task row 81). Null where
- *  it folds nothing. */
-const foldRows = (turnId: string, blocks: readonly Block[], d: Draw, o: { readonly w: ReplyWidth; readonly at: number | null; readonly cursor: boolean }): readonly Row[] | null => {
+/** The reply folded from `at.at` to `at.until`: its head, `why ▸`, what it folds under it while the fold is open, then
+ *  its ending, which no fold hides (`writtenFold`) — the same rows while it streams (the cursor on the rest's end) as
+ *  once it is done, so its end takes nothing back (task row 81). Null where it folds nothing. */
+const foldRows = (turnId: string, blocks: readonly Block[], d: Draw, o: { readonly w: ReplyWidth; readonly at: { readonly at: number; readonly until: number } | null; readonly cursor: boolean }): readonly Row[] | null => {
   if (o.at === null) return null;
   const open = d.folds[whyKey(turnId)] === true;
-  const rest = blocks.slice(o.at);
+  const rest = blocks.slice(o.at.at, o.at.until), ending = blocks.slice(o.at.until);
   const later = o.cursor ? withCursor(replyRows(revealed(rest, d.reveal), o.w)) : replyRows(rest, o.w);
-  return [...replyRows(blocks.slice(0, o.at), o.w), whyRow(turnId, { open }), ...(open ? [blank(), ...later] : [])];
+  return [...replyRows(blocks.slice(0, o.at.at), o.w), whyRow(turnId, { open }), ...(open ? [blank(), ...later] : []), ...(ending.length === 0 ? [] : [blank(), ...replyRows(ending, o.w)])];
 };
 
 /** `  why ▸` — the row the rest of the answer is behind; `▾` while it is open. Its hit is a call's, with the
