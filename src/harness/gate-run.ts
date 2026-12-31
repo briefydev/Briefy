@@ -27,7 +27,7 @@ type GateInput =Pick<VerifyInput, 'cwd' | 'base' | 'jail'> & { readonly [K in 'r
 /** What the gate ran, and what the verifier reads beside it. `ran`: the project's checks and the rules'; `own`: the
  *  checks the task's own `.briefy.json` added, apart (`verify.ts Verification.own`). */
 type GateRun = {
-  readonly contract: Check; readonly ran: readonly Check[]; readonly own: readonly Check[]; readonly keep: Awaited<ReturnType<typeof gateRecorder>>;
+  readonly contract: Check; readonly ran: readonly Check[]; readonly own: readonly Check[]; readonly keep: Awaited<ReturnType<typeof gateRecorder>>; /** The project declares checks at the reading ref, whether or not one covered this change. */ readonly declares: boolean;
 };
 
 /** The checks of a task's gate on its tree, each through its receipt, and what the verifier reads beside them: the
@@ -73,7 +73,7 @@ export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, check
   // The project's, then the checks the branch added, each run the same way and kept apart, so none of them is ever read
   // as the project's (`verify.ts Verification.own`).
   const project = (await inSeries(gate.filter((c) => !added.includes(c) && (signal === undefined || ownTouched(c)?.length === 0)), checked)).map((c) => ({ ...c, declared: true as const })), own = (await inSeries(added, checked)).map((c) => ({ ...c, declared: true as const }));
-  return { contract, ran: project, own, keep };
+  return { contract, ran: project, own, keep, declares: declared.length > 0 };
 };
 
 /** Something committed since `from` and nothing left uncommitted, in the verifier's own reading (`verify.ts clean`). A
@@ -86,7 +86,7 @@ const committedClean = async (o: { readonly cwd: string; readonly repo: string |
 
 type Watched = {
   readonly lease: { readonly worktree: Pick<Worktree, 'path' | 'base' | 'repo'>; readonly jail: Jail; readonly mode: string; readonly answer?: true };
-  readonly row: () => Pick<TaskRow, 'landsOn' | 'base' | 'mustPass'> | undefined;
+  readonly row: () => (Pick<TaskRow, 'landsOn' | 'base' | 'mustPass'> & { readonly goalId?: string | null }) | undefined;
 };
 
 /** **What the progress watch runs on a clean, committed tree**: the gate the verifier runs on it, its inputs read as the

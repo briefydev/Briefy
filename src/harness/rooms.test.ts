@@ -333,11 +333,13 @@ describe('a room', () => {
     const h = await roomsOn(BACK, { checks: [] });
     const id = await opened(h);
     writeFileSync(join(h.row(id).worktree ?? '', 'hello.js'), 'hi\n');
+    // A red check of the work's own, in a project that chose none, is a warning once heard: a room's done has heard it.
+    writeFileSync(join(h.row(id).worktree ?? '', '.briefy.json'), JSON.stringify({ checks: [{ name: 'mine', run: 'false' }] }));
     expect((await h.rooms.done(id)).ok).toBe(true);
     expect(await until(() => h.cards.length > 0, WAIT_MS)).toBe(true);
     const checked = h.cards[0]?.text.split('\n').find((line) => line.startsWith('checked: '));
     expect(checked).toContain('✓ committed · ');
-    expect(checked).toContain('△ project check — ');
+    expect(checked).toContain('△ the task’s own checks — ');
     expect(checked).toContain('○ checks — ');
     await h.close();
   });

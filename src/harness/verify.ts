@@ -224,16 +224,13 @@ const summarised = (changed: readonly string[], report: Report): Check => {
 const NAME_CHARS = 90;
 const clip = (text: string): string => (text.length <= NAME_CHARS ? text : `${text.slice(0, NAME_CHARS)}…`);
 
-/** **Code that no declared check ran on** goes back once, then on as `ungated` with this note (`onceOnly`): Briefy never
- *  guesses a project's tests, the worker who ran them declares them. The ask, and the shape a check takes, is its worker's alone.
- *  Where the branch added a check of its own already, there is nothing left to ask: it is a note at once. A declaration
- *  that does not read refuses by itself, and nothing is asked beside it. */
-export const PROJECT_CHECK = 'project check', UNPROVEN = `no check ${DECLARATION} declares where this lands ran on this change, so nothing Briefy runs proves it`;
-export const DECLARE_ONE = `Add the check that proves it to ${DECLARATION}, to its "checks" as {"name","run"}, in a form that never changes files, or say in your report why none can.`;
+/** **Code that no declared check ran on** is never sent back for one: the contract row already says `ungated`, and the
+ *  chat says once per project what gates work there (`memory/first-ungated.ts`). Where only the branch's own checks ran, a note says they vouch for nothing yet. */
+export const PROJECT_CHECK = 'project check';
 const UNPROVEN_OWN = `no check ${DECLARATION} declares where this lands ran on this change: only checks this branch added did, and they vouch for nothing until they land — read them before you merge`;
 /** What ran for real on the work: the project's declared checks, only the task's own, or nothing. */
 type ProvedBy = 'project' | 'own' | 'none';
-const unprovenBy: Readonly<Record<ProvedBy, readonly Check[]>> = { project: [], own: [warned(PROJECT_CHECK, UNPROVEN_OWN, '')], none: [{ name: PROJECT_CHECK, ok: false, evidence: UNPROVEN, log: DECLARE_ONE }] };
+const unprovenBy: Readonly<Record<ProvedBy, readonly Check[]>> = { project: [], own: [warned(PROJECT_CHECK, UNPROVEN_OWN, '')], none: [] };
 
 /** What the branch changed, judged: the summary check first — it is the one the caller places among the others —
  *  then what the change did to the base's test files, and code no check ran on. A diff that could not be read is one check. */
@@ -244,7 +241,7 @@ const whatChanged = async (o: { readonly cwd: string; readonly base: string; rea
   return [summarised(changed, o.report), warned(TEST_FILES, tests === '' ? null : `${tests} — read why before you merge`, 'no test file of the base changed'), ...(changed.some(isCode) ? unprovenBy[o.by] : [])];
 };
 
-export type VerifyInput = { readonly cwd: string; /** The task's branch, which lands: absent where the checkout itself does. */ readonly branch?: string | undefined; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** What a goal's check stands on (`receipts.ts`). */ readonly packages?: Stood; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Every file a goal changed, for the declared test check to reach on its combined branch; empty where it changed none. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** The declared checks the task was filed to turn green: run whole, whatever the change touched. */ readonly mustPass?: readonly string[] | undefined; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
+export type VerifyInput = { readonly cwd: string; /** The task's branch, which lands: absent where the checkout itself does. */ readonly branch?: string | undefined; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; /** Filed by `/checks` at the user's terminal: its own checks gate it as the project's would. */ readonly asked?: boolean | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** What a goal's check stands on (`receipts.ts`). */ readonly packages?: Stood; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Every file a goal changed, for the declared test check to reach on its combined branch; empty where it changed none. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** The declared checks the task was filed to turn green: run whole, whatever the change touched. */ readonly mustPass?: readonly string[] | undefined; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
 
 /** Is this report an answer to the brief that was sent? The signature is HMAC'd with a key that never leaves the
  *  install, so a worker cannot mint one for a brief it was not given — it can only copy the string it was handed,
@@ -362,8 +359,13 @@ const gatedBy = (contract: Check, by: ProvedBy): Check => (by === 'project' ? co
  *  red, so it vouches for nothing, and what a refusal names and sends back — each red one by its name on one line, then
  *  its words. Never one of theirs among the project's rows. Red only by running past their time, it is marked timed out:
  *  the user's to run again or take, as a project check's is, never the judge's (`verify-scope.ts lateAlone`). */
-const OWN_REFUSED = 'the task’s own checks';
+export const OWN_REFUSED = 'the task’s own checks';
 const ownRefused = (own: readonly Check[], red = own.filter((c) => !c.ok)): readonly Check[] => (red.length === 0 ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, evidence: red.map((c) => `${nameSaid(c.name)}: ${withRefused(c)}`).join('\n'), ...(red.every(lateAlone) ? { timedOut: true as const } : {}) }]);
+/** The task's own checks gate it where the project declares checks or the user asked for them (`/checks`); elsewhere a red one goes back once, then is a note. */
+const ownHeld = (own: readonly Check[], o: { readonly declares: boolean } & Pick<VerifyInput, 'asked' | 'sentBack'>): { readonly rows: readonly Check[]; readonly counted: readonly Check[] } => {
+  const held = o.asked === true || o.declares;
+  return { rows: ownRefused(own).map((c) => (held ? c : onceOnly(c, o))), counted: held ? own : [] };
+};
 const ungatedIf = (contract: Check): Pick<Verification, 'ungated'> => (contract.ungated === true ? { ungated: true } : {});
 
 /** **A check's own command, once, on the tree as it stands**, its receipt standing in where this exact tree has one: one
@@ -403,7 +405,7 @@ const bareRefusal = async (o: Pick<VerifyInput, 'cwd' | 'report'> & { readonly r
 /** Implement mode is verified by the repo: something committed and nothing left uncommitted, every declared check
  *  green, every change reported. The checks come from the base commit, and a declaration that cannot be read fails the
  *  gate. One that runs nothing holds and says so: `ungated` on the contract and on the verdict, never a plain pass. */
-export const verifyWorktree = async ({ cwd, branch, base, mode, report, jail, briefId = '', repo, browse, full, goalTests, checksRef, mustPass, ownInstall, sentBack, packages }: VerifyInput): Promise<Verification> => {
+export const verifyWorktree = async ({ cwd, branch, base, mode, report, jail, briefId = '', repo, browse, full, goalTests, checksRef, mustPass, ownInstall, sentBack, packages, asked }: VerifyInput): Promise<Verification> => {
   const answers = answersIts(briefId, report);
   if (mode === 'review') return reviewed({ cwd, base, report, repo, sentBack });
   if (mode !== 'implement') return reported(mode, browse);
@@ -415,12 +417,13 @@ export const verifyWorktree = async ({ cwd, branch, base, mode, report, jail, br
   const installed = await installedFor(cwd, repo, ownInstall), lacked = await lackedRow({ repo, dir: cwd });
   // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
   // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
-  const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass, packages });
+  const tidy = await clean(cwd, repo), { contract, ran, own, keep, declares } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass, packages });
   const by = provedBy(ran, own), [summary, ...deeper] = await whatChanged({ cwd, base, report, by: contract.ok ? by : 'project' });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
   const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), by);
-  const judged = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...deeper.map((c) => onceOnly(c, { sentBack }))];
-  await keep(ran, judged); /* the note of `lacked` is no finding of a check */ const checks = [...judged, ...lacked]; return { passed: noneRed([...checks, ...own]), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
+  const mine = ownHeld(own, { asked, declares, sentBack });
+  const judged = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...mine.rows, ...deeper.map((c) => onceOnly(c, { sentBack }))];
+  await keep(ran, judged); /* the note of `lacked` is no finding of a check */ const checks = [...judged, ...lacked]; return { passed: noneRed([...checks, ...mine.counted]), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };
 
 /** How a report the verifier refused for the last time reads as the task's outcome, and how a reader tells that

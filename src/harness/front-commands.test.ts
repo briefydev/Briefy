@@ -28,6 +28,8 @@ import { err, ok } from '../core/result.js';
 import { keepPlan } from '../providers/chatgpt-plan.js';
 import { execFileReply, planRecord } from '../providers/openai-fixture.js';
 import * as processes from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as bins from '../providers/cli-bins.js';
 import { tempDir } from '../workers/fixture.js';
 
@@ -105,6 +107,23 @@ it('/checks write files the declare task, as /checks ci does, and commits nothin
     expect(write).toContain('Declare in .briefy.json the checks this repo runs (its CI, task runner or project files)');
     expect(write).toContain('Briefy runs these now: .briefy.json declares no checks.');
   } finally { filed.mockRestore(); await b.stop(); }
+});
+
+// The project's no to first checks is said where it explains why nothing asks: no checks declared, and the no kept.
+it('/checks says a kept no only while the project declares no checks', async () => {
+  const b = await offlineFront();
+  const git = (...args: string[]): string => processes.execFileSync('git', ['-C', b.repo, ...args], { encoding: 'utf8' });
+  try {
+    expect(text(await b.front.run('/checks'))).not.toContain('you chose to keep this project without checks');
+    git('commit', '-q', '--allow-empty', '-m', 'base');
+    git('update-ref', 'refs/briefy/declared-no', 'HEAD');
+    expect(text(await b.front.run('/checks'))).toContain('you chose to keep this project without checks: a worker\'s first checks are kept out and not asked about; /checks ci adds them');
+    // Checks written by hand since: the no no longer explains anything, and is not said.
+    writeFileSync(join(b.repo, '.briefy.json'), JSON.stringify({ checks: [{ name: 'unit', run: 'true' }] }));
+    git('add', '.briefy.json');
+    git('commit', '-q', '-m', 'declare unit');
+    expect(text(await b.front.run('/checks'))).not.toContain('you chose to keep this project without checks');
+  } finally { await b.stop(); }
 });
 
 describe('a short status with details on request', () => {

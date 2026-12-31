@@ -15,7 +15,7 @@ import { archiveRepo, ARCHIVE, REMOVE, removeRepo, type LeaveAsk } from './repo-
 import type { GoneRepo } from './repo-rows.js';
 import { err, valuesOf } from '../core/result.js'; import { plural } from '../core/words.js';
 import { localDay } from '../core/time.js';
-import type { Front, FrontOptions } from './front.js'; import { ciChecksBrief } from '../core/ci-checks.js';
+import type { Front, FrontOptions } from './front.js'; import { ciChecksBrief } from '../core/ci-checks.js'; import { ASKED_CHECKS, KEPT_NO, NO_KEPT_SAID } from '../core/declared-keep.js'; import { git } from './landed.js';
 import { settled } from './offer-init.js'; import { NOT_A_REPO } from './booted.js';
 
 /** The same shape `front-commands.ts` stores in its table; `front` is unused by this group and stays for it. */
@@ -79,10 +79,11 @@ export const REPO_COMMANDS: Readonly<Record<string, RepoCommand>> = {
   },
   '/checks': async (o, rest, front) => {
     // `write` is `ci`'s other name: Briefy never writes a check it guessed — your agent declares them, and the task's gate runs each.
-    if ((rest[0] === 'ci' || rest[0] === 'write') && front !== undefined) return front.file(ciChecksBrief((await declaredChecks(o.cwd, 'HEAD')).note), { origin: { kind: 'command', ref: '' } });
+    if ((rest[0] === 'ci' || rest[0] === 'write') && front !== undefined) return front.file(ciChecksBrief((await declaredChecks(o.cwd, 'HEAD')).note), { origin: { kind: 'command', ref: o.setHere === true ? ASKED_CHECKS : '' } });
     // Every note already names where it came from — the declaration, or that there is none — so a `source:` label in
     // front of it only stuttered (R27).
-    return (await declaredChecks(o.cwd, 'HEAD')).note;
+    const declared = await declaredChecks(o.cwd, 'HEAD'), no = declared.checks.length === 0 && (await git(o.cwd, ['rev-parse', '-q', '--verify', KEPT_NO])).ok;
+    return `${declared.note}${no ? ` · ${NO_KEPT_SAID}` : ''}`;
   },
   // Security scanning, on demand and nothing bundled: the manager the repo already uses reads its own lockfile
   // (`audit.ts`). A code-level security finding a review makes is held to the proof gate instead (`prove.ts`).
