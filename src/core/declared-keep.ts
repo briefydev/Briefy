@@ -44,16 +44,16 @@ export const NO_KEPT_SAID = 'you chose to keep this project without checks: a wo
 /** Whether a row was filed by `/checks` at the user's own terminal. */
 export const askedChecks = (origin: { readonly kind: string; readonly ref: string } | undefined): boolean => origin?.kind === 'command' && origin.ref === ASKED_CHECKS;
 
-const LINES: Readonly<Record<Exclude<Keep, 'land'>, (moves: string) => string>> = {
+const LINES: Readonly<Record<Exclude<Keep, 'land'>, (moves: string, id: string) => string>> = {
   ask: (moves) => `kept your ${DECLARATION} — the worker's version ${moves}; a card asks whether to take it`,
   'kept-no': (moves) => `kept this project without checks, as you chose — the worker's version ${moves}; /checks ci adds them`,
-  pending: (moves) => `kept your ${DECLARATION} — the worker's version ${moves}; a card about this project's first checks already asks`,
+  pending: (moves, id) => `kept your ${DECLARATION} — the worker's version ${moves}; a card about this project's first checks already asks, and /diff ${id} still shows this one`,
 };
 
 /** The merge line's word on the declaration: what tightened, or that yours was kept, why, and what the worker's would have done. */
-export const keptLine = (moved: Moved | null, keep: Keep): string => {
+export const keptLine = (moved: Moved | null, keep: Keep, id: string): string => {
   if (moved === null) return '';
-  return keep === 'land' ? `${DECLARATION} tightened: ${moved.tighter.join(', ')}` : LINES[keep]([...moved.looser, ...moved.tighter].join(', '));
+  return keep === 'land' ? `${DECLARATION} tightened: ${moved.tighter.join(', ')}` : LINES[keep]([...moved.looser, ...moved.tighter].join(', '), id);
 };
 
 /** The card's question and what each answer does, worded when it is asked: `first` judged against your file as it is then. */
@@ -81,7 +81,7 @@ const firstPending = async (r: KeepReader): Promise<boolean> => {
   return (await Promise.all(refs.map((ref) => r.moved('HEAD', ref)))).some((m) => m?.first === true);
 };
 
-/** **What the landing does with the branch's declaration**, its facts read where it lands. A landed `/checks` task clears the no. */
+/** **What the landing does with the branch's declaration**, its facts read where it lands; it changes nothing. */
 export const keepFor = async (r: KeepReader, row: { readonly branch: string; readonly origin?: { readonly kind: string; readonly ref: string } | undefined }): Promise<{ readonly moved: Moved | null; readonly keep: Keep }> => {
   const fork = await r.git(['merge-base', 'HEAD', row.branch]);
   const moved = fork.ok ? await r.moved(fork.value.trim(), row.branch) : null;
@@ -89,7 +89,5 @@ export const keepFor = async (r: KeepReader, row: { readonly branch: string; rea
   const changed = await r.git(['diff', '--name-only', `HEAD...${row.branch}`]);
   const alone = row.origin?.kind === 'room' || (changed.ok && changed.value.trim() === DECLARATION);
   const [no, pending] = await Promise.all([r.git(['rev-parse', '-q', '--verify', KEPT_NO]), firstPending(r)]);
-  const asked = askedChecks(row.origin), keep = keepOf(moved, { asked, alone, no: no.ok, pending });
-  if (asked && keep === 'land') await r.git(['update-ref', '-d', KEPT_NO]);
-  return { moved, keep };
+  return { moved, keep: keepOf(moved, { asked: askedChecks(row.origin), alone, no: no.ok, pending }) };
 };

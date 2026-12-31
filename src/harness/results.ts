@@ -28,7 +28,7 @@ import { findingsOf } from './findings.js';
 import { clearForMerge, clearHooks, NOTHING_CLEARED, type Cleared } from './merge-card.js';
 import { putAsideBack, stashCheckout, withRecoveredCheckout } from './merge-stash.js';
 import { hookPathsIn } from './hook-paths.js';
-import { keptLine } from '../core/declared-keep.js';
+import { askedChecks, KEPT_NO, keptLine } from '../core/declared-keep.js';
 import { offerDeclared } from './declared-offer.js';
 import { taskUsage } from './spend.js';
 import { taskUsageLines } from './spend-usage.js';
@@ -306,6 +306,7 @@ const offerTheirs = async (deps: MergedDeps, repo: string, row: Work, landed: La
 const landedRow = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Landing, o: Parameters<typeof markMerged>[2]): Promise<Result<void, string>> => {
   const saved = await reconcileMerged(deps, repo, row, o);
   if (!rowSaved(deps.bus, row.id, saved)) return err(saved.error.message);
+  if (askedChecks(row.origin)) await git(repo, ['update-ref', '-d', KEPT_NO]); // A /checks task in: the user's no to checks is over.
   await setAsideMerged(git, repo, row, { reclaimed: await reclaim(deps.store, repo, row, { bus: deps.bus }), sha: o.sha }); return ok(undefined);
 };
 
@@ -322,7 +323,7 @@ const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
   // ends on where they went, or why not, and the merge stands either way.
   const exported = await saveFinal(deps, repo, row, { tip: was.tip });
   // **The worker's declaration**: a tightening is named on this line — and, on full-auto, where the room draws it.
-  const declared = `${keptLine(landed.moved, landed.keep)}${landed.keep !== 'land' && landed.files.length === 0 ? `; nothing else of ${row.branch} landed` : ''}`;
+  const declared = `${keptLine(landed.moved, landed.keep, row.id)}${landed.keep !== 'land' && landed.files.length === 0 ? `; nothing else of ${row.branch} landed` : ''}`;
   await offerTheirs(deps, repo, row, landed);
   if (was.auto && declared !== '') deps.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: declared });
   return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(submodulesSaid(submodules))}${said(exported)}`);

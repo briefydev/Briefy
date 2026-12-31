@@ -1,8 +1,7 @@
-// **The worker's declaration, offered** — the ratchet's second half (`declared-ratchet.ts`). A merge that kept your
-// `.briefy.json` has already landed the rest of the work; this asks, once, whether to take the worker's version, on
-// every dial, since nothing waits on the answer. A card dies with the daemon (`ask.ts`), so the question is a ref,
-// `refs/briefy/declared/<id>` at the worker's commit: written when yours is kept, asked again at every start
-// (`reofferDeclared`), deleted on an answer, and readable as `git show refs/briefy/declared/4:.briefy.json` meanwhile.
+// **The worker's declaration, offered** — the ratchet's second half (`declared-ratchet.ts`), after the rest of the work
+// landed. Nothing waits on the answer. A card dies with the daemon (`ask.ts`), so the question is a ref,
+// `refs/briefy/declared/<id>` at the worker's commit: asked again at every start (`reofferDeclared`), deleted on an
+// answer, and readable as `git show refs/briefy/declared/4:.briefy.json` meanwhile.
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -66,7 +65,7 @@ const ask = async (o: Offer & { readonly asker: Asker }, id: string): Promise<vo
   }
   // A closed card, a cut-off or a restart is no answer: the ref stays, the next start asks again, and no no is kept.
   if (answer !== TAKE && answer !== LEAVE) return;
-  const said = answer === TAKE ? await take(o, ref) : await leave(o, ref, { first: moved.first === true });
+  const said = answer === TAKE ? await take(o, ref) : await leave(o, ref, { first: (await movedBetween(o.git, o.repo, 'HEAD', ref))?.first === true });
   o.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: said.ok ? said.value : said.error });
 };
 

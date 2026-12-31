@@ -223,14 +223,11 @@ const checksAt = async (cwd: string, landsOn: string | null | undefined, base: s
 /** **A goal's part, where the goal forked from a project with no checks**, reads at that fork: an earlier part's checks
  *  reach the project only through the goal's card. Null, read as ever, where the fork declares any or cannot be read. */
 type PartOf = { readonly path: string; readonly base: string; readonly repo?: string };
-const goalForkOf = async (w: PartOf, row: { readonly goalId?: string | null } | undefined): Promise<string> => {
-  if ((row?.goalId ?? null) === null || w.repo === undefined) return '';
-  const fork = await daemonGit(w.repo, ['merge-base', 'HEAD', w.base]);
-  return fork.ok ? fork.value.trim() : '';
-};
+const noneDeclared = (d: Awaited<ReturnType<typeof declaredChecks>>): boolean => d.source !== 'malformed' && d.checks.length + (d.slowChecks ?? []).length === 0;
 const unaskedInGoal = async (w: PartOf, row: { readonly goalId?: string | null } | undefined): Promise<string | null> => {
-  const at = await goalForkOf(w, row), had = at === '' ? null : await declaredChecks(w.path, at);
-  return had !== null && had.source !== 'malformed' && had.checks.length + (had.slowChecks ?? []).length === 0 ? at : null;
+  const fork = (row?.goalId ?? null) === null || w.repo === undefined ? null : await daemonGit(w.repo, ['merge-base', 'HEAD', w.base]);
+  const at = fork?.ok === true ? fork.value.trim() : '';
+  return at !== '' && noneDeclared(await declaredChecks(w.path, at)) ? at : null;
 };
 
 /** A task's checks and the commit they are read at, from its checkout and its row: the one lookup the progress watch

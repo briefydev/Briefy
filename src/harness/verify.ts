@@ -359,7 +359,7 @@ const gatedBy = (contract: Check, by: ProvedBy): Check => (by === 'project' ? co
  *  red, so it vouches for nothing, and what a refusal names and sends back — each red one by its name on one line, then
  *  its words. Never one of theirs among the project's rows. Red only by running past their time, it is marked timed out:
  *  the user's to run again or take, as a project check's is, never the judge's (`verify-scope.ts lateAlone`). */
-const OWN_REFUSED = 'the task’s own checks';
+export const OWN_REFUSED = 'the task’s own checks';
 const ownRefused = (own: readonly Check[], red = own.filter((c) => !c.ok)): readonly Check[] => (red.length === 0 ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, evidence: red.map((c) => `${nameSaid(c.name)}: ${withRefused(c)}`).join('\n'), ...(red.every(lateAlone) ? { timedOut: true as const } : {}) }]);
 /** The task's own checks gate it where the project declares checks or the user asked for them (`/checks`); elsewhere a red one goes back once, then is a note. */
 const ownHeld = (own: readonly Check[], o: { readonly ran: readonly Check[] } & Pick<VerifyInput, 'asked' | 'sentBack'>): { readonly rows: readonly Check[]; readonly counted: readonly Check[] } => {

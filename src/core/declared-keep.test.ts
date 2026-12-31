@@ -25,11 +25,12 @@ describe('keepOf', () => {
 
 describe('the words', () => {
   it('says on the merge line why yours was kept, and never that a card asks where none does', () => {
-    expect(keptLine(MORE, 'land')).toBe(".briefy.json tightened: adds the check 'e2e'");
-    expect(keptLine(FIRST, 'ask')).toContain('a card asks whether to take it');
-    expect([keptLine(FIRST, 'kept-no').includes('a card asks'), keptLine(FIRST, 'kept-no')]).toEqual([false, "kept this project without checks, as you chose — the worker's version adds the check 'unit'; /checks ci adds them"]);
-    expect([keptLine(FIRST, 'pending').includes('a card asks'), keptLine(FIRST, 'pending').includes('already asks')]).toEqual([false, true]);
-    expect(keptLine(null, 'land')).toBe('');
+    expect(keptLine(MORE, 'land', '4')).toBe(".briefy.json tightened: adds the check 'e2e'");
+    expect(keptLine(FIRST, 'ask', '4')).toContain('a card asks whether to take it');
+    expect(keptLine(FIRST, 'pending', '4')).toContain('/diff 4 still shows this one');
+    expect([keptLine(FIRST, 'kept-no', '4').includes('a card asks'), keptLine(FIRST, 'kept-no', '4')]).toEqual([false, "kept this project without checks, as you chose — the worker's version adds the check 'unit'; /checks ci adds them"]);
+    expect([keptLine(FIRST, 'pending', '4').includes('a card asks'), keptLine(FIRST, 'pending', '4').includes('already asks')]).toEqual([false, true]);
+    expect(keptLine(null, 'land', '4')).toBe('');
   });
 
   it('counts only a /checks task typed here as asked', () => {
@@ -71,12 +72,9 @@ describe('keepFor', () => {
     expect([(await keepFor(drove.r, { branch: 'feat/x', origin: { kind: 'room', ref: '' } })).keep, (await keepFor(drove.r, { branch: 'feat/x' })).keep]).toEqual(['ask', 'kept-no']);
   });
 
-  it('clears the no where a /checks task lands, and touches no ref for any other landing', async () => {
+  it('only reads: a /checks task that would land clears nothing here, since its landing may still be refused', async () => {
     const asked = reader({ changed: '.briefy.json\n', no: true, offers: [], moved: () => FIRST });
     expect((await keepFor(asked.r, { branch: 'feat/x', origin: { kind: 'command', ref: '/checks' } })).keep).toBe('land');
-    expect(asked.ran).toContainEqual(['update-ref', '-d', KEPT_NO]);
-    const plain = reader({ changed: 'WORK.md\n', no: true, offers: [], moved: () => MORE });
-    expect((await keepFor(plain.r, { branch: 'feat/x' })).keep).toBe('land');
-    expect(plain.ran.some((a) => a[0] === 'update-ref')).toBe(false);
+    expect(asked.ran.some((a) => a[0] === 'update-ref')).toBe(false);
   });
 });

@@ -105,7 +105,7 @@ const nextDeclared = (bus: EventBus): Promise<string> =>
 
 /** `base`: the team's declaration, `null` for none; `alone`: the branch changes nothing else; `origin`: the door it was
  *  filed through; `no`: the project's no to first checks is kept. */
-type Merging = { readonly word?: string; readonly way?: 'merge' | 'rebase'; readonly auto?: true; readonly base?: object | null; readonly alone?: true; readonly origin?: Origin; readonly no?: true };
+type Merging = { readonly word?: string; readonly way?: 'merge' | 'rebase'; readonly auto?: true; readonly base?: object | null; readonly alone?: true; readonly origin?: Origin; readonly no?: true; /** The repo's commit-msg hook refuses every message. */ readonly refused?: true };
 
 /** The team's declaration, committed where there is one, and the project's no where it is kept. */
 const teamDeclares = (repo: string, base: object | null, o: Merging): void => {
@@ -118,11 +118,12 @@ const teamDeclares = (repo: string, base: object | null, o: Merging): void => {
 };
 
 /** The worker's commit: its version of the declaration, and with `alone` nothing else left of its work. */
-const workerWrites = (path: string, version: string, o: Merging): void => {
+const workerWrites = (path: string, version: string, o: Merging & { readonly repo: string }): void => {
   if (o.alone === true) git(path, ['rm', '-q', 'WORK.md']);
   writeFileSync(join(path, DECLARATION), version);
   git(path, ['add', DECLARATION]);
   git(path, ['commit', '-q', '-am', 'the worker edits the declaration']);
+  if (o.refused === true) writeFileSync(join(o.repo, '.git', 'hooks', 'commit-msg'), '#!/bin/sh\necho refused >&2\nexit 1\n', { mode: 0o755 });
 };
 
 /** A task whose worker rewrote the declaration as `theirs`, merged the way `way` names, its card answered `word`. */
@@ -130,7 +131,7 @@ const versionOf = (base: object | null, theirs: object, o: Merging): string => t
 const merging = async (theirs: object, o: Merging = {}): Promise<Merged> => {
   const base = o.base === undefined ? BASE : o.base, version = versionOf(base, theirs, o);
   const r = await readyTask({ ...(o.origin === undefined ? {} : { origin: o.origin }), before: (repo) => { teamDeclares(repo, base, o); } });
-  workerWrites(r.path, version, o);
+  workerWrites(r.path, version, { ...o, repo: r.repo });
   const { asker, bus, cards } = answering(o.word ?? 'leave it');
   const answered = nextDeclared(bus);
   const done = await mergeTask({ store: r.store, bus, asker }, r.repo, r.id, { auto: o.auto === true });
@@ -229,6 +230,9 @@ describe('a branch that brings a project its first checks', () => {
     const asked = await merging(E2E, { base: NO_CHECKS, no: true, origin: { kind: 'command', ref: '/checks' } });
     expect([asked.ok, asked.head, asked.cards, hasNo(asked.repo)]).toEqual([true, asked.theirs, [], false]);
     expect(asked.said).toContain(`${DECLARATION} tightened: adds the check 'e2e'`);
+    // Refused by the repo's own commit hook, nothing landed: the no stands.
+    const refused = await merging(E2E, { base: NO_CHECKS, no: true, refused: true, origin: { kind: 'command', ref: '/checks' } });
+    expect([refused.ok, hasNo(refused.repo)]).toEqual([false, true]);
     const sent = await merging(E2E, { base: NO_CHECKS, no: true, origin: { kind: 'command', ref: '' } });
     expect([sent.head === sent.theirs, hasNo(sent.repo)]).toEqual([false, true]);
   });
