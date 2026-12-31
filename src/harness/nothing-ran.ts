@@ -13,6 +13,7 @@
 import type { Stamped } from '../core/events.js';
 import { acceptedOverRed, redAsBefore, saidLines, UNGATED, UNGATED_OWN } from '../core/words.js';
 import type { Store } from '../memory/store.js';
+import { valuesOf } from '../core/result.js';
 
 /** A check's run: the code it exited with — null where it never exited with one (killed, never started) — and what
  *  it printed. */
@@ -64,12 +65,10 @@ export const ranNothing = (r: Ran): boolean =>
   (r.exit === JAIL_EXIT && only(JAIL_REFUSED, saidLines(`${r.stdout}\n${r.stderr}`))) ||
   vitestFoundNone(r);
 
-/** The task's newest verdict — read off the stored `task.verified`, so a restart still knows it — or none yet. */
-export const newestVerdict = (store: Pick<Store, 'events'>, taskId: string): Extract<Stamped, { type: 'task.verified' }> | undefined => {
-  const newest = store.events(taskId, 1, ['task.verified']);
-  const v = newest.ok ? newest.value[0] : undefined;
-  return v?.type === 'task.verified' ? v : undefined;
-};
+type Verified = Extract<Stamped, { type: 'task.verified' }>;
+/** The task's newest verdicts, oldest first — read off the stored `task.verified`, so a restart still knows them. */
+export const newestVerdicts = (store: Pick<Store, 'events'>, taskId: string, count: number): readonly Verified[] => valuesOf(store.events(taskId, count, ['task.verified'])).filter((e): e is Verified => e.type === 'task.verified');
+export const newestVerdict = (store: Pick<Store, 'events'>, taskId: string): Verified | undefined => newestVerdicts(store, taskId, 1).at(-1);
 
 type OnBase = NonNullable<Extract<Stamped, { type: 'task.alert' }>['onBase']>;
 /** How many events back a task's take over its newest verdict is looked for. */

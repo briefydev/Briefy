@@ -487,17 +487,17 @@ describe('what a restart picks up again', () => {
 // counts the checks the contract names, would have merged it a step later on "checks declared".
 /** Full-auto's disposition — or the one on `dial`, read live — on a repo that declares `check`, what it merged, and the
  *  dial read each merge was handed to ask again before its branch moves. */
-const fullAuto = async (check: { readonly name: string; readonly run: string } | null, dial: () => Profile = () => 'full-auto', shadowed: () => boolean = () => false, reviewerFor?: (against: string) => string): Promise<{ readonly h: ReturnType<typeof recordedHarness>; readonly merged: readonly string[]; readonly dials: readonly (() => string | null)[]; readonly cwd: string; readonly noted: ReadonlyMap<string, string> }> => {
+const fullAuto = async (check: { readonly name: string; readonly run: string } | null, dial: () => Profile = () => 'full-auto', shadowed: () => boolean = () => false, more: { readonly reviewerFor?: (against: string) => string; readonly refused?: string } = {}): Promise<{ readonly h: ReturnType<typeof recordedHarness>; readonly merged: readonly string[]; readonly dials: readonly (() => string | null)[]; readonly cwd: string; readonly noted: ReadonlyMap<string, string> }> => {
   const h = recordedHarness();
   const cwd = await fixtureRepo(check === null ? { 'notes.txt': 'no checks here\n' } : { [DECLARATION]: declarationText([check]) }, check === null ? 'declares nothing' : `declares ${check.name}`);
   const merged: string[] = [];
   const dials: (() => string | null)[] = [];
   const noted = new Map<string, string>();
-  createDisposition({ store: h.store, bus: h.bus, cwd, profile: dial, shadowed, ...(reviewerFor === undefined ? {} : { reviewerFor }), merge: (id, by) => {
+  createDisposition({ store: h.store, bus: h.bus, cwd, profile: dial, shadowed, ...(more.reviewerFor === undefined ? {} : { reviewerFor: more.reviewerFor }), merge: (id, by) => {
     merged.push(id);
     if (by?.note !== undefined) noted.set(id, by.note);
     if (by?.dial !== undefined) dials.push(by.dial);
-    return Promise.resolve(ok(`merged ${id}`));
+    return Promise.resolve(more.refused === undefined ? ok(`merged ${id}`) : err(more.refused));
   } });
   return { h, merged, dials, cwd, noted };
 };
@@ -558,7 +558,7 @@ describe('a review on the writer’s own model', () => {
   // The wiring: the disposition asks the user's roles as the review loop does (`boot.ts`).
   // Where another model is set up, the same-model review is a note on the merge, never a hold.
   it.each(['codex:m1', 'codex:m2'])('a clean review by the writer’s model, the roles giving %s: taken', async (reviewer) => {
-    const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' }, () => 'full-auto', () => false, () => reviewer);
+    const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' }, () => 'full-auto', () => false, { reviewerFor: () => reviewer });
     const id = filedTask(h, `the work, reviewer ${reviewer}`, { state: 'done', branch: `briefy/task-${reviewer.replace(':', '-')}`, adapter: 'codex', model: 'm1' });
     const review = filedTask(h, 'its review', { adapter: 'codex', model: 'm1' });
     await reviewableProse(h.store, cwd, id);
@@ -657,6 +657,67 @@ describe('a verdict no check ran', () => {
     // The line names the work it is yours to merge or drop (live drive, 2026-12-11: it was cut at "/merge or").
     expect(held()).toContain(`yours to /merge ${id} or /drop ${id}`);
     expect(merged).toEqual([]);
+  });
+
+  // A clean review held only by a red verdict is decided again when a later leg ends on the commit it read with a
+  // verdict that passed, as after a /resume once the check could start: once for each red that turns green. A red, a
+  // person's /remove, a merge or a green after a green decides nothing more.
+  describe('held by a red, then done again on the reviewed commit', () => {
+    type Run = 'passed' | 'failed';
+    /** One leg: its verdict, if it gives one, and what the row says first. `decides` is the merges and holds counted once
+     *  a leg that must decide has; a leg that must decide nothing has none, and a later deciding leg's count shows it. */
+    type Leg = { readonly verdict?: Run; readonly patch?: TaskPatch; readonly decides?: { readonly merges: number; readonly holds: number } };
+    const doneAgain = async (o: { readonly first: Run; readonly legs: readonly Leg[]; readonly patch?: TaskPatch; readonly refused?: string }) => {
+      const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' }, undefined, undefined, o.refused === undefined ? {} : { refused: o.refused });
+      const id = filedTask(h, 'the work, done again', { state: 'done', branch: 'briefy/task-again', adapter: 'codex', model: 'm1' });
+      const verdict = (evidence: Run): void => { const passed = evidence === 'passed'; h.bus.emit({ type: 'task.verified', taskId: id, passed, checks: [{ name: 'test', ok: passed, evidence, rule: '' }] }); };
+      const holds = (): number => h.seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id).length;
+      const counted = (): { readonly merges: number; readonly holds: number } => ({ merges: merged.length, holds: holds() });
+      verdict(o.first);
+      await reviewedClear(h, id, cwd);
+      await vi.waitFor(() => { expect(holds() + merged.length).toBe(1); });
+      const branch = taskIn(h.store, id)?.branch ?? '';
+      h.store.updateTask(id, { review: { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', branch]).trim() }, ...o.patch });
+      // A leg's decision is fixed as its done is heard (`decided-again.ts`); only one that decides waits on git after.
+      for (const leg of o.legs) {
+        // A write the store refuses would leave the row as it was, and the leg would test nothing.
+        if (leg.patch !== undefined) expect(h.store.updateTask(id, leg.patch).ok).toBe(true);
+        if (leg.verdict !== undefined) verdict(leg.verdict);
+        h.bus.emit({ type: 'task.done', taskId: id, summary: 'the work', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch, firstDone: false, reviewOf: null });
+        const { decides } = leg;
+        if (decides !== undefined) await vi.waitFor(() => { expect(counted()).toEqual(decides); });
+      }
+      return { id, merged, counted, store: h.store };
+    };
+
+    // A leg that must decide nothing is followed by one that must: one merge in all shows the first took none.
+    it.each([
+      { why: 'the verdict after the hold passed', patch: {}, legs: [{ verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
+      { why: 'a red leg came before the green one', patch: {}, legs: [{ verdict: 'failed' }, { verdict: 'passed', decides: { merges: 1, holds: 1 } }] },
+      { why: 'a leg after the person removed it is left held, then taken once it is restored', patch: { dismissedAt: 1 }, legs: [{ verdict: 'passed' }, { patch: { dismissedAt: 0 }, decides: { merges: 1, holds: 1 } }] },
+    ] as const)('takes it once where $why, the hold said once', async ({ legs, patch }) => {
+      const s = await doneAgain({ first: 'failed', legs, patch });
+      expect([s.merged, s.counted()]).toEqual([[s.id], { merges: 1, holds: 1 }]);
+    });
+
+    // Merged work comes back to done only through the user's undo (`task.reverted`); no row write brings it back.
+    it('never merges merged work again, whatever verdicts follow', async () => {
+      const s = await doneAgain({ first: 'passed', patch: { state: 'merged' }, legs: [{ verdict: 'passed' }, { verdict: 'failed' }, { verdict: 'passed' }] });
+      // A merged row is turned away before git is read, so two turns see every leg decided.
+      await settled();
+      expect([s.merged, s.counted(), s.store.updateTask(s.id, { state: 'done' }).ok]).toEqual([[s.id], { merges: 1, holds: 0 }, false]);
+    });
+
+    // A refused take is said as a hold of its own; a green after a green tries nothing, the next green after a red does.
+    it('tries a refused take once more on the next green only after a red, and says it once', async () => {
+      const s = await doneAgain({ first: 'failed', refused: 'the checkout has uncommitted changes', legs: [
+        { verdict: 'passed', decides: { merges: 1, holds: 2 } },
+        { verdict: 'passed' },
+        { verdict: 'failed' },
+        { verdict: 'passed', decides: { merges: 2, holds: 3 } },
+      ] });
+      expect(s.counted()).toEqual({ merges: 2, holds: 3 });
+    });
   });
 
   it('neither merges nor publishes work whose branch changes nothing, though a review read it', async () => {

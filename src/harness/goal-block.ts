@@ -8,9 +8,10 @@
 import { z } from 'zod';
 import type { EventBus, Stamped } from '../core/events.js';
 import { objectIn } from '../core/json.js';
-import { err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { cutHeld } from '../memory/phone-cut.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
+import { newestVerdict } from './nothing-ran.js';
 import { ownAnswer } from './ask.js';
 import { CONFLICT } from './conflict.js';
 import type { GoalsOptions } from './goals.js';
@@ -97,15 +98,10 @@ export const waitShort = (reason: string): string | null => {
   const at = reason.lastIndexOf(' — ');
   return `waits on #${ids.join(', #')}${at < 0 ? '' : ` — ${reason.slice(at + ' — '.length)}`}`;
 };
-const VERDICTS_READ = 200;
 
 /** The red checks of the task's last verdict in their own words (`checksLine`), or '': a goal's news names what refused it. */
-const refusedBy = (store: Pick<Store, 'recent'>, goal: GoalRow, taskId: string): string => {
-  const repo = goal.repo ?? '';
-  const last = valuesOf(store.recent(['task.verified'], VERDICTS_READ, repo === '' ? undefined : repo)).filter((e) => e.type === 'task.verified' && e.taskId === taskId).at(-1);
-  const red = last?.type === 'task.verified' ? last.checks.filter((c) => !c.ok && c.warning !== true).map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence })) : [];
-  return checksLine(red);
-};
+const refusedBy = (store: Pick<Store, 'events'>, taskId: string): string =>
+  checksLine(newestVerdict(store, taskId)?.checks.filter((c) => !c.ok && c.warning !== true).map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence })) ?? []);
 
 /** The rows a row waits for before it starts: a wait only a shared file made lets go of a task that stopped (S264). */
 export const predecessors = (rows: readonly TaskRow[], row: TaskRow, stateOf: (row: TaskRow) => string): readonly TaskRow[] => {
@@ -150,14 +146,14 @@ const reopens = (o: Waits, goalId: string, taskId: string, until: number): void 
 type Crew = { readonly rows: readonly TaskRow[]; readonly stateOf: (row: TaskRow) => string };
 const stoppedOf = ({ rows, stateOf }: Crew): readonly TaskRow[] => rows.filter((r) => r.reviewOf === null && (stateOf(r) === 'failed' || heldToday(r, stateOf)) && !outOfCrew(r) && !handedOn(rows, r.id));
 /** Why it stopped leads: the red check's own words, then the task's ending. A day's hold is lifted by the resume alone. */
-const stoppedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, row: TaskRow, stateOf: Crew['stateOf']): Held => ({
+const stoppedHeld = (o: Pick<Waits, 'store'>, row: TaskRow, stateOf: Crew['stateOf']): Held => ({
   id: row.id,
-  why: [refusedBy(o.store, goal, row.id), clip(row.summary, REASON_CHARS)].filter((w) => w !== '').join(' · '),
+  why: [refusedBy(o.store, row.id), clip(row.summary, REASON_CHARS)].filter((w) => w !== '').join(' · '),
   lift: heldToday(row, stateOf) ? `/resume ${row.id}` : `/resume ${row.id}, or /resume ${row.id} <what holds>`,
 });
 /** Every task of these that stopped on its own, as a wait that names paused tasks too says it (`goal-rest.ts`). */
-export const failedHeld = (o: Pick<Waits, 'store'>, goal: GoalRow, crew: Crew): readonly Held[] =>
-  stoppedOf(crew).filter((r) => crew.stateOf(r) === 'failed').map((r) => stoppedHeld(o, goal, r, crew.stateOf));
+export const failedHeld = (o: Pick<Waits, 'store'>, crew: Crew): readonly Held[] =>
+  stoppedOf(crew).filter((r) => crew.stateOf(r) === 'failed').map((r) => stoppedHeld(o, r, crew.stateOf));
 /** Where a task of the goal stopped on its own, or the day's ceiling holds it, the goal waits on it: its row says which
  *  and how it carries on, and the front is told with the user's own words. A review's is an aside, and one you stopped or
  *  removed is gone from the board. A task that failed while its vendor's window is shut waits on that window instead, and
@@ -168,7 +164,7 @@ const waitedOn = (o: Waits, goal: GoalRow | null, { rows, stateOf }: Crew): bool
   const free = all.find((r) => !usersAlone(o, r.id)), stopped = free ?? all[0];
   if (goal === null || stopped === undefined) return false;
   const until = stopped === free && stateOf(stopped) === 'failed' ? windowUntil(o.store, stopped.id) : 0;
-  const shut = until > Date.now(), held = stoppedHeld(o, goal, stopped, stateOf);
+  const shut = until > Date.now(), held = stoppedHeld(o, stopped, stateOf);
   const reason = waitFrom(o, goal.id, shut ? { ...held, lift: `its vendor's window is shut; resumes by itself ${localMinute(until)}` } : held);
   if (shut) reopens(o, goal.id, stopped.id, until);
   if (!rowSaved(o.bus, goal.id, o.store.updateGoal(goal.id, { state: 'awaiting', fromStates: ['planning', 'awaiting', 'running'], summary: reason }))) return true;
