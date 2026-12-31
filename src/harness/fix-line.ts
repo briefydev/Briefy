@@ -68,9 +68,9 @@ export const fixInSession = async (o: ReviewFeedback, row: TaskRow, at: SessionF
 /** A claim or a path as a row can hold it — never a fix brief's: the worker sent to fix a blocker reads it whole (S41). */
 export const clip = (text: string): string => (text.length <= REVIEW.claimChars ? text : `${text.slice(0, REVIEW.claimChars)}…`);
 
-/** The check a blocker came with, as its worker is told it: what Briefy runs once this one round ends. */
+/** The check a blocker came with, as its worker is told it: Briefy writes and runs it once this round ends, so it never lands unreviewed. */
 const checkLine = (check: FindingCheck | null | undefined): string =>
-  check === undefined || check === null ? '' : `\n  Briefy runs this check once this round ends, and it must pass: \`${check.run}\` (${check.file}):\n${check.content}`;
+  check === undefined || check === null ? '' : `\n  Briefy runs this check once this round ends, and it must pass: \`${check.run}\` (${check.file}). Briefy writes and runs this file itself after the round; you may put it there to run it, and leave that path as you found it before you commit:\n${check.content}`;
 
 /** What the fix worker is asked: exactly the blockers, on the branch they were found on — and every constraint the
  *  original task was given: `guarded` puts back whatever this rewrite of the ask drops, and the brief is rendered from

@@ -21,7 +21,7 @@ it('a fix round is told it is the one round, and each blocker the check Briefy r
   const check = { file: 'test/save.test.ts', content: "it('keeps updates', () => {});", run: 'npx vitest run test/save.test.ts' };
   const line = fixLineOf({ id: '4', brief: 'persist updates' }, [{ path: 'save.ts', line: 7, severity: 'must-fix', claim: 'updates are lost', check }, { path: 'save.ts', line: 9, severity: 'nit', claim: 'name it better' }]);
   expect(line).toContain('Fix what the review of task #4 found. This is its one fix round.');
-  expect(line).toContain(`| - save.ts:7 updates are lost\n|   Briefy runs this check once this round ends, and it must pass: \`${check.run}\` (${check.file}):\n| ${check.content}`);
+  expect(line).toContain(`| - save.ts:7 updates are lost\n|   Briefy runs this check once this round ends, and it must pass: \`${check.run}\` (${check.file}). Briefy writes and runs this file itself after the round; you may put it there to run it, and leave that path as you found it before you commit:\n| ${check.content}`);
   expect(line).not.toContain('name it better');
 });
 
