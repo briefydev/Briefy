@@ -34,6 +34,8 @@
 // usage-asked; one delete there drops it where a native turn was moved to another model.
 // The usage card's page of one chat (`memory/chat-usage.ts`) is one read, asked as the page opens and once a turn while
 // it stays open, never on a timer.
+// `/status details` counts Briefy's own calls with one more read there (`ownUsage`), asked when the user types it,
+// never on a timer.
 // Who keeps a memory and which repository's files state it are saved in store-memories with one write each, inside the insert
 // or delete of the row they are about, or as the row is said again; every list reads them with the row, in its one read.
 // The tasks a session with no sandbox was asked for (`memory/work-origin.ts sessionsOpened`) are one read of the store, as the daemon
