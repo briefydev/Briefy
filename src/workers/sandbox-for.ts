@@ -101,10 +101,11 @@ const askedIn = (open: OpenLaunch, shells: readonly CommandShell[]): ReadWay => 
   const own = each.filter((one) => shells.includes(one.shell)), missing = shells.some((shell) => !own.some((one) => one.shell === shell));
   return missing && each.length > 0 ? Promise.resolve(err(NO_SHELL)) : answered(() => open.way(file, { env, each: own }));
 };
-/** The workers' git as `read` has it, once more where that failed: a git that is not there has been read. */
+/** The workers' git as `read` has it, once more where that failed: a git that is not there has been read, and a slow
+ *  login shell has been asked twice already. */
 const readAgain = async (read: () => Promise<WorkerGitResult>): Promise<WorkerGitResult> => {
   const git = await read();
-  return git.ok || git.missing === 'git' ? git : read();
+  return git.ok || git.missing === 'git' || git.slow === true ? git : read();
 };
 const readIn = (git: WorkerGitResult): Result<Way, string> => (git.ok ? git.value.way ?? err(UNREAD) : git);
 /** What a run whose git asks this way carries. */
