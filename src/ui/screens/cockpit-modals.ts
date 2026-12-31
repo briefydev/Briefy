@@ -44,6 +44,8 @@ import { answersUnder, type OwnWords } from './card-answers.js';
 import { newTaskModal } from './new-form-modal.js';
 import { taskModelPicker } from '../task-setup.js';
 import { confirmModal } from './confirm-modal.js';
+import { basename } from 'node:path';
+import { chatsDialog } from '../chats-box.js';
 
 /** `↑↓ select` and `esc close` — every dialog answers its own keys on its own legend (§6 "no dead ends"). */
 /** The heading the offered model on this machine is drawn under. */
@@ -375,6 +377,7 @@ const BUILD: Readonly<Record<ModalId, (f: FrameInput, o: Widths) => Modal | null
   menu: menuModal,
   newTask: (f, o) => newTaskModal(f, o.wide),
   browse: browseModal,
+  chats: (f, o) => (f.ui.chats === undefined || f.ui.chats === null ? null : chatsDialog(f.ui.chats, { wide: o.wide, folder: basename(f.repoPath), running: f.conversation.screen.busy, now: f.conversation.now })),
   view: viewModal,
   card: cardModal,
   osPicker: osPickerModal,

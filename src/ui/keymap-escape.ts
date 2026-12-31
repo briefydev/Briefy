@@ -41,6 +41,7 @@ const hideCard = (c: KeyContext): Command[] | null => {
 const shutOf = (ui: KeyContext['ui']): Partial<KeyContext['ui']> | null => {
   const usage = ui.usage ?? null;
   if (ui.dial) return { dial: false, dialPick: null };
+  if ((ui.chats ?? null) !== null) return { chats: null };
   if (usage === null) return null;
   return usage.page === 'workers' || usage.page === 'chat' ? { usage: { taskId: usage.taskId }, modalScroll: 0 } : { usage: null };
 };

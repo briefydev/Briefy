@@ -160,6 +160,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   /** The mode dial is open. ⇧⇥ opens it and moves through it; Esc or Enter closes it (§4a P4). A dial that
    *  changes the mode without showing what the other three do is a keystroke, not a control. */
   readonly dial: boolean;
+  readonly chats?: import('./chats-box.js').ChatsBox | null; /** `/chats`: the folder's chats to go on with one (`chats-box.ts`). */
   /** The card of what an agent has left — its context and its plan's windows (task row 115): a click on the bar's gauge
    *  opens it on the task the bar was about (null: the chat's own model), Esc closes it. Absent or null is closed. */
   readonly usage?: { readonly taskId: string | null; /** The page it is on; absent, the card itself. */ readonly page?: 'details' | 'workers' | 'chat'; /** This chat's every call is counted, once, not its newest at each turn. */ readonly all?: true; /** `s` was pressed: ↵ asks for the full status. */ readonly status?: true } | null;
@@ -295,7 +296,7 @@ export type Command =
    *  form's Enter on an agent open here (2026-10-05): back into it, on its own tab. */
   | { readonly type: 'open-switch' | 'go-room'; readonly taskId: string }
   /** The form's Enter on a switch: the task, where it goes, and the line it is told with it. */
-  | { readonly type: 'switch-task'; readonly ask: SwitchAsk }
+  | { readonly type: 'switch-task'; readonly ask: SwitchAsk } | { readonly type: 'chats'; readonly ask: import('./chats-box.js').ChatsAsk } /** …and `/chats`: older chats read, or another chat gone on with. */
   /** The rename box and the tell box on a task (task row 113): `+`'s box, one line about it — and its Enter. */
   | { readonly type: 'open-line'; readonly box: LineBox }
   | { readonly type: 'line-box'; readonly box: LineBox; readonly text: string }
