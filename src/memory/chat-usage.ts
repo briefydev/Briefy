@@ -3,13 +3,18 @@
 import { attempt, type Result } from '../core/result.js';
 import type { Usage } from '../providers/types.js';
 import type { Db } from './db.js';
+import type { EventWindow } from './store-events.js';
+
+/** The marks a stretch of a chat opens and ends at, in SQL. */
+const MARKS = "('chat.cleared', 'chat.restored')";
 
 /** One ledger row of a call: `id` names the call, which has a row for each model it used, and one with no `usage` where it
  *  reported none. `model`: the one the chat was on; `served`: the one the row names, '' where it names none. `path`: the candidate the chat was on. `mine`: made for a line sent, not for Briefy itself. `whole`: all its tokens were
  *  reported. */
 export type ChatCall = { readonly id: string; readonly path: string; readonly model: string; readonly served: string; readonly mine: boolean; readonly whole: boolean; readonly usage: Usage | null; readonly costUsd: number };
-/** Where the conversation starts: its clear's seq, 0 for none, and the earliest millisecond it can have started. */
-type Start = { readonly seq: number; readonly at: number };
+/** The chat's stretches by the seqs of the marks that open and end each, 0 for the folder's first line and no end for the
+ *  open one; with the earliest millisecond it can have started. */
+type Start = readonly EventWindow[];
 export type ChatUsageStore = {
   /** The newest `most` calls, and whether older ones were left out. Null for no repo: every folder without one books its
    *  calls under the same empty key. */
@@ -27,20 +32,24 @@ const callOf = (row: Record<string, unknown>): ChatCall => ({
 });
 
 export const chatUsageStore = (db: Db): ChatUsageStore => {
-  // One read, so where the chat starts and its calls agree: always a row, its `began` null where that start is gone.
-  // A call on its way has nothing to say yet. One asked for a task is the task's.
-  const read = db.prepare(`WITH start AS (SELECT CASE WHEN ?1 = 0 THEN 0 ELSE (SELECT at FROM events WHERE seq = ?1 AND type = 'chat.cleared') END AS began),
-    calls AS (SELECT id, at, start, usage_state FROM invocations WHERE request_repo = ?2 AND at >= MAX((SELECT began FROM start), ?3) AND worker_id = 'front' AND task_id IS NULL
-      AND (ledger_id IS NOT NULL OR consumer_outcome IS NOT NULL) ORDER BY at DESC, id DESC LIMIT ?4)
-    SELECT s.began, i.id, json_extract(i.start, '$.path') AS path, json_extract(i.start, '$.model') AS model, json_extract(i.start, '$.parent.origin') AS origin,
+  // One read, so where the chat's stretches lie and its calls agree: always a row, its `gone` counting the marks of a
+  // stretch that are gone. A call on its way has nothing to say yet. One asked for a task is the task's.
+  const read = db.prepare(`WITH spans AS (SELECT json_extract(value, '$[0]') AS s, json_extract(value, '$[1]') AS b FROM json_each(?1)),
+    bounds AS (SELECT CASE WHEN s = 0 THEN 0 ELSE (SELECT at FROM events WHERE seq = s AND type IN ${MARKS}) END AS began,
+      CASE WHEN b IS NULL THEN ?5 ELSE (SELECT at FROM events WHERE seq = b AND type IN ${MARKS}) END AS ended FROM spans),
+    gone AS (SELECT COUNT(*) AS n FROM bounds WHERE began IS NULL OR ended IS NULL),
+    calls AS (SELECT id, at, start, usage_state FROM invocations c WHERE request_repo = ?2 AND at >= ?3 AND EXISTS (SELECT 1 FROM bounds WHERE c.at >= began AND c.at < ended)
+      AND worker_id = 'front' AND task_id IS NULL AND (ledger_id IS NOT NULL OR consumer_outcome IS NOT NULL) ORDER BY at DESC, id DESC LIMIT ?4)
+    SELECT g.n AS gone, i.id, json_extract(i.start, '$.path') AS path, json_extract(i.start, '$.model') AS model, json_extract(i.start, '$.parent.origin') AS origin,
     i.usage_state, u.model AS served, u.input, u.output, u.cache_read, u.cache_write, u.cache_known, u.cost_usd
-    FROM start s LEFT JOIN calls i ON 1 LEFT JOIN usage u ON u.invocation_id = i.id ORDER BY i.at, i.id, u.id`);
+    FROM gone g LEFT JOIN calls i ON 1 LEFT JOIN usage u ON u.invocation_id = i.id ORDER BY i.at, i.id, u.id`);
   return {
-    chatUsage: (repo, { seq, at }, most) => attempt(() => {
+    chatUsage: (repo, start, most) => attempt(() => {
       if (repo === '') return null;
+      const spans = JSON.stringify(start.map((w) => [w.seq ?? 0, w.before ?? null]));
       // One more than is asked for, to know whether there are older ones.
-      const rows = read.all(seq, repo, at, most + 1);
-      if (rows.some((row) => row['began'] === null)) throw new Error('where this chat starts could not be read');
+      const rows = read.all(spans, repo, start[0]?.at ?? 0, most + 1, Number.MAX_SAFE_INTEGER);
+      if (rows.some((row) => Number(row['gone']) > 0)) throw new Error('where this chat starts could not be read');
       const calls = rows.filter((row) => row['id'] !== null).map(callOf), ids = new Set(calls.map((call) => call.id));
       const [oldest] = ids;
       return ids.size > most ? { calls: calls.filter((call) => call.id !== oldest), older: true } : { calls, older: false };

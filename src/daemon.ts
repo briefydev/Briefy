@@ -19,7 +19,7 @@ import { offersOf } from './harness/hello.js';
 import { onceIn, type Once } from './harness/once.js';
 import { cardsGrace } from './harness/cards-left.js';
 import { pruneWorktreeRoots } from './workers/worktree.js'; import { withOrigin } from './workers/repo-origin.js'; import { installsWith } from './workers/kept-install.js'; import { freshIn } from './harness/throwaway.js';
-import { chatStart } from './harness/chat-start.js'; import { foldersNear } from './harness/folders.js'; import { projectRoutes } from './harness/project-create.js';
+import { chatWindows } from './harness/chat-start.js'; import { foldersNear } from './harness/folders.js'; import { projectRoutes } from './harness/project-create.js';
 import { closeRepos, createRepos } from './harness/repos.js'; import type { Handler } from './harness/taking.js'; import { phoneCuts, RENEW } from './clients/phone-renew.js'; import { phoneKeys } from './clients/phone-keys.js';
 import { goOnEverywhere } from './harness/restart.js';
 import { firstRun } from './harness/first-run.js';
@@ -159,7 +159,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // Your CLIs' sign-ins earlier versions kept (task row 106), lines no agent can act on (task row 114) and rules that held
   // an act: each set right or named once, before any agent or room opens, and said once — in the log and in the chat.
   // What the agent CLI left empty in temp for sessions a stopped daemon ran (`workers/cli-temp.ts`).
-  void archiveLeftOpen(savedThreads(shared.value.store, (folder) => chatStart(shared.value.store, folder))).catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); void lentBack(cursorHook()).then((out) => { if (!out.ok) log(`Briefy’s hook is still in Cursor’s settings, where it does nothing outside Briefy: ${out.error}`); }); void leftInKimi().then((left) => { if (left !== null) log(left); }); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store }), await sayOwnWorkOnce({ home: paths.home })];
+  void archiveLeftOpen(savedThreads(shared.value.store, (folder) => chatWindows(shared.value.store, folder))).catch((e: unknown) => { log(`a Codex thread left open stays in your list: ${String(e)}`); }); void sweepCliTemp(); void sweepMcpConfigs(performance.timeOrigin); void lentBack(cursorHook()).then((out) => { if (!out.ok) log(`Briefy’s hook is still in Cursor’s settings, where it does nothing outside Briefy: ${out.error}`); }); void leftInKimi().then((left) => { if (left !== null) log(left); }); const once = [await clearOldLogins({ home: paths.home, store: shared.value.store }), await setRightOnce({ home: paths.home, store: shared.value.store, bus }), await sayMovedOnce({ home: paths.home }), await sayRulesToldOnce({ home: paths.home, store: shared.value.store }), await sayOwnWorkOnce({ home: paths.home })];
   for (const said of once.filter((line): line is string => line !== null)) {
     log(said);
     bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: said });
