@@ -120,10 +120,14 @@ const reads = (model: string, by: RoleRow['by'] = 'detected default'): RoleRow =
 // The welcome card names who reads the work, off the role table every surface reads: the worker's work is what is
 // reviewed, and where nothing names a reviewer that answers, the card says nothing rather than guess.
 describe('the welcome card’s line about the review', () => {
-  it('names another model of the worker’s family, another vendor’s as the user chose, or one model reviewing itself', async () => {
+  it('names the reviewer the table names, says where the user chose it, and says when one model writes and reviews', async () => {
     expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.5')] })).toBe(`work reviewed by ${modelSaid({ model: 'codex:gpt-5.5' })}`);
-    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('opencode:model-o', 'chosen for this role')] })).toBe(`work reviewed by ${modelSaid({ model: 'opencode:model-o' })}, another vendor's model, as you chose`);
-    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.4')] })).toBe('one model here, so it reviews its own work');
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('opencode:model-o', 'chosen for this role')] })).toBe(`work reviewed by ${modelSaid({ model: 'opencode:model-o' })}, as you chose`);
+    // No writer named (every adapter bills a key): nothing is claimed of a vendor, only who reviews.
+    expect(await reviewed({ roles: [writes(''), reads('opencode:model-o')] })).toBe(`work reviewed by ${modelSaid({ model: 'opencode:model-o' })}`);
+    // One model on the machine, or the user's own choice of the same model for both: the same words either way.
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.4')] })).toBe('the same model writes and reviews the work');
+    expect(await reviewed({ roles: [writes('codex:gpt-5.4'), reads('codex:gpt-5.4', 'chosen for this role')] })).toBe('the same model writes and reviews the work');
   });
 
   it('says review is off where it is, and nothing where no reviewer answers: none, unnamed, fallen back or signed out', async () => {

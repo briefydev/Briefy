@@ -462,7 +462,8 @@ export const transcriptBlocks = (screen: ConversationInput['screen'], width: num
   // mode — goes under it, never over it. A note used to count as the room's first line, so the welcome a first
   // run most needs was the one it never saw (task row 54).
   const quiet = quietRoom(screen.lines);
-  const out: Row[][] = [...(screen.older === true ? [[...olderRows()]] : []), ...(quiet && welcome.length > 0 ? [[...welcomeRows(welcome, width)]] : [])];
+  const carded = quiet && welcome.length > 0;
+  const out: Row[][] = [...(screen.older === true ? [[...olderRows()]] : []), ...(carded ? [[...welcomeRows(welcome, width)]] : [])];
   const { rowsAt, isCard } = linesDrawn(screen.lines, d);
   for (const [n, l] of screen.lines.entries()) {
     const rows = startedBy(l, rowsAt(n));
@@ -474,8 +475,14 @@ export const transcriptBlocks = (screen: ConversationInput['screen'], width: num
     if (last !== undefined && continues(l, screen.lines[n - 1]) && !isCard(n)) last.push(...rows);
     else out.push([...rows]);
   }
-  return out;
+  return fitted(out, { carded, older: screen.older === true, short: () => welcomeRows(welcome, width, { short: true }), room: o.room });
 };
+
+/** **A room too low for all it holds loses the card's top first** (the room keeps its newest rows, the live edge's air
+ *  under them): there the card is drawn short, its spare words left out (`Welcome.short`). Where the room is not known,
+ *  as it stands. */
+const fitted = (out: Row[][], o: { readonly carded: boolean; readonly older: boolean; readonly short: () => readonly Row[]; readonly room: number | undefined }): Row[][] =>
+  !o.carded || o.room === undefined || joined(out).length + EDGE_ROWS <= o.room ? out : out.map((block, i) => (i === (o.older ? 1 : 0) ? [...o.short()] : block));
 
 /** The expensive half: every line of the conversation wrapped to this width, one blank row between blocks. It
  *  depends on the transcript and the width and on nothing else — which is what lets the caller keep it across

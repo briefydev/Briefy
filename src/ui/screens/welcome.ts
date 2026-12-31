@@ -86,22 +86,16 @@ const GAP = 2;
 /** The empty state is `subtext0` — one step brighter than the hints around it, because it is the only thing on the
  *  pane and has to be readable rather than merely present (§1). A key is drawn in the accent, in a column of its
  *  own, so the two choices read as two keys before they read as words. */
-/** The card's width on an 80x24 pane, which keeps its newest rows and loses the card's top: no row is added there. */
-const PANE_80 = 49;
 const linesRows = (lines: readonly Welcome[], width: number): readonly Row[] =>
   lines.flatMap((l) => {
     const lead: readonly Cell[] = l.key === undefined ? [] : [c('accent', l.key.padEnd(KEY_WIDTH))];
     const wrapped = wrapPlain(l.text, Math.max(1, width - (l.key === undefined ? 0 : KEY_WIDTH)));
     return (wrapped.length === 0 ? [''] : wrapped).map((t, i): Row => row('base', [...(i === 0 ? lead : l.key === undefined ? [] : [p(' '.repeat(KEY_WIDTH))]), c(l.ink ?? 't2', t)]));
   });
-/** The lines as rows; on a pane no wider than an 80x24 one, a line with a short form is drawn in it where the whole
- *  line would cost the card a row. */
-export const welcomeRows = (lines: readonly Welcome[], width: number): readonly Row[] => {
-  const whole = linesRows(lines, width);
-  if (width > PANE_80 || !lines.some((l) => l.short !== undefined)) return whole;
-  const short = linesRows(lines.map((l) => ({ ...l, text: l.short ?? l.text })), width);
-  return short.length < whole.length ? short : whole;
-};
+/** The lines as rows; `short`, each line that has a short form in it — what a room too low for the whole card draws
+ *  (`conversation.ts transcriptBlocks`). */
+export const welcomeRows = (lines: readonly Welcome[], width: number, o: { readonly short?: true } = {}): readonly Row[] =>
+  linesRows(o.short === true ? lines.map((l) => ({ ...l, text: l.short ?? l.text })) : lines, width);
 
 /** A caption: `3/7` in the accent (or the fail ink, where what happened is not what should have), then the line.
  *  The opening line has no number — it says what the dry run is before the first stage happens. */

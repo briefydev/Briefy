@@ -10,7 +10,7 @@ import type { Store } from '../memory/store.js';
 import type { Billing } from '../providers/types.js';
 import { unchosenSaid } from '../providers/front.js';
 import { SIGN_IN_SHORT } from '../providers/logins.js';
-import { detectJailBackend } from '../workers/jail.js'; import { splitIdentity } from '../workers/adapter.js';
+import { detectJailBackend } from '../workers/jail.js';
 import type { Booted } from './booted.js';
 import { declaredChecks } from './checks.js'; import { collapses, LOST_BY, modelSaid, YOURS, type RoleRow } from './roles.js';
 import type { DryRun } from './dry-run.js';
@@ -52,11 +52,10 @@ const modelLine = (b: Seen | null): string => {
 
 /** Who reads the work, off the role table: nothing where no row names a reviewer that answers, never a guess. */
 const reviewLine = (rows: readonly RoleRow[]): string => {
-  const row = rows.find((r) => r.role === 'reviewer'), worker = rows.find((r) => r.role === 'worker')?.model ?? '';
+  const row = rows.find((r) => r.role === 'reviewer');
   if (row === undefined || row.model === '' || LOST_BY.has(row.by)) return '';
-  if (collapses(rows).includes('reviewer')) return 'one model here, so it reviews its own work';
-  const apart = splitIdentity(row.model).adapter !== splitIdentity(worker).adapter ? `, another vendor's model${YOURS.has(row.by) ? ', as you chose' : ''}` : '';
-  return `work reviewed by ${modelSaid(row)}${apart}`;
+  if (collapses(rows).includes('reviewer')) return 'the same model writes and reviews the work';
+  return `work reviewed by ${modelSaid(row)}${YOURS.has(row.by) ? ', as you chose' : ''}`;
 };
 const sandboxLine = (repo: string): string => {
   const jail = detectJailBackend();
