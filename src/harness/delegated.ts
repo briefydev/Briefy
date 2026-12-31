@@ -25,7 +25,7 @@ import { declaredChecks } from './checks.js';
 import { WAITS_FOR_START } from '../core/words.js';
 import { alreadyFiled, fileTask } from './identity.js';
 import { taskRows, taskIn, goalIn } from '../memory/store.js';
-import { commitsSeparate } from '../memory/task-filing.js';
+import { commitsSeparate } from '../memory/task-filing.js'; import { lineOn } from '../memory/work-origin.js';
 import { landingSaid, wayFor } from './merge-way.js';
 import { compileMemory } from '../memory/compile.js';
 import { dependencyGoal } from './goal-stack.js';
@@ -227,7 +227,7 @@ export type Said = {
   readonly waits?: boolean;
   /** **The line you sent** (`front.ts`): its turn's id and its words. Every task it files carries it on `task.created`, so
    *  `^Z` takes the whole line back in one confirm (`core/undo.ts`). Absent for the daemon's own filings. */
-  readonly line?: { readonly id: string; readonly text: string };
+  readonly line?: { readonly id: string; readonly text: string; readonly by?: 'typed' | 'phone' };
   /** The front's call that filed it (`dispatch.ts forCall`): a card filing raises — the git card — names the call it
    *  holds up, so the call's row says it waits on you rather than that it runs (task row 100). */
   readonly callId?: string;
@@ -400,7 +400,7 @@ type Written = string | Promise<string> | (() => Promise<string>);
 const written = (o: Filing, r: Read): Written => {
   const { input, said } = r;
   // The chat's pieces are a goal: its card decides (A1).
-  const goal = isPlan(said) && said.plan !== undefined ? o.tasks.plan(goalBrief(input, said.spec), said.plan, said.owner, { origin: said.origin, ...(o.parentRequest === undefined ? {} : { parent: o.parentRequest }) }) : null;
+  const goal = isPlan(said) && said.plan !== undefined ? o.tasks.plan(goalBrief(input, said.spec), said.plan, said.owner, { origin: lineOn(said.origin, said.line), ...(o.parentRequest === undefined ? {} : { parent: o.parentRequest }) }) : null;
   if (goal !== null) return goal.ok ? () => Promise.resolve(goal.value.ack) : goal.error;
   return r.on === null ? fileAlone(o, r) : onGoal(o, r.on, r.intent, said);
 };

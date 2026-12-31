@@ -41,7 +41,7 @@ export type Origin = {
  *  and may have been taken, by the daemon it names (`LIFE`); `true` on a row marked before the mark named one. `opened`: a session of it
  *  was asked for with no sandbox, until what that left running was stopped. `phone`: a phone's turn or call filed it, where the
  *  door does not say so. `open`: whether each worker that changed its work so far ran with no sandbox. */
-const factsSchema = z.object({ title: z.string(), carries: z.string(), ranAsPerson: z.boolean(), phone: z.boolean(), mayOpen: z.boolean(), others: z.boolean(), coming: z.union([z.string(), z.literal(true)]), opened: z.boolean(), open: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string() }).partial();
+const factsSchema = z.object({ title: z.string(), carries: z.string(), ranAsPerson: z.boolean(), phone: z.boolean(), mayOpen: z.boolean(), others: z.boolean(), coming: z.union([z.string(), z.literal(true)]), opened: z.boolean(), open: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string(), line: z.object({ id: z.string(), text: z.string(), by: z.enum(['typed', 'phone']).optional() }) }).partial();
 type OriginFacts = Readonly<z.infer<typeof factsSchema>>;
 
 /** Who files a goal: the door and its turn, and the request it spends. */
@@ -52,6 +52,12 @@ export type PlanFrom = { readonly origin: Origin; readonly parent?: RequestIdent
  *  and a program's where it did not. */
 export const lineSender = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }, who: Who | undefined): OriginKind =>
   p.door === 'remote' ? (p.via === 'slack' || p.via === 'telegram' ? p.via : 'phone') : p.via === 'say' || p.via === 'mcp' ? p.via : atWindow(who) ? 'typed' : 'program';
+
+/** Who sent a line as the person themselves, by its door alone: their composer or their paired phone; never a turn Briefy woke. */
+export const sentBy = (kind: string, sender: OriginKind | undefined): 'typed' | 'phone' | undefined => (kind !== 'event' && (sender === 'typed' || sender === 'phone') ? sender : undefined);
+
+/** A goal's origin with the line that filed it (`OriginFacts.line`): its parts file no line of their own, and read the goal's. */
+export const lineOn = (origin: Origin, line: { readonly id: string; readonly text: string; readonly by?: 'typed' | 'phone' } | undefined): Origin => (line === undefined ? origin : { ...origin, facts: { ...origin.facts, line } });
 
 /** Whether a row was filed through one of these doors; a row with no origin kept came through none that is known. */
 export const isFrom = (row: { readonly origin?: Origin | undefined }, ...kinds: readonly OriginKind[]): boolean => row.origin !== undefined && kinds.includes(row.origin.kind);

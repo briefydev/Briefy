@@ -487,7 +487,7 @@ export type NativeRequestAuthority = { readonly expected: string; readonly curre
 export const checkpointFollows = (checkpoint: boolean | undefined): boolean => checkpoint === true;
 /** `callRoom`: for a route that bounds each call (`raw.ts`), asked before each call at its most tokens — '' to send it,
  *  else the words it is held in, and it is not sent. Controller-owned: no model text reaches it. */
-export type SendOptions = { readonly invocation?: import('./worker-invocation.js').WorkerInvocation; readonly nativeRequest?: NativeRequestAuthority; readonly noReport?: 'defer'; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly callRoom?: (tokens: number) => string };
+export type SendOptions = { readonly invocation?: import('./worker-invocation.js').WorkerInvocation; readonly nativeRequest?: NativeRequestAuthority; readonly noReport?: 'defer'; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly callRoom?: (tokens: number) => string; /** The task's attached pictures, read on the send that may show them (`pictures.ts`). */ readonly pictures?: () => Promise<import('./pictures.js').Pictures> };
 
 export type Worker = {
   readonly id: string;

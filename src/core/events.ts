@@ -89,7 +89,9 @@ export const waitingLine = z.object({ input: z.string(), from: z.string().option
 export type WaitingLine = z.infer<typeof waitingLine>;
 
 /** The line you sent, by its key and its words (`delegated.ts Said.line`): what `^Z` on it takes back. */
-const sentLine = z.object({ id: z.string(), text: z.string() });
+/** A line sent to Briefy: its turn's key and words. `by`: the person sent it at their own composer (`typed`) or on their
+ *  paired phone (`phone`), as the line's door said it; absent for any other sender, a turn Briefy woke, and lines kept before it. */
+const sentLine = z.object({ id: z.string(), text: z.string(), by: wireEnum(['typed', 'phone']).optional() });
 /** A file copied into a project: its place there, its original and its size (`project-files.ts`). */
 const copiedFile = z.object({ at: z.string(), source: z.string(), bytes: z.number() });
 /** What a merge made (T72, task row 123): `sha`, the commit — what `^Z` reverts, non-empty only where Briefy made it in the

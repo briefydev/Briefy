@@ -427,17 +427,17 @@ const normalized = async (event: Extract<WorkerEvent, { type: 'output' }>, o: No
 };
 
 /** One boundary for PTY, raw and SDK workers; legacy events pass through unchanged. */
-const sending = (o: { readonly salvage?: boolean; readonly nativeUsage?: SendOptions['nativeUsage']; readonly nativeRequest?: SendOptions['nativeRequest']; readonly invocation?: SendOptions['invocation']; readonly callRoom?: SendOptions['callRoom'] }): SendOptions | undefined => {
+const sending = (o: { readonly salvage?: boolean; readonly nativeUsage?: SendOptions['nativeUsage']; readonly nativeRequest?: SendOptions['nativeRequest']; readonly invocation?: SendOptions['invocation']; readonly callRoom?: SendOptions['callRoom']; readonly pictures?: SendOptions['pictures'] }): SendOptions | undefined => {
   const settings: SendOptions = {
     ...(o.invocation === undefined ? {} : { invocation: o.invocation }),
-    ...(o.callRoom === undefined ? {} : { callRoom: o.callRoom }),
+    ...(o.callRoom === undefined ? {} : { callRoom: o.callRoom }), ...(o.pictures === undefined ? {} : { pictures: o.pictures }),
     ...(o.nativeUsage === undefined ? {} : { nativeUsage: o.nativeUsage }),
     ...(o.nativeRequest === undefined ? {} : { nativeRequest: o.nativeRequest }),
     ...(o.salvage === true ? { noReport: 'defer' as const } : {}),
   };
   return Object.keys(settings).length === 0 ? undefined : settings;
 };
-export async function* reportingEvents(worker: Pick<Worker, 'send'>, input: string, o: Normalize & { readonly signal: AbortSignal; readonly salvage?: boolean; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly nativeRequest?: SendOptions['nativeRequest']; readonly invocation?: SendOptions['invocation']; readonly callRoom?: SendOptions['callRoom'] }): AsyncIterable<WorkerEvent> {
+export async function* reportingEvents(worker: Pick<Worker, 'send'>, input: string, o: Normalize & { readonly signal: AbortSignal; readonly salvage?: boolean; readonly nativeUsage?: import('../core/native-usage.js').NativeUsageSink; readonly nativeRequest?: SendOptions['nativeRequest']; readonly invocation?: SendOptions['invocation']; readonly callRoom?: SendOptions['callRoom']; readonly pictures?: SendOptions['pictures'] }): AsyncIterable<WorkerEvent> {
   for await (const event of worker.send(input, o.signal, undefined, sending(o))) {
     yield event.type === 'output' ? await normalized(event, o) : event;
   }

@@ -26,7 +26,7 @@ import { openDb } from '../memory/db.js';
 import type { Store } from '../memory/store.js';
 import { freshStore } from '../harness/fixture.js';
 import { rewind } from '../memory/fixture.js';
-import { ALIVE_MS, recordedStream, stillest } from './stream-fixture.js';
+import { ALIVE_MS, drained, recordedStream, stillest } from './stream-fixture.js';
 import { cachedInputRatio, costUsd } from '../providers/models.js';
 import { spentOf } from '../harness/spend.js';
 import { VITEST_FAIL } from '../harness/test-run-fixture.js';
@@ -552,12 +552,6 @@ const sessionOf = (replies: readonly ((uuid: string | undefined) => readonly SDK
       },
     },
   };
-};
-
-const drained = async (events: AsyncGenerator<WorkerEvent>): Promise<readonly WorkerEvent[]> => {
-  const seen: WorkerEvent[] = [];
-  for await (const e of events) seen.push(e);
-  return seen;
 };
 
 // The drive of 2026-12-10: a message to a worker at work cut its turn for a checkpoint. It now goes into the turn the CLI

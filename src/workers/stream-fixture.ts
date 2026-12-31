@@ -24,3 +24,10 @@ export const recordedStream = (file: string): readonly { readonly t: number; rea
 
 /** A recorded app-server stream, each message read as the notice it is. */
 export const recordedNotices = (file: string): readonly { readonly t: number; readonly m: Notice }[] => recordedStream(file).map(({ t, m }) => ({ t, m: notice.parse(m) }));
+
+/** Every event a stream gives, in order, once it ends. */
+export const drained = async <T>(events: AsyncIterable<T>): Promise<readonly T[]> => {
+  const seen: T[] = [];
+  for await (const e of events) seen.push(e);
+  return seen;
+};

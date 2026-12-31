@@ -19,7 +19,7 @@ import { err, ok, tryCatch } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { isObject } from '../core/schema.js';
 import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, WorkerScreen } from './adapter.js';
-import { ASK_TOOL, forbidHook, refusalOf, sendOn, steerOn, type Session } from './claude-stream.js';
+import { ASK_TOOL, forbidHook, refusalOf, steerOn, type Session } from './claude-stream.js'; import { openingOf, openingSend, tapped } from './claude-opening.js'; import { onClaude } from './claude-endpoint.js';
 import { spawnEnv } from './env.js'; import { openFirst, pathCarried } from './terminal-env.js'; import { claudeApart, CLAUDE_NAMES, flagLevel, typedLevel } from './claude-terminal.js';
 import { ownSandbox } from './claude-switches.js';
 import { hookSettings } from './hooks.js';
@@ -413,7 +413,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).
-    const session: Session = { q, inbox, usageSeen: o.usageSeen, costSoFar: 0, sessionId: '', context: null, ended: o.ended, modelTotals: {}, ...(o.resume === undefined ? {} : { resumed: true }) };
+    const opening = openingOf(o.resume);
+    const session: Session = { ...tapped(opening.tap, q, inbox), usageSeen: o.usageSeen, costSoFar: 0, sessionId: '', context: null, ended: o.ended, modelTotals: {}, ...(o.resume === undefined ? {} : { resumed: true }) };
     const at = attachable(o, {
       session: () => session.sessionId,
       // The terminal reads your own `claude`'s login, at the moment it needs it — on your key too: a terminal is interactive
@@ -436,7 +437,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     return {
       id: o.workerId,
       capability: pay.capability,
-      send: (input, signal, report) => turn.track(stoppedBy(told(calls.turn(sendOn(session, input, signal, report), signal)), signal, interrupt)),
+      send: (input, signal, report, sent) => turn.track(stoppedBy(told(calls.turn(openingSend(session, opening, input, { signal, report, read: onClaude(sent?.pictures, o.model) }), signal)), signal, interrupt)),
       dial: (to) => { profile = to; redial(dialLine(to)); calls.redial(); }, levelOf: flagLevel,
       interrupt, steer: (text, line) => steerOn(session, text, line),
       // Where this session is on disk, for the worker that takes it up after a stop (5a): its transcript is in this home.
