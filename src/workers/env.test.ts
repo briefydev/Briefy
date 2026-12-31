@@ -178,6 +178,27 @@ describe('worker Git probe', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  /** What the process thread gives back for a shell Node killed at its time limit: no exit status, nothing said. */
+  const killed = () => Object.assign(new Error('Command failed: /bin/zsh -lc git --version && command -v git'), { killed: true, signal: 'SIGKILL', stderr: '' });
+
+  it('asks a login shell that gave no answer in time once more, and names it with the limit when it gives none again', async () => {
+    vi.spyOn(commands, 'onPathAsync').mockResolvedValue('/daemon/git');
+    const run = vi.spyOn(processes, 'execOff').mockRejectedValue(killed());
+    expect(await workerGit(await tempDir())).toEqual({
+      ok: false,
+      error: 'git unavailable to workers: /bin/zsh did not answer `git --version` within 5 s at login, asked twice. Its startup files may be slow: `time /bin/zsh -lc true` shows how long they take',
+      slow: true,
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the second answer of a login shell that was slow once', async () => {
+    vi.spyOn(commands, 'onPathAsync').mockResolvedValue('/daemon/git');
+    const run = answersGit().mockRejectedValueOnce(killed());
+    expect(await workerGit(await tempDir())).toEqual({ ok: true, value: { file: '/daemon/git', version: 'git version 2.55.0' } });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('still verifies both prepared macOS shells against the daemon Git', async () => {
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     vi.spyOn(commands, 'onPathAsync').mockImplementation((name) => Promise.resolve(`/daemon/${name}`));
