@@ -940,6 +940,7 @@ describe('the repo’s explicit CLI chat choice', () => {
   /** A chat on a CLI whose turns of its own it hears, its first line answered, and its listener for those turns. */
   const speaking = async (): Promise<ReturnType<typeof chat> & { readonly spoken: Spoken }> => {
     const id = 'openai-api:gpt-5-nano', heard = Promise.withResolvers<Spoken>();
+    available([], id);
     vi.mocked(providers.candidates).mockReturnValue([{ ...offlineCandidate(), id, open: () => ({ ...model([]), speaks: heard.resolve }) }]);
     const opened = chosenOn(id);
     expect((await opened.front.run('remind me at 9:55')).ok).toBe(true);
