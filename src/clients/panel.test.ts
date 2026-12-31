@@ -190,7 +190,8 @@ describe('rowsOf', () => {
       const updating = fakeClient(answers);
       const fresh = await freshen({ client: updating.client, build: 'an older build', board: boardResult.parse([raw]), env: {}, start: () => Promise.resolve(err('must keep the busy daemon')) });
       expect([fresh.restarted, fresh.note]).toEqual([false, 'a newer briefy is installed: after this task']);
-      expect(updating.calls.map((call) => call.method)).toEqual(['daemon.update']);
+      // It asks first which reminders an update now would keep from running.
+      expect(updating.calls.map((call) => call.method)).toEqual(['daemon.timers', 'daemon.update']);
     }
   });
 });
