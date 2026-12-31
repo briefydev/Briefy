@@ -31,8 +31,8 @@ export const nativeSessionRevision = (store: Pick<Store, 'task' | 'close'>, task
   return task.ok && task.value !== null ? ok(task.value.stopRevision ?? 0) : refused('Native task authority is unavailable.');
 };
 
-/** The order the captured request was handed under stays fixed while this assignment can dispatch actions; a tell is not a new order (`actionRequest`). One handed under another order binds to a value no order has. */
+/** The order the captured request was handed under stays fixed while this assignment can dispatch actions; a tell is not a new order (`actionRequest`). One handed under another order binds to a value no order has; an empty one, a send with no trusted basis, binds nothing. */
 export const nativeRequestAuthority = (store: Store, taskId: string, captured: string): NativeRequestAuthority => {
   const handed = actionRequest(store, taskId, captured), current = (): Result<string, string> => { const read = store.transaction(() => actionRequest(store, taskId)); return read.ok ? read : err(read.error.message); };
-  return { expected: handed.ok ? handed.value : `unhanded: ${handed.error.message}`, current };
+  return { expected: captured === '' ? '' : handed.ok ? handed.value : `unhanded: ${handed.error.message}`, current };
 };
