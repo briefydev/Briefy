@@ -25,7 +25,7 @@ import { cockpitFrom } from './cockpit-live.js';
 import { keysScreen } from './keys.js';
 import { barred, screenOfView } from './opened.js';
 import { FOLD_AT, foldGroups, liveTasks, type LiveInput } from './live.js';
-import { liveReview } from './live-review.js';
+import { liveReview, workerModel } from './live-review.js';
 import { liveStream, type Watched } from './live-worker.js';
 import { RIGHT } from './parts.js';
 import { reviewScreen } from './review.js';
@@ -181,7 +181,7 @@ const workerFull = (f: FrameInput, taskId: string): readonly Row[] => {
 const filesFull = (f: FrameInput): readonly Row[] => filesScreen(filesView({ repo: f.cwd, files: f.extra.files, state: f.ui.files ?? { query: '', index: 0, top: 0, from: 'input' }, preview: f.extra.preview, failed: f.extra.previewFailed, size: f.size })).rows;
 
 export const reviewFull = (f: FrameInput, r: Review): ReturnType<typeof reviewScreen> =>
-  reviewScreen(liveReview({ review: r, brief: f.live.tree.tasks[r.taskId]?.brief.split('\n')[0] ?? '' }), screenCols(f), { rows: f.size.rows, top: r.top });
+  reviewScreen(liveReview({ review: r, brief: f.live.tree.tasks[r.taskId]?.brief.split('\n')[0] ?? '', worker: workerModel(f.live.tree, r.taskId) }), screenCols(f), { rows: f.size.rows, top: r.top });
 
 /** The whole conversation from the store, less-style: a header with the search, the lines in view, the keys. */
 const transcriptFull = (f: FrameInput, t: NonNullable<FrameInput['transcript']>): readonly Painted[] => {
