@@ -308,9 +308,10 @@ at every start, so a change to it reaches the start after next.
   into a PDF with one page a slide by the same browser as the demo's. The build fails where a slide's content runs
   past its edge or holds more than 60 words, naming the slide. The page itself is the deck to present from. It
   builds a PDF and a web page, not a PowerPoint file.
-- Where the repo declares no checks, the checks a task's own `.briefy.json` declares gate that task. The task that
-  sets up a Reel declares the render that keeps it, so its first Reel is rendered, measured and kept before the task
-  can finish. They never count as checks declared: the merge says `no checks declared` and names them apart, as
+- Where the repo declares no checks, the checks a task's own `.briefy.json` declares that keep files gate that task.
+  The task that sets up a Reel declares the render that keeps it, so its first Reel is rendered, measured and kept
+  before the task can finish. Any other check it adds goes back once when red and is then a note, unless the task was
+  filed with `/checks`. They never count as checks declared: the merge says `no checks declared` and names them apart, as
   `checks this task added itself, not counted as declared: render`. Where the repo declares checks, those are yours: a task's change to them gates the next task, not
   itself. A task's own new checks, under names yours do not use, run beside yours on that task: a second film's task
   declares `render-short` beside your `render`, so its Short is rendered, measured and kept too. A task's checks can
@@ -366,8 +367,8 @@ passed on the same committed tree before is not run again, and still says what t
   project's does not use is run the same way, in the same sandbox, and keeps and measures its own files. It is the
   task's own evidence and never the gate until it lands, also where the project declares no check: only the checks
   declared on the branch the task lands on vouch, and a verdict none of them ran for is `ungated`. A red one sends its
-  task back where the project declares checks or the task was filed with `/checks`; elsewhere it goes back once and
-  is then a note. In a goal that forked from a project with no checks, an earlier part's checks are not the
+  task back where the project declares checks, the task was filed with `/checks` or the check keeps files; elsewhere
+  it goes back once and is then a note. In a goal that forked from a project with no checks, an earlier part's checks are not the
   project's for the later parts: they reach the project only through the goal's card. The checks
   contract line says so: `.briefy.json: render · the branch added render-short, run as the task's own: no gate until it lands`. A
   check under one of the project's names is the project's, however the task rewrote or removed it, and a

@@ -78,6 +78,11 @@ describe('ratchetOf', () => {
     expect(ratchetOf(none, { checks: [], ask: [MAIN], limits: { queued: 4 } }).first).toBeUndefined();
     expect(ratchetOf({ checks: [], slowChecks: [{ name: 'full', verdict: 'v/{tree}.json' }] }, { checks: [{ name: 'unit', run: 'npm test' }], slowChecks: [{ name: 'full', verdict: 'v/{tree}.json' }] }).first).toBeUndefined();
     expect(ratchetOf('malformed', { checks: [{ name: 'unit', run: 'npm test' }] }).first).toBeUndefined();
+    // A check that keeps files builds the work and is no gate: alone it is no first check; with a test, the card names it.
+    const film = { name: 'render', run: 'npm run render', keeps: [{ file: 'out/final.mp4' }] };
+    expect(ratchetOf(none, { checks: [film] }).first).toBeUndefined();
+    expect(ratchetOf(none, { checks: [film, { name: 'unit', run: 'npm test' }] })).toEqual({ tighter: ["adds the check 'render'", "adds the check 'unit'"], looser: [], first: true, builds: ['out/final.mp4'] });
+    expect(ratchetOf({ checks: [film] }, { checks: [film, { name: 'unit', run: 'npm test' }] }).first).toBe(true);
   });
 
   it('reads a declaration that does not read, on either side, as looser — and nothing moved as nothing', () => {
@@ -231,6 +236,18 @@ describe('a branch that brings a project its first checks', () => {
     const later = await merging(E2E, { base: NO_CHECKS, no: true });
     expect([later.ok, later.cards, later.head === later.theirs, hasNo(later.repo)]).toEqual([true, [], false, true]);
     expect(later.said).toContain('kept this project without checks, as you chose');
+  });
+
+  it('lands a first film’s render with its work and no card, a no kept or not; a render with a test asks, and its no names the film', async () => {
+    const RENDER = { name: 'render', run: 'mkdir -p out && : > out/final.mp4', keeps: ['out/final.mp4'] };
+    for (const no of [false, true]) {
+      const m = await merging({ checks: [RENDER] }, { base: NO_CHECKS, ...(no ? { no } : {}) });
+      expect([no, m.ok, m.head === m.theirs, m.cards.length, hasNo(m.repo)]).toEqual([no, true, true, 0, no]);
+    }
+    const both = await merging({ checks: [RENDER, UNIT] }, { base: NO_CHECKS });
+    expect([both.ok, both.head === both.theirs, both.cards.length]).toEqual([true, false, 1]);
+    expect(both.cards[0]?.costs['leave it']).toContain('the same file holds the build of out/final.mp4, which stays out with them');
+    expect(both.answered).toContain('the build of out/final.mp4');
   });
 
   it('clears the no on "take it", and the project has the checks', async () => {

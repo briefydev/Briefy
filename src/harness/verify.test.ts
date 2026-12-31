@@ -667,6 +667,17 @@ describe('the gate is the repo’s, never the spec’s', () => {
     await commitFiles(narrow, { '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }, { name: 'mine', run: 'false' }] }), 'sum.js': red['sum.js'] }, 'add one');
     const uncovered = await verifyWorktree({ jail: unjailed(), cwd: narrow, base: at, mode: 'implement', report: report(['.briefy.json', 'sum.js']), sentBack: () => true });
     expect([uncovered.passed, own(uncovered)?.ok, own(uncovered)?.once]).toEqual([false, false, undefined]);
+    // A check that keeps files builds the work (a film): red, it holds the task in a project with no checks, heard before
+    // or not; a red test beside it is still sent back only once, decided per check.
+    const render = { name: 'render', run: 'false', keeps: ['out/final.mp4'] };
+    const { dir: film } = await committedRepo({ 'README.md': 'film\n' });
+    const start = headSha(film);
+    await commitFiles(film, { '.briefy.json': JSON.stringify({ checks: [render, { name: 'mine', run: 'false' }] }), 'film.js': 'export const film = 1;\n' }, 'add a film');
+    const rows = (v: Verification): readonly (readonly [boolean, boolean, boolean])[] => v.checks.filter((c) => c.name === 'the task’s own checks').map((c) => [c.ok, c.once === true, c.warning === true]);
+    const first = await verifyWorktree({ jail: unjailed(), cwd: film, base: start, mode: 'implement', report: report(['.briefy.json', 'film.js']), sentBack: () => false });
+    expect([first.passed, rows(first)]).toEqual([false, [[false, false, false], [false, true, false]]]);
+    const again = await verifyWorktree({ jail: unjailed(), cwd: film, base: start, mode: 'implement', report: report(['.briefy.json', 'film.js']), sentBack: () => true });
+    expect([again.passed, rows(again)]).toEqual([false, [[false, false, false], [true, false, true]]]);
   });
 
   it('says a deleted test file on the verdict, and never refuses the work for it', async () => {

@@ -232,13 +232,17 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   first such work in a repo says on its done line what gates work there, and that `/checks ci` adds checks. A branch
   that brings a project its first checks, unasked, lands its work while your `.briefy.json` stays as it was, and a
   card asks whether to take them: "take it" commits them on your branch, "leave it" keeps the project without
-  checks and Briefy does not ask again (`/checks` then says so). A branch that is the check file alone, or work you
+  checks and Briefy does not ask again (`/checks` then says so). A check that keeps files (a film's render, a
+  workbook's or a deck's build) is the work's build, not a gate: it lands with its work and is never asked about, a
+  no kept or not, and a project whose checks all keep files counts as one with none. Where it comes beside other
+  first checks, the card says that "leave it" keeps that build out too. A branch that is the check file alone, or work you
   drove in a tab, always gets the card. `/checks ci` typed at your terminal lands its checks with its work and clears
   that no; from a phone, `briefy say` or MCP it gets the card like any other. A standalone task's check commands
   are read at the tip of the branch it lands on, so its worker cannot change them by editing `.briefy.json`; a task of
   planned work, or one with no landing branch, reads them at the commit it started from. A check the task's own
   branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
-  work back, but it gates and vouches for nothing until it lands, also where that base declares none. The scripts a command calls are
+  work back where the base declares checks, the task was filed with `/checks` or the check keeps files, and elsewhere
+  once (see below); it gates and vouches for nothing until it lands. The scripts a command calls are
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
   it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command owns
   the file it runs without your naming it: its first word where that is a path to a file in the repo, such as
@@ -295,7 +299,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   only the task's own checks ran. Nothing is written into your repo to hide that.
   A check the task's own branch adds gates that task alone: in a project that declares checks, or a task filed with
   `/checks`, a red one sends it back like any other. In a project with none, a red one goes back once with its
-  reason and is then a note on the work, since no gate was chosen there.
+  reason and is then a note on the work, since no gate was chosen there. One that keeps files sends it back every
+  time, since without it the film, workbook or deck is not built.
 - **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). What follows about the
   sandbox holds for a sandboxed worker; [your own work](#what-runs-with-no-sandbox-and-why) may run with none. It
   starts with your

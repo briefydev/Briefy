@@ -2,7 +2,7 @@
 // `harness/declared-ratchet.test.ts` on real repos.
 import { describe, expect, it } from 'vitest';
 import { err, ok } from './result.js';
-import { KEPT_NO, OFFERS, askedChecks, keepFor, keepOf, keptLine, type KeepBy, type Moved } from './declared-keep.js';
+import { KEPT_NO, OFFERS, askedChecks, keepFor, keepOf, keptLine, offerWords, type KeepBy, type Moved } from './declared-keep.js';
 
 const FIRST: Moved = { tighter: ["adds the check 'unit'"], looser: [], first: true };
 const MORE: Moved = { tighter: ["adds the check 'e2e'"], looser: [] };
@@ -31,6 +31,12 @@ describe('the words', () => {
     expect([keptLine(FIRST, 'kept-no', '4').includes('a card asks'), keptLine(FIRST, 'kept-no', '4')]).toEqual([false, "kept this project without checks, as you chose — the worker's version adds the check 'unit'; /checks ci adds them"]);
     expect([keptLine(FIRST, 'pending', '4').includes('a card asks'), keptLine(FIRST, 'pending', '4').includes('already asks')]).toEqual([false, true]);
     expect(keptLine(null, 'land', '4')).toBe('');
+  });
+
+  it('says on the line and on the card that a no to first checks also keeps out the build the same file holds', () => {
+    const film: Moved = { ...FIRST, builds: ['out/final.mp4'] };
+    expect([keptLine(film, 'kept-no', '4').endsWith('; the same file holds the build of out/final.mp4, which stays out with them'), keptLine(FIRST, 'kept-no', '4').includes('build')]).toEqual([true, false]);
+    expect(offerWords('4', film).leave).toContain('the build of out/final.mp4');
   });
 
   it('counts only a /checks task typed here as asked', () => {
