@@ -7,6 +7,7 @@ import { clipMiddle, clipWords } from '../ui/paint/lay.js';
 import { shortClock } from '../ui/paint/units.js';
 import type { Ran } from '../harness/nothing-ran.js';
 import { withoutAnsi } from '../workers/filter.js';
+import { COULD_NOT_START, couldNotStart, RAN_NOTHING } from './words.js';
 
 /** **A check stopped at its limit says so first**, whatever it printed (task row 102): a goal's `test` hung 300 s on a
  *  sandbox refusal, its last lines read as a failing test, and the chat blamed the code. */
@@ -190,6 +191,15 @@ export const countedOutput = (stdout: string, said: string): string => (loadedRu
 
 const markedFiles = (lines: readonly string[], prefix: string): string[] => [...new Set(lines.filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length)))];
 const RAN_MARKER = 'briefy-test-ran ';
+/** **A run that tested nothing, as its check's row**, its last words `last`: one its runner says ran no test (`nothing`,
+ *  `harness/nothing-ran.ts`) is a note. One whose program never started, where no test was counted before it, is not
+ *  checked and still holds the work; with a count it is the red it is. Null for any other run. */
+export const idleRow = (r: Ran, last: string, nothing: (r: Ran) => boolean): { readonly ok: boolean; readonly ungated?: true; readonly notChecked?: true; readonly exit?: number | null; readonly evidence: string } | null => {
+  if (nothing(r)) return { ok: true, ungated: true, evidence: `${RAN_NOTHING}: ${last}` };
+  const said = `${r.stdout}\n${r.stderr}`, counted = loadedRunOf(said) !== null || executionOf(said).ran.length > 0;
+  return couldNotStart(r.exit) && !counted ? { ok: false, notChecked: true, exit: r.exit, evidence: `${COULD_NOT_START}: ${last}` } : null;
+};
+
 /** Read whole runner output before its tail is cut. A module start or a picked file proves no case ran. */
 export const executionOf = (text: string): CheckExecution => {
   const lines = withoutAnsi(text).split('\n');

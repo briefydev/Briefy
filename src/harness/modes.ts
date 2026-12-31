@@ -63,7 +63,7 @@ const BROWSER_TOOL = /^(?:mcp__[\w-]*(?:chrome|browser|device)|(?:browser|device
  *  `changesTheWorldOn` reads. */
 export const browserChangesTheWorld = (req: PermissionRequest): boolean => changesTheWorldOn(req) !== null;
 
-const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
+export const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
 
 export const commandOf = (req: PermissionRequest): string =>
   typeof req.input === 'object' && req.input !== null && 'command' in req.input ? String(req.input.command) : req.what;

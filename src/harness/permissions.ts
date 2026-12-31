@@ -10,7 +10,7 @@ import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, ownAnswer, UNASKED, WITHDRAWN, type Asker } from './ask.js';
-import { browserChangesTheWorld, commandOf, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
+import { browserChangesTheWorld, commandOf, isShell, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
 import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS } from './floors.js';
 import { dialSettles, nobodyAskedFor } from './never.js';
@@ -56,7 +56,6 @@ const targetOf = (deps: Deps, ref: WorkerRef, req: PermissionRequest): string =>
   const command = commandOf(req);
   return deps.unfenced?.(ref) === true || runsLimited(command) ? oneSpaced(command) : shellGrantTarget(command);
 };
-const isShell = (req: PermissionRequest): boolean => req.tool === 'Bash' || req.tool === 'command';
 
 /** **Where an "always" on this card is written**: a card covering a worker's whole session asks the same
  *  question in every checkout, so the answer is the machine's and not one repo's. Every other grant stays scoped to

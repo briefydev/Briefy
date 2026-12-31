@@ -10,6 +10,7 @@
 //    one once its tree is the one work lands on.
 import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
+import { couldNotStart } from '../core/words.js';
 import { removeTree } from '../core/files.js';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
@@ -43,8 +44,10 @@ export const stoodOn = ({ said, stamp, laid }: Packages): Stood => (said !== '' 
 /** A check that failed with no packages to run on: the one kind of not checked no repair can mend. */
 export const lacking = (c: { readonly notChecked?: true; readonly packages?: string }): boolean => c.notChecked === true && c.packages !== undefined;
 /** A check's row, with what its packages were. */
-export const onPackages = <C extends { readonly ok: boolean; readonly evidence: string; readonly packages?: string; readonly notChecked?: true }>(row: C, has: Packages): C => {
-  if (has.said === '' || row.packages !== undefined || row.notChecked === true) return row;
+export const onPackages = <C extends { readonly ok: boolean; readonly evidence: string; readonly packages?: string; readonly notChecked?: true; readonly exit?: number | null }>(row: C, has: Packages): C => {
+  // A check whose program could not start is told by the missing packages; one not checked for any other reason keeps its own.
+  const held = row.notChecked === true && !(has.without && couldNotStart(row.exit));
+  if (has.said === '' || row.packages !== undefined || held) return row;
   if (row.ok || !has.without) return { ...row, packages: has.said };
   return { ...row, notChecked: true, packages: `could not be checked for want of packages: ${has.said}` };
 };
