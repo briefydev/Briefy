@@ -352,7 +352,7 @@ export type Welcomed = { readonly found: readonly string[]; readonly review?: st
 export const welcomed = async (client: Pick<Client, 'call'>): Promise<Welcomed> => {
   const r = await client.call('tour.offer');
   const offered = r.ok ? tourOffered.safeParse(r.value) : null;
-  return offered?.success === true && offered.data.offer ? { found: offered.data.found, review: offered.data.review } : null;
+  return offered?.success === true && offered.data.offer ? { found: offered.data.found, ...(offered.data.review === '' ? {} : { review: offered.data.review }) } : null;
 };
 
 /** The first call a client makes: which folder it is in. The daemon attaches it, and every later call is about
