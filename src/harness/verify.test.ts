@@ -648,7 +648,7 @@ describe('the gate is the repo’s, never the spec’s', () => {
     await commitFiles(dir, red, 'add sum and a check');
     const own = (v: Verification): Check | undefined => v.checks.find((c) => c.name === 'the task’s own checks');
     // No checks declared, not asked for: back once with its reason, then a note that holds nothing.
-    const once = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['.briefy.json', 'sum.js']) });
+    const once = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['.briefy.json', 'sum.js']), sentBack: () => false });
     expect([once.passed, own(once)?.ok, own(once)?.once]).toEqual([false, false, true]);
     const noted = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['.briefy.json', 'sum.js']), sentBack: (name) => name === 'the task’s own checks' });
     expect([noted.passed, own(noted)?.ok, own(noted)?.warning]).toEqual([true, true, true]);
@@ -661,6 +661,12 @@ describe('the gate is the repo’s, never the spec’s', () => {
     await commitFiles(gated, { '.briefy.json': JSON.stringify({ checks: [{ name: 'ok', run: 'true' }, { name: 'mine', run: 'false' }] }), 'sum.js': red['sum.js'] }, 'add one');
     const held = await verifyWorktree({ jail: unjailed(), cwd: gated, base: from, mode: 'implement', report: report(['.briefy.json', 'sum.js']), sentBack: () => true });
     expect([held.passed, own(held)?.ok]).toEqual([false, false]);
+    // Declared, but no declared check covers this change: the project chose a gate, so the red one still refuses.
+    const { dir: narrow } = await committedRepo({ '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }] }) });
+    const at = headSha(narrow);
+    await commitFiles(narrow, { '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }, { name: 'mine', run: 'false' }] }), 'sum.js': red['sum.js'] }, 'add one');
+    const uncovered = await verifyWorktree({ jail: unjailed(), cwd: narrow, base: at, mode: 'implement', report: report(['.briefy.json', 'sum.js']), sentBack: () => true });
+    expect([uncovered.passed, own(uncovered)?.ok, own(uncovered)?.once]).toEqual([false, false, undefined]);
   });
 
   it('says a deleted test file on the verdict, and never refuses the work for it', async () => {

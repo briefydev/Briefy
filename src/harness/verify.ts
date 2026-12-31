@@ -362,8 +362,8 @@ const gatedBy = (contract: Check, by: ProvedBy): Check => (by === 'project' ? co
 export const OWN_REFUSED = 'the task’s own checks';
 const ownRefused = (own: readonly Check[], red = own.filter((c) => !c.ok)): readonly Check[] => (red.length === 0 ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, evidence: red.map((c) => `${nameSaid(c.name)}: ${withRefused(c)}`).join('\n'), ...(red.every(lateAlone) ? { timedOut: true as const } : {}) }]);
 /** The task's own checks gate it where the project declares checks or the user asked for them (`/checks`); elsewhere a red one goes back once, then is a note. */
-const ownHeld = (own: readonly Check[], o: { readonly ran: readonly Check[] } & Pick<VerifyInput, 'asked' | 'sentBack'>): { readonly rows: readonly Check[]; readonly counted: readonly Check[] } => {
-  const held = o.asked === true || o.ran.length > 0;
+const ownHeld = (own: readonly Check[], o: { readonly declares: boolean } & Pick<VerifyInput, 'asked' | 'sentBack'>): { readonly rows: readonly Check[]; readonly counted: readonly Check[] } => {
+  const held = o.asked === true || o.declares;
   return { rows: ownRefused(own).map((c) => (held ? c : onceOnly(c, o))), counted: held ? own : [] };
 };
 const ungatedIf = (contract: Check): Pick<Verification, 'ungated'> => (contract.ungated === true ? { ungated: true } : {});
@@ -417,11 +417,11 @@ export const verifyWorktree = async ({ cwd, branch, base, mode, report, jail, br
   const installed = await installedFor(cwd, repo, ownInstall), lacked = await lackedRow({ repo, dir: cwd });
   // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
   // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
-  const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass, packages });
+  const tidy = await clean(cwd, repo), { contract, ran, own, keep, declares } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass, packages });
   const by = provedBy(ran, own), [summary, ...deeper] = await whatChanged({ cwd, base, report, by: contract.ok ? by : 'project' });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
   const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), by);
-  const mine = ownHeld(own, { asked, ran, sentBack });
+  const mine = ownHeld(own, { asked, declares, sentBack });
   const judged = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...mine.rows, ...deeper.map((c) => onceOnly(c, { sentBack }))];
   await keep(ran, judged); /* the note of `lacked` is no finding of a check */ const checks = [...judged, ...lacked]; return { passed: noneRed([...checks, ...mine.counted]), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };

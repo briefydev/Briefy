@@ -1,7 +1,7 @@
 // **What a landing does with the checks a branch brings to `.briefy.json`**, decided from structured facts alone: the
 // ratchet's moves, the task's origin, what else the branch changed and the project's kept answer. The git side, which
 // reads those facts and puts a kept file back, is `harness/declared-ratchet.ts` and `harness/declared-offer.ts`.
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { DECLARATION } from './prefer.js';
 import type { Result } from './result.js';
 
@@ -104,7 +104,7 @@ export const leftAsWas = async (git: KeepReader['git'], o: { readonly keep: Keep
   const trees = o.keep === 'land' ? null : await git(['rev-parse', `${o.made}^{tree}`, `${o.tip}^{tree}`]);
   if (trees?.ok !== true || new Set(trees.value.trim().split('\n')).size !== 1) return false;
   if (!o.replayed) return true;
-  const holder = o.holder !== null && existsSync(o.holder) ? o.holder : null;
+  const holder = o.holder !== null && (await access(o.holder).then(() => true, () => false)) ? o.holder : null;
   await (holder === null ? git(['update-ref', `refs/heads/${o.branch}`, o.was, o.made]) : o.checkout(holder, ['reset', '--keep', o.was]));
   return true;
 };

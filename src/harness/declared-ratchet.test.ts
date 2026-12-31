@@ -260,8 +260,9 @@ describe('a branch that brings a project its first checks', () => {
 
   // A landing that leaves the user's tree as it was lands nothing: no commit to take back, so ^Z touches nothing of theirs.
   it('lands nothing where the merge would leave the tree as it was, and its undo takes back no commit of the user’s', async () => {
-    for (const [way, alone, mine] of [[undefined, true, 'on top'], ['merge', true, 'on top'], ['rebase', true, 'on top'], [undefined, undefined, 'same'], ['merge', undefined, 'same'], ['rebase', undefined, 'same']] as const) {
-      const m = await merging(E2E, { base: NO_CHECKS, mine, ...(alone === undefined ? {} : { alone }), ...(way === undefined ? {} : { way }) });
+    // The branch is the declaration alone, or the declaration and MINE.md as the user's branch already has it.
+    for (const [way, mine] of [[undefined, 'on top'], ['merge', 'on top'], ['rebase', 'on top'], [undefined, 'same'], ['merge', 'same'], ['rebase', 'same']] as const) {
+      const m = await merging(E2E, { base: NO_CHECKS, mine, alone: true, ...(way === undefined ? {} : { way }) });
       const before = git(m.repo, ['rev-parse', 'HEAD', 'HEAD^{tree}']);
       expect([way, mine, m.ok, m.cards.length, git(m.repo, ['log', '-1', '--format=%s']).trim()]).toEqual([way, mine, true, 1, 'the user’s own commit']);
       expect(m.said).toContain('no commit was made');
