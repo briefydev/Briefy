@@ -20,6 +20,7 @@ import { chatHost, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED } from './codex-heard.js';
 import { finishing, inputOf, steered, type Active } from './codex-input.js';
 import { relayed, watchAgents } from './codex-agents.js';
+import { DRAIN_MS, routerOf, voicesOf, type Voices } from './codex-spoken.js';
 import { modelOf, type Asks } from './codex-models.js';
 import { leftPlanning, planningOn, turnOf, type Dial, type Planning } from './codex-plan.js';
 import type { Said } from './codex-skills.js';
@@ -82,9 +83,6 @@ export const zeroReasoning = (model: string | undefined): string => {
  *  (three minutes) and a delegate files a task; the CLI's own default is a minute. */
 const TOOL_SECONDS = 900;
 const STARTUP_SECONDS = 10;
-/** After Esc, how long the server has to end the turn before it is given up on; at a turn's end, how long the
- *  sub-agents it left running have to stop and say their last usage (`codex-agents.ts`). */
-const DRAIN_MS = 10_000;
 
 /** Codex's usage object in our shape; the worker adapter reads the same fields. */
 export const codexUsage = (u: CodexUsage): Usage => ({ input: u.input_tokens, output: u.output_tokens, cacheRead: u.cached_input_tokens, cacheWrite: u.cache_write_input_tokens });
@@ -115,12 +113,12 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** One turn on the thread; Esc interrupts it at once, and a server that does not end it is given up on. Every thread
  *  it starts is counted in its usage and stopped with it, on Esc and at its end (`codex-agents.ts`). */
-async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly told: () => readonly string[]; /** Codex took the turn; and again at its end, with its usage. */ readonly ran: () => void; readonly asks: () => Promise<Asks>; readonly said: (line: string) => Promise<Said> }): AsyncGenerator<StreamEvent> {
+async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null; readonly voices: Voices; readonly told: () => readonly string[]; /** Codex took the turn; and again at its end, with its usage. */ readonly ran: () => void; readonly asks: () => Promise<Asks>; readonly said: (line: string) => Promise<Said> }): AsyncGenerator<StreamEvent> {
   const { signal } = o, { picked, ...asks } = await o.asks(), model = modelOf(t, asks);
   const inbox = channel<Notice>();
   const agents = watchAgents({ server: t.server, model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
   let turnId = '', drain = 0;
-  const off = t.server.listen(t.id, (n) => {
+  const router = routerOf(t, o.voices, o.harness), mine = router.ours((n) => {
     o.harness?.observe(n, t.server);
     agents.observe(n);
     inbox.push(n);
@@ -133,7 +131,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
     input = await inputOf(said.text, lastUserImages(req.messages), said.items);
     // No reasoning summary: asked for, none came in 40 chat turns and the first word came ~0.4 s later (2026-10-07).
     t.idle = false;
-    const started = await t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...asks });
+    const started = await router.started(signal, () => t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...asks }));
     if (!started.ok) {
       yield { type: 'error', message: `codex-thread: ${started.error}` };
       return;
@@ -162,8 +160,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
     void agents.stop();
     t.idle = await agents.ended(turnId, drain);
     agents.close();
-    off();
-    inbox.close();
+    mine.off(); inbox.close();
     await input.done();
     if (turnId !== '') o.ran();
   }
@@ -304,9 +301,9 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
   const saved = savedBy(opts.native);
   const heard: On['heard'] = (way, under, server) => { policy.heard(way, under, server); servers.on(under, server); };
   const turn = turnOf({ ...opts, own });
-  const running = (thread: Thread, req: ChatRequest, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, told: () => [...saved.told(thread), ...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); }, asks: () => turn.asks(thread, req), said: (line: string) => turn.said(thread, line) });
+  const running = (thread: Thread, req: ChatRequest, signal: AbortSignal | undefined) => ({ ...(signal === undefined ? {} : { signal }), active, harness: thread.way.alone ? null : harness, voices: voiced.voices, told: () => [...saved.told(thread), ...waitTold(thread), ...(own === null ? [] : policy.told(thread.way))], ran: () => { saved.ran(thread); }, asks: () => turn.asks(thread, req), said: (line: string) => turn.said(thread, line) });
   let open: Promise<Result<Thread, string>> | null = null;
-  const active: Active = { current: null };
+  const active: Active = { current: null }, voiced = voicesOf();
   let last: Thread | null = null;
   const mcp = installedMcp(opts);
   type At = { readonly connection: AppServer | null; readonly ownerFile: string | undefined };
@@ -380,7 +377,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
     // A line typed while the thread answers goes into the answer itself (task row 81), as the turn's own input.
     // On Codex's own tools with no ask, one waits for a turn of its own: that turn reads who sent it.
     steer: async (said, ref) => active.current?.t.way.joins !== false && steered(active, [{ type: 'text', text: said, text_elements: [] }], ref),
-    ...finishing(active, opts), ...openedAhead(opts, threadFor),
+    ...finishing(active, opts), ...openedAhead(opts, threadFor), ...voiced.heard,
     show: (images) => steered(active, images.map((i) => ({ type: 'image', url: `data:${i.mediaType};base64,${i.data}` }))),
     // The process and the thread are warm before the first line (task row 81): their boot is paid while nobody waits.
     // The thread opens on the provider's own prefix, which is the front's.
@@ -390,7 +387,7 @@ export const codexThreadProvider = (opts: CodexOptions): CodexThread => {
     },
     close: async () => {
       servers.close();
-      if (turns !== null) { await turns.close(); await policy.close(); return; }
+      if (turns !== null) { last?.unasked?.(); await turns.close(); await policy.close(); return; }
       const thread = open === null ? null : await open;
       if (thread?.ok === true) { thread.value.unasked?.(); void thread.value.server.call('thread/unsubscribe', { threadId: thread.value.id }); }
       await host.close();
