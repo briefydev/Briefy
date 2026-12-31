@@ -11,6 +11,7 @@ import { ROLE_LABEL, SHOWN_ROLES } from '../core/roles.js';
 import type { FrontListResult, RepoSummaryWire } from '../core/rpc.js';
 import type { Command as UiCommand, KeyContext } from './keymap.js';
 import { rolePicker } from './modal-stack.js';
+import { mentionOf } from '../core/mention.js';
 import { SETTINGS_OPEN } from './settings-keys.js';
 import { shownId, titleOf, type Titles } from './work-title.js';
 
@@ -92,7 +93,7 @@ const shortPath = (path: string): string => {
   return parts.length <= SEGMENTS_SHOWN ? path : `…/${parts.slice(-SEGMENTS_SHOWN).join('/')}`;
 };
 
-const fileItem = (path: string): DeckItem => ({ kind: 'file', label: shortPath(path), hint: path, insert: `@${path}` });
+const fileItem = (path: string): DeckItem => ({ kind: 'file', label: shortPath(path), hint: path, insert: mentionOf(path) });
 
 const actionItem = (label: string, hint: string, commands: readonly UiCommand[]): DeckItem => ({ kind: 'action', label, hint, insert: '', commands });
 const actions = (i: DeckInput): readonly DeckItem[] => [

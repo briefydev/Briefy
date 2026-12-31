@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { PICTURE_ENDS } from '../core/files.js';
+import { mentionOf } from '../core/mention.js';
 import { canonicalPath, underHome } from '../core/repo.js';
 import { reduceEditor, type Editor } from './editor.js';
 
@@ -53,7 +54,7 @@ export const dropped = (text: string, exists: (path: string) => boolean): Droppe
 export const mentionsFor = (paths: readonly string[], cwd: string, home = homedir()): string => {
   const root = cwd === '' ? null : `${canonicalPath(cwd)}/`;
   const inside = (p: string): string => (root !== null && canonicalPath(p).startsWith(root) ? canonicalPath(p).slice(root.length) : underHome(p, home));
-  return `${paths.map((p) => `@${inside(p)}`).join(' ')} `;
+  return `${paths.map((p) => mentionOf(inside(p))).join(' ')} `;
 };
 
 /** **The folder a drop is spelled from** (`mentionsFor`'s `cwd`): the one this client stands in, so a file inside it keeps

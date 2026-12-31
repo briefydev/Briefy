@@ -5,6 +5,8 @@
 // weighed here on the shapes that broke one: a long word, many short ones, a run of spaces, the words a regex looks for.
 import { describe, expect, it } from 'vitest';
 import { compileIntent } from '../core/intent.js';
+import { lastUndo } from '../core/undo.js';
+import { noted } from '../ui/complete.js';
 import { route } from '../core/router.js';
 import { keep } from '../memory/keep.js';
 import { bootHarness } from './fixture.js';
@@ -23,6 +25,9 @@ const READERS: Readonly<Record<string, () => Read>> = {
     return (line) => keep(h.curator, { text: line, kind: 'feedback', source: 'turn:t1' });
   },
   'compileIntent (a task turn)': () => compileIntent,
+  // A mention's quoted path is read to its closing quote: a line of quotes left open must not send each to the line's end.
+  'the confirm of a line taken back': () => (line) => lastUndo([{ type: 'task.created', taskId: '1', brief: 'b', compiled: null, line: { id: 'r1:t1', text: line }, seq: 1, at: 1 }]),
+  'the composer’s recent files': () => (line) => noted({}, line, 0),
 };
 
 /** The shapes, and what each one caught on 2026-10-01. */
@@ -49,6 +54,8 @@ const SHAPES: Readonly<Record<string, (chars: number) => string>> = {
   'opening brackets': (n) => fill('(a', n), // the intent compiler's brackets (row 41): a span from each one
   'a bracket left open': (n) => `(${fill('a ', n)}`, // …and one read to the line's end
   'dotted letters': (n) => fill('a.', n), // the intent compiler's abbreviations (row 41)
+  'quoted mentions': (n) => fill('@"a ', n), // a quoted path, each closed by the next mention's quote
+  'a quote never closed': (n) => `@"${fill('a @', n)}`, // …and one with no closing quote at all
 };
 
 describe('every reader of a raw line is linear in it (2026-10-01)', () => {
@@ -64,7 +71,7 @@ describe('every reader of a raw line is linear in it (2026-10-01)', () => {
     const first = SIZES[0] ?? 1;
     const top = SIZES.at(-1) ?? first;
     const slow: string[] = [];
-    for (const unit of ['@a.png ', '@a ']) {
+    for (const unit of ['@a.png ', '@a ', '@"a ', '@"a.png ']) {
       const weigh = (size: number): Promise<number> => weighedAsync(() => pictured(fill(unit, size), '/nowhere'));
       const [small, large] = [await weigh(first), await weigh(top)];
       // Linear grows by the sizes' own ratio; the square of the mentions by that ratio squared.

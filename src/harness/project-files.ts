@@ -25,6 +25,7 @@ import type { Asker } from './ask.js';
 import { commitOnly } from './checks.js';
 import { CHUNK, copiedInto, copying, COPY_STOPPED, DISKS, leftBehind, NOT_LET, unreadable, type Disks } from './copied-in.js';
 import { droppedIn, type Dropped, type Named } from './dropped.js';
+import { quotedPath } from '../core/mention.js';
 import { spelledAs } from './goal-external-files.js';
 import { codeOf } from './preview.js';
 
@@ -98,7 +99,7 @@ const inHead = async (repo: string, placed: readonly Placed[]): Promise<readonly
 export const inProject = (named: Named, placed: readonly Placed[]): ((words: string) => string) => {
   const at = new Map(placed.map((p) => [p.source, p.at]));
   const found = named.filter((n) => n.sources.every((s) => at.has(s))).map((n) => ({ text: n.text, stored: n.sources.map((s) => at.get(s) ?? s) }));
-  return spelledAs(found, (path) => path);
+  return spelledAs(found, quotedPath);
 };
 
 /** Words the person typed at a card, gone on with their line: on a line of their own under it — or alone, where nothing

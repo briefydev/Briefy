@@ -7,6 +7,7 @@ import { backToTask, taskModelPicker } from './task-setup.js';
 import type { Command, Focus, KeyContext, Ui } from './keymap.js';
 import { call, patch } from './keymap-cmd.js';
 import { BINDINGS, OPTION_DIGITS, type Binding } from './keys.js';
+import { mentionOf } from '../core/mention.js';
 import { placeOpen, placesOf } from './screens/keys.js';
 import { searchAfterSlash, searchedPicker } from './picker-search.js';
 
@@ -43,7 +44,7 @@ const filesMove = (c: KeyContext, f: NonNullable<Ui['files']>): Command[] | null
 export const filesKey = (c: KeyContext): Command[] => {
   const f = c.ui.files ?? { query: '', index: 0, top: 0, from: 'input' as const };
   const under = c.files[Math.max(0, Math.min(c.files.length - 1, f.index))];
-  if (c.key.return) return under === undefined ? [] : [{ type: 'edit', action: { type: 'insert', text: `@${under} ` } }, patch({ focus: 'input', files: null })];
+  if (c.key.return) return under === undefined ? [] : [{ type: 'edit', action: { type: 'insert', text: `${mentionOf(under)} ` } }, patch({ focus: 'input', files: null })];
   const moved = filesMove(c, f);
   if (moved !== null) return moved;
   if (c.key.backspace || c.key.delete) return [patch({ files: { ...f, query: f.query.slice(0, -1), index: 0, top: 0 } })];

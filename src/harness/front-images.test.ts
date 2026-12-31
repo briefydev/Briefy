@@ -24,6 +24,16 @@ describe('pictured (2026-09-24)', () => {
     expect(p.images).toEqual([{ mediaType: 'image/png', data: PNG.toString('base64') }]);
   });
 
+  it('takes the same screenshot quoted, as a drop now spells a path with spaces, and leaves a quoted file that is no picture', async () => {
+    const dir = await aDir(), shot = join(dir, 'Screenshot 2026-09-24 at 1.20.00 AM.png'), notes = join(dir, 'my notes.txt');
+    await writeFile(shot, PNG);
+    await writeFile(notes, 'words');
+    const p = await pictured(`@"${shot}" and @"${notes}"`, '/elsewhere');
+    expect([p.text, p.images.length]).toEqual([`[image: Screenshot 2026-09-24 at 1.20.00 AM.png] and @"${notes}"`, 1]);
+    const comma = await pictured(`look at @"${shot}", then fix it`, '/elsewhere');
+    expect([comma.text, comma.images.length]).toEqual(['look at [image: Screenshot 2026-09-24 at 1.20.00 AM.png], then fix it', 1]);
+  });
+
   it('reads a mention inside the repo by its short path, and two in one line', async () => {
     const dir = await aDir();
     await writeFile(join(dir, 'a.png'), PNG);

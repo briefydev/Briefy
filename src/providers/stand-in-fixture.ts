@@ -42,7 +42,7 @@ const streamed = async function* (nth: number, says: Says): AsyncGenerator<Sent>
 };
 
 const OK = 200, NOT_FOUND = 404;
-type StandIn = { /** Every request that wanted words, in order. */ readonly asked: readonly Asked[]; readonly home: string; readonly binary: string; readonly transport: NonNullable<Parameters<typeof claudeChatProvider>[1]>; readonly close: () => void };
+type StandIn = { /** Every request that wanted words, in order. */ readonly asked: readonly Asked[]; readonly home: string; readonly binary: string; readonly env: Readonly<Record<string, string>>; readonly transport: NonNullable<Parameters<typeof claudeChatProvider>[1]>; readonly close: () => void };
 
 /** The model, and what opens the CLI on it. */
 export const standIn = async (says: (nth: number) => Says): Promise<StandIn> => {
@@ -62,5 +62,5 @@ export const standIn = async (says: (nth: number) => Says): Promise<StandIn> => 
   const env = { ANTHROPIC_BASE_URL: `http://127.0.0.1:${String(at.port)}`, ANTHROPIC_API_KEY: 'stand-in', CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
   // The one that ships with the SDK, whatever the PATH holds.
   const binary = claudeExecutable().pathToClaudeCodeExecutable ?? 'missing';
-  return { asked, home, binary, transport: { ...installedWith(() => env), installed: () => Promise.resolve(binary) }, close: () => { server.close(); } };
+  return { asked, home, binary, env, transport: { ...installedWith(() => env), installed: () => Promise.resolve(binary) }, close: () => { server.close(); } };
 };

@@ -7,6 +7,7 @@
 // `@path` in it — the way the history is the session's. Nothing is written anywhere: a ranking is a
 // convenience, and one that survived a restart would be a file the daemon does not own (R29).
 import { COMMANDS, requiredArgs } from '../core/commands.js';
+import { unquoted } from '../core/mention.js';
 import type { MenuItem } from './menu.js';
 import { ageDue } from './paint/living.js';
 
@@ -32,14 +33,14 @@ export const frecency = (recent: Recent, key: string, now: number): number => {
 };
 
 const SLASH_NAME = /^\/[a-z]+\b/iu;
-const MENTION = /(?:^|\s)@([\w./-]+)/gu;
+const MENTION = /(?:^|\s)@("[^"\n]*"|[\w./-]+)/gu;
 const cmdKey = (name: string): string => `cmd:${name}`;
 const fileKey = (path: string): string => `file:${path}`;
 
 /** The record with one line's uses added: its command, every file it mentioned. A task mention (`@5`) is not a file. */
 export const noted = (recent: Recent, line: string, now: number): Recent => {
   const name = SLASH_NAME.exec(line.trim())?.[0]?.toLowerCase();
-  const files = [...line.matchAll(MENTION)].map((m) => m[1] ?? '').filter((p) => !/^\d+$/u.test(p));
+  const files = [...line.matchAll(MENTION)].map((m) => unquoted(m[1] ?? '')).filter((p) => !/^\d+$/u.test(p));
   const keys = [...(name === undefined ? [] : [cmdKey(name)]), ...files.map(fileKey)];
   if (keys.length === 0) return recent;
   return keys.reduce<Record<string, { readonly n: number; readonly at: number }>>((out, key) => ({ ...out, [key]: { n: (out[key]?.n ?? 0) + 1, at: now } }), { ...recent });

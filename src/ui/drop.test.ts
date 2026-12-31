@@ -48,8 +48,10 @@ describe('a dropped file', () => {
   // The line reaches the model and the phone, and a home's own path names its owner — so a file under home is spelled
   // from it, and where no project is open every file is.
   it('spells a file under home from home, and every file so where the folder is no project', () => {
-    expect(mentionsFor(['/Users/me/Downloads/my clip.mov', '/Users/me/repo/a.ts', '/Volumes/STICK/b.mov'], '/Users/me/repo', '/Users/me')).toBe('@~/Downloads/my clip.mov @a.ts @/Volumes/STICK/b.mov ');
+    expect(mentionsFor(['/Users/me/Downloads/my clip.mov', '/Users/me/repo/a.ts', '/Volumes/STICK/b.mov'], '/Users/me/repo', '/Users/me')).toBe('@"~/Downloads/my clip.mov" @a.ts @/Volumes/STICK/b.mov ');
     expect(mentionsFor(['/Users/me/Downloads/a.mov', '/Users/me/notes.txt'], '', '/Users/me')).toBe('@~/Downloads/a.mov @~/notes.txt ');
+    // Quoted where the path has a space, the form the installed CLI reads whole; one that holds a `"` stays as it was.
+    expect(mentionsFor(['/Users/me/say "hi" now.png'], '', '/Users/me')).toBe('@~/say "hi" now.png ');
   });
   // The review of 2026-11-29: every folder git had never seen spelled its drops from home, so a folder that becomes a repo
   // itself had its own `notes.md` named `~/code/site/notes.md` in the brief. Only where a project starts is every file so.
