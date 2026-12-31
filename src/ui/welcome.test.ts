@@ -39,6 +39,10 @@ describe('the welcome card (task row 54)', () => {
     expect(routeKey(keyContext({ ui, focus: 'worker', key: { ...NO_KEYS, escape: true } }))).toEqual([{ type: 'tour', action: 'leave' }]);
   });
 
+  it('says what Briefy does and promises no review, which only the ready line says, in one row at 80 columns', () => {
+    expect(text(welcomeRows(cardLines, 80))[0]).toBe('Hi — I am Briefy. I make small changes myself; your agents do the bigger work.');
+  });
+
   it('draws the two choices as keys, with what is ready and the starting dial above them', () => {
     const rows = text(welcomeRows(cardLines, 200));
     expect(rows[1]).toBe('ready: m via your plan sign-in, sandbox: seatbelt');
@@ -69,7 +73,7 @@ describe('the welcome card (task row 54)', () => {
   it('names who reviews after the model, and leaves it out only where the room is too low for the whole card', () => {
     const WIDTH = 49, ui = keyContext().ui;
     const found = ['Model M via your plan sign-in (/model changes it)', 'sandbox: seatbelt', 'no checks declared yet — /checks ci has your agent declare them'];
-    for (const review of ['work reviewed by Model R', 'work reviewed by Model R, as you chose', 'the same model writes and reviews the work', 'review on (/role reviewer names the model)', 'review off (/review on)']) {
+    for (const review of ['agents’ work reviewed by Model R', 'agents’ work reviewed by Model R, as you chose', 'the same model writes and reviews agents’ work', 'agents’ work reviewed (/role reviewer names the model)', 'review off (/review on)']) {
       const lines = welcomeShown({ found, review }, { ui, question: null, popup: null, fronts: null }).lines;
       const whole = text(welcomeRows(lines, WIDTH)), short = text(welcomeRows(lines, WIDTH, { short: true }));
       expect([review, whole.join(' ').includes(review), short.join(' ').includes(review)]).toEqual([review, true, false]);
@@ -80,8 +84,8 @@ describe('the welcome card (task row 54)', () => {
     }
     const list = frontList();
     const fronts = { ...list, fronts: list.fronts.map((f) => (f.selected ? { ...f, login: { signedIn: false, billing: null, plan: null } } : f)) };
-    const out = welcomeShown({ found, review: 'work reviewed by Model R' }, { ui, question: null, popup: null, fronts }).lines;
-    expect(text(welcomeRows(out, 200))[2]).toBe(`ready: work reviewed by Model R, ${found.slice(1).join(', ')}`);
+    const out = welcomeShown({ found, review: 'agents’ work reviewed by Model R' }, { ui, question: null, popup: null, fronts }).lines;
+    expect(text(welcomeRows(out, 200))[2]).toBe(`ready: agents’ work reviewed by Model R, ${found.slice(1).join(', ')}`);
     expect(text(welcomeRows(welcomeShown({ found, review: '' }, { ui, question: null, popup: null, fronts: null }).lines, 200))[1]).toBe(`ready: ${found.join(', ')}`);
   });
 
