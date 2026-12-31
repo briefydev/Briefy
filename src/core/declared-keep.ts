@@ -2,7 +2,7 @@
 // ratchet's moves, the task's origin, what else the branch changed and the project's kept answer. The git side, which
 // reads those facts and puts a kept file back, is `harness/declared-ratchet.ts` and `harness/declared-offer.ts`.
 import { access } from 'node:fs/promises';
-import { DECLARATION } from './prefer.js';
+import { DECLARATION, type Declaration, type DeclaredCheck } from './prefer.js';
 import type { Result } from './result.js';
 
 /** Where an offer's question is kept, one ref per task, at the worker's commit (`harness/declared-offer.ts`). */
@@ -16,9 +16,20 @@ export const keptAt = (id: string): string => `refs/briefy/declared-kept/${id}`;
 /** The ref of a task the user filed with `/checks` at their own terminal: proving its checks is its whole job. */
 export const ASKED_CHECKS = '/checks';
 
-/** Which way a branch moved the declaration (`declared-ratchet.ts ratchetOf`); `first`: the fork declared no checks and
- *  no slow checks, and the branch declares some. */
-export type Moved = { readonly tighter: readonly string[]; readonly looser: readonly string[]; readonly first?: true };
+/** Which way a branch moved the declaration (`declared-ratchet.ts ratchetOf`); `first`: the fork declared no gating
+ *  checks and no slow checks, and the branch declares some. `builds`: the files the branch's checks keep, where it is first. */
+export type Moved = { readonly tighter: readonly string[]; readonly looser: readonly string[]; readonly first?: true; readonly builds?: readonly string[] };
+
+/** **A check that keeps files builds the work** (a film, a workbook, a deck: `prefer.ts keeps`), and is no gate a
+ *  project chose: it never counts as a project's checks, and lands with the work that needs it. */
+export const builds = (c: Pick<DeclaredCheck, 'keeps'>): boolean => c.keeps !== undefined;
+/** The gating checks a declaration holds: its checks that build nothing, and its slow checks. */
+const gating = (d: Pick<Declaration, 'checks' | 'slowChecks'>): number => d.checks.filter((c) => !builds(c)).length + (d.slowChecks ?? []).length;
+/** Whether `now` brings a project its first gating checks, and the files its checks keep, for the card to name. */
+export const firstOf = (was: Pick<Declaration, 'checks' | 'slowChecks'>, now: Pick<Declaration, 'checks' | 'slowChecks'>): Pick<Moved, 'first' | 'builds'> => {
+  const files = now.checks.flatMap((c) => (c.keeps ?? []).map((k) => (typeof k === 'string' ? k : k.file)));
+  return gating(was) === 0 && gating(now) > 0 ? { first: true, ...(files.length > 0 ? { builds: files } : {}) } : {};
+};
 
 /** `asked`: a `/checks` task typed here. `alone`: the branch changed nothing but the declaration, or the user drove the
  *  work in a tab, so the file is the work and is never dropped without a card. `no`: the project's kept answer to first
@@ -47,6 +58,9 @@ export const NO_KEPT_SAID = 'you chose to keep this project without checks: a wo
 /** Whether a row was filed by `/checks` at the user's own terminal. */
 export const askedChecks = (origin: { readonly kind: string; readonly ref: string } | undefined): boolean => origin?.kind === 'command' && origin.ref === ASKED_CHECKS;
 
+/** What a no to first checks costs besides them: the build of the files the same file keeps. */
+const buildSaid = (moved: Moved): string => (moved.builds === undefined || moved.builds.length === 0 ? '' : `; the same file holds the build of ${moved.builds.join(', ')}, which stays out with them`);
+
 const LINES: Readonly<Record<Exclude<Keep, 'land'>, (moves: string, id: string) => string>> = {
   ask: (moves) => `kept your ${DECLARATION} — the worker's version ${moves}; a card asks whether to take it`,
   'kept-no': (moves) => `kept this project without checks, as you chose — the worker's version ${moves}; /checks ci adds them`,
@@ -56,7 +70,7 @@ const LINES: Readonly<Record<Exclude<Keep, 'land'>, (moves: string, id: string) 
 /** The merge line's word on the declaration: what tightened, or that yours was kept, why, and what the worker's would have done. */
 export const keptLine = (moved: Moved | null, keep: Keep, id: string): string => {
   if (moved === null) return '';
-  return keep === 'land' ? `${DECLARATION} tightened: ${moved.tighter.join(', ')}` : LINES[keep]([...moved.looser, ...moved.tighter].join(', '), id);
+  return keep === 'land' ? `${DECLARATION} tightened: ${moved.tighter.join(', ')}` : `${LINES[keep]([...moved.looser, ...moved.tighter].join(', '), id)}${buildSaid(moved)}`;
 };
 
 /** The card's question and what each answer does, worded when it is asked: `first` judged against your file as it is then. */
@@ -66,7 +80,7 @@ export const offerWords = (id: string, moved: Moved): { readonly question: strin
     ? {
         question: `#${id}'s worker added this project's first checks to ${DECLARATION}: its version ${moves}. They were not landed; the rest of the work was. Take them?`,
         take: `writes the worker's ${DECLARATION} and commits it on your branch: every task here must then pass these checks`,
-        leave: 'this project stays without checks; Briefy does not ask again; /checks ci adds them',
+        leave: `this project stays without checks; Briefy does not ask again; /checks ci adds them${buildSaid(moved)}`,
       }
     : {
         question: `#${id}'s worker changed ${DECLARATION}, and a worker may tighten it but never loosen it on its own: its version ${moves}. Your ${DECLARATION} was kept and the rest of the work merged. Take the worker's version?`,
