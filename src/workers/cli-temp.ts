@@ -42,13 +42,13 @@ const removeEmpty = async (dir: string): Promise<boolean> => {
   return true;
 };
 /** The sessions' folders of one working folder that `gone` says are over and that hold no file, removed, and the
- *  working folder's own where that leaves it empty. How many went. */
+ *  working folder's own where that took a session out and left it empty: one that lost none may be seconds old. How many went. */
 const emptyIn = async (at: string, gone: (session: string) => Promise<boolean>): Promise<number> => {
   const listed = await tryCatch(() => readdir(at, { withFileTypes: true }));
   if (!listed.ok) return 0;
   let n = 0;
   for (const e of listed.value) if (e.isDirectory() && await gone(e.name) && await removeEmpty(join(at, e.name))) n += 1;
-  await tryCatch(() => rmdir(at));
+  if (n > 0) await tryCatch(() => rmdir(at));
   return n;
 };
 

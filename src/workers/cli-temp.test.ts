@@ -44,6 +44,18 @@ describe('what the agent CLI left empty in temp', () => {
     expect(['old', 'live', 'new', 'kept'].map((one) => existsSync(join(at, one)))).toEqual([false, true, true, true]);
   });
 
+  // A working folder the sweep took no session from is left, even empty: it may be one the CLI made a moment ago.
+  it('takes a working folder away only where it took a session out of it', async () => {
+    const root = await tempDir(), now = Date.now(), fresh = join(root, '-p-fresh'), spent = join(root, '-p-spent');
+    mkdirSync(fresh, { recursive: true });
+    made(spent, ['old']);
+    utimesSync(join(spent, 'old'), (now - 2 * DAY_MS) / 1000, (now - 2 * DAY_MS) / 1000);
+    expect(await sweepCliTemp({ root, live: new Set(), now })).toBe(1);
+    expect([existsSync(fresh), existsSync(spent)]).toEqual([true, false]);
+    // The same where Briefy ends a checkout or a session and none of its folders was there.
+    expect([await emptyCliTemp('/p/fresh', root), await emptyCliSession('/p/fresh', 'closed', root), existsSync(fresh)]).toEqual([0, 0, true]);
+  });
+
   it('reads as running the sessions whose process is there', async () => {
     const dir = await tempDir();
     writeFileSync(join(dir, `${String(process.pid)}.json`), JSON.stringify({ pid: process.pid, sessionId: 'mine' }));
