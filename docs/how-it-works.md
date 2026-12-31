@@ -1202,7 +1202,10 @@ When you open a CLI yourself, more of it is yours:
   retirement, then commits done and owner release in one transaction. Failed
   release publishes no done event. Held claims also keep their checkouts out of reclamation. The artifact and
   durable request are checked again before done; steering received during final retirement refuses that old
-  completion and requires an ordinary resume. Native steering also revokes the old assignment’s future dispatch; continuation requires confirmed retirement.
+  completion and requires an ordinary resume. A message to a working native task does not end its assignment: its turn is stopped, and the task reads the
+  message on the same session and goes on by itself; its report is checked against the request that holds the message.
+  A changed brief, goal, rules or card, or a stop, still ends the assignment; continuation then requires confirmed
+  retirement.
   A crash-left claim is held for reconciliation rather than taken over on a timer or automatically resumed.
   The one exception is proven from its own record: at boot a claim under which no agent start was ever attempted (a task
   waiting for its plan window when the daemon died) is released, and its task resumes as any other. Every other such task

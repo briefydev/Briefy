@@ -40,6 +40,6 @@ it('records the frozen expected request rather than a mutable incoming options o
   expect(authority.bind(incoming).ok).toBe(false);
 });
 
-it('lets a checkpoint follow a changed request on every route but the one bound to its first', () => {
-  expect([checkpointFollows('raw-openai', true), checkpointFollows('codex-native', true), checkpointFollows('raw-openai', undefined)]).toEqual([true, false, false]);
+it('lets a checkpoint, and only a checkpoint, follow a changed request', () => {
+  expect([checkpointFollows(true), checkpointFollows(undefined)]).toEqual([true, false]);
 });
