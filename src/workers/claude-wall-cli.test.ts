@@ -27,7 +27,10 @@ const count = (body: string, of: string): number => body.split(of).length - 1;
 
 onHost('keeps a file the jail keeps from the model by the walled words and by the CLI’s own rules, each alone, and attaches the worker’s own', async () => {
   const { home, worktree, drop, jail } = world(), words = `look at @~/.netrc, @a.ts and @${drop}`;
-  const walled = await sent({ home, cwd: worktree, words, inbox: (raw) => walledInbox(raw, walledMentions(jail.rules, worktree, home)), deny: [] });
+  // A worker's send asks its words' places before it pushes them (`claude-stream.ts sendOnce`).
+  const wall = walledMentions(jail.rules, worktree, home);
+  await wall.ready(words);
+  const walled = await sent({ home, cwd: worktree, words, inbox: (raw) => walledInbox(raw, wall), deny: [] });
   const denied = await sent({ home, cwd: worktree, words, inbox: (raw) => raw, deny: closedRules(jail) });
   expect([count(walled, KEPT), count(walled, OWN) > 0, count(walled, IMAGE_BLOCK), count(denied, KEPT), count(denied, OWN) > 0], JSON.stringify({ walled, denied }).slice(0, 4000)).toEqual([0, true, 1, 0, true]);
 }, CLI_MS);

@@ -318,8 +318,11 @@ export const roomTerminal = (o: RoomTerminal): Worker => {
         if (still >= PTY.draftQuietMs || Date.now() - asked >= PTY.draftWaitMs) { screen.type(Buffer.from(typed)); d.typed?.(true); }
         else setTimeout(() => { typeWhenStill(typed); }, PTY.draftQuietMs - still);
       };
-      // A key or a close while its places are asked drops it, as one while the screen settles does.
-      void walled.ready(`${d.ask}\n${evidence}`).then(() => { typeWhenStill(typedOf()); });
+      // A key or a close while its places are asked drops it, as one while the screen settles does. With none to ask, it is
+      // typed in the same tick, as before any wall.
+      const waits = walled.ready(`${d.ask}\n${evidence}`);
+      if (waits === null) typeWhenStill(typedOf());
+      else void waits.then(() => { typeWhenStill(typedOf()); });
       return true;
     },
     close: async () => {

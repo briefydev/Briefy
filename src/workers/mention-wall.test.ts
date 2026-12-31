@@ -90,8 +90,10 @@ describe('the words a CLI outside the jail reads before its model', () => {
     expect(await both('all theirs @~/.netrc', undefined)).toBe(await walled('all theirs @~/.netrc'));
   });
 
-  it('walls every message pushed into the CLI, in order, as words or as text blocks, and nothing for a session that runs as the user', async () => {
+  it('walls every message pushed into the CLI, in order, as words or as text blocks, once its places are asked, and nothing for a session that runs as the user', async () => {
     const { wall, jail, worktree } = world(), inbox = channel<SDKUserMessage>(), into = walledInbox(inbox, wall);
+    // Its sender asks the places first (`readyInOrder`): one not asked is judged as not answering.
+    await wall.ready('also @a.ts');
     into.push({ type: 'user', message: { role: 'user', content: 'read @~/.netrc' }, parent_tool_use_id: null, session_id: '' });
     into.push({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'and @~/.netrc' }] }, parent_tool_use_id: null, session_id: '' });
     // A line steered into a running turn is pushed into the same channel (`providers/claude-sdk.ts steer`).

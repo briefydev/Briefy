@@ -5,6 +5,7 @@ import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { withAbort } from '../core/abort.js';
 import type { Channel } from '../core/channel.js';
 import type { Setup } from './claude-arguments.js';
 import { jailSpecOf, linesOf, sharedOf, type Jail, type JailRules } from './jail.js';
@@ -93,8 +94,9 @@ const keeps = (j: Judging, named: string): boolean => {
 
 /** `disk: 'none'`: judged as spelled alone, every path taken as absent, nothing asked. `ask` and `ms` are a test's seam. */
 type WallOptions = { readonly look?: Look; readonly ask?: Ask; readonly ms?: number; readonly disk?: 'none' };
-/** A wall: the words walled now, and `ready`, which asks the places they name first, so that what answers is judged. */
-export type Wall = ((words: string, spare?: Spared) => string) & { readonly ready: (words: string) => Promise<void> };
+/** A wall: the words walled now, and `ready`, which asks the places they name first, so that what answers is judged. It is
+ *  null where no place is left to ask, so words that name none go on in the same tick, as they did before any wall. */
+export type Wall = ((words: string, spare?: Spared) => string) & { readonly ready: (words: string) => Promise<void> | null };
 const NONE: Look = () => { throw Object.assign(new Error('not looked up'), { code: 'ENOENT' }); };
 
 /** The places a text's mentions name, as the wall would judge them, up to what one text may cost. */
@@ -111,10 +113,12 @@ const placesIn = (words: string, j: Judging): readonly string[] => {
 export const walledMentions = (rules: Pick<JailRules, 'reads'>, cwd: string, home: string = homedir(), o: WallOptions = {}): Wall => {
   const opened = o.disk === 'none' ? (): boolean => true : (path: string): boolean => answered.has(path);
   const judging = (): Judging => ({ reads: (path) => opened(path) && rules.reads(path), look: o.disk === 'none' ? NONE : (o.look ?? realpathSync), cwd, home, known: new Map(), spelled: 0, lookups: 0 });
-  const ready = async (words: string): Promise<void> => {
-    if (o.disk === 'none') return;
-    const places = placesIn(words, judging()).filter((p) => !answered.has(p)), until = Date.now() + (o.ms ?? ANSWER_MS);
+  const asking = async (places: readonly string[], until: number): Promise<void> => {
     for (let i = 0; i < places.length; i += ASKED_AT_ONCE) await Promise.all(places.slice(i, i + ASKED_AT_ONCE).map((p) => askOne(p, o.ask ?? realpath, until)));
+  };
+  const ready = (words: string): Promise<void> | null => {
+    const places = o.disk === 'none' ? [] : placesIn(words, judging()).filter((p) => !answered.has(p));
+    return places.length === 0 ? null : asking(places, Date.now() + (o.ms ?? ANSWER_MS));
   };
   return Object.assign((words: string, spare?: Spared) => walledNow(judging(), words, spare), { ready });
 };
@@ -151,26 +155,49 @@ export const unmarked = (words: string, marker: string): string => {
 };
 
 /** The places words name, asked ahead of a wall that cannot wait for them (a room's first prompt, read as it opens). */
-export const askedFor = (words: string | null | undefined, cwd: string): Promise<void> => (words === null || words === undefined ? Promise.resolve() : walledMentions({ reads: () => true }, cwd).ready(words));
+export const askedFor = async (words: string | null | undefined, cwd: string): Promise<void> => { if (words !== null && words !== undefined) await walledMentions({ reads: () => true }, cwd).ready(words); };
 
 /** The wall for a session: none for one that runs as the user, outside every jail. */
-export const wallOf = (rules: JailRules, cwd: string, o: { readonly open: boolean; readonly ask?: Ask }): Wall => (o.open ? Object.assign((words: string) => words, { ready: () => Promise.resolve() }) : walledMentions(rules, cwd, homedir(), o.ask === undefined ? {} : { ask: o.ask }));
+export const wallOf = (rules: JailRules, cwd: string, o: { readonly open: boolean; readonly ask?: Ask }): Wall => (o.open ? Object.assign((words: string) => words, { ready: () => null }) : walledMentions(rules, cwd, homedir(), o.ask === undefined ? {} : { ask: o.ask }));
 
-/** An input channel for that CLI whose every message's words are walled as they are pushed: in order, each once the places
- *  it names have answered or run out of time, so the turn that reads it waits for that and no more. */
-export const walledInbox = (inbox: Channel<SDKUserMessage>, walled: Wall): Channel<SDKUserMessage> => {
-  let last = Promise.resolve();
-  const then = (step: () => Promise<void> | void): void => { last = last.then(step, step); };
-  return {
-    [Symbol.asyncIterator]: () => inbox[Symbol.asyncIterator](),
-    push: (m) => { then(async () => {
-      const said = m.message.content;
-      await walled.ready(typeof said === 'string' ? said : said.map((block) => (block.type === 'text' ? block.text : '')).join('\n'));
-      inbox.push({ ...m, message: { role: 'user', content: typeof said === 'string' ? walled(said) : said.map((block) => (block.type === 'text' ? { ...block, text: walled(block.text) } : block)) } });
-    }); },
-    close: () => { then(() => { inbox.close(); }); },
+/** Steps run in the order they are asked: one with nothing to wait for, and none before it still waiting, runs in the same
+ *  tick, as it did before any wall; one that waits holds every step after it, its own taking back included. */
+export const heldInOrder = (): (<T>(waits: Promise<void> | null, step: () => T) => T | Promise<T>) => {
+  let waiting = 0, last: Promise<unknown> = Promise.resolve();
+  return <T>(waits: Promise<void> | null, step: () => T): T | Promise<T> => {
+    if (waits === null && waiting === 0) return step();
+    waiting += 1;
+    const done = last.then(() => waits).then(step).finally(() => { waiting -= 1; });
+    last = done.then(() => undefined, () => undefined);
+    return done;
   };
 };
+
+/** A wall's `ready` for one session's sends, in the order they are made: a send waits for the sends before it that wait. */
+export const readyInOrder = (walled: Wall): ((words: string) => Promise<void> | null) => {
+  const order = heldInOrder();
+  return (words) => order(walled.ready(words), () => undefined) ?? null;
+};
+
+/** A message pushed at once where its words wait for nothing, as before any wall; else once they have answered, and never
+ *  where its send was stopped in that wait, which then ends as any stopped send does. A session closed in that wait drops it
+ *  (`core/channel.ts`). */
+export const pushedWhenReady = (ready: ((words: string) => Promise<void> | null) | undefined, words: string, push: () => void, signal: AbortSignal | undefined): Promise<void> | null => {
+  const waits = ready?.(words) ?? null;
+  if (waits === null) { push(); return null; }
+  return withAbort(waits, signal).then(() => { if (signal?.aborted !== true) push(); }, () => undefined);
+};
+
+/** An input channel for that CLI whose every message's words are walled as they are pushed. Its sender asks their places
+ *  first (`readyInOrder`), so that one stopped in that wait is never pushed; a place not asked is judged as not answering. */
+export const walledInbox = (inbox: Channel<SDKUserMessage>, walled: Wall): Channel<SDKUserMessage> => ({
+  [Symbol.asyncIterator]: () => inbox[Symbol.asyncIterator](),
+  push: (m) => {
+    const said = m.message.content;
+    inbox.push({ ...m, message: { role: 'user', content: typeof said === 'string' ? walled(said) : said.map((block) => (block.type === 'text' ? { ...block, text: walled(block.text) } : block)) } });
+  },
+  close: () => { inbox.close(); },
+});
 
 // The second layer: what no worker reads, as paths, given to such a CLI as its own deny rules, so its own reads that no
 // hook of Briefy's sees are held to the same lines.

@@ -51,7 +51,7 @@ import { jailedCommands } from './jail-prefix.js';
 import { serversStartIn } from './plugin-languages.js';
 import { wallHook } from './wall-hook.js';
 import { lineWritten } from './jail-written.js';
-import { walledInbox, wallOf, withClosed } from './mention-wall.js';
+import { readyInOrder, walledInbox, wallOf, withClosed } from './mention-wall.js';
 import { claudeBinaryDriver, claudeWorkerTransport } from '../providers/claude-binary.js';
 import { claudeWorkerQuery, lazyClaudeQuery, type ClaudeQuery } from '../providers/claude-protocol.js';
 import { loadClaudeSdk, sdkClaudeQuery } from '../providers/claude-sdk.js';
@@ -416,7 +416,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).
-    const session: Session = { q, inbox, usageSeen: o.usageSeen, costSoFar: 0, sessionId: '', context: null, ended: o.ended, modelTotals: {}, ...(o.resume === undefined ? {} : { resumed: true }) };
+    const session: Session = { q, inbox, ready: readyInOrder(walled), usageSeen: o.usageSeen, costSoFar: 0, sessionId: '', context: null, ended: o.ended, modelTotals: {}, ...(o.resume === undefined ? {} : { resumed: true }) };
     const at = attachable(o, {
       session: () => session.sessionId,
       // The terminal reads your own `claude`'s login, at the moment it needs it — on your key too: a terminal is interactive
