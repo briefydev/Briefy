@@ -13,7 +13,7 @@ import { HOST } from '../core/budgets.js';
 import { begin, driftSampler, ranSince, SAMPLE_MS } from '../core/drift.js';
 import { heldBy, heldWords, NO_SCRIPT, type HeldBy } from '../core/held-by.js';
 import { log } from '../core/log.js';
-import { frameOff } from './jobs.js';
+import { frameOff, MS_PER_S } from './jobs.js';
 import type { Booted } from './boot.js';
 import { handlersFor, type Handler } from './handlers.js';
 import { askedOn, blindToSenders, hears, helloOn, toBlind, type Greeted } from './hello.js';
@@ -209,7 +209,6 @@ type Bounds = Readonly<Record<'lineChars' | 'unsentBytes' | 'behindMs' | 'inFlig
 
 /** How often a client behind is looked at: `behindMs` is this many looks. */
 const BEHIND_LOOKS = 60;
-const MS_PER_S = 1000;
 
 /** A client behind since a write said its buffer passed the mark, caught up at `drain`; the looks it has stayed behind. */
 type Reader = { behind: boolean; looks: number };

@@ -18,7 +18,7 @@ import { COPILOT_FIRST } from '../workers/copilot-room.js';
 import { CURSOR_FIRST } from '../workers/cursor-own.js';
 import { CURSOR_TRUST, opensOn, Untrusted } from './acp-trust.js';
 import type { Candidate, CandidateContext } from './index.js';
-import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from './types.js';
+import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type Provider, type Spoken, type StreamEvent } from './types.js';
 
 /** Later ACP fronts add data here, never another provider. `mode`: the one its new sessions start in, where that is known. */
 const FRONTS = [
@@ -110,8 +110,9 @@ export const acpProvider = (given: AcpOptions): AcpProvider => {
   let resume = o.on?.resume ?? null, stuck: Error | null = null;
   let rejoining: Promise<void> | null = null, told = false, named: Parameters<NonNullable<Provider['saved']>['named']>[0] = () => undefined;
   const shut = new AbortController(), opens = opensOn(o);
-  let spoke: (words: string) => void = () => undefined;
-  const speak = (words: string): void => { spoke(words); };
+  let spoke: Spoken = () => () => undefined;
+  // Its words come whole, at once: a turn opened and answered together, with nothing left to stop.
+  const speak = (words: string): void => { spoke(() => false)({ words }); };
   /** The messages already sent: a turn's later rounds bring its earlier lines again. */
   const sent = new WeakSet<ChatMessage>();
   /** A stopped turn's agent, until it has answered or its process is ended: the next turn waits for it. */

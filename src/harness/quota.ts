@@ -3,7 +3,7 @@
 import { apiLimits } from '../providers/keys.js';
 import { API_USAGE_LIMIT } from '../core/meter.js';
 import { QUOTA } from '../core/budgets.js';
-import { endsAt, type QuotaReading } from '../core/pressure.js';
+import { endsAt, PERCENT, type QuotaReading } from '../core/pressure.js';
 import { isUnknown, wordOf } from '../core/schema.js';
 import type { EventBus } from '../core/events.js';
 import type { Store } from '../memory/store.js';
@@ -89,7 +89,6 @@ const spentSince = (store: Store, adapter: AdapterId, since: number): number => 
   return rows.value.filter((r) => r.at >= since && r.workerId.startsWith(`${adapter}-`)).reduce((n, r) => n + r.input + r.output, 0);
 };
 
-const PERCENT = 100;
 
 /** A vendor's signal, and when it was heard: a no that named no reset ends by that clock. */
 type Heard = Omit<QuotaReading, 'adapter'>;

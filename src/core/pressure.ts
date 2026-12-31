@@ -74,7 +74,7 @@ const WINDOW_MS: Readonly<Record<string, number>> = {
   seven_day_overage_included: WEEK_MS,
 };
 
-const PERCENT = 100;
+export const PERCENT = 100;
 
 type Share = { readonly share: number; readonly why: string };
 

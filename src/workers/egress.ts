@@ -116,7 +116,7 @@ const LISTED: readonly string[] = [
   'cdn.cocoapods.org', 'cdn.jsdelivr.net', 'static.rust-lang.org', 'nodejs.org', 'electronjs.org',
 ];
 
-const HTTPS = 443;
+export const HTTPS = 443;
 const HTTP = 80;
 /** The list covers CONNECT to 443 (no port) and plain HTTP to 80; other ports need their own permission. */
 export const onList = (host: string, port?: number, tunnel?: true): boolean => tunnel !== true && (port === undefined || port === HTTP) && LISTED.some((d) => host === d || host.endsWith(`.${d}`));

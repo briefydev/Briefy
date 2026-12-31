@@ -7,7 +7,7 @@ import { toError } from '../core/result.js';
 import { claudeHookReply, claudeMcpReply, TAKES_NONE, takesMode } from './claude-controls.js';
 import type { mcpManifest } from './mcp-rpc.js';
 import { claudeSdkMessage } from './claude-messages.js';
-import { endsLine, forPerson, Whose } from './claude-unasked.js';
+import { childStream, endsLine, forPerson, interruptOf, matchesTurn, STEERS, Whose, type Between, type Stop } from './claude-unasked.js';
 
 export type BinaryExit = { readonly code: number | null; readonly error: string };
 export type BinaryProcess = {
@@ -32,7 +32,7 @@ export type BinaryObserver = {
   readonly ended: (cause: Error) => void;
   readonly foregroundOnly?: true;
   /** What the CLI says in a turn it started itself, between the person's lines (`unasked`). Absent: it stays in the stream. */
-  readonly between?: (value: unknown) => void;
+  readonly between?: (value: unknown, o: Between) => void;
 };
 export type ProtocolCounts = { spawns: number; sentBytes: number; receivedBytes: number };
 const envelope = z.object({ type: z.string() });
@@ -48,16 +48,6 @@ export const metadata = z.object({
 });
 type Pending = { readonly resolve: (value: JsonObject) => void; readonly reject: (cause: Error) => void };
 type Turn = { readonly messages: Channel<unknown>; readonly done: PromiseWithResolvers<undefined>; readonly uuid?: string; readonly delivery: 'turn' | 'observer'; failure: Error | null; complete: boolean; started?: true };
-// Lines that reach the CLI close together run as one turn named for the last of them; its result lists them all.
-export const matchesTurn = (m: z.infer<typeof metadata>, uuid: string | undefined): boolean =>
-  uuid === undefined || m.user_message_uuid === undefined || m.user_message_uuid === uuid || m.user_message_uuids?.includes(uuid) === true;
-/** What a steered line needs of the CLI (its `system/init` `capabilities`): a stop that cancels the lines no turn has
- *  begun (`cancel_queued`), and a `command_lifecycle` frame naming each one it cancels. */
-export const STEERS = ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'];
-export type Stop = { readonly cancelQueued?: boolean };
-const interruptOf = (o: Stop = {}): JsonObject => ({ subtype: 'interrupt', ...(o.cancelQueued === true ? { cancel_queued: true } : {}) });
-const childStream = (m: z.infer<typeof metadata>, type: string): boolean =>
-  type === 'stream_event' && typeof m.parent_tool_use_id === 'string';
 
 export class ClaudeProtocol {
   private readonly pending = new Map<string, Pending>();
@@ -129,9 +119,17 @@ export class ClaudeProtocol {
     return true;
   }
   /** `cancelQueued` where lines were steered: one no turn has begun is cancelled, never run after the stop. */
-  async interrupt(turn: Turn, o: Stop = {}): Promise<void> {
+  async interrupt(turn: Turn | null, o: Stop = {}): Promise<void> {
+    this.whose.halts();
     // The acknowledgement and the turn's result, or its line's cancel, are separate frames; both must drain.
-    await Promise.all([this.control(interruptOf(o)), turn.done.promise]);
+    await Promise.all([this.control(interruptOf(o)), turn?.done.promise]);
+  }
+  /** Stops a command of the CLI's own at work: false, sending nothing, where none is or a line of the person's has begun.
+   *  A line sent that has not begun stays: a stop without `cancel_queued` leaves it queued (`still_queued`), to run next. */
+  stopsOwn(): boolean {
+    if (this.turn?.started === true || this.failure !== null || !this.whose.working) return false;
+    void this.interrupt(null).catch(() => undefined);
+    return true;
   }
   /** What any frame says of the session: its id; what the CLI can do (a turn's `init`); its commands, pushed whole as
    *  they change; and that the open turn's own line has begun — its `started` lifecycle frame, never another turn's
@@ -200,9 +198,10 @@ export class ClaudeProtocol {
   }
   /** A frame between the person's lines goes to who hears those; true where it went there. */
   private went(value: unknown, m: z.infer<typeof metadata>, type: string): boolean {
-    const between = this.notifications.observer?.between;
+    const between = this.notifications.observer?.between, stopped = type === 'result' && this.whose.stopped;
     if (between === undefined || !this.whose.unasked(m, type, { turn: this.turn === null ? null : this.turn.uuid, named: this.steers })) return false;
-    between(value);
+    // A turn of the person's open covers it: its stop stops both, and no second turn is shown.
+    between(value, { stopped, opens: this.whose.shows(m, value, type) && this.turn === null });
     return true;
   }
   private deliver(value: unknown, type: string): void {
@@ -258,7 +257,7 @@ type WorkerSource = {
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
-export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { /** Whether its process ended, or never started: it answers nothing more. */ readonly ended?: () => boolean; readonly interrupt: (o?: Stop) => Promise<unknown>; /** The permission mode put to the live session (`claude-controls.ts takesMode`). */ readonly permits?: (mode: string) => Promise<string | null>; /** Settles once the CLI is open: it fails where the CLI did not start. */ readonly ready?: () => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself. */ readonly between?: (listener: (m: SDKMessage) => void) => void; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
+export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { /** Whether its process ended, or never started: it answers nothing more. */ readonly ended?: () => boolean; readonly interrupt: (o?: Stop) => Promise<unknown>; /** The permission mode put to the live session (`claude-controls.ts takesMode`). */ readonly permits?: (mode: string) => Promise<string | null>; /** Settles once the CLI is open: it fails where the CLI did not start. */ readonly ready?: () => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself (`Between`). */ readonly between?: (listener: (m: SDKMessage, o: Between) => void) => void; /** Hears that its process failed, or null where it was closed. */ readonly ends?: (listener: (cause: Error | null) => void) => void; /** `ClaudeProtocol.stopsOwn`, where the reader has one. */ readonly stopsOwn?: () => boolean; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
 
 /** Start loading immediately, retain failures for the reader, and close even during construction. */
 export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery => {
@@ -283,12 +282,13 @@ export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery =
 
 /** Project one raw observer onto the existing worker reader, including frames received between sends. */
 export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observer: BinaryObserver) => WorkerSource, options: Pick<BinaryObserver, 'foregroundOnly'> = {}): ClaudeQuery => {
-  let aside: ((m: SDKMessage) => void) | null = null;
+  let aside: ((m: SDKMessage, o: Between) => void) | null = null;
   const messages = channel<SDKMessage>(), output = messages[Symbol.asyncIterator]();
   let failure: Error | null = null;
   let turn: ReturnType<ClaudeProtocol['begin']> | null = null;
-  const failed = (cause: unknown): void => { failure ??= toError(cause); messages.close(); };
-  const source = open({ ...options, ...(options.foregroundOnly === true ? { between: (value: unknown) => { aside?.(claudeSdkMessage(value)); } } : {}), message: (value) => { messages.push(claudeSdkMessage(value)); }, ended: failed });
+  let gone: ((cause: Error | null) => void) | null = null;
+  const failed = (cause: unknown): void => { failure ??= toError(cause); messages.close(); gone?.(failure); };
+  const source = open({ ...options, ...(options.foregroundOnly === true ? { between: (value: unknown, o: Between) => { aside?.(claudeSdkMessage(value), o); } } : {}), message: (value) => { messages.push(claudeSdkMessage(value)); }, ended: failed });
   // Held once ready, so a steer is decided at once: an await between it and the send would let the turn's result in.
   let ready: ClaudeProtocol | null = null;
   const pumping = (async (): Promise<void> => {
@@ -312,9 +312,11 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
     },
     interrupt: async (o) => {
       const protocol = await source.ready;
-      await (turn === null ? protocol.control(interruptOf(o)) : protocol.interrupt(turn, o));
+      await protocol.interrupt(turn, o);
     },
     between: (listener) => { aside = listener; },
+    ends: (listener) => { gone = listener; },
+    stopsOwn: () => ready?.stopsOwn() ?? false,
     steer: (content, uuid) => ready?.steer(content, source.sessionId(), uuid) ?? false,
     unsteer: async (uuid) => (await ready?.control({ subtype: 'cancel_async_message', message_uuid: uuid }))?.['cancelled'] === true,
     commands: async () => (await source.ready).commands(),
@@ -323,6 +325,7 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
     applyFlagSettings: async (settings) => { await (await source.ready).control({ subtype: 'apply_flag_settings', settings }); },
     close: () => {
       inbox.close();
+      gone?.(null);
       return closing ??= (async () => { await source.close(); await pumping; await source.closed(); })();
     },
   };

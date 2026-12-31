@@ -7,7 +7,7 @@ import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
 import { readyTurns, turnsFolder, usersFolder } from './jail-turn.js';
 
-const PRIVATE = 0o700;
+export const PRIVATE = 0o700;
 /** What `mkdtemp` adds to a name. */
 const RANDOM = 'XXXXXX';
 /** How a folder is named that may outlive its process. */

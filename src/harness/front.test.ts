@@ -31,7 +31,7 @@ import { CANCELLED } from './dispatch.js';
 import { createElsewhere } from './repo-rows.js';
 import { createRegistry, type Registry } from '../tools/registry.js';
 import { defineTool } from '../tools/types.js';
-import { EMPTY_USAGE, type ChatRequest, type Provider } from '../providers/types.js';
+import { EMPTY_USAGE, type ChatRequest, type Provider, type Spoken } from '../providers/types.js';
 import { offlineCandidate } from '../providers/offline.js';
 import * as providers from '../providers/index.js';
 import * as state from './front-state.js';
@@ -934,6 +934,42 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect([front.cancel(undefined, 't9'), front.cancel(undefined, 't1'), heard[0]?.aborted]).toEqual([false, true, true]);
     expect(turnText(await filed)).toContain(CANCELLED);
     expect(front.cancel()).toBe(false);
+  });
+
+  // A timer the chat's CLI set fired between lines: Esc stopped nothing, and the screen said nothing had stopped.
+  /** A chat on a CLI whose turns of its own it hears, its first line answered, and its listener for those turns. */
+  const speaking = async (): Promise<ReturnType<typeof chat> & { readonly spoken: Spoken }> => {
+    const id = 'openai-api:gpt-5-nano', heard = Promise.withResolvers<Spoken>();
+    vi.mocked(providers.candidates).mockReturnValue([{ ...offlineCandidate(), id, open: () => ({ ...model([]), speaks: heard.resolve }) }]);
+    const opened = chosenOn(id);
+    expect((await opened.front.run('remind me at 9:55')).ok).toBe(true);
+    return { ...opened, spoken: await heard.promise };
+  };
+  it('shows a turn the chat’s CLI began on its own until it ends, stops it on Esc by its id, and waits for it to go idle', async () => {
+    const { front, h, spoken } = await speaking(), stop = vi.fn(() => true);
+    const end = spoken(stop);
+    const own = h.seen.findLast((e) => e.type === 'turn.started');
+    if (own?.type !== 'turn.started') throw new Error('no turn of its own');
+    let idle = false;
+    void front.idle().then(() => { idle = true; });
+    expect([own.kind, front.owning(), front.cancel({ moved: 'moved' }), front.cancel(undefined, 't9'), stop.mock.calls.length]).toEqual(['event', true, false, false, 0]);
+    expect([front.cancel(undefined, own.turnId), stop.mock.calls.length]).toEqual([true, 1]);
+    // A line typed meanwhile runs on its own; the turn of the CLI's ends on its own end.
+    expect((await front.run('and the folder')).ok).toBe(true);
+    expect([front.owning(), idle]).toEqual([true, false]);
+    end({ stopped: true });
+    await vi.waitFor(() => { expect(idle).toBe(true); });
+    expect([front.owning(), front.cancel(undefined, own.turnId), stop.mock.calls.length]).toEqual([false, false, 1]);
+    expect(h.seen.filter((e) => (e.type === 'turn.error' || e.type === 'turn.done') && e.turnId === own.turnId)).toEqual([expect.objectContaining({ type: 'turn.error', message: 'stopped' })]);
+  });
+
+  it('answers a turn the chat’s CLI began on its own in its words, or its failure, each in its own turn', async () => {
+    const { front, h, spoken } = await speaking();
+    spoken(() => false)({ words: 'Reminder: check the post.' });
+    spoken(() => false)({ failed: 'the CLI ended' });
+    await vi.waitFor(() => { expect(front.owning()).toBe(false); });
+    const own = new Set(h.seen.flatMap((e) => (e.type === 'turn.started' && e.kind === 'event' ? [e.turnId] : [])));
+    expect(h.seen.flatMap((e) => (e.type === 'turn.delta' && own.has(e.turnId) ? [e.text] : e.type === 'turn.error' && own.has(e.turnId) ? [e.message] : []))).toEqual(['Reminder: check the post.', 'the CLI ended']);
   });
 
   it('tells the offer a line was typed at this machine only where its terminal was checked, for a + box line and a chat line’s filing', async () => {

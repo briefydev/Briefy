@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { cpus, loadavg, platform } from 'node:os';
 import { PRESSURE } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
-import { admission, cpuBudget, loginCap, memoryBudget, type Admission, type Drop, type Load, type QuotaReading, type Start } from '../core/pressure.js';
+import { admission, cpuBudget, loginCap, memoryBudget, PERCENT, type Admission, type Drop, type Load, type QuotaReading, type Start } from '../core/pressure.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { execOff } from '../workers/spawn-off.js';
 
@@ -45,7 +45,6 @@ export const machineLoad = (): Load => ({ avg: loadavg()[0] ?? 0, cores: cpus().
 /** A machine stated rather than read — a test's, an eval's — carries no load unless it says one. */
 export const CALM_LOAD: Load = { avg: 0, cores: 1 };
 
-const PERCENT = 100;
 /** `sysctl` answers in milliseconds; past this the reading is dropped rather than the daemon held. */
 const SYSCTL_MS = 1000;
 

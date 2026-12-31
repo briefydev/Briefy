@@ -27,14 +27,13 @@ import { localDate } from '../core/time.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { excludeOwnFiles } from '../workers/own-files.js';
 import { leftOver, namesIn, NO_LINKS } from './copied-in.js';
-import { trackedInExports } from './exports-guard.js';
+import { EXPORTS, trackedInExports } from './exports-guard.js';
 import { placeOf } from './kept.js';
 import { codeOf } from './preview.js';
 import { familyOf, nameOf, projectOf, stemsOf, type Stem } from './exports-names.js';
 import type { Verification } from './verify.js';
 
 /** The folder, at the top of the project you opened Briefy in, and its two rooms. */
-const EXPORTS = 'Exports';
 type As = 'draft' | 'final';
 const ROOM: Readonly<Record<As, string>> = { draft: 'Drafts', final: 'Final' };
 const OTHER: Readonly<Record<As, As>> = { draft: 'final', final: 'draft' };

@@ -72,7 +72,7 @@ type Heard = { named?: Parameters<NonNullable<Provider['saved']>['named']>[0]; h
 const opener = (o: Seats, heard: Heard, last: () => { readonly launch: Launch; readonly turn: string }) => (launch: Launch, on: OpenedOn): Seat => {
   const seat = o.open(launch, on, () => last().launch === launch && last().turn === o.turn()), { provider } = seat;
   provider.hears?.((line) => { if (last().launch === launch) heard.hears?.(line); });
-  provider.speaks?.((words) => { heard.speaks?.(words); });
+  provider.speaks?.((stop) => heard.speaks?.(stop) ?? (() => undefined));
   return seat;
 };
 

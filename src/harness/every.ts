@@ -8,7 +8,7 @@ import { insidePath, sameKey } from '../core/same-path.js';
 import { everyLook, type Looks } from './looks.js';
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
-const MINUTES = 60;
+export const MINUTES = 60;
 const HOUR_MS = 3_600_000;
 const WEEK_DAYS = 7;
 const EVERY_MS = 60_000;

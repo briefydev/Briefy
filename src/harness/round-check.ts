@@ -9,7 +9,7 @@ import { toTask } from '../workers/ignored-aside.js';
 import { carryTo } from './carry.js';
 import { carriedDraft } from './kept-saved.js';
 import { lastWords } from './merge-after.js';
-import { failing, runChecks, type Proof } from './prove.js';
+import { failing, runChecks, TAIL, type Proof } from './prove.js';
 import { git } from './results.js';
 import { reviewHead } from './review-state.js';
 import { blockingIn, firstNamed, leftUnfixed, mustFixLine, shownFixed, unfixedIn } from './severity.js';
@@ -38,7 +38,6 @@ export const atOnce = (all: readonly Finding[], o: { readonly sent: readonly Fin
 export const sentTo = (findings: readonly Finding[], fixId: string | undefined): readonly Finding[] =>
   blockingIn(findings).filter((f) => (fixId === undefined ? f.fix === undefined : f.fix === fixId || f.fix === undefined));
 
-const TAIL = 600;
 /** What a must-fix's check did after its round: passed, failed, gave no result (`unrun`) — no head, not loaded, its case
  *  never seen to run — or there was none to run (`bare`). */
 type Outcome = 'passed' | 'failed' | 'unrun' | 'bare';

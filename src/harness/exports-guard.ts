@@ -9,7 +9,7 @@ import { BUFFER_BYTES, git } from '../core/git-output.js';
 import { mapOk, ok, tryCatch, type Result } from '../core/result.js';
 import { execOff } from '../workers/spawn-off.js';
 
-const EXPORTS = 'Exports';
+export const EXPORTS = 'Exports';
 /** How many paths of a branch are asked of git's ignore list in one call. */
 const ASKED = 100;
 /** git check-ignore's two answers: some path is ignored, none is. Anything else is no answer. */

@@ -14,7 +14,7 @@ import { sameKey } from '../core/same-path.js';
 import { startsAt } from '../core/wait.js';
 import { goalIn, goalRows, taskIn, type Store } from '../memory/store.js';
 import type { RoomState } from '../workers/room-signals.js';
-import { realAfter, type After } from './idle.js';
+import { MINUTE_MS, realAfter, type After } from './idle.js';
 
 /** Taking the assertion, and giving it back. This is the seam: a test hands in a fake that records, and the
  *  lifecycle — one hold for two goals, released once at the last — is then the whole of what there is to check
@@ -91,7 +91,6 @@ export type AwakeOptions = {
   readonly log?: (line: string) => void;
 };
 
-const MINUTE_MS = 60_000;
 const QUIET_MINUTES = 60;
 
 /** **A goal that reads `running` holds the machine only while something moves**. A goal can read `running` for days

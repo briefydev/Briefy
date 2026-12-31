@@ -9,16 +9,13 @@ import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { Store } from '../memory/store.js';
 import { seal, sealContext } from '../core/seal.js';
-import { lastDue } from './every.js';
-import { changeRelay, pushTo, type Rests } from './relay-push.js';
+import { lastDue, MINUTES } from './every.js';
+import { changeRelay, COLLAPSE_CHARS, pushTo, type Rests } from './relay-push.js';
 import type { Route } from './serve.js';
 
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/u;
-const MINUTES = 60;
 const DAY_MS = 86_400_000;
 const EVERY_MS = 60_000;
-/** APNs takes a collapse id of at most 64 bytes. */
-const COLLAPSE_CHARS = 64;
 /** The events a summary counts. */
 const SUMMARY_EVENTS: readonly string[] = ['task.merged', 'goal.merged', 'goal.landed', 'task.failed', 'question.asked', 'question.answered'];
 /** How many projects a summary names: a Lock Screen shows a few lines, and the box is small (`BOX_MAX` at the gateway). */

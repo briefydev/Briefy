@@ -734,6 +734,10 @@ own turns and its own saved CLI session, and the chat you leave is kept as it wa
 and what it said so far stays in the chat you left; a line you sent while it ran goes to the chat you went back to.
 When there are more than fifty, the last row shows the older ones.
 
+When the chat's CLI starts a turn on its own, such as a reminder it set coming due or a command it left running ending,
+that turn shows in the chat as it runs. Esc stops that turn, not the reminder's schedule: a repeating reminder still
+comes due next time. A line you type meanwhile waits until that turn ends, then runs.
+
 Integrated plan chat applies to a chat kept with `/settings chat keep` and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. An installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
 
 The model picker lists the installed Codex's models for the chat before it has answered once. Cursor and Copilot name theirs

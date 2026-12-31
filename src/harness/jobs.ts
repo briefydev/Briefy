@@ -17,7 +17,7 @@ const ASKED_ELSE = 'the jobs thread answered another question';
 const FRAME_MS = 30_000;
 /** The longest a tape may take to be made or read: #543's 26,468 events took about 50 ms on the loop. */
 const TAPE_MS = 120_000;
-const MS_PER_S = 1000;
+export const MS_PER_S = 1000;
 
 /** The jobs running now, by what they are: a second ask of the same one joins it. */
 const running = new Map<string, Promise<Result<FromThread, string>>>();

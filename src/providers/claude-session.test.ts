@@ -1557,16 +1557,20 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await provider.close();
   });
 
-  /** A chat on a CLI that names each line as it begins, what it says between lines heard, and its first line sent. */
+  /** A chat on a CLI that names each line as it begins, its first line sent, and the turns of its own heard: each one's
+   *  stop as it opened (`stops`), and its words or failure as it ended (`spoken`), or `stopped`. */
   const namingChat = async (line: string, o: { readonly held?: readonly string[]; readonly signal?: AbortSignal } = {}) => {
     const fixture = binaryFixture(o.held);
     const { provider } = binarySession(fixture);
-    const spoken: string[] = [];
-    provider.speaks?.((said) => { spoken.push(said); });
+    const spoken: string[] = [], stops: (() => boolean)[] = [];
+    provider.speaks?.((stop) => {
+      stops.push(stop);
+      return (end) => { spoken.push('words' in end ? end.words : 'failed' in end ? end.failed : 'stopped'); };
+    });
     const first = binaryEvents(provider.stream(asked('auto', line), o.signal));
     const run = await fixture.next();
     run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none', session_id: BINARY_SESSION, capabilities: ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'] });
-    return { provider, spoken, first, run, sent: z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid };
+    return { provider, spoken, stops, first, run, sent: z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid };
   };
   const begins = (at: BinaryRun, id: string): void => { at.emit({ type: 'command_lifecycle', state: 'started', command_uuid: id }); };
   /** A timer the CLI set fires, as 2.1.358 sends it: a lifecycle under an id of its own, words, a result with no origin. */
@@ -1633,6 +1637,108 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const { provider, spoken, first, run } = await namingChat('/cost');
     run.emit({ ...chatResult('Total: $0.'), result_index: 0 });
     expect([(await first).at(-1)?.type, spoken]).toEqual(['done', []]);
+    await provider.close();
+  });
+
+  /** A chat whose first line set a timer, answered. */
+  const reminded = async (): ReturnType<typeof namingChat> => {
+    const chat = await namingChat('remind me at 9:55');
+    begins(chat.run, chat.sent);
+    chat.run.emit({ ...chatResult('I will remind you.'), result_index: 0 });
+    await chat.first;
+    return chat;
+  };
+  // A timer's turn that failed said nothing: the reminder never came, and no error either.
+  it.each([
+    { end: { is_error: true, result: 'API Error: 529 overloaded' }, said: 'API Error: 529 overloaded' },
+    { end: { subtype: 'error_max_turns', is_error: true, result: undefined, errors: [] }, said: 'error_max_turns' },
+  ])('says a turn the CLI started on its own that failed, in its own words ($said)', async ({ end, said }) => {
+    const { provider, spoken, run } = await reminded();
+    begins(run, 'timer-fire');
+    run.emit({ ...chatResult(''), ...end, result_index: 1 });
+    await vi.waitFor(() => { expect(spoken).toEqual([`a turn the chat's CLI started on its own failed: ${said}`]); });
+    await provider.close();
+  });
+
+  /** The turn of the CLI's own that is open, stopped: a bare interrupt, answered with `receipt`, and the result it ends on. */
+  const stopsOwn = async ({ run, stops }: Awaited<ReturnType<typeof namingChat>>, receipt: Record<string, unknown> = {}): Promise<void> => {
+    expect(stops[0]?.()).toBe(true);
+    const stop = z.object({ request_id: z.string(), request: z.object({ subtype: z.literal('interrupt') }).strict() }).parse(await binaryWrite(run, 'control_request'));
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: stop.request_id, response: receipt } });
+    run.emit({ ...chatResult(''), subtype: 'error_during_execution', is_error: true, result_index: 1 });
+  };
+  it('opens a turn the CLI started on its own on its first words, stops it while it is at work, and says no failure for it', async () => {
+    const chat = await reminded(), { provider, spoken, stops, run } = chat;
+    const interrupts = (): number => run.send.mock.calls.filter(([line]) => line.includes('"subtype":"interrupt"')).length;
+    begins(run, 'timer-fire');
+    // A helper agent's words open nothing: the turn opens on its own.
+    run.emit({ ...binaryDelta('child'), parent_tool_use_id: 'tool-1' });
+    expect(stops).toHaveLength(0);
+    run.emit(binaryDelta('Reminder'));
+    run.emit(binaryDelta(': check'));
+    await vi.waitFor(() => { expect(stops).toHaveLength(1); });
+    await stopsOwn(chat);
+    // The next fire is its own turn: the stopped one ended stopped, and its stop asks nothing of the CLI any more.
+    timerFires(run, 2);
+    await vi.waitFor(() => { expect(spoken).toEqual(['stopped', 'Reminder: check the post.']); });
+    expect([stops.length, stops[0]?.(), interrupts()]).toEqual([2, false, 1]);
+    await provider.close();
+  });
+
+  /** A timer fires under `id` and says its first word: the turn of the CLI's own opens. */
+  const opensOwn = async ({ run, stops }: Awaited<ReturnType<typeof namingChat>>, id: string): Promise<void> => {
+    begins(run, id);
+    run.emit(binaryDelta('Reminder'));
+    await vi.waitFor(() => { expect(stops).toHaveLength(1); });
+  };
+  /** A chat whose timer fired and whose turn of its own is open. */
+  const ownOpen = async (): ReturnType<typeof namingChat> => {
+    const chat = await reminded();
+    await opensOwn(chat, 'timer-fire');
+    return chat;
+  };
+  it('shows nothing of a turn of its own with no words, and ends one open as stopped when the chat closes', async () => {
+    const chat = await reminded(), { provider, spoken, stops, run } = chat;
+    begins(run, 'timer-fire');
+    // Its start, its thinking and an empty text block show nothing.
+    run.emit(block({ type: 'message_start', message: { id: 'm1' } }));
+    run.emit(block({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }));
+    run.emit(block({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'nothing to add' } }));
+    run.emit(block({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }));
+    run.emit({ ...chatResult(''), result_index: 1 });
+    expect(stops).toHaveLength(0);
+    await opensOwn(chat, 'timer-fire-2');
+    await provider.close();
+    expect(spoken).toEqual(['stopped']);
+  });
+
+  it('stops a turn of its own while a line sent has not begun, and the line then runs as its own turn', async () => {
+    const chat = await ownOpen(), { provider, spoken, stops, run } = chat;
+    const next = binaryEvents(provider.stream(asked('auto', 'and the folder')));
+    const line = z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid;
+    // A stop with no cancel_queued: the CLI keeps the line queued.
+    await stopsOwn(chat, { still_queued: [line] });
+    begins(run, line);
+    run.emit(binaryDelta('Done.'));
+    run.emit({ ...chatResult('Done.'), result_index: 2 });
+    expect([(await next).flatMap((e) => (e.type === 'delta' ? [e.text] : [])), spoken]).toEqual([['Done.'], ['stopped']]);
+    // Its turn over, nothing of the CLI's own is at work: its stop asks nothing.
+    expect(stops[0]?.()).toBe(false);
+    await provider.close();
+  });
+
+  it('says the words of a turn of its own that finished before its stop reached it', async () => {
+    const { provider, spoken, stops, run } = await ownOpen();
+    expect(stops[0]?.()).toBe(true);
+    run.emit({ ...chatResult('Reminder: check the post.'), result_index: 1 });
+    await vi.waitFor(() => { expect(spoken).toEqual(['Reminder: check the post.']); });
+    await provider.close();
+  });
+
+  it('ends a turn of its own open when its CLI fails, in the failure’s words', async () => {
+    const { provider, spoken, run } = await ownOpen();
+    run.finish({ code: 1, error: 'the CLI ended' });
+    await vi.waitFor(() => { expect(spoken).toEqual([expect.stringMatching(/^a turn the chat's CLI started on its own failed: .*the CLI ended/u)]); });
     await provider.close();
   });
 

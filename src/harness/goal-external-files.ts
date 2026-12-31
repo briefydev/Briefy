@@ -10,7 +10,7 @@ import type { Plan } from '../core/goal.js';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { goalFilesOf } from '../workers/scratch.js';
+import { goalFilesOf, PRIVATE } from '../workers/scratch.js';
 import type { GoalsOptions } from './goals.js';
 
 type Span = { readonly text: string; readonly start: number; readonly end: number };
@@ -30,7 +30,6 @@ export type StagedGoalReferences = {
   readonly missing: readonly MissingGoalReference[];
 };
 
-const PRIVATE = 0o700;
 export const MAX_BYTES = 67_108_864; // 64 MiB shared by all inputs in one staging call; an undo snapshot's cap too (`snapshot.ts`).
 export const MAX_ENTRIES = 1024;
 const pathSchema = z.string().refine((path) => isAbsolute(path) && !path.includes('\0'), 'Expected an absolute filesystem path');

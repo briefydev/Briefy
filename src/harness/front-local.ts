@@ -7,7 +7,8 @@ import type { Door } from '../core/relay.js';
 import type { EventBus, NewsAbout } from '../core/events.js';
 import { faultIn, withFault } from '../core/fault.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { EMPTY_USAGE } from '../providers/types.js';
+import { EMPTY_USAGE, type Spoken } from '../providers/types.js';
+import { EVENT_PREFIX } from './front-state.js';
 import type { Answer } from './front-commands.js';
 import { startedOf } from '../core/turn-started.js';
 import type { TurnResult } from './turn.js';
@@ -42,6 +43,18 @@ export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Lo
   const totalMs = performance.now() - started;
   o.bus.emit({ type: 'turn.done', turnId, usage: EMPTY_USAGE, ttftMs: totalMs, totalMs });
   return ok({ text, finish: 'stop', usage: EMPTY_USAGE, messages: [], ttftMs: totalMs, totalMs });
+};
+
+/** A turn the chat's CLI began on its own, while it is open: its own stop, and its end. */
+export type CliTurn = { readonly stop: () => boolean; readonly done: Promise<unknown> };
+/** **A turn the chat's CLI began on its own**, shown as the daemon's news from its first content to its words, its failure
+ *  or its stop. `open` holds it by id until it ends, so a stop names it and the chat's idle waits for it. */
+export const cliTurn = (o: { readonly bus: EventBus }, next: () => string, open: Map<string, CliTurn>): Spoken => (stop) => {
+  const turnId = next(), end = Promise.withResolvers<Answer>();
+  // Settled whatever the bus does: a store that cannot keep the end has nobody left to tell, and idle and close wait on it.
+  const done = local(o, turnId, { kind: 'event', input: `${EVENT_PREFIX}the chat spoke`, answer: () => end.promise }).catch(() => undefined).finally(() => open.delete(turnId));
+  open.set(turnId, { stop, done });
+  return (e) => { end.resolve('words' in e ? e.words : err('failed' in e ? e.failed : 'stopped')); };
 };
 
 /** A line answered without a model: one that is a waiting card's own answer — the cards', never a turn (row 41,

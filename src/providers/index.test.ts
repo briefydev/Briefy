@@ -358,7 +358,7 @@ describe('installed ACP chat', () => {
 
   it('says what the agent goes on to say with no line open, whole once it is quiet', async () => {
     const { cli, provider, say } = answering(), spoken: string[] = [];
-    provider.speaks?.((words) => { spoken.push(words); });
+    provider.speaks?.(() => (end) => { if ('words' in end) spoken.push(end.words); });
     await say('one');
     vi.useFakeTimers();
     try {

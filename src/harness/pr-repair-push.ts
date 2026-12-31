@@ -6,7 +6,7 @@ import type { PrFixDeps, PrRepair } from './pr-fix.js';
 import { mayBriefy, unattendedIf } from './own-delivery.js';
 import { cutHolds } from './merge-wait.js';
 import { unlessWhy, whyNot } from '../core/cut-off.js';
-import { prSnapshot, sayPrState } from './pr-open.js';
+import { prSnapshot, sayPrState, SHORT } from './pr-open.js';
 import { WATCHED } from './pr-outside.js';
 import { git } from './results.js';
 import { pushChecked } from '../workers/landed-secrets.js';
@@ -16,7 +16,6 @@ import { creditOf, withCredit } from './credit.js';
 import { remoteErr } from './pr-offline.js';
 import { RepairRefused } from './pr-repair-error.js';
 
-const SHORT = 8;
 
 const linkedHead = async (d: PrFixDeps, base: string, sha: string): Promise<string | null> => {
   if ((await git(d.cwd, ['merge-base', '--is-ancestor', base, sha])).ok) return sha;

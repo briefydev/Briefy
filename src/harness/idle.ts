@@ -9,7 +9,7 @@
 // a daemon that failed, never one that went on purpose (`launchd.ts`, `systemd.ts`).
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 
-const MINUTE_MS = 60_000;
+export const MINUTE_MS = 60_000;
 export const IDLE_MINUTES = 15;
 
 /** How long a daemon with nothing to do waits before it goes. */

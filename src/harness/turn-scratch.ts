@@ -18,12 +18,11 @@ import { onDiskSoFar } from '../workers/jail-paths.js';
 import { newTurnFolder, readyTurns, turnsFolder, turnsStand, usersFolder } from '../workers/jail-turn.js';
 import { wholeWritten } from '../workers/jail-written.js';
 import { outOfTheWay, setAside } from '../workers/left-behind.js';
-import { OUTLIVES } from '../workers/own-temp.js';
+import { OUTLIVES, PRIVATE } from '../workers/own-temp.js';
 
 const DAY_MS = 86_400_000, WEEK_MS = 604_800_000;
 /** Random characters in the name of a copy made beside a link. */
 const NAME_CHARS = 8;
-const PRIVATE = 0o700;
 /** How an earlier Briefy named a turn's folder, beside the others in the temp folder. */
 const EARLIER = 'briefy-turn-';
 /** How deep the project is read for a link into the folder, and the folders that are never the person's own. */

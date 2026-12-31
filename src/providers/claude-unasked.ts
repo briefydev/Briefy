@@ -4,6 +4,7 @@
 // person's is named as it begins by a `command_lifecycle` frame. On 2.1.358 a timer's fire begins with one too, under an
 // id Briefy never sent, and its result names no origin at all: a result is judged by whether a line of the person's began.
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { OwnEnd, Spoken } from './types.js';
 
 type Frame = {
   readonly parent_tool_use_id?: string | null | undefined;
@@ -19,15 +20,53 @@ const names = (m: Frame, uuid: string | undefined): boolean => uuid !== undefine
 export const forPerson = (m: Frame, uuid: string | undefined): boolean => humanOrigin(m.origin) || names(m, uuid);
 
 const WORDS: ReadonlySet<string> = new Set(['user', 'assistant', 'stream_event']);
+// A turn's start, its thinking and an empty text block show nothing: a turn of them alone leaves no row.
+const TEXT: ReadonlySet<unknown> = new Set(['text', 'text_delta']), CALL: ReadonlySet<unknown> = new Set(['tool_use', 'server_tool_use']);
+type Block = { readonly type?: unknown; readonly text?: unknown };
+const shown = (b: Block | undefined): boolean => b !== undefined && (CALL.has(b.type) || (TEXT.has(b.type) && typeof b.text === 'string' && b.text !== ''));
+/** Whether a frame shows something of a turn: words, or a call the model makes. */
+const showing = (value: unknown, type: string): boolean => {
+  const v = value as { readonly event?: { readonly delta?: Block; readonly content_block?: Block }; readonly message?: { readonly content?: unknown } };
+  if (type === 'stream_event') return shown(v.event?.delta ?? v.event?.content_block);
+  const content = type === 'assistant' ? v.message?.content : undefined;
+  return Array.isArray(content) && content.some((b: Block) => shown(b));
+};
+/** What a steered line needs of the CLI (its `system/init` `capabilities`): a stop that cancels the lines no turn has
+ *  begun (`cancel_queued`), and a `command_lifecycle` frame naming each one it cancels. */
+export const STEERS = ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'];
+export type Stop = { readonly cancelQueued?: boolean };
+export const interruptOf = (o: Stop = {}): Readonly<Record<string, unknown>> => ({ subtype: 'interrupt', ...(o.cancelQueued === true ? { cancel_queued: true } : {}) });
+// Lines that reach the CLI close together run as one turn named for the last of them; its result lists them all.
+export const matchesTurn = (m: Frame, uuid: string | undefined): boolean =>
+  uuid === undefined || m.user_message_uuid === undefined || m.user_message_uuid === uuid || m.user_message_uuids?.includes(uuid) === true;
+/** A helper agent's partial message: its own, never the turn's. */
+export const childStream = (m: Frame, type: string): boolean => type === 'stream_event' && typeof m.parent_tool_use_id === 'string';
+/** `stopped`: the frame is the result of a turn of the CLI's own that a stop ended. `opens`: its first content to show. */
+export type Between = { readonly stopped: boolean; readonly opens: boolean };
 
 export class Whose {
   private asked = false;
   /** A command Briefy never sent has begun, and its result has not come: the CLI's own turn is at work. */
   private foreign = false;
+  /** A stop was sent while that command was at work: its result is a stop, never a failure. */
+  private halted = false;
+  /** The CLI's own turn has shown something: a turn is open for it, or one of the person's covered it. */
+  private shown = false;
   /** The lines sent whose beginning has not been heard. */
   private readonly sent = new Set<string>();
   /** The newest result's place in the run (`result_index`). */
   private last = -1;
+  /** A command of the CLI's own is at work: begun, its result not come. */
+  get working(): boolean { return this.foreign; }
+  /** Whether the next result ends a command of the CLI's own that a stop reached. */
+  get stopped(): boolean { return this.halted; }
+  /** A stop is sent: a command of the CLI's own at work now ends stopped. */
+  halts(): void { this.halted ||= this.foreign; }
+  /** Whether a frame of the CLI's own turn is its first to show (`showing`), in the turn itself, never a helper agent's. */
+  shows(m: Frame, value: unknown, type: string): boolean {
+    if (this.shown || typeof m.parent_tool_use_id === 'string' || !showing(value, type)) return false;
+    return (this.shown = true);
+  }
   /** A line of the person's is sent under `uuid`. */
   sends(uuid: string | undefined): void { if (uuid !== undefined) this.sent.add(uuid); }
   /** A command begins under `uuid`, with `open` the turn open for a line sent, if any: the person's where it is a line
@@ -66,6 +105,8 @@ export class Whose {
     if (theirs && this.saidAgain(m)) return false;
     this.asked = false;
     this.foreign = false;
+    this.halted = false;
+    this.shown = false;
     return !theirs || (o.named && !begun && !names(m, line) && (o.turn === null || foreign) && this.counts(m));
   }
 }
@@ -74,8 +115,34 @@ export class Whose {
 export const endsLine = (m: { readonly state?: string | undefined; readonly command_uuid?: string | undefined }, type: string, line: string | undefined): boolean =>
   type === 'result' || (type === 'command_lifecycle' && m.state === 'cancelled' && line !== undefined && m.command_uuid === line);
 
-/** The words of a turn the CLI started itself, whole at its end; null for a frame that ends none, or ends one in no words. */
-export const spokenWords = (m: SDKMessage): string | null => {
-  const words = m.type === 'result' && m.subtype === 'success' && !m.is_error ? m.result.trim() : '';
-  return words === '' ? null : words;
+/** Why a turn failed, in the CLI's words: its result, else its errors, else the kind of end it was. */
+const failedWhy = (m: Extract<SDKMessage, { type: 'result' }>): string => {
+  const why = (m.subtype === 'success' ? m.result : m.errors.join('; ')).trim();
+  return why !== '' ? why : m.subtype === 'success' ? 'the CLI gave no reason' : m.subtype;
+};
+/** How a turn the CLI started itself ended: its words, whole; why it failed, in the CLI's own words; or that a stop ended
+ *  it. A success after a stop is its words: the stop came after it had finished. Null for a frame that ends none. */
+export const ownEnd = (m: SDKMessage, { stopped = false }: Partial<Between> = {}): OwnEnd | null => {
+  if (m.type !== 'result') return null;
+  if (m.subtype === 'success' && !m.is_error) return { words: m.result.trim() };
+  return stopped ? { stopped: true } : { failed: `${FAILED}${failedWhy(m)}` };
+};
+const FAILED = "a turn the chat's CLI started on its own failed: ";
+
+/** **The CLI's own turns, as `Spoken` hears them.** One opens on its first content (`opens`) with `stop`, and ends once, on
+ *  its result, its CLI's failure or its close. One that never opened — a line of the person's covered it, or it showed nothing before
+ *  its end — is opened and ended at once where it has words or failed, and is not shown at all where it has neither. */
+export const spokenTo = (listener: Spoken, stop: () => boolean): { readonly heard: (m: SDKMessage, o: Between) => void; readonly gone: (cause: Error | null) => void } => {
+  let end: ((e: OwnEnd) => void) | null = null;
+  const ends = (e: OwnEnd): void => { end?.(e); end = null; };
+  return {
+    heard: (m, { stopped, opens }) => {
+      if (opens) end = listener(stop);
+      const e = ownEnd(m, { stopped });
+      if (e === null) return;
+      if (end === null && ('failed' in e || ('words' in e && e.words !== ''))) end = listener(() => false);
+      ends(e);
+    },
+    gone: (cause) => { ends(cause === null ? { stopped: true } : { failed: `${FAILED}${cause.message}` }); },
+  };
 };

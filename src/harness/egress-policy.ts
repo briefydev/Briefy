@@ -20,7 +20,7 @@ import type { Store } from '../memory/store.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import { closesTask, endsTask, isClosed, isKill, isOver } from '../memory/task-end.js';
 import type { Taint } from '../tools/taint.js';
-import { EGRESS_RULES, onList, TUNNELS_PER_WORKER, type Egress, type EgressAsk, type EgressPolicy, type EgressRules } from '../workers/egress.js';
+import { EGRESS_RULES, HTTPS, onList, TUNNELS_PER_WORKER, type Egress, type EgressAsk, type EgressPolicy, type EgressRules } from '../workers/egress.js';
 import { checksReachBy, type CheckReach } from '../workers/check-door.js';
 import { isCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
@@ -32,7 +32,6 @@ export const ALWAYS = 'always for this repo';
 /** Kept until the task's work lands or is given up, or it reads a secret, a restart between or not (`any-site.ts`). Offered only on a card of a task's. */
 export const ANY = 'any site for this task';
 const NO = 'no';
-const HTTPS = 443;
 
 export type EgressDeps = { readonly store: Pick<Store, 'grant' | 'grants' | 'matchGrant' | 'revokeGrant' | 'events' | 'onRow' | 'task' | 'tasks' | 'goalTasks'>; readonly asker: Pick<Asker, 'ask' | 'withdraw'> & Partial<Pick<Asker, 'pending' | 'answer'>>; /** What a task has read that is a secret; absent, `ANY` is never offered. */ readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'>; readonly bus: Pick<EventBus, 'emit' | 'subscribe'>; readonly repo: string; /** How the proxy holds each worker to its own (`egressRulesOf`); absent, Briefy's own. */ readonly rules?: EgressRules };
 /** A check that asks: the task its reach is said on, and the task or goal whose work it runs. */

@@ -31,7 +31,7 @@ import type { PrPatch } from '../memory/store-prs.js'; import { isOff, unlessCut
 export type PrDeps = OwnDeps & { readonly bus: EventBus; readonly gh?: Gh; /** Asked while a PR waits for GitHub (`pr-offline.ts`); a test's own. */ readonly net?: Net; /** Why it is not published, asked as its turn comes and again before the push. */ readonly off?: Off | undefined };
 /** One `/pr`, over all its tries. `said`: the branch it pushed and what is still to come, '' where there is neither. */
 type Call = PrDeps & { readonly sent: { said: string } };
-const SHORT = 8;
+export const SHORT = 8;
 
 /** The base a row names: the branch it lands on — or, for an older row, its own `branch.<name>.base`, else your setting's. */
 const namedBase = async (repo: string, row: Pick<Branched, 'branch' | 'landsOn'>): Promise<string> => {

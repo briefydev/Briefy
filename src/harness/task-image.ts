@@ -19,7 +19,7 @@ import { pictureBytes } from './picture-file.js';
 import { kindOf, sizeOf, type Kind, type Size } from './picture-header.js';
 import { realInside } from './preview.js';
 import { SENT_NAME } from './sent-pictures.js';
-import { paths } from '../core/paths.js';
+import { OWNER_ONLY, paths } from '../core/paths.js';
 import { FACTS_DIR } from '../workers/browser-asks.js';
 import { taking, type Handler } from './taking.js';
 import { ownTemp } from '../workers/own-temp.js';
@@ -56,7 +56,6 @@ const SIDES = [PHONE_SIDE, HALF_SIDE] as const;
 /** The relay gives a call up at ten seconds; the answer, waiting its turn included, comes before that. */
 const CALL_MS = 7_000;
 const SIPS: Shrinker = { program: '/usr/bin/sips', ms: CALL_MS };
-const OWNER_ONLY = 0o600;
 const TOO_LARGE = 'that picture is too large to send to a phone';
 const UNREADABLE = 'that picture could not be read as a picture on this Mac';
 const LATE = 'that picture took too long to make ready — try again';

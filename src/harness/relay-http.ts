@@ -26,8 +26,8 @@ export type Claim = { readonly daemon: string; readonly phone: string };
 
 const OK = 200;
 const BAD = 400;
-const UNAUTHORIZED = 401;
-const NOT_FOUND = 404;
+export const UNAUTHORIZED = 401;
+export const NOT_FOUND = 404;
 const UPGRADE_REQUIRED = 426;
 const HEARTBEAT_MS = 15_000;
 const JSON_TYPE = 'application/json';
