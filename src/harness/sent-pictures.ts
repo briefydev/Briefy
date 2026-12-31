@@ -8,11 +8,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { underHome } from '../core/repo.js'; import { NOT_A_PICTURE, PICTURES_NOT_KEPT, PICTURES_TOO_LARGE, TOO_MANY_PICTURES } from '../core/sent-refusals.js';
-import { LOCAL_PICTURE_CHARS } from '../browser/channel.js'; import { atWindow, type Who } from '../core/hello.js';
+import { LOCAL_PICTURE_CHARS, PICTURES_PER_LINE } from '../browser/sizes.js'; import { atWindow, type Who } from '../core/hello.js';
 import { err, ok, toError, type Result } from '../core/result.js';
 
-/** At most this many pictures ride one line, as a dropped line's do (`front-images.ts MAX_IMAGES`). */
-const SENT_PICTURES = 4;
 /** All of one line's pictures together, in base64 characters: the call crosses the relay sealed, in one message. */
 export const SENT_PICTURE_CHARS = 600_000;
 
@@ -25,7 +23,7 @@ export const SENT_NAME = /^\d+-sent-\d\.(?:jpg|png)$/u;
 
 type Sent = readonly { readonly mediaType: keyof typeof BEGINS; readonly data: string }[];
 /** Why a line's pictures are more than it carries, by count or by `cap` base64 characters together; null where they fit. */
-const tooMany = (images: Sent, cap: number): string | null => (images.length > SENT_PICTURES ? `${TOO_MANY_PICTURES} ${String(SENT_PICTURES)} pictures` : images.reduce((n, i) => n + i.data.length, 0) > cap ? PICTURES_TOO_LARGE : null);
+const tooMany = (images: Sent, cap: number): string | null => (images.length > PICTURES_PER_LINE ? `${TOO_MANY_PICTURES} ${String(PICTURES_PER_LINE)} pictures` : images.reduce((n, i) => n + i.data.length, 0) > cap ? PICTURES_TOO_LARGE : null);
 /** The cap on a line's pictures: a window of Briefy's on this machine sends over its own socket, any other over the relay. */
 export const pictureCap = (who: Who | undefined): number => (atWindow(who) ? LOCAL_PICTURE_CHARS : SENT_PICTURE_CHARS);
 /** The line with a mention for each picture kept, or why one was refused: nothing is kept unless all are pictures. */

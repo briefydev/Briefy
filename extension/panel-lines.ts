@@ -6,10 +6,11 @@
 // its turn's steps stand over it (`panel-steps.ts`); every other line is its text.
 import { answerLabel } from '../src/core/card-words.js';
 import { glyph, isRecord, made, must, TICK } from './page.js';
+import { picturesOf, type Shown } from './panel-pictures.js';
 import { stepsBox, type Step, type Steps } from './panel-steps.js';
 import { replyIn, type Reply } from './reply.js';
 
-export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; turnId?: string; open?: boolean; /** The line sent whose turn has not begun, and its name; `behind`: another is before it; `asks`: a card holds it up. */ sent?: { readonly ref: string; readonly input: string }; behind?: boolean; asks?: true; /** Who answers it, and since when it is waited for. */ by?: string; since?: number; /** Not taken: its words say why, and are no answer. */ unsent?: true; /** Its turn's place in the conversation. */ seq?: number; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; /** Taken down with nobody's answer. */ closed?: true; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
+export type Line = { readonly who: 'you' | 'briefy' | 'daemon'; text: string; turnId?: string; open?: boolean; /** The line sent whose turn has not begun, and its name; `behind`: another is before it; `asks`: a card holds it up. */ sent?: { readonly ref: string; readonly input: string; readonly pictured?: true }; /** The pictures that went with a line the user sent, as small copies. */ readonly pictures?: readonly Shown[]; behind?: boolean; asks?: true; /** Who answers it, and since when it is waited for. */ by?: string; since?: number; /** Not taken: its words say why, and are no answer. */ unsent?: true; /** Its turn's place in the conversation. */ seq?: number; readonly questionId?: string; readonly options?: readonly string[]; /** Its options are ticked, and sent together. */ readonly several?: true; ticked?: readonly string[]; taken?: string; /** Taken down with nobody's answer. */ closed?: true; steps?: Step[]; /** What an open reply's turn is at between its steps. */ now?: string };
 
 /** How much a session keeps: a day's chat, not a log. */
 const SCROLLBACK_LINES = 400;
@@ -171,7 +172,7 @@ export const installLines = ({ onAnswer, onGone }: Said): Lines => {
     node.className = `line ${line.who}${line.open === true ? ' open' : ''}${isCard ? ' card' : ''}${line.taken === undefined ? '' : ' taken'}`;
     if (reply !== undefined) drawReply(line, drawn);
     else if (isCard) node.replaceChildren(...cardIn(line));
-    else node.textContent = line.text;
+    else node.replaceChildren(...picturesOf(line.pictures), line.text);
     steps?.draw(courseOf(line));
   };
   const atBottom = (): boolean => main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;

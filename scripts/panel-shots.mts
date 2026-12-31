@@ -43,7 +43,7 @@ export const limit = perMinute({ files: 10, by: (request) => request.session.acc
 
 A page's own words stay words: <img src=x onerror=alert(1)> and [this](javascript:alert(1)).`;
 
-type Scene = { readonly page?: PanelView['page']; readonly door?: PanelView['door']; /** What the daemon says once the panel is up. */ readonly say?: (c: ScriptedClient) => void; /** Holds once the state is drawn. */ readonly until: string; readonly after?: (p: OpenPanel) => Promise<unknown> };
+type Scene = { readonly page?: PanelView['page']; readonly door?: PanelView['door']; /** What the daemon says once the panel is up. */ readonly say?: (c: ScriptedClient) => void; /** Holds once the state is drawn. */ readonly until: string; readonly after?: (p: OpenPanel) => Promise<unknown>; /** What the scene proves, checked once it is drawn. */ readonly proves?: (p: OpenPanel) => Promise<boolean> };
 
 const said = (c: ScriptedClient, turnId: string, input: string, reply: string): void => {
   c.emit({ type: 'turn.started', turnId, kind: 'chat', input, ...stamp });
@@ -118,7 +118,51 @@ const firstUse = (): void => { daemon.emit({ type: 'question.asked', questionId:
 /** The button as it stands where the tab is one of Briefy's; no tab here is. */
 const showsTab = async (p: Page): Promise<void> => { await p.read(`document.querySelector('.show').hidden = false`); };
 
+/** Files as the page is given them: pictures drawn in the page as a page's screenshot would look, `hue` telling them
+ *  apart, or any other file by its kind. */
+const FILES = `const pic = (name, hue) => new Promise((ok) => { const c = document.createElement('canvas'); c.width = 320; c.height = 200; const g = c.getContext('2d'); g.fillStyle = '#f4f4f5'; g.fillRect(0, 0, 320, 200); g.fillStyle = 'hsl(' + hue + ' 60% 45%)'; g.fillRect(0, 0, 320, 36); g.fillStyle = '#d4d4d8'; for (let i = 0; i < 5; i++) g.fillRect(20, 56 + i * 26, 200 + (i % 2) * 60, 12); g.strokeStyle = '#dc2626'; g.lineWidth = 4; g.strokeRect(220, 120, 80, 50); c.toBlob((b) => ok(new File([b], name, { type: 'image/png' })), 'image/png'); }); const other = (name, type, size) => new File([new Uint8Array(size)], name, { type });`;
+const pics = (...names: readonly string[]): string => names.map((n, i) => `pic(${JSON.stringify(n)}, ${String(210 + i * 70)})`).join(', ');
+/** Files pasted on the field or dropped on the conversation, as the browser hands them to the page; then the field's words. */
+const offering = (how: 'paste' | 'drop', files: string, words = '') => async (p: Page): Promise<void> => {
+  await p.read(`(async () => { ${FILES} const dt = new DataTransfer(); for (const f of await Promise.all([${files}])) dt.items.add(f);
+    const input = document.querySelector('#input'); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input'));
+    if (${JSON.stringify(how)} === 'paste') input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    else document.querySelector('#lines').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); })()`);
+  await p.until(`document.querySelector('#held').hidden === false || document.querySelector('#refused').hidden === false`);
+};
+const holds = (p: Page, names: readonly string[], refused: string | null): Promise<boolean> => p.read(`JSON.stringify([...document.querySelectorAll('#held .picture')].map((d) => [d.querySelector('img').alt, d.querySelector('button').ariaLabel])) === ${JSON.stringify(JSON.stringify(names.map((n) => [n, `Remove ${n}`])))} && document.querySelector('#refused').hidden === ${String(refused === null)} && document.querySelector('#refused').textContent === ${JSON.stringify(refused ?? '')}`).then((v) => v === true);
+/** Sent: the line draws its pictures over its words, nothing waits above the field, and the daemon was given them. */
+const sentWith = (n: number, words: string) => async (p: Page): Promise<boolean> => {
+  const run = daemon.calls.findLast((c) => c.method === 'turn.run')?.params as { input?: string; images?: readonly { mediaType: string }[] } | undefined;
+  const drawn = await p.read(`document.querySelectorAll('.line.you .pictures img').length === ${String(n)} && document.querySelector('.line.you').textContent === ${JSON.stringify(words)} && document.querySelector('#held').hidden`);
+  return drawn === true && run?.input === words && run.images?.length === n && run.images.every((i) => i.mediaType === 'image/png');
+};
+const send = async (p: OpenPanel): Promise<void> => {
+  await p.press('#send');
+  await p.until(`document.querySelector('.line.you') !== null`);
+};
+const KIND = 'report.pdf was not added: only PNG and JPEG pictures can be added here. Drop other files on the chat in the terminal.';
+const FIFTH = 'One picture was not added: a line carries at most 4 pictures.';
+const LARGE = 'huge.png was not added: one line\'s pictures together can be at most 11 MB.';
+const READY = `document.querySelector('#send') !== null`;
+const PICTURE_SCENES: Readonly<Record<string, Scene>> = {
+  'pictures-one': { until: READY, after: offering('drop', pics('screenshot.png'), 'What is wrong on this page?'), proves: (p) => holds(p, ['screenshot.png'], null) },
+  'pictures-four': { until: READY, after: offering('drop', pics('home.png', 'cart.png', 'pay.png', 'done.png'), 'Do these four match the design?'), proves: (p) => holds(p, ['home.png', 'cart.png', 'pay.png', 'done.png'], null) },
+  'pictures-pasted': { until: READY, after: async (p) => { await offering('paste', pics('image.png'))(p); await offering('paste', pics('image.png'))(p); }, proves: (p) => holds(p, ['pasted picture', 'pasted picture 2'], null) },
+  'pictures-refused-kind': { until: READY, after: offering('drop', `other('report.pdf', 'application/pdf', 10), ${pics('screenshot.png')}`, 'What is wrong on this page?'), proves: (p) => holds(p, ['screenshot.png'], KIND) },
+  'pictures-refused-fifth': { until: READY, after: offering('drop', pics('1.png', '2.png', '3.png', '4.png', '5.png'), 'Do these match the design?'), proves: (p) => holds(p, ['1.png', '2.png', '3.png', '4.png'], FIFTH) },
+  'pictures-too-large': { until: READY, after: offering('drop', `other('huge.png', 'image/png', 12 * 1048576)`, 'What is wrong on this page?'), proves: (p) => holds(p, [], LARGE) },
+  'pictures-removed': {
+    until: READY,
+    after: async (p) => { await offering('drop', pics('before.png', 'after.png'), 'Which is right?')(p); await p.press('#held .picture button'); await p.arrow('Down'); },
+    proves: async (p) => (await holds(p, ['after.png'], null)) && (await p.read(`document.querySelector('#heard').textContent === 'Removed before.png' && document.activeElement?.ariaLabel === 'Remove after.png'`)) === true,
+  },
+  'pictures-sent': { say: standing('acp:cursor', 'high'), until: `document.querySelector('#model-name').textContent.startsWith('Cursor')`, after: async (p) => { await offering('drop', pics('screenshot.png'), 'What is wrong on this page?')(p); await send(p); }, proves: sentWith(1, 'What is wrong on this page?') },
+  'pictures-sent-alone': { say: standing('acp:cursor', 'high'), until: `document.querySelector('#model-name').textContent.startsWith('Cursor')`, after: async (p) => { await offering('drop', pics('screenshot.png'))(p); await send(p); }, proves: sentWith(1, 'screenshot.png') },
+};
+
 const SCENES: Readonly<Record<string, Scene>> = {
+  ...PICTURE_SCENES,
   'first-open': { until: `document.querySelector('#welcome').checkVisibility()` },
   card: { say: asking, until: `document.querySelectorAll('.answers button').length === 2` },
   several: { say: (c) => { c.emit({ type: 'question.asked', questionId: 'q2', text: 'Which checks should run?', options: ['Lint', 'Types', 'Unit tests'], several: true, ...stamp }); }, until: `document.querySelectorAll('.answers button').length === 4`, after: (p) => p.read(`document.querySelector('.answers button').click()`) },
@@ -186,7 +230,7 @@ mkdirSync(out, { recursive: true });
 const board = [boardRow(0, 'done'), boardRow(1, 'running'), { ...boardRow(2, 'done'), state: 'failed' }];
 const daemon: ScriptedClient = scriptedClient({ 'board.list': board, status: { candidate: 'c', prefixHash: 'h', busy: true, pending: [] }, 'turn.cancel': true, get 'front.list'() { return fullList(on.front, on); }, get 'settings.get'() { return { effort: on.effort }; }, get 'settings.set'() { queueMicrotask(() => { standing(on.front, 'low')(daemon); }); return ''; }, /** Never answered: a choice stays the next one, and a line sent waits. */ 'front.select': Promise.withResolvers().promise, 'turn.run': Promise.withResolvers().promise });
 
-const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly [string, boolean]> => {
+const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view: PanelView): Promise<readonly (readonly [string, boolean])[]> => {
   const scene = SCENES[name];
   if (scene === undefined) throw new Error(`no scene ${name}`);
   Object.assign(on, { front: SONNET, effort: 'high', ids: BY_ID, others: false });
@@ -197,16 +241,16 @@ const taken = async (chrome: Parameters<typeof openPanel>[0], name: string, view
   await scene.after?.(panel);
   const file = `${name}-${String(view.width)}-${view.theme ?? 'dark'}.png`;
   writeFileSync(join(out, file), await panel.png());
-  const wide = await panel.read(SIDEWAYS);
+  const wide = await panel.read(SIDEWAYS), proved = await scene.proves?.(panel);
   await panel.close();
-  return [`${file} does not scroll sideways`, wide === 0];
+  return [[`${file} does not scroll sideways`, wide === 0], ...(proved === undefined ? [] : [[`${file} shows what ${name} proves`, proved] as const])];
 };
 
 const views = WIDTHS.flatMap((width) => THEMES.map((theme) => ({ width, theme })));
 const groups = await onStand('panel-shots', () => Promise.resolve({ close: () => Promise.resolve() }), (_s, chrome) =>
-  Object.keys(SCENES).map((name) => [name, async () => {
+  Object.keys(SCENES).filter((name) => name.startsWith(process.env['SHOTS'] ?? '')).map((name) => [name, async () => {
     const checks: (readonly [string, boolean])[] = [];
-    for (const view of views) checks.push(await taken(chrome, name, view));
+    for (const view of views) checks.push(...(await taken(chrome, name, view)));
     return held(checks);
   }] as const), { front: () => Promise.resolve(ok(daemon.client)) });
 console.log(`pictures → ${out}`);
