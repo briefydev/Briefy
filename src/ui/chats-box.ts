@@ -72,7 +72,8 @@ export const whenWords = (at: number, now: number): string => {
 const ROW_LINES = 2;
 /** The row's words cut to `ROW_LINES` lines of `room`, the last cut by its width in cells with `…`. */
 const cutTo = (text: string, room: number): string => {
-  const lines = wrapPlain(text, room);
+  // A wrapped line keeps its trailing space; trimmed here so the join leaves one space between words.
+  const lines = wrapPlain(text, room).map((line) => line.trimEnd());
   return lines.length <= ROW_LINES ? text : [...lines.slice(0, ROW_LINES - 1), clipWords(lines.slice(ROW_LINES - 1).join(' '), room)].join(' ');
 };
 

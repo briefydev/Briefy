@@ -41,6 +41,9 @@ describe('the chats dialog', () => {
     const d = drawn(box({ rows: [row(1, 'now', { open: true }), row(2, long)], older: 12 }), { wide: 60 });
     const at = d.text.findIndex((t) => t.includes('rename the parser'));
     expect(d.text[at + 1]).toMatch(/…/u);
+    // The label's own words, both lines, without the time column's padding: one space between each two.
+    const label = `${(d.text[at] ?? '').trim()} ${(d.text[at + 1] ?? '').trim().split('…')[0] ?? ''}`;
+    expect(label).toBe('❯ 2. rename the parser flags so they match the docs, and keep the old names working for one');
     expect(d.text[at + 2]).toMatch(/3\. Show 12 older$/u);
   });
 
