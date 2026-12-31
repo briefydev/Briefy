@@ -13,15 +13,17 @@ const drawn = (b: ChatsBox, o: { readonly running?: boolean; readonly wide?: num
   const m = chatsDialog(b, { wide: o.wide ?? 76, folder: 'alpha', running: o.running ?? false, now: NOW });
   return { text: m.cells.map((r) => r.map((c) => c.text).join('').trimEnd()), at: m.at ?? -1, keys: (m.keys ?? []).map((k) => `${k.key} ${k.word}`).join(' · ') };
 };
+/** The dialog's words in reading order, every run of spaces and line breaks folded to one space. */
+const said = (text: readonly string[]): string => text.join(' ').replace(/\s+/gu, ' ');
 const key = (b: ChatsBox, over: Partial<KeyContext>): ReturnType<typeof chatsKey> => chatsKey(keyContext(over), b);
 
 describe('the chats dialog', () => {
   it('starts the bar on the newest other chat, ticks the open one, and keeps time and sender on the row', () => {
     const d = drawn(box(MANY));
-    expect(d.text.join('\n')).toContain('The chats in alpha, newest first. Enter goes on with one; the one you leave is kept.');
+    expect(said(d.text)).toContain('The chats in alpha, newest first. Enter goes on with one; the one you leave is kept.');
     expect(d.text[d.at]).toMatch(/❯ 2\. why does the upload test hang\? +2h ago$/u);
     expect(d.text.find((t) => t.includes('1. what is left'))).toMatch(/what is left on the readme\? ✔ +now$/u);
-    expect(d.text.join('\n')).toMatch(/3\. rename the flags +\S+\n +from phone/u);
+    expect(d.text.find((t) => t.includes('3. rename the flags'))).toMatch(/3\. rename the flags +from phone +Mon$/u);
     expect(d.keys).toBe('↵ go on · ↑↓ move · 1-9 pick · esc close');
   });
 
@@ -40,6 +42,14 @@ describe('the chats dialog', () => {
     const at = d.text.findIndex((t) => t.includes('rename the parser'));
     expect(d.text[at + 1]).toMatch(/…/u);
     expect(d.text[at + 2]).toMatch(/3\. Show 12 older$/u);
+  });
+
+  it('puts the sender under a first line that fills the row, the time still on the row', () => {
+    const d = drawn(box({ rows: [row(1, 'now', { open: true }), row(2, 'rename the parser flags so they match the docs and keep the old names', { from: 'phone' })], older: 0 }));
+    const at = d.text.findIndex((t) => t.includes('rename the parser'));
+    expect(d.text[at]).not.toContain('from phone');
+    expect(d.text[at + 1]).toMatch(/^ +names +now$/u);
+    expect(d.text[at + 2]).toMatch(/^ +from phone$/u);
   });
 
   it('says the daemon’s refusal in its own words, and says it reads before the list is in', () => {
