@@ -2,7 +2,7 @@
 import { err, ok, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { NATIVE_REFUSED } from '../core/words.js';
-import { taskRequest } from '../memory/task-completion.js';
+import { actionRequest } from '../memory/task-completion.js';
 import type { NativeRequestAuthority } from '../workers/adapter.js';
 import { taskStopReason } from './task-stop.js';
 
@@ -31,8 +31,8 @@ export const nativeSessionRevision = (store: Pick<Store, 'task' | 'close'>, task
   return task.ok && task.value !== null ? ok(task.value.stopRevision ?? 0) : refused('Native task authority is unavailable.');
 };
 
-/** The renderer's captured request stays fixed while this assignment can dispatch actions. */
-export const nativeRequestAuthority = (store: Store, taskId: string, expected: string): NativeRequestAuthority => ({
-  expected,
-  current: () => { const read = store.transaction(() => taskRequest(store, taskId)); return read.ok ? read : err(read.error.message); },
-});
+/** The order the captured request was handed under stays fixed while this assignment can dispatch actions; a tell is not a new order (`actionRequest`). One handed under another order binds to a value no order has. */
+export const nativeRequestAuthority = (store: Store, taskId: string, captured: string): NativeRequestAuthority => {
+  const handed = actionRequest(store, taskId, captured), current = (): Result<string, string> => { const read = store.transaction(() => actionRequest(store, taskId)); return read.ok ? read : err(read.error.message); };
+  return { expected: handed.ok ? handed.value : `unhanded: ${handed.error.message}`, current };
+};
