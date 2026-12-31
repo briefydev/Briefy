@@ -169,12 +169,12 @@ const eventSchema = z.discriminatedUnion('type', [
    *  file — what `^Z` puts back (`core/undo.ts`). `id` names the copy, so putting it back once is said once. `run` is
    *  the chat's own run (`tools/types.ts ToolContext.run`): with `turnId`, which counts from one in every run, it names
    *  the one turn whose files `^Z` takes back together. */
-  z.object({ type: z.literal('chat.edited'), turnId: z.string(), run: z.string().optional(), path: z.string(), id: z.string(), kept: z.string().nullable() }),
+  z.object({ type: z.literal('chat.edited'), turnId: z.string(), run: z.string().optional(), path: z.string(), id: z.string(), kept: z.string().nullable(), /** Made by a command the chat's CLI began on its own; `turnId` is then that command's id. */ cliOwn: z.literal(true).optional() }),
   /** …and put back by `^Z`: the copy `id` names is spent, so the next `^Z` reaches the change before it. */
   z.object({ type: z.literal('chat.unedited'), path: z.string(), id: z.string() }),
   /** **A line run with an undo snapshot instead of a card** (`harness/snapshot.ts`): the project at `root` was kept as it
    *  was before `command` ran, and `changed` entries of it differ now — what `^Z` puts back, by the snapshot's `id`. */
-  z.object({ type: z.literal('chat.ran'), turnId: z.string(), id: z.string(), command: z.string(), root: z.string(), changed: z.number(), code: z.boolean().optional(), /** The person's own session ran it. */ own: z.literal(true).optional() }),
+  z.object({ type: z.literal('chat.ran'), turnId: z.string(), id: z.string(), command: z.string(), root: z.string(), changed: z.number(), code: z.boolean().optional(), /** The person's own session ran it. */ own: z.literal(true).optional(), /** Run by a command the chat's CLI began on its own. */ cliOwn: z.literal(true).optional() }),
   /** …and put back by `^Z`: the snapshot `id` names is spent. */
   z.object({ type: z.literal('chat.unran'), id: z.string() }),
   /** **Git repositories a line of the chat's shell made below the project's root** (`tools/repos-aside.ts`): `moved`

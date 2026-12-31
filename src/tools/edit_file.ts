@@ -11,7 +11,7 @@ import { keepNow } from '../harness/own-door.js';
 import { codeOf } from '../harness/preview.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { editPermission, freeEdit, inFolder } from './own.js';
-import { defineTool, toolOk, type ToolContext } from './types.js';
+import { defineTool, keptUnder, toolOk, type ToolContext } from './types.js';
 
 /** The file inside the folder, or why it is not one this tool may change. */
 const placeOf = async (cwd: string, path: string): Promise<Result<string, string>> => {
@@ -69,7 +69,7 @@ const put = async (at: string, text: string): Promise<Result<void, Error>> => {
 };
 
 /** The change made, in a line, or why it was not. */
-const change = async (input: Change, ctx: Pick<ToolContext, 'cwd' | 'bus' | 'turnId' | 'run'>): Promise<Result<string, string>> => {
+const change = async (input: Change, ctx: Pick<ToolContext, 'cwd' | 'bus' | 'turnId' | 'run' | 'ownCommand'>): Promise<Result<string, string>> => {
   const place = await placeOf(ctx.cwd, input.path);
   if (!place.ok) return place;
   const after = changed(place.value, input);
@@ -77,7 +77,7 @@ const change = async (input: Change, ctx: Pick<ToolContext, 'cwd' | 'bus' | 'tur
   const copy = keepNow(place.value);
   const written = await put(place.value, after.value);
   if (!written.ok) return err(`${input.path} was not changed: ${written.error.message}`);
-  if (copy !== undefined) ctx.bus.emit({ type: 'chat.edited', turnId: ctx.turnId, run: ctx.run, path: place.value, id: copy.id, kept: copy.kept });
+  if (copy !== undefined) ctx.bus.emit({ type: 'chat.edited', turnId: keptUnder(ctx), run: ctx.run, path: place.value, id: copy.id, kept: copy.kept, ...(ctx.ownCommand === undefined ? {} : { cliOwn: true }) });
   return toolOk(copy?.kept === null ? `made ${input.path}` : `changed ${input.path}`);
 };
 

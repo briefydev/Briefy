@@ -321,4 +321,6 @@ export const alike = (a: string, b: string): number => {
 };
 
 /** What a card marked `cliOwn` says of who asks, on every screen that draws one. */
-export const CLI_OWN_ASKS = 'Asked by the chat’s own reminder or background work, not by your line.';
+/** Who did what a command the chat's CLI began on its own did, in the words every screen uses for it. */
+export const CLI_OWN_WORK = 'the chat’s own reminder or background work';
+export const CLI_OWN_ASKS = `Asked by ${CLI_OWN_WORK}, not by your line.`;

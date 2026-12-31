@@ -226,6 +226,9 @@ export type ToolContext = {
   /** The chat's own run, new at each start: a `turnId` counts from one in every run and in every folder's chat, so
    *  only the two together name one turn (`core/undo.ts turnEdits`). */
   readonly run?: string;
+  /** The id of the command the chat's CLI began on its own that this call is part of, while it works: what it changes
+   *  is kept under that id, so `^Z` takes it back apart from any line of the user's. */
+  readonly ownCommand?: string | undefined;
   /** **Who this turn belongs to** (2026-09-22 row 1). Every kind but `event` began with a line somebody typed;
    *  `event` is the daemon waking the front with what landed, and nobody asked for anything on it. The gate reads
    *  it to tell an act the developer's line named from one the model thought of on its own. */
@@ -382,6 +385,10 @@ function effectsOf(tool: Pick<Tool, 'alwaysOf' | 'alwaysSaid'>, raw: unknown): A
   if ((tool.alwaysOf?.(raw) ?? null) === null) return undefined;
   return { allow: { does: 'once' }, deny: { does: 'none' }, [alwaysWord(tool)]: { does: 'lasting', until: new Date(Date.now() + GRANT.ttlMs).toISOString() } };
 }
+
+/** The turn what a call changes is kept under, for `^Z` (`core/undo.ts turnEdits`): the command's id where the chat's CLI
+ *  began it on its own (`ToolContext.ownCommand`), else the turn's. */
+export const keptUnder = ({ ownCommand, turnId }: Pick<ToolContext, 'ownCommand' | 'turnId'>): string => ownCommand ?? turnId;
 
 export const defineTool = <S extends z.ZodRawShape, O>(def: ToolDef<S, O>): Tool => ({
   name: def.name,

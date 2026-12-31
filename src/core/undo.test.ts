@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Stamped } from './events.js';
 import { err, ok } from './result.js';
 import { lastUndo, putEach } from './undo.js';
+import { CLI_OWN_WORK } from './words.js';
 
 const merged: Stamped = { type: 'task.merged', taskId: '3', branch: 'briefy/task-3', files: [], auto: false, seq: 5, at: 5 };
 const killed: Stamped = { type: 'task.failed', taskId: '4', message: 'killed by you', seq: 6, at: 6 };
@@ -185,6 +186,8 @@ describe('undo', () => {
       const ran: Stamped = { type: 'chat.ran', turnId: 't2', id: 's1', command: 'npm run format', root: '/p', changed: 2, seq: 21, at: 21 };
       expect(lastUndo([a, ran, b, c])).toMatchObject({ params: { files: [put(c), put(b)] } });
       expect(lastUndo([a, ran, b, c, back(c, 30), back(b, 31)])).toMatchObject({ method: 'chat.unrun' });
+      // A command the CLI began on its own is named as such, never as the user's line.
+      expect(lastUndo([{ ...ran, cliOwn: true }])).toMatchObject({ says: `take back “npm run format”, which ${CLI_OWN_WORK} ran: 2 files go back as they were before it ran` });
       // What has no undo of its own is no stop: a task that failed mid-turn splits nothing.
       const failed: Stamped = { type: 'task.failed', taskId: '9', message: 'tests failed', seq: 21, at: 21 };
       expect(lastUndo([a, failed, b, c])).toMatchObject({ params: { files: [put(c), put(b), put(a)] } });

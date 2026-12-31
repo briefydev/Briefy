@@ -12,6 +12,7 @@ import type { ToolContext } from '../tools/types.js';
 import { askingPermits, type Permits } from './dispatch.js';
 import { createOwnDoor, putBack } from './own-door.js';
 import { factOf } from '../ui/fact.js';
+import { CLI_OWN_WORK } from '../core/words.js';
 
 /** A door on a fresh folder, every event it says kept, and a dial that says no to commands. */
 const opened = (): ReturnType<typeof watchedCtx> & { readonly bus: EventBus; readonly door: ReturnType<typeof createOwnDoor>; readonly decided: string[] } => {
@@ -102,6 +103,60 @@ describe('createOwnDoor', () => {
     const { door, events } = opened();
     for (const id of ['a', 'b']) door.seen(id, { kind: 'shell', command: 'npm test', asYou: true }, { name: 'shell', input: { command: 'npm test' } });
     expect(of(events, 'turn.unmodeled').map((e) => e.text)).toEqual([CHECKED.text]);
+  });
+
+  /** A door whose calls are the line's, or a command's of the CLI's own while `own` names one. */
+  const owning = (): ReturnType<typeof opened> & { readonly own: (id?: string) => void; readonly edit: (id: string, path: string, text: string) => void; readonly undo: () => readonly [string, unknown] } => {
+    const watched = watchedCtx('own-door');
+    const line: ToolContext = { ...watched.ctx, run: 'r1' };
+    let now = line;
+    const door = createOwnDoor({ permits: () => Promise.resolve('allow'), context: () => now });
+    const edit = (id: string, path: string, text: string): void => {
+      door.seen(id, { kind: 'edit', path }, { name: 'edit', input: { path } });
+      writeFileSync(path, text);
+      door.said(id, 'done', false);
+    };
+    const undo = (): readonly [string, unknown] => {
+      const back = lastUndo(watched.events);
+      return back.kind === 'call' ? [back.says, putBack(back.params, watched.ctx.bus)] : [back.says, null];
+    };
+    return { ...watched, bus: watched.ctx.bus, door, decided: [], own: (id) => { now = { ...line, ownCommand: id }; }, edit, undo };
+  };
+
+  it('keeps what a command of the CLI’s own changes after a line apart from it: one ^Z each, newest first', () => {
+    const { dir, own, edit, undo } = owning(), a = join(dir, 'a.md'), b = join(dir, 'b.md');
+    writeFileSync(a, 'one\n');
+    edit('l1', a, 'two\n');
+    own('cmd-1');
+    edit('o1', a, 'three\n');
+    edit('o2', b, 'made\n');
+    const [says] = undo();
+    expect([says.includes(CLI_OWN_WORK), readFileSync(a, 'utf8'), existsSync(b)]).toEqual([true, 'two\n', false]);
+    expect(undo()[0]).toBe('put a.md back as it was before the chat changed it');
+    expect(readFileSync(a, 'utf8')).toBe('one\n');
+  });
+
+  it('takes back a file both changed newest first, when the command’s work comes before the waiting line’s', () => {
+    const { dir, own, edit, undo } = owning(), c = join(dir, 'c.md');
+    writeFileSync(c, 'x\n');
+    own('cmd-2');
+    edit('o1', c, 'y\n');
+    own();
+    edit('l1', c, 'z\n');
+    expect([undo()[0], readFileSync(c, 'utf8')]).toEqual(['put c.md back as it was before the chat changed it', 'y\n']);
+    expect([undo()[0], readFileSync(c, 'utf8')]).toEqual([`put c.md back as it was before ${CLI_OWN_WORK} changed it`, 'x\n']);
+  });
+
+  it('keeps an open call of the command’s while a call of the line comes and goes between', () => {
+    const { dir, events, door, own, edit } = owning(), d = join(dir, 'd.md'), e = join(dir, 'e.md');
+    writeFileSync(d, 'd\n');
+    own('cmd-3');
+    door.seen('o1', { kind: 'edit', path: d }, { name: 'edit', input: { path: d } });
+    own();
+    edit('l1', e, 'e\n');
+    own('cmd-3');
+    door.said('o1', 'done', false);
+    expect(of(events, 'chat.edited').map((x) => [x.path, x.cliOwn])).toEqual([[e, undefined], [d, true]]);
   });
 
   it('shows a call and its answer as Briefy rows, keeps an edited file as the turn found it, and ^Z puts it back', () => {
