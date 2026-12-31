@@ -58,6 +58,13 @@ describe('the wall, over HTTP', () => {
     expect(reasonOf((await sent(door, 'not json')).text)).toContain('could not read');
   });
 
+  it('refuses a call whose check fails — it is the wall', async () => {
+    const { worktree } = await opened();
+    const failing = wallHook({ rules: { reads: () => { throw new Error('a check that fails'); }, writes: () => true, searches: () => true }, cwd: worktree });
+    expect(reasonOf((await sent(failing, call('Read', { file_path: join(worktree, 'a.ts') }))).text)).toBe('briefy could not check this call');
+    failing.close();
+  });
+
   it('answers no one without its door’s token, at its door’s path, while it is open', async () => {
     const { home, door } = await opened();
     const secret = call('Read', { file_path: join(home, '.ssh', 'id_ed25519') });

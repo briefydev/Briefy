@@ -14,7 +14,7 @@ import { addUsage, EMPTY_USAGE, type Usage } from '../providers/types.js';
 import { denialOf, type Decision, type SpawnOptions, type Worker, type WorkerEvent } from './adapter.js';
 import { describePermission } from './describe.js';
 import { answersFor } from './claude-stream.js';
-import { walledCall } from './jail-calls.js';
+import { callAsked } from './jail-calls.js';
 import { filterOutput } from './filter.js';
 import { WORKER } from '../core/budgets.js';
 import { watchHooks, type Hook, type HookAnswer } from './hooks.js';
@@ -99,15 +99,15 @@ const handed = (o: PreTool, tool: string): HookAnswer | null => {
 
 /** What is settled before anything else: the report file is ours to write, and the jail's own lines refuse what they
  *  close — for a CLI whose file tools run outside the jail (task row 106, `jail-calls.ts`), before any card. */
-const settled = (o: PreTool, hook: Extract<Hook, { hook_event_name: 'PreToolUse' }>): HookAnswer | null => {
+const settled = async (o: PreTool, hook: Extract<Hook, { hook_event_name: 'PreToolUse' }>): Promise<HookAnswer | null> => {
   if (FILE_TOOLS.has(hook.tool_name) && pathOf(hook.tool_input) === o.reportPath) return { permissionDecision: 'allow' };
-  const walled = walledCall(o.jail.rules, o.cwd, hook.tool_name, hook.tool_input);
+  const walled = await callAsked({ rules: o.jail.rules, cwd: o.cwd }, hook.tool_name, hook.tool_input);
   return walled === null ? null : { permissionDecision: 'deny', permissionDecisionReason: walled };
 };
 
 /** A tool call's verdict: the report file and the jail's lines, never rules, then the card — the order every worker gets. */
 export const preToolVerdict = async (o: PreTool, hook: Extract<Hook, { hook_event_name: 'PreToolUse' }>): Promise<HookAnswer> => {
-  const first = settled(o, hook);
+  const first = await settled(o, hook);
   if (first !== null) return first;
   // **A question is answered, not walled** (part E item 3). This path had no branch for the question tool at
   // all, so it fell through to a permission card — a card asking whether a worker may *ask*, which nobody in

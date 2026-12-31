@@ -311,7 +311,7 @@ describe('the worker on your API key', () => {
   }));
   it.each<readonly [string, (o: SpawnOptions) => Promise<unknown>]>([
     ['Claude Code’s hook', (o) => forbidHook(o)({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: LS, tool_use_id: 'c1', session_id: 's', transcript_path: '', cwd: o.cwd }, 'c1', { signal: new AbortController().signal })],
-    ['Codex’s hook and approvals', (o) => Promise.resolve(heldRefusal(o, [['Bash', LS]]))],
+    ['Codex’s hook and approvals', (o) => heldRefusal(o, [['Bash', LS]])],
     ['Briefy’s own tools', (o) => callRawTool(o, 'bash', LS)],
     ['the permission prompt', (o) => o.onPermission({ tool: 'Bash', input: LS, what: 'run: ls', blastRadius: 'the worktree', reversible: true })],
     ['a question', (o) => o.onAsk('which name?', ['old', 'new'])],

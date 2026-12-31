@@ -85,7 +85,7 @@ const refusalOf = async (o: Holder, calls: Read, put: Put): Promise<Ruled> => {
   if (typeof calls === 'string') return { why: calls };
   if (calls === undefined || calls.length === 0) return { why: 'Briefy could not read what this call would change' };
   if (o.rules !== undefined) return o.rules(calls, put);
-  const held = heldRefusal(o, calls);
+  const held = await heldRefusal(o, calls);
   return { why: held !== null || o.asYou === undefined ? held : await gateRefusal(o, calls, put) };
 };
 
