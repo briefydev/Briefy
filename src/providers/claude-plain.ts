@@ -3,6 +3,7 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { plainly, type Speaker } from '../workers/plainly.js';
 import { compactingSaid } from './claude-compacted.js';
+import { hookSaid } from './claude-hooks.js';
 import type { StreamEvent } from './types.js';
 
 /** The session at work while it says nothing to draw: a tool's heartbeat, a background task starting, moving and ending,
@@ -31,7 +32,7 @@ export const claudeSpeaker = (said: Said): Speaker => ({ cli: 'claude-code', ver
 export const unreadKind = (m: SDKMessage, read: ReadonlySet<string>, said: Said): readonly ReturnType<typeof plainly>[] => {
   if (m.type === 'system' && m.subtype === 'init') said.version = m.claude_code_version;
   const kind = m.type === 'system' ? `system/${m.subtype}` : m.type;
-  return read.has(kind) ? [] : [plainly(claudeSpeaker(said), kind, m)];
+  return read.has(kind) ? [] : (hookSaid(m) ?? [plainly(claudeSpeaker(said), kind, m)]);
 };
 
 export const plainIn = (m: SDKMessage, said: Said): readonly StreamEvent[] => {
