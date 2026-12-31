@@ -11,7 +11,7 @@ import type { claudeChatProvider } from './claude-chat.js';
 import { claudeExecutable } from './cli-bins.js';
 
 export const STAND_IN = 'claude-sonnet-5-6';
-const request = z.object({ stream: z.boolean().optional(), tools: z.array(z.object({ name: z.string() }).loose()).default([]), messages: z.array(z.unknown()) });
+const request = z.object({ stream: z.boolean().optional(), model: z.string().optional(), system: z.unknown().optional(), tools: z.array(z.object({ name: z.string() }).loose()).default([]), messages: z.array(z.unknown()) });
 type Asked = z.infer<typeof request>;
 type Call = { readonly tool: string; readonly input: Readonly<Record<string, unknown>> };
 /** What the model says next: a call of one of Briefy's tools, with a second one written only once `after` is over, or words

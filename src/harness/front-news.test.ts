@@ -691,7 +691,11 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     await b.front.run(`add a menu like @${drop}`, { door: 'remote', from: PHONE_FROM, sender: 'slack' });
     await b.front.run(`add a logo like @${drop}`, { from: 'a program', sender: 'program' });
     calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: `add a badge like @${drop}`, mode: 'implement' } } : null);
+    // As every task the chat handed out, the one that ends is running first; its end wakes the chat.
+    b.store.updateTask(filed[0] ?? '', { state: 'running' });
     await over(filed[0] ?? '');
+    // The woken turn files its task by itself, after the turn it ended: its fifth task is waited for, never assumed.
+    await vi.waitFor(() => { expect(filed).toHaveLength(5); }, { timeout: 10_000 });
     const shown = await Promise.all(filed.map(async (id) => (await picturesFor(b.store, id)()).pictures.map((p) => p.shown)));
     expect(shown).toEqual([[drop], [drop], [], [], []]);
     await stop();

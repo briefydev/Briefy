@@ -1,7 +1,8 @@
 // The opening rule on the real CLI that ships with the SDK, against a scripted model on this machine: what reaches the
-// model's API is read off the request bodies, never off the CLI's words. A refusal, `/clear` in the middle of a stream
-// and a stopped send are the CLI's own doing, which a scripted session cannot show.
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+// model's API is read off the request bodies, and what the CLI says off its raw messages, never off its words. A
+// refusal, the CLI's own recovery, `/clear` in the middle of a stream and a stopped send are the CLI's own doing, which
+// a scripted session cannot show. A red run prints every request, every raw message and every event, so one run settles it.
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { expect } from 'vitest';
 import { channel } from '../core/channel.js';
 import { sdkClaudeQuery } from '../providers/claude-sdk.js';
@@ -11,80 +12,112 @@ import { openingOf, openingSend, tapped } from './claude-opening.js';
 import { onHost } from './jail-fixture.js';
 import { stillPng } from './picture-fixture.js';
 import type { Pictures } from './pictures.js';
+import { NO_REPORT } from './report.js';
 
-const PICTURE = stillPng(64, 48, 9).toString('base64');
-const read = (): Promise<Pictures> => Promise.resolve({ pictures: [{ shown: '~/.briefy/drops/shot.png', kind: 'image/png', data: PICTURE }], asFiles: [] });
+const PICTURE = stillPng(64, 48, 9).toString('base64'), SHOWN = '~/.briefy/drops/shot.png';
+const read = (): Promise<Pictures> => Promise.resolve({ pictures: [{ shown: SHOWN, kind: 'image/png', data: PICTURE }], asFiles: [] });
 const CLI_MS = 90_000;
+const SENT = `sent ${SHOWN} as pictures`, REMOVED = 'the service could not take a picture of this message; the agent has the paths';
+const AGAIN = `the service refused the first message; it went again without ${SHOWN}`;
 
-/** A request body's text, for reading what it carries. */
-const bodyOf = (asked: { readonly messages: readonly unknown[] }): string => JSON.stringify(asked.messages);
+type Asked = { readonly model?: string | undefined; readonly system?: unknown; readonly tools: readonly { readonly name: string }[]; readonly messages: readonly unknown[] };
+const bodyOf = (asked: Asked): string => JSON.stringify(asked.messages);
 /** How many times the picture's bytes are in a request. */
-const pictures = (asked: { readonly messages: readonly unknown[] }): number => bodyOf(asked).split(PICTURE).length - 1;
+const pictures = (asked: Asked | undefined): number => (asked === undefined ? -1 : bodyOf(asked).split(PICTURE).length - 1);
 /** How many messages of the user's a request carries. */
-const userTurns = (asked: { readonly messages: readonly unknown[] }): number => asked.messages.filter((m) => typeof m === 'object' && m !== null && 'role' in m && m.role === 'user').length;
-const holdsPicture = (asked: { readonly messages: readonly unknown[] }): boolean => pictures(asked) > 0;
+const userTurns = (asked: Asked | undefined): number => (asked?.messages ?? []).filter((m) => typeof m === 'object' && m !== null && 'role' in m && m.role === 'user').length;
+/** What makes a session the same worker: its model, its system prompt and its tools. */
+const worker = (asked: Asked | undefined): readonly unknown[] => [asked?.model, JSON.stringify(asked?.system), asked?.tools.map((t) => t.name)];
 
-/** A worker's session on the bundled CLI, the model refusing and holding as `meets` says. */
-const session = async (meets: Parameters<typeof standIn>[1] = {}) => {
-  const model = await standIn((nth) => ({ words: `words ${String(nth)}` }), meets), inbox = channel<SDKUserMessage>(), opening = openingOf(undefined);
-  const q = sdkClaudeQuery(inbox, () => ({ pathToClaudeCodeExecutable: model.binary, cwd: model.home, model: STAND_IN, env: { ...process.env, ...model.env }, settingSources: [], permissionMode: 'default', includePartialMessages: true }));
-  const s = { costSoFar: 0, sessionId: '', context: null, modelTotals: {}, ...tapped(opening.tap, q, inbox) };
-  const send = async (words: string, signal?: AbortSignal): Promise<readonly WorkerEvent[]> => {
-    const events: WorkerEvent[] = [];
-    for await (const e of openingSend(s, opening, words, { read, signal })) events.push(e);
-    return events;
-  };
-  return { asked: model.asked, send, interrupt: () => q.interrupt(), close: async () => { inbox.close(); await q.close(); model.close(); } };
+/** The fields of a raw message that the opening and a reader of a red run need. */
+const RAW_FIELDS = ['type', 'subtype', 'error', 'is_error', 'api_error_status', 'api_error', 'apiError', 'trigger', 'user_message_uuid', 'user_message_uuids', 'session_id', 'uuid', 'parent_tool_use_id'];
+const rawOf = (m: SDKMessage): Readonly<Record<string, unknown>> => Object.fromEntries(Object.entries(m).filter(([key]) => RAW_FIELDS.includes(key)));
+/** A raw message's kind, with the content block types of a message, to place it in the order they came. */
+const placed = (m: Readonly<Record<string, unknown>>, kept: SDKMessage): string => {
+  const content = kept.type === 'assistant' || kept.type === 'user' ? kept.message.content : null;
+  const blocks = Array.isArray(content) ? content.map((b: unknown) => (typeof b === 'object' && b !== null && 'type' in b ? String(b.type) : '?')).join('+') : '';
+  return [String(m['type']), m['subtype'], m['error'], blocks].filter((part) => part !== undefined && part !== '').join(':');
 };
-const errors = (events: readonly WorkerEvent[]): number => events.filter((e) => e.type === 'error').length;
-const shown = (asked: readonly { readonly messages: readonly unknown[] }[], events: readonly WorkerEvent[]): string => JSON.stringify({ asked: asked.map(bodyOf), events }, null, 1);
 
-onHost('sends a picture the model takes as an image block with its kind, and never again', async () => {
-  const c = await session();
+/** A worker's session on the bundled CLI, the model saying, refusing and holding as given. */
+const session = async (says: Parameters<typeof standIn>[0], meets: Parameters<typeof standIn>[1] = {}) => {
+  const model = await standIn(says, meets), inbox = channel<SDKUserMessage>(), opening = openingOf(undefined);
+  const q = sdkClaudeQuery(inbox, () => ({ pathToClaudeCodeExecutable: model.binary, cwd: model.home, model: STAND_IN, env: { ...process.env, ...model.env }, settingSources: [], permissionMode: 'default', includePartialMessages: true }));
+  const raw: { readonly fields: Readonly<Record<string, unknown>>; readonly at: string }[] = [];
+  const recorded: typeof q = { ...q, next: async (...args) => { const r = await q.next(...args); if (r.done !== true) { const fields = rawOf(r.value); raw.push({ fields, at: placed(fields, r.value) }); } return r; } };
+  const s = { costSoFar: 0, sessionId: '', context: null, modelTotals: {}, ...tapped(opening.tap, recorded, inbox) };
+  const events: WorkerEvent[][] = [];
+  const send = async (words: string, signal?: AbortSignal): Promise<readonly WorkerEvent[]> => {
+    const these: WorkerEvent[] = [];
+    events.push(these);
+    for await (const e of openingSend(s, opening, words, { read, signal })) these.push(e);
+    return these;
+  };
+  /** Everything one run shows, for the reader of a red one. */
+  const shown = (): string => JSON.stringify({ asked: model.asked.map((a) => ({ model: a.model, tools: a.tools.length, pictures: pictures(a), userTurns: userTurns(a) })), raw: raw.map((r) => r.at), rawFields: raw.map((r) => r.fields), events }, null, 1);
+  return { asked: model.asked, raw, send, shown, interrupt: () => q.interrupt(), close: async () => { inbox.close(); await q.close(); model.close(); } };
+};
+/** Errors that reached the user; the scripted model writes no report, which every send says too. */
+const errors = (events: readonly WorkerEvent[]): number => events.filter((e) => e.type === 'error' && e.message !== NO_REPORT).length;
+const notes = (events: readonly WorkerEvent[]): readonly string[] => events.flatMap((e) => (e.type === 'unmodeled' && e.kind === 'pictures' ? [e.text] : []));
+const resets = (raw: readonly { readonly fields: Readonly<Record<string, unknown>> }[]): number => raw.filter((r) => r.fields['type'] === 'conversation_reset').length;
+const words = (nth: number) => ({ words: `words ${String(nth)}` });
+const holdsPicture = (asked: { readonly messages: readonly unknown[] }): string | null => (JSON.stringify(asked.messages).includes(PICTURE) ? 'Could not process image' : null);
+
+/** A send stopped while the model holds the answer to request `nth`, its hold let go once the stop is through. */
+const stopped = async (c: Awaited<ReturnType<typeof session>>, held: PromiseWithResolvers<undefined>, nth: number): Promise<void> => {
+  const stop = new AbortController(), first = c.send('fix the header', stop.signal);
+  await expect.poll(() => c.asked.length, { timeout: CLI_MS }).toBe(nth);
+  stop.abort();
+  await c.interrupt();
+  held.resolve(undefined);
+  await first;
+};
+
+onHost('sends a picture as an image block with its kind and label, once, and says it was sent', async () => {
+  const c = await session(words);
   try {
     const first = await c.send('fix the header');
     await c.send('and the footer');
     const [one, two] = c.asked;
-    expect([c.asked.length, errors(first)], shown(c.asked, first)).toEqual([2, 0]);
-    expect([one && bodyOf(one).includes('"media_type":"image/png"'), one && pictures(one), one && bodyOf(one).includes('Picture ~/.briefy/drops/shot.png:')]).toEqual([true, 1, true]);
-    // The second turn's request holds the first in its history, the picture once, and adds none.
-    expect(two && pictures(two)).toBe(1);
+    expect([c.asked.length, one && bodyOf(one).includes('"media_type":"image/png"'), pictures(one), one && bodyOf(one).includes(`Picture ${SHOWN}:`), pictures(two), notes(first), errors(first)], c.shown()).toEqual([2, true, 1, true, 1, [SENT], 0]);
   } finally { await c.close(); }
 }, CLI_MS);
 
-/** One send of the opening the model refuses as `refuses` says: whether the first and the last request held the picture,
- *  how many of the user's messages the last holds, whether it holds the words, and how many errors the send said. */
-const refusedSend = async (refuses: (asked: { readonly messages: readonly unknown[] }) => string | null): Promise<{ readonly seen: readonly unknown[]; readonly said: string }> => {
-  const c = await session({ refuses });
-  try {
-    const events = await c.send('fix the header'), last = c.asked.at(-1) ?? { messages: [] };
-    return { seen: [holdsPicture(c.asked[0] ?? { messages: [] }), holdsPicture(last), userTurns(last), bodyOf(last).includes('fix the header'), errors(events)], said: shown(c.asked, events) };
-  } finally { await c.close(); }
-};
-
-onHost('starts the session anew after a refusal of the picture, and the next request holds no picture and one message', async () => {
-  const { seen, said } = await refusedSend((asked) => (JSON.stringify(asked.messages).includes(PICTURE) ? 'Could not process image' : null));
-  expect(seen, said).toEqual([true, false, 1, true, 0]);
-}, CLI_MS);
-
-onHost('sends the picture once after a stopped send, on a session started anew', async () => {
+onHost('keeps an opening that was answered with a tool call and then stopped: the next send goes on in it, no clear, the picture once', async () => {
   const held = Promise.withResolvers<undefined>();
-  const c = await session({ holds: (nth) => (nth === 1 ? held.promise : undefined) });
+  const c = await session((nth) => (nth === 1 ? { tool: 'look', input: { at: 'header' } } : words(nth)), { holds: (nth) => (nth === 2 ? held.promise : undefined) });
   try {
-    const stop = new AbortController();
-    const first = c.send('fix the header', stop.signal);
-    await expect.poll(() => c.asked.length, { timeout: CLI_MS }).toBe(1);
-    stop.abort();
-    await c.interrupt();
-    held.resolve(undefined);
-    await first;
-    const events = await c.send('fix the header');
-    const last = c.asked.at(-1);
-    expect([last && pictures(last), last && userTurns(last), errors(events)], shown(c.asked, events)).toEqual([1, 1, 0]);
+    await stopped(c, held, 2);
+    const next = await c.send('and the footer'), last = c.asked.at(-1);
+    expect([resets(c.raw), pictures(last), errors(next)], c.shown()).toEqual([0, 1, 0]);
   } finally { await c.close(); }
 }, CLI_MS);
 
-onHost('ends with the error, said once, where the words alone are refused as well', async () => {
-  const { seen, said } = await refusedSend(() => 'messages: the request is not valid');
-  expect(seen, said).toEqual([true, false, 1, true, 1]);
+onHost('reads the CLI’s word that it took the picture out, between the first answer and the tool result, and sends nothing again', async () => {
+  const c = await session((nth) => (nth === 2 ? { tool: 'look', input: { at: 'header' } } : words(nth)), { refuses: holdsPicture });
+  try {
+    const first = await c.send('fix the header');
+    const next = await c.send('and the footer'), last = c.asked.at(-1);
+    expect([pictures(c.asked[0]), pictures(c.asked[1]), notes(first), resets(c.raw), pictures(last), errors(first), errors(next)], c.shown()).toEqual([1, 0, [REMOVED], 0, 0, 0, 0]);
+  } finally { await c.close(); }
+}, CLI_MS);
+
+onHost('starts the same worker anew after a stop before any answer, by a confirmed clear, the picture once in one message', async () => {
+  const held = Promise.withResolvers<undefined>();
+  const c = await session(words, { holds: (nth) => (nth === 1 ? held.promise : undefined) });
+  try {
+    await stopped(c, held, 1);
+    const events = await c.send('fix the header'), [first] = c.asked, last = c.asked.at(-1);
+    expect([resets(c.raw), pictures(last), userTurns(last), worker(last), notes(events), errors(events)], c.shown()).toEqual([1, 1, 1, worker(first), [SENT], 0]);
+  } finally { await c.close(); }
+}, CLI_MS);
+
+onHost('sends the words once more without the picture after a 400 the CLI cannot mend, and then says the error once', async () => {
+  const c = await session(words, { refuses: () => 'messages: the request is not valid' });
+  try {
+    const events = await c.send('fix the header'), last = c.asked.at(-1);
+    const statuses = c.raw.filter((r) => r.fields['type'] === 'result').map((r) => r.fields['api_error_status']);
+    expect([statuses[0], resets(c.raw), pictures(c.asked[0]), pictures(last), userTurns(last), notes(events), errors(events)], c.shown()).toEqual([400, 1, 1, 0, 1, [AGAIN], 1]);
+  } finally { await c.close(); }
 }, CLI_MS);

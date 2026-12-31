@@ -289,7 +289,7 @@ const SAID_BLOCKS: ReadonlySet<string> = new Set(['text', 'thinking', 'redacted_
 type Sending = Marks & { readonly q: Pick<Session['q'], 'next' | 'steer'>; readonly inbox: Pick<Session['inbox'], 'push'>; reading?: ReturnType<Query['next']> };
 
 /** An aborted read remains owned by the session until its next send consumes the late frame. */
-const readOn = async (s: Sending, signal?: AbortSignal): ReturnType<Query['next']> => {
+export const readOn = async (s: Sending, signal?: AbortSignal): ReturnType<Query['next']> => {
   const reading = s.reading ?? s.q.next();
   s.reading = reading;
   const next = await withAbort(reading, signal);
@@ -369,7 +369,7 @@ export async function* sendOn(s: Sending, input: string, signal?: AbortSignal, r
 }
 
 /** The send's spend, said as it comes: its report and errors are the last answering result's (`sendOnce`). */
-const spendOf = (ev: WorkerEvent): boolean => ev.type === 'usage' || ev.type === 'modelTime';
+export const spendOf = (ev: WorkerEvent): boolean => ev.type === 'usage' || ev.type === 'modelTime';
 
 async function* sendOnce(s: Sending, input: string, steered: Steered, o: { readonly signal?: AbortSignal | undefined; readonly report?: ReportContext | undefined }): AsyncGenerator<WorkerEvent> {
   const uuid = randomUUID(), asked = { answered: false };

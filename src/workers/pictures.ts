@@ -2,8 +2,7 @@
 // own copy, and told a picture by its bytes. A file that is no picture is left to the text, as it was, and said nothing
 // of. A picture that cannot go (a GIF, a HEIC, an animated or broken one, one past a limit) goes as the path the text
 // already names, said with why. Nothing is resized.
-import { constants } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { FRONT } from '../core/budgets.js';
 import { isPicture } from '../core/files.js';
@@ -12,6 +11,7 @@ import { pictureFacts, type PictureKind } from '../core/picture-kind.js';
 import { tryCatch } from '../core/result.js';
 import { taskPictures, type Attached } from '../memory/task-pictures.js';
 import { daemonGit } from './daemon-git.js';
+import { openWritten } from './jail-written.js';
 
 /** A picture a worker is shown: its path in the text, its kind and its bytes in base64. */
 type Picture = { readonly shown: string; readonly kind: PictureKind; readonly data: string };
@@ -39,14 +39,13 @@ const TOO_MANY = `more than ${String(FRONT.picturesLine)} pictures in one messag
 /** What a file came to: its bytes, or why they were not read. */
 type Read = Buffer | { readonly why: string };
 
-/** A drop's bytes: a regular file directly in Briefy's drops, no link followed, its size and bytes from one open. */
+/** A drop's bytes: a plain file with one name directly in Briefy's drops, opened through the checked module (no link
+ *  followed, each folder down to it its own), its size and bytes from that one open. */
 const dropBytes = async (path: string): Promise<Read> => {
   const read = await tryCatch(async (): Promise<Read> => {
     const drops = await realpath(join(paths.home, 'drops'));
     if ((await realpath(dirname(path))) !== drops) return { why: UNREAD };
-    const at = join(drops, basename(path)), seen = await lstat(at);
-    if (!seen.isFile() || seen.isSymbolicLink()) return { why: UNREAD };
-    const file = await open(at, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const file = await openWritten(join(drops, basename(path)));
     try {
       const { size } = await file.stat();
       return size > MOST_BYTES ? { why: TOO_BIG } : await file.readFile();
