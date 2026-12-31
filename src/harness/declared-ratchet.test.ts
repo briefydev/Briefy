@@ -247,7 +247,7 @@ describe('a branch that brings a project its first checks', () => {
     const both = await merging({ checks: [RENDER, UNIT] }, { base: NO_CHECKS });
     expect([both.ok, both.head === both.theirs, both.cards.length]).toEqual([true, false, 1]);
     expect(both.cards[0]?.costs['leave it']).toContain('the same file holds the build of out/final.mp4, which stays out with them');
-    expect(both.answered).toContain('the build of out/final.mp4');
+    expect(both.said).toContain('a card asks whether to take it; the same file holds the build of out/final.mp4, which stays out with them');
   });
 
   it('clears the no on "take it", and the project has the checks', async () => {
