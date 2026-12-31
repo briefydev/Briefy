@@ -122,7 +122,7 @@ const failedWhy = (m: Extract<SDKMessage, { type: 'result' }>): string => {
 };
 /** How a turn the CLI started itself ended: its words, whole; why it failed, in the CLI's own words; or that a stop ended
  *  it. A success after a stop is its words: the stop came after it had finished. Null for a frame that ends none. */
-export const ownEnd = (m: SDKMessage, { stopped = false }: Partial<Between> = {}): OwnEnd | null => {
+const ownEnd = (m: SDKMessage, { stopped = false }: Partial<Between> = {}): OwnEnd | null => {
   if (m.type !== 'result') return null;
   if (m.subtype === 'success' && !m.is_error) return { words: m.result.trim() };
   return stopped ? { stopped: true } : { failed: `${FAILED}${failedWhy(m)}` };
