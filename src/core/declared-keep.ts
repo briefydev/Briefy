@@ -1,6 +1,7 @@
 // **What a landing does with the checks a branch brings to `.briefy.json`**, decided from structured facts alone: the
 // ratchet's moves, the task's origin, what else the branch changed and the project's kept answer. The git side, which
 // reads those facts and puts a kept file back, is `harness/declared-ratchet.ts` and `harness/declared-offer.ts`.
+import { existsSync } from 'node:fs';
 import { DECLARATION } from './prefer.js';
 import type { Result } from './result.js';
 
@@ -87,6 +88,8 @@ const firstPending = async (r: KeepReader): Promise<boolean> => {
 export const keepFor = async (r: KeepReader, row: { readonly branch: string; readonly origin?: { readonly kind: string; readonly ref: string } | undefined }): Promise<{ readonly moved: Moved | null; readonly keep: Keep }> => {
   const fork = await r.git(['merge-base', 'HEAD', row.branch]);
   const moved = fork.ok ? await r.moved(fork.value.trim(), row.branch) : null;
+  // Your branch already holds the worker's file as it is: nothing to keep, ask or name.
+  if (moved !== null && (await r.moved('HEAD', row.branch)) === null) return { moved: null, keep: 'land' };
   if (moved?.first !== true) return { moved, keep: keepOf(moved, { asked: false, alone: false, no: false, pending: false }) };
   const changed = await r.git(['diff', '--name-only', `HEAD...${row.branch}`]);
   const alone = row.origin?.kind === 'room' || (changed.ok && changed.value.trim() === DECLARATION);
@@ -95,10 +98,13 @@ export const keepFor = async (r: KeepReader, row: { readonly branch: string; rea
 };
 
 /** **Yours kept and the landing left your tree as it was**: nothing landed. A replay moved the branch itself, so it goes
- *  back to the worker's own tip (`was`), which `/diff` and the card read. `git` runs in the trial, whose refs are yours. */
-export const leftAsWas = async (git: KeepReader['git'], o: { readonly keep: Keep; readonly made: string; readonly tip: string; readonly branch: string; readonly was: string; readonly replayed: boolean }): Promise<boolean> => {
+ *  back to the worker's own tip (`was`), which `/diff` and the card read. `git` runs in the trial. The checkout that
+ *  holds the branch (`holder`) moves with it, keeping any uncommitted work; with none, only the ref moves. */
+export const leftAsWas = async (git: KeepReader['git'], o: { readonly keep: Keep; readonly made: string; readonly tip: string; readonly was: string; readonly branch: string; readonly replayed: boolean; readonly holder: string | null; readonly checkout: (cwd: string, args: readonly string[]) => Promise<unknown> }): Promise<boolean> => {
   const trees = o.keep === 'land' ? null : await git(['rev-parse', `${o.made}^{tree}`, `${o.tip}^{tree}`]);
   if (trees?.ok !== true || new Set(trees.value.trim().split('\n')).size !== 1) return false;
-  if (o.replayed) await git(['update-ref', `refs/heads/${o.branch}`, o.was, o.made]);
+  if (!o.replayed) return true;
+  const holder = o.holder !== null && existsSync(o.holder) ? o.holder : null;
+  await (holder === null ? git(['update-ref', `refs/heads/${o.branch}`, o.was, o.made]) : o.checkout(holder, ['reset', '--keep', o.was]));
   return true;
 };

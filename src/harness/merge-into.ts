@@ -129,7 +129,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     const made = await gits.repo(trial.value.dir, ['rev-parse', 'HEAD']);
     if (!made.ok) return made;
     const sha = made.value.trim();
-    const left = { keep: merged.value.keep, made: sha, tip, branch: row.branch, was: merged.value.theirs, replayed: replays };
+    const left = { keep: merged.value.keep, made: sha, tip, was: merged.value.theirs, branch: row.branch, replayed: replays, holder: row.worktree, checkout: gits.checkout };
     if (await leftAsWas((args) => gits.repo(trial.value.dir, args), left)) return ok({ ...merged.value, files: [], sha: '', line: '', gated: undefined, nothing: true });
     const move = async (): Promise<Result<string, string>> => {
       // Before the branch moves, so no landing stands without it. Where it fails the undo says what it could not take back.

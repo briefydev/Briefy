@@ -106,7 +106,7 @@ const nextDeclared = (bus: EventBus): Promise<string> =>
 
 /** `base`: the team's declaration, `null` for none; `alone`: the branch changes nothing else; `origin`: the door it was
  *  filed through; `no`: the project's no to first checks is kept. */
-type Merging = { readonly word?: string; readonly way?: 'merge' | 'rebase'; readonly auto?: true; readonly base?: object | null; readonly alone?: true; readonly origin?: Origin; readonly no?: true; /** The repo's commit-msg hook refuses every message. */ readonly refused?: true; /** The user commits MINE.md on their branch after the task began; with `same`, the worker writes it the same. */ readonly mine?: 'on top' | 'same'; /** The team declares a check of its own while the card is up. */ readonly meanwhile?: true };
+type Merging = { readonly word?: string; readonly way?: 'merge' | 'rebase'; readonly auto?: true; readonly base?: object | null; readonly alone?: true; readonly origin?: Origin; readonly no?: true; /** The repo's commit-msg hook refuses every message. */ readonly refused?: true; /** The user commits MINE.md on their branch after the task began; with `same`, the worker writes it the same. */ readonly mine?: 'on top' | 'same'; /** The team declares a check of its own while the card is up. */ readonly meanwhile?: true; /** The user's branch already took the worker's version, after the task began. */ readonly held?: true };
 
 /** The team's declaration, committed where there is one, and the project's no where it is kept. */
 const teamDeclares = (repo: string, base: object | null, o: Merging): void => {
@@ -126,14 +126,15 @@ const workerWrites = (path: string, version: string, o: Merging & { readonly rep
   git(path, ['commit', '-q', '-am', 'the worker edits the declaration']);
   if (o.refused === true) writeFileSync(join(o.repo, '.git', 'hooks', 'commit-msg'), '#!/bin/sh\necho refused >&2\nexit 1\n', { mode: 0o755 });
   for (const at of o.mine === undefined ? [] : o.mine === 'same' ? [o.repo, path] : [o.repo]) mineIn(at);
+  if (o.held === true) mineIn(o.repo, DECLARATION, version);
 };
 /** With `meanwhile`, the team's own check lands as the card goes up, before it is answered. */
 const meanwhileIn = (bus: EventBus, repo: string, o: Merging): void => {
   if (o.meanwhile === true) bus.subscribe((e) => { if (e.type === 'question.asked') teamDeclares(repo, { checks: [UNIT] }, {}); });
 };
-const mineIn = (at: string): void => {
-  writeFileSync(join(at, 'MINE.md'), 'the user wrote this\n');
-  git(at, ['add', 'MINE.md']);
+const mineIn = (at: string, file = 'MINE.md', body = 'the user wrote this\n'): void => {
+  writeFileSync(join(at, file), body);
+  git(at, ['add', file]);
   git(at, ['commit', '-q', '-m', 'the user’s own commit']);
 };
 
@@ -265,7 +266,19 @@ describe('a branch that brings a project its first checks', () => {
       expect([way, mine, m.ok, m.cards.length, git(m.repo, ['log', '-1', '--format=%s']).trim()]).toEqual([way, mine, true, 1, 'the user’s own commit']);
       expect(m.said).toContain('no commit was made');
       const undone = await revertMerge({ store: m.store, bus: createBus() }, m.repo, m.id);
+      // Its branch leaves the list as any merged task's does, its checkout given back with nothing left in it.
+      expect([way, git(m.repo, ['branch', '--list', `feat/task-${m.id}`]).trim()]).toEqual([way, '']);
       expect([way, undone.ok ? undone.value : undone.error, git(m.repo, ['rev-parse', 'HEAD', 'HEAD^{tree}']) === before, git(m.repo, ['log', '--format=%s']).includes('Revert')]).toEqual([way, `task #${m.id}'s merge landed nothing, so there is nothing to undo`, true, false]);
+    }
+  });
+
+  it('keeps and asks nothing where the user’s branch already holds the worker’s file, first checks or looser, and lands the rest', async () => {
+    for (const [theirs, base] of [[E2E, NO_CHECKS], [{ checks: [] }, BASE]] as const) {
+      for (const way of [undefined, 'merge', 'rebase'] as const) {
+        const m = await merging(theirs, { base, held: true, ...(way === undefined ? {} : { way }) });
+        expect([way, m.ok, m.cards.length, git(m.repo, ['show', 'HEAD:WORK.md']), m.head === m.theirs, refs(m.repo)]).toEqual([way, true, 0, 'the worker wrote this\n', true, '']);
+        expect([way, m.said.includes('tightened'), m.said.includes('kept your')]).toEqual([way, false, false]);
+      }
     }
   });
 
