@@ -7,7 +7,7 @@ import { toError } from '../core/result.js';
 import { claudeHookReply, claudeMcpReply, TAKES_NONE, takesMode } from './claude-controls.js';
 import type { mcpManifest } from './mcp-rpc.js';
 import { claudeSdkMessage } from './claude-messages.js';
-import { forPerson, Whose } from './claude-unasked.js';
+import { endsLine, forPerson, Whose } from './claude-unasked.js';
 
 export type BinaryExit = { readonly code: number | null; readonly error: string };
 export type BinaryProcess = {
@@ -65,7 +65,6 @@ export class ClaudeProtocol {
   private turn: Turn | null = null;
   private readonly whose = new Whose();
   private serial = 0;
-  private resultIndex = -1;
   private failure: Error | null = null;
   private closing: Promise<void> | null = null;
   private initialized: Promise<JsonObject> | null = null;
@@ -113,6 +112,7 @@ export class ClaudeProtocol {
     if (this.turn !== null) throw new Error('The installed CLI is still draining its previous turn.');
     const turn: Turn = { messages: channel<unknown>(), done: Promise.withResolvers<undefined>(), ...(uuid === undefined ? {} : { uuid }), delivery, failure: null, complete: false };
     this.turn = turn;
+    this.whose.sends(uuid);
     try { this.send({ type: 'user', session_id: sessionId ?? '', parent_tool_use_id: null, origin: { kind: 'human' }, message: { role: 'user', content }, ...(uuid === undefined ? {} : { uuid }) }); }
     catch (cause) { this.fail(toError(cause)); }
     return turn;
@@ -124,12 +124,13 @@ export class ClaudeProtocol {
    *  cancel a waiting line (`STEERS`): the caller keeps the line for the next one. */
   steer(content: string, sessionId: string | null, uuid: string): boolean {
     if (!this.steers || this.turn?.started !== true || this.turn.complete || this.failure !== null) return false;
+    this.whose.sends(uuid);
     this.send({ type: 'user', session_id: sessionId ?? '', parent_tool_use_id: null, origin: { kind: 'human' }, priority: 'next', message: { role: 'user', content }, uuid });
     return true;
   }
   /** `cancelQueued` where lines were steered: one no turn has begun is cancelled, never run after the stop. */
   async interrupt(turn: Turn, o: Stop = {}): Promise<void> {
-    // The acknowledgement and the turn's result are separate frames; both must drain.
+    // The acknowledgement and the turn's result, or its line's cancel, are separate frames; both must drain.
     await Promise.all([this.control(interruptOf(o)), turn.done.promise]);
   }
   /** What any frame says of the session: its id; what the CLI can do (a turn's `init`); its commands, pushed whole as
@@ -140,7 +141,7 @@ export class ClaudeProtocol {
     if (type === 'system' && m.subtype === 'init') this.steers = STEERS.every((c) => m.capabilities?.includes(c) === true);
     if (type === 'system' && m.subtype === 'commands_changed') this.relisted(value);
     if (type !== 'command_lifecycle' || m.state !== 'started') return;
-    this.whose.begins();
+    this.whose.begins(m.command_uuid, this.turn);
     if (this.turn !== null && m.command_uuid === this.turn.uuid) this.turn.started = true;
   }
   private fail(cause: Error): void {
@@ -195,11 +196,7 @@ export class ClaudeProtocol {
     if (typeof m.parent_tool_use_id === 'string' && type === 'result') return false;
     const line = this.turn?.uuid;
     if (!forPerson(m, line) || (type === 'result' && !matchesTurn(m, line))) return false;
-    if (type === 'result' && m.result_index !== undefined) {
-      if (m.result_index <= this.resultIndex) return false;
-      this.resultIndex = m.result_index;
-    }
-    return true;
+    return type !== 'result' || this.whose.counts(m);
   }
   /** A frame between the person's lines goes to who hears those; true where it went there. */
   private went(value: unknown, m: z.infer<typeof metadata>, type: string): boolean {
@@ -219,7 +216,7 @@ export class ClaudeProtocol {
     const turn = this.turn;
     if (turn === null) return;
     if (turn.delivery === 'turn') turn.messages.push(value);
-    if (type === 'result') {
+    if (endsLine(m, type, turn.uuid)) {
       turn.complete = true;
       turn.messages.close();
       turn.done.resolve(undefined);

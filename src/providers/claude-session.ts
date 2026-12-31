@@ -13,7 +13,7 @@ import { billedEnd, claudeBill, type Bill } from './claude-billed.js'; import { 
 import type { Harness } from './claude-own.js';
 import type { ClaudeQuery } from './claude-protocol.js';
 import { repliedIn } from './claude-reply.js';
-import { begunIn, moreToCome, overAt, steeredIn, steersInto, type Steered } from './claude-steered.js';
+import { begunIn, lineIs, moreToCome, overAt, steeredIn, steersInto, type Steered } from './claude-steered.js';
 import { spokenWords } from './claude-unasked.js';
 import { writingStep, type Writing } from './calling.js';
 import { userBlocks } from './anthropic-messages.js';
@@ -153,6 +153,8 @@ type Turn = Answered & {
   readonly shut: AbortSignal;
   /** The lines said to the turn that is running (`claude-steered.ts`). */
   readonly steered: Steered;
+  /** The id the turn's own line was sent under, and whether the CLI said it began. */
+  line?: string; begun?: boolean;
   /** Whether a result of the running turn has come, with a line still to be answered. */
   ended: boolean; /** What a stopped turn's drain heard begun (`overAt`), said before the turn's end; null while none is stopping. */ stopping: StreamEvent[] | null;
   /** Turns started on this session: a guess heard after a newer turn began is that turn's message, not a guess. */
@@ -204,7 +206,8 @@ const drain = async (t: Turn, pending: Promise<IteratorResult<SDKMessage>>): Pro
   }
   t.stopping = [];
   const deadline = AbortSignal.any([AbortSignal.timeout(DRAIN_MS), t.shut]);
-  await tryCatch(() => withAbort(t.session.interrupt(t.steered.size > 0 ? { cancelQueued: true } : {}), deadline));
+  // A line not begun is cancelled, never run after the stop: what is at work may be a turn the CLI started itself.
+  await tryCatch(() => withAbort(t.session.interrupt(t.steered.size > 0 || t.begun !== true ? { cancelQueued: true } : {}), deadline));
   for (;;) {
     const next = await tryCatch(() => withAbort(pending, deadline));
     if (!next.ok || next.value.done) {
@@ -213,6 +216,7 @@ const drain = async (t: Turn, pending: Promise<IteratorResult<SDKMessage>>): Pro
     }
     t.bill.hears(next.value.value);
     // No done event books a drained result; leave its usage for the next successful turn.
+    if (lineIs(next.value.value, t.line, 'cancelled')) t.ended = true;
     if (overAt(t.steered, next.value.value, t)) return;
     pending = pull(t);
   }
@@ -289,6 +293,7 @@ const accounted = (t: Turn, message: SDKMessage, out: StreamEvent): StreamEvent 
 /** What a message tells beside its words: the harness's calls, the request it came in, and the plan's limit. */
 const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
   t.heard(m); t.bill.hears(m);
+  if (lineIs(m, t.line, 'started')) t.begun = true;
   // Said with what is booked so far, so a turn cut off before its end is counted when the conversation is taken up.
   if (t.said === undefined && t.named !== null && 'session_id' in m && typeof m.session_id === 'string') { t.named(m.session_id, t.resumed === true ? undefined : t.totals); t.said = true; }
   if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m), ...planWindowsOf(m.rate_limit_info), chat: true });
@@ -300,7 +305,9 @@ const counted = (out: StreamEvent, requests: ReadonlySet<string>): StreamEvent =
 async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   t.turns += 1; t.bill.begins(t.totals);
   t.steered.clear(); t.reply(); t.ended = false; t.stopping = null; t.wrote = false;
-  t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null, uuid: randomUUID() });
+  const line = randomUUID();
+  t.line = line; t.begun = false;
+  t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null, uuid: line });
   let seen: Seen = { heard: { shut: t.window }, sawDelta: false, last: null, thought: null, writing: null };
   // **The model requests of the turn**: one message id each (a message comes a block at a time). The result's `num_turns`
   // is not this: one request with one call read 3 there (CLI 2.1.335, 2026-12-03).

@@ -1557,21 +1557,33 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await provider.close();
   });
 
-  // 2026-12-15, live: a command left running ended, the model said so, and it came glued to the answer of the next line.
-  it('hears what the model says between lines on its own, and never as the next line’s answer', async () => {
-    const fixture = binaryFixture();
+  /** A chat on a CLI that names each line as it begins, what it says between lines heard, and its first line sent. */
+  const namingChat = async (line: string, o: { readonly held?: readonly string[]; readonly signal?: AbortSignal } = {}) => {
+    const fixture = binaryFixture(o.held);
     const { provider } = binarySession(fixture);
     const spoken: string[] = [];
-    const begins = (at: BinaryRun, sent: unknown): void => { at.emit({ type: 'command_lifecycle', state: 'started', command_uuid: z.object({ uuid: z.string() }).parse(sent).uuid }); };
-    provider.speaks?.((words) => { spoken.push(words); });
-    const first = binaryEvents(provider.stream(asked('auto', 'start it')));
+    provider.speaks?.((said) => { spoken.push(said); });
+    const first = binaryEvents(provider.stream(asked('auto', line), o.signal));
     const run = await fixture.next();
     run.emit({ type: 'system', subtype: 'init', apiKeySource: 'none', session_id: BINARY_SESSION, capabilities: ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'] });
-    begins(run, await binaryWrite(run, 'user'));
+    return { provider, spoken, first, run, sent: z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid };
+  };
+  const begins = (at: BinaryRun, id: string): void => { at.emit({ type: 'command_lifecycle', state: 'started', command_uuid: id }); };
+  /** A timer the CLI set fires, as 2.1.358 sends it: a lifecycle under an id of its own, words, a result with no origin. */
+  const timerFires = (at: BinaryRun, index: number): void => {
+    begins(at, 'timer-fire');
+    at.emit(binaryDelta('Reminder: check the post.'));
+    at.emit({ ...chatResult('Reminder: check the post.'), result_index: index });
+  };
+
+  // 2026-12-15, live: a command left running ended, the model said so, and it came glued to the answer of the next line.
+  it('hears what the model says between lines on its own, and never as the next line’s answer', async () => {
+    const { provider, spoken, first, run, sent } = await namingChat('start it');
+    begins(run, sent);
     run.emit({ ...chatResult('started'), result_index: 0 });
     await first;
     const next = binaryEvents(provider.stream(asked('auto', '2+2?')));
-    const line = await binaryWrite(run, 'user');
+    const line = z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid;
     run.emit(binaryDelta('It finished.'));
     run.emit({ ...chatResult('It finished.'), origin: { kind: 'task-notification' }, result_index: 1 });
     begins(run, line);
@@ -1579,6 +1591,67 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     run.emit({ ...chatResult('4'), result_index: 2 });
     expect((await next).flatMap((e) => (e.type === 'delta' ? [e.text] : []))).toEqual(['4']);
     expect(spoken).toEqual(['It finished.']);
+    await provider.close();
+  });
+
+  // A timer the chat set fired between two lines: the CLI's frames as 2.1.358 sends them — a lifecycle under an id of its
+  // own, words, and a result with no origin. Its words were the next line's answer, and each answer after was a line late.
+  it('says what a timer the CLI set says when it fires, and each line after it gets its own answer', async () => {
+    const { provider, spoken, first, run, sent } = await namingChat('remind me at 9:55');
+    const words = (events: readonly StreamEvent[]): readonly string[] => events.flatMap((e) => (e.type === 'delta' ? [e.text] : e.type === 'done' ? ['done'] : []));
+    begins(run, sent);
+    run.emit({ ...chatResult('I will remind you.'), result_index: 0 });
+    await first;
+    timerFires(run, 1);
+    await vi.waitFor(() => { expect(spoken).toEqual(['Reminder: check the post.']); });
+    const answers: (readonly string[])[] = [];
+    for (const [i, line] of ['take the file out', 'and the folder'].entries()) {
+      const turn = binaryEvents(provider.stream(asked('auto', line)));
+      begins(run, z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid);
+      run.emit(binaryDelta(`Answer ${String(i + 1)}.`));
+      run.emit({ ...chatResult(`Answer ${String(i + 1)}.`), result_index: i + 2 });
+      answers.push(words(await turn));
+    }
+    expect([answers, spoken]).toEqual([[['Answer 1.', 'done'], ['Answer 2.', 'done']], ['Reminder: check the post.']]);
+    await provider.close();
+  });
+
+  it('ends a line on its own result with no origin, though a timer that fired before it began ended first', async () => {
+    const { provider, spoken, first: turn, run, sent: line } = await namingChat('what is due?');
+    timerFires(run, 0);
+    // Said again, it is neither said twice nor the line's end.
+    run.emit({ ...chatResult('Reminder: check the post.'), result_index: 0 });
+    begins(run, line);
+    run.emit(binaryDelta('The rent.'));
+    run.emit({ ...chatResult('The rent.'), result_index: 1 });
+    expect([(await turn).flatMap((e) => (e.type === 'delta' ? [e.text] : [])), spoken]).toEqual([['The rent.'], ['Reminder: check the post.']]);
+    await provider.close();
+  });
+
+  // Positive evidence only: with no command of the CLI's own heard begin, a result ends the open line as it always did.
+  it('ends a line on a result that names nothing, where the CLI said no beginning at all', async () => {
+    const { provider, spoken, first, run } = await namingChat('/cost');
+    run.emit({ ...chatResult('Total: $0.'), result_index: 0 });
+    expect([(await first).at(-1)?.type, spoken]).toEqual(['done', []]);
+    await provider.close();
+  });
+
+  it('stops a line typed while a timer runs: the line is cancelled, the stop ends, and the next line gets its own answer', async () => {
+    const cancel = new AbortController();
+    const { provider, spoken, first, run, sent } = await namingChat('what is due?', { held: ['interrupt'], signal: cancel.signal });
+    begins(run, 'timer-fire');
+    run.emit(binaryDelta('Reminder'));
+    cancel.abort(new Error('cancelled'));
+    const stop = z.object({ request_id: z.string(), request: z.object({ subtype: z.literal('interrupt'), cancel_queued: z.literal(true) }) }).parse(await binaryWrite(run, 'control_request'));
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: stop.request_id, response: {} } });
+    run.emit({ ...chatResult(''), subtype: 'error_during_execution', is_error: true, result_index: 0 });
+    run.emit({ type: 'command_lifecycle', state: 'cancelled', command_uuid: sent });
+    expectBinaryError(await first, /cancelled/u);
+    const next = binaryEvents(provider.stream(asked('auto', 'and now?')));
+    begins(run, z.object({ uuid: z.string() }).parse(await binaryWrite(run, 'user')).uuid);
+    run.emit(binaryDelta('Now.'));
+    run.emit({ ...chatResult('Now.'), result_index: 1 });
+    expect([(await next).flatMap((e) => (e.type === 'delta' ? [e.text] : [])), spoken]).toEqual([['Now.'], []]);
     await provider.close();
   });
 

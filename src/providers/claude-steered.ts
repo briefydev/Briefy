@@ -14,6 +14,12 @@ export type Steered = Map<string, SaidLine & { readonly begun: boolean }>;
 /** The CLI's word on one line it holds: begun by a turn (`started`), or cancelled by a stop (`cancelled`). */
 export const lifecycleLine = z.object({ type: z.literal('command_lifecycle'), state: z.string(), command_uuid: z.string() });
 
+/** The CLI's word on the turn's own line: `started`, or `cancelled` by a stop before it began, which is owed no result. */
+export const lineIs = (m: SDKMessage, line: string | undefined, state: 'started' | 'cancelled'): boolean => {
+  const said = lifecycleLine.safeParse(m);
+  return said.success && said.data.state === state && said.data.command_uuid === line;
+};
+
 /** A line into the turn that is running; false where the CLI cannot take it, and it waits for the next turn. */
 const steerLine = (steered: Steered, session: Pick<ClaudeQuery, 'steer'>, { text, ref }: SaidLine): boolean => {
   const uuid = randomUUID();
