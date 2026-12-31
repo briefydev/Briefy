@@ -6,6 +6,7 @@
     "src/core/paths.ts": 1,
     "src/core/resumed-download.ts": 4,
     "src/core/screen-cache.ts": 1,
+    "src/core/snap-kept.ts": 1,
     "src/harness/doctor.ts": 3,
     "src/harness/earlier-life.ts": 1,
     "src/harness/gone-away.ts": 1,
