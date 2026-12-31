@@ -68,7 +68,7 @@ describe('the welcome card’s line about the sandbox', () => {
     vi.spyOn(jailBackend, 'detectJailBackend').mockReturnValue(ok('bwrap'));
     const line = async (): Promise<string | undefined> => (await found(join(homedir(), 'code', 'snake'), { repo: 'snake' }))[1], unset = await line();
     holdSettings({ '': { ownWork: 'sandbox' } });
-    expect([unset, await line()]).toEqual(['sandbox: bwrap, for all work but your own', 'sandbox: bwrap']);
+    expect([unset, await line()]).toEqual(['sandbox: bwrap, for all work but the chat’s own', 'sandbox: bwrap']);
   });
 });
 
