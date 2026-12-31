@@ -80,7 +80,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   const dialled = async ({ tool, input, ...kept }: OwnDecided, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
     const why = tool.name === 'other' || (await tool.permissionOf(input, ctx)) === 'write' ? askedElsewhere(ctx, tool.name === 'edit' ? 'edit' : 'other') : '';
     const reason = [asked.reason, why].filter((part) => part !== '').join('\n');
-    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }, alwaysYours(kept, ctx, asked)), input, ctx);
+    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }, alwaysYours(kept, ctx, asked), ctx), input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
   /** What a read or an edit is told with nobody asked. */

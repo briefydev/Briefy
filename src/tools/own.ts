@@ -15,6 +15,8 @@ import type { FileDoing, HarnessAsk, Launch, OwnCall } from '../providers/types.
 import { agentShared, loginNamed } from '../workers/agent-homes.js';
 import { chatReads, keptSecret, liesIn, ownHome, secretToRead } from '../workers/jail.js';
 import { ownSecret } from '../workers/own-secret.js';
+import { describePermission } from '../workers/describe.js';
+import { plainAsYou } from '../workers/plain-card.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { projectAt } from './call-place.js';
 import { heldPlaces } from './held-places.js';
@@ -153,10 +155,25 @@ export type OwnDecided = { readonly tool: Tool; readonly input: unknown; readonl
 export const alwaysYours = ({ covers }: Pick<OwnDecided, 'covers'>, { asYou, tasks }: Pick<ToolContext, 'asYou' | 'tasks'>, { planning }: HarnessAsk): string | null =>
   asYou !== true || covers === null || planning !== undefined || tasks.profile() === 'plan' ? null : `as you: ${covers}`;
 /** The harness's own reason over the card's question. A call it hands to the person takes no "always" but `always`. */
-export const askedBy = (tool: Tool, { reason, person }: HarnessAsk, always: string | null): Tool => ({
+export const askedBy = (tool: Tool, { reason, person, said }: HarnessAsk, always: string | null, at: Pick<ToolContext, 'asYou'> = {}): Tool => ({
   ...tool,
   ...(person ? { alwaysOf: () => always } : {}),
   ...(reason === '' ? {} : { askedOf: async (input, place) => `${reason}\n${(await tool.askedOf?.(input, place)) ?? calledAs(tool.name, input)}` }),
+  ...wordsOf(tool.plainFor?.(at.asYou === true), said),
+});
+/** **The card's words** (`card-effects.ts cardWords`): its plain line, and what the CLI says the call does; none, nothing. */
+const wordsOf = (plain: string | undefined, said: HarnessAsk['said']): Pick<Tool, 'cardWords'> =>
+  (plain === undefined && said === undefined ? {} : { cardWords: { ...(plain === undefined ? {} : { plain }), ...(said === undefined ? {} : { said }) } });
+/** A read as the dial weighs it: a secret's by its own tool. */
+const readOf = (call: Extract<OwnCall, { readonly kind: 'read' }>, cwd: string): OwnDecided => {
+  const secret = secretRead(cwd, call);
+  return secret === null ? { tool: read, input: { path: call.path }, covers: resolve(cwd, call.path) } : { tool: readSecret, input: { path: resolve(cwd, secret.path), why: secret.why }, covers: null };
+};
+/** **A file call's plain line**: its kind and its place, by the folder the call is made in, as a worker's card says them
+ *  (`describe.ts describePermission`), and that it runs as you where the turn does. */
+const plainly = (made: OwnDecided, card: 'Edit' | 'Read', at: { readonly path: string; readonly cwd: string }): OwnDecided => ({
+  ...made,
+  tool: { ...made.tool, plainFor: (asYou) => { const { plain } = describePermission(card, { file_path: resolve(at.cwd, at.path) }, at.cwd); return asYou ? plainAsYou({ plain }).plain : plain; } },
 });
 type Naming = (path: string) => Promise<string>;
 /** A path as a card names it: from the chat's folder where it is inside, else whole, as every path of a call made in a worktree is. */
@@ -221,11 +238,9 @@ export const decidedAt = async <T extends { readonly cwd: string }>(ctx: T, call
 export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string, chat = cwd): Promise<OwnDecided> => {
   switch (call.kind) {
     case 'edit':
-      return editTool(call, cwd, chat);
-    case 'read': {
-      const secret = secretRead(cwd, call);
-      return secret === null ? { tool: read, input: { path: call.path }, covers: resolve(cwd, call.path) } : { tool: readSecret, input: { path: resolve(cwd, secret.path), why: secret.why }, covers: null };
-    }
+      return plainly(await editTool(call, cwd, chat), 'Edit', { path: call.path, cwd: call.from ?? cwd });
+    case 'read':
+      return plainly(readOf(call, cwd), 'Read', { path: call.path, cwd: call.from ?? cwd });
     case 'other':
       if (call.name.startsWith(SERVER_TOOL)) return { tool: serverTool, input: { name: call.name, input: call.input }, covers: call.name };
       return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input }, covers: `${call.name} ${JSON.stringify(call.input ?? {})}` };

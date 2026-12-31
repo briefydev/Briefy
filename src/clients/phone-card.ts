@@ -1,6 +1,6 @@
 // A card of work that runs as the user, as a registered phone reads and answers it: its whole text, the answers it offers
 // there, and whether a signed answer is that phone's, to that card.
-import { isUnjailed } from '../workers/describe.js';
+import { AS_YOU as AS_YOU_SAID } from '../workers/plain-card.js';
 import type { z } from 'zod';
 import { heldConfig } from '../core/config.js';
 import { paths } from '../core/paths.js';
@@ -45,20 +45,25 @@ const givenLines = (given: unknown): readonly string[] => {
   return isObject(given) ? Object.entries(given).flatMap(([name, v]) => (v === undefined ? [] : [`${name}: ${valueText(v)}`])) : [valueText(given)];
 };
 
-/** **What a card says of itself, top and bottom**: with a plain line, it leads with its risk word and the reach goes after
- *  the call, so nothing the CLI wrote stands before what runs. A plain line made for a call run as you says so itself
- *  (`worker-launch.ts personal`), and the card says it once. Without one, the card reads as it did. */
+/** **What a card says of itself, top and bottom** (`card-effects.ts cardWords`): with a plain line, it leads with it, and
+ *  a worker's card with its risk word and its reach after the call, so nothing the CLI wrote stands before what runs. A
+ *  phone answers only a card that runs as you (`forPhones`): it says so first, unless its plain line, made by Briefy
+ *  (`plain-card.ts plainAsYou`), says so itself. A chat's own card has no reach and no risk word. Without a plain line,
+ *  the card reads as it did. */
 type Framed = { readonly top: readonly string[]; readonly under: string; readonly bottom: readonly string[] };
-const framed = (d: NonNullable<Card['detail']>): Framed => {
-  const risk = riskOf(d.reach, { reversible: d.reversible }), said = d.said === undefined ? '' : `${d.said.by} says: “${d.said.text}”`;
-  if (d.plain === undefined) return { top: [AS_YOU], under: `Reaches: ${d.reach} · ${risk}`, bottom: [said] };
-  return { top: [isUnjailed({ blastRadius: d.reach }) ? '' : AS_YOU, `${d.plain} · ${risk}`], under: '', bottom: [said, `Reaches: ${d.reach}`] };
+const framed = ({ detail: d, cardWords: w }: Card): Framed => {
+  const said = w?.said === undefined ? '' : `${w.said.by} says: “${w.said.text}”`, plain = w?.plain;
+  const asYou = plain?.endsWith(`, ${AS_YOU_SAID}`) === true ? '' : AS_YOU;
+  if (d === undefined) return { top: [asYou, plain ?? ''], under: '', bottom: [said] };
+  const risk = riskOf(d.reach, { reversible: d.reversible });
+  if (plain === undefined) return { top: [AS_YOU], under: `Reaches: ${d.reach} · ${risk}`, bottom: [said] };
+  return { top: [asYou, `${plain} · ${risk}`], under: '', bottom: [said, `Reaches: ${d.reach}`] };
 };
 
 /** The card in words, what Briefy itself says of it before anything the call says. */
 const textOf = (c: Card): string => {
   const where = [c.repo === undefined ? '' : `In ${c.repo}`, c.taskId === undefined ? '' : `task #${c.taskId}`].filter((w) => w !== '').join(', ');
-  const { top, under, bottom } = c.detail === undefined ? { top: [AS_YOU], under: '', bottom: [] } : framed(c.detail);
+  const { top, under, bottom } = framed(c);
   const costs = offered(c).flatMap((o) => { const cost = c.consequences?.[o]; return cost === undefined ? [] : [`${o}: ${cost}`]; });
   // Each part by itself: a return that ends one is not the end of a line.
   return [...top, where, c.cliOwn === true ? CLI_OWN_ASKS : '', under, ...costs, c.text, ...givenLines(c.whole?.() ?? c.input), ...bottom].filter((l) => l !== '').map((l) => seenText(l.toWellFormed())).join('\n');

@@ -128,7 +128,9 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    says no place, since a command reaches whatever its walls allow. That line stands where the reach stood, with the
    same word for whether it can be undone. Under it comes the exact command or change, whole; then, where the agent's CLI
    describes the call, its description in quotes under the CLI's name, as its words and not Briefy's; then what the call
-   can reach. The answers do not change. A card opens only in a window on the repo it is for, or in the chat
+   can reach. The chat's own cards say their command or file call the same way, by the folder the call is made in; they
+   have no reach, so their first line has no word for whether it can be undone, and a call of another kind keeps its own
+   words. The answers do not change. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
    board row goes there. Every open card counts under **Needs you**, one for a command the chat runs included; Enter on such a
    row opens the card, and it is answered there. The chat, too, is told of the cards its own windows open,

@@ -1,6 +1,6 @@
 // Pure reducer from daemon events to what the screen shows. No IO, fully testable.
 import { goalDropState, ACK, type NewsAbout, type Stamped, type Unknown } from '../core/events.js';
-import { PHONE_FROM } from '../core/relay.js';
+import { PHONE_FROM } from '../core/relay.js'; import type { CardWords } from '../core/card-effects.js';
 import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
 import { picturesAfter, type ChatPicture } from './chat-pictures.js';
@@ -82,7 +82,7 @@ export type Question = {
   /** What each answer makes true, said in the corner in place of the label once it is taken (drive row 18). */
   readonly outcomes?: Readonly<Record<string, string>>;
   /** A permission's own facts, so the card draws run/reach/who instead of one flattened sentence (§4a S5). */
-  readonly detail?: { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; readonly why?: string | undefined; readonly plain?: string | undefined; readonly said?: { readonly by: string; readonly text: string } | undefined };
+  readonly detail?: { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; readonly why?: string | undefined };
   /** **What the supervisor would have answered** — present only while this repo is in shadow. The card is still the
    *  user's and their answer is still what happens; this is the line they read before giving it, and the two are
    *  compared afterwards. */
@@ -92,7 +92,7 @@ export type Question = {
   /** The front's call the card asks leave for (task row 100): that call's row says it waits on you. */
   readonly callId?: string;
   /** The chat's turn it was raised in, within its repo; absent on a card no turn raised, and from an older daemon. */
-  readonly turnId?: string; /** Raised by a command the chat's CLI began on its own while a line of yours waits: not that line's. */ readonly cliOwn?: true;
+  readonly turnId?: string; /** Raised by a command the chat's CLI began on its own while a line of yours waits: not that line's. */ readonly cliOwn?: true; /** Its plain line and the CLI's words (`card-effects.ts cardWords`). */ readonly cardWords?: CardWords | undefined;
 };
 
 /** The card on screen and whether your keys are its yet (`engine/card-ready.ts`): `drawn` once the terminal has shown it,
@@ -434,7 +434,7 @@ const reducePermission = (s: Screen, e: PermissionEvent): Screen => {
           text: `${e.workerId}: ${e.what} · ${e.blastRadius}${e.reversible ? '' : ` · ${riskOf(e.blastRadius, { reversible: false })}`}${e.why === undefined ? '' : ` · ${e.why}`}`,
           options: ['allow', 'deny', 'always'],
           kind: 'permission',
-          detail: permissionDetail(e),
+          detail: permissionDetail(e), ...(e.cardWords === undefined ? {} : { cardWords: e.cardWords }),
           input: e.input,
           ...(e.taskId === '' ? {} : { taskId: e.taskId }),
           ...(e.repo === undefined ? {} : { repo: e.repo }),
@@ -475,10 +475,10 @@ const reduceTool = (s: Screen, e: Extract<Rest, { type: 'tool.called' | 'tool.re
 };
 
 /** What a card says beside its text: a secret's mask, what each answer costs, and what each makes true. */
-const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'several' | 'secret' | 'here' | 'consequences' | 'outcomes' | 'cliOwn'> => ({
+const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'several' | 'secret' | 'here' | 'consequences' | 'outcomes' | 'cliOwn' | 'cardWords'> => ({
   ...(e.several === true ? { several: true } : {}), ...(e.goalId === undefined || e.goalId === '' ? {} : { goalId: e.goalId }), ...(e.secret === true ? { secret: true } : {}), ...(e.here === true ? { here: true } : {}),
   ...(e.consequences === undefined ? {} : { consequences: e.consequences }),
-  ...(e.outcomes === undefined ? {} : { outcomes: e.outcomes }), ...(e.cliOwn === true ? { cliOwn: true } : {}),
+  ...(e.outcomes === undefined ? {} : { outcomes: e.outcomes }), ...(e.cliOwn === true ? { cliOwn: true } : {}), ...(e.cardWords === undefined ? {} : { cardWords: e.cardWords }),
 });
 
 /** A question is a card kept until it is answered; answered, it closes — no `answered always` orphan (UITodo C). */

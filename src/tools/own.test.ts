@@ -16,8 +16,8 @@ import { codexFolders } from './held-places.js';
 import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
 import type { FileDoing } from '../providers/types.js';
-import type { ToolContext } from './types.js';
-import { inFolder, ownTool } from './own.js';
+import { shownOn, type ToolContext } from './types.js';
+import { askedBy, inFolder, ownTool } from './own.js';
 
 /** The chat's own Edit of a file in a checkout, through the real door and the real dial, on `profile`: what the door
  *  said, the cards it raised, and the edits it kept for `^Z`. The card is answered yes. */
@@ -40,6 +40,18 @@ const editIn = async (profile: Profile): Promise<{ readonly said: string | null;
 };
 
 describe('ownTool', () => {
+  // The chat's own card says its call plainly from the call's data: the kind, the place by the folder the call is made in,
+  // and that it runs as you only where the turn does; the CLI's words ride beside it, and a call of another kind says none.
+  it('gives a file call its plain line, and the card its words with what the CLI says', async () => {
+    const said = { by: 'Kestrel CLI', text: 'Point the host at the test server' };
+    const outside = (await ownTool({ kind: 'edit', path: '/etc/hosts' }, '/repo')).tool, inWorktree = (await ownTool({ kind: 'read', path: '/wt/a.ts', from: '/wt' }, '/repo')).tool;
+    expect([outside.plainFor?.(false), outside.plainFor?.(true), inWorktree.plainFor?.(false)]).toEqual(['Change a file OUTSIDE the project folder', 'Change a file OUTSIDE the project folder, as you, with no sandbox', 'Read a file inside the project folder']);
+    const card = askedBy(outside, { reason: '', person: false, said }, null, { asYou: true });
+    expect(shownOn(card, {})).toMatchObject([{ cardWords: { plain: 'Change a file OUTSIDE the project folder, as you, with no sandbox', said } }]);
+    const other = (await ownTool({ kind: 'other', name: 'mcp__docs__create', input: {} }, '/repo')).tool;
+    expect([other.plainFor, askedBy(other, { reason: '', person: false }, null).cardWords]).toEqual([undefined, undefined]);
+  });
+
   it('reads an edit in the folder as a write, and one outside it or in .git as outward', async () => {
     expect(await ownTool({ kind: 'edit', path: '/repo/README.md' }, '/repo')).toMatchObject({ tool: { permission: 'write' }, input: { path: 'README.md' } });
     expect(await ownTool({ kind: 'edit', path: 'src/a.ts' }, '/repo')).toMatchObject({ tool: { permission: 'write' }, input: { path: 'src/a.ts' } });

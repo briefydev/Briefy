@@ -14,6 +14,7 @@
 // cached after the first call; first answer 2.0 s on Sonnet 5.5. A repo's own `.mcp.json` and its `.claude` hooks load
 // only where the user's own CLI already trusts the folder (`claude-trust.ts`); `ls`, `grep`, `git status` and a read
 // inside the folder run without asking, an edit in @
+import { cliSaid } from '../workers/plain-card.js';
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
@@ -135,6 +136,8 @@ const waits = async (own: OwnDoor, call: OwnCall, { planning, briefys }: Harness
   if (planning === undefined) return null;
   return call.kind === 'edit' || (briefys !== null && (await own.held?.(briefys.tool, briefys.input)) === true) ? planning : null;
 };
+/** The adapter whose CLI's name a call's description is said under (`plain-card.ts cliSaid`). */
+const CLI = 'claude-code';
 /** In the person's own launch the CLI decided what runs unasked, so what it asks about is theirs to answer, never the dial's. */
 const toPerson = (asked: HarnessAsk, launch: Launch): HarnessAsk => (launch === 'yours' ? { ...asked, person: true } : asked);
 const gate =
@@ -147,7 +150,7 @@ const gate =
     const wait = await waits(own, call, { ...asked, briefys: briefys ? { tool: tool.slice(OURS.length), input } : null });
     if (wait !== null) return { behavior: 'deny', message: wait };
     if (!asked.person && (briefys || (await looks(own, tool, input, call)))) return { behavior: 'allow', updatedInput: input };
-    const refused = await own.permit(call, signal, toolUseID, toPerson(asked, launch));
+    const refused = await own.permit(call, signal, toolUseID, toPerson({ ...asked, ...cliSaid(CLI, input) }, launch));
     return refused === null ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: refused };
   };
 

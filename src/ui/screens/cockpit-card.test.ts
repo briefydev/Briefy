@@ -128,10 +128,15 @@ describe('a card is the dialog, and the diff pane is the change', () => {
   it('pins the plain line with its risk word, then the command, the CLI’s words and the reach', () => {
     const drawn = (question: Question) => top({ ...asked(), question });
     const card = (question: Question): readonly string[] => (drawn(question)?.cells ?? []).map((line) => line.map((cell) => cell.text).join('').trim());
-    const plain: Question = { ...ASKING, text: 'run: npm install', input: { command: 'npm install' }, detail: { who: '#58', run: 'run: npm install', reach: 'runs as you, outside the sandbox: shell in the worktree', reversible: false, plain: 'Run a command, as you, with no sandbox', said: { by: 'Kestrel CLI', text: 'Install the project’s packages' } } };
+    const detail = { who: '#58', run: 'run: npm install', reach: 'runs as you, outside the sandbox: shell in the worktree', reversible: false };
+    const said = { by: 'Kestrel CLI', text: 'Install the project’s packages' };
+    const plain: Question = { ...ASKING, text: 'run: npm install', input: { command: 'npm install' }, detail, cardWords: { plain: 'Run a command, as you, with no sandbox', said } };
     expect([drawn(plain)?.risk, card(plain)]).toEqual(['Run a command, as you, with no sandbox · irreversible', ['run: npm install', 'Kestrel CLI says: “Install the project’s packages”', 'Reaches: runs as you, outside the sandbox: shell in the worktree']]);
-    const before: Question = { ...plain, detail: { who: '#58', run: 'run: npm install', reach: 'runs as you, outside the sandbox: shell in the worktree', reversible: false } };
+    const before: Question = { ...ASKING, text: 'run: npm install', input: { command: 'npm install' }, detail };
     expect([drawn(before)?.risk, card(before)]).toEqual(['runs as you, outside the sandbox: shell in the worktree · irreversible', ['run: npm install']]);
+    // The chat's own card has no reach: its plain line is pinned with no risk word, and the CLI's words follow its call.
+    const own: Question = { questionId: 'q-own', text: 'Edit /etc/hosts?', options: ['allow', 'deny'], cardWords: { plain: 'Change a file OUTSIDE the project folder', said } };
+    expect([drawn(own)?.risk, card(own).at(-1)]).toEqual(['Change a file OUTSIDE the project folder', 'Kestrel CLI says: “Install the project’s packages”']);
   });
 
   it('scrolls: a question longer than the box is windowed, and the window moves', () => {

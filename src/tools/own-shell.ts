@@ -1,5 +1,6 @@
 // **A command the model's own harness runs**: refused, the same model would have fewer tools here than in its own CLI.
 // It runs as that CLI runs it, decided as every route's commands are (`weighed.ts`).
+import { commandPlain } from '../workers/plain-card.js';
 import { tryCatch } from '../core/result.js';
 import { taken } from '../core/taken.js';
 import { settleSnap } from '../harness/snapshot.js';
@@ -29,7 +30,7 @@ const nativeCommand = async (call: Command, ctx: ToolContext, kept: Snap | undef
   const limit = call.asYou === true ? await limitOn(call, ctx) : null;
   const { why, snap } = call.asYou === true ? { why: limit ?? askedElsewhere(ctx, 'other'), snap: null } : await weighed(call, ctx, kept);
   const push = call.asYou === true && coversPushes(why) ? await pushNamed(call.command, call.from ?? ctx.cwd) : null, said = push === null ? why : `${why ?? ''}${forcedSaid(push)}`;
-  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said) }, input: { command: call.command }, covers: await coversOf(call, ctx, limit), snap, why, push };
+  return { tool: { ...shell, permission: why === null ? 'read' : 'outward', permissionOf: () => (why === null ? 'read' : 'outward'), askedOf: () => askedOf(call.command, said), plainFor: () => commandPlain(call) }, input: { command: call.command }, covers: await coversOf(call, ctx, limit), snap, why, push };
 };
 
 /** Read by the model beside the answer of a command the project was kept before: it told a user a deleted file was gone. */

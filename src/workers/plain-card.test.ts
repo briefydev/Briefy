@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cliSaid, plainOf, plainPush } from './plain-card.js';
+import { cliSaid, commandPlain, plainOf, plainPush } from './plain-card.js';
 import { personal, readAs } from '../tools/worker-launch.js';
 import { describePermission, heldBy } from './describe.js';
 
@@ -19,6 +19,11 @@ describe('a permission card’s plain line', () => {
     const jail = { backend: 'seatbelt' } as const, off = { backend: 'off' } as const;
     expect([heldBy({ jail }), heldBy({ jail: off }), heldBy({ jail, asYou: 'yours' })]).toEqual([{ held: true }, {}, {}]);
     expect([describePermission('Bash', { command: 'make' }, '/w', { held: true }).plain, describePermission('Bash', { command: 'make' }, '/w').plain]).toEqual(['Run a command in the sandbox', 'Run a command']);
+  });
+
+  // The chat's own command says the sandbox only where its call says a jail holds it, and as you only where it runs so.
+  it('says a command of the chat’s own CLI by what its call says of where it runs', () => {
+    expect([commandPlain({ jailed: true }), commandPlain({ asYou: true }), commandPlain({})]).toEqual(['Run a command in the sandbox', 'Run a command, as you, with no sandbox', 'Run a command']);
   });
 
   it('keeps the place of a call run as the person, and says the run after it', () => {

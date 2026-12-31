@@ -15,7 +15,8 @@ const DOES: Readonly<Record<Kind, string>> = { file: 'Change a file', read: 'Rea
 const WHERE: Readonly<Record<Place, string>> = { worktree: 'inside the project folder', own: 'in this worker’s own home', scratch: 'in the sandbox’s scratch space', outside: 'OUTSIDE the project folder' };
 /** A command starts in a folder and reaches whatever its walls allow: only a jail that holds that very call is a place. */
 const IN_SANDBOX = 'Run a command in the sandbox';
-const AS_YOU = 'as you, with no sandbox';
+/** Said after a plain line made for a call run as the person (`plainAsYou`). */
+export const AS_YOU = 'as you, with no sandbox';
 
 /** A call's kind by its tool's name, or null where the name says no kind Briefy knows. */
 const kindOf = (tool: string): Kind | null =>
@@ -35,6 +36,13 @@ export const plainOf = (tool: string, place: Place | null, o: { readonly held?: 
 export const plainAsYou = (req: Pick<PermissionRequest, 'plain'>): Pick<PermissionRequest, 'plain'> => {
   const plain = req.plain === IN_SANDBOX ? DOES.shell : req.plain;
   return plain === undefined ? {} : { plain: `${plain}, ${AS_YOU}` };
+};
+
+/** **A command of the chat's own CLI, by what its call says of where it runs** (`providers/types.ts OwnCall`): in the
+ *  sandbox where a jail holds that call, as you where it runs as the person, and else with no place. */
+export const commandPlain = (call: { readonly jailed?: true; readonly asYou?: true }): string | undefined => {
+  const { plain } = plainOf('Bash', null, call.jailed === true ? { held: true } : {});
+  return call.asYou === true ? plainAsYou({ plain }).plain : plain;
 };
 
 /** **A push, from what git hands its hook** (`push-ask.ts`): the remote as it is shown, and what the refs do there. */

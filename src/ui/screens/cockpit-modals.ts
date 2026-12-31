@@ -201,12 +201,14 @@ const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
 const lookOf = (q: Question): { readonly kind: Kind; readonly mark: 'warn' | 'plan' | 'accent'; readonly asks: string } =>
   q.kind === 'permission' ? { kind: 'card', mark: 'warn', asks: 'is asking' } : { kind: 'question', mark: q.kind === 'plan' ? 'plan' : 'accent', asks: 'asks' };
 
-/** What a permission can reach, and whether it cannot be undone: pinned under the title. A card with a plain line pins
- *  that in the reach's place, and the reach goes under the call (`aboutOf`). */
+/** **What stands pinned under the title**: a permission's reach and whether it cannot be undone, or, where the card has a
+ *  plain line (`card-effects.ts cardWords`), that line in the reach's place, and the reach goes under the call
+ *  (`aboutOf`). A card with no reach, as the chat's own are, pins its plain line with no risk word. */
 const reachOf = (q: Question): Pick<Modal, 'risk' | 'risky'> => {
-  if (q.detail === undefined) return {};
+  const plain = q.cardWords?.plain;
+  if (q.detail === undefined) return plain === undefined ? {} : { risk: plain };
   const said = riskOf(q.detail.reach, { reversible: q.detail.reversible });
-  return { risk: `${q.detail.plain ?? q.detail.reach} · ${said}`, ...(said === RISK ? { risky: true } : {}) };
+  return { risk: `${plain ?? q.detail.reach} · ${said}`, ...(said === RISK ? { risky: true } : {}) };
 };
 
 /** The words of the card's own row: the line while the card has it, else what you left there. */
@@ -258,20 +260,20 @@ const moreOf = (f: FrameInput): string => {
  *  `goes:` and `kept:`. Under either, what the supervisor would have answered on a repo in shadow: a second opinion,
  *  quiet, and the answer that happens is still the one the user is about to give. The shadow is pinned rather than
  *  scrolled: under the command at every scroll. */
-/** **What follows the call**: the CLI's own words, quoted and named as the CLI's, then the reach where the plain line took
- *  its pinned place. Both come after the command and the change, so no description pushes what runs out of sight; a card
- *  the daemon sent neither draws as it did. */
-const afterRows = (d: NonNullable<Question['detail']>, room: number): readonly (readonly Cell[])[] => [
-  ...(d.said === undefined ? [] : about(`${d.said.by} says: “${d.said.text}”`, { room, ink: 'overlay1' })),
-  ...(d.plain === undefined ? [] : about(`Reaches: ${d.reach}`, { room, ink: 'overlay1' })),
+/** **What follows the call** (`card-effects.ts cardWords`): the CLI's own words, quoted and named as the CLI's, then the
+ *  reach where the plain line took its pinned place. Both come after the command and the change, so no description pushes
+ *  what runs out of sight; a card the daemon sent neither draws as it did. */
+const afterRows = ({ cardWords: w, detail: d }: Question, room: number): readonly (readonly Cell[])[] => [
+  ...(w?.said === undefined ? [] : about(`${w.said.by} says: “${w.said.text}”`, { room, ink: 'overlay1' })),
+  ...(w?.plain === undefined || d === undefined ? [] : about(`Reaches: ${d.reach}`, { room, ink: 'overlay1' })),
 ];
 
 const aboutOf = (q: Question, room: number, o: { readonly whole: boolean }): { readonly about: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[] } => {
   const shadow = q.shadow === undefined ? [] : about(q.shadow, { room, ink: 'overlay1' }), change = changeOf(q.input, room, o);
   // Who asks, above what is asked, where a line of yours waits that the card is not from.
   const asker = q.cliOwn === true ? about(CLI_OWN_ASKS, { room, ink: 'overlay1' }) : [];
-  if (q.detail !== undefined) return { about: [...asker, ...about(q.detail.run, { room }), ...change, ...afterRows(q.detail, room)], under: [...(q.detail.why === undefined ? [] : about(q.detail.why, { room, ink: 'overlay1' })), ...shadow] };
-  return { about: [...asker, ...(oneSentence(q.text, room) ? [] : about(q.text, { room })), ...change], under: shadow };
+  if (q.detail !== undefined) return { about: [...asker, ...about(q.detail.run, { room }), ...change, ...afterRows(q, room)], under: [...(q.detail.why === undefined ? [] : about(q.detail.why, { room, ink: 'overlay1' })), ...shadow] };
+  return { about: [...asker, ...(pinned(q, room) ? [] : about(q.text, { room })), ...change, ...afterRows(q, room)], under: shadow };
 };
 
 /** **The change itself, on the card that asks leave for it** (the walk, 2026-12-08: manual mode asked "change
@@ -292,7 +294,10 @@ const seenLine = (text: string): string => seenText(`${text}\n`).slice(0, -1);
 
 /** The sentence over a card's options: the reference CLI's for a permission, the card's own text when that is one
  *  sentence, and none when the text is the thing asked about — a question drawn twice is a question asked twice. */
-const sentenceOf = (q: Question, room: number): string | null => (q.detail !== undefined ? PROCEED : oneSentence(q.text, room) ? q.text : null);
+const sentenceOf = (q: Question, room: number): string | null => (q.detail !== undefined ? PROCEED : pinned(q, room) ? q.text : null);
+/** A question short enough to stand pinned over its answers; one the CLI describes is not, so its call stands before the
+ *  CLI's words (`afterRows`). */
+const pinned = (q: Question, room: number): boolean => q.cardWords?.said === undefined && oneSentence(q.text, room);
 const oneSentence = (text: string, room: number): boolean => !text.includes('\n') && sentence(text, { room: room - GUTTER, kind: 'question' }).length <= SENTENCE_ROWS;
 /** The most rows a question stands on pinned over its answers; a longer one is read as a plan is, scrolled. */
 const SENTENCE_ROWS = 3;
