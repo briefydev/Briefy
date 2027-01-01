@@ -1,6 +1,7 @@
 // The wording every surface shares. Small on purpose: a rule about English, not about a screen.
 import { localTryAgain } from './time.js';
 import { REVIEW } from './budgets.js';
+import { shownOf } from './fit.js';
 
 /** The lines of a text that say something. A blank row is not a line anyone reads, and two surfaces that count
  *  lines — what a repo's git output amounts to, what a reply costs the reader — must not disagree about it. */
@@ -360,3 +361,13 @@ export const notesSaid = (e: { readonly findings: readonly Marked[]; readonly fo
 };
 /** …on a take, with the one way back that holds today: `^Z`, while the merge is the newest thing done. */
 export const unaskedTaken = (findings: readonly Marked[], taskId: string): string => { const said = unaskedSaid(findings, taskId); return said === '' ? '' : `${said} · ^Z takes the merge back while it is the newest thing done`; };
+
+/** A finished row from before a start, said on the row (`harness/disposition.ts resumeFinished`): never taken by itself. */
+export const finishedBefore = (id: string): string => `finished earlier, and full-auto does not take it on its own — /merge ${id} lands it, /diff ${id} reads it`;
+/** How many rows the one line of news for all of them names. */
+const FINISHED_NAMED = 10;
+/** …and the one line of news for all of them. */
+export const finishedBeforeNews = (ids: readonly string[]): string => {
+  const one = ids.length === 1, cut = ids.length > FINISHED_NAMED ? ` ${shownOf({ shown: FINISHED_NAMED, total: ids.length, unit: 'tasks', more: 'the board lists them all' })}` : '';
+  return `${String(ids.length)} finished ${one ? 'task' : 'tasks'} from earlier ${one ? 'is' : 'are'} not taken on ${one ? 'its' : 'their'} own · #${ids.slice(0, FINISHED_NAMED).join(', #')}${cut} — /merge N lands one`;
+};

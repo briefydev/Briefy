@@ -21,21 +21,23 @@ import { remotesOf } from '../workers/repo-origin.js';
 import { createRaces, raceOf } from './race.js';
 import type { Profile } from './modes.js';
 import { findingsOf } from './findings.js';
-import { fixedIn, fixesIn, NOT_CONTINUED, REVIEW_FEEDBACK } from './fix-line.js';
+import { fixedIn, NOT_CONTINUED, REVIEW_FEEDBACK } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
 import { blockingIn, blockingOf, mustFixLine, openSaid } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
 import { heldMerge, unaskedTaken } from '../core/words.js';
+import { sayFinishedLeft } from '../memory/finished-before.js'; import { whileDeciding } from '../memory/deciding.js';
 import { landingOf } from './lands-on.js';
 import { heldWorkId, workOf, type Work } from './landed.js';
+import { hands } from './board-list.js';
 import { tipOf } from '../workers/branch-history.js';
 import { isFrom } from '../memory/work-origin.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
 import { unreadSaid } from './reviewed.js';
-import { cutHeldSaid, dialStill, roundOf, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
+import { cutHeldSaid, dialStill, dispositionReview, onItsWay, roundOf, roundOver, retryOver, type AutoMerge, type Reviewed } from './merge-wait.js';
 import { removedHolds } from '../memory/removed.js';
 import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
@@ -123,22 +125,8 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 
-/** What a review says of a task, as the disposition reads it. */
-type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined; readonly seq?: number };
-/** Acceptance authorizes disposition; it supplies no new reviewer evidence. */
-const dispositionReview = (e: Stamped): Reviewed | undefined => e.type === 'task.review-accepted' ? { ...e, blockers: 0, blocking: 0, fixTaskId: '' } : e.type === 'task.reviewed' ? e : undefined;
 type Conflict = Extract<Stamped, { readonly type: 'merge.conflicted' }>;
-/** How many of the newest reviews a restart reads back: a day's worth of tasks on a busy repo. */
-const RESUME_READ = 200;
 
-/** **What a lost run left where nothing will pick it up** (`resumeFinished`): each task's newest review, of work still done,
- *  clear of blockers, past its round (`merge-wait.ts roundOver`) or back from its session, with no PR (`hasPr` true where one is kept or the store cannot say). */
-export const unfinishedOf = (reviews: readonly Stamped[], rows: readonly TaskRow[], hasPr: (taskId: string) => boolean): readonly Reviewed[] => {
-  const newest = new Map<string, Reviewed>();
-  for (const e of reviews) { const review = dispositionReview(e); if (review !== undefined) newest.set(review.taskId, review); }
-  const done = [...newest.values()].filter((e) => rows.find((r) => r.id === e.taskId)?.state === 'done').map((e) => roundOf(e, (id) => fixesIn(rows, id)));
-  return done.filter((e) => (blockingOf(e) === 0 || e.inSession === true || roundOver((id) => rows.find((r) => r.id === id), e)) && !hasPr(e.taskId));
-};
 
 export type DispositionOptions = {
   readonly store: Store;
@@ -298,15 +286,18 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     return work !== null && landing?.ok === true && (await queueOf({ git, store: o.store }, o.cwd, work, landing.value)).ref !== null;
   };
   /** The merge — or the PR, on a repo that publishes. It enforces its own mechanics — a dirty checkout, a conflict — and
-   *  a refusal or a throw there is a hold with the mechanic's own words on the row, never a crash and never a silent nothing. */
-  const taken = async (taskId: string, note?: string): Promise<void> => {
-    if (await unchangedConflict(taskId) || taskIn(o.store, taskId)?.state === 'merged') return;
+   *  a refusal or a throw there is a hold with the mechanic's own words on the row, never a crash and never a silent nothing.
+   *  True where the merge refused in words: full-auto still means to take it. */
+  const taken = async (taskId: string, note?: string): Promise<boolean> => {
+    if (taskIn(o.store, taskId)?.state === 'merged') return false;
+    if (await unchangedConflict(taskId)) return true;
     // The user took it off the board: said once on its row alone, since it is no news to them.
     const removed = removedHolds(o.store, taskId);
-    if (removed !== null) { heldOnce(taskId, removed, 'shadow-held'); return; }
-    if (cutHeldSaid(o.store, taskId, heldOnce)) return;
+    if (removed !== null) { heldOnce(taskId, removed, 'shadow-held'); return false; }
+    if (cutHeldSaid(o.store, taskId, heldOnce)) return false;
     const merged = await tryCatch(() => merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) })), refused = merged.ok ? merged.value : err(merged.error.message);
     if (!refused.ok) held(taskId, refused.error);
+    return merged.ok && !refused.ok;
   };
   /** Every unattended take your unsaved changes held — a task, a race's winner, a goal — is made again once they change. */
   const clean = watchClean(() => git(o.cwd, ['status', '--porcelain']));
@@ -322,19 +313,25 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     else if (o.shadowed?.() === true && row.goalId === null && blockingOf(e) === 0) say(e.taskId, `not taken — ${heldInShadow(e.taskId)}`, 'shadow-held');
     else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id), e)) standReviewed(row);
   };
-  const decideOnce = async (e: Reviewed): Promise<void> => {
+  const decideOnce = async (e: Reviewed): Promise<boolean> => {
     // Stopped work is taken by nothing: its row says why it stopped, and a review that ends after that changes nothing.
     const row = taskIn(o.store, e.taskId), decided = row?.state === 'merged' || (row?.stopReason ?? '') !== '' ? null : await verdictFor(roundOf(e, fixesHere));
-    if (decided === null || deciding.get(e.taskId)?.on !== e) return;
-    if (!decided.verdict.take) notTaken(decided.row, decided.verdict, roundOf(e, fixesHere)); else await taken(e.taskId, decided.verdict.note);
+    if (decided === null || deciding.get(e.taskId)?.on !== e) return false;
+    if (decided.verdict.take) return taken(e.taskId, decided.verdict.note);
+    notTaken(decided.row, decided.verdict, roundOf(e, fixesHere));
+    return false;
   };
   /** One decision per task at a time, on the row the one before left: the newest verdict's alone, nothing for merged work. */
   const deciding = new Map<string, { readonly on: Reviewed; readonly end: Promise<void> }>();
-  const decide = (e: Reviewed): Promise<void> => {
+  const decideOnly = (e: Reviewed): Promise<boolean> => {
     const next = holding(o, [e.taskId], () => (deciding.get(e.taskId)?.end ?? Promise.resolve()).then(() => decideOnce(e)));
-    deciding.set(e.taskId, { on: e, end: next.catch(() => undefined) });
+    deciding.set(e.taskId, { on: e, end: next.then(() => undefined, () => undefined) });
     return next;
   };
+  /** Marked on its row while full-auto means to take the work and has not yet (`whileDeciding`): opened only under
+   *  full-auto, and never by a start's own decision. */
+  const decideAs = (how: { readonly open: () => boolean }) => (e: Reviewed): Promise<void> => whileDeciding(o.store, e.taskId, () => decideOnly(e), { open: how.open(), still: () => deciding.get(e.taskId)?.on === e });
+  const decide = decideAs({ open: () => o.profile() === 'full-auto' }), resumed = decideAs({ open: () => false });
   /** A hold from a throw is still a hold: it obeys the same narration rule, and it cannot throw again from inside a
    *  rejection handler and take the daemon with it (R20 review). */
   const heldOnThrow = (e: Reviewed) => (error: unknown): void => {
@@ -343,25 +340,27 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       held(e.taskId, error instanceof Error ? error.message : String(error));
     });
   };
-  /** **A restart loses nothing finished**: a review is an event nothing reads twice, so at start
-   *  the newest review of each task `unfinishedOf` picks decides it once more. An unchanged conflict waits on its first
-   *  refusal's fix; a PR the lost run half made is adopted by its branch, not opened twice (`pr-open.ts`). */
+  /** **A restart takes up only what full-auto meant to take and had not**, each as its live decision would be now; a PR
+   *  half made is adopted by its branch (`pr-open.ts`). Other finished work is said once, never taken (`finished-before.ts`). */
   const resumeFinished = (): void => {
+    const open = o.repo === undefined ? [] : valuesOf(o.store.takeDeciding(o.repo));
     if (o.repo === undefined || o.profile() !== 'full-auto') return;
-    for (const e of unfinishedOf(storedReviews(), taskRows(o.store), hasPr)) void (e.inSession === true ? again(e.taskId) : decide(e)).catch(heldOnThrow(e));
+    // Each decided as its live decision would be: a task stopped, merged or held since is decided so again.
+    for (const e of open.flatMap((id) => newestReview(id) ?? [])) void (e.inSession === true ? again(e.taskId, resumed) : resumed(e)).catch(heldOnThrow(e));
+    sayFinishedLeft(o, { repo: o.repo, waits: (id, board) => open.includes(id) || waits(id, board) });
   };
   /** A PR kept for the task, or a store that cannot say: its watch lands the work and answers its fixes (`pr-fix.ts`). */
   const hasPr = (id: string): boolean => { const pr = o.store.prOf(id); return !pr.ok || pr.value !== null; };
-  const again = (taskId: string): Promise<void> => decidedAgain({ store: o.store, cwd: o.cwd, ours, newest: newestReview, decide: (r) => decide(r).catch(heldOnThrow(r)) }, taskId);
-  /** A task's newest stored review, in the window `resumeFinished` reads. */
+  const waits = (id: string, board: Pick<Store, 'tasks' | 'task'>): boolean => hasPr(id) || onItsWay(board, id);
+  const again = (taskId: string, d: (r: Reviewed) => Promise<void> = decide): Promise<void> => decidedAgain({ store: o.store, cwd: o.cwd, ours, newest: newestReview, decide: (r) => d(r).catch(heldOnThrow(r)) }, taskId);
+  /** A task's newest stored review, however long ago. */
   const newestReview = (taskId: string): Reviewed | undefined => {
-    const e = storedReviews().map(dispositionReview).findLast((review) => review?.taskId === taskId);
+    const e = valuesOf(o.store.events(taskId, 1, ['task.reviewed', 'task.review-accepted'])).map(dispositionReview).at(-1);
     return e === undefined ? undefined : roundOf(e, fixesHere); // of the one picked: it lists the whole board
   };
   const fixesHere = (id: string): readonly TaskRow[] => fixesOf(o.store, id);
-  const storedReviews = (): readonly Stamped[] => valuesOf(o.store.recent(['task.reviewed', 'task.review-accepted'], RESUME_READ, o.repo));
   /** **A goal's task reviewed before this daemon started is read back, never held for it**: its newest stored review
-   *  decides it once more, in the window `resumeFinished` reads for a lone task. */
+   *  decides it once more, as the live run would have. */
   const goalTaskVerdict = async (taskId: string): Promise<Verdict | undefined> => {
     const newest = wouldTake.has(taskId) ? undefined : newestReview(taskId);
     if (newest !== undefined) await verdictFor(newest);
@@ -429,6 +428,9 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     const review = dispositionReview(e);
     if (review !== undefined) void decide(review).catch(heldOnThrow(review));
   });
+  // The dial in force turned to full-auto (the asked dial, or shadow let go): what finished earlier is said, never taken,
+  // less any row a decision or a merge holds in Briefy's hands now.
+  const turned = o.bus.subscribe((e) => { if ((e.type === 'profile.changed' || e.type === 'shadow.changed') && o.profile() === 'full-auto' && o.repo !== undefined) sayFinishedLeft(o, { repo: o.repo, waits: (id, board) => hands.has(id) || waits(id, board) }); });
   resumeFinished();
-  return { stop: () => { unsubscribe(); clean.stop(); goals.stop(); stuck.stop(); races.stop(); } };
+  return { stop: () => { unsubscribe(); turned(); clean.stop(); goals.stop(); stuck.stop(); races.stop(); } };
 };

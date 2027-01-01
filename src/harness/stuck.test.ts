@@ -59,9 +59,10 @@ describe('finished work nothing took or spoke of', () => {
     expect(await saidAtTen(s)).toEqual([stuckLine(s.id, 10, { origin: true })]);
   });
 
-  it('is not said when the loop took it or spoke of it', async () => {
+  // Said once quietly on its row (`shadow-held`, as the restart's "finished earlier" is): the road is closed, not stuck.
+  it.each([{ kind: 'pr', detail: 'opened PR #3' }, { kind: 'shadow-held', detail: 'finished earlier, and full-auto does not take it on its own' }] as const)('is not said when the loop took it or spoke of it ($kind)', async ({ kind, detail }) => {
     const s = stand();
-    s.h.bus.emit({ type: 'task.alert', taskId: s.id, kind: 'pr', detail: 'opened PR #3' });
+    s.h.bus.emit({ type: 'task.alert', taskId: s.id, kind, detail });
     await silentAt(s, 11);
   });
 

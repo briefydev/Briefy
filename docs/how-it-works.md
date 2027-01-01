@@ -127,6 +127,14 @@ it conflicted on, a restart on full-auto neither merges the task again nor adds 
 It is tried again once either tip moves, the task is set to land on another branch, or that conflict's fix lands on
 the branch the task lands on, even with both tips where they were.
 
+After a restart on full-auto, Briefy takes up only the work it meant to take and had not yet. A take that the restart
+cut short is tried once more, at that start only. A take that the merge refused in words, such as uncommitted changes
+in your checkout or a conflict, is tried again, a conflict as described above. Other finished work is not taken on its
+own. Once its review is over and nothing is on its way for it, its row says once `finished earlier, and full-auto
+does not take it on its own — /merge 4 lands it, /diff 4 reads it`, and one line of news names every such task.
+Turning the dial to full-auto while Briefy runs does the same. A row that already says why it was not taken keeps its
+own line.
+
 Before you merge, the merge card says the same when the task's branch would conflict with the branch it lands on, as
 your checkout has it: `it conflicts with main in src/slugify.js · /merge 1 files a task that brings main into it and
 keeps both sides`, or the rebase or `git merge` that is yours where that is what the merge would leave you. Briefy works
