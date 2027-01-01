@@ -191,10 +191,15 @@ const answerOf = (store: Store, id: string, wrote: string, answer: 'notes' | 'fi
 /** Bounded jobs return their JSON to the waiting caller, which alone files the combined verdict. */
 export const shortReview = (row: Pick<TaskRow, 'brief'>): boolean => isShortReview(row.brief);
 
+/** What an ending refuses, if it is one: a check that found no change to review refused nothing. */
+const refusalIn = (event: Extract<Stamped, { readonly type: 'task.failed' | 'task.paused' }>): string | null => {
+  if (event.type === 'task.failed') return event.noChanges === true ? null : event.message;
+  return reviewerRefusal(event.taskId, event.why);
+};
 /** Full sessions publish their refusal on the reviewed row; bounded jobs return it to their waiting caller. */
 export const refusedReview = (store: Store, event: Stamped): { readonly of: string; readonly id: string; readonly why: string } | null => {
   if (event.type !== 'task.failed' && event.type !== 'task.paused') return null;
-  const why = event.type === 'task.failed' ? event.message : reviewerRefusal(event.taskId, event.why);
+  const why = refusalIn(event);
   if (why === null) return null;
   const row = taskIn(store, event.taskId);
   if (row?.reviewOf === undefined || row.reviewOf === null || asMode(row.mode) !== 'review' || shortReview(row)) return null;

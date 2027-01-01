@@ -4,6 +4,8 @@ import { emptyReport } from '../workers/report.js';
 import { resumeControls } from './reopen.js';
 import { taskIn } from '../memory/store.js';
 import { requestTaskStop } from './task-stop.js';
+import { fileReviewTask } from './review-session.js';
+import * as branchDiff from './branch-diff.js';
 import { fakeDone } from './completion-fixture.js';
 // A resume taken (row 41, 2026-10-01). `/resume N` wrote nothing on the row until a worker started — a slot, a compile
 // and a boot later — so the board, every client and the one wait `briefy say --wait` and `briefy mcp` share read the
@@ -647,6 +649,74 @@ describe('the chat’s card on a task the user stopped', () => {
       expect(await b.tasks.resume(fix, 'also read the tests', undefined, true)).toEqual(err(`task #${fix} cannot start: where it was to start from was not kept, and cut from main it would not hold what it fixes`));
       expect(seen.filter((e) => (e.type === 'task.told' || e.type === 'task.resumed') && e.taskId === fix)).toEqual([]);
     } finally { await b.stop(); }
+  });
+
+  // A filed review whose start is under way refuses a second resume, asked before the words are kept: a user who reads
+  // the refusal and types them again must not leave them on the task twice. A `/pause` put on it meanwhile would refuse
+  // that start, so there the resume queues it again, keeps the words once, and the start goes on. One paused before any
+  // start is checked for changes as it was filed, goal or no goal.
+  const filedReview = async (): Promise<{ readonly b: Booted; readonly seen: readonly Stamped[]; readonly job: string; readonly diff: PromiseWithResolvers<Awaited<ReturnType<typeof branchDiff.reviewChanges>>>; readonly runs: () => readonly string[] }> => {
+    const { b, seen } = await observe(quietWorker());
+    const diff = Promise.withResolvers<Awaited<ReturnType<typeof branchDiff.reviewChanges>>>();
+    vi.spyOn(branchDiff, 'reviewChanges').mockReturnValue(diff.promise);
+    if (!b.runner) throw new Error('no runner');
+    const run = vi.spyOn(b.runner, 'run').mockReturnValue(new Promise(() => undefined));
+    const target = b.store.addTask('blocked handoff', 'implement');
+    if (!target.ok) throw target.error;
+    // A base and a head the preflight can read its saved range from (`review-size.ts savedRange`).
+    expect(fakeDone(b.store, target.value, { branch: 'handoff', base: 'abc123' }).ok).toBe(true);
+    const of = taskIn(b.store, target.value);
+    if (of === undefined) throw new Error('no reviewed task');
+    const job = fileReviewTask({ store: b.store, bus: b.bus, start: () => undefined }, 'Review the handoff', 'review', { of, from: 'handoff', inputState: { head: 'empty-head' }, persist: true });
+    if (!job.ok) throw new Error(job.error);
+    return { b, seen, job: job.value, diff, runs: () => run.mock.calls.map((call) => call[0]) };
+  };
+  const checking = (job: string): string => `task #${job} is checking changes before restarting from handoff`;
+  // A preflight still waiting on its diff would hold the stop's drain: every test settles it before stopping.
+  const over = (diff: { readonly resolve: (read: Result<never, string>) => void }): void => { diff.resolve(err('the test is over')); };
+  const endingsOf = (seen: readonly Stamped[], ids: readonly string[]): readonly unknown[] =>
+    seen.flatMap((e) => (e.type === 'task.unreviewed' && ids.includes(e.taskId) ? [[e.type, e.taskId, e.why]] : e.type === 'task.failed' && ids.includes(e.taskId) ? [[e.type, e.taskId, e.noChanges]] : []));
+
+  it.each([false, true])('of a filed review already starting answers what is true (paused meanwhile: %s)', async (pausedMeanwhile) => {
+    const { b, seen, job, diff, runs } = await filedReview();
+    try {
+      // Queued as it was filed, with no goal: `/resume` takes it to the review loop, whose preflight then holds the diff.
+      const first = await b.tasks.resume(job, '', undefined, true);
+      expect(first.ok && first.value.startsWith(checking(job))).toBe(true);
+      if (pausedMeanwhile) expect(b.runner?.pause(job)).toMatchObject({ ok: true });
+      const again = await b.tasks.resume(job, 'also read the tests', undefined, true);
+      const told = seen.filter((e) => e.type === 'task.told' && e.taskId === job);
+      if (!pausedMeanwhile) {
+        expect([again, told]).toEqual([err(`task #${job} is already starting as it was filed`), []]);
+        return;
+      }
+      expect(again.ok && again.value.startsWith(`task #${job} is already starting as it was filed`)).toBe(true);
+      expect([told.length, taskIn(b.store, job)?.state]).toEqual([1, 'queued']);
+      diff.resolve(ok([{ file: 'README.md', added: 1, removed: 0 }]));
+      await vi.waitFor(() => { expect(runs()).toEqual([job]); });
+    } finally { over(diff); vi.restoreAllMocks(); await b.stop(); }
+  });
+
+  // Paused before any start, then resumed: the preflight finds no change, and the row and its reviewed task end.
+  it.each([
+    { what: 'a base git does not have, so git gives no reason and that task gets no word', real: false, endings: (job: string) => [['task.failed', job, true]] },
+    { what: 'a real branch standing where it started, so that task is said unchanged first', real: true, endings: (job: string, of: string) => [['task.unreviewed', of, 'unchanged'], ['task.failed', job, true]] },
+  ])('of a filed review paused before any start, checks for changes as it was filed and ends with none: $what', async ({ real, endings }) => {
+    const { b, seen, job, diff, runs } = await filedReview();
+    try {
+      const of = taskIn(b.store, job)?.reviewOf ?? '';
+      if (real) {
+        gitSync(b.repo, ['branch', 'handoff']);
+        expect(b.store.updateTask(of, { base: gitSync(b.repo, ['rev-parse', 'HEAD']) }).ok).toBe(true);
+      }
+      expect(b.runner?.pause(job)).toMatchObject({ ok: true });
+      expect(taskIn(b.store, job)?.state).toBe('paused');
+      const resumed = await b.tasks.resume(job, '', undefined, true);
+      expect(resumed.ok && resumed.value.startsWith(checking(job))).toBe(true);
+      diff.resolve(ok([]));
+      await vi.waitFor(() => { expect(taskIn(b.store, job)).toMatchObject({ state: 'failed', summary: 'review: none · no changes to review' }); });
+      expect([runs(), endingsOf(seen, [job, of])]).toEqual([[], endings(job, of)]);
+    } finally { over(diff); vi.restoreAllMocks(); await b.stop(); }
   });
 
   it('is not raised while its run still goes, and the resume says so', async () => {

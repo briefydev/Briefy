@@ -89,7 +89,7 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
   const close = o.bus.subscribe((e) => {
     if (e.type === 'task.reviewed') carded(e.taskId, { by: e.adapter, findings: e.findings, blocking: blockingOf(e), found: e.found, unread: e.unread });
     else if (e.type === 'task.unreviewed') carded(e.taskId, { none: unread(e.why, o.rowOf(e.taskId)?.brief ?? ''), wanted: isUnknown(e.why) || WANTED[e.why] });
-    else if (e.type === 'task.failed') carded(o.rowOf(e.taskId)?.reviewOf ?? '', { none: `the review did not finish: ${e.message}`, wanted: true });
+    else if (e.type === 'task.failed' && e.noChanges !== true) carded(o.rowOf(e.taskId)?.reviewOf ?? '', { none: `the review did not finish: ${e.message}`, wanted: true });
   });
   return { done, card, close };
 };
