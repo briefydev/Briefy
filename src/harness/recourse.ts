@@ -26,7 +26,7 @@ type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge'
 export type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'> & { readonly lease?: Pick<Progress['lease'], 'open'> | undefined };
 /** What a prompt adds where the dial would have settled it, and this worker's is not the dial's to settle. */
 const whyAsked = (o: Pick<Deps, 'nobodyAsked'>, p: Pick<Task, 'lease'>): string => (o.nobodyAsked?.() === true && !o.nobodyAsked(p.lease) ? `\n${NOT_DIALLED_HERE}` : '');
-import { claimedBy, refusedBy, verifierPrompt, withRefused, type Check, type Verification } from './verify.js';
+import { claimedBy, OWN_REFUSED, ownRefused, refusedBy, verifierPrompt, withRefused, type Check, type Verification } from './verify.js';
 import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED } from '../core/words.js';
 import { lateAlone } from './verify-scope.js';
 
@@ -248,17 +248,17 @@ const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]
  *  check. Only its empty branch left, a no-change report waits on the person too. One the task was filed to turn green is not asked about: it is the worker's
  *  (`base-red.ts`). */
 const answered = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonly at: Round; readonly l: Refusals }): Promise<Next> => {
-  const reds = refused.v.checks.filter((c) => !c.ok);
-  const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, reds.filter((c) => !lateAlone(c)));
+  const reds = refused.v.checks.filter((c) => !c.ok), spoken = new Set(reds.flatMap((c) => (c.name === OWN_REFUSED ? (c.speaksFor ?? []) : []))), own = (refused.v.own ?? []).filter((c) => !c.ok && spoken.has(c.name));
+  const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, [...reds.filter((c) => c.name !== OWN_REFUSED), ...own].filter((c) => !lateAlone(c)));
   const { red, unasked } = await setApart(o, p, l, before.red);
   if (red.length === 0) return judged(o, p, refused, at);
-  const apart = new Set(red.map((r) => r.name)), tests = red.reduce((n, r) => n + r.tests, 0);
-  const cut = reds.filter((c) => apart.has(c.name) && c.timedOut === true).map((c) => c.name);
+  const apart = new Set(red.map((r) => r.name)), tests = red.reduce((n, r) => n + r.tests, 0), ownLeft = (c: Check): readonly Check[] => own.filter((o) => c.speaksFor?.includes(o.name) === true && !apart.has(o.name)), allApart = (c: Check): boolean => c.name === OWN_REFUSED && c.speaksFor?.every((n) => apart.has(n)) === true;
+  const cut = [...reds, ...own].filter((c) => apart.has(c.name) && c.timedOut === true).map((c) => c.name);
   const why = `${[...apart].join(', ')} failed the same way before this task began${cut.length === 0 ? '' : `; ${cut.join(', ')} stopped at its time limit, so not all of it ran`}${unasked}`;
   // Counted as before only where they are counted and ran to their end; else it is said as taken over a red check.
   const pass = red.every((r) => r.tests > 0) && cut.length === 0 ? { onBase: { tests, branch: before.branch } } : {};
-  if (reds.every((c) => apart.has(c.name))) return acted(o, p, refused, { kind: 'accept', why, by: 'verifier', ...pass });
-  const left = { ...refused, v: { ...refused.v, checks: refused.v.checks.filter((c) => !apart.has(c.name)) } };
+  if (reds.every((c) => apart.has(c.name) || allApart(c))) return acted(o, p, refused, { kind: 'accept', why, by: 'verifier', ...pass });
+  const left = { ...refused, v: { ...refused.v, checks: refused.v.checks.filter((c) => !apart.has(c.name) && !allApart(c)).map((c) => (c.name === OWN_REFUSED && c.speaksFor !== undefined ? { ...c, ...ownRefused(ownLeft(c))[0] } : c)) } };
   const held = heldUnchanged(o, p, { all: refused, left, red: why });
   if (held !== undefined) return held;
   o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${why} — not sent back to the worker` });
