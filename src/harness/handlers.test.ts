@@ -27,7 +27,7 @@ import { saidOnTheBus } from '../ui/client.js';
 import { OWN_WORK_HERE } from '../core/own-work.js';
 import { NOT_SEVERAL } from '../core/card-words.js';
 import { err, ok, valuesOf, type Result } from '../core/result.js';
-import { UNDO_TAIL } from './undo-door.js';
+import { UNDO_TAIL } from '../core/undo.js';
 import { holdSettings, settingIn } from '../core/setting.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { adapterOf, bootScripted, capabilityNamed, mustBoot, quietWorker, reportWith, type WorkerEvent } from '../evals/kit.js';

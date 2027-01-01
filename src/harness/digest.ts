@@ -21,15 +21,17 @@ type Ranked = { readonly cost: Cost; readonly line: string };
 
 type Sorted = { readonly days: Ranked[]; readonly ranked: Ranked[] };
 
-/** Which parks still wait on their lift, where the caller read it: a park not among them is said as past. */
-type Standing = { readonly now: number; readonly standing?: ReadonlySet<number> };
+/** Which parks still wait on their lift, where the caller read it: a park not among them is said as past. Which lines
+ *  `^Z` would still take back (`core/undo.ts stillUndoable`): one not among them is not marked. */
+type Standing = { readonly standing?: ReadonlySet<number>; readonly undoable?: ReadonlySet<number> };
 
 /** What one decision becomes at `now`: the hoisted day's park, or a line to be ranked. */
-const sortInto = (e: Stamped, into: Sorted, { now, standing }: Standing): void => {
+const sortInto = (e: Stamped, into: Sorted, { now, standing, undoable }: Standing & { readonly now: number }): void => {
   const asOf = dayParkAsOf(e, now), said = (standing === undefined || standing.has(e.seq) ? decisionLine(asOf) : parkOverLine(asOf)) ?? autoLine(e);
   if (said === null) return;
   const cost = costOf(e);
-  const one: Ranked = { cost, line: markUndo(said, cost) };
+  // A line taken back already, or older than `^Z` reads, keeps its rank by what it was and loses only the mark.
+  const one: Ranked = { cost, line: undoable === undefined || undoable.has(e.seq) ? markUndo(said, cost) : said };
   if (dayParkStands(e, now)) into.days.push(one);
   else into.ranked.push(one);
 };
@@ -44,9 +46,9 @@ const sortInto = (e: Stamped, into: Sorted, { now, standing }: Standing): void =
  *  into the ranking with everything else rather than being dropped. So does a day park older than a day at `now`,
  *  said as that day's (`park.ts` `dayParkAsOf`): the spend it named has left the day, so it is a decision that was
  *  taken, not the reason for anything now. */
-export const digestBody = (tail: readonly Stamped[], now = Date.now(), standing?: ReadonlySet<number>): readonly string[] => {
+export const digestBody = (tail: readonly Stamped[], now = Date.now(), o: Standing = {}): readonly string[] => {
   const into: Sorted = { days: [], ranked: [] };
-  for (const e of tail) sortInto(e, into, { now, ...(standing === undefined ? {} : { standing }) });
+  for (const e of tail) sortInto(e, into, { ...o, now });
   const today = into.days.at(-1);
   return [
     ...(today === undefined ? [] : [today.line]),
@@ -108,7 +110,7 @@ export const digestText = (store: Pick<Store, 'recent' | 'decidedCount' | 'parks
   const shown = o.shown ?? SHOWN, read = digestRead(store, repo, { shown, now });
   if (!read.ok) return `briefy's decisions could not be read (${read.error.message})`;
   const { tail, more, standing } = withStanding(store, repo, read.value, now);
-  const lines = [...digestBody(tail, now, standing), ...heldMore(more)];
+  const lines = [...digestBody(tail, now, { standing, undoable: read.value.undoable }), ...heldMore(more)];
   const earlier = tail.filter((e) => e.type === 'supervisor.decided' && e.outcome === 'parked' && !standing.has(e.seq)).length;
   const older = Math.max(0, read.value.decisions - tail.filter((e) => DECISION_LINES.has(e.type)).length - more);
   const decided = lines.length === 0

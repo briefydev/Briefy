@@ -342,19 +342,47 @@ const turnEdits = (newest: Edited, older: readonly Stamped[], sofar: ReadonlySet
   return edits;
 };
 
+/** How far back `^Z` reads: the newest this many events an undo could be about. */
+export const UNDO_TAIL = 200;
+/** The events an undo could be about; anything else is noise between them. */
+export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
+
+/** One walk of a tail, newest first, with what a newer event put back and every line's tasks read over it first. */
+type Walk = { readonly spent: Set<string>; readonly lines: Lines; readonly newestFirst: readonly Stamped[] };
+const walkOf = (tail: readonly Stamped[]): Walk => {
+  const spent = new Set<string>();
+  return { spent, lines: linesOf(tail, spent), newestFirst: [...tail].reverse() };
+};
+/** **The steps `^Z` meets, newest first**: each change nothing newer in the tail put back, with its place in the walk. A
+ *  step nothing can take back (`IRREVERSIBLE`) is met and ends the walk: `^Z` names it, nothing spends it, and pressed
+ *  again it names it again, so nothing older is ever reached. */
+function* stepsMet(w: Walk): Generator<{ readonly e: Stamped; readonly at: number }> {
+  for (const [at, e] of w.newestFirst.entries()) {
+    spends(e, w.spent);
+    if (!CHANGED.has(e.type) || isSpent(e, w.spent)) continue;
+    yield { e, at };
+    if (IRREVERSIBLE[e.type] !== undefined) return;
+  }
+}
+
+/** **What `^Z` would still take back in this tail**, by seq: each step it meets that has an inverse. Pressed again and
+ *  again, `^Z` takes them newest first; a step behind one it cannot take back, or older than the tail it reads, it never
+ *  reaches, and whatever put a step in the tail back is newer than the step, so in the tail too. */
+export const stillUndoable = (tail: readonly Stamped[]): ReadonlySet<number> => {
+  const w = walkOf(tail), seqs = new Set<number>();
+  for (const { e } of stepsMet(w)) if (inverseOf(e, w.lines) !== null) seqs.add(e.seq);
+  return seqs;
+};
+
 /** The last thing worth undoing, from the tail of the event log — newest first, so what put a thing back is met
  *  before the thing. */
 export const lastUndo = (tail: readonly Stamped[]): Undo => {
-  const spent = new Set<string>();
-  const lines = linesOf(tail, spent);
-  const newestFirst = [...tail].reverse();
-  for (const [at, e] of newestFirst.entries()) {
-    spends(e, spent);
-    if (!CHANGED.has(e.type) || isSpent(e, spent)) continue;
+  const w = walkOf(tail);
+  for (const { e, at } of stepsMet(w)) {
     const named = IRREVERSIBLE[e.type];
     if (named !== undefined) return { kind: 'none', says: named };
-    if (e.type === 'chat.edited') return turnInverse(turnEdits(e, newestFirst.slice(at + 1), spent, lines));
-    const inverse = inverseOf(e, lines);
+    if (e.type === 'chat.edited') return turnInverse(turnEdits(e, w.newestFirst.slice(at + 1), w.spent, w.lines));
+    const inverse = inverseOf(e, w.lines);
     if (inverse !== null) return inverse;
   }
   return { kind: 'none', says: 'nothing to undo' };
