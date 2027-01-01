@@ -5,7 +5,7 @@
 import { DAY_MS, WORKER } from '../core/budgets.js';
 import { goalWasDropped, type EventBus } from '../core/events.js';
 import { plural, taskWord } from '../core/words.js';
-import { filesNamed } from '../core/changes.js'; import { heldFiles } from '../workers/worktree.js';
+import { filesNamed } from '../core/changes.js'; import { heldFiles } from '../workers/worktree.js'; import { landingCopies } from '../workers/landing-copy.js';
 import { ownAnswer, type Asker } from './ask.js';
 import { WORK_OVER, taskRows, goalRows, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
 import { git, reclaim, type Reclaimed } from './results.js';
@@ -241,20 +241,19 @@ const checkoutLabel = (row: TaskRow | GoalRow): string => {
 };
 
 /** Read again when showing and when deleting: a card may outlive a /resume or a checkout replaced meanwhile. */
-const currentCheckout = (store: Store, kept: KeptCheckout): { readonly id: string; readonly kind: 'task' | 'goal'; readonly worktree: string; readonly branch: string; readonly line: string; /** How it ended, in the word its row shows everywhere (`words.ts taskWord`). */ readonly word: string } | null => {
+const currentCheckout = (store: Store, kept: KeptCheckout): { readonly id: string; readonly kind: 'task' | 'goal'; readonly worktree: string; readonly branch: string; readonly landsOn: string; readonly line: string; /** How it ended, in the word its row shows everywhere (`words.ts taskWord`). */ readonly word: string } | null => {
   const row = orThrow<readonly (TaskRow | GoalRow)[]>(kept.kind === 'task' ? store.tasks() : store.goals()).find((r) => r.id === kept.id);
   if (row?.worktree !== kept.path) return null;
   if (!stillFinished(row)) return null;
-  const branch = row.branch ?? '';
   if (kept.path === '') throw new Error(`checkout ${kept.id} has no usable path`);
-  return { id: row.id, kind: kept.kind, worktree: kept.path, branch, line: checkoutLabel(row), word: taskWord(row) };
+  return { id: row.id, kind: kept.kind, worktree: kept.path, branch: row.branch ?? '', landsOn: 'landsOn' in row ? row.landsOn ?? '' : '', line: checkoutLabel(row), word: taskWord(row) };
 };
 
 const checkoutLine = async (store: Store, kept: KeptCheckout): Promise<string> => {
   const row = currentCheckout(store, kept);
   if (row === null) return '';
-  const held = orThrow(await heldFiles(kept.path));
-  return `${kept.kind} ${kept.kind === 'task' ? '#' : ''}${kept.id} (${row.word}): ${row.line} — ${plural(held.length, 'file')} uncommitted: ${filesNamed(held, NAMED_PATHS)} (${kept.path})`;
+  const held = orThrow(await heldFiles(kept.path)), copies = row.landsOn === '' ? [] : await landingCopies(kept.path, row.landsOn, held.slice(0, NAMED_PATHS));
+  return `${kept.kind} ${kept.kind === 'task' ? '#' : ''}${kept.id} (${row.word}): ${row.line} — ${plural(held.length, 'file')} uncommitted: ${filesNamed(held, NAMED_PATHS)} (${kept.path})${copies.map((c) => `; ${c}`).join('')}`;
 };
 
 export const reclaimOnMerge = (store: Store, bus: EventBus, repo: string, { asker, running }: { readonly asker?: Asker; readonly running?: Running } = {}): { readonly stop: () => void } => {

@@ -700,14 +700,14 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     return text.split('\n').find((line) => line.startsWith(`${row}:`));
   };
 
-  it('shows only a short label for a finished task, its name where it has one and else the start of its brief', async () => {
+  it('shows only a short label for a finished task, its name where it has one and else the start of its brief, and what its landing branch holds of each named path', async () => {
     const r = await dirtyPair();
     r.store.updateTask(r.id, { name: '', brief: BRIEF });
-    r.store.updateTask(r.other.id, { name: `  Named\n\t ${LONG}`, brief: BRIEF });
+    r.store.updateTask(r.other.id, { name: `  Named\n\t ${LONG}`, brief: BRIEF, landsOn: 'main' });
     r.attach();
     const { text } = await r.nextCard();
     expect(labelOn(text, `task #${r.id} (done)`)).toBe(`task #${r.id} (done): Short ${SHOWN} — 1 file uncommitted: ${UNCOMMITTED} (${r.path})`);
-    expect(labelOn(text, `task #${r.other.id} (done)`)).toBe(`task #${r.other.id} (done): Named ${SHOWN} — 1 file uncommitted: ${UNCOMMITTED} (${r.other.path})`);
+    expect(labelOn(text, `task #${r.other.id} (done)`)).toBe(`task #${r.other.id} (done): Named ${SHOWN} — 1 file uncommitted: ${UNCOMMITTED} (${r.other.path}); ${UNCOMMITTED} is not on main`);
   });
 
   it('shows only a short label for a finished goal', async () => {
