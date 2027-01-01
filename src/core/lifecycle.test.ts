@@ -284,7 +284,7 @@ describe('the authoritative persisted lifecycles', () => {
         // Work no worker is on lands whatever its row ended as (`landed.ts AT_REST`).
         expect(saved.ok, `local merge result from ${before}`).toBe(['done', 'failed', 'paused', 'blocked', 'merged'].includes(before));
       }, from: ['done', 'failed', 'paused', 'blocked'], to: 'merged' },
-      closeRoom: { run: (id) => removeRow(context, id), from: ['queued', 'running', 'verifying', 'paused', 'blocked'], to: 'failed', metadata: ['done', 'failed', 'merged'] },
+      closeRoom: { run: (id) => removeRow(context, id), from: ['queued', 'running', 'verifying', 'paused', 'blocked'], to: 'failed', metadata: ['done', 'dropped', 'failed', 'merged'] },
       // The fixture is a daemon restart's pause, so it is interrupted work too.
       shortJobEnd: { run: (id) => { endLeftShortJobs({ ...store, tasks: () => ok([{ ...current(id), brief: 'kept\n\nThis is a short reviewer job. Read only the supplied evidence.' }]) }, bus); }, from: [...active, 'paused', 'blocked'], to: 'failed', summary: pausedOutcome(BY_A_RESTART) },
       openRoom: { run: (id) => roomOpened(context, { taskId: id, lease, row: current(id), cli }), from: ['queued'], to: 'running' },
