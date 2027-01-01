@@ -46,27 +46,25 @@ describe('relay mapping', () => {
 
   // The order the terminal and a phone draw: the plain line first, the CLI's own words after the command.
   describe('a card that says what its call does', () => {
-    const asked = { questionId: 'q4', text: 'run: rm -rf dist', options: ['allow', 'deny'], consequences: { allow: 'dist is gone' } };
-    const words = { plain: 'Delete the build folder', said: { by: 'the agent', text: 'clearing *old* <@U1> output' } };
-    const doors = `allow — dist is gone`;
+    const asked = { questionId: 'q4', text: 'run: rm *.log *.tmp', options: ['allow', 'deny'], consequences: { allow: 'the logs are gone' } };
+    const words = { plain: 'Delete the logs', said: { by: 'the agent', text: 'clearing *old* <@U1> output' } };
+    const costs = 'allow — the logs are gone', said = 'the agent says: “clearing *old* <@U1> output”';
 
-    it('reads the same from its event as from the open cards a door reads after it reconnects', () => {
+    // An open card carries its call's reach, which the event does not: the card reads the same from either.
+    it('reads the same from its event as from the open card a client reads after it reconnects', () => {
       const event = { type: 'question.asked' as const, seq: 1, at: 1, ...asked, cardWords: words };
-      expect(outbound(event)).toEqual(card({ ...asked, cardWords: words }));
+      const open = { ...asked, cardWords: words, detail: { who: 'w1', run: asked.text, reach: 'files and shell OUTSIDE the worktree', reversible: false } };
+      expect(outbound(event)).toEqual(card(open));
     });
 
-    it('leads with the plain line and puts the CLI’s words and the reach after the command', () => {
-      expect(card({ ...asked, cardWords: words }).text).toBe(`Delete the build folder\nrun: rm -rf dist\n${doors}\nthe agent says: “clearing *old* <@U1> output”`);
-      expect(card({ ...asked, cardWords: words, detail: { reach: 'worktree', reversible: true } }).text).toBe(`Delete the build folder · can be undone\nrun: rm -rf dist\n${doors}\nthe agent says: “clearing *old* <@U1> output”\nReaches: worktree`);
-    });
-
-    it('says the CLI’s words alone, with no reach, where there is no plain line', () => {
-      expect(card({ ...asked, cardWords: { said: words.said }, detail: { reach: 'worktree', reversible: true } }).text).toBe(`run: rm -rf dist\n${doors}\nthe agent says: “clearing *old* <@U1> output”`);
+    it('leads with the plain line and puts the CLI’s words after the command', () => {
+      expect(card({ ...asked, cardWords: words }).text).toBe(`Delete the logs\nrun: rm *.log *.tmp\n${costs}\n${said}`);
+      expect(card({ ...asked, cardWords: { said: words.said } }).text).toBe(`run: rm *.log *.tmp\n${costs}\n${said}`);
     });
 
     it('reads as before without those words, and adds nothing to a secret', () => {
-      expect(card({ ...asked, detail: { reach: 'worktree', reversible: true } }).text).toBe(`run: rm -rf dist\n${doors}`);
-      expect(card({ ...asked, options: ['skip'], consequences: {}, secret: true, cardWords: words }).text).toBe('run: rm -rf dist\na secret: answer it in Briefy, where it shows as dots — never type it here');
+      expect(card(asked).text).toBe(`run: rm *.log *.tmp\n${costs}`);
+      expect(card({ ...asked, options: ['skip'], consequences: {}, secret: true, cardWords: words }).text).toBe('run: rm *.log *.tmp\na secret: answer it in Briefy, where it shows as dots — never type it here');
     });
   });
 

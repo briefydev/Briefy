@@ -11,7 +11,6 @@ import { writtenLine } from '../memory/rules.js';
 import type { Client } from '../ui/client.js';
 import { repoCalled } from '../ui/repo-name.js';
 import { clipWords } from '../ui/paint/lay.js';
-import { riskOf } from '../ui/forms.js';
 import { faultOf } from '../harness/fault.js';
 import { HEADLINE_CHARS, headlineOf } from '../workers/report.js';
 
@@ -26,18 +25,14 @@ const withCosts = (text: string, costs: Readonly<Record<string, string>> | undef
   return lines.length === 0 ? text : [text, ...lines].join('\n');
 };
 
-/** A card's plain line and the CLI's own words (`card-effects.ts cardWords`), already as shown (`seen-card.ts`); and, on a
- *  worker's card, what its call reaches. */
-type Framing = { readonly cardWords?: { readonly plain?: string | undefined; readonly said?: { readonly by: string; readonly text: string } | undefined } | undefined; readonly detail?: { readonly reach: string; readonly reversible: boolean } | undefined };
+/** A card's plain line and the CLI's own words (`card-effects.ts cardWords`), already as shown (`seen-card.ts`). */
+type Framing = { readonly cardWords?: { readonly plain?: string | undefined; readonly said?: { readonly by: string; readonly text: string } | undefined } | undefined };
 /** **The card in the order the terminal and a phone draw it** (`cockpit-modals.ts reachOf`, `phone-card.ts framed`): its
- *  plain line first, with the risk word where the call's reach is known, then the card, then what the CLI said and the
- *  reach, so nothing the CLI wrote stands before what runs. A card without those words reads as it did. */
-const framedIn = (text: string, { cardWords: w, detail: d }: Framing): string => {
-  if (w === undefined) return text;
-  const top = w.plain === undefined ? [] : [d === undefined ? w.plain : `${w.plain} · ${riskOf(d.reach, d)}`];
-  const said = w.said === undefined ? [] : [`${w.said.by} says: “${w.said.text}”`];
-  return [...top, text, ...said, ...(w.plain === undefined || d === undefined ? [] : [`Reaches: ${d.reach}`])].join('\n');
-};
+ *  plain line first, then the card, then what the CLI said, so nothing the CLI wrote stands before what runs. A call's
+ *  reach and risk word are left out: the event does not carry them, and the card reads the same from either source. A
+ *  card without those words reads as it did. */
+const framedIn = (text: string, { cardWords: w }: Framing): string =>
+  (w === undefined ? text : [...(w.plain === undefined ? [] : [w.plain]), text, ...(w.said === undefined ? [] : [`${w.said.by} says: “${w.said.text}”`])].join('\n'));
 
 const answersAt = (q: { readonly options: readonly string[]; readonly several?: true | undefined }, text: string, { ticks = false }: Place): Outbound =>
   q.several !== true ? { text, options: q.options } : ticks ? { text, options: q.options, several: true } : { text: `${text}\n${CARD_SENDS_ONE}`, options: q.options };

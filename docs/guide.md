@@ -241,7 +241,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   them together, with any words of your own. The phone's page, the side panel and `briefy say --wait` tick the same
   way. A button in Slack or Telegram sends one answer: the card says so there, and the agent is told others may hold too.
   A card in Slack or Telegram reads in the terminal's order: its plain line first, then the command and what each
-  answer costs, then the agent's own words about it, all as plain text.
+  answer costs, then the agent's own words about it.
 - **Done means your checks pass.** Briefy runs exactly the checks `.briefy.json` declares and guesses none from
   your project files; `/checks` shows them. `/checks ci` (or `/checks write`) has your agent read the CI, task runner
   and project files and declare what they run, each check in a form that only reports (`ruff check --no-fix`,
