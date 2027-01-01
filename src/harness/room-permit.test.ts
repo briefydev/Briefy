@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createBus, type Stamped } from '../core/events.js';
 import { createAsker, NO_CLIENT } from './ask.js';
 import { roomPermit } from './room-permit.js';
+import { initial, reduce } from '../ui/state.js';
 
 const READ = { tool: 'Read', input: { file_path: '/elsewhere/shot.jpg' }, what: 'Read /elsewhere/shot.jpg', blastRadius: 'outside the worktree', reversible: false };
 
@@ -28,6 +29,18 @@ describe('an agent’s permission dialog as a card', () => {
     asker.answer(card?.questionId ?? '', 'deny', 'owner');
     expect(await said).toBe('deny');
     expect(seen.find((e) => e.type === 'permission.decision')).toMatchObject({ decision: 'deny' });
+  });
+
+  it('carries the card’s plain line and the CLI’s words once, on the request and on the card it opens', () => {
+    const { asker, seen, permit } = harness();
+    const words = { plain: 'Read a picture outside the project', said: { by: 'Kestrel CLI', text: 'Look at the screenshot' } };
+    void permit({ ...READ, ...words }, new AbortController().signal);
+    const request = seen.find((e) => e.type === 'permission.request');
+    expect(request).toMatchObject({ cardWords: words });
+    expect(request !== undefined && ('plain' in request || 'said' in request)).toBe(false);
+    const screen = seen.reduce(reduce, initial('x'));
+    expect(screen.questions.map((q) => q.cardWords)).toEqual([words]);
+    expect(asker.pending()[0]?.cardWords).toMatchObject(words);
   });
 
   it('shows every character of a card, and answers with the choice as it was given', async () => {
