@@ -11,7 +11,7 @@ import type { ChatRequest, Provider, StreamEvent } from '../providers/types.js';
 import { rawSpawn, tempDir } from '../workers/fixture.js';
 import { mostOf, rawAdapter } from '../workers/raw.js';
 import { freshStore } from './fixture.js';
-import { humanTokens } from './front-format.js';
+import { humanTokens } from '../core/front-format.js';
 import { invocationProvider } from './invocation-stream.js';
 import { standInProvider, typedLine } from './request-fixture.js';
 import { callFit, callsToday, reconcileReservations, reserveDayTokens } from './spend-reservations.js';

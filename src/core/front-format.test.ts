@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { humanTokens, sinceStart, traceMarkdown } from './front-format.js';
-import { stampedSchema, type Stamped } from '../core/events.js';
+import { stampedSchema, type Stamped } from './events.js';
 
 const AT = 1_700_000_000_000;
 const at = (s: number): number => AT + s * 1000;

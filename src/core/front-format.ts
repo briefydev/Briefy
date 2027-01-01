@@ -1,8 +1,8 @@
 // Command answers as markdown, because the client already draws markdown well: aligned tables, headings, fenced code.
 // `/trace` tells the story of a run: how far in, what happened, and what it said, never one row per raw event.
-import { fields, parsed } from '../core/json.js';
-import { joinSaid } from '../core/sentences.js';
-import type { Stamped } from '../core/events.js';
+import { fields, parsed } from './json.js';
+import { joinSaid } from './sentences.js';
+import type { Stamped } from './events.js';
 
 const MS_PER_S = 1000;
 const SECONDS = 60;

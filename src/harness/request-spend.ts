@@ -8,7 +8,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
 import { cachedInputRatio } from '../providers/models.js';
-import { humanTokens } from './front-format.js';
+import { humanTokens } from '../core/front-format.js';
 import { spentOf } from './spend.js';
 
 type RequestSpend = { readonly weighted: number; readonly tasks: number; readonly unknown: readonly string[] };

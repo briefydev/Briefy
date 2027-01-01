@@ -18,7 +18,7 @@ import type { Stamped } from '../core/events.js';
 import { EVERY, settingIn } from '../core/setting.js';
 import { keepSetting } from '../core/config.js';
 import { keep as keepLine } from '../memory/keep.js';
-import { humanTokens } from './front-format.js';
+import { humanTokens } from '../core/front-format.js';
 import { dayTokens } from './spend.js';
 import { bootScripted, quietWorker } from '../evals/kit.js';
 import * as sessions from '../providers/native-session.js';

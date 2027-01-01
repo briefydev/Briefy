@@ -7,7 +7,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { percentOf } from '../core/stats.js';
 import { plural } from '../core/words.js';
 import type { UsageRow } from '../memory/store.js';
-import { humanTokens } from './front-format.js';
+import { humanTokens } from '../core/front-format.js';
 import { shortOf } from '../providers/models.js';
 import { servedSaid } from '../core/model-said.js';
 
