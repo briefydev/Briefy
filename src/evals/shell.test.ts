@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ended, onHost, signalPid } from '../workers/jail-fixture.js';
 import { tempDir } from '../workers/fixture.js';
-import { killGroup } from '../harness/kill-group.js';
+import { killGroup } from '../core/shell.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import { socketTooLong } from '../core/paths.js';
 

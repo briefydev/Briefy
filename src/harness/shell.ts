@@ -20,7 +20,7 @@ import { asLaunched } from '../workers/owner-mark.js';
 import type { CommandClock } from '../workers/command-clock.js'; import { runCommand, type Owned } from '../workers/raw-tools.js';
 import { shellCheckout } from './shell-checkout.js';
 import { lookOf } from './shell-look.js';
-import { groupGone, killGroup } from './kill-group.js';
+import { groupGone, killGroup } from '../core/shell.js';
 import { local } from './front-local.js';
 import type { TurnResult } from './turn.js';
 

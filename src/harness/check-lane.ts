@@ -18,7 +18,7 @@ import { checkEnv, freePort } from '../workers/env.js';
 import type { Jailed } from '../workers/jail.js';
 import { psLines } from '../workers/owned.js';
 import { treeBytes } from '../workers/weigh.js';
-import { groupGone, killGroup } from './kill-group.js';
+import { groupGone, killGroup } from '../core/shell.js';
 import { useReceipts } from './receipts.js';
 import { withoutAnsi } from '../workers/filter.js';
 import type { Ran } from './nothing-ran.js';

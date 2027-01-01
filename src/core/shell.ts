@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { endedGroup } from '../pid.js';
 import { attempt } from './result.js';
+import { sleep } from './time.js';
 
 // One way to put a string into a POSIX shell word (R7): the codex launcher script and the pseudo-terminal's
 // util-linux `script -c` line both need it, and each had been spelling it.
@@ -31,4 +32,16 @@ const signalGroup = (child: ChildProcess, signal: NodeJS.Signals): { readonly er
 export const killGroup = async (child: ChildProcess, signal: NodeJS.Signals): Promise<void> => {
   const refused = signalGroup(child, signal);
   if (refused !== null && !(denied(refused.error) && await endedGroup(refused.pid))) throw refused.error;
+};
+
+/** How often a group sent SIGKILL is looked for again, and how many looks it gets to go: a group that never goes (a
+ *  process stuck in the kernel) must not hold the next check's lane for ever. A count of looks, never a clock: a clock
+ *  runs out on a loaded machine after a handful of starved looks, while the group is still there. */
+const GONE_POLL_MS = 20;
+const GONE_LOOKS = 250;
+
+/** Resolves once nothing is left of the process group `pid` leads — the runner under sh and what it started — or after
+ *  `looks` looks for it. A pid that leads no group (a jail made none) is gone at once. */
+export const groupGone = async (pid: number, looks = GONE_LOOKS): Promise<void> => {
+  for (let i = 0; i < looks && attempt(() => process.kill(-pid, 0)).ok; i += 1) await sleep(GONE_POLL_MS);
 };
