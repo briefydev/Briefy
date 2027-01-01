@@ -293,7 +293,7 @@ export const renewRepo = async (d: RenewDeps, o: { readonly cwd: string; readonl
 };
 
 /** What changes the files the card is read from, by Briefy's own hand: a merge it lands in the checkout, or one taken back. */
-const LANDINGS: ReadonlySet<string> = new Set(['task.merged', 'goal.merged', 'task.reverted']);
+const LANDINGS: ReadonlySet<string> = new Set(['task.merged', 'goal.merged', 'task.reverted', 'goal.reverted']);
 /** The one listener each repo's card is read again by: an attachment booted again replaces its own. */
 const following = new Map<string, () => void>();
 /** **The card follows the checkout**: every landing Briefy makes or takes back runs the scan an attach runs (`refreshCard`),

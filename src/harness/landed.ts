@@ -47,7 +47,7 @@ export const git = async (repo: string, args: readonly string[]): Promise<Result
  *  `gated` is the gate's record of that commit (`merge-after.ts Gated`, S2), kept on the row — '' where no gate vouched for
  *  it, so a re-merge, or work that landed outside Briefy, never keeps an older merge's record.
  *  Callers report refusals after their enclosing transaction returns; an alert here could be delivered and rolled back. */
-export const markMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row: Landable, o: { readonly files: readonly string[]; readonly auto: boolean; readonly sha: string; readonly into: string; readonly gated?: Gated | undefined; readonly note?: string; readonly submodules?: readonly string[]; readonly nothing?: true }): Result<void, Error> => {
+export const markMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row: Landable, o: { readonly files: readonly string[]; readonly auto: boolean; readonly sha: string; readonly into: string; readonly gated?: Gated | undefined; readonly note?: string; readonly submodules?: readonly string[]; readonly nothing?: true; readonly carried?: readonly string[] }): Result<void, Error> => {
   const saved = deps.store.transaction(() => saveMerged(deps, row, o, o.gated === undefined ? '' : JSON.stringify(o.gated)));
   if (!saved.ok) return err(new Error(`${label(row)} landed in git, but its merged state could not be saved: ${saved.error.message}`));
   return saved;
@@ -65,7 +65,7 @@ const saveMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row
   const saved = row.kind === 'goal'
     ? deps.store.writeRowEvent(
       { kind: 'goal', id: row.id, expectedState: read.value.state, patch: { state: 'merged', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed', 'dropped'], landed: o.sha, gated } },
-      { type: 'goal.merged', goalId: row.id, branch: row.branch, sha: o.sha, ...madeOf(o), ...stamp }, deps.bus.inject)
+      { type: 'goal.merged', goalId: row.id, branch: row.branch, sha: o.sha, ...madeOf(o), carried: [...(o.carried ?? [])], ...stamp }, deps.bus.inject)
     : moveTask(deps, { id: row.id, expectedState: read.value.state }, { state: 'merged', fromStates: [...AT_REST], landed: o.sha, gated },
       { type: 'task.merged', branch: row.branch, files: [...o.files], auto: o.auto, sha: o.sha, ...madeOf(o), ...stamp });
   return saved.ok ? ok(undefined) : saved;
@@ -74,7 +74,7 @@ const saveMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row
 /** All git reads precede the transaction; a failure leaves the parent eligible for the next sweep. */
 export const reconcileMerged = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Landable, o: Parameters<typeof markMerged>[2]): Promise<Result<void, Error>> => {
   return tryCatch(async () => {
-    const finish = (): Result<void, Error> => markMerged(deps, row, o);
+    const finish = (carried: readonly string[] = []): Result<void, Error> => markMerged(deps, row, { ...o, carried });
     if (row.kind === 'goal') await goalTasksMerged(deps.store, git, repo, { ...row, finish });
     else orThrow(finish());
   });

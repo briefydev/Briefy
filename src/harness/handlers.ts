@@ -74,7 +74,7 @@ export type { Handler } from './taking.js';
 
 const FILES_LIMIT = 2000;
 /** What Briefy does to a repo itself that its kept files and state may not have seen (`diff-hub.ts forgetRepo`). */
-const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged', 'task.reverted', 'repo.renewed', 'repo.initialised', 'repo.left']);
+const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged', 'task.reverted', 'goal.reverted', 'repo.renewed', 'repo.initialised', 'repo.left']);
 
 /** A phone's line or one whose client names itself says who sent it: it takes its place at once, no check waited for. */
 const named = (p: z.infer<typeof turnParams>): boolean => p.door === 'remote' || p.via !== undefined;

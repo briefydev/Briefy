@@ -35,7 +35,8 @@ export const LIFECYCLE = {
       failed: ['planning', 'running', 'merged'],
       // A remote PR can land work whose local execution was stopped (pr-watch.ts).
       dropped: ['merged'],
-      merged: [],
+      // results.ts undo restores done.
+      merged: ['done'],
     },
   },
   pr: {

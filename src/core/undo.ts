@@ -79,8 +79,9 @@ const killedInverse = (e: Extract<Stamped, { type: 'task.failed' }>, lines: Line
   return line === undefined ? { kind: 'call', method: 'task.resume', params: { taskId: e.taskId }, says: `restart #${e.taskId} from its last checkpoint`, confirm: '' } : lineInverse(line, lines, lines.tasks.get(line.id) ?? [e.taskId]);
 };
 
-/** A task's own two inverses: a merge reverted, a kill restarted — and the line that filed it, taken back. */
+/** A task's own two inverses: a merge reverted, a kill restarted — and the line that filed it, taken back; a goal's merge. */
 const taskInverse = (e: Stamped, lines: Lines): Undo | null => {
+  if (e.type === 'goal.merged') return goalInverse(e);
   if (e.type === 'task.merged') {
     return {
       kind: 'call',
@@ -227,10 +228,17 @@ const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   return null;
 };
 
-/** Things that happened and cannot be taken back: named, so `^Z` says why instead of doing nothing. A review changes
- *  nothing, so it is no step at all: `^Z` passes over it to what came before. */
-const IRREVERSIBLE: Readonly<Record<string, string>> = {
-  'goal.merged': 'a whole plan of tasks merged: undo them one at a time, newest first',
+/** A goal's merge with no commit Briefy made here to revert: named, so `^Z` says why instead of doing nothing or reaching
+ *  past it to older work. A review changes nothing, so it is no step at all, nor a merge that landed nothing: `^Z` passes
+ *  over either to what came before. */
+const cannotTakeBack = (e: Stamped): string | undefined =>
+  e.type === 'goal.merged' && (e.sha ?? '') === '' && e.nothing !== true ? `goal ${e.goalId} landed with no commit Briefy made here — through its pull request, or before Briefy kept one — so take it back where it landed` : undefined;
+/** A goal's merge Briefy made, taken back as a task's is: a revert on top, its tasks done again with it (`memory/reversal.ts`). */
+const goalInverse = (e: Extract<Stamped, { type: 'goal.merged' }>): Undo | null => {
+  if ((e.sha ?? '') === '') return null;
+  const n = e.carried?.length ?? 0, parts = n === 0 ? '' : ` and its ${String(n)} task${n === 1 ? '' : 's'}`;
+  return { kind: 'call', method: 'task.revert', params: { taskId: e.goalId }, says: `undo the merge of goal ${e.goalId}${parts}`,
+    confirm: `Undo the merge of goal ${e.goalId}${parts}? What it landed is reverted on top of ${e.into ?? 'your branch'}; nothing is rewritten.` };
 };
 
 const CHANGED: ReadonlySet<string> = new Set(['task.merged', 'task.failed', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.renewed', 'decision.made', 'task.created', 'chat.edited', 'chat.ran', 'files.copied']);
@@ -267,6 +275,7 @@ const spends = (e: Stamped, spent: Set<string>): void => {
   if (e.type === 'chat.unedited') spent.add(e.id);
   if (e.type === 'chat.unran') spent.add(`ran:${e.id}`);
   if (e.type === 'task.reverted') spent.add(`merge:${e.taskId}`);
+  if (e.type === 'goal.reverted') spent.add(`merge:${e.goalId}`);
   if (e.type === 'repo.joined') spent.add(`row:${e.path}`);
   if (e.type === 'decision.reversed') spent.add(decisionKey(e));
 };
@@ -277,12 +286,18 @@ const lineSpends = (e: Stamped, spent: Set<string>): void => {
   if ((e.left ?? []).length === 0) spent.add(`line:${e.line}`);
   for (const id of e.tasks) spent.add(`task:${id}`);
 };
+/** A merge's key, a task's or a goal's, as its revert spends it. */
+const mergedKey = (e: Stamped): string | null => {
+  if (e.type === 'task.merged') return `merge:${e.taskId}`;
+  return e.type === 'goal.merged' ? `merge:${e.goalId}` : null;
+};
 /** The key a thing put back is spent under, or null for a thing nothing spends. */
 const spentKey = (e: Stamped): string | null => {
   if (e.type === 'chat.edited') return e.id;
   if (e.type === 'chat.ran') return `ran:${e.id}`;
   if (e.type === 'repo.left') return `row:${e.path}`;
-  if (e.type === 'task.merged') return `merge:${e.taskId}`;
+  const merged = mergedKey(e);
+  if (merged !== null) return merged;
   if (e.type === 'decision.made') return decisionKey(e);
   if (e.type === 'task.created' || e.type === 'files.copied') return e.line === undefined ? null : `line:${e.line.id}`;
   return e.type === 'task.failed' ? `task:${e.taskId}` : null;
@@ -337,7 +352,7 @@ const turnEdits = (newest: Edited, older: readonly Stamped[], sofar: ReadonlySet
     spends(e, spent);
     if (!CHANGED.has(e.type) || isSpent(e, spent)) continue;
     if (e.type === 'chat.edited' && newest.run !== undefined && e.run === newest.run && e.turnId === newest.turnId) edits.push(e);
-    else if (IRREVERSIBLE[e.type] !== undefined || inverseOf(e, lines) !== null) break;
+    else if (cannotTakeBack(e) !== undefined || inverseOf(e, lines) !== null) break;
   }
   return edits;
 };
@@ -345,7 +360,7 @@ const turnEdits = (newest: Edited, older: readonly Stamped[], sofar: ReadonlySet
 /** How far back `^Z` reads: the newest this many events an undo could be about. */
 export const UNDO_TAIL = 200;
 /** The events an undo could be about; anything else is noise between them. */
-export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
+export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'goal.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
 
 /** One walk of a tail, newest first, with what a newer event put back and every line's tasks read over it first. */
 type Walk = { readonly spent: Set<string>; readonly lines: Lines; readonly newestFirst: readonly Stamped[] };
@@ -354,14 +369,14 @@ const walkOf = (tail: readonly Stamped[]): Walk => {
   return { spent, lines: linesOf(tail, spent), newestFirst: [...tail].reverse() };
 };
 /** **The steps `^Z` meets, newest first**: each change nothing newer in the tail put back, with its place in the walk. A
- *  step nothing can take back (`IRREVERSIBLE`) is met and ends the walk: `^Z` names it, nothing spends it, and pressed
+ *  step nothing can take back (`cannotTakeBack`) is met and ends the walk: `^Z` names it, nothing spends it, and pressed
  *  again it names it again, so nothing older is ever reached. */
 function* stepsMet(w: Walk): Generator<{ readonly e: Stamped; readonly at: number }> {
   for (const [at, e] of w.newestFirst.entries()) {
     spends(e, w.spent);
     if (!CHANGED.has(e.type) || isSpent(e, w.spent)) continue;
     yield { e, at };
-    if (IRREVERSIBLE[e.type] !== undefined) return;
+    if (cannotTakeBack(e) !== undefined) return;
   }
 }
 
@@ -379,7 +394,7 @@ export const stillUndoable = (tail: readonly Stamped[]): ReadonlySet<number> => 
 export const lastUndo = (tail: readonly Stamped[]): Undo => {
   const w = walkOf(tail);
   for (const { e, at } of stepsMet(w)) {
-    const named = IRREVERSIBLE[e.type];
+    const named = cannotTakeBack(e);
     if (named !== undefined) return { kind: 'none', says: named };
     if (e.type === 'chat.edited') return turnInverse(turnEdits(e, w.newestFirst.slice(at + 1), w.spent, w.lines));
     const inverse = inverseOf(e, w.lines);

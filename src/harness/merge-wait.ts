@@ -20,6 +20,8 @@ import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { readAtHead } from './decided-again.js';
 import { awaitsGoalJudgment } from '../core/goal-recheck.js';
+import { isGoalId } from '../core/goal.js';
+import { goalUndone } from '../memory/reversal.js';
 import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortHash } from './identity.js';
@@ -99,7 +101,11 @@ const steeredSince = (store: Pick<Store, 'task' | 'events' | 'findReceipt'>, row
 };
 /** Work whose merge you undid, its own or work its branch carries, with nothing finished or merged on it since: only your
  *  word lands or publishes it again. A history that cannot be read holds it as well. */
-export const takenBack = (store: Pick<Store, 'tasks' | 'task' | 'events'>, id: string): string | null => {
+export const takenBack = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'recent'>, id: string): string | null => {
+  // A goal's events name no task: its own newest outcome says whether its merge was undone, with none of its parts carried.
+  const own = isGoalId(id) ? goalUndone(store, id) : ok(false);
+  if (!own.ok) return own.error.message;
+  if (own.value) return 'its merge was undone';
   for (const of of [id, ...carriedBy(store, id).map((r) => r.id)]) {
     const last = store.events(of, 1, ['task.done', 'task.reverted', 'task.merged']);
     if (!last.ok) return last.error.message;

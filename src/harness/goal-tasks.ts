@@ -11,7 +11,7 @@ import { latestCompletion } from '../memory/task-completion.js';
 import { fixesIn } from './fix-line.js';
 import { board } from './task-row.js';
 
-type Reconciliation = { readonly finish?: () => Result<void, Error> };
+type Reconciliation = { readonly finish?: (carried: readonly string[]) => Result<void, Error> };
 type Goal = { readonly id: string; readonly branch: string } & Reconciliation;
 type TaskStore = Pick<Store, 'tasks' | 'task' | 'transaction' | 'updateTask'>;
 
@@ -54,7 +54,7 @@ export const goalTasksMerged = async (store: TaskStore, git: Git, repo: string, 
       const kept = markCarried(store, row, goal);
       if (!kept.ok) return kept;
     }
-    return goal.finish?.() ?? ok(undefined);
+    return goal.finish?.(went.map((row) => row.id)) ?? ok(undefined);
   });
   if (!saved.ok) throw saved.error;
   return went.map((row) => row.id);

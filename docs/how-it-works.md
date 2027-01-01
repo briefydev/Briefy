@@ -23,6 +23,15 @@ counts and names them, each as the turn found it, and a file the turn made is re
 is named with why, and the rest still go back. A review changes nothing, so `^Z` passes over one, a task's review that lands in the
 middle of a turn included, to what came before it.
 
+A goal's merge Briefy made is taken back as a task's is: one confirm that names the goal and how many of its tasks went
+with it, a revert commit on top of the branch it landed on, nothing rewritten and nothing pushed. The goal is done again,
+back under needs you, and so are the tasks its landing moved, their branches back in your list; a task that merged again by itself since keeps its merge,
+and the undo is refused, as the goal no longer stands as it was checked. Nothing lands or publishes it again unasked:
+`/merge` does. A refusal says why and the `git revert` that takes it back by hand. A goal merged through its pull
+request, or with no commit Briefy made, is named with why, and `^Z` goes no further; one that landed nothing is no step.
+A review changes nothing, so reviewing a goal or its tasks, before it lands or after, never stops its `/pr` or its
+undo; a fix filed on it is a change, and does.
+
 ## Merges and conflicts
 
 Work you merge yourself, by hand or with the chat's own git, is marked merged after the next turn. No check runs on
