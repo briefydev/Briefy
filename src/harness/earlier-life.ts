@@ -21,7 +21,7 @@ import { forgetWorkerPlugins } from '../workers/vendor-home.js';
 import { removeWhere, setAsideBefore } from '../workers/left-behind.js';
 import { dropEndedCopies } from '../workers/left-copies.js';
 import { CHAT_PICTURES, CHECKOUT_PICTURES, scratchKey } from '../workers/scratch.js';
-import { namedCheckouts } from './reclaim.js';
+import { FINISHED as ENDED, namedCheckouts } from './reclaim.js';
 import { EDITS } from './snapshot.js';
 
 /** The daemon's own temp folders, by the prefix each maker gives them: a re-gate's throwaway checkout
@@ -32,8 +32,6 @@ const LEFT: readonly string[] = ['briefy-checkout-', 'briefy-inspect-'];
  *  (`workers/pty.ts` before task row 128: an older Briefy's home still holds them), a jailed CLI's launcher (`workers/codex.ts`), a forwarder's socket (`workers/forward.ts`), an
  *  MCP door's token (`providers/mcp-http.ts`), a worker's hook answers (`workers/hooks.ts`). */
 const RUN_DIRS: readonly string[] = ['ptys', 'jails', 'bridge', 'mcp', 'answers', 'tmp'];
-/** A task that ends here: its screenshots are read no more once it has been left a week. */
-const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'merged']);
 
 /** Untouched `days` before `now`, by the entry's own modified time. */
 const olderThan = (dir: string, now: number, days: number) => async (name: string): Promise<boolean> => {

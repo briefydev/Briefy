@@ -19,6 +19,7 @@ import { goalTasksMerged } from './goal-tasks.js';
 import { elsewhereOf } from './merge-into.js';
 import type { Gated } from './merge-after.js';
 import { moveTask } from './task-row.js';
+import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 
 /** Enough of a task or a goal to land it, as `results.ts` reads one. */
 export type Landable = { readonly id: string; readonly kind: 'task' | 'goal'; readonly branch: string };
@@ -134,6 +135,12 @@ type Outside = Landable & Pick<Work, 'base' | 'state' | 'landsOn' | 'summary' | 
 const mayCount = (row: Outside, onto: string, home: string): boolean =>
   (finishedForMerge(row) || row.vouched === true) && (row.base ?? '') !== '' && onto !== '' && onto === home;
 
+/** No check ran on work landed outside Briefy: where its newest verdict holds it, the merge says so in that verdict's words.
+ *  A task with a pull request is left out: GitHub's own checks decided that merge. */
+const heldNote = (store: Store, row: Landable): { readonly note?: string } => {
+  const gate = row.kind === 'task' && valueOr(store.prOf(row.id), null) === null ? verdictGate(newestVerdict(store, row.id), onBaseOf(store, row.id)) : null;
+  return gate === null || saysUngated(gate) ? {} : { note: gate };
+};
 /** **Work already in your landing branch landed outside Briefy**, and is merged now. Said so where it was: true. */
 export const landedOutside = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Outside, onto: string): Promise<Result<boolean, Error>> => {
   const base = row.base ?? '';
@@ -142,7 +149,7 @@ export const landedOutside = async (deps: { readonly store: Store; readonly bus:
   if (!mayCount(row, onto, home) || !(await inHistory(repo, { base, tip: await tipOf(repo, row.branch, base) }, onto))) return ok(false);
   const own = await holdsOwn(deps.store, repo, { ...row, base });
   if (!own.ok || !own.value) return own.ok ? ok(false) : own;
-  const saved = await reconcileMerged(deps, repo, row, { files: [], auto: false, sha: '', into: onto });
+  const saved = await reconcileMerged(deps, repo, row, { files: [], auto: false, sha: '', into: onto, ...heldNote(deps.store, row) });
   return saved.ok ? ok(true) : saved;
 };
 

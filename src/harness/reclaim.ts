@@ -20,7 +20,7 @@ import { feedbackKept, feedbackOwed, SESSION_HOLD_MS } from './kept-session.js';
 
 /** A task of such a goal that is itself finished. A task can be resumed after its goal was dropped, and the goal's
  *  row does not move when it is — so the task's own state and its own age decide, never the goal's alone (R20). */
-const FINISHED: ReadonlySet<string> = new Set(['done', 'failed', 'merged']);
+export const FINISHED: ReadonlySet<string> = new Set(['done', 'failed', 'merged']);
 
 type Row = { readonly id: string; readonly state: string; readonly updatedAt: number; readonly goalId: string | null; readonly reviewOf: string | null; readonly room: string; readonly ownerToken?: string };
 const unowned = (row: Pick<Row, 'ownerToken'>): boolean => (row.ownerToken ?? '') === '';

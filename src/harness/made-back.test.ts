@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pinCheckout } from '../workers/daemon-git.js';
-import { bornBack, copiedBack, madeBack, type MadeHere } from './made-back.js';
+import { bornBack, copiedBack, madeBack } from './made-back.js';
+import type { MadeFor as MadeHere } from '../core/undo.js';
 
 /** A folder as Briefy makes one for a line: one file copied into Files, kept in its first commit, its original outside. */
 const madeProject = (): { readonly made: MadeHere; readonly original: string } => {

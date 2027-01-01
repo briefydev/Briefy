@@ -6,7 +6,7 @@
 // Two things fall out of the same table: a defensible default for the budget ceiling, and the outcome record
 // that lets assignment learn which model is good at which work here. The estimates improve with use, which is
 // the only thing in the product that compounds.
-import type { Plan } from '../core/goal.js';
+import type { Plan, PlanEstimate as Estimate } from '../core/goal.js';
 import { ESTIMATE } from '../core/budgets.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 
@@ -15,7 +15,6 @@ const { enoughSamples: ENOUGH, unknownTaskMs: UNKNOWN_MS } = ESTIMATE;
 const HALF = 2;
 
 export type Outcome = { readonly ms: number; readonly costUsd: number; readonly tokens: number };
-export type Estimate = { readonly ms: number; readonly costUsd: number; readonly tokens: number; readonly from: number };
 
 const median = (ns: readonly number[]): number => {
   if (ns.length === 0) return 0;

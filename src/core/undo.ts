@@ -29,9 +29,9 @@ const forkInverse = (e: Extract<Stamped, { type: 'task.created' }>): Undo | null
 /** Each line you sent, by its key, and the tasks it filed, oldest first (`delegated.ts Said.line`) — and each such task's line. */
 type Line = { readonly id: string; readonly text: string };
 /** A project Briefy made for a line (`repo.initialised` `made`): what taking the line back takes back with it. */
-type MadeFor = { readonly folder: string; readonly place: string; readonly copies: readonly { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore: string };
+export type MadeFor = { readonly folder: string; readonly place: string; readonly copies: readonly { readonly at: string; readonly source: string; readonly bytes: number }[]; readonly ignore: string };
 /** A safety net Briefy set up for a line with no card (`repo.initialised` `setup`). */
-type BornFor = { readonly folder: string; readonly ignore: string };
+export type BornFor = { readonly folder: string; readonly ignore: string };
 /** Drops a line copied into a project Briefy made (`files.copied`). */
 type CopiedFor = { readonly folder: string; readonly commit: string; readonly files: MadeFor['copies'] };
 type Lines = { readonly tasks: ReadonlyMap<string, readonly string[]>; readonly of: ReadonlyMap<string, Line>; readonly made: ReadonlyMap<string, MadeFor>; readonly born: ReadonlyMap<string, BornFor>; readonly copied: ReadonlyMap<string, readonly CopiedFor[]> };

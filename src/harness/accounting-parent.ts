@@ -58,7 +58,7 @@ export const fileParentGoal = (store: Store, input: { readonly line: string; rea
 export const planRequest = (store: Store, goalId: string | null): Result<RequestIdentity | undefined, Error> => (goalId === null ? ok(undefined) : accountingParent(store, '', { goalId }));
 
 /** Work a child is filed from: a task, or a goal (`core/goal.ts isGoalId`, as a PR row's `workId` says it). */
-type ParentWork = { readonly id: string; readonly repo?: string | null };
+export type ParentWork = { readonly id: string; readonly repo?: string | null };
 /** **A child of existing work spends that work's request** (the architecture plan, "Budget and context": a new child task
  *  does not create a fresh allowance). The parent's request is read, or made once as its labelled legacy root and kept on
  *  the parent: a work row's request is immutable (`memory/invocation-usage.ts`), so the chain keeps one from then on. */
