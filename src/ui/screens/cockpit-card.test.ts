@@ -409,7 +409,8 @@ describe('the queue of cards', () => {
     const screen = cockpitScreen(cockpitFrom(going(0.2)));
     expect(rowTexts(screen).join('\n')).toContain('#58 is asking');
     expect(screen.caret).toBeUndefined();
-    const keyInk = (s: ReturnType<typeof cockpitScreen>): string | undefined => s.rows[rowTexts(s).findIndex((r) => r.includes('1. Yes, once'))]?.cells.find((cell) => /^ *y *$/u.test(cell.text))?.ink;
+    // The own-words row is the one that keeps a key on its right.
+    const keyInk = (s: ReturnType<typeof cockpitScreen>): string | undefined => s.rows[rowTexts(s).findIndex((r) => r.includes('tell it what to do differently'))]?.cells.find((cell) => /^ *space *$/u.test(cell.text))?.ink;
     expect(keyInk(screen)).toBe(keyInk(cockpitScreen(cockpitFrom(up))));
     expect(keyInk(screen)).toBeDefined();
     expect(cockpitScreen(cockpitFrom(going(1))).caret).toBeDefined();
