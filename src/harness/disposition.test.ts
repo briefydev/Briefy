@@ -1,5 +1,5 @@
 import { recordExistingGoalParts } from './accepted-goal-fixture.js';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { ADAPTER_IDS } from '../workers/adapter.js';
 import { identityOf as identity } from '../workers/adapter.js';
 import { commitFiles, fixtureRepo, gitSync } from '../workers/fixture.js';
@@ -10,7 +10,9 @@ import * as gitOutput from '../core/git-output.js';
 import { goalIn, taskIn, taskRows, type Store } from '../memory/store.js';
 import type { TaskPatch } from '../memory/store-tasks.js';
 import { DECLARATION, declarationText } from './checks.js';
-import { createDisposition, disposeOf, unfinishedOf, type DispositionInput, type DispositionOptions } from './disposition.js';
+import { createDisposition, disposeOf, type DispositionInput, type DispositionOptions } from './disposition.js';
+import { finishedBefore, finishedBeforeNews } from '../core/words.js';
+import { valuesOf } from '../core/result.js';
 import { filedTask, freshStore, markCutOff, markRemoved, recordedHarness, recording, settled } from './fixture.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import type { Profile } from './modes.js';
@@ -172,25 +174,8 @@ describe('a leg whose model is unknown still collides', () => {
 });
 
 // Proof run 18 (2026-09-30): the daemon died with a PR in flight, and the task it was for — done, reviewed, clear — was
-// never taken again. A restart reads the reviews back and picks up exactly the work nothing else will.
+// never taken again. A restart takes up what full-auto meant to take and had not, and says the rest once.
 describe('what a restart picks up again', () => {
-  const store = freshStore();
-  const filed = (state: string): string => filedTask({ store }, `a task left ${state}`, { state });
-  const review = (taskId: string, blocking: number, seq: number, round: { readonly fixTaskId?: string; readonly inSession?: true } = {}): Stamped => ({ type: 'task.reviewed', taskId, reviewTaskId: '', adapter: 'raw-openai', blockers: blocking, blocking, fixTaskId: round.fixTaskId ?? '', ...(round.inSession === undefined ? {} : { inSession: true }), findings: [], seq, at: seq });
-
-  // …and work whose must-fix its review sends nowhere more, or sent back into its session: the take decides it again
-  // (`retryOver`, `decided-again.ts decidedAgain`). A fix the store does not hold is not a round that is over, and one
-  // you stopped is yours to settle, as a dropped one is; a fix that failed on its own ends the round.
-  it('is the newest review of work still done, clear of blockers, past its round or back from its session, with no PR — nothing else', () => {
-    const [clear, published, spent, merged, cleared, fixing, inSession, lostFix, stoppedFix] = [filed('done'), filed('done'), filed('done'), filed('merged'), filed('done'), filed('done'), filed('done'), filed('done'), filed('done')];
-    const [lost, stopped] = [filed('failed'), filed('failed')];
-    store.updateTask(lost, { summary: 'the worker exited' });
-    // A fix stopped while it waited for a slot ends in other words (`gate.ts slotFailed`): its saved stop is what counts.
-    store.updateTask(stopped, { summary: 'stopped by you: stopped with /kill', stopReason: 'stopped with /kill' });
-    const reviews = [review(clear, 0, 1), review(published, 0, 2), review(spent, 0, 3), review(spent, 2, 4), review(merged, 0, 5), review(cleared, 1, 6), review(cleared, 0, 7), review(fixing, 2, 8, { fixTaskId: '99' }), review(inSession, 2, 9, { inSession: true }), review(lostFix, 2, 10, { fixTaskId: lost }), review(stoppedFix, 2, 11, { fixTaskId: stopped })];
-    const picked = unfinishedOf(reviews, taskRows(store), (id) => id === published);
-    expect(picked.map((e) => e.taskId)).toEqual([clear, spent, cleared, inSession, lostFix]);
-  });
 
   // The review of PR #27 (2026-12-10): a fix on its way, or work since its review read it, is no spent retry — a restart
   // would have merged commits nobody read. A done fix that never reached the branch lands nothing unreviewed.
@@ -215,17 +200,21 @@ describe('what a restart picks up again', () => {
     expect([fixing, unlanded, await over()]).toEqual([false, true, false]);
   });
 
-  /** A finished task of `cwd`'s on its way to main, reviewed clear, its take reading no merge queue. */
-  const finishedReviewed = async (store: Store, cwd: string, goalId?: string): Promise<string> => {
+  /** A finished task of `cwd`'s on its way to main, reviewed clear on `bus` unless `reviewed` is false, its take reading no
+   *  merge queue — and, as a daemon that stopped while full-auto meant to take it leaves it, marked, unless `mark` is false. */
+  const finishedReviewed = async (store: Store, cwd: string, o: { readonly goalId?: string; readonly bus?: EventBus; readonly mark?: false; readonly reviewed?: false } = {}): Promise<string> => {
+    const { goalId } = o;
     const id = filedTask({ store }, 'finished work', { state: 'done', branch: 'task/finished', landsOn: 'main', adapter: 'codex', repo: cwd, ...(goalId === undefined ? {} : { goalId }) });
     await reviewableProse(store, cwd, id);
     vi.spyOn(checks, 'vouchingFor').mockResolvedValue({ declared: 1, added: [] });
     vi.spyOn(landsOn, 'landingOf').mockResolvedValue(ok('main'));
     const runGit = gitOutput.git;
     vi.spyOn(gitOutput, 'git').mockImplementation((cwd, args, ...rest) => args[0] === 'config' && args.includes('briefy.queue') ? Promise.resolve(err('queue off')) : runGit(cwd, args, ...rest));
-    recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
+    if (o.reviewed !== false) reviewClear(o.bus ?? recording(store).bus.forRepo(cwd), id);
+    if (o.mark !== false) store.markDeciding(id, 1);
     return id;
   };
+  const reviewClear = (bus: EventBus, taskId: string): void => { bus.emit({ type: 'task.reviewed', taskId, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] }); };
   /** A fresh store and a one-file repo, and finished work in it that a review cleared. */
   const finishedAt = async (): Promise<{ readonly store: Store; readonly cwd: string; readonly id: string }> => {
     const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
@@ -322,11 +311,29 @@ describe('what a restart picks up again', () => {
     };
     expect(await listed(40)).toBe(await listed(0));
   });
-  type Boot = { readonly merge: (bus: EventBus) => ReturnType<DispositionOptions['merge']>; readonly beside?: (bus: EventBus) => { readonly stop: () => void }; readonly quiet?: () => Promise<void> };
-  /** One boot, until `quiet`: `cwd`'s full-auto disposition, and what runs `beside` it, on a bus of its own. */
+  // The say-once pass reads the board once for all the finished rows it asks about, and asks a start with every row said
+  // nothing of the board: a project with hundreds of finished rows does not stand still on its first start.
+  it('lists the board no more often for many finished rows than for one, at the first start and at the next', async () => {
+    const listed = async (rows: number): Promise<readonly number[]> => {
+      const { store, cwd, merge } = await freshRepo();
+      for (let i = 0; i < rows; i += 1) await finishedReviewed(store, cwd, { mark: false });
+      const tasks = vi.spyOn(store, 'tasks'), counts: number[] = [];
+      try {
+        for (let boot = 0; boot < 2; boot += 1) {
+          tasks.mockClear();
+          await booted(store, cwd, { merge });
+          counts.push(tasks.mock.calls.length);
+        }
+        return counts;
+      } finally { vi.restoreAllMocks(); store.close(); }
+    };
+    expect(await listed(20)).toEqual(await listed(1));
+  });
+  type Boot = { readonly merge: (bus: EventBus) => ReturnType<DispositionOptions['merge']>; readonly beside?: (bus: EventBus) => { readonly stop: () => void }; readonly quiet?: () => Promise<void>; readonly profile?: Profile };
+  /** One boot, until `quiet`: `cwd`'s disposition, full-auto unless `profile` says, and what runs `beside` it, on a bus of its own. */
   const booted = async (store: Store, cwd: string, o: Boot): Promise<void> => {
     const bus = recording(store).bus.forRepo(cwd);
-    const d = createDisposition({ store, bus, cwd, repo: cwd, profile: () => 'full-auto', merge: () => o.merge(bus) });
+    const d = createDisposition({ store, bus, cwd, repo: cwd, profile: () => o.profile ?? 'full-auto', merge: () => o.merge(bus) });
     const beside = o.beside?.(bus);
     try {
       await (o.quiet ?? settled)();
@@ -452,18 +459,199 @@ describe('what a restart picks up again', () => {
       store.close();
     }
   });
+  /** What the restart said of `id` on its row, and the lines of news it said of all such rows. */
+  const saidOf = (store: Store, id: string): readonly unknown[] => [
+    valuesOf(store.events(id, 10, ['task.alert'])).map((e) => (e.type === 'task.alert' ? [e.kind, e.detail] : [])),
+    valuesOf(store.recent(['task.alert'], 50)).flatMap((e) => (e.type === 'task.alert' && e.taskId === '' ? [e.detail] : [])),
+  ];
+  const quietRow = (id: string): readonly unknown[] => [['shadow-held', finishedBefore(id)]];
+  /** A fresh store, a one-file repo with a bus of its own, and a merge that answers merged. */
+  const freshRepo = async (): Promise<{ readonly store: Store; readonly cwd: string; readonly bus: EventBus; readonly merge: Mock<() => Promise<Result<string, string>>> }> => {
+    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
+    return { store, cwd, bus: recording(store).bus.forRepo(cwd), merge: vi.fn(() => Promise.resolve(ok('merged'))) };
+  };
+  /** Work that answers only when the test lets it: answered at the test's end, it lets go of the rows it holds. */
+  const unanswered = <T>(): { readonly promise: Promise<T>; readonly answer: (value: T) => void } => {
+    let answer: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((resolve) => { answer = resolve; });
+    return { promise, answer };
+  };
+  type Vouched = Awaited<ReturnType<typeof checks.vouchingFor>>;
+  /** A live disposition under a watched dial that hears a finished task's clear review; with `hang`, its decision never
+   *  answers while the test runs, as one cut by a stop. */
+  const heardWatched = async (store: Store, cwd: string, o: { readonly merge: DispositionOptions['merge']; readonly hang?: ReturnType<typeof unanswered<Vouched>> }): Promise<string> => {
+    const bus = recording(store).bus.forRepo(cwd), watched = createDisposition({ store, bus, cwd, repo: cwd, profile: () => 'auto-edits', merge: o.merge });
+    const closed = vi.spyOn(store, 'clearDeciding'), id = await finishedReviewed(store, cwd, { bus, mark: false, reviewed: false });
+    if (o.hang !== undefined) vi.mocked(checks.vouchingFor).mockReturnValueOnce(o.hang.promise);
+    reviewClear(bus, id);
+    await (o.hang === undefined ? vi.waitFor(() => { expect(closed).toHaveBeenCalledWith(id); }) : settled());
+    watched.stop();
+    return id;
+  };
+  /** `merges` made of `merge`, and `id` said once: quietly on its row, and in one line of news. */
+  const saidOnce = (store: Store, id: string, made: { readonly merge: { readonly mock: { readonly calls: readonly unknown[] } }; readonly merges: number }): void => {
+    expect([made.merge.mock.calls.length, ...saidOf(store, id)]).toEqual([made.merges, quietRow(id), [finishedBeforeNews([id])]]);
+  };
+
+  // A start takes up what full-auto meant to take and had not, each decided as its live decision would be now.
+  it.each<{ readonly what: string; readonly patch?: TaskPatch; readonly merges: number }>([
+    { what: 'still done', merges: 1 },
+    { what: 'stopped since', patch: { state: 'failed', summary: 'stopped by you: stopped with /kill', stopReason: 'stopped with /kill' }, merges: 0 },
+    { what: 'merged since', patch: { state: 'merged' }, merges: 0 },
+  ])('decides an open mark as its live decision would, and closes it: $what', async (c) => {
+    const { store, cwd, id } = await finishedAt(), merge = vi.fn(() => Promise.resolve(ok('merged')));
+    if (c.patch !== undefined) expect(store.updateTask(id, c.patch).ok).toBe(true);
+    try {
+      await booted(store, cwd, { merge, quiet: async () => { await settled(); await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(c.merges); }); await settled(); } });
+      expect([merge.mock.calls.length, valuesOf(store.takeDeciding(cwd))]).toEqual([c.merges, []]);
+    } finally { vi.restoreAllMocks(); store.close(); }
+  });
+
+  // A take that brings the daemon down is tried at the next start once more, and never after: the start after says it.
+  it('tries a take that never answered once more at the next start, then takes nothing and says it once', async () => {
+    const { store, cwd, id } = await finishedAt(), never = unanswered<Result<string, string>>(), merge = vi.fn(() => never.promise);
+    try {
+      for (let boot = 0; boot < 3; boot += 1) await booted(store, cwd, { merge });
+      saidOnce(store, id, { merge, merges: 1 });
+    } finally { never.answer(ok('merged')); await settled(); vi.restoreAllMocks(); store.close(); }
+  });
+
+  // No mark from the fixture: the live take marks it, the refusal in words keeps it, and the next start makes the take.
+  it('makes after a restart a live take your unsaved changes refused, once your checkout is clean: merged once', async () => {
+    const store = freshStore(), cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base'), bus = recording(store).bus.forRepo(cwd);
+    const said = `README.md is uncommitted in your checkout, and merging it would land on top of it — ${mergeCard.ONCE_CLEAN}`;
+    const merge = vi.fn((): ReturnType<DispositionOptions['merge']> => Promise.resolve(ok('merged'))).mockResolvedValueOnce(err(said));
+    const live = createDisposition({ store, bus, cwd, repo: cwd, profile: () => 'full-auto', merge });
+    try {
+      const id = await finishedReviewed(store, cwd, { bus, mark: false });
+      writeFileSync(join(cwd, 'README.md'), 'mine\n');
+      await vi.waitFor(() => { expect(taskIn(store, id)?.lastAction).toBe(`not taken — ${said}`); });
+      await settled();
+      live.stop();
+      writeFileSync(join(cwd, 'README.md'), 'base\n');
+      await booted(store, cwd, { merge: () => merge(), quiet: async () => { await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(2); }); await settled(); } });
+      expect([await merge.mock.results[1]?.value, valuesOf(store.takeDeciding(cwd))]).toEqual([ok('merged'), []]);
+    } finally { vi.restoreAllMocks(); store.close(); }
+  });
+
+  // A PR the lost run half opened is found by its branch on the road's next try (`pr-open.ts`, "adopts a PR the … branch
+  // already has"): the start hands the take to the road once, and once it answers, no start hands it again.
+  it('hands a take that was opening a PR when the daemon stopped to the PR road once more, and never again once it answers', async () => {
+    const { store, cwd } = await finishedAt(), merge = vi.fn(() => Promise.resolve(ok('adopted PR #9 → main for finished work')));
+    try {
+      await booted(store, cwd, { merge });
+      await booted(store, cwd, { merge });
+      expect(merge).toHaveBeenCalledTimes(1);
+    } finally { vi.restoreAllMocks(); store.close(); }
+  });
+
+  // The dial now decides: full-auto's mark is closed under a watched dial, a watched dial opens none even where its
+  // decision is cut by a stop, and work a watched dial left is never taken.
+  it.each(['full-auto, then watched', 'watched, then full-auto', 'watched, and stopped while deciding'])('takes nothing whose dial changed while Briefy was down, and says it once: %s', async (order) => {
+    const { store, cwd, merge } = await freshRepo();
+    const cut = unanswered<Vouched>();
+    try {
+      const id = order === 'full-auto, then watched' ? await finishedReviewed(store, cwd) : await heardWatched(store, cwd, { merge, ...(order === 'watched, then full-auto' ? {} : { hang: cut }) });
+      if (order === 'full-auto, then watched') await booted(store, cwd, { merge, profile: 'auto-edits' });
+      await booted(store, cwd, { merge });
+      await booted(store, cwd, { merge });
+      saidOnce(store, id, { merge, merges: 0 });
+    } finally { cut.answer({ declared: 1, added: [] }); await settled(); vi.restoreAllMocks(); store.close(); }
+  });
+
+  // Briefy's part is not over while a review runs, is filed again, or a fix of its must-fix is on its way: nothing is said
+  // of such a row, at a start or on a switch, and it is taken once its review ends.
+  it.each(['a switch to full-auto', 'a start'])('says nothing of work whose review is still to end, at %s, and takes it once it ends', async (when) => {
+    const { store, cwd, bus, merge } = await freshRepo();
+    let dial: Profile = when === 'a start' ? 'full-auto' : 'auto-edits';
+    const id = await finishedReviewed(store, cwd, { bus, mark: false, reviewed: false });
+    const review = filedTask({ store }, 'review the work', { state: when === 'a start' ? 'queued' : 'running', reviewOf: id, mode: 'review', repo: cwd });
+    const d = createDisposition({ store, bus, cwd, repo: cwd, profile: () => dial, merge });
+    try {
+      dial = 'full-auto';
+      bus.emit({ type: 'profile.changed', profile: dial });
+      await settled();
+      const before = saidOf(store, id);
+      expect(fakeDone(store, review, { repo: cwd }).ok).toBe(true);
+      reviewClear(bus, id);
+      await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(1); });
+      expect([before, saidOf(store, id)]).toEqual([[[], []], [[], []]]);
+    } finally { d.stop(); vi.restoreAllMocks(); store.close(); }
+  });
+  it('says nothing at a start of work whose must-fix fix is on its way, and takes nothing', async () => {
+    const { store, cwd, merge } = await freshRepo();
+    try {
+      const id = await finishedReviewed(store, cwd, { mark: false, reviewed: false });
+      const fix = filedTask({ store }, 'fix the must-fix', { state: 'running', reviewOf: id, mode: 'implement', repo: cwd });
+      recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: fix, findings: [] });
+      await booted(store, cwd, { merge });
+      expect([merge.mock.calls.length, ...saidOf(store, id)]).toEqual([0, [], []]);
+    } finally { vi.restoreAllMocks(); store.close(); }
+  });
+  // A decision in flight at the switch reads the dial after it: the row is its to take or say, not the switch's.
+  it('says nothing on a switch to full-auto of work a decision holds that moment', async () => {
+    const { store, cwd, bus, merge } = await freshRepo();
+    const held = unanswered<Vouched>();
+    let dial: Profile = 'auto-edits';
+    const d = createDisposition({ store, bus, cwd, repo: cwd, profile: () => dial, merge });
+    try {
+      const id = await finishedReviewed(store, cwd, { bus, mark: false, reviewed: false });
+      vi.mocked(checks.vouchingFor).mockReturnValueOnce(held.promise);
+      reviewClear(bus, id);
+      await settled();
+      dial = 'full-auto';
+      bus.emit({ type: 'profile.changed', profile: dial });
+      await settled();
+      expect(saidOf(store, id)).toEqual([[], []]);
+    } finally { held.answer({ declared: 1, added: [] }); await settled(); d.stop(); vi.restoreAllMocks(); store.close(); }
+  });
+
+  // The update leaves no row marked: the first full-auto start after it takes nothing, says each row quietly and all of them
+  // in one line of news, keeps a row's own word where Briefy already said why it was not taken, and never says any twice.
+  it('takes nothing at the first start after the update, says each row once in one line of news, and keeps a row its own hold', async () => {
+    const { store, cwd, bus, merge } = await freshRepo();
+    const hold = 'not taken — task #3 did not merge — it conflicts with main in a.txt';
+    try {
+      const [a, b, held] = [await finishedReviewed(store, cwd, { mark: false }), await finishedReviewed(store, cwd, { mark: false }), await finishedReviewed(store, cwd, { mark: false })];
+      store.updateTask(held, { lastAction: hold });
+      bus.emit({ type: 'task.alert', taskId: held, kind: 'no-take', detail: hold });
+      await booted(store, cwd, { merge });
+      await booted(store, cwd, { merge });
+      expect([merge.mock.calls.length, saidOf(store, a), saidOf(store, b)[0], saidOf(store, held)[0], taskIn(store, held)?.lastAction]).toEqual([
+        0, [quietRow(a), [finishedBeforeNews([a, b])]], quietRow(b), [['no-take', hold]], hold,
+      ]);
+    } finally { vi.restoreAllMocks(); store.close(); }
+  });
+
+  // Turning the dial to full-auto while Briefy runs says what finished earlier as a start does: once per row, never taken.
+  it('says finished work once when the dial turns to full-auto while Briefy runs, however often it turns', async () => {
+    const { store, cwd, bus, merge } = await freshRepo();
+    let dial: Profile = 'auto-edits';
+    const d = createDisposition({ store, bus, cwd, repo: cwd, profile: () => dial, merge }), closed = vi.spyOn(store, 'clearDeciding');
+    try {
+      const id = await finishedReviewed(store, cwd, { bus, mark: false });
+      await vi.waitFor(() => { expect(closed).toHaveBeenCalledWith(id); });
+      for (const p of ['full-auto', 'auto-edits', 'full-auto'] as const) { dial = p; bus.emit({ type: 'profile.changed', profile: p }); }
+      await settled();
+      saidOnce(store, id, { merge, merges: 0 });
+    } finally { d.stop(); vi.restoreAllMocks(); store.close(); }
+  });
+
   it.each([
     { adapter: 'raw-openai', passed: true, takesGoal: true, why: '' },
     { adapter: 'codex', passed: true, takesGoal: true, why: '' },
     { adapter: 'raw-openai', passed: false, takesGoal: false, why: 'accepted over red checks: test' },
-  ])('holds publishing goal members across review and restart, retaining their own verdict ($adapter, checks $passed)', async ({ adapter, passed, takesGoal, why }) => {
+    // A review that could not read the work records no commit it read (`review.ts fullRead`): taken with a note, as live.
+    { adapter: 'raw-openai', passed: true, takesGoal: true, why: '', unread: true },
+  ])('holds publishing goal members across review and restart, retaining their own verdict ($adapter, checks $passed, unread $unread)', async ({ adapter, passed, takesGoal, why, unread }) => {
     const store = freshStore();
     const cwd = await fixtureRepo({ 'README.md': 'base\n' }, 'base');
     const bus = recording(store).bus.forRepo(cwd);
     const goal = store.addGoal('ship as one');
     if (!goal.ok) throw goal.error;
     expect(store.updateGoal(goal.value, { state: 'running', repo: cwd }).ok).toBe(true);
-    const id = await finishedReviewed(store, cwd, goal.value);
+    const id = await finishedReviewed(store, cwd, { goalId: goal.value });
+    if (unread === true) expect(store.updateTask(id, { review: { state: 'reviewed', blocking: 0, other: 0, confidence: null, upTo: '' } }).ok).toBe(true);
     await recordExistingGoalParts({ store, bus }, goal.value);
     const merge = vi.fn<DispositionOptions['merge']>(() => Promise.resolve(ok('published')));
     const boot = () => createDisposition({ store, bus, cwd, repo: cwd, profile: () => 'full-auto', merge });

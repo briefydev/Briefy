@@ -434,6 +434,18 @@ describe('work whose merge was undone, merged again', () => {
   });
 });
 
+// The daemon stopped after git squashed the work in and before its row said merged: the restart's take is recorded as
+// the merge it was, with no second commit and no "nothing to merge".
+it('records as merged work its own squash landed before the daemon stopped, the row still done, with no second commit', async () => {
+  const r = await readyTask();
+  git(r.repo, ['merge', '-q', '--squash', branchOf(r)]);
+  git(r.repo, ['commit', '-q', '-m', 'add a file']);
+  const before = at(r.repo, 'HEAD'), { bus, seen } = recording(r.store);
+  const said = orError(await mergeTask({ store: r.store, bus }, r.repo, r.id, { auto: true }));
+  expect([said, board(r.store, r.id)?.state, at(r.repo, 'HEAD')]).toEqual(['task #1 is already in main: it landed outside Briefy, so it is marked merged now', 'merged', before]);
+  expect([seen.filter((e) => e.type === 'task.merged').length, said.includes('nothing to merge')]).toEqual([1, false]);
+});
+
 describe('undoing work a rebase landed', () => {
   const files = (r: Ready): readonly string[] => git(r.repo, ['ls-tree', '-r', '--name-only', 'HEAD']).split('\n').filter((f) => ['WORK.md', 'MORE.md', 'YOURS.md'].includes(f));
   const threeInAll = (dir: string): void => {

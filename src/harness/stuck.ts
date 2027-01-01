@@ -19,7 +19,7 @@ const MS_PER_MINUTE = 60_000;
 const closes = (store: Store, e: Stamped): string | null => {
   if (e.type === 'task.merged' || e.type === 'task.started' || e.type === 'task.failed') return e.taskId;
   if (e.type !== 'task.alert') return null;
-  if (e.kind === 'no-take' || e.kind === 'pr') return e.taskId;
+  if (e.kind === 'no-take' || e.kind === 'pr' || e.kind === 'shadow-held') return e.taskId;
   return onRow(e, taskIn(store, e.taskId)?.lastAction) ? e.taskId : null;
 };
 

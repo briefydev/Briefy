@@ -127,7 +127,7 @@ const reviewedLine = (e: Of<'task.reviewed'>): string => {
  *  commands close the line, so it goes whole like a failure's reason: cut at a summary's length, a waived review's word
  *  lost `/merge N` in mid-word. */
 const alertLine = (e: Of<'task.alert'>): string | null => {
-  if (e.kind === 'no-take') return `${isGoalId(e.taskId) ? `goal ${e.taskId}` : `#${e.taskId}:`} ${wholeWhy(e.detail, e.taskId)}`;
+  if (e.kind === 'no-take') return e.taskId === '' ? e.detail : `${isGoalId(e.taskId) ? `goal ${e.taskId}` : `#${e.taskId}:`} ${wholeWhy(e.detail, e.taskId)}`;
   return e.kind === 'no-start' && e.why !== undefined ? `task #${e.taskId} is ${NOT_STARTED}${parkedWhy(e.why)}` : null;
 };
 

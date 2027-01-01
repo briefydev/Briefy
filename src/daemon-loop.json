@@ -53,6 +53,7 @@
   "src/harness/work-now.ts": {"fs": 2},
   "src/memory/chat-usage.ts": {"sqlite": 2},
   "src/memory/chats.ts": {"fs": 1},
+  "src/memory/deciding.ts": {"sqlite": 4},
   "src/memory/db.ts": {"sqlite": 11},
   "src/memory/grants.ts": {"sqlite": 5},
   "src/memory/native-usage.ts": {"sqlite": 17},

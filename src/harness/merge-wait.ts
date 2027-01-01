@@ -6,7 +6,7 @@
 // answers to (`review.ts verdict`), so a merge that read only the row it is asked for would land over a must-fix. So
 // the merge reads every task it carries — the task a fix fixes, the work a conflict's fix brings in, a goal's tasks —
 // and reads it again before the branch moves.
-import type { Finding } from '../core/hunks.js';
+import type { Finding } from '../core/hunks.js'; import type { Stamped } from '../core/events.js';
 import { attempt, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { completionEvidence } from '../memory/task-completion.js';
@@ -199,6 +199,8 @@ const blockerOf = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: str
   if (out !== undefined) return `${row.label} carries task #${out.id}, which is still being reviewed — /merge ${row.id} once its verdict is in (seconds); a must-fix then asks you first`;
   return owner ? null : fixWaits(store, row, carried)[0] ?? null;
 };
+/** Whether a review or a must-fix fix is still on its way for the task or a task it carries: what an automatic merge waits for. */
+export const onItsWay = (store: Pick<Store, 'tasks' | 'task'>, id: string): boolean => blockerOf(store, { id, label: `#${id}` }, {}) !== null;
 /** The fixes of its must-fix still on their way, on the row or on a task it carries. */
 const fixWaits = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, carried: readonly TaskRow[]): readonly string[] =>
   [...taskRows(store).filter((r) => r.id === row.id), ...carried].flatMap((of) => fixesSay(row, of, fixesOf(store, of.id), fixedWhat(store, of)) ?? []);
@@ -313,3 +315,8 @@ export const stillClear = (store: Parameters<typeof cutHolds>[0], row: { readonl
   };
   return async (made) => (await held(made)) ?? (reads.auto === true ? unaskedHolds(store, row.id) : null);
 };
+
+/** What a review says of a task, as the disposition reads it. */
+export type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined; readonly seq?: number };
+/** Acceptance authorizes disposition; it supplies no new reviewer evidence. */
+export const dispositionReview = (e: Stamped): Reviewed | undefined => e.type === 'task.review-accepted' ? { ...e, blockers: 0, blocking: 0, fixTaskId: '' } : e.type === 'task.reviewed' ? e : undefined;
