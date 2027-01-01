@@ -57,4 +57,3 @@ export const everLanded = (store: Pick<Store, 'events'>, task: { readonly id: st
   return read.value.some((e) => e.type === 'goal.landed' && e.goalId === task.goalId && e.taskId === task.id
     && (e.outcome === 'landed' || (e.fixTaskId !== '' && !onward.has(e.fixTaskId) && everLanded(store, { id: e.fixTaskId, goalId: task.goalId }, onward))));
 };
-

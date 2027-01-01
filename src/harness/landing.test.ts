@@ -282,11 +282,12 @@ describe('a part the user let go', () => {
     await landing.land('g1', goal);
     expect(fixes).toHaveLength(1);
     markRemoved(store, '2');
-    expect(store.updateTask(fixes[0] ?? '', { state: 'done', branch: await soakBranch(repo, 'fix/soak-2', '2') }).ok).toBe(true);
+    expect(fakeDone(store, fixes[0] ?? '', { branch: await soakBranch(repo, 'fix/soak-2', '2') }).ok).toBe(true);
     await landing.land('g1', goal);
-    // #3 waited its turn behind that fix; tried once it ended, it conflicts as before. Neither #2 nor its fix is work left to land.
+    // #3 waited its turn behind that fix; tried once it ended, it conflicts as before and gets its own fix. Neither #2 nor
+    // its fix is work left to land.
     const left = (await landing.notIntegrated('g1', goal)).map((p) => p.split(' ')[0]);
-    expect([landedIds(seen), taskIn(store, fixes[0] ?? '')?.state, left]).toEqual([['1'], 'done', ['#3']]);
+    expect([landedIds(seen), taskIn(store, fixes[0] ?? '')?.state, left, fixes.length]).toEqual([['1'], 'done', ['#3'], 2]);
   });
 });
 
@@ -527,7 +528,9 @@ describe('a goal whose every part the user let go', () => {
     markRemoved(g.h.store, g.index);
     await stepped(g);
     const row = goalIn(g.h.store, g.id);
-    expect([row?.state, row?.summary.includes(gone(g)), row?.summary.includes(`#${g.notes} stopped by you`), row?.summary.includes(`#${g.notes} removed by you`)]).toEqual(['done', false, false, false]);
+    // Its own outcome may say the user stopped it (`taskOutcome`); what must not stand is that its work is not in the goal.
+    const landedPart = row?.summary.split(' · ').find((p) => p.startsWith(`#${g.notes} `));
+    expect([row?.state, row?.summary.includes(gone(g)), landedPart !== undefined, landedPart?.includes(`its work is not in ${g.id}`)]).toEqual(['done', false, true, false]);
     expect(row?.summary).toContain(`#${g.index} removed by you — its work is not in ${g.id}`);
     ended(g);
   });
