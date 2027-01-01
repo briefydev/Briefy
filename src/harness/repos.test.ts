@@ -1041,9 +1041,10 @@ describe('an attachment nobody uses', () => {
       const look = Promise.withResolvers<boolean>();
       let asked = Promise.resolve(0);
       await releasedNear(i, async (near) => {
-        await scheduling([{ folder: near, when: halfADayOff(), line: 'the nightly line', last: 0 }]);
+        // Nothing due within the wait, so its clock lets it go; tonight's line is within the wider ask.
+        await scheduling([{ folder: near, when: halfADayOff(), line: 'the nightly line', last: Date.now() }]);
         vi.spyOn(repoDeps, 'goneFromDisk').mockImplementation(() => look.promise);
-        asked = i.stood.repos.scheduled(1000);
+        asked = i.stood.repos.scheduled(HALF_DAY_MS * 2);
       });
       look.resolve(false);
       expect(await asked).toBe(1);
