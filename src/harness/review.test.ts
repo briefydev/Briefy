@@ -1508,12 +1508,16 @@ describe('one call with the diff on the other model (fix 4)', () => {
     try {
       expect(stands()).toEqual([[['must-fix', must.claim]], 0]);
       timesOut(h, askedAgain(h, id));
+      // The read again is filed once where its diff begins is worked out (`review.ts started`).
+      await vi.waitFor(() => { expect(started.length).toBe(2); });
       expect([started.length, ...stands()]).toEqual([2, [['must-fix', must.claim]], 1]);
       timesOut(h, askedAgain(h, id));
       const verdict = h.seen.find((e): e is Extract<Stamped, { type: 'task.reviewed' }> => e.type === 'task.reviewed');
       expect([verdict?.blockers, verdict?.unread, verdict?.fixTaskId !== '', h.seen.some((e) => e.type === 'task.unreviewed')]).toEqual([1, 'all of it', true, false]);
       expect(started[2]).toContain(must.claim);
       expect([started.length, ...stands()]).toEqual([3, [['must-fix', must.claim]], 1]);
+      await review.drain();
+      expect(started.length).toBe(3);
     } finally { await review.drain(); h.store.close(); }
   });
 
@@ -1706,16 +1710,21 @@ describe('a review that could not read the change (row 4)', () => {
     const finishes = (): void => { h.store.updateTask(id, { state: 'queued' }); expect(fakeWorkerDone(h.store, id, createBus()).ok).toBe(true); };
     const first = (): string => filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH });
     const now = (): readonly number[] => [started.length, h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length];
-    try {
+    /** A finish whose first review gave no verdict, and the read again filed for it once where its diff begins is worked
+     *  out (`review.ts started`). */
+    const askedOnce = async (filed: number): Promise<void> => {
       finishes();
       timesOut(h, first());
-      expect(now()).toEqual([1, 0]);
+      await vi.waitFor(() => { expect(now()).toEqual([filed, 0]); });
+    };
+    try {
+      await askedOnce(1);
       h.store.updateTask(askedAgain(h, id), { state: 'dropped' });
       await commitFiles(repo, { 'src/cart.cjs': 'exports.total = 2;\n' }, 'more work');
-      finishes();
-      timesOut(h, first());
-      expect(now()).toEqual([2, 0]);
+      await askedOnce(2);
       timesOut(h, askedAgain(h, id));
+      expect(now()).toEqual([2, 1]);
+      await review.drain();
       expect(now()).toEqual([2, 1]);
     } finally { await review.drain(); h.store.close(); }
   });
