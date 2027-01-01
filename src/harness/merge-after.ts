@@ -19,7 +19,7 @@ import { lackedIn, lackedShort } from '../workers/lacked-below.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor, type GateProof } from './receipts.js';
-import { failureLines } from './check-words.js';
+import { failureLines } from '../core/check-words.js';
 import { flakyOf, isFlaky } from './steady.js';
 import { inSeries } from '../core/series.js';
 import { mergeChecks, type CheckRun } from './check-lane.js';

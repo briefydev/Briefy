@@ -201,13 +201,12 @@ export const dayStart = (now: number): number => now - MS_PER_DAY;
  *
  *  **Only money is in it** — every writer books a row's dollars as billed or as nothing: a plan's turn at `$0`
  *  however the CLI priced it (the stream worker's `paid`), a raw worker off a key only (`workers/raw.ts`), the
- *  chat by its candidate's billing (`providers/index.ts spentOn`). `on` narrows it to the workers of those adapters,
- *  by the row's worker identity: what a plan spawn could add to (S115), never a key's or the chat's. */
-export const billedToday = (store: Pick<Store, 'usage'>, now: number, on?: readonly string[]): number | null => {
+ *  chat by its candidate's billing (`providers/index.ts spentOn`). */
+export const billedToday = (store: Pick<Store, 'usage'>, now: number): number | null => {
   const rows = store.usage({ since: dayStart(now) });
-  return rows.ok ? rows.value.filter((r) => on === undefined || (r.path === 'worker' && on.includes(adapterOfRow(r)))).reduce((n, r) => n + r.costUsd, 0) : null;
+  return rows.ok ? rows.value.reduce((n, r) => n + r.costUsd, 0) : null;
 };
-export const spentToday = (store: Store, now: number, on?: readonly string[]): number => billedToday(store, now, on) ?? 0;
+export const spentToday = (store: Store, now: number): number => billedToday(store, now) ?? 0;
 
 /** The day's token line for work that can bill a key, under a day of `dayUsd`. It moves with the dollar line:
  *  `/budget day <usd>` raises both, so the held words, and the line `/budget` says, stay true. It is held against the

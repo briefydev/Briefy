@@ -190,17 +190,17 @@ describe('the state at a turn', () => {
 // any turn read it. Routine lines go first, oldest first; a line that wants judgment stays.
 describe('the news a turn carries', () => {
   it('keeps a failure through a burst of routine news, and the newest routine lines beside it', () => {
-    let news = digested([], { lines: ['task #3 failed — verifier: test failed'], routine: false });
-    for (let k = 0; k < 129; k += 1) news = digested(news, { lines: [`task #${String(k)} done`], routine: true });
+    let news = digested([], { lines: ['task #3 failed — verifier: test failed'], routine: false }).kept;
+    for (let k = 0; k < 129; k += 1) news = digested(news, { lines: [`task #${String(k)} done`], routine: true }).kept;
     expect(news.map((n) => n.line)).toEqual(['task #3 failed — verifier: test failed', ...Array.from({ length: FRONT.newsLines - 1 }, (_, i) => `task #${String(129 - FRONT.newsLines + 1 + i)} done`)]);
     // …and judgment lines alone are bounded too, oldest first.
     const holds = Array.from({ length: FRONT.newsLines + 2 }, (_, k) => `#${String(k)} held`);
-    expect(digested([], { lines: holds, routine: false }).map((n) => n.line)).toEqual(holds.slice(2));
+    expect(digested([], { lines: holds, routine: false }).kept.map((n) => n.line)).toEqual(holds.slice(2));
   });
 
   it('counts a stop once with the line under it that is for the chat alone, so as many stops as it holds all stay', () => {
     const stops = Array.from({ length: FRONT.newsLines }, (_, k) => [`task #${String(k)} stopped by you`, `${FRONT_ONLY}/resume ${String(k)} goes on`]);
-    const news = stops.reduce<Digest>((was, lines) => digested(was, { lines, routine: false }), []);
+    const news = stops.reduce<Digest>((was, lines) => digested(was, { lines, routine: false }).kept, []);
     expect(news.map((n) => n.line)).toEqual(stops.map((lines) => lines.join('\n')));
   });
 });

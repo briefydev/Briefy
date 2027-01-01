@@ -48,7 +48,7 @@ import * as providers from '../providers/index.js';
 import { useKeyRing } from '../providers/keys.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { createFrontTools, createToolBridge } from '../providers/mcp-rpc.js';
-import { repoState } from './repo-state.js';
+import { repoState } from '../core/repo-state.js';
 import { NO_SUPERVISOR } from './role-command.js';
 import { COMMANDS } from '../core/commands.js';
 import { BINDINGS } from '../ui/keys.js';

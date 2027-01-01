@@ -10,7 +10,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { numberedCheckSchema } from '../workers/review-check.js';
 import { placeOf, type FindingCheck } from '../core/hunks.js';
-import { loadedRunOf, printedCases, ranNoTest, stopReason, testRunOf, UNLOADED } from './check-words.js';
+import { loadedRunOf, printedCases, ranNoTest, stopReason, testRunOf, UNLOADED } from '../core/check-words.js';
 import { declaredChecks } from './checks.js';
 import { runnerIn } from './merge-after.js';
 import { git } from './results.js';

@@ -15,7 +15,7 @@ import { daemonGit } from '../workers/daemon-git.js';
 import type { Jail } from '../workers/jail.js';
 import { checkLimitMs, type DeclaredCheck } from './checks.js';
 import { runCheck, type CheckRun } from './check-lane.js';
-import { failingFiles } from './check-words.js';
+import { failingFiles } from '../core/check-words.js';
 import { ranNothing } from './nothing-ran.js';
 import { aloneGroups, withFiles } from './red-alone.js';
 import { TEST_FILE } from './steady.js';

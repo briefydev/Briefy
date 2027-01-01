@@ -22,7 +22,7 @@ import { ok, err } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { onPlanLimit } from './plan-limits.js';
 import { freshStore } from '../harness/fixture.js';
-import { createFrontTools } from '../harness/front-tools.js';
+import { createFrontTools } from './mcp-rpc.js';
 import { invocationProvider } from '../harness/invocation-stream.js';
 import { costUsd } from './models.js';
 import { z } from 'zod';

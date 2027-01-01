@@ -17,7 +17,7 @@ import { ownPaths, uncommittedWork } from '../workers/worktree.js';
 import type { Leased } from '../workers/pool.js';
 import { readTurns, turnChanged } from './room-ledger.js';
 import { cutToHeadline, leftToYou, type Finding, type Report } from '../workers/report.js';
-import { changedIn, type Changed } from './changes.js';
+import { changedIn, type Changed } from '../core/changes.js';
 import { lineOf } from './landing.js';
 import { hookWidth, shortened } from '../core/phrase.js';
 import { SUBJECT_MAX } from '../workers/subject-style.js';

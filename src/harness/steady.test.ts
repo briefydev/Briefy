@@ -1,7 +1,7 @@
 // A green declared check stands as it said: Briefy's own re-runs never turn it red. A red one runs once more, and green
 // then is a flaky note.
 import { describe, expect, it } from 'vitest';
-import { failedBy } from './check-words.js';
+import { failedBy } from '../core/check-words.js';
 import { isFlaky, steadied, TEST_FILE } from './steady.js';
 import type { Check } from './verify.js';
 import { scopedCheck } from './verify-scope.js';

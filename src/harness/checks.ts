@@ -26,7 +26,7 @@ import { gitSaid } from '../core/sentences.js';
 import { execOff } from '../workers/spawn-off.js';
 import { daemonGit, defaultBranch, workerTree } from '../workers/daemon-git.js';
 import { globOf } from '../workers/check-files.js';
-import { landedAfter } from './check-words.js';
+import { landedAfter } from '../core/check-words.js';
 import { diffBase, landingTip } from './diff-base.js';
 import { asRepoPolicy, DEFAULT_REPO_POLICY, type RepoPolicy } from './light.js';
 import { writeWhole } from '../core/paths.js';

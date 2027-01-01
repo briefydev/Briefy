@@ -36,7 +36,7 @@ import { ranNothing } from './nothing-ran.js';
 import { plainSummary } from './pr-body.js';
 import { rejoined } from './plan-doc.js';
 import { proofBody } from './prove.js';
-import { runnerOf, writesAFile } from './shell-line.js';
+import { runnerOf, writesAFile } from '../core/shell-line.js';
 import { fill, slowShapes, type Read } from './speed-fixture.js';
 
 type Shapes = Readonly<Record<string, (chars: number) => string>>;

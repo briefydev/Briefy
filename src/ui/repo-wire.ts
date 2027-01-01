@@ -2,7 +2,7 @@
 // lines themselves are the daemon's own, shared rather than written twice (R7).
 import { z } from 'zod';
 
-export { repoLines } from '../harness/repo-state.js';
+export { repoLines } from '../core/repo-state.js';
 
 export const repoStateSchema = z.object({
   branch: z.string(),

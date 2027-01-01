@@ -8,7 +8,7 @@ import { err, ok, type Result } from '../core/result.js'; import type { Off } fr
 import { cliFace } from '../providers/index.js';
 import { shortOf } from '../providers/models.js';
 import { ownPaths } from '../workers/worktree.js';
-import { changedIn } from './changes.js';
+import { changedIn } from '../core/changes.js';
 import { lineOf } from './landing.js';
 import { SWITCH_STEP, switchingRow } from '../core/words.js';
 import { fromTheCli, nowBase, type Turn } from './room-ledger.js';

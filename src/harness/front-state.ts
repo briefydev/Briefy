@@ -106,8 +106,8 @@ export const stateText = (o: Facts, context?: TabContext | null, news: readonly 
   [HEAD, ...tabText(context), ...boardNow(o), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...(o.credit === undefined || o.credit === '' ? [] : [o.credit]), ...checkoutText(o), nowText(), ...newsText(news, o)].join('\n');
 
 /** **The news the chat has yet to read**: the newest `FRONT.newsLines`, each with whether it was routine and with the
- *  front's own line under it, which takes no place of its own. Over the bound a routine line goes first, oldest first; a
- *  line that wants judgment goes only when nothing routine is left to drop. */
+ *  front's own line under it, which takes no place of its own. Over the bound a line the seated thread has heard goes
+ *  first, then a routine one, then the oldest; what gave way unheard is handed back, by the work it names (`front-told.ts`). */
 export type Digest = readonly { readonly line: string; readonly routine: boolean; /** What it is about, where its event said. */ readonly about?: readonly NewsAbout[] | undefined; readonly by?: Act | undefined; /** The chat's sessions that have heard it. */ readonly told: WeakSet<object> }[];
 /** A piece of work as its id and where it stands now, with the command that shows the rest: none of its own words. */
 export const workInBrief = (store: Pick<FrontOptions['store'], 'task' | 'goal'>, id: string): string => {
@@ -117,14 +117,17 @@ export const workInBrief = (store: Pick<FrontOptions['store'], 'task' | 'goal'>,
 /** One call of the chat's own: the work its command names, whether it has answered, and the sessions its answer went to. */
 export type Act = { readonly names: Set<string>; over: boolean; readonly told: WeakSet<object> };
 /** `by`: the chat's own call these lines say the doing of, where they are one's (`front-told.ts`). */
-export const digested = (was: Digest, said: { readonly lines: readonly string[]; readonly routine: boolean; readonly about?: readonly NewsAbout[] | undefined; readonly by?: Act | undefined }): Digest => {
+export const digested = (was: Digest, said: { readonly lines: readonly string[]; readonly routine: boolean; readonly about?: readonly NewsAbout[] | undefined; readonly by?: Act | undefined }, heard: (n: Digest[number]) => boolean = () => false): { readonly kept: Digest; readonly gave: readonly string[]; readonly unnamed: number } => {
   const items = said.lines.reduce<readonly string[]>((out, line) => (line.startsWith(FRONT_ONLY) && out.length > 0 ? [...out.slice(0, -1), `${out.at(-1) ?? ''}\n${line}`] : [...out, line]), []);
   let kept: Digest = [...was, ...items.map((line) => ({ line, routine: said.routine, about: said.about, by: said.by, told: new WeakSet() }))];
+  const lost: Digest[number][] = [];
   while (kept.length > FRONT.newsLines) {
-    const drop = Math.max(0, kept.findIndex((n) => n.routine));
-    kept = kept.filter((_, k) => k !== drop);
+    const n = kept.find(heard) ?? kept.find((k) => k.routine) ?? kept[0];
+    kept = kept.filter((k) => k !== n);
+    if (n !== undefined && !heard(n)) lost.push(n);
   }
-  return kept;
+  const gave = lost.flatMap((n) => (n.about ?? []).map((a) => a.taskId ?? a.goalId ?? '').filter((id) => id !== ''));
+  return { kept, gave, unnamed: lost.filter((n) => !(n.about ?? []).some((a) => (a.taskId ?? a.goalId ?? '') !== '')).length };
 };
 /** Lines sent while git is awaited share one read, so none adds to git's queue. */
 const checkoutIn = sharedWithin(checkoutLine, FRONT.checkout);

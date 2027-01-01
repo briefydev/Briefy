@@ -10,7 +10,7 @@ import { exportManagedSection } from '../workers/rules-files.js';
 import { auditRepo } from './audit.js';
 import { showFile } from './show-file.js';
 import { declaredChecks } from './checks.js';
-import { repoLines, repoState } from './repo-state.js';
+import { repoLines, repoState } from '../core/repo-state.js';
 import { archiveRepo, ARCHIVE, REMOVE, removeRepo, type LeaveAsk } from './repo-leave.js';
 import type { GoneRepo } from './repo-rows.js';
 import { err, valuesOf } from '../core/result.js'; import { plural } from '../core/words.js';

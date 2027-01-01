@@ -27,6 +27,12 @@ const chat = (bus: EventBus = createBus()) => {
     moves: (): void => { thread = offlineCandidate().open(); },
   };
 };
+/** A `/kill all` by the chat's own call: each stop said on the bus, and answered `answer`. */
+const killAll = (c: ReturnType<typeof chat>, ids: readonly string[], answer: Result<string, string>) => (callId: string): Promise<Result<string, string>> => {
+  const tasks = { ...noTasks, kill: (taskId: string): Result<string, string> => { c.bus.emit({ type: 'task.failed', taskId, message: 'killed by you with /kill' }); return answer; } };
+  const via = c.told.doing({ bus: c.bus, tasks }, callId, '/kill all');
+  return Promise.resolve(ids.map((id) => via.tasks.kill(id)).at(-1) ?? answer);
+};
 const heard = (r: ToolAnswer): readonly string[] => [...(r.news?.() ?? '').matchAll(/#(\d+) (?:failed|merged)/gu)].map((m) => m[1] ?? '');
 const live = (): AbortSignal => new AbortController().signal;
 
@@ -164,10 +170,7 @@ describe('what a call of the chat’s own did', () => {
   it('is no news where the call stopped the work, and is where the call failed or somebody else did it', async () => {
     const c = chat();
     c.told.turn(live(), { bare: false });
-    const kill = (answer: Result<string, string>) => (callId: string): Promise<Result<string, string>> => {
-      const tasks = { ...noTasks, kill: (taskId: string): Result<string, string> => { c.bus.emit({ type: 'task.failed', taskId, message: 'killed by you with /kill' }); return answer; } };
-      return Promise.resolve(c.told.doing({ bus: c.bus, tasks }, callId, '/kill all').tasks.kill('5'));
-    };
+    const kill = (answer: Result<string, string>): ((callId: string) => Promise<Result<string, string>>) => killAll(c, ['5'], answer);
     await c.call(kill(ok('stopped')));
     await landed();
     expect(c.told.unheard()).toEqual([]);
@@ -178,5 +181,56 @@ describe('what a call of the chat’s own did', () => {
     await c.call((callId) => { c.told.doing({ bus: c.bus, tasks: noTasks }, callId, '/report 6'); c.bus.emit({ type: 'task.failed', taskId: '6', message: 'verifier: red' }); return Promise.resolve(ok('its report')); });
     await landed();
     expect(c.told.unheard()).toHaveLength(2);
+  });
+});
+
+// Past the six lines kept, what gave way unheard stays named: every piece of work once, on one line, and what named none
+// counted. What the seated session already heard gives way first, and needs no line.
+describe('the news that gives way before a turn reads it', () => {
+  const GAVE = 'news that gave way: ';
+  const idOf = (line: string): string => /#(\d+)/u.exec(line)?.[1] ?? '';
+  const lands = (c: ReturnType<typeof chat>, ids: readonly string[], o: { readonly routine: boolean } = { routine: false }): void => {
+    for (const id of ids) c.told.lands({ lines: [`task #${id} ${o.routine ? 'done' : 'held'}`], routine: o.routine, about: id === '' ? [] : [{ taskId: id }] });
+  };
+  const opened = (c: ReturnType<typeof chat>): readonly string[] => c.told.turn(live(), { bare: false }).opening;
+
+  it('names all forty failures of a burst: the newest six whole, and every other one once', async () => {
+    const c = chat();
+    for (let k = 1; k <= 40; k += 1) await c.fails(String(k));
+    const opening = opened(c);
+    expect(opening[0]).toBe(`${GAVE}${Array.from({ length: 34 }, (_, k) => `#${String(k + 1)}`).join(', ')} · /report <id> has each`);
+    expect(opening.slice(1).map(idOf)).toEqual(['35', '36', '37', '38', '39', '40']);
+  });
+
+  it('gives a routine line way before a failure, and names the one that went', () => {
+    const c = chat();
+    lands(c, ['1']);
+    lands(c, ['2', '3', '4', '5', '6', '7'], { routine: true });
+    expect(opened(c)).toEqual([`${GAVE}#2 · /report <id> has each`, 'task #1 held', 'task #3 done', 'task #4 done', 'task #5 done', 'task #6 done', 'task #7 done']);
+  });
+
+  it('is told once: after a turn hears it, the next line names only what gave way since', () => {
+    const c = chat();
+    lands(c, ['1', '2', '3', '4', '5', '6', '7']);
+    c.told.turn(live(), { bare: false }).ended({ ok: true });
+    expect(opened(c)).toEqual([]);
+    lands(c, ['8']);
+    expect(opened(c)).toEqual(['task #8 held']);
+    lands(c, ['9', '10', '11', '12', '13', '14']);
+    expect(opened(c)[0]).toBe(`${GAVE}#8 · /report <id> has each`);
+  });
+
+  it('names nothing the chat’s own answered call did', async () => {
+    const c = chat();
+    c.told.turn(live(), { bare: false });
+    await c.call(killAll(c, ['1', '2', '3', '4', '5', '6', '7'], ok('stopped')));
+    await landed();
+    expect(c.told.unheard()).toEqual([]);
+  });
+
+  it('counts a line that names no work', () => {
+    const c = chat();
+    lands(c, ['', '2', '3', '4', '5', '6', '7']);
+    expect(opened(c)[0]).toBe(`${GAVE}1 line naming no work`);
   });
 });

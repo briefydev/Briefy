@@ -21,7 +21,7 @@ import { leftOut } from './verify-sparse.js';
 import { awayOf } from '../workers/head.js'; import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
-import { countedOutput, executionOf, failedBy, failingOf, idleRow, vitestStartupError } from './check-words.js';
+import { countedOutput, executionOf, failedBy, failingOf, idleRow, vitestStartupError } from '../core/check-words.js';
 import { CHECKS_REFUSED, UNGATED, UNGATED_OWN } from '../core/words.js';
 import { notRead, reviewRan, unreadIn } from './reviewed.js';
 import { saidNo, testsTouched, TEST_FILES } from './test-files.js';

@@ -5,9 +5,7 @@ import { goalMemberTask, taskGoalRequirements } from '../memory/goal-requirement
 import { ownersWord } from './answers.js';
 import { secretsHidden } from '../providers/keys.js';
 
-export const protectedTaskGoal = (store: Store, taskId: string | undefined, o: { readonly review?: true } = {}): string => {
-  return secretsHidden(taskGoalRequirements(store, taskId, o));
-};
+export const protectedTaskGoal = (store: Store, taskId: string | undefined): string => secretsHidden(taskGoalRequirements(store, taskId));
 
 /** The user's word on a task as its reviewer and the prover of its must-fix read it: the goal's protected words, then
  *  their own on the task (`answers.ts ownersWord`); '' where they said none. */

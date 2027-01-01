@@ -7,7 +7,7 @@ import { inSeries } from '../core/series.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { reachingAs } from '../workers/check-door.js';
-import { loadedRunOf, unclocked } from './check-words.js';
+import { loadedRunOf, unclocked } from '../core/check-words.js';
 import { declaredChecks, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
 import { failedCasesOf, withFiles } from './red-alone.js';

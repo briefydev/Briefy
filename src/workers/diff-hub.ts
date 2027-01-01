@@ -77,7 +77,7 @@ export const filesOff = async (root: string, limit: number): Promise<Result<read
     return read.value.t === 'files' ? ok(read.value.files) : err(ASKED_ELSE);
   });
 
-/** A checkout's state (`harness/repo-state.ts`), read on the thread while the daemon holds the repo's turn at git
+/** A checkout's state (`core/repo-state.ts`), read on the thread while the daemon holds the repo's turn at git
  *  (`worktree.ts gitIn`): its four reads run in the line every other git command of the repo waits in, as they did.
  *  The kept one is looked for in that line too, so a commit queued before the ask is always in its answer. */
 export const stateOff = (repo: string): Promise<Result<RepoState, string>> =>

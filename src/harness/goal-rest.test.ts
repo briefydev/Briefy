@@ -11,7 +11,8 @@ import { taskIn, type TaskPatch } from '../memory/store.js';
 import { approveGoal } from './accepted-goal-fixture.js';
 import { removeRow } from './crew.js';
 import { filedTask, goalRunnerOn, goalStateIn, goalSummaryIn, recordedHarness, reportDone, settled, type GoalSession, type TestHarness } from './fixture.js';
-import { pausedOutcome, requeue } from './legs.js';
+import { pausedOutcome } from './legs.js';
+import { resumeTaskRow } from './task-stop.js';
 import { heldByTheDay, ownerPaused } from './park.js';
 import { afterRestart, goOn } from './restart.js';
 import type { WorkerAnswer } from './worker-answer.js';
@@ -40,7 +41,7 @@ const idle = (s: GoalSession): Promise<void> => s.goals.whenIdle?.() ?? Promise.
 /** A pause landing, as the runner says it: the row, then the event. */
 const pause = (h: TestHarness, id: string, why = 'by you'): void => { save(h, id, { state: 'paused', summary: pausedOutcome(why) }); h.bus.emit({ type: 'task.paused', taskId: id, why, lift: `/resume ${id}` }); };
 /** A `/resume` taken, its worker on the task again. */
-const resume = (h: TestHarness, id: string): void => { expect(requeue(h, id).ok).toBe(true); save(h, id, { state: 'running' }); };
+const resume = (h: TestHarness, id: string): void => { expect(resumeTaskRow(h, id).ok).toBe(true); save(h, id, { state: 'running' }); };
 /** A task ending as the runner says it failed, or that you stopped it. */
 const ends = (h: TestHarness, id: string, message: string): void => { save(h, id, { state: 'failed', summary: message }); h.bus.emit({ type: 'task.failed', taskId: id, message }); };
 const waits = (h: TestHarness): readonly string[] => h.seen.flatMap((e) => (e.type === 'goal.waiting' ? [e.reason] : []));
@@ -192,7 +193,7 @@ describe('a goal with nothing left but paused tasks', () => {
     };
     await closing();
     waiting(h, ON_FIRST);
-    expect(requeue(h, '1').ok).toBe(true);
+    expect(resumeTaskRow(h, '1').ok).toBe(true);
     expect([goalStateIn(h), resumes(h)]).toEqual(['running', 1]);
     await closing();
     waiting(h, ON_FIRST, 2);
@@ -434,7 +435,7 @@ describe('a restart that cut a goal’s task', () => {
     const { h } = filed(['add the login']);
     save(h, '1', { state: 'running', workerId: 'w1' });
     const cut = afterRestart(h.store, h.bus, '', undefined), s = goalRunnerOn(h, { plan: null, answer: null });
-    const on = (): void => { goOn(cut, { store: h.store, bus: h.bus, resume: (id) => Promise.resolve(requeue(h, id)), updated: [] }); };
+    const on = (): void => { goOn(cut, { store: h.store, bus: h.bus, resume: (id) => Promise.resolve(resumeTaskRow(h, id)), updated: [] }); };
     if (goalsFirst === 'goals last') on();
     s.goals.resume();
     if (goalsFirst === 'goals first') on();

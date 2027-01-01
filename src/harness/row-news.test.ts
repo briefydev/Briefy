@@ -32,7 +32,7 @@ import { watchProgress } from './progress.js';
 import { reviewFact } from './severity.js';
 import { moveOf } from './slot-waits.js';
 import * as work from './work-now.js';
-import { requeue } from './legs.js';
+import { resumeTaskRow } from './task-stop.js';
 import { fakeDone } from './completion-fixture.js';
 
 /** Every git the daemon itself ran, and the numstats among them: what a change is counted with (`changes.ts`). */
@@ -468,7 +468,7 @@ describe('change counts after completed writes', () => {
     for (let i = 0; i < 2; i += 1) {
       expect(h.store.updateTask('7', { state: 'paused' }).ok).toBe(true);
       expect(h.retainedCharacters()).toBe(0);
-      expect(requeue(h, '7').ok).toBe(true);
+      expect(resumeTaskRow(h, '7').ok).toBe(true);
       expect(h.store.updateTask('7', { state: 'running' }).ok).toBe(true);
       h.burst();
       await vi.runAllTimersAsync();
