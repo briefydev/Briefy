@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as roomFixture from '../workers/room-fixture.js';
 import { screenText, until } from '../workers/fixture.js';
 import { ok } from '../core/result.js';
+import { reviewChanges } from './branch-diff.js';
 import { ownWorkIn } from '../memory/store-goals.js';
 import { asPersonFor } from '../memory/work-origin.js';
 import { BACK } from './room-done.js';
@@ -182,6 +183,8 @@ describe('a room’s turns', () => {
     await turn(h, id, 'write a.txt one');
     const again = async (): Promise<string> => /^agent #(\d+) runs/u.exec(text(await c.again(CLI, id, '1', asPerson)))?.[1] ?? '';
     const before = await again();
+    // Turn 1 again carries no turn before it: it begins where the room it tries again began, whose tree its start holds.
+    expect(h.row(before).base).toBe(h.row(id).base);
     expect([id, before].map(own.traced)).toEqual([true, true]);
     own.heard('phone')(id, () => ok('told'));
     const after = await again();
@@ -195,7 +198,12 @@ describe('a room’s turns', () => {
     await turn(h, id, 'write b.txt two');
     const again = text(await c.again(CLI, id, '2'));
     const other = /^agent #(\d+) runs/u.exec(again)?.[1] ?? '';
-    expect(again).toBe(`agent #${other} runs #${id}'s turn 2 in ${CLI} — ^A a on its row takes you in · /turns ${id} 2 and /turns ${other} 1 compare the two`);
+    expect(again).toBe(`agent #${other} runs #${id}'s turn 2 in ${CLI}, on its turns before it, which land with it — ^A a on its row takes you in · /turns ${id} 2 and /turns ${other} 1 compare the two`);
+    // Turn 1 lands with it, so what it lands begins where the room it tries again began, and lands where that one does:
+    // its review, /diff, its checks and its card's line count all read turn 1 as its change.
+    expect([h.row(other).base, h.row(other).landsOn]).toEqual([h.row(id).base, h.row(id).landsOn]);
+    const read = await reviewChanges(h.store, h.repo, other);
+    expect(read.ok && read.value.map((f) => f.file)).toContain('a.txt');
     // Its CLI took the prompt from its command line and ran it as its own first turn, on turn 1's work.
     // …and ended it, as `turn` waits: its diff is read when the turn ends, and read before that it changed nothing (CI).
     expect(await until(() => h.rooms.said(other)?.claimed === 'did: write b.txt two' && !h.row(other).lastAction.startsWith('working'), WAIT_MS)).toBe(true);
