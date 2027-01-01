@@ -31,7 +31,7 @@ import type { Stamped } from '../core/events.js';
 import { daemonWent, FOR_AN_UPDATE, STARTING_ROW } from '../core/words.js';
 import type { Store } from '../memory/store.js';
 import { clock } from '../ui/paint/units.js';
-import { browserTime, type BrowserTime } from './browser-time.js';
+import { browserTime, type BrowserTime } from '../browser/browser-time.js';
 import { valuesOf } from '../core/result.js';
 
 const PARTS = ['queued', 'startup', 'worker', 'review', 'checks', 'owner'] as const;

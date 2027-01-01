@@ -15,7 +15,7 @@ import { defineTool, toolOk, type TaskControls } from './types.js';
 import { paysFor } from '../providers/index.js';
 import { lifecycleState, standing } from '../core/lifecycle.js';
 import { madeLine } from '../core/made.js';
-import { madeOf } from '../harness/made-of.js';
+import { madeOf } from '../memory/made-of.js';
 import { uncommittedFiles } from '../workers/worktree.js';
 
 const USD_DECIMALS = 2;

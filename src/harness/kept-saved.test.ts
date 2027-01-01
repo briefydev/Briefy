@@ -10,7 +10,7 @@ import { gitIn, tempDir, tempRepo } from '../workers/fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { recording } from './fixture.js';
 import { carriedDraft, saveDraft, saveFinal } from './kept-saved.js';
-import { madeOf } from './made-of.js';
+import { madeOf } from '../memory/made-of.js';
 import { filedTask, keptBy, keptInStore } from './task-fixture.js';
 import { verifiedCheck, verifiedRows } from './verified-check.js';
 import type { Check } from './verify.js';

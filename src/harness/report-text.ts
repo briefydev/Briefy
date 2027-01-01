@@ -7,7 +7,7 @@ import { CHECK_MARK, checkStatus, type VerifiedRow as Row } from '../core/check-
 import type { RowReview } from '../core/board-row.js';
 import type { Finding } from '../core/hunks.js';
 import { keptOnCheck, madeLines } from '../core/made.js';
-import { madeOf } from './made-of.js';
+import { madeOf } from '../memory/made-of.js';
 import type { Store } from '../memory/store.js';
 import { confidenceOf, tickOf, type Report, type Tick } from '../workers/report.js';
 import { nameSaid } from './checks.js';
