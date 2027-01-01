@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished, vi, type MockInstance } from 'vit
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { standUp, type Stood } from '../evals/daemon-fixture.js';
 import { AT_WINDOW, attachedTo, births, freshStore } from './fixture.js';
@@ -22,6 +22,7 @@ import { paths } from '../core/paths.js';
 import { scheduleCommand } from './every.js';
 import { forRepo } from '../memory/store-repo.js';
 import * as bootDeps from './boot.js';
+import * as logDeps from '../core/log.js';
 import * as checkpointDeps from './checkpoints.js';
 import { openStore } from '../memory/store.js';
 import { ownedAttachment, ownsWork } from './work-owner.js';
@@ -1008,12 +1009,30 @@ describe('an attachment nobody uses', () => {
     });
   });
 
-  it('refuses a wake for a folder that is gone, and asks again after the wait', async () => {
-    await letGo(async ({ stood, other, again }, overdue) => {
-      rmSync(other, { recursive: true });
+  // A released folder gone from disk held the daemon for good, its wake failing at every wait: gone as on a drive
+  // unplugged for a while, it holds nothing, is asked again quietly, and wakes once it is back.
+  it('is not held by a released folder that is gone, tries no boot for it, and wakes it once it is back', async () => {
+    await letGo(async (i, overdue) => {
+      const boot = vi.spyOn(bootDeps, 'attachRepo'), said = vi.spyOn(logDeps, 'log'), away = `${i.other}-away`;
+      renameSync(i.other, away);
       await scheduling([overdue]);
-      await again();
-      expect(stood.repos.all()).toHaveLength(1);
+      expect(await i.stood.repos.scheduled(1000)).toBe(0);
+      await sleepsOn(i);
+      expect([boot.mock.calls.length, said.mock.calls.filter(([line]) => line.includes('could not be woken')).length, i.stood.repos.all()]).toEqual([0, 0, [expect.anything()]]);
+      renameSync(away, i.other);
+      expect(await i.stood.repos.scheduled(1000)).toBe(1);
+      await wakes(i);
+    });
+  });
+
+  it('still counts a released folder that is there beside one that is gone', async () => {
+    await letGo(async (i, overdue) => {
+      const near = await rootOf(madeRepo()), held = await attachedTo(i.stood, near);
+      i.runOut();
+      await vi.waitFor(() => { expect(foldersOf(i)).not.toContain(held.folder); });
+      rmSync(i.other, { recursive: true });
+      await scheduling([overdue, { ...overdue, folder: near }]);
+      expect(await i.stood.repos.scheduled(1000)).toBe(1);
     });
   });
 });

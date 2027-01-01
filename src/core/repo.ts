@@ -3,6 +3,7 @@
 // treating them as two would run two of everything (R7, A8).
 import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { pointerText } from './git-pointer.js';
@@ -282,6 +283,13 @@ export const renewedLine = (e: Renewed): string => {
     default:
       return `${e.name} changed where it stands (${rawOf(e.how)}) — /repo lists what briefy keeps for it, as "${e.label}"`;
   }
+};
+
+/** Whether a path is no longer on disk, as the OS says so to `look`; a path that cannot be looked at, such as one on a
+ *  drive that does not answer, counts as there. Asked off the daemon's thread, which a look at a dead drive would stop. */
+export const goneFromDisk = async (path: string, look: (path: string) => Promise<unknown> = stat): Promise<boolean> => {
+  const seen = await tryCatch(() => look(path));
+  return !seen.ok && 'code' in seen.error && (seen.error.code === 'ENOENT' || seen.error.code === 'ENOTDIR');
 };
 
 /** What is said about a folder that is no longer on disk — the one failure a person can act on, so the sentence
