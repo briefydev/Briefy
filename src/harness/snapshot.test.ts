@@ -12,11 +12,11 @@ import { EDITS } from '../core/snap-kept.js';
 import { recording } from './fixture.js';
 
 /** The disk as a test sets it: where `clones` is set, a forced clone is that, but of the sources `fails` names, which
- *  it refuses after writing part of the file; `cuts` names those any other copy stops halfway on. `removed`: every
- *  path removed. */
+ *  it refuses after writing part of the file; `cuts` names those any other copy stops halfway on; `grows` the one
+ *  written to once more just before its first copy. `removed`: every path removed. */
 const disk = vi.hoisted(() => {
   const fails: (src: string) => boolean = () => false, removed: string[] = [];
-  return { clones: false, fails, cuts: fails, removed };
+  return { clones: false, fails, cuts: fails, grows: fails, removed };
 });
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
@@ -24,6 +24,10 @@ vi.mock('node:fs/promises', async (original) => {
   const clone = async (src: string, dest: string): Promise<void> => ((await fs.lstat(src)).size > 1_048_576 ? fs.writeFile(dest, '') : fs.copyFile(src, dest));
   const copyFile = async (src: string, dest: string, mode?: number): Promise<void> => {
     const forced = mode !== undefined && (mode & constants.COPYFILE_FICLONE_FORCE) === constants.COPYFILE_FICLONE_FORCE;
+    if (disk.grows(src)) {
+      disk.grows = () => false;
+      await fs.appendFile(src, 'and a line more\n');
+    }
     if (!forced && !disk.cuts(src)) return fs.copyFile(src, dest, mode);
     if (disk.clones && !disk.fails(src)) return clone(src, dest);
     await fs.writeFile(dest, 'half');
@@ -35,7 +39,7 @@ vi.mock('node:fs/promises', async (original) => {
   };
   return { ...fs, copyFile, rm };
 });
-afterEach(() => { Object.assign(disk, { clones: false, fails: () => false, cuts: () => false, removed: [] }); });
+afterEach(() => { Object.assign(disk, { clones: false, fails: () => false, cuts: () => false, grows: () => false, removed: [] }); });
 
 const folder = async (): Promise<string> => realpathSync(await tempDir());
 const MIB = 1_048_576;
@@ -45,6 +49,14 @@ const kept = async (dir: string): Promise<Snap> => {
   const snap = await takeSnap(dir);
   if (!snap.ok) throw new Error(snap.error);
   return snap.value;
+};
+/** `dir` kept, changed as the line `ran`, and settled: the snapshot, the id its `^Z` is asked by, and the bus. */
+const ranOver = async (dir: string, ran: () => void): Promise<{ readonly snap: Snap; readonly id: string; readonly bus: ReturnType<typeof recording>['bus'] }> => {
+  const { bus, seen } = recording(), snap = await kept(dir);
+  ran();
+  await settleSnap(snap, 'the line', { bus, turnId: 't1' });
+  const said = seen.find((e) => e.type === 'chat.ran');
+  return { snap, id: said?.type === 'chat.ran' ? said.id : '', bus };
 };
 
 /** `dir` kept, changed as the line `ran`, settled, changed as the person did `later`, and taken back by `^Z`. */
@@ -164,13 +176,12 @@ describe('an undo snapshot of a folder with a large file', () => {
     expect(await putProjectBack({ id: ids[0] }, bus)).toEqual({ ok: false, error: 'its copy was let go to free disk space, so it cannot be put back' });
   });
 
-  it('changes nothing where a copy ^Z needs is gone, or its manifest says the copies were let go', async () => {
-    const dir = await folder(), { bus, seen } = recording();
+  it('changes nothing where a copy ^Z needs is cut short or gone, or its manifest says the copies were let go', async () => {
+    const dir = await folder();
     for (const name of ['a.txt', 'b.txt']) writeFileSync(join(dir, name), 'was');
-    const snap = await kept(dir);
-    for (const name of ['a.txt', 'b.txt']) writeFileSync(join(dir, name), 'now');
-    await settleSnap(snap, 'the line', { bus, turnId: 't1' });
-    const ran = seen.find((e) => e.type === 'chat.ran'), id = ran?.type === 'chat.ran' ? ran.id : '';
+    const { snap, id, bus } = await ranOver(dir, () => { for (const name of ['a.txt', 'b.txt']) writeFileSync(join(dir, name), 'now'); });
+    writeFileSync(join(snap.dir, 'b.txt'), 'w');
+    expect(await putProjectBack({ id }, bus)).toEqual({ ok: false, error: 'the copy of b.txt is gone, so nothing was put back' });
     rmSync(join(snap.dir, 'b.txt'));
     expect(await putProjectBack({ id }, bus)).toEqual({ ok: false, error: 'the copy of b.txt is gone, so nothing was put back' });
     const kept1 = join(paths.home, EDITS, `${id}.json`);
@@ -178,6 +189,17 @@ describe('an undo snapshot of a folder with a large file', () => {
     writeFileSync(kept1, JSON.stringify({ ...JSON.parse(readFileSync(kept1, 'utf8')), gone: true }));
     expect(await putProjectBack({ id }, bus)).toEqual({ ok: false, error: 'its copy was let go to free disk space, so it cannot be put back' });
     expect([readFileSync(join(dir, 'a.txt'), 'utf8'), readFileSync(join(dir, 'b.txt'), 'utf8'), readdirSync(dir).length]).toEqual(['now', 'now', 2]);
+  });
+
+  // Its copy made a moment after its listing, a file still being written is larger in the copy than listed: held.
+  it('puts back a file that grew between its listing and its copy, and the file the line changed', async () => {
+    const dir = await folder(), log = join(dir, 'server.log');
+    writeFileSync(join(dir, 'a.txt'), 'was');
+    writeFileSync(log, 'a line\n');
+    disk.grows = (src: string) => src === log;
+    const { id, bus } = await ranOver(dir, () => { writeFileSync(join(dir, 'a.txt'), 'now'); });
+    expect(await putProjectBack({ id }, bus)).toEqual({ ok: true, value: '' });
+    expect([readFileSync(join(dir, 'a.txt'), 'utf8'), readFileSync(log, 'utf8')]).toEqual(['was', 'a line\nand a line more\n']);
   });
 
   it('puts a file back over the file there by a rename, never removing it first', async () => {
@@ -188,14 +210,11 @@ describe('an undo snapshot of a folder with a large file', () => {
   });
 
   it('leaves the file there as it is, with no half copy beside it, where the copy back stops halfway', async () => {
-    const dir = await folder(), { bus, seen } = recording();
+    const dir = await folder();
     writeFileSync(join(dir, 'a.txt'), 'was');
-    const snap = await kept(dir);
-    writeFileSync(join(dir, 'a.txt'), 'now');
-    await settleSnap(snap, 'the line', { bus, turnId: 't1' });
-    const ran = seen.find((e) => e.type === 'chat.ran');
+    const { id, bus } = await ranOver(dir, () => { writeFileSync(join(dir, 'a.txt'), 'now'); });
     disk.cuts = (src: string) => src.endsWith('a.txt');
-    const back = await putProjectBack({ id: ran?.type === 'chat.ran' ? ran.id : '' }, bus);
+    const back = await putProjectBack({ id }, bus);
     expect([back.ok, readdirSync(dir), readFileSync(join(dir, 'a.txt'), 'utf8')]).toEqual([false, ['a.txt'], 'now']);
   });
 });

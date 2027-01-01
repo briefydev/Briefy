@@ -86,10 +86,12 @@ export const cloned = async (root: string, dir: string, rel: string): Promise<bo
   if (!made.ok) await rm(to, { force: true });
   return made.ok;
 };
-/** Whether `e`'s copy is there as it was listed: a link as a link, a file as a file of its size. */
+/** Whether `e`'s copy is there as it was listed: a link as a link, a file as a file of at least its listed size. A file
+ *  can grow between its listing and its copy (a log being written), so a larger copy is held; one cut short or emptied
+ *  is not. */
 export const copyHeld = async (dir: string, e: Entry): Promise<boolean> => {
   const kind = kindOfMark(e.was), copy = kind === 'file' || kind === 'link' ? valueOr(await tryCatch(() => lstat(join(dir, e.path))), null) : undefined;
-  return copy === undefined || (kind === 'link' ? copy?.isSymbolicLink() === true : copy?.isFile() === true && copy.size === sizeOf(e.was));
+  return copy === undefined || (kind === 'link' ? copy?.isSymbolicLink() === true : copy?.isFile() === true && copy.size >= sizeOf(e.was));
 };
 /** `run`, a `^Z` of snapshot `id`, with the sweep and the bound kept off that snapshot until it ends. */
 export const whileBack = async <T>(id: string, run: () => Promise<T>): Promise<T> => {
