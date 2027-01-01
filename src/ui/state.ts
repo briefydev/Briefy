@@ -2,15 +2,14 @@
 import { goalDropState, ACK, type NewsAbout, type Stamped, type Unknown } from '../core/events.js';
 import { PHONE_FROM } from '../core/relay.js'; import type { CardWords } from '../core/card-effects.js';
 import { withFault, type Fault } from '../core/fault.js';
-import type { BrowserState } from '../browser/protocol.js';
+import type { BrowserState } from '../browser/protocol.js'; import { heldWork, workHeard, type CliWork } from './cli-work.js';
 import { picturesAfter, type ChatPicture } from './chat-pictures.js';
 import { argOf, didOf, factOf, failedMade, failureOf, refusedIn } from './fact.js';
 import { answeredHead, askedNames, decidedForm, formOf, pausedOverDenied, placedAt, plainForm, refusedForm, rememberName, riskOf, runningForm, type Named } from './forms.js';
 import { provedAfter, redAfter, type Proved, type RedOnMerge } from './proved.js';
 import { surfaceOf, undoOf, type Surface } from './surfaces.js';
-import { MAX_TRANSCRIPT_LINES } from './keys.js';
+import { MAX_TRANSCRIPT_LINES } from './keys.js'; import { carriedLine } from './carried.js';
 import { afterDoing, callDoing, failedDoing, frontLook } from './doing-words.js';
-import { carriedLine } from './carried.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { fixGuess, fixStands, lineAsked, taskGuess, type Guess } from './fix-guess.js';
 import { open, thought, type Thinking } from './thinking.js';
@@ -154,6 +153,8 @@ export type Screen = Named & {
   readonly relay: boolean;
   /** A phone watches through it now. */
   readonly phone: boolean;
+  /** The chat CLI's background work (`cli-work.ts`). */
+  readonly work: CliWork;
   /** The paired Chrome as the daemon last said it (T3): the sidebar's `browser` row. Null where the daemon never
    *  said — a fixture, a daemon older than the row — and then there is no row. */
   readonly browser: BrowserState | null;
@@ -206,7 +207,7 @@ export type Retrying = Omit<Extract<Stamped, { type: 'turn.retry' }>, 'type' | '
 /** `since`: when the model began writing this call. */
 type Calling = { readonly turnId: string; readonly callId: string; readonly name: string; readonly input: Readonly<Record<string, string>>; readonly lines: number; readonly since: number };
 
-export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], elsewhere: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, phone: false, browser: null, settings: 0, quiet: null, proved: {}, redOnMerge: {}, estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
+export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], elsewhere: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, phone: false, work: heldWork(undefined), browser: null, settings: 0, quiet: null, proved: {}, redOnMerge: {}, estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
 
 const cap = (lines: readonly Keyed[]): readonly Keyed[] => (lines.length > MAX_TRANSCRIPT_LINES ? lines.slice(-MAX_TRANSCRIPT_LINES) : lines);
 
@@ -560,7 +561,7 @@ export const reduceClient = (s: Screen, a: ClientAction): Screen =>
 /** The events after which the settings dialog reads its values again: a setting said it moved, or a rule came or went. */
 const SETTLES: ReadonlySet<string> = new Set(['settings.changed', 'memory.written', 'memory.forgotten']);
 
-export const reduce = (s: Screen, e: Stamped): Screen => timedWaits(s, reduceOne(SETTLES.has(e.type) ? { ...s, settings: s.settings + 1 } : s, e), e);
+export const reduce = (s: Screen, e: Stamped): Screen => workHeard(timedWaits(s, reduceOne(SETTLES.has(e.type) ? { ...s, settings: s.settings + 1 } : s, e), e), e);
 
 const reduceOne = (was: Screen, e: Stamped): Screen => {
   const guess = fixStands(was.guess, e);

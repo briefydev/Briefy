@@ -11,7 +11,7 @@ import { browserState } from '../browser/protocol.js';
 import { updateShown } from './update-check.js';
 import { attempt } from './result.js'; import { job } from './job.js';
 import { faultSchema } from './fault.js'; import { answerEffects, cardWords } from './card-effects.js';
-import { begin } from './drift.js';
+import { begin } from './drift.js'; import { cliTaskSchema } from './chat-work.js';
 import { heardWindowSchema, meterSchema } from './meter.js';
 import { boardRow, tabNote } from './board-row.js';
 import { waitReason } from './wait.js';
@@ -200,6 +200,8 @@ const eventSchema = z.discriminatedUnion('type', [
   /** **The timers the chat's CLI said are set** (its Stop hook's `session_crons`), in the CLI session `session`, each
    *  prompt masked as stored words are; an empty list where none is. `left`: stored again as said, while the chat that set
    *  them is not the open one. */
+  /** The chat CLI's background work as it now stands, all of it each time; empty when its session ends. */
+  z.object({ type: z.literal('chat.work'), tasks: z.array(cliTaskSchema) }),
   z.object({ type: z.literal('chat.timers'), session: z.string(), timers: z.array(z.object({ id: z.string(), schedule: z.string(), recurring: z.boolean(), prompt: z.string() })), left: z.literal(true).optional() }),
   /** **A reminder the chat had set, said where its CLI will not run it**: `left` where the chat went on without the
    *  conversation that set it, which can be opened again; `missed` where its minute passed while the chat was closed;

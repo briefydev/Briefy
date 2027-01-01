@@ -43,7 +43,7 @@ import { filesView } from '../ui/screens/live-extra.js';
 import { openedWatched, reduceWatched, type Watched } from '../ui/screens/live-worker.js';
 import type { Row } from '../ui/paint/model.js';
 import type { LiveInput } from '../ui/screens/live.js';
-import { initial, reduceClient, type ClientAction, type Question, type Screen } from '../ui/state.js';
+import { initial, reduceClient, type ClientAction, type Question, type Screen } from '../ui/state.js'; import { heldWork } from '../ui/cli-work.js';
 import { unfolding } from './unfold.js';
 import { emptyTranscript, type TranscriptState } from '../ui/transcript.js';
 import { lastWorkerOf, reduceTree, restoreTree, type Tree, openRoom } from '../ui/tree.js';
@@ -186,7 +186,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
   let st: State = {
     attached: { repo: props.repo, folder, candidate: props.candidate, adapters: props.adapters, terminals: props.terminals ?? [] },
     places: {},
-    screen: { ...initial(props.candidate, props.asks), folder, relay: props.relay ?? false, phone: props.phone ?? false, browser: props.browser ?? null },
+    screen: { ...initial(props.candidate, props.asks), folder, relay: props.relay ?? false, phone: props.phone ?? false, work: heldWork(props.work), browser: props.browser ?? null },
     tree: restoreTree(props.board),
     watched: openedWatched(props.ready),
     editor: emptyEditor(), aside: null,

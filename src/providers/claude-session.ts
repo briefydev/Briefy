@@ -11,7 +11,7 @@ import { tryCatch } from '../core/result.js';
 import { SESSION_ENDED } from '../core/fault.js';
 import { billedEnd, claudeBill, type Bill } from './claude-billed.js'; import { writtenAs } from './claude-calls.js';
 import type { Harness } from './claude-own.js';
-import type { ClaudeQuery } from './claude-protocol.js';
+import type { ClaudeQuery } from './claude-protocol.js'; import { workHeard } from './claude-work.js';
 import { repliedIn } from './claude-reply.js';
 import { begunIn, lineIs, moreToCome, overAt, steeredIn, steersInto, type Steered } from './claude-steered.js';
 import { spokenTo } from './claude-unasked.js';
@@ -350,7 +350,8 @@ export const claudeSessionProvider = (opts: SessionOptions, binary: (inbox: Chan
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), bill: claudeBill({ resumed: typeof opts.on?.resume === 'string', told: opts.told ?? new Set() }), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, reply: () => opts.harness?.reply?.() ?? null, cwd: opts.cwd };
+  const work = workHeard();
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), bill: claudeBill({ resumed: typeof opts.on?.resume === 'string', told: opts.told ?? new Set() }), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); work.heard(m); }, reply: () => opts.harness?.reply?.() ?? null, cwd: opts.cwd };
   return {
     id: 'claude-session',
     toolMode: 'managed',
@@ -360,14 +361,15 @@ export const claudeSessionProvider = (opts: SessionOptions, binary: (inbox: Chan
     stream: (req, signal) => turn(t, req, signal),
     ...steersInto(t, session), finish: async () => { await session.interrupt(); }, gone: () => session.ended?.() === true,
     ...(session.commands === undefined ? {} : { commands: session.commands }),
-    hears: (listener) => { t.hear = listener; },
+    hears: (listener) => { t.hear = listener; }, work: work.listen,
     ...(opts.on === undefined ? {} : { saved: { named: (listener: NonNullable<Turn['named']>) => { t.named = listener; }, /** Failed once it takes no line again: whoever holds it opens another on what it saved. */ kept: () => Promise.resolve(t.poisoned || session.ended?.() === true ? 'failed' as const : 'new' as const) } }),
     owns: (listener) => { session.owns?.(listener); },
     speaks: (listener) => { const own = spokenTo(listener, () => session.stopsOwn?.() ?? false); session.ends?.(own.gone); session.between?.((m, o) => { t.heard(m); t.bill.hears(m); own.heard(m, o); }); },
     // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it opened.
     tune: async (effort) => { await tryCatch(() => session.applyFlagSettings({ effortLevel: effort })); },
     close: async () => {
-      shut.abort(); inbox.close();
+      // Its background work ends with its process.
+      shut.abort(); inbox.close(); work.over();
       await session.close();
       if (named.id !== undefined) await emptyCliSession(onDiskSoFar(opts.cwd), named.id);
     },

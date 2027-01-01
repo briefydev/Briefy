@@ -9,7 +9,7 @@ import { groundOf, inkOf } from '../theme.js';
 import { bold, c, p, type Cell, type Row, type Surface } from '../paint/model.js';
 import type { Sidebar, State, Worker } from './cockpit-sidebar.js';
 import type { Command, Ui } from '../keymap.js';
-import type { Windowed } from './scroll.js';
+import type { Windowed } from './scroll.js'; import type { CliTask } from '../../core/chat-work.js';
 
 /** What a count in the workers header stands for, and what a click on it keeps in the list. Settled has no count there:
  *  its fold row at the foot of the list is its count and its control. */
@@ -72,15 +72,25 @@ export const crewShape = <W extends { readonly state: State; readonly taskId?: s
 
 /** One entry of the workers half: a worker and its index in `Sidebar.workers`, the fold, or the line a filter
  *  with nothing in it says. */
-export type CrewEntry = { readonly kind: 'worker'; readonly index: number; readonly worker: Worker } | { readonly kind: 'fold'; readonly fold: Fold } | { readonly kind: 'empty'; readonly filter: CrewFilter };
+export type CrewEntry = { readonly kind: 'worker'; readonly index: number; readonly worker: Worker } | { readonly kind: 'fold'; readonly fold: Fold } | { readonly kind: 'empty'; readonly filter: CrewFilter } | { readonly kind: 'cli'; readonly tasks: readonly CliTask[] };
 
-type Crew = Pick<Sidebar, 'workers' | 'fold' | 'filter'>;
+type Crew = Pick<Sidebar, 'workers' | 'fold' | 'filter' | 'cli'>;
 
 /** The workers half's entries in drawn order: the active workers, the fold, and the settled workers under it
  *  while it is open. */
+/** With no worker to show, and no fold: what the chat's CLI runs, in place of All's blank and of `none working`; else
+ *  what a filter with nothing in it says. Null where the crew has rows to show. */
+const aloneOf = (v: Crew, filter: CrewFilter | null): readonly CrewEntry[] | null => {
+  if (v.workers.length > 0) return null;
+  const tasks = v.cli ?? [];
+  if (tasks.length > 0 && (v.fold ?? null) === null && (filter === null || filter === 'working')) return [{ kind: 'cli', tasks }];
+  return filter === null ? null : [{ kind: 'empty', filter }];
+};
+
 const entriesOf = (v: Crew): Windowed<CrewEntry> => {
   const filter = v.filter ?? null;
-  if (filter !== null && v.workers.length === 0) return [{ kind: 'empty' as const, filter }];
+  const alone = aloneOf(v, filter);
+  if (alone !== null) return alone;
   const fold = v.fold ?? null;
   const active = Math.max(0, v.workers.length - (fold?.open === true ? fold.states.length : 0));
   const length = v.workers.length + Number(fold !== null);
@@ -100,12 +110,12 @@ const entriesOf = (v: Crew): Windowed<CrewEntry> => {
   } };
 };
 
-const entryReadings = new WeakMap<Crew['workers'], { readonly fold: Crew['fold']; readonly filter: Crew['filter']; readonly rows: Windowed<CrewEntry> }>();
+const entryReadings = new WeakMap<Crew['workers'], { readonly fold: Crew['fold']; readonly filter: Crew['filter']; readonly cli: Crew['cli']; readonly rows: Windowed<CrewEntry> }>();
 export const crewEntries = (v: Crew): Windowed<CrewEntry> => {
   const kept = entryReadings.get(v.workers);
-  if (kept !== undefined && kept.fold === v.fold && kept.filter === v.filter) return kept.rows;
+  if (kept !== undefined && kept.fold === v.fold && kept.filter === v.filter && kept.cli === v.cli) return kept.rows;
   const rows = entriesOf(v);
-  entryReadings.set(v.workers, { fold: v.fold, filter: v.filter, rows });
+  entryReadings.set(v.workers, { fold: v.fold, filter: v.filter, cli: v.cli, rows });
   return rows;
 };
 

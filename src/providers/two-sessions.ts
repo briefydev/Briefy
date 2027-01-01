@@ -3,7 +3,7 @@
 // command one of them left running goes on. The sandbox is the default: a turn runs as the person only where it is said
 // to be theirs and the CLI took the dial's permission mode, and whatever fails on the way there runs in the sandbox.
 import { withAbort } from '../core/abort.js';
-import type { Stamped } from '../core/events.js';
+import type { Stamped } from '../core/events.js'; import type { CliTask } from '../core/chat-work.js';
 import { SET_TO_SANDBOX } from '../core/own-work.js';
 import { tryCatch } from '../core/result.js';
 import type { AsYou, Launch, OpenedOn, Provider, StreamEvent } from './types.js';
@@ -65,8 +65,10 @@ const CLAUDE_WORDS: SeatWords = {
 };
 
 type Row = NonNullable<Parameters<Parameters<NonNullable<Provider['saved']>['named']>[0]>[2]>;
-type Listener<K extends 'hears' | 'speaks' | 'owns' | 'tune' | 'timers'> = Parameters<NonNullable<Provider[K]>>[0];
-type Heard = { named?: Parameters<NonNullable<Provider['saved']>['named']>[0]; hears?: Listener<'hears'>; speaks?: Listener<'speaks'>; owns?: Listener<'owns'>; level?: Listener<'tune'>; timers?: Listener<'timers'> };
+type Listener<K extends 'hears' | 'speaks' | 'owns' | 'tune' | 'timers' | 'work'> = Parameters<NonNullable<Provider[K]>>[0];
+type Heard = { named?: Parameters<NonNullable<Provider['saved']>['named']>[0]; hears?: Listener<'hears'>; speaks?: Listener<'speaks'>; owns?: Listener<'owns'>; level?: Listener<'tune'>; timers?: Listener<'timers'>; work?: Listener<'work'>;
+  /** Each seat's background work as its CLI last listed it: the chat's is both. */
+  lists?: Map<Launch, readonly CliTask[]> };
 
 /** A session opened, and heard for as long as it lives. */
 const opener = (o: Seats, heard: Heard, last: () => { readonly launch: Launch; readonly turn: string }) => (launch: Launch, on: OpenedOn): Seat => {
@@ -75,6 +77,7 @@ const opener = (o: Seats, heard: Heard, last: () => { readonly launch: Launch; r
   provider.speaks?.((stop) => heard.speaks?.(stop) ?? (() => undefined));
   provider.owns?.((id) => { heard.owns?.(id, launch); });
   provider.timers?.((session, timers) => { heard.timers?.(session, timers); });
+  provider.work?.((tasks) => { heard.lists = new Map(heard.lists).set(launch, tasks); heard.work?.([...heard.lists.values()].flat()); });
   return seat;
 };
 
@@ -223,7 +226,7 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     hears: (listener) => { heard.hears = listener; },
     speaks: (listener) => { heard.speaks = listener; },
     owns: (listener) => { heard.owns = listener; },
-    timers: (listener) => { heard.timers = listener; },
+    timers: (listener) => { heard.timers = listener; }, work: (listener) => { heard.work = listener; },
     ...(saved === undefined ? {} : { saved: {
       named: (listener) => { heard.named = listener; },
       kept: () => box.provider.saved?.kept?.() ?? Promise.resolve('new'),

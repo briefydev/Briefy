@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { byNeed, CREW_FILTERS, countSpans, crewCounts, crewEntries, crewHeader, crewShape, emptyRows, endedIn, filterCommands, fitLabel, foldRows, isSettled, type CrewFilter } from './sidebar-crew.js';
 import { halfMaxes, sidebarRows, type State, type Worker } from './cockpit-sidebar.js';
 import { DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH } from './layout.js';
+import { cliRows } from './sidebar-cli.js';
+import type { CliTask } from '../../core/chat-work.js';
+import { localTime } from '../../core/time.js';
 
 const textOf = (row: { readonly cells: readonly { readonly text: string }[] }): string => row.cells.map((c) => c.text).join('');
 
@@ -208,5 +211,27 @@ describe('a worker row, as drawn (S166)', () => {
         for (const r of drawn) expect(r.at(-2)).toBe(' ');
         expect(drawn.some((r) => r.slice(0, -1).trimEnd().endsWith('quiet 298m'))).toBe(true);
       }
+  });
+});
+
+describe('the chat CLI’s background work in the crew’s place', () => {
+  const SHELL: CliTask = { id: 'a', kind: 'local_bash', line: 'npm run build -- --watch --preserveWatchOutput', since: Date.UTC(2027, 0, 1, 9, 5) };
+  const OTHER: CliTask = { id: 'b', kind: 'dream', line: 'tidy', since: SHELL.since };
+
+  it('stands in for All’s blank and for none working, never over a worker, the fold or another filter', () => {
+    const cli = [SHELL];
+    expect(allEntries({ workers: [], cli })).toEqual([{ kind: 'cli', tasks: cli }]);
+    expect(allEntries({ workers: [], cli, filter: 'working' })).toEqual([{ kind: 'cli', tasks: cli }]);
+    expect(allEntries({ workers: [], cli, filter: 'failed' })).toEqual([{ kind: 'empty', filter: 'failed' }]);
+    expect(allEntries({ workers: [], cli: [], filter: 'working' })).toEqual([{ kind: 'empty', filter: 'working' }]);
+    expect(allEntries({ workers: [], cli, fold: { open: false, states: ['merged'] } }).map((e) => e.kind)).toEqual(['fold']);
+    expect(allEntries({ workers: [worker('1', 'working')], cli }).map((e) => e.kind)).toEqual(['worker']);
+  });
+
+  it('names the first task’s kind and start, how many more, and its own words cut with the cut shown', () => {
+    const rows = (tasks: readonly CliTask[], w: number): readonly string[] => cliRows(tasks, w).map((r) => textOf(r).trimEnd());
+    expect(rows([SHELL, OTHER], 48)).toEqual([`   chat · shell since ${localTime(SHELL.since)} · +1 more`, '   npm run build -- --watch…']);
+    expect(rows([OTHER], 48)).toEqual([`   chat · dream since ${localTime(SHELL.since)}`, '   tidy']);
+    for (const row of cliRows([SHELL, OTHER], MIN_WIDTH - 1)) expect(textOf(row).at(-1)).toBe(' ');
   });
 });
