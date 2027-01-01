@@ -464,17 +464,17 @@ const loadedToo = async <C extends Row>(o: Pinning, row: C, run: (dir: string) =
   return cut === undefined ? said : { ...said, evidence: `${said.evidence}\n· not all this check’s program loads was read: it stops at ${String(cut)} modules and ${String(cut)} config files` };
 };
 
-/** What a run that shows nothing of the check carries: it could not start, or was stopped at its limit. */
-const SHOWS_NOTHING = ['unrun', 'notChecked', 'timedOut'], isRed = (ran: Result<Row, string>): boolean => ran.ok && !ran.value.ok && !SHOWS_NOTHING.some((mark) => mark in ran.value);
+/** What shows nothing of the check: it could not start, or hit its limit. `redOnBase`: a base may not start a script the first work wrote. */
+const SHOWS_NOTHING = ['unrun', 'notChecked', 'timedOut'], isRed = (ran: Result<Row, string>): boolean => ran.ok && !ran.value.ok && !SHOWS_NOTHING.some((mark) => mark in ran.value), redOnBase = (ran: Result<Row, string>): boolean => isRed(ran) || (ran.ok && 'notChecked' in ran.value);
 
 /** **A check run with its own files, `paths`, as the base has them, and once more where it could not pass so.** Where the
  *  project's first work wrote the check (`firstMade`), and it is red on the untouched base too, that run says nothing of the
  *  work. The own files the base has are then laid as it has them, those it lacks stay as the task made them, and this
  *  run decides. */
 const pinnedOrFirst = async <C extends Row>(o: Pinning, paths: readonly string[], run: (dir: string) => Promise<C>): Promise<Pinned<C> | Unlaid | C> => {
-  const own = await laidIn(o, paths, run), first = isRed(own) ? await firstMade(o, paths) : [];
+  const own = await laidIn(o, paths, run), first = redOnBase(own) ? await firstMade(o, paths) : [];
   if (!own.ok) return unlaid(o.check.name, own.error);
-  if (first.length === 0 || !isRed(await laidIn(o, null, run))) return loadedToo(o, pinnedRow(own.value, paths), run);
+  if (first.length === 0 || !redOnBase(await laidIn(o, null, run))) return loadedToo(o, pinnedRow(own.value, paths), run);
   const rest = paths.filter((path) => !first.includes(path)), again = await laidIn(o, rest, run);
   if (!again.ok) return unlaid(o.check.name, again.error);
   if (!again.value.ok) return rest.length === 0 ? again.value : pinnedRow(again.value, rest);
