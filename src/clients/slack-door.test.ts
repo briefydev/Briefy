@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { inboundAnswer } from './outbound.js';
-import { answeredOf, escaped, heardOf, MANIFEST_URL, messageOf } from './slack-door.js';
+import { answeredOf, heardOf, MANIFEST_URL, messageOf } from './slack-door.js';
 
 const dm = (event: Record<string, unknown>): string => JSON.stringify({ type: 'events_api', envelope_id: 'e1', payload: { event: { type: 'message', channel_type: 'im', channel: 'D1', user: 'U1', text: 'what is running', ...event } } });
 
@@ -26,14 +26,25 @@ describe('what Slack\'s socket says', () => {
 });
 
 describe('what Briefy says in Slack', () => {
-  it('draws a card with its answers as buttons that carry the card back, and escapes Slack\'s own markup', () => {
-    const m = messageOf({ text: 'push <main> & tag?', options: ['allow', 'deny'], questionId: 'q3' });
+  // In Slack's markup a command's stars can vanish, and the card would show another command than the one that runs.
+  it('draws a card as plain text, with its answers as buttons that carry the card back, and escapes Slack\'s markup in its notice', () => {
+    const m = messageOf({ text: 'run: rm *.log *.tmp <@U1> & <main>?', options: ['allow', 'deny'], questionId: 'q3' });
+    expect(m.text).toBe('run: rm *.log *.tmp &lt;@U1&gt; &amp; &lt;main&gt;?');
     expect(m.blocks).toEqual([
-      { type: 'section', text: { type: 'mrkdwn', text: 'push &lt;main&gt; &amp; tag?' } },
+      { type: 'section', text: { type: 'plain_text', text: 'run: rm *.log *.tmp <@U1> & <main>?', emoji: false } },
       { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'allow' }, action_id: 'answer-0', value: 'q3|allow' }, { type: 'button', text: { type: 'plain_text', text: 'deny' }, action_id: 'answer-1', value: 'q3|deny' }] },
     ]);
-    expect(messageOf({ text: 'task #7 done' }).blocks).toHaveLength(1);
-    expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'mrkdwn', text: escaped('git push?\n→ allow') } }]);
+    // Every other message stays in Slack's markup, where an address is a link.
+    expect(messageOf({ text: 'task #7 done: https://github.com/o/r/pull/7 <b>' })).toEqual({ text: 'task #7 done: https://github.com/o/r/pull/7 <b>', blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'task #7 done: https://github.com/o/r/pull/7 &lt;b&gt;' } }] });
+    expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'plain_text', text: 'git push?\n→ allow', emoji: false } }]);
+  });
+
+  it('shows an answered card as first written, from the text Slack sends back on the press', () => {
+    const command = 'run: cat <in> && ls &lt;kept&gt;';
+    const sent = messageOf({ text: command, options: ['allow'], questionId: 'q6' }).text;
+    const heard = heardOf(JSON.stringify({ type: 'interactive', envelope_id: 'e6', payload: { type: 'block_actions', user: { id: 'U1' }, channel: { id: 'D1' }, message: { ts: '17.6', text: sent }, actions: [{ value: 'q6|allow' }] } }));
+    const answered = answeredOf(heard.kind === 'press' ? heard.text : '', 'allow');
+    expect(answered).toEqual({ text: 'run: cat &lt;in&gt; &amp;&amp; ls &amp;lt;kept&amp;gt;\n→ allow', blocks: [{ type: 'section', text: { type: 'plain_text', text: `${command}\n→ allow`, emoji: false } }] });
   });
 
   it('reads Yes and No on a card answered with a letter, whose press still sends the letter', () => {

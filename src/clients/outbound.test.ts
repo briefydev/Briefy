@@ -44,6 +44,30 @@ describe('relay mapping', () => {
     expect(card({ questionId: 'q1', text: 'run: ls', options: ['allow', 'deny'], here: true })).toEqual({ text: `run: ls\n${CARD_HERE}`, questionId: 'q1' });
   });
 
+  // The order the terminal and a phone draw: the plain line first, the CLI's own words after the command.
+  describe('a card that says what its call does', () => {
+    const asked = { questionId: 'q4', text: 'run: rm *.log *.tmp', options: ['allow', 'deny'], consequences: { allow: 'the logs are gone' } };
+    const words = { plain: 'Delete the logs', said: { by: 'the agent', text: 'clearing *old* <@U1> output' } };
+    const costs = 'allow — the logs are gone', said = 'the agent says: “clearing *old* <@U1> output”';
+
+    // An open card carries its call's reach, which the event does not: the card reads the same from either.
+    it('reads the same from its event as from the open card a client reads after it reconnects', () => {
+      const event = { type: 'question.asked' as const, seq: 1, at: 1, ...asked, cardWords: words };
+      const open = { ...asked, cardWords: words, detail: { who: 'w1', run: asked.text, reach: 'files and shell OUTSIDE the worktree', reversible: false } };
+      expect(outbound(event)).toEqual(card(open));
+    });
+
+    it('leads with the plain line and puts the CLI’s words after the command', () => {
+      expect(card({ ...asked, cardWords: words }).text).toBe(`Delete the logs\nrun: rm *.log *.tmp\n${costs}\n${said}`);
+      expect(card({ ...asked, cardWords: { said: words.said } }).text).toBe(`run: rm *.log *.tmp\n${costs}\n${said}`);
+    });
+
+    it('reads as before without those words, and adds nothing to a secret', () => {
+      expect(card(asked).text).toBe(`run: rm *.log *.tmp\n${costs}`);
+      expect(card({ ...asked, options: ['skip'], consequences: {}, secret: true, cardWords: words }).text).toBe('run: rm *.log *.tmp\na secret: answer it in Briefy, where it shows as dots — never type it here');
+    });
+  });
+
   it('parses callback data and ignores junk', () => {
     expect(inboundAnswer('q1|allow')).toEqual({ questionId: 'q1', answer: 'allow' });
     expect(inboundAnswer('|x')).toBeNull();

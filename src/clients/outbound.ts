@@ -25,6 +25,14 @@ const withCosts = (text: string, costs: Readonly<Record<string, string>> | undef
   return lines.length === 0 ? text : [text, ...lines].join('\n');
 };
 
+/** A card's plain line and the CLI's own words (`card-effects.ts cardWords`), already as shown (`seen-card.ts`). */
+type Framing = { readonly cardWords?: { readonly plain?: string | undefined; readonly said?: { readonly by: string; readonly text: string } | undefined } | undefined };
+/** **The card in the order the terminal and a phone draw it** (`cockpit-modals.ts reachOf`, `phone-card.ts framed`): its
+ *  plain line first, then the card, then what the CLI said, so nothing the CLI wrote stands before what runs. A call's
+ *  reach and risk word are left out: the event does not carry them, and the card reads the same from either source. A
+ *  card without those words reads as it did. */
+const framedIn = (text: string, { cardWords: w }: Framing): string =>
+  (w === undefined ? text : [...(w.plain === undefined ? [] : [w.plain]), text, ...(w.said === undefined ? [] : [`${w.said.by} says: “${w.said.text}”`])].join('\n'));
 
 const answersAt = (q: { readonly options: readonly string[]; readonly several?: true | undefined }, text: string, { ticks = false }: Place): Outbound =>
   q.several !== true ? { text, options: q.options } : ticks ? { text, options: q.options, several: true } : { text: `${text}\n${CARD_SENDS_ONE}`, options: q.options };
@@ -33,9 +41,9 @@ const answersAt = (q: { readonly options: readonly string[]; readonly several?: 
  *  reattach (T10): the same text and the same answers either way (R29). The buttons carry a label and nothing
  *  else, so what each answer costs goes in the message — a card that names its consequences must name them
  *  wherever it can be answered. */
-export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly several?: true | undefined; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly here?: true | undefined; readonly repo?: string | undefined; readonly cliOwn?: true | undefined }, place: Place = {}): Outbound => {
+export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly several?: true | undefined; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly here?: true | undefined; readonly repo?: string | undefined; readonly cliOwn?: true | undefined } & Framing, place: Place = {}): Outbound => {
   const repo = repoCalled(q.repo);
-  const text = withCosts(`${repo === '' ? '' : `${repo}: `}${q.text}${q.cliOwn === true ? `\n${CLI_OWN_ASKS}` : ''}`, q.consequences);
+  const text = framedIn(withCosts(`${repo === '' ? '' : `${repo}: `}${q.text}${q.cliOwn === true ? `\n${CLI_OWN_ASKS}` : ''}`, q.consequences), q.secret === true ? {} : q);
   if (q.here === true) return { text: `${text}\n${CARD_HERE}`, questionId: q.questionId };
   if (q.secret !== true && q.options.length > 0) return { ...answersAt(q, text, place), questionId: q.questionId };
   return { text: `${text}\n${q.secret === true ? CARD_SECRET : CARD_IN_WORDS}`, questionId: q.questionId };
