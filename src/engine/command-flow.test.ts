@@ -197,6 +197,17 @@ describe('command flow actions and navigation', () => {
     s.event({ type: 'task.failed', taskId: '8', message: 'it failed', seq: 4, at: 4, repo: '/demo' });
     expect(await choicesForField(s, field, form)).toEqual({ ok: false, error: noneOffered('/kill') });
   });
+  // `/recheck` runs failed planned work again: its picker lists the goals the daemon checks again, and says when none is.
+  it('offers /recheck the planned work that failed, and says so when none did', async () => {
+    let goals = [{ id: 'g1', line: 'add the export', state: 'failed', summary: '' }, { id: 'g2', line: 'add the import', state: 'running', summary: '' }];
+    const s = sessionOn(fakeClient((method) => (method === 'goals.list' ? goals : null)).client, { repo: '/demo' });
+    openCommandFlow(s, '/recheck');
+    const form = s.state().ui.commandForm, field = form?.spec.operations[0]?.fields[0];
+    if (form === undefined || form === null || field === undefined) throw new Error('No /recheck form');
+    expect(await choicesForField(s, field, form)).toEqual({ ok: true, value: [{ value: 'g1', label: 'g1 · add the export', description: 'failed' }] });
+    goals = [{ id: 'g2', line: 'add the import', state: 'running', summary: '' }];
+    expect(await choicesForField(s, field, form)).toEqual({ ok: false, error: 'No planned work here failed, so there is nothing to check again.' });
+  });
   it('offers actual worker IDs for pins and repaints when choices arrive', async () => {
     const s = sessionOn(fakeClient(() => ({ text: 'No pin' })).client, { adapters: ['worker-a', 'worker-b'] });
     const changed = vi.fn();

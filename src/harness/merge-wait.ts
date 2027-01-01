@@ -19,7 +19,7 @@ import { paneOf, runningReview } from './findings.js';
 import { fixesWhat, clearedBy, clearNewestAt } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { readAtHead } from './decided-again.js';
-import { awaitsGoalJudgment } from './goal-check.js';
+import { awaitsGoalJudgment } from '../core/goal-recheck.js';
 import { clearFindings, places, type Standing } from './merge-card.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { shortHash } from './identity.js';

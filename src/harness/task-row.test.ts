@@ -5,7 +5,7 @@ import { err, ok } from '../core/result.js';
 import { pausedByUser } from '../memory/held.js';
 import { goalIn, taskIn } from '../memory/store.js';
 import { BY_YOU } from '../tools/types.js';
-import { awaitsGoalJudgment } from './goal-check.js';
+import { awaitsGoalJudgment } from '../core/goal-recheck.js';
 import { waitsOn } from './goal-block.js';
 import { pausedOnRow, pausedOutcome } from './legs.js';
 import { moveTask, rowSaved } from './task-row.js';

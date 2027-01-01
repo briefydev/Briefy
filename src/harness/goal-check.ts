@@ -23,8 +23,6 @@ import { changedIn, verifyWorktree } from './verify.js';
 import { GOAL_UNCHANGED } from './verify-scope.js';
 import type { GoalProof } from '../memory/goal-completion.js';
 
-/** A goal awaiting its judge, as goals filed before wave 7 saved it: `/recheck gN` finishes it on its checks now. */
-const judgmentRetry = (goalId: string): string => ` — /recheck ${goalId} to judge completion again`; export const awaitsGoalJudgment = (row: (Pick<GoalRow, 'id' | 'summary'> & { readonly state: string }) | null | undefined): boolean => row?.state === 'awaiting' && row.summary.endsWith(judgmentRetry(row.id)); /** Whether an awaiting goal starts nothing (`goals.ts step`): one awaiting you, its parks or its ceiling; one awaiting only its judge goes on (2026-10-29, #2958, #2989). */ export const holdsWork = (row: GoalRow | null | undefined): boolean => row?.state === 'awaiting' && !awaitsGoalJudgment(row);
 
 /** What a finishing goal reads: its rows, how many of them failed, its branch's red checks ('' where none), and the
  *  note a gap is said in. */
