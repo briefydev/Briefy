@@ -16,9 +16,12 @@ export const commandFailed = (s: Session, f: CommandForm, error: unknown): void 
   const at = s.state().ui.commandForm;
   if (at?.id === f.id) s.patch({ commandForm: { ...at, busy: false, message: String(error), bad: true } });
 };
-const choicesMessage = (result: Awaited<ReturnType<typeof choicesForField>>, sourced: { readonly source?: string }): string => {
+/** `/undo` with no turn to put back: what it covers, and what takes back the rest (`core/undo.ts lastUndo`). */
+const NOTHING_TO_UNDO = '/undo puts back files an agent CLI changed in its own tab (/drive), and none has here yet. ^Z takes back the newest change instead: the chat’s own edits, or a merge, as a revert commit.';
+const choicesMessage = (result: Awaited<ReturnType<typeof choicesForField>>, sourced: { readonly source?: string }, f: CommandForm): string => {
   if (!result.ok) return result.error;
-  return result.value.length === 0 && sourced.source !== undefined ? 'No choices are available here yet.' : '';
+  if (result.value.length > 0 || sourced.source === undefined) return '';
+  return f.spec.name === '/undo' ? NOTHING_TO_UNDO : 'No choices are available here yet.';
 };
 const editText = (field: CommandField, f: CommandForm): string => field.source === undefined && field.choices === undefined ? f.values[field.key] ?? '' : '';
 export const editCommand = async (s: Session, f: CommandForm, index: number): Promise<void> => {
@@ -31,7 +34,7 @@ export const editCommand = async (s: Session, f: CommandForm, index: number): Pr
   const at = currentForm(s, f, seq);
   if (at?.editing !== field.key || at.values['task'] !== f.values['task']) return;
   const choices = result.ok ? result.value : [];
-  s.patch({ commandForm: { ...at, busy: false, choices, known: { ...at.known, [field.key]: choices }, at: choices.length > 0 ? 0 : -1, message: choicesMessage(result, field), bad: !result.ok } });
+  s.patch({ commandForm: { ...at, busy: false, choices, known: { ...at.known, [field.key]: choices }, at: choices.length > 0 ? 0 : -1, message: choicesMessage(result, field, f), bad: !result.ok } });
 };
 const confirmTask = (s: Session, f: CommandForm, kind: 'merge' | 'pr' | 'kill' | 'remove'): void => {
   const taskId = f.values['task'] ?? '';

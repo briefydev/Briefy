@@ -99,8 +99,11 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
 2. **Watch the dry run.** On the first open, choose who answers you; the welcome card then says what it found.
    <kbd>Enter</kbd> runs one whole task on a throwaway repo with a scripted worker: free, and nothing of yours is
    touched. <kbd>Esc</kbd> skips it; `/tour` runs it any time.
-3. **Say what you want**, in your own words: `add rate limiting to the upload route`. One piece of work runs as one
-   task; for several, the chat lists them as linked tasks on one goal and shows the list before anything runs. Chat runs in a coding
+3. **Say what you want**, in your own words: `add rate limiting to the upload route`. The chat does small work itself,
+   and often larger work too; what it changes itself gets no review. Work it files as a task runs in its own worktree
+   and is reviewed by the model the welcome card names. To have a line run as a task, ask the chat for one, or file it
+   with **+** on the tab strip (<kbd>F2</kbd>). For several pieces, the chat lists them as linked tasks on one goal and
+   shows the list before anything runs. Chat runs in a coding
    CLI installed and signed in on its own login, or on your own API key: a folder with no chat
    model yet opens the picker as you enter it, by starting Briefy there or by moving to it, and a line you type
    there is sent once you pick. <kbd>Esc</kbd> closes the picker and chooses nothing; your first line then asks which
