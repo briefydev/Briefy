@@ -3,7 +3,7 @@
 // so those are read whole — the questions counted by the rule `^Z` withdraws by (`core/undo.ts`).
 import type { Stamped } from '../core/events.js';
 import { ok, valuesOf, type Result } from '../core/result.js';
-import { standingDecisions } from '../core/undo.js';
+import { standingDecisions, stillUndoable, UNDO_TAIL, UNDOABLE } from '../core/undo.js';
 import type { Store } from './store.js';
 
 const DECISIONS: readonly string[] = ['supervisor.decided', 'decision.made', 'decision.reversed'];
@@ -20,6 +20,8 @@ type Kind = 'merges' | 'lessons' | 'PR steps';
 export type DigestRead = {
   readonly window: readonly Stamped[]; readonly cut: readonly Kind[];
   readonly decided: number; readonly withdrawn: number; readonly decisions: number; readonly waiting: readonly Stamped[];
+  /** What `^Z` would still take back, by seq, off the same tail it reads: a line outside it is not marked. */
+  readonly undoable: ReadonlySet<number>;
 };
 
 const bySeq = (a: Stamped, b: Stamped): number => a.seq - b.seq;
@@ -58,5 +60,7 @@ export const digestRead = (store: Reads, repo: string, o: { readonly shown: numb
   const lines = linesOf(store, repo, o.shown);
   if (!lines.ok) return lines;
   const counts = countsOf(store, repo, o.now);
-  return counts.ok ? ok({ ...lines.value, ...counts.value }) : counts;
+  if (!counts.ok) return counts;
+  const undo = store.recent(UNDOABLE, UNDO_TAIL, repo);
+  return undo.ok ? ok({ ...lines.value, ...counts.value, undoable: stillUndoable(undo.value) }) : undo;
 };

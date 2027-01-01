@@ -2,7 +2,7 @@
 // said what it will do. Refuses rather than guesses. Out of `handlers.ts`, which is at its line cap, with the one
 // inverse that is a door of its own: a line you sent, taken back whole.
 import { z } from 'zod';
-import { didOf, lastUndo, lineBack, saysTo, stopsSaid, type Stops, type Undo } from '../core/undo.js';
+import { didOf, lastUndo, lineBack, saysTo, stopsSaid, UNDO_TAIL, UNDOABLE, type Stops, type Undo } from '../core/undo.js';
 import { lineEvents, lineLog } from '../memory/line-log.js';
 import { err, ok, valuesOf } from '../core/result.js';
 import type { Booted } from './boot.js';
@@ -11,11 +11,8 @@ import type { UndoAsk } from '../tools/types.js';
 import { bornBack, copiedBack, madeBack } from './made-back.js';
 import { isOver } from '../memory/task-end.js';
 
-export const UNDO_TAIL = 200;
 /** The line a `line.undo` call names. */
 const lineKey = (params: unknown): string => (typeof params === 'object' && params !== null && 'line' in params && typeof params.line === 'string' ? params.line : '');
-/** The events an undo could be about; anything else is noise between them. */
-const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
 
 /** Said where the log moved on under the confirm: nothing is taken back on an answer to a question about the past. */
 const NEWER = 'left as it is: something newer happened — press ^Z again';

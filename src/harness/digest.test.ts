@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
-import { lastUndo } from '../core/undo.js';
+import { lastUndo, UNDO_TAIL } from '../core/undo.js';
 import { digestBody, digestText } from './digest.js';
 import { decisionLine } from '../core/digest-lines.js';
 import { reportOf } from './results.js';
@@ -237,6 +237,25 @@ describe('the digest’s count and what it leaves out', () => {
     const withdrawn = asStamped({ type: 'decision.reversed', taskId: '3', question: 'retry?', withdrawn: 'yes', instead: '' }, at(2));
     const { lines, count } = read([made(1), withdrawn, made(3)]);
     expect([lines.length, count]).toEqual([3, '1 decided · 1 withdrawn']);
+    // Ranked as before, the withdrawal first; only the answer that stands says `^Z` takes it back.
+    expect(lines).toEqual(['#3 withdrew “yes” on “retry?” — the question is yours again', '#3 answered “retry?”: yes — safest  ^Z', '#3 answered “retry?”: yes — safest']);
+  });
+
+  it('marks a merge `^Z` would revert, and not one that was reverted already or lies further back than `^Z` reads', () => {
+    const merge = (seq: number): Stamped => asStamped({ type: 'task.merged', taskId: '1', branch: 'briefy/1', files: ['a.ts'], auto: true }, at(seq));
+    const reverted = asStamped({ type: 'task.reverted', taskId: '1', branch: 'briefy/1', summary: '' }, at(2));
+    const line = '#1 merged briefy/1 on its own — nothing was asked';
+    expect(read([merge(1), reverted, merge(3)]).lines).toEqual([`${line}  ^Z`, line]);
+    // `^Z` reads the newest UNDO_TAIL events an undo could be about: behind that many others a merge is out of its reach.
+    const others = (n: number): readonly Stamped[] => Array.from({ length: n }, (_, i) => asStamped({ type: 'task.reverted', taskId: String(100 + i), branch: 'b', summary: '' }, at(i + 2)));
+    expect([read([merge(1), ...others(UNDO_TAIL - 1)]).lines, read([merge(1), ...others(UNDO_TAIL)]).lines]).toEqual([[`${line}  ^Z`], [line]]);
+  });
+
+  // `^Z` names a review and goes no further: nothing spends it, so pressed again it names it again.
+  it('marks no line behind a review, which `^Z` stops at, and marks a decision made after it', () => {
+    const made = (taskId: string, seq: number): Stamped => asStamped({ type: 'decision.made', taskId, question: 'retry?', answer: 'yes', until: 0, reason: 'safest' }, at(seq));
+    const review = asStamped({ type: 'task.reviewed', taskId: '7', reviewTaskId: '8', adapter: 'codex', blockers: 0, blocking: 0, fixTaskId: '', findings: [] }, at(2));
+    expect(read([made('3', 1), review, made('4', 3)]).lines).toEqual(['#4 answered “retry?”: yes — safest  ^Z', '#3 answered “retry?”: yes — safest']);
   });
 
   it('counts none of another repo’s decisions', () => {
