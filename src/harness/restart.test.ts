@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { approveGoal, finishAcceptedParts } from './accepted-goal-fixture.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
-import { bootHarness, freshStore, filedTask as seedTask, NO_DOORS, recording } from './fixture.js';
+import { bootHarness, freshStore, filedTask as seedTask, markRemoved, NO_DOORS, recording } from './fixture.js';
 import { err, ok, type Result } from '../core/result.js';
 import { afterRestart, goOn, goOnEverywhere, pausedForUpdate, queueAfterRestart, writerFence } from './restart.js';
 import { fileReviewTask } from './review-session.js';
@@ -1544,7 +1544,7 @@ describe('work a restart interrupted', () => {
     const refiled: string[] = [];
     const before = store.task(review);
     expect(taskOwnership(store, rowOf(store, review)).owners).toEqual([
-      { kind: 'blocker', key: review, reason: `waiting for the review loop to restart filed review #${review}` },
+      { kind: 'blocker', key: review, reason: `waiting for the review loop to restart #${review} as it was filed` },
     ]);
     const restarted = afterRestart(store, bus, REPO, {});
     expect(store.task(review)).toEqual(before);
@@ -1756,5 +1756,31 @@ describe('spend reservations a restart finds', () => {
       expect([open(shared.store), shared.store.unknownReservations()]).toEqual([['running'], ok([])]);
       await attached.stop();
     } finally { await shared.close(); }
+  });
+});
+
+// A fix nothing else starts (not its goal, not the review loop) is carried back by itself only from the start it kept
+// and while the work it fixes is not let go of; a review is never carried back, and a fix whose start was lost waits.
+describe('a fix a stop left queued, at the next start', () => {
+  const SHA = 'c0ffee'.padEnd(40, '0');
+  it('is carried back from its kept start unless its work was removed, its start was lost, or it is a review', () => {
+    const store = freshStore();
+    const { bus } = recording(store);
+    try {
+      const work = filed(store, 'the work the PR holds', { state: 'done' });
+      const kept = filed(store, 'fix what the comment asks', { reviewOf: 'pr:12', base: SHA });
+      const ofRemoved = filed(store, 'fix the PR of removed work', { reviewOf: work, base: SHA });
+      const lost = filed(store, 'fix what another comment asks', { reviewOf: 'pr:13', base: '' });
+      const review = store.addTask('review the gone task', 'review');
+      if (!review.ok) throw review.error;
+      store.updateTask(review.value, { repo: REPO, base: SHA, reviewOf: '999' });
+      markRemoved(store, work);
+      expect(afterRestart(store, bus, REPO, {}).queued.map((r) => r.id)).toEqual([kept]);
+      expect([ofRemoved, lost, review.value].map((id) => rowOf(store, id).lastAction)).toEqual([
+        `not started — task #${ofRemoved} is not resumed: you removed it from the board — /merge ${work} lands it`,
+        `not started — task #${lost} cannot start: where it was to start from was not kept, and cut from main it would not hold what it fixes`,
+        `waiting — briefy restarted before anyone picked this up; /resume ${review.value} starts it as you wrote it`,
+      ]);
+    } finally { store.close(); }
   });
 });

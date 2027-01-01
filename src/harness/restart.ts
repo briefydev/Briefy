@@ -7,7 +7,10 @@
 // A queued standalone row may only have waited for a slot — or a vendor's window, which a clock ends. Carry it back to
 // the same runner queue, a window's wait once its kept time is due; a row that needs a person still says how it starts.
 // Goals and reviews keep their own recovery paths.
-import { namesWayBack, NOT_STARTED, stranded } from '../core/board.js';
+import { namesWayBack, NOT_STARTED, startedByGoal, stranded } from '../core/board.js';
+import { asMode } from '../core/intent.js';
+import { unstartedFiled } from './fix-line.js';
+import { unaskedHolds } from './merge-wait.js';
 import { QUEUED } from '../core/limits.js';
 import type { Rank } from '../core/semaphore.js';
 import { BY_A_RESTART, daemonWent, FOR_AN_UPDATE, pausedLine, resumeLift } from '../core/words.js';
@@ -20,7 +23,7 @@ import { everyEvent } from '../memory/every-event.js';
 import { goalRows, taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js'; import { BY_YOU } from '../tools/types.js';
 import { pausedOutcome } from './legs.js';
 import { resumeTaskRow } from './task-stop.js';
-import { notResumed, shutFor } from './goal-waits.js';
+import { keptStart, lostStart, notResumed, shutFor } from './goal-waits.js';
 import type { Pause } from './park.js';
 import { quotaWaiting, windowUntil } from './quota.js';
 import { attempt, err, valuesOf, type Result } from '../core/result.js';
@@ -87,7 +90,8 @@ const aged = (store: Store, bus: EventBus, r: TaskRow): void => {
   // A row whose line already names a way back keeps its own reason: a park on a contract that does not parse is
   // not a restart's to reword (red-team).
   if (namesWayBack(r)) return;
-  const why = WAITING(r.id);
+  const lost = lostStart(store, r), held = r.reviewOf === null ? null : unaskedHolds(store, r.reviewOf);
+  const why = lost !== null ? `${NOT_STARTED}${lost}` : held !== null ? `${NOT_STARTED}${notResumed(r.id, held)}` : WAITING(r.id);
   repair({ store, bus }, r, { lastAction: why }, { type: 'task.alert', kind: 'no-start', detail: why, why });
 };
 
@@ -120,12 +124,17 @@ const inheritCheckout = (pool: Pool | undefined, r: TaskRow, repo: string): void
 
 /** Positive evidence of a slot wait, or a freshly filed row with everything needed to start. Parks and user
  *  holds are never lifted here. A card closed by this boot still needs its person, not an automatic resume. */
-const standalone = (r: TaskRow): boolean => r.workerId === null && r.goalId === null && r.reviewOf === null && r.room === '';
+const standalone = (store: Store, r: TaskRow): boolean => r.workerId === null && r.room === '' && !startedByGoal(r) && (r.reviewOf === null || keptFix(store, r));
+/** A fix nothing else starts (not its goal, not the review loop) is carried back by itself only from the start it kept,
+ *  and only while the work it fixes is not let go of: a start at boot is not the user's word, as `/resume` is. A review
+ *  is its loop's, never carried back. */
+const keptFix = (store: Store, r: TaskRow): boolean => r.reviewOf !== null && asMode(r.mode) !== 'review' && keptStart(r) !== undefined
+  && unstartedFiled(() => taskRows(store), r) === null && unaskedHolds(store, r.reviewOf) === null;
 const hasStart = (r: TaskRow): boolean => r.brief.trim() !== '' && (r.base ?? '').trim() !== '' && (r.summary === '' || heldForUpdate(r));
 const slotWords = (r: TaskRow): boolean => !namesWayBack(r) && (r.lastAction === '' || quotaWaiting(r.lastAction) || (r.lastAction.startsWith(QUEUED) && !r.lastAction.startsWith(`${QUEUED}held:`)));
-const slotWaiter = (r: TaskRow): boolean => standalone(r) && (r.state === 'queued' || heldForUpdate(r)) && hasStart(r) && slotWords(r);
-const needsWaiting = (r: TaskRow, onPerson: ReadonlySet<string | undefined>): boolean =>
-  (stranded(r) && !heldForUpdate(r)) || (standalone(r) && heldForUpdate(r) && onPerson.has(r.id));
+export const slotWaiter = (store: Store, r: TaskRow): boolean => standalone(store, r) && (r.state === 'queued' || heldForUpdate(r)) && hasStart(r) && slotWords(r);
+const needsWaiting = (store: Store, r: TaskRow, onPerson: ReadonlySet<string | undefined>): boolean =>
+  (stranded(r) && r.goalId === null && !heldForUpdate(r) && unstartedFiled(() => taskRows(store), r) === null) || (standalone(store, r) && heldForUpdate(r) && onPerson.has(r.id));
 
 /** Read only the candidates' asks and resumes. Answers have no task id, so match their question ids afterward.
  *  An unreadable history keeps its candidates on their person hold instead of silently starting them. */
@@ -149,7 +158,7 @@ const cardHolds = (store: Store, rows: readonly TaskRow[]): ReadonlySet<string> 
   const asked = new Map<string, string>();
   let earliest = Number.MAX_SAFE_INTEGER;
   for (const r of rows) {
-    if (!standalone(r) || (r.state !== 'queued' && !heldForUpdate(r))) continue;
+    if (!standalone(store, r) || (r.state !== 'queued' && !heldForUpdate(r))) continue;
     const own = cardAsks(store, r.id);
     if (own === null) { onPerson.add(r.id); continue; }
     for (const [questionId, seq] of own) {
@@ -219,7 +228,7 @@ const cutShort = (store: Store, bus: EventBus, r: TaskRow, cut: Cut): boolean =>
 };
 
 const repairIdle = (o: { readonly store: Store; readonly bus: EventBus; readonly onPerson: ReadonlySet<string | undefined>; readonly cut: Cut }, row: TaskRow): boolean => {
-  const waiting = needsWaiting(row, o.onPerson);
+  const waiting = needsWaiting(o.store, row, o.onPerson);
   if (waiting) aged(o.store, o.bus, row);
   // Update holds may write a pause even without a worker. Never follow that attempt with another repair.
   if (heldForUpdate(row)) return cutShort(o.store, o.bus, row, o.cut);
@@ -261,7 +270,7 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, { pool, 
   for (const r of rows) {
     // A second recovery in the same process must never pause the first runner's live work.
     if (ownsWork(store, 'task', r.id) || userStopped(r)) { if (userStopped(r)) inheritCheckout(pool, r, repo); continue; }
-    if (!onPerson.has(r.id) && (slotWaiter(r) || untaken(r))) queued.push(r);
+    if (!onPerson.has(r.id) && (slotWaiter(store, r) || untaken(r))) queued.push(r);
     else if (repairIdle({ store, bus, onPerson, cut: { left: left.get(r.id) ?? [], went } }, r)) cut.push(r.id);
     inheritCheckout(pool, r, repo);
   }
@@ -359,7 +368,7 @@ export const pausedForUpdate = (store: Store): readonly string[] => forUpdate(st
 const forUpdate = (store: Store): readonly TaskRow[] => {
   const rows = taskRows(store);
   const onPerson = cardHolds(store, rows);
-  return rows.filter((r) => heldForUpdate(r) && !(standalone(r) && onPerson.has(r.id)));
+  return rows.filter((r) => heldForUpdate(r) && !(standalone(store, r) && onPerson.has(r.id)));
 };
 
 /** The repos an update paused work in, or a command answered as taken was left in (`front-actions.ts createLater`): each

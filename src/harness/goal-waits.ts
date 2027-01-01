@@ -5,7 +5,9 @@ import { waitFor, type Wait } from '../core/wait.js';
 import { afterOf } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
 import { type Result, err, ok } from '../core/result.js';
-import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js'; import { queuedByClear } from '../memory/held.js';
+import { goalIn, taskIn, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
+import { asMode } from '../core/intent.js';
+import { unstartedFiled } from './fix-line.js'; import { queuedByClear } from '../memory/held.js';
 import { letGoSaid, type LetGo } from '../memory/removed.js';
 import { isFrom } from '../memory/work-origin.js';
 import { GOAL_FILES, goalFilesOf } from '../workers/scratch.js';
@@ -115,16 +117,29 @@ export const backToGoal = (o: { readonly store: Pick<Store, 'goal' | 'tasks' | '
   return ok(`task #${taskId} is back in goal ${row.goalId}: it starts when the tasks it builds on have landed`);
 };
 
+const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
+/** **A fix nothing else starts whose start was not kept** (not its goal, not the review loop): cut from main it would not
+ *  hold what it fixes, so it waits, saying why, and no resume cuts it there. Null for any other row. */
+export const lostStart = (store: Pick<Store, 'tasks'>, row: TaskRow): string | null => {
+  if (row.reviewOf === null || row.goalId !== null || asMode(row.mode) === 'review' || keptStart(row) !== undefined) return null;
+  return (row.branch ?? '') === '' && unstartedFiled(() => taskRows(store), row) === null ? `task #${row.id} cannot start: where it was to start from was not kept, and cut from main it would not hold what it fixes` : null;
+};
+
 /** The commit a run was asked to start from, kept on its row before it queues, so a later daemon cuts it from there and
  *  not from main. Only an `unstamped` row is written, as any other's base is its own. */
-export const keepStart = (o: { readonly store: Pick<Store, 'updateTask'>; readonly repo: string }, row: TaskRow | undefined, from: string | undefined): Promise<void> => {
+export const keepStart = (o: { readonly store: Pick<Store, 'task' | 'updateTask'>; readonly repo: string }, row: TaskRow | undefined, from: string | undefined): Promise<void> => {
   if (from === undefined || row === undefined || !unstamped(row)) return Promise.resolve();
-  return daemonGit(o.repo, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`]).then((sha) => { if (sha.ok && sha.value !== '') o.store.updateTask(row.id, { base: sha.value }); });
+  // Asked again on the row as it is at the write: a branch name's commit may come back after the row cut its branch.
+  const keep = (base: string): void => { const now = taskIn(o.store, row.id); if (now !== undefined && unstamped(now)) o.store.updateTask(row.id, { base }); };
+  // A commit id is kept at once: a start refused as Briefy stops must not lose it to a store that closes meanwhile.
+  if (COMMIT_ID.test(from)) { keep(from); return Promise.resolve(); }
+  return daemonGit(o.repo, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`]).then((sha) => { if (sha.ok && sha.value !== '') keep(sha.value); });
 };
 
 /** What `keepStart` kept on a row, read back until the row cuts a branch, even once `identify` has stamped it (`tasks.ts
  *  attempt`): undefined where it kept nothing. */
-const keptStart = (row: TaskRow): string | undefined => {
+export const keptStart = (row: TaskRow): string | undefined => {
   const base = row.base ?? '';
   return (row.branch ?? '') === '' && base !== '' ? base : undefined;
 };
