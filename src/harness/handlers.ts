@@ -57,6 +57,7 @@ import { roomHandlers } from './room-handlers.js';
 import { taking, type Asked, type Handler } from './taking.js';
 import { forOwner } from '../memory/curator.js';
 import { boardHandlers } from './board-list.js';
+import { studyGet } from './delivery.js';
 import { resumeHandlers } from './resume.js';
 import { frontRequestValue } from './front-request.js';
 import { requestHandlers, withRequestGoal } from './request-look.js';
@@ -299,6 +300,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
   // at a card: the sentence a late answer is refused with (`ask.ts closedLine`), and never a guess at it.
   handlers.set('question.why', taking(cardParams, 'question.why needs {questionId}', (p) => (asker.pending().some((q) => q.questionId === p.questionId) ? err('that card is still open') : ok(closedLine(asker.closed(p.questionId))))));
+  handlers.set('study.get', studyGet({ store, repo: b.repo, places: b.elsewhere.places }));
   for (const [name, answer] of [...settingsHandlers(b), ...roomHandlers(b, heardFrom), ...boardHandlers(store, b.repo, b.tasks.roomMeter, { pending: () => asker.pending(), reviewing: b.tasks.reviewing, tab: b.tasks.roomTab }), ...resumeHandlers(store, b), ...requestHandlers(store, b.repo, { holds: front.holdsRequest }), ...imageHandlers({ store, drops: join(paths.home, 'drops') }, b.repo)]) handlers.set(name, answer);
   return { handlers, isBusy: () => turns.n > 0 };
 };

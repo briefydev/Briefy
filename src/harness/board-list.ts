@@ -7,7 +7,6 @@ import { err, ok } from '../core/result.js';
 import type { Meter } from '../core/meter.js';
 import type { Store } from '../memory/store.js';
 import type { TaskRow } from '../memory/store-tasks.js';
-import { studyGet } from './delivery.js';
 import { createClaims } from '../core/claims.js';
 import { reviewsOut } from './review-out.js';
 import { cardsOf, rowWait, type OpenCards } from './row-wait.js';
@@ -85,11 +84,9 @@ const boardReport = (store: Pick<Store, 'task'>): Handler => taking(boardReportP
   return read.value === null ? err(`no task #${id}`) : ok(read.value.report === '' ? null : read.value.report);
 });
 
-/** Board routes use the same grouped handler registration as settings and rooms — and `/study`'s numbers off the board's
- *  history, as data (`delivery.ts studyGet`). */
+/** Board routes use the same grouped handler registration as settings and rooms. */
 export const boardHandlers = (store: Pick<Store, 'tasksIn' | 'task' | 'tasks' | 'recent' | 'goals' | 'goal' | 'goalTasks' | 'workRequest'>, repo: string, meter: ((taskId: string) => Meter | undefined) | undefined, held: Held = { pending: () => [] }): readonly (readonly [string, Handler])[] => [
   ['board.list', boardList(store, repo, meter, held)],
   ['board.report', boardReport(store)],
   ['goal.status', taking(goalParams, 'goal.status needs {goalId}', ({ goalId }) => goalStatus(store, repo, goalId, held.pending()))],
-  ['study.get', studyGet(store, repo)],
 ];

@@ -113,4 +113,4 @@ const roomsText = (d: Pick<Earned, 'store' | 'repo'>): string => {
 };
 
 /** `/study`: what Briefy's own work took to deliver this week (`delivery.ts`, front-door E6), then what your rooms cost you. */
-export const studyText = (d: Pick<Earned, 'repo'> & { readonly store: Earned['store'] & Pick<Store, 'tasks' | 'goals'> }): string => `${deliveryText(d)}\n\n${roomsText(d)}`;
+export const studyText = (d: Pick<Earned, 'repo'> & { readonly store: Earned['store'] & Pick<Store, 'tasks' | 'goals'>; readonly places: Parameters<typeof deliveryText>[0]['places'] }): string => `${deliveryText(d)}\n\n${roomsText(d)}`;
