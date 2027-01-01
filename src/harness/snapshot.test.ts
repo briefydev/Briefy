@@ -1,7 +1,7 @@
 // The undo snapshot a line takes instead of a card (the review of #568): `^Z` never writes through a link, never takes
 // the person's later work, keeps git-ignored files but not folders git ignores whole, never half restores, and its
 // copies are swept a day on.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { putProjectBack, settleSnap, takeSnap, uncopiedWhy, type Snap } from './snapshot.js';
 import { EDITS } from '../core/snap-kept.js';
 import { recording } from './fixture.js';
-import { onHost } from '../workers/jail-fixture.js';
+import { insideJail } from '../workers/jail-fixture.js';
 
 /** The disk as a test sets it: where `clones` is set, a forced clone is that, but of the sources `fails` names, which
  *  it refuses after writing part of the file; `cuts` names those any other copy stops halfway on; `grows` the one
@@ -226,18 +226,20 @@ describe('an undo snapshot of a folder with a large file', () => {
 // A person's lock (`chflags uchg`) rides along on an APFS clone, and every later removal of that copy is refused; a file
 // they cannot read refused the whole copy. Neither may cost the rest its `^Z`, nor fail a card or a command.
 describe('an undo snapshot beside a locked or unreadable file', () => {
-  const locked: string[] = [], shut: string[] = [];
+  const shut: string[] = [];
   const flags = (path: string, to: 'uchg' | 'nouchg'): void => { execFileSync('/usr/bin/chflags', [to, path]); };
-  /** The person's lock, and the clone of it, which keeps the flag as APFS does. */
-  const lock = (path: string): void => { flags(path, 'uchg'); locked.push(path); };
+  /** The person's lock, and the clone of it, which keeps the flag as APFS does; lifted when the case ends. */
+  const lock = (path: string): void => {
+    flags(path, 'uchg');
+    onTestFinished(() => { if (existsSync(path)) flags(path, 'nouchg'); });
+  };
   const shutOff = (path: string): void => { chmodSync(path, 0); shut.push(path); };
-  afterEach(() => {
-    for (const path of locked.splice(0)) if (existsSync(path)) flags(path, 'nouchg');
-    for (const path of shut.splice(0)) chmodSync(path, 0o700);
-  });
-  const darwinHost = (ctx: { readonly skip: () => void }): void => { if (process.platform !== 'darwin') ctx.skip(); };
+  afterEach(() => { for (const path of shut.splice(0)) chmodSync(path, 0o700); });
   /** chmod 000 keeps nobody out who runs as root, as a CI runner may. */
   const asRoot = process.getuid?.() === 0;
+  /** `chflags` is macOS's, and a flag is set on the host's own disk. */
+  const onMac = it.runIf(process.platform === 'darwin' && !insideJail());
+  const onMacUnlessRoot = it.runIf(process.platform === 'darwin' && !insideJail() && !asRoot);
   /** A folder holding `names`, the person's `INV.pdf` locked and `unreadable` shut, kept on a disk that clones. */
   const lockedKept = async (names: readonly string[], unreadable: readonly string[] = []) => {
     disk.clones = true;
@@ -271,8 +273,7 @@ describe('an undo snapshot beside a locked or unreadable file', () => {
     expect([snap.unkept, uncopiedWhy(snap), readFileSync(join(snap.dir, 'a.txt'), 'utf8')]).toEqual([['Private', 'secret.xlsx'], 'no copy was kept for ^Z of Private, secret.xlsx', 'a.txt']);
   });
 
-  onHost('removes a locked copy at settling and at its ^Z, and leaves the person’s lock as it was', async (ctx) => {
-    darwinHost(ctx);
+  onMac('removes a locked copy at settling and at its ^Z, and leaves the person’s lock as it was', async () => {
     const { dir, bus, snap, undo } = await lockedKept(['a.txt', 'INV.pdf']);
     writeFileSync(join(dir, 'a.txt'), 'changed');
     expect(await settleSnap(snap, 'the line', { bus, turnId: 't1' })).toBe(1);
@@ -281,9 +282,7 @@ describe('an undo snapshot beside a locked or unreadable file', () => {
     expect([readFileSync(join(dir, 'a.txt'), 'utf8'), existsSync(snap.dir), execFileSync('ls', ['-lO', join(dir, 'INV.pdf')], { encoding: 'utf8' })]).toEqual(['a.txt', false, expect.stringContaining('uchg')]);
   });
 
-  onHost('keeps the rest beside a locked and an unreadable file together, and its ^Z puts back a locked file unlocked and deleted since', async (ctx) => {
-    darwinHost(ctx);
-    if (asRoot) ctx.skip();
+  onMacUnlessRoot('keeps the rest beside a locked and an unreadable file together, and its ^Z puts back a locked file unlocked and deleted since', async () => {
     const { dir, bus, snap, undo } = await lockedKept(['a.txt', 'INV.pdf', 'Kopie.xlsx'], ['Kopie.xlsx']);
     expect(snap.unkept).toEqual(['Kopie.xlsx']);
     flags(join(dir, 'INV.pdf'), 'nouchg');
@@ -293,8 +292,7 @@ describe('an undo snapshot beside a locked or unreadable file', () => {
     expect([readFileSync(join(dir, 'INV.pdf'), 'utf8'), existsSync(snap.dir)]).toEqual(['INV.pdf', false]);
   });
 
-  onHost('sweeps a day-old snapshot that holds a locked copy', async (ctx) => {
-    darwinHost(ctx);
+  onMac('sweeps a day-old snapshot that holds a locked copy', async () => {
     const { dir, snap } = await lockedKept(['INV.pdf']);
     const old = new Date(Date.now() - 2 * 86_400_000);
     utimesSync(snap.dir, old, old);
