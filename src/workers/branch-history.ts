@@ -1,7 +1,22 @@
 // **Which of one branch's commits another branch holds, read off git alone**: as they are, picked under new names, or
-// rewritten by a rebase — and whether any was taken back since. What the answer means is the caller's.
+// rewritten by a rebase — and whether any was taken back since; and where a branch points. What the answer means is the
+// caller's.
 import type { Result } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
+
+/** The branch the checkout at `repo` is on — '' where it is on none (a detached checkout). */
+export const checkoutBranch = async (repo: string): Promise<string> => {
+  const read = await daemonGit(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  return read.ok ? read.value.trim() : '';
+};
+
+/** Where `ref` points, or '' where it points nowhere — or, with a base, has no commits of its own beyond it.
+ *  The base range replaces the tip lookup, never adding a git call for a row. */
+export const tipOf = async (repo: string, ref: string, base?: string | null): Promise<string> => {
+  if (base === null || base === '') return '';
+  const read = await daemonGit(repo, base === undefined ? ['rev-parse', ref] : ['rev-list', '--max-count=1', '--topo-order', `${base}..${ref}`]);
+  return read.ok ? read.value.trim() : '';
+};
 
 /** git's own words in a revert's message, naming the commit it took back. */
 const REVERTS = /This reverts commit ([0-9a-f]{40})/gu;
@@ -44,7 +59,7 @@ export const branchHolds = async (repo: string, row: { readonly branch: string; 
 
 /** Whether the commits of `base..tip` are in `onto` — in its history, or picked onto it — and none was taken back: no
  *  revert after them names one of them, nor a merge that took them in, nor a pick that carried one. */
-export const inHistory = async (repo: string, { base, tip }: { readonly base: string; readonly tip: string }, onto: string): Promise<boolean> => {
+const inHistory = async (repo: string, { base, tip }: { readonly base: string; readonly tip: string }, onto: string): Promise<boolean> => {
   if (tip === '' || tip === base) return false;
   const own = lines(await daemonGit(repo, ['rev-list', `${base}..${tip}`]));
   // A tip behind its base has no commit of its own, whatever onto holds.
@@ -55,4 +70,36 @@ export const inHistory = async (repo: string, { base, tip }: { readonly base: st
   const said = await daemonGit(repo, ['log', '--format=%B', `${tip}..${onto}`]);
   const reverted = new Set([...(said.ok ? said.value : '').matchAll(REVERTS)].map((m) => m[1] ?? ''));
   return ![...own, ...carried].some((sha) => reverted.has(sha));
+};
+
+/** The paths two commits differ in, each whole as git names it (`-z`): a rename as its two paths, a change of mode or of a
+ *  link's target included. No pathspec is given, so no name is read as a pattern. Null where git could not say. */
+const differ = async (repo: string, from: string, to: string): Promise<ReadonlySet<string> | null> => {
+  const said = await daemonGit(repo, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', from, to]);
+  return said.ok ? new Set(said.value.split('\0').filter((p) => p !== '')) : null;
+};
+
+/** **Work whose content is on `onto` without its commits**: every path `base..tip` changed reads in `onto`'s tip as at
+ *  `tip`, a file it deleted absent there too — a squash by hand, or a merge undone and then put back. Some of that content
+ *  must be the branch's own: a path of its own commits (first parent, no merges), so a branch that only took `onto` in
+ *  never counts. Work whose net change is nothing never counts, and git failing is not known, so no. */
+const contentIn = async (repo: string, { base, tip }: { readonly base: string; readonly tip: string }, onto: string): Promise<boolean> => {
+  if (tip === '' || tip === base) return false;
+  const work = await differ(repo, base, tip), made = work === null || work.size === 0 ? [] : await ownPaths(repo, base, tip);
+  const apart = made.some((p) => work?.has(p) === true) ? await differ(repo, tip, onto) : null;
+  return work !== null && apart !== null && ![...work].some((p) => apart.has(p));
+};
+/** The paths the branch's own commits of `base..tip` changed, merges left out: none where git could not say. */
+const ownPaths = async (repo: string, base: string, tip: string): Promise<readonly string[]> => {
+  const said = await daemonGit(repo, ['log', '--first-parent', '--no-merges', '--no-renames', '--name-only', '--format=', '-z', `${base}..${tip}`]);
+  return said.ok ? said.value.split('\0').filter((p) => p !== '') : [];
+};
+
+/** How the commits of `base..tip` reached `onto`: in its history or picked (`inHistory`), else by content (`contentIn`),
+ *  said in words true of every way content alone gets there; null where neither is known. */
+export const BY_CONTENT = 'squashed or put back by hand';
+export type Landed = 'merged' | typeof BY_CONTENT;
+export const landedIn = async (repo: string, range: { readonly base: string; readonly tip: string }, onto: string): Promise<Landed | null> => {
+  if (await inHistory(repo, range, onto)) return 'merged';
+  return (await contentIn(repo, range, onto)) ? BY_CONTENT : null;
 };

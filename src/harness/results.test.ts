@@ -19,6 +19,8 @@ import { saveDraft } from './kept-saved.js';
 import { fakeDone } from './completion-fixture.js';
 import { shortHash } from './identity.js';
 import { landedFrom } from './merge-into.js';
+import { sweptOnto } from './landed.js';
+import { BY_CONTENT } from '../workers/branch-history.js';
 import { mergeTask, revertMerge, withBranch } from './results.js';
 import { bareOrigin, board, branchOf, commitMore, git, keptBy, keptInStore, landsByRebase, readyTask, type Ready } from './task-fixture.js';
 
@@ -361,12 +363,21 @@ describe('work whose merge was undone, merged again', () => {
       await backAgain(r);
     });
 
-    it('changes nothing where you put it back by hand', async () => {
+    // Put back by hand, the work is in your branch without its commits: merged as it stands, with no second merge made.
+    it.each(['your /merge', 'an unattended merge', 'the sweep'])('is merged by %s where you put it back by hand, no commit made, never said undone', async (by) => {
       const r = await undoneOnce('merge');
       git(r.repo, ['revert', '--no-edit', 'HEAD']);
-      const before = at(r.repo, 'HEAD');
-      expect(await merge(r)).toContain('merged task #1');
-      expect(git(r.repo, ['diff', '--stat', before, 'HEAD'])).toBe('');
+      const before = at(r.repo, 'HEAD'), { bus, seen } = recording(r.store);
+      const said = by === 'the sweep' ? (await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok : orError(await mergeTask({ store: r.store, bus }, r.repo, r.id, { auto: by !== 'your /merge' }));
+      expect(said).toBe(by === 'the sweep' ? true : 'task #1 is already in main: it landed outside Briefy, so it is marked merged now');
+      expect([board(r.store, r.id)?.state, at(r.repo, 'HEAD'), at(r.repo, 'HEAD^{tree}')]).toEqual(['merged', before, at(r.repo, `${r.landed}^{tree}`)]);
+      expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual([BY_CONTENT]);
+    });
+
+    it('stays done under the sweep while the undo stands', async () => {
+      const r = await undoneOnce('merge'), { bus, seen } = recording(r.store);
+      expect((await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok).toBe(true);
+      expect([board(r.store, r.id)?.state, seen.filter((e) => e.type === 'task.merged'), at(r.repo, 'HEAD')]).toEqual(['done', [], r.reverted]);
     });
 
     it('moves a checkout the merge kept along with its branch, what is uncommitted in it left there', async () => {

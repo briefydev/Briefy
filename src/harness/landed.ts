@@ -13,7 +13,7 @@ import { attempt, err, mapErr, mapOk, ok, orThrow, tryCatch, valueOr, type Resul
 import { settingIn } from '../core/setting.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { goalRows, taskIn, taskRows, type GoalRow, type Origin, type Store, type TaskRow } from '../memory/store.js';
-import { branchHolds, inHistory } from '../workers/branch-history.js';
+import { branchHolds, checkoutBranch, landedIn, tipOf, type Landed } from '../workers/branch-history.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { goalTasksMerged } from './goal-tasks.js';
 import { elsewhereOf } from './merge-into.js';
@@ -87,8 +87,6 @@ const ontoOf = async (repo: string): Promise<string> => {
   return into.ok && into.value !== null ? into.value : checkoutBranch(repo);
 };
 
-/** The branch your checkout is on — '' where it is on none (a detached checkout). */
-export const checkoutBranch = async (repo: string): Promise<string> => valueOr(await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']), '').trim();
 
 /** **Your landing branch**: your setting's, else the repo's default — `origin`'s, else `main` or `master`. '' where it has none. */
 const homeOf = async (repo: string): Promise<string> => {
@@ -100,13 +98,6 @@ const homeOf = async (repo: string): Promise<string> => {
   return '';
 };
 
-/** Where `ref` points, or '' where it points nowhere — or, with a base, has no commits of its own beyond it.
- *  The base range replaces the tip lookup, never adding a git call for a row. */
-export const tipOf = async (repo: string, ref: string, base?: string | null): Promise<string> => {
-  if (base === null || base === '') return '';
-  const read = await git(repo, base === undefined ? ['rev-parse', ref] : ['rev-list', '--max-count=1', '--topo-order', `${base}..${ref}`]);
-  return read.ok ? read.value.trim() : '';
-};
 
 /** The commit the work recorded as its own: the one its completion verified, else the head its PR was pushed at; '' where
  *  it recorded neither (a row older than both, a goal with no PR). */
@@ -136,20 +127,22 @@ const mayCount = (row: Outside, onto: string, home: string): boolean =>
   (finishedForMerge(row) || row.vouched === true) && (row.base ?? '') !== '' && onto !== '' && onto === home;
 
 /** No check ran on work landed outside Briefy: where its newest verdict holds it, the merge says so in that verdict's words.
- *  A task with a pull request is left out: GitHub's own checks decided that merge. */
-const heldNote = (store: Store, row: Landable): { readonly note?: string } => {
+ *  A task with a pull request is left out: GitHub's own checks decided that merge. Work there by content alone says so. */
+const heldNote = (store: Store, row: Landable, how: Landed): { readonly note?: string } => {
   const gate = row.kind === 'task' && valueOr(store.prOf(row.id), null) === null ? verdictGate(newestVerdict(store, row.id), onBaseOf(store, row.id)) : null;
-  return gate === null || saysUngated(gate) ? {} : { note: gate };
+  const note = [how === 'merged' ? '' : how, gate === null || saysUngated(gate) ? '' : gate].filter((n) => n !== '').join(' · ');
+  return note === '' ? {} : { note };
 };
 /** **Work already in your landing branch landed outside Briefy**, and is merged now. Said so where it was: true. */
 export const landedOutside = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Outside, onto: string): Promise<Result<boolean, Error>> => {
   const base = row.base ?? '';
   // The branch the work lands on is its landing branch (task row 123): kept with it, it is the one meant, whichever it is.
   const home = row.landsOn ?? (await homeOf(repo));
-  if (!mayCount(row, onto, home) || !(await inHistory(repo, { base, tip: await tipOf(repo, row.branch, base) }, onto))) return ok(false);
+  const how = mayCount(row, onto, home) ? await landedIn(repo, { base, tip: await tipOf(repo, row.branch, base) }, onto) : null;
+  if (how === null) return ok(false);
   const own = await holdsOwn(deps.store, repo, { ...row, base });
   if (!own.ok || !own.value) return own.ok ? ok(false) : own;
-  const saved = await reconcileMerged(deps, repo, row, { files: [], auto: false, sha: '', into: onto, ...heldNote(deps.store, row) });
+  const saved = await reconcileMerged(deps, repo, row, { files: [], auto: false, sha: '', into: onto, ...heldNote(deps.store, row, how) });
   return saved.ok ? ok(true) : saved;
 };
 

@@ -16,6 +16,7 @@ import { board, branchOf, filedTask, git, readyTask, type Ready } from './task-f
 import { onHost } from '../workers/jail-fixture.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { sweptOnto, whileMerging, workOf } from './landed.js';
+import { BY_CONTENT } from '../workers/branch-history.js';
 import { freshStore, keepingIn, recording } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { approvedGoalDone, existingGoalDone } from './accepted-goal-fixture.js';
@@ -68,14 +69,49 @@ const handled = async (merged?: string): Promise<{ readonly r: Ready; readonly b
   return { r, bus };
 };
 
+/** `file` written with `text` in `dir`, and committed there as `message`. */
+const committed = (dir: string, [file, text]: readonly [string, string], message: string): void => {
+  writeFileSync(join(dir, file), text);
+  git(dir, ['add', file]);
+  git(dir, ['commit', '-q', '-m', message]);
+};
+const YOURS = ['yours.txt', 'yours\n'] as const, OLD = ['OLD.md', 'old\n'] as const;
+
+/** The sweep run over `r`, which leaves its row as it was and says no merge; the bus it ran on, recorded. */
+const sweptAlone = async (r: Ready, state = 'done'): Promise<ReturnType<typeof recording>> => {
+  const heard = recording(r.store);
+  expect((await sweptOnto({ store: r.store, bus: heard.bus, repo: r.repo }, '')).ok).toBe(true);
+  expect([board(r.store, r.id)?.state, heard.seen.filter((e) => e.type === 'task.merged')]).toEqual([state, []]);
+  return heard;
+};
+
 /** A finished task cherry-picked by hand onto your branch after it moved: the work is there under commits of main's own. */
 const pickedOntoMain = async (): Promise<Ready> => {
   const r = await readyTask();
-  writeFileSync(join(r.repo, 'yours.txt'), 'yours\n');
-  git(r.repo, ['add', 'yours.txt']);
-  git(r.repo, ['commit', '-q', '-m', 'your branch moved']);
+  committed(r.repo, YOURS, 'your branch moved');
   git(r.repo, ['cherry-pick', branchOf(r)]);
   return r;
+};
+
+/** A finished task of two commits with a file of the base deleted, its net change squashed by hand onto your branch after
+ *  that moved; `first` is what the task's checkout does before the squash, `then` what your branch does after. */
+const squashedOntoMain = async (then: (repo: string) => void = () => undefined, first: (dir: string) => void = () => undefined): Promise<Ready> => {
+  const r = await readyTask({ before: (repo) => { committed(repo, OLD, 'old'); } });
+  git(r.path, ['rm', '-q', 'OLD.md']);
+  committed(r.path, ['with space.md', 'more\n'], 'more, and old gone');
+  committed(r.repo, YOURS, 'your branch moved');
+  first(r.path);
+  git(r.repo, ['merge', '-q', '--squash', branchOf(r)]);
+  git(r.repo, ['commit', '-q', '-m', 'squashed by hand']);
+  then(r.repo);
+  return r;
+};
+
+/** Merged by the sweep, its merged line's note saying the work is there by content. */
+const mergedByContent = async (r: Ready): Promise<void> => {
+  const { bus, seen } = recording(r.store);
+  await sweptMerged(r, bus);
+  expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual([BY_CONTENT]);
 };
 
 /** What a turn ending tells the sweep. */
@@ -344,13 +380,9 @@ describe('work already in your landing branch', () => {
     const branch = branchOf(r), own = tipOf(r, branch);
     git(r.repo, ['worktree', 'remove', '--force', r.path]);
     git(r.repo, ['branch', '-q', '-D', branch]);
-    writeFileSync(join(r.repo, 'later.txt'), 'another task\n');
-    git(r.repo, ['add', 'later.txt']);
-    git(r.repo, ['commit', '-q', '-m', 'another task, landed']);
+    committed(r.repo, ['later.txt', 'another task\n'], 'another task, landed');
     git(r.repo, ['branch', branch, 'main']);
-    const { bus, seen } = recording(r.store);
-    expect((await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok).toBe(true);
-    expect([board(r.store, r.id)?.state, seen.filter((e) => e.type === 'task.merged')]).toEqual(['done', []]);
+    await sweptAlone(r);
     // Rebased since it finished, by a landing whose save was lost or by hand: the same patch, under a new name.
     git(r.repo, ['branch', '-q', '-f', branch, own]);
     git(r.repo, ['checkout', '-q', branch]);
@@ -358,7 +390,7 @@ describe('work already in your landing branch', () => {
     expect(tipOf(r, branch)).not.toBe(own);
     git(r.repo, ['checkout', '-q', 'main']);
     git(r.repo, ['merge', '-q', '--ff-only', branch]);
-    await sweptMerged(r, bus);
+    await sweptMerged(r, recording(r.store).bus);
   });
 
   it('is merged where its commit landed by hand with its lines changed, as a rebase over the lines around it changes them', async () => {
@@ -373,11 +405,9 @@ describe('work already in your landing branch', () => {
 
   it.each(['paused', 'failed'] as const)('is merged once in your branch though its row says %s, by the merged event, and left as it was while it is not', async (state) => {
     const r = await readyTask();
-    const { bus, seen } = recording(r.store);
     // A task pauses only from a run (the store's own order of states).
     expect([...(state === 'paused' ? ['queued' as const] : []), state].every((s) => r.store.updateTask(r.id, { state: s }).ok)).toBe(true);
-    expect((await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok).toBe(true);
-    expect([board(r.store, r.id)?.state, seen.filter((e) => e.type === 'task.merged')]).toEqual([state, []]);
+    const { bus, seen } = await sweptAlone(r, state);
     git(r.repo, ['merge', '-q', '--no-ff', '-m', 'merged by the chat', branchOf(r)]);
     await sweptMerged(r, bus);
     expect(seen.filter((e) => e.type === 'task.merged')).toMatchObject([{ taskId: r.id, branch: branchOf(r), into: 'main' }]);
@@ -416,6 +446,50 @@ describe('work already in your landing branch', () => {
     git(back.repo, ['revert', '--no-edit', 'HEAD']);
     // Taken back, the work is not in the tree: it is merged as any work is, its file landing again.
     expect(await refusal(back, createBus())).toBe(`merged: merged task #1 (${branchOf(back)}) into main — 1 file landed: WORK.md`);
+  });
+
+  // A squash has no commit of the work's under any name: the work's every path reading in your branch as on its own is the fact.
+  it('is merged, saying so, where your branch holds its every path as its squash left them, a file it deleted gone too', async () => {
+    await mergedByContent(await squashedOntoMain());
+  });
+
+  it.each([
+    { what: 'one of its paths changed since', then: (repo: string) => { committed(repo, ['with space.md', 'yours now\n'], 'changed'); } },
+    { what: 'a file it deleted back', then: (repo: string) => { committed(repo, OLD, 'back'); } },
+    { what: 'the squash taken back', then: (repo: string) => { git(repo, ['revert', '--no-edit', 'HEAD']); } },
+  ])('is left as it is where its squash is not all there: $what', async ({ then }) => {
+    await sweptAlone(await squashedOntoMain(then));
+  });
+
+  // Own commits that came to nothing: with your branch taken in, all the net change left is yours.
+  it.each([
+    { what: 'nothing', then: () => undefined },
+    { what: 'nothing, your branch taken in', then: (dir: string) => { git(dir, ['merge', '-q', '--no-edit', 'main']); } },
+  ])('is never merged by content where its own net change is $what', async ({ then }) => {
+    const r = await readyTask();
+    git(r.path, ['rm', '-q', 'WORK.md']);
+    git(r.path, ['commit', '-q', '-m', 'took it back']);
+    committed(r.repo, YOURS, 'your branch moved');
+    then(r.path);
+    await sweptAlone(r);
+  });
+
+  // Content counts only where the branch's own commits made some of it: one that only took your branch in brought nothing.
+  it.each(['a merge commit', 'a squash'])('never marks merged a failed conflict fix whose branch only took main in, its work landed by %s', async (by) => {
+    const r = await clashing();
+    committed(r.repo, ['OTHER.md', 'yours\n'], 'your branch moved elsewhere too');
+    await fixDone(r, fixing(r).bus);
+    expect(r.store.updateTask('2', { state: 'failed' }).ok).toBe(true);
+    settledByHand(r);
+    git(r.repo, by === 'a squash' ? ['merge', '-q', '--squash', branchOf(r)] : ['merge', '-q', '--no-ff', '-m', 'merged by hand', branchOf(r)]);
+    if (by === 'a squash') git(r.repo, ['commit', '-q', '-m', 'squashed by hand']);
+    const { bus, seen } = recording(r.store), fix = board(r.store, '2')?.worktree ?? '';
+    expect((await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok).toBe(true);
+    expect([board(r.store, '2')?.state, seen.filter((e) => e.type === 'task.merged' && e.taskId === '2'), fix !== '' && existsSync(fix)]).toEqual(['failed', [], true]);
+  });
+
+  it('is merged, saying so, where its own work and your branch taken in were squashed by hand', async () => {
+    await mergedByContent(await squashedOntoMain(undefined, (dir) => { git(dir, ['merge', '-q', '--no-edit', 'main']); }));
   });
 
   onHost('is merged after the turn that landed it — the chat’s shell, your own terminal', async () => {

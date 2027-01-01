@@ -8,7 +8,8 @@ import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { asItIs, type Heard } from '../memory/work-origin.js';
 import { titleOf } from '../ui/work-title.js';
 import { writeBranchFile } from '../workers/own-files.js';
-import { checkoutBranch, git as repoGit } from './landed.js';
+import { git as repoGit } from './landed.js';
+import { checkoutBranch } from '../workers/branch-history.js';
 import { placeOf } from '../core/git-host.js';
 import { daemonGit } from '../workers/daemon-git.js';
 

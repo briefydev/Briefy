@@ -29,7 +29,8 @@ import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran
 import { git } from '../core/git-output.js';
 import { heldMerge } from '../core/words.js';
 import { landingOf } from './lands-on.js';
-import { heldWorkId, tipOf, workOf, type Work } from './landed.js';
+import { heldWorkId, workOf, type Work } from './landed.js';
+import { tipOf } from '../workers/branch-history.js';
 import { isFrom } from '../memory/work-origin.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';

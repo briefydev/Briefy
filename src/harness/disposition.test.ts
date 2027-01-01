@@ -19,6 +19,7 @@ import { findingsOf } from './findings.js';
 import { continueReviewFeedback, fixInSession } from './fix-line.js';
 import * as mergeWait from './merge-wait.js';
 import * as landed from './landed.js';
+import * as history from '../workers/branch-history.js';
 import * as landsOn from './lands-on.js';
 import { createLandFix, refusedLanding } from './land-fix.js';
 import { blockingIn, leftUnfixed } from './severity.js';
@@ -330,7 +331,7 @@ describe('what a restart picks up again', () => {
     const id = await finishedReviewed(store, cwd);
     const fix = filedTask({ store }, 'keep both sides', { state: 'running', repo: cwd }, { kind: 'land', ref: id });
     const refs = new Map([['main', 'main-1'], ['task/finished', 'task-1']]);
-    vi.spyOn(landed, 'tipOf').mockImplementation((_repo, ref) => Promise.resolve(refs.get(ref) ?? ''));
+    vi.spyOn(history, 'tipOf').mockImplementation((_repo, ref) => Promise.resolve(refs.get(ref) ?? ''));
     const said = `task #${id} did not merge — it conflicts with main in src/engine/attach.ts · task #${fix} brings main into it and keeps both sides — /merge ${fix} lands both once it is checked and reviewed`;
     const merge = vi.fn((bus: EventBus) => {
       bus.emit({ type: 'merge.conflicted', workId: id, into: 'main', files: ['src/engine/attach.ts'], tip: refs.get('main') ?? '', from: refs.get('task/finished') ?? '' });
@@ -407,8 +408,8 @@ describe('what a restart picks up again', () => {
       pending.push(p);
       return p;
     };
-    const { tipOf } = landed;
-    vi.spyOn(landed, 'tipOf').mockImplementation((repo, ref, base) => tracked(tipOf(repo, ref, base)));
+    const { tipOf } = history;
+    vi.spyOn(history, 'tipOf').mockImplementation((repo, ref, base) => tracked(tipOf(repo, ref, base)));
     const merge = vi.fn((bus: EventBus) => {
       const row = landed.workOf(store, id);
       if (row === null) throw new Error(`task #${id} has no row`);
