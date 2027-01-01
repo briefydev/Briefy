@@ -1935,6 +1935,8 @@ in the sandbox too:
   On Codex these are the skills Codex lists for the chat's folder and has enabled, each with where it comes from: you,
   this project, Codex or your administrator. A plugin's skills are not among them: of a plugin, the
   chat runs only the tool servers.
+- **The chat reads Briefy's commands from the same table as `/help`.** When it is not sure what a command does, or is
+  about to say that none exists, it looks the command up, and it says which commands it can run for you and which only you type.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is

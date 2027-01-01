@@ -5,7 +5,7 @@
 import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 import { filesNamed } from '../core/changes.js';
-import { MENU_COMMANDS } from '../core/commands.js';
+import { COMMANDS } from '../core/commands.js';
 import { fit, shownOf } from '../core/fit.js';
 import { plural, stopResumes, taskWord } from '../core/words.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
@@ -143,8 +143,8 @@ const leftText = async (store: Boards, id?: string): Promise<readonly string[]> 
   return (await Promise.all(ended.map(leftIn))).flat();
 };
 
-/** Said so an answer to "what now?" names commands that exist. */
-const TYPED = `every command the user can type: ${MENU_COMMANDS.map((c) => c.name).join(' ')}`;
+/** Said so an answer to "what now?" names commands that exist: every one the table holds, off the menu too. */
+const TYPED = `every command the user can type: ${COMMANDS.map((c) => c.name).join(' ')} — act help <name> says what one does`;
 
 export const board = defineTool({
   name: 'board',

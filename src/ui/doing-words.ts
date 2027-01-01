@@ -16,7 +16,7 @@ const GIT_WORDS = 2;
 const named = (id: string): string => (/^\d+$/u.test(id) ? `#${id}` : id);
 
 /** Each act verb as a sentence about its task, where it has one. */
-const ACTS: Readonly<Record<string, (id: string) => string>> = {
+const ACTS: Readonly<Record<string, (id: string, topic: string) => string>> = {
   kill: (id) => `stopping ${id}`,
   pause: (id) => `pausing ${id}`,
   resume: (id) => `resuming ${id}`,
@@ -34,6 +34,7 @@ const ACTS: Readonly<Record<string, (id: string) => string>> = {
   every: () => 'setting it to repeat',
   audit: () => 'starting the audit',
   show: () => 'showing it in your file manager',
+  help: (_id, topic) => (topic === '' ? 'reading the command list' : `reading the help for /${topic.replace(/^\//u, '')}`),
 };
 
 /** The host a URL names: `news.ycombinator.com`, not the whole address. */
@@ -60,7 +61,7 @@ const browsing = (i: Readonly<Record<string, unknown>>): string => {
 /** The tools by name, each its sentence from what it was given. */
 const SAYS: Readonly<Record<string, (i: Readonly<Record<string, unknown>>) => string>> = {
   board: () => 'reading the board',
-  act: (i) => (ACTS[text(i['verb'])] ?? ((id: string) => `${text(i['verb'])} ${id}`.trim()))(named(text(i['id']))),
+  act: (i) => (ACTS[text(i['verb'])] ?? ((id: string) => `${text(i['verb'])} ${id}`.trim()))(named(text(i['id'])), text(i['text']).trim()),
   git: (i) => { const [first = [], ...more] = gitCallCommands(i); return `running git ${first.slice(0, GIT_WORDS).join(' ')}${more.length > 0 ? ` and ${String(more.length)} more` : ''}`.trim(); },
   delegate: () => 'handing it to a worker',
   ask_user: () => 'waiting for your answer',
@@ -132,7 +133,7 @@ export const notDoneOf = (doing: string): string => {
 /** **The front's calls that only look** (the design, 2026-10-22: Briefy's lookups fold to one dim line, as a worker's
  *  reading does): the board, a file, a listing, a search, memory, the web — and an act, a git or a page that only reads. */
 const FRONT_LOOKS: ReadonlySet<string> = new Set(['board', 'read_file', 'list_files', 'search', 'recall', 'web']);
-const READ_ACTS: ReadonlySet<string> = new Set(['report', 'diff', 'trace']);
+const READ_ACTS: ReadonlySet<string> = new Set(['report', 'diff', 'trace', 'help']);
 const READ_GIT: ReadonlySet<string> = new Set(['log', 'show', 'diff', 'status', 'blame']);
 export const frontLook = (name: string, input: unknown): boolean => {
   const i = isObject(input) ? input : {};

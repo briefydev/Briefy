@@ -5,6 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+
+// The table is read as it is; one case closes a row the chat may run, to see the act refuse it.
+vi.mock('../core/commands.js', { spy: true });
 import { act } from './act.js';
 import { board, boardText } from './board.js';
 import { reportSaid } from './unreported.js';
@@ -16,6 +19,7 @@ import { createRegistry } from './registry.js';
 import { askingPermits, createDispatcher } from '../harness/dispatch.js';
 import { tempDir, tempRepo } from '../workers/fixture.js';
 import { notFromAPhone } from '../core/relay.js';
+import { chatHelp, commandNamed, COMMANDS } from '../core/commands.js';
 import { putProjectBack } from '../harness/snapshot.js';
 import { recording } from '../harness/fixture.js';
 import { err, ok } from '../core/result.js';
@@ -220,6 +224,38 @@ describe('the act tool (act)', () => {
     // show takes a path and no id: the file in the person's Finder, as the slash command would (`harness/show-file.ts`).
     expect(await act.invoke({ verb: 'show', text: 'Exports/Drafts/reel v01.mp4' }, c)).toEqual({ ok: true, value: 'ran /show Exports/Drafts/reel v01.mp4' });
     expect(await act.invoke({ verb: 'kill', id: 'all' }, c)).toEqual({ ok: true, value: 'ran /kill all' });
+  });
+
+  // The table is the one source: its row opens a command to the chat, and the chat reads every row's help, so it never
+  // says a command does not exist, nor invents one.
+  it('runs only what the table opens to it, and that list is held here', () => {
+    expect(COMMANDS.filter((c) => c.chat === 'runs').map((c) => c.name)).toEqual(['/diff', '/merge', '/pr', '/report', '/drop', '/race', '/every', '/resume', '/tell', '/pause', '/kill', '/trace', '/review', '/mode', '/audit', '/show', '/publish']);
+    expect(act.inputSchema['properties']).toMatchObject({ verb: { enum: ['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'publish', 'tell', 'mode', 'review', 'report', 'diff', 'trace', 'race', 'every', 'audit', 'show', 'undo', 'help'] } });
+  });
+
+  it('reads a row with no field as the user’s to type, and refuses to run a verb whose row does not open it', async () => {
+    for (const c of COMMANDS.filter((row) => row.chat === undefined)) expect(chatHelp(c.name).split('\n').at(-1), c.name).toBe('Only the user types it: name it to them.');
+    const report = commandNamed('/report');
+    if (report === null) throw new Error('the table has no /report');
+    const { chat, ...closed } = report;
+    expect(chat).toBe('runs');
+    vi.mocked(commandNamed).mockImplementationOnce(() => closed);
+    const ran: string[] = [];
+    const said = await act.invoke({ verb: 'report', id: '76' }, { ...toolCtx(), command: (line) => { ran.push(line); return Promise.resolve(ok('')); } });
+    expect([said, ran]).toEqual([{ ok: true, value: '/report is not open to you: the user types it' }, []]);
+  });
+
+  it('reads the table: every command by group with its one line, one command whole, and none where there is none', async () => {
+    const c = toolCtx(), read = async (text: string): Promise<string> => { const r = await act.invoke({ verb: 'help', text }, c); return r.ok && typeof r.value === 'string' ? r.value : JSON.stringify(r); };
+    const all = await read('');
+    for (const command of COMMANDS) expect(all).toContain(`${command.name}${command.args === '' ? '' : ` ${command.args}`} — ${command.help}`);
+    expect([all.includes('Needs the GitHub CLI'), all.split('\n').at(-1)]).toEqual([false, 'help <name> gives one command’s arguments, the rest of its help, and whether you run it or the user types it.']);
+    expect(await read('pr')).toBe('usage: /pr <id> — Push a task’s branch and open a pull request\nNeeds the GitHub CLI (gh).\nOnce GitHub’s checks are green: on full-auto with /github merge, Briefy merges it; on full-auto with /github pr, or where GitHub runs no checks, it leaves the merge to you and asks nothing; on any other dial it asks first. A pull request into the default branch is never merged on GitHub while the merge queue is on: that branch moves only through the queue.\nYou can run it with act.');
+    expect(await read('/theme')).toContain('\nOnly the user types it: name it to them.');
+    expect(await read('hunks')).toBe('no such command: /hunks — the review pane walks the hunks — ^G on a worker');
+    expect(await read('frobnicate')).toBe('no such command: /frobnicate — help with no name lists every command');
+    // The two undos each say what they are and name the other.
+    expect([await read('undo'), act.description]).toEqual([expect.stringContaining('Not ^Z: ^Z takes back the newest step Briefy made'), expect.stringContaining('as ^Z does (not /undo)')]);
   });
 
   // Walk 7, 2026-11-29: `⏺ Merged g1` was drawn over "goal g1 did not merge — it conflicts": the refusal came back as a result.
