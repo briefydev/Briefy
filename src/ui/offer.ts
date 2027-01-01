@@ -189,19 +189,22 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
   return oneKeyEach(about.flatMap((id) => offersFor(i, id).map((chip) => named(id, chip)))).filter((chip) => chip.line !== asked);
 };
 
-type Landing = Filed & Readonly<Record<string, { readonly carrier?: Carrier; readonly conflicted?: true | undefined; readonly lastAction?: string }>>;
-/** The fix on its way that lands the work, and its conflict: off the whole tree, or as a board row read alone brings them. */
-export const landingFacts = (tasks: Landing, taskId: string): Pick<OfferInput['tasks'][number], 'carrier' | 'conflicted'> => {
-  const t = tasks[taskId], carrier = t?.carrier ?? carrierIn(tasks, taskId);
+/** The tasks as the chips read them. */
+type OfferTasks = Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy' | 'change' | 'unchanged' | 'origin' | 'conflicted' | 'lastAction'>> & { readonly carrier?: Carrier }>>;
+/** The fix on its way that lands the work, and its conflict: off the whole tree, or as a board row read alone brings them.
+ *  The fix is ready to merge only where its own card offers its merge: not with its review out, its own conflict, or no change. */
+export const landingFacts = (tasks: OfferTasks, taskId: string): Pick<OfferInput['tasks'][number], 'carrier' | 'conflicted'> => {
+  const t = tasks[taskId], found = t?.carrier ?? carrierIn(tasks, taskId);
+  const carrier = found === undefined || t?.carrier !== undefined ? found : { id: found.id, done: found.done && waitsOnMerge(offerRow({ tasks }, found.id)) };
   return { ...(carrier === undefined ? {} : { carrier }), ...(t?.conflicted === true ? { conflicted: true } : {}) };
 };
 /** What stands between the work and its merge, and why full-auto did not take it. */
-const mergeFacts = (tasks: Landing, taskId: string): Pick<OfferInput['tasks'][number], 'carrier' | 'conflicted' | 'notTaken'> => {
+const mergeFacts = (tasks: OfferTasks, taskId: string): Pick<OfferInput['tasks'][number], 'carrier' | 'conflicted' | 'notTaken'> => {
   const why = heldWhy({ lastAction: tasks[taskId]?.lastAction ?? '' });
   return { ...landingFacts(tasks, taskId), ...(why === '' ? {} : { notTaken: why }) };
 };
 /** A task as the chips read it: its state, and whether a card is holding its clock. */
-export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy' | 'change' | 'unchanged' | 'origin' | 'conflicted' | 'lastAction'>> & { readonly carrier?: Carrier }>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
+export const offerRow = (tree: { readonly tasks: OfferTasks }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
   const t = tree.tasks[taskId];
   if (t === undefined) return { taskId, state: '', paused: false, landsOn: '', goal: '' };
   const ask = madeAsk(madeIn(made, taskId));

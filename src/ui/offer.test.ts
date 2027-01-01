@@ -235,7 +235,7 @@ describe('the merge a finished task offers, and why it waits', () => {
   type Row = Parameters<typeof offerRow>[0]['tasks'][string];
   const PAUSED = { open: 0, since: null, ms: 0 };
   const task = (state: Row['state'], more: Partial<Row> = {}): Row => ({ state, summary: '', paused: PAUSED, landsOn: 'main', goal: '', mode: 'implement', stage: '', ...more });
-  const fix = (state: Row['state']): Row => task(state, { origin: { kind: 'land', ref: '3' } });
+  const fix = (state: Row['state'], more: Partial<Row> = {}): Row => task(state, { origin: { kind: 'land', ref: '3' }, ...more });
   const CONFLICT = 'not taken — task #3 did not merge — it conflicts with main in README.md · task #10 brings main into it and keeps both sides — /merge 10 lands both once it is checked and reviewed';
   const YOURS = 'not taken — task #3 did not merge — it conflicts with main in README.md · it is yours: `git merge feat/three` in your checkout and keep both sides — /diff 3 reads it';
   const UNREAD = 'not taken — not reviewed: the reviewer could not read book.xlsx';
@@ -246,6 +246,9 @@ describe('the merge a finished task offers, and why it waits', () => {
     ['2 reviewed, full-auto about to merge', { 3: task('done') }, ['/merge 3', '/review 3'], undefined],
     ['3 conflict, its fix still going', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('running') }, ['/report 10', '/review 3'], why(CONFLICT)],
     ['3 conflict, its fix waiting on you', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('paused') }, ['/report 10', '/review 3'], why(CONFLICT)],
+    ['3 conflict, its fix done with its review out', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('done', { stage: 'review' }) }, ['/report 10', '/review 3'], why(CONFLICT)],
+    ['3 conflict, its fix done and in a conflict of its own', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('done', { conflicted: true, lastAction: YOURS }) }, ['/report 10', '/review 3'], why(CONFLICT)],
+    ['3 conflict, its fix done with no change', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('done', { unchanged: true }) }, ['/report 10', '/review 3'], why(CONFLICT)],
     ['3 conflict, its fix done', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('done') }, ['/merge 10', '/review 3'], why(CONFLICT)],
     ['4 conflict, yours', { 3: task('done', { conflicted: true, lastAction: YOURS }) }, ['/review 3'], why(YOURS)],
     ['4 conflict, its fix failed', { 3: task('done', { conflicted: true, lastAction: YOURS }), 10: fix('failed') }, ['/review 3'], why(YOURS)],
