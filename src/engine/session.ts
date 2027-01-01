@@ -16,7 +16,7 @@ import type { Stamped } from '../core/events.js';
 import type { Caps, Look } from '../ui/caps.js';
 import type { Client, connect, There, ReadClipboard } from '../ui/client.js';
 import { elsewhereOf, isYouLine, liveKeyOf, liveRowsOf, reviewingOf, transcriptLines, transcriptRows } from '../ui/conversation.js';
-import { welcomeShown } from '../ui/screens/welcome.js';
+import { welcomeOver, welcomeShown } from '../ui/screens/welcome.js';
 import { outKeyOf } from '../ui/screens/call-rows.js';
 import { uiMoved, focusOf, idleOf, initialUi, knownIn, placeholderOf, popupOf, waitingTasks } from '../ui/derive.js';
 import { usageSwitchAllowed } from '../ui/screens/usage-card.js';
@@ -370,14 +370,14 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     };
   };
 
-  const set = boardSetter({ state: () => st, write: (next) => { st = lineApart(next); }, frame, subject: () => { const row = litRow(board()); return row === undefined ? undefined : JSON.stringify([row.key, row.opens]); } });
+  const set = boardSetter({ state: () => st, write: (next) => { st = welcomeOver(lineApart(next)); }, frame, subject: () => { const row = litRow(board()); return row === undefined ? undefined : JSON.stringify([row.key, row.opens]); } });
 
   /** The dock unfolded, where this answers a line you typed and it was folded (`unfold.ts`). */
   const unfolded = unfolding(() => st);
 
   /** A move lands a room whole (`move.ts`), and both panes' wrapped conversation goes with the room it was. */
   const moved = (next: State): void => {
-    st = lineApart(next);
+    st = welcomeOver(lineApart(next));
     wrappedFor = null;
     paneFor = null;
   };
