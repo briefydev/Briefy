@@ -19,7 +19,7 @@ import { offersOf } from './harness/hello.js';
 import { onceIn, type Once } from './harness/once.js';
 import { cardsGrace } from './harness/cards-left.js';
 import { pruneWorktreeRoots } from './workers/worktree.js'; import { withOrigin } from './workers/repo-origin.js'; import { installsWith } from './workers/kept-install.js'; import { freshIn } from './harness/throwaway.js';
-import { chatWindows } from './harness/chat-start.js'; import { foldersNear } from './harness/folders.js'; import { projectRoutes } from './harness/project-create.js';
+import { chatWindows } from './harness/chat-start.js'; import { foldersNear } from './core/folders.js'; import { projectRoutes } from './harness/project-create.js';
 import { closeRepos, createRepos } from './harness/repos.js'; import type { Handler } from './harness/taking.js'; import { phoneCuts, RENEW } from './clients/phone-renew.js'; import { phoneKeys } from './clients/phone-keys.js';
 import { goOnEverywhere } from './harness/restart.js';
 import { firstRun } from './harness/first-run.js';
