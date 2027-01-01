@@ -182,7 +182,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 
 | Method | Params | What it does |
 |---|---|---|
-| `status` | — | the daemon as it stands: its build, the front model, whether a turn runs, the cards waiting (`pending`), the lines waiting for the conversation's turn (`waiting`), quota, the theme, the dial, the paired browser, where an update stands (`update`) |
+| `status` | — | the daemon as it stands: its build, the front model, whether a turn runs (`busy`, also true while a turn the chat's CLI began on its own is at work), the cards waiting (`pending`), the lines waiting for the conversation's turn (`waiting`), quota, the theme, the dial, the paired browser, where an update stands (`update`) |
 | `turn.run` | `input`, `kind?` (`task`), `door?` (`here`, `remote`), `ref?`, `toolOwner?` | A `!` shell line runs only on the connection of one of Briefy's own windows: the terminal client or the browser's side panel. Returns the reply in `text` and any task IDs in `filed` — and in `tasks` those a wait is on, where they are several. A named request that starts planning before it files a task also returns its `goal` ID. `kind: task` files the line as work. `door: remote` accepts the commands available on a phone and refuses shell commands starting with `!`. `toolOwner` binds the initiating client's MCP bridge as described under `front.tools`. |
 | `turn.steer` | `input`, `ref?` | a line for the answer running now, taken into it where the front's path can (`turn.steered` says where it went in, with the `ref` you gave the line); answers `true` when taken, `false` when it waits for the next turn. An answer to a line from a terminal client on this machine takes lines from that machine's terminal clients only |
 | `turn.unsteer` | `input` | a line handed over with `turn.steer`, taken back; answers `true` when the answer had not read it, else `false`. Refused, with the reason, where `turn.steer` would not have been taken from you |
@@ -372,7 +372,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
 - **Cards:** `question.asked` (with `callId` where the card asks leave for one of the front's calls: that call's row
   says it waits on you, `turnId` where one of the front's turns raised it: a turn's worked time leaves out only its
   own cards, and `here` where only Briefy's own terminal window on this machine answers it: an answer from any other
-  client is refused, and the card goes on waiting; `effects` on a card that offers "always": under each answer, what it
+  client is refused, and the card goes on waiting; `cliOwn` where a command the chat's CLI began on its own raised it
+  while a line of yours waits: the card is not that line's; `effects` on a card that offers "always": under each answer, what it
   does, `does: 'none' | 'once' | 'lasting'`, with `until`, an ISO time, where a lasting grant ends; `cardWords` where the
   card has a plain line or the CLI's own words: `{plain, said: {by, text}}`, either absent, drawn as the card's other text
   is), `question.answered`, `permission.request` (with `cardWords` as a question has it), `permission.decision`,
