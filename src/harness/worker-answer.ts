@@ -96,7 +96,7 @@ export const headForAnswer = (lease: Leased, answer: true | undefined): Progress
 
 /** A short job that cannot run says why on its row and to its caller. */
 /** The states a failed answer ends a row from. */
-export const ANSWER_ENDS: ReadonlySet<string> = new Set(['queued', 'running', 'verifying']);
+export const ANSWER_ENDS = ['queued', 'running', 'verifying'] as const;
 export const failedAnswer = (o: Pick<AnswerDeps, 'store' | 'bus'>, taskId: string, message: string, mark: { readonly noChanges?: true } = {}): Result<never, string> => {
   const saved = moveTask(o, taskId, { state: 'failed', fromStates: [...ANSWER_ENDS], summary: message }, { type: 'task.failed', message, ...mark });
   return err(rowSaved(o.bus, taskId, saved) ? message : 'could not save answer failure');

@@ -128,7 +128,8 @@ const endedEmpty = async (d: WorkDeps, row: TaskRow, target: TaskRow): Promise<v
   const why = await unreadOn(d, target);
   const written = d.store.updateTask(row.id, { lastAction: NO_CHANGES });
   if (!written.ok) { failedAnswer(d, row.id, written.error.message); return; }
-  if (why !== null && ANSWER_ENDS.has(taskIn(d.store, row.id)?.state ?? '')) endUnreviewed(d.bus, target, why);
+  const state = taskIn(d.store, row.id)?.state;
+  if (why !== null && ANSWER_ENDS.some((s) => s === state)) endUnreviewed(d.bus, target, why);
   failedAnswer(d, row.id, NO_CHANGES, { noChanges: true });
 };
 
