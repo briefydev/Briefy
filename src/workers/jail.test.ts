@@ -1676,7 +1676,7 @@ describe("the home's line", () => {
     await vi.waitFor(() => { expect(existsSync(cache)).toBe(false); }, { timeout: RUN_MS });
   });
 
-  // A check's group is stopped once its leader ends (`kill-group.ts`), and a jail whose home is closed runs no tool your
+  // A check's group is stopped once its leader ends (`core/shell.ts groupGone`), and a jail whose home is closed runs no tool your
   // PATH puts in it: either one left the cache behind.
   onHost('removes a daemon jail’s cache when the command’s group is stopped, and from a jail whose home is closed', async () => {
     const home = realpathSync(await tempDir()), worktree = await tempDir(), out = join(worktree, 'out');
