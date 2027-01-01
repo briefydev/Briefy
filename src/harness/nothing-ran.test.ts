@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { ranNothing, type Ran } from './nothing-ran.js';
+import { onBaseOf, ranNothing, type Ran } from './nothing-ran.js';
+import { bootHarness } from './fixture.js';
 
 const ran = (exit: number, stdout: string, stderr = ''): Ran => ({ exit, stdout, stderr });
 
@@ -35,4 +36,15 @@ it.each([
   ['the jail’s word on an exit seatbelt does not give it', ran(1, '', JAIL_REFUSED)],
 ])('never takes %s for a run of nothing', (_what, run) => {
   expect(ranNothing(run)).toBe(false);
+});
+
+// A PR's steps pile up on done work after its take: more of them than a window once read never hide the take.
+it('finds the take over the newest verdict past more alerts than a short read holds, and none past a newer verdict', () => {
+  const { store } = bootHarness(), onBase = { tests: 2, branch: 'main' };
+  store.appendEvent({ type: 'task.verified', taskId: '4', passed: false, checks: [], seq: 1, at: 1 });
+  store.appendEvent({ type: 'task.alert', taskId: '4', kind: 'declared', detail: 'still red, as before', onBase, seq: 2, at: 2 });
+  for (let n = 0; n < 21; n++) store.appendEvent({ type: 'task.alert', taskId: '4', kind: 'pr', detail: `step ${String(n)}`, seq: 3 + n, at: 3 + n });
+  expect(onBaseOf(store, '4')).toEqual(onBase);
+  store.appendEvent({ type: 'task.verified', taskId: '4', passed: false, checks: [], seq: 30, at: 30 });
+  expect(onBaseOf(store, '4')).toBeUndefined();
 });

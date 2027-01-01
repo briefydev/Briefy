@@ -13,6 +13,7 @@
 import type { Stamped } from '../core/events.js';
 import { acceptedOverRed, redAsBefore, saidLines, UNGATED, UNGATED_OWN } from '../core/words.js';
 import type { Store } from '../memory/store.js';
+import { newestWhere } from '../memory/events-back.js';
 import { valuesOf } from '../core/result.js';
 
 /** A check's run: the code it exited with — null where it never exited with one (killed, never started) — and what
@@ -71,18 +72,13 @@ export const newestVerdicts = (store: Pick<Store, 'events'>, taskId: string, cou
 export const newestVerdict = (store: Pick<Store, 'events'>, taskId: string): Verified | undefined => newestVerdicts(store, taskId, 1).at(-1);
 
 type OnBase = NonNullable<Extract<Stamped, { type: 'task.alert' }>['onBase']>;
-/** How many events back a task's take over its newest verdict is looked for. */
-const TAKE_READ = 20;
 /** **Where the newest verdict's only red was already red on the base** (`recourse.ts unrelated`): the take said so after
- *  that verdict, on its alert. Undefined where it did not, or where the store cannot say. Read newest first: the store gives oldest first. */
+ *  that verdict, on its alert. Undefined where it did not, or where the store cannot say. */
 export const onBaseOf = (store: Pick<Store, 'events'>, taskId: string): OnBase | undefined => {
-  const read = store.events(taskId, TAKE_READ, ['task.verified', 'task.alert']);
-  if (!read.ok) return undefined;
-  for (const e of [...read.value].reverse()) {
-    if (e.type === 'task.verified') return undefined;
-    if (e.type === 'task.alert' && e.onBase !== undefined) return e.onBase;
-  }
-  return undefined;
+  // The newest verdict, or a take over it, past any other alert: a PR's steps pile up on done work after its take.
+  const read = newestWhere(store, taskId, { types: ['task.verified', 'task.alert'], keep: (e) => e.type === 'task.verified' || (e.type === 'task.alert' && e.onBase !== undefined), want: 1 });
+  const last = read.ok ? read.value.rows.at(-1) : undefined;
+  return last?.type === 'task.alert' ? last.onBase : undefined;
 };
 
 /** A red as its rows say it: a check that never ran in its own words, the rest as taken over. */
