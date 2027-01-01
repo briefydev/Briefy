@@ -2,6 +2,7 @@
 // what is on the board, as `/status`, `/model`, `/budget` and `/fleet` say it.
 import { TERMINAL } from './landing.js';
 import { plural } from '../core/words.js';
+import { ownShare, ownShareEver } from '../core/own-calls.js';
 import { fleetLine, limitLines } from '../core/limits.js';
 import { PROFILES } from './modes.js';
 import { dialSaid } from './shadow.js';
@@ -82,8 +83,7 @@ const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string =>
 const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: readonly RoleRow[] }): string => {
   const label = ROLE_LABEL[r.role];
   if (r.role === 'reviewer' && o.tasks.reviewMode() === 'off') return `${label}: off · /review on turns it on`;
-  const when = r.role === 'front' ? 'plans each task too' : '';
-  return when === '' ? roleLine(front, r, at.rows) : `${roleLine(front, r, at.rows)} · ${when}`;
+  return r.role === 'front' ? `${roleLine(front, r, at.rows)} · plans each task too` : roleLine(front, r, at.rows);
 };
 
 /** `/models` (D18: "says which and why"): each shown role's row — what answers it, by which rule, why, and when it
@@ -162,10 +162,10 @@ export const costText = (o: Pick<FrontOptions, 'store'>, now: number = Date.now(
   if (!rows.ok) return rows.error.message;
   const priced = rows.value.reduce((n, r) => n + r.costUsd, 0);
   const tokens = rows.value.reduce((n, r) => n + r.input + r.output, 0);
-  const unpriced = rows.value.filter((r) => r.costUsd === 0).length;
+  const unpriced = rows.value.filter((r) => r.costUsd === 0).length, own = ownShareEver(rows.value.length, o.store.ownUsage({}));
   const dollars = priced > 0 ? `$${priced.toFixed(USD_DECIMALS)} priced` : 'nothing priced';
   const plan = unpriced === 0 ? '' : ` · ${String(unpriced)} of ${String(rows.value.length)} turns ran where no price is known — a plan login, a local model, an endpoint of yours`;
-  return `last 24 hours: $${spentToday(o.store, now).toFixed(USD_DECIMALS)} priced · all time: ${dollars} · ${humanTokens(tokens)} tokens${cacheSaid(rows.value)} over ${plural(rows.value.length, 'turn')}${plan}`;
+  return `last 24 hours: $${spentToday(o.store, now).toFixed(USD_DECIMALS)} priced · all time: ${dollars} · ${humanTokens(tokens)} tokens${cacheSaid(rows.value)} over ${plural(rows.value.length, 'turn')}${own === '' ? '' : `, ${own}`}${plan}`;
 };
 
 /** **The cache is most of the work, so it is said** (first-time walk, 2026-11-28): "23k tokens" stood for the new
@@ -182,8 +182,8 @@ const cacheSaid = (rows: readonly Pick<UsageRow, 'cacheRead' | 'cacheWrite' | 'c
  *  dollars are counted over, so the two lines reconcile. A ledger unread is its error, said. */
 export const usageText = (o: Pick<FrontOptions, 'store'>, now: number = Date.now()): string => {
   const since = dayStart(now);
-  const day = usageOf(o.store, { since });
-  const lines = day.ok ? usageLines(day.value) : [day.error.message];
+  const day = usageOf(o.store, { since }), rows = o.store.usage({ since }), own = rows.ok ? ownShare(rows.value.length, o.store.ownUsage({ since })) : '';
+  const lines = [...(day.ok ? usageLines(day.value) : [day.error.message]), ...(own === '' ? [] : [`of these turns, ${own}`])];
   return [`usage, last 24 hours: ${lines[0] ?? ''}`, ...lines.slice(1).map((l) => `  ${l}`)].join('\n');
 };
 

@@ -171,7 +171,9 @@ period. The bottom bar uses the same account readings as the card. Enter opens t
 the card shows that action.
 
 `/status` gives a short overview of current work, model, mode and cost. Waiting reasons and permission
-warnings stay visible. Use `/status details` for worker limits and usage breakdowns.
+warnings stay visible. Use `/status details` for worker limits and usage breakdowns. Its turns include Briefy’s own
+calls on the chat’s model, made for no line you sent, such as the check that a picked model answers: they stay in
+every total, and the line says how many there were and, while they are all there is, that no line has had a turn yet.
 `/update` checks for a newer Briefy now and says where its update stands, with a link to what is new. It also lists
 each installed agent CLI with a newer release (looked up once a day on the npm registry) and any model your sign-ins
 did not list before; the same pill counts them. `/update agents` runs each one’s own update command and says how each
