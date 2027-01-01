@@ -15,7 +15,7 @@ import { placeOf, type Finding } from '../core/hunks.js';
 import { parsed } from '../core/json.js';
 import { asMode } from '../core/intent.js';
 import { ok, type Result } from '../core/result.js';
-import { isObject } from '../core/schema.js';
+import { isObject } from '../core/schema.js'; import { changesUnasked } from '../core/words.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import { WORK_OVER, taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { reviewRan, unreadSaid } from './reviewed.js';
@@ -61,10 +61,10 @@ export const reviewerOf = (store: Store, id: string): string => {
 /** What the review said about this task, for everything that is not the pane. */
 export const findingsOf = (store: Store, id: string): readonly Finding[] => paneOf(store, id).findings;
 
-/** `blocker src/a.ts:12 — what is wrong`, the one way a finding is written into a printed report — and one that is
- *  settled opens on what settled it, with the user's reason after it where they set it aside. */
-export const foundLines = (findings: readonly Finding[]): readonly string[] =>
-  findings.map((f) => `${foundWord(f)} ${placeOf(f)} — ${f.claim}${f.superseded === undefined ? '' : ` (by the user: ${f.superseded})`}`);
+/** `blocker src/a.ts:12 — what is wrong`, the one way a finding is written into a printed report; a settled one opens on
+ *  what settled it, and a change's `effects` are written only where the user reads it, never in a pull request. */
+export const foundLines = (findings: readonly Finding[], o: { readonly effects?: true } = {}): readonly string[] =>
+  findings.map((f) => `${foundWord(f)} ${placeOf(f)} — ${f.claim}${o.effects === true && (f.effect ?? '') !== '' ? ` (${f.effect ?? ''})` : ''}${f.superseded === undefined ? '' : ` (by the user: ${f.superseded})`}`);
 
 /** The same finding said again: its file and its claim, whatever line it has moved to. */
 const restates = (a: Finding, b: Finding): boolean => a.path === b.path && a.claim.trim() === b.claim.trim();
@@ -81,8 +81,8 @@ export const supersededKept = (had: readonly Finding[], found: readonly Finding[
   return [...marked, ...over.filter((s) => !marked.some((f) => restates(s, f)))];
 };
 
-/** `found` beside each must-fix that already stands and it does not restate: only a whole reading takes one back. */
-export const besideStanding = (had: readonly Finding[], found: readonly Finding[]): readonly Finding[] => [...found, ...blockingIn(had).filter((s) => !found.some((f) => restates(s, f)))];
+/** `found` beside each must-fix, or change of behaviour nobody asked for, that already stands and it does not restate: only a whole reading takes one back. */
+export const besideStanding = (had: readonly Finding[], found: readonly Finding[]): readonly Finding[] => [...found, ...had.filter((s) => [...blockingIn([s]), ...changesUnasked([s])].length > 0 && !found.some((f) => restates(s, f)))];
 /** A fix whose commits a review on record must cover: one that finished, never one still at work or given up. */
 const FINISHED: ReadonlySet<string> = new Set(['done', 'merged']);
 

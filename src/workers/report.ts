@@ -24,7 +24,7 @@ const criterion = z.object({ criterion: z.string(), met: z.boolean(), evidence: 
 /** A reviewer's finding: where, how bad, and the claim with its evidence — never prose (R14, E12). */
 /** One finding, the reviewer's unit — exported for the one-call review, which reads the same shape off one answer (fix 4).
  *  `check`: the test a blocker or must-fix comes with, which Briefy runs after its one fix round (`round-check.ts`). */
-export const findingSchema = z.object({ path: z.string(), line: z.number().int().nonnegative(), severity: z.enum(['blocker', 'must-fix', 'nit']), claim: z.string().refine((c) => c.trim() !== ''), check: findingCheckSchema.nullish() });
+export const findingSchema = z.object({ path: z.string(), line: z.number().int().nonnegative(), severity: z.enum(['blocker', 'must-fix', 'nit']), claim: z.string().refine((c) => c.trim() !== ''), check: findingCheckSchema.nullish(), /** The change does what the task did not ask for (`UNASKED_MARK`): read loosely, so a value outside it leaves the finding unmarked, never lost. */ unasked: z.enum(['harmless', 'changes-behaviour']).optional().catch(undefined), /** For a change of behaviour: the input, and its result before and after. */ effect: z.string().optional().catch(undefined) });
 const finding = findingSchema;
 export type Finding = z.infer<typeof findingSchema>;
 /** **What a leg established, and where** (investigate #517): the reviewer's finding without a severity — a leg still
@@ -478,8 +478,11 @@ export const CHECKPOINT_PROMPT = `Stop now and output kind "checkpoint" with eve
 /** Where a finding goes, said here for both reviews: a change that solved the wrong task has no line of its own. */
 export const FINDING_PLACED = 'Give each finding its file and line wherever one exists. Where the change does not do what the task asked, that is a finding too, at the changed line nearest to it. Only a finding no line fits has path "" and line 0: it is about the whole change.';
 
+/** **What a reviewer says of a change nobody asked for**, for both reviews: marked, never made to block. */
+export const UNASKED_MARK = 'Where the change does something the task did not ask for, mark that finding "unasked": "changes-behaviour" where it changes what the code does for some input, with that input and its result before and after in "effect", such as "round_money(2.675): 2.67 before, 2.68 after"; "harmless" where nothing behaves differently. A finding about what was asked has no "unasked", and the mark changes no severity.';
+
 export const REVIEW_PROMPT =
-  `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim, check} with the evidence in the claim, and each blocker or must-fix with its check {file, content, run}. ${FINDING_PLACED} unread lists ${UNREAD_SAID}; unreached lists ${UNREACHED_SAID}: work nobody could read is said as not reviewed, never as clean. Summary is one sentence.`;
+  `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim, check, unasked, effect} with the evidence in the claim, and each blocker or must-fix with its check {file, content, run}. ${FINDING_PLACED} ${UNASKED_MARK} unread lists ${UNREAD_SAID}; unreached lists ${UNREACHED_SAID}: work nobody could read is said as not reviewed, never as clean. Summary is one sentence.`;
 
 /** A checkpoint with nothing in it, and a report with nothing in it: the shapes callers fill one or two fields
  *  of (R7 — each literal had been written out by hand in the evals and the tests, so every new field on a

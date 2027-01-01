@@ -330,3 +330,22 @@ export const alike = (a: string, b: string): number => {
 /** Who did what a command the chat's CLI began on its own did, in the words every screen uses for it. */
 export const CLI_OWN_WORK = 'the chat’s own reminder or background work';
 export const CLI_OWN_ASKS = `Asked by ${CLI_OWN_WORK}, not by your line.`;
+
+/** A finding as the words about a change nobody asked for read it. */
+type Marked = { readonly path: string; readonly line: number; readonly severity?: string; readonly claim: string; readonly unasked?: string | undefined; readonly effect?: string | undefined; readonly superseded?: string | undefined; readonly fixed?: string | undefined };
+const UNASKED_SHOWN = 3;
+/** The findings that change behaviour nobody asked for (`workers/report.ts UNASKED_MARK`). */
+export const changesUnasked = <F extends Marked>(findings: readonly F[]): readonly F[] => findings.filter((f) => f.unasked === 'changes-behaviour' && f.superseded === undefined && f.fixed === undefined);
+/** **What changed that nobody asked for, said whole and first**, never folded into a count: each with its place and its
+ *  effect, or its claim, unconfirmed, where its reviewer named no input; past three, the cut said, with the command that
+ *  shows them all and starts nothing. '' for none. */
+export const unaskedSaid = (findings: readonly Marked[], taskId: string): string => {
+  const changed = changesUnasked(findings);
+  const each = changed.slice(0, UNASKED_SHOWN).map((f) => `${f.path === '' ? 'the whole change' : `${f.path}:${String(f.line)}`} — ${(f.effect ?? '').trim() === '' ? `unconfirmed, as its reviewer named no input: ${f.claim}` : (f.effect ?? '')}`);
+  const more = changed.length > UNASKED_SHOWN ? ` · ${String(changed.length - UNASKED_SHOWN)} more — /report ${taskId} shows them all` : '';
+  return changed.length === 0 ? '' : `changes behaviour nobody asked for: ${each.join(' · ')}${more}`;
+};
+/** The rest of a verdict's findings, counted: a note said whole above is not counted again. */
+export const notesLeft = (findings: readonly Marked[], blocking: number): number => findings.length - blocking - changesUnasked(findings).filter((f) => f.severity === 'nit').length;
+/** …on a take, with the one way back that holds today: `^Z`, while the merge is the newest thing done. */
+export const unaskedTaken = (findings: readonly Marked[], taskId: string): string => { const said = unaskedSaid(findings, taskId); return said === '' ? '' : `${said} · ^Z takes the merge back while it is the newest thing done`; };

@@ -25,6 +25,12 @@ describe('worker output', () => {
     expect(outputShapesFor('review')).toContain('"check":{');
     for (const prompt of [REPORT_PROMPT, ...(['implement', 'investigate', 'browse', 'run'] as const).map(outputShapesFor)]) expect(prompt).not.toContain('"check"');
   });
+  // Another CLI's reviewer may answer the mark loosely, or as null where its schema is strict: the finding stays, unmarked.
+  it('keeps a finding whose mark of a change nobody asked for is out of its words, unmarked', () => {
+    const marked = { path: 'money.py', line: 8, severity: 'nit', claim: 'rounds half up', unasked: 'changes-behaviour', effect: 'round_money(2.675) was 2.67, is 2.68' };
+    const read = parseWorkerOutput({ kind: 'report', summary: 'Read the change', findings: [marked, { ...marked, unasked: 'yes', effect: null }, { ...marked, unasked: null }] });
+    expect(read?.kind === 'report' ? read.findings.map((f) => [f.unasked, f.effect]) : read).toEqual([['changes-behaviour', 'round_money(2.675) was 2.67, is 2.68'], [undefined, undefined], [undefined, 'round_money(2.675) was 2.67, is 2.68']]);
+  });
   const contentOf = (content: string, file = 'proof/check.test.ts'): unknown => {
     const read = parseWorkerOutput({ kind: 'report', summary: 'Read the change', findings: [mustFix({ file, content, run: `npx vitest run ${file}` })] });
     return read?.kind === 'report' ? read.findings[0]?.check?.content ?? read : read;

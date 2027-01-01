@@ -189,6 +189,12 @@ describe('what a task costs the conversation', () => {
     expect(four.result).toBe('4 must-fix → yours to fix · the round is spent');
   });
 
+  it('leads the verdict with a change of behaviour nobody asked for, before the good news', () => {
+    const money = { severity: 'nit', path: 'ledger/billing/money.py', line: 8, claim: 'out of scope', unasked: 'changes-behaviour' as const, effect: 'round_money(2.675) was 2.67, is 2.68' };
+    const row = pairOf(ev({ type: 'task.reviewed', taskId: '1', reviewTaskId: '', adapter: 'raw-ollama', blockers: 0, blocking: 0, fixTaskId: '', findings: [money, { severity: 'nit', path: 'b.py', line: 1, claim: 'spaces' }] }));
+    expect(row.result).toBe('changes behaviour nobody asked for: ledger/billing/money.py:8 — round_money(2.675) was 2.67, is 2.68 · no blockers · 1 note');
+  });
+
   // A verdict stored before T57 carries `blockers` and no `blocking`: it still reads as what it meant.
   it('reads an old verdict by the only count it has', () => {
     const old = pairOf(ev({ type: 'task.reviewed', taskId: '1', reviewTaskId: '2', adapter: 'raw-ollama', blockers: 3, fixTaskId: '9', findings: [] }));
