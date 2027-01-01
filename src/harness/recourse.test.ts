@@ -342,6 +342,29 @@ describe('a check already red before the task began', () => {
     expect(l.wanted?.asked).toEqual({ test: true });
   });
 
+  // Outside run: `/checks ci` declared `lint` and `test`, both red on the base; the judge read its brief as asking them to
+  // pass, and the worker rewrote behaviour nobody asked for to turn them green. A brief Briefy wrote says what it asks when
+  // it is filed: only somebody's own words are put to the judge.
+  it.each([
+    ['declares the checks (`/checks ci`)', { kind: 'command', ref: '/checks' }, true],
+    ['resolves a conflict', { kind: 'land', ref: '7' }, true],
+    ['turns the queue’s reds green', { kind: 'queue-fix', ref: 'g1' }, false],
+  ] as const)('is decided by the filing, with no judge, where Briefy wrote the brief that %s', async (_what, origin, apart) => {
+    const h = bootHarness(), { judge, asks } = judgeOn({ asked: !apart });
+    const id = h.store.addTaskFrom(origin, 'a brief Briefy wrote', 'implement');
+    const task = { ...TASK, taskId: id.ok ? id.value : '' };
+    const next = await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true }, task, { v: { passed: false, checks: [RED] }, report: REPORT }, fresh());
+    expect([asks(), 'outcome' in next, 'retry' in next]).toEqual([0, apart, !apart]);
+  });
+
+  it('puts a brief Briefy wrote to the judge once the user has spoken to the task since', async () => {
+    const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(true) });
+    const id = h.store.addTaskFrom({ kind: 'command', ref: '/checks' }, 'declare the checks', 'implement'), taskId = id.ok ? id.value : '';
+    h.bus.emit({ type: 'task.told', taskId, text: 'and make the failing suite green too' });
+    const next = await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true }, { ...TASK, taskId }, { v: { passed: false, checks: [RED] }, report: REPORT }, fresh());
+    expect(['retry' in next, asked.wanted.length]).toEqual([true, 1]);
+  });
+
   it('shows the judge what the user has said to the task', async () => {
     const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(false) });
     h.bus.emit({ type: 'task.told', taskId: '1', text: 'also make the failing test suite green' });
