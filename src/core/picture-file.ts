@@ -3,7 +3,7 @@
 // that it is a regular file, how large it is, that it is still the file at the path that was checked, and its bytes.
 import { constants } from 'node:fs';
 import { open, realpath, stat, type FileHandle } from 'node:fs/promises';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from './result.js';
 
 /** Why a file was not read: it is not a regular one, it is another than was checked, or it is over the limit. */
 type Refused = 'not a file' | 'moved' | 'too large';

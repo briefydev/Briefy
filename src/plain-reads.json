@@ -35,11 +35,11 @@
     "src/memory/scan.ts": 3
   },
   "opened with its own checks at the read: never through a link, and only a plain file": {
+    "src/core/picture-file.ts": 1,
     "src/core/public-file.ts": 1,
     "src/core/secrets.ts": 1,
     "src/harness/kept.ts": 2,
-    "src/harness/kept-saved.ts": 3,
-    "src/harness/picture-file.ts": 1
+    "src/harness/kept-saved.ts": 3
   },
   "git's own small files, found by walking up from a folder": {
     "src/core/repo.ts": 2

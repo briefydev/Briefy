@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { firstFrom } from '../core/ahead.js';
 import type { Git } from '../core/result.js';
 import { shortWritten } from '../workers/jail-written.js';
-import { isTextFile } from './shape.js';
+import { isTextFile } from '../core/shape.js';
 
 
 /** The marker lines of a diff3 block, each at the start of a line as a multiline `^` reads one — after any line break —
