@@ -46,12 +46,6 @@ export const autoLine = (e: Stamped): string | null => {
   return e.type === 'task.alert' && e.kind === 'pr' ? `#${e.taskId} ${e.detail}` : null;
 };
 
-/** Every decision in this tail, oldest first. */
-export const digestLines = (tail: readonly Stamped[]): readonly string[] => tail.flatMap((e) => {
-  const line = decisionLine(e) ?? autoLine(e);
-  return line === null ? [] : [line];
-});
-
 /** How many lines `/decisions` is asked for: none given is the default, a whole number above the most is the most, and
  *  anything else is said, never read as a number it is not. */
 export const decisionsAsked = (words: readonly string[]): number | string => {

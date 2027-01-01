@@ -19,7 +19,7 @@ import { WARMING } from '../workers/pool.js';
 import { DECLARATION } from './checks.js';
 import { limitSaid, type Machine } from '../core/limits.js';
 import { digestText } from './digest.js';
-import { digestLines } from '../core/digest-lines.js';
+import { digestBody } from './digest.js';
 import { settled, turnText } from './fixture.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { handlersFor } from './handlers.js';
@@ -335,7 +335,7 @@ describe('the day’s ceiling', () => {
     // A decision nobody was asked about is said where P12's decisions are read, with the rule that lifts it.
     const decided = seen.filter((e) => e.type === 'supervisor.decided');
     expect(decided.map((e) => e.lift)).toContain('/budget day 2');
-    expect(digestLines(decided).join('\n')).toContain('would have started a worker past $1.00 spent in the last 24 hours');
+    expect(digestBody(decided).join('\n')).toContain('would have started a worker past $1.00 spent in the last 24 hours');
     await b.stop();
   });
 

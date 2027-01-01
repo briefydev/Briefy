@@ -6,7 +6,7 @@
 // gate emitted at the moment it decided, so the digest cannot say something the daemon did not do.
 //
 // It is deliberately not a screen. The room's away line (`ui/away.ts`) is another lane's, and what it needs
-// is `core/digest-lines.ts digestLines` and a count — one more `· n decided, m parked` clause on the line it already draws.
+// is `digestBody` and a count — one more `· n decided, m parked` clause on the line it already draws.
 import type { Stamped } from '../core/events.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
