@@ -87,7 +87,7 @@ describe('the card\'s peek', () => {
     await s.answer();
     expect(s.calls).toEqual(['task.hunks {"taskId":"1"}']);
     // Changed on purpose (2026-10-22): the peek keeps the whole change's totals, what the decision to merge it says.
-    expect(s.extra().peeks['1']).toEqual({ file: 'slug.sh', files: 1, lines: ['-old', '+new'], totals: { files: 1, added: 1, removed: 1 } });
+    expect(s.extra().peeks['1']).toEqual({ file: 'slug.sh', files: 1, lines: ['-old', '+new'], totals: { files: 1, added: 1, removed: 1 }, conflicts: '' });
   });
 
   // The developer drive, 2026-12-10: a fix round ran #13 again, and its second offer said the first finish's `+118 −2`.
