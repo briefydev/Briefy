@@ -25,7 +25,7 @@ type Facts = { readonly id: string; readonly task: TaskNode | undefined; readonl
 const HELD = 'not taken — ';
 
 /** Why full-auto left it for you, as it said so on the row; '' where the row says something else by now. */
-const heldWhy = (t: TaskNode | undefined): string => (t?.lastAction.startsWith(HELD) === true ? t.lastAction.slice(HELD.length) : '');
+export const heldWhy = (t: Pick<TaskNode, 'lastAction'> | undefined): string => (t?.lastAction.startsWith(HELD) === true ? t.lastAction.slice(HELD.length) : '');
 
 /** The branch the work lands on and its own, as the box names them (task row 123): "your branch" and "it" where the row
  *  has not said them — one filed before they were kept. */
