@@ -357,9 +357,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // **The CLI's own system prompt**. Left out, the SDK sends a minimal prompt with no working directory and no
         // git status — measured live: "NONE / NO" where the preset says the checkout and its status — so every worker
         // would begin by asking the shell `pwd && ls && git status`. `excludeDynamicSections` moves that per-checkout
-        // context into the first message, which leaves the system prompt byte-identical across worktrees: parallel
-        // workers read one prompt cache instead of each paying for its own (the docs' own words: worktrees otherwise
-        // "miss each other's cache").
+        // context into the first user message, which leaves the system prompt the same across worktrees: parallel
+        // workers share one prompt cache instead of each paying for its own.
         systemPrompt: { type: 'preset', preset: 'claude_code', excludeDynamicSections: true },
         // Not in its tool list (row 9): a worker starts no agents of its own — the hook refuses the call too, for a
         // session that names the tool anyway — nor is it offered the CLI's tools that are no worker's (decision 26).
