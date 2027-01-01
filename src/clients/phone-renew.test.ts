@@ -108,7 +108,7 @@ onHost('pauses what a call that outlasted the cut then filed, and not work the u
   expect(pause.mock.calls).toEqual([[known, undefined, 'user']]);
   slow.resolve(undefined);
   const [filedLate] = await Promise.all([late, other, reading]);
-  expect(pause.mock.calls.slice(1)).toEqual([[filedLate?.ok === true ? z.object({ taskId: z.string() }).parse(filedLate.value).taskId : '']]);
+  expect(pause.mock.calls.slice(1)).toEqual([[filedLate?.ok === true ? z.object({ taskId: z.string() }).parse(filedLate.value).taskId : '', undefined, 'user']]);
   await b.stop();
 });
 
