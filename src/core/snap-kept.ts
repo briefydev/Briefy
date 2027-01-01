@@ -3,10 +3,12 @@
 import { z } from 'zod';
 import { constants } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { copyFile, lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { access, copyFile, lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { dirname, join, resolve, sep } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { paths, writeOwnerOnly } from './paths.js';
-import { tryCatch, valueOr, valuesOf } from './result.js';
+import { tryCatch, valueOr, valuesOf, type Result } from './result.js';
 
 /** Where the files the chat changed are kept as they were, under Briefy's home: swept a week on (`earlier-life.ts`). */
 export const EDITS = 'edits';
@@ -30,6 +32,33 @@ export const kindOfMark = (mark: string): 'file' | 'dir' | 'link' | null => {
 };
 export const sizeOf = (mark: string): number => (kindOfMark(mark) === 'file' ? Number(mark.split(':')[1]) : 0);
 
+/** A folder of the project that cannot be listed, as its mark: left out of the copies and named, as a file past the cap is. */
+export const UNREAD = 'unread';
+/** A file or folder the user's own permissions or flags keep Briefy from reading, or from removing. */
+const refused = (e: Error): boolean => 'code' in e && (e.code === 'EACCES' || e.code === 'EPERM');
+
+const exec = promisify(execFile);
+/** How long `chflags` may take on one snapshot's copies. */
+const UNFLAG_MS = 10_000;
+/** The flags a person sets (Finder's Locked is `uchg`), cleared on Briefy's own copies only: a clone keeps them. */
+const unflagged = async (path: string): Promise<void> => {
+  // -R walks the copy, never a link in it (-P), and -h clears a link named here rather than what it points at.
+  await tryCatch(() => exec('/usr/bin/chflags', ['-R', '-P', '-h', 'nouchg,nouappnd', path], { timeout: UNFLAG_MS }));
+};
+const inEdits = (path: string): boolean => resolve(path).startsWith(`${resolve(editsDir())}${sep}`);
+
+/** **Briefy's own copies, removed**, whatever flag the clone carried over from the user's file: a locked copy refuses `rm`
+ *  with EPERM, and node has no call that clears a flag, so only then, and only under `editsDir`, `chflags` clears the
+ *  person's flags on the copy, and `rm` runs once more. Never throws: what stays is swept again at the next snapshot. */
+export const removeKept = async (path: string): Promise<boolean> => {
+  const gone = async (): Promise<Result<void, Error>> => tryCatch(() => rm(path, { recursive: true, force: true }));
+  const first = await gone();
+  if (first.ok) return true;
+  if (!refused(first.error) || !inEdits(path) || process.platform !== 'darwin') return false;
+  await unflagged(path);
+  return (await gone()).ok;
+};
+
 /** **Sweep**: each snapshot older than a day, its copies and its manifest, at each snapshot and each start. A `^Z` after
  *  that says it is gone. */
 export const sweepOld = async (now: number): Promise<void> => {
@@ -37,7 +66,7 @@ export const sweepOld = async (now: number): Promise<void> => {
     if (!ID.test(idOf(name)) || backNow.has(idOf(name))) continue;
     const s = await tryCatch(() => lstat(join(editsDir(), name)));
     const snap = s.ok && (s.value.isDirectory() || name.endsWith('.json'));
-    if (snap && now - s.value.mtimeMs >= SNAP_DAY_MS) await rm(join(editsDir(), name), { recursive: true, force: true });
+    if (snap && now - s.value.mtimeMs >= SNAP_DAY_MS) await removeKept(join(editsDir(), name));
   }
 };
 
@@ -72,19 +101,34 @@ export const letGo = async (root: string): Promise<void> => {
     if (total <= KEPT_BYTES) return;
     total -= keptBytes(m);
     await writeOwnerOnly(manifestOf(id), JSON.stringify({ ...m, gone: true }));
-    await rm(join(editsDir(), id), { recursive: true, force: true });
+    await removeKept(join(editsDir(), id));
   }
 };
 
-/** `rel` cloned into `dir`, forced: false where the disk will not, and then no half file is left. */
-export const cloned = async (root: string, dir: string, rel: string): Promise<boolean> => {
+/** `rel` cloned into `dir`, forced: `unclonable` where the disk will not, `unread` where the file cannot be read, and then
+ *  no half file is left. */
+export const cloned = async (root: string, dir: string, rel: string): Promise<'kept' | 'unclonable' | 'unread'> => {
   const to = join(dir, rel);
   const made = await tryCatch(async () => {
     await mkdir(dirname(to), { recursive: true });
     await copyFile(join(root, rel), to, constants.COPYFILE_FICLONE_FORCE);
   });
-  if (!made.ok) await rm(to, { force: true });
-  return made.ok;
+  if (made.ok) return 'kept';
+  await removeKept(to);
+  return refused(made.error) ? 'unread' : 'unclonable';
+};
+/** `from` copied whole to `to`, cloned where the disk can: false where `from` cannot be read, which then has no copy. */
+export const copiedWhole = async (from: string, to: string): Promise<boolean> => {
+  const made = await tryCatch(() => copyFile(from, to, constants.COPYFILE_FICLONE));
+  if (made.ok) return true;
+  if (!refused(made.error)) throw made.error;
+  await removeKept(to);
+  return false;
+};
+/** The first of `rels` in `root` that can be read: the one that proves whether the disk clones. */
+export const firstReadable = async (root: string, rels: readonly string[]): Promise<string | undefined> => {
+  for (const rel of rels) if ((await tryCatch(() => access(join(root, rel), constants.R_OK))).ok) return rel;
+  return undefined;
 };
 /** Whether `e`'s copy is there as it was listed: a link as a link, a file as a file of at least its listed size. A file
  *  can grow between its listing and its copy (a log being written), so a larger copy is held; one cut short or emptied
@@ -114,6 +158,11 @@ export const swapIn = async (at: string, make: (beside: string) => Promise<void>
   if (!made.ok) throw made.error;
   const moved = await tryCatch(async () => {
     if (there.ok && there.value.isDirectory()) await rm(at, { recursive: true, force: true });
+    // The side file is Briefy's own: where a lock came along with its copy, it is cleared there, never on `at`.
+    const first = await tryCatch(() => rename(beside, at));
+    if (first.ok) return;
+    if (!refused(first.error) || process.platform !== 'darwin') throw first.error;
+    await unflagged(beside);
     await rename(beside, at);
   });
   if (moved.ok) return;

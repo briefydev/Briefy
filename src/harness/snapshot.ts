@@ -21,7 +21,7 @@ import { daemonGit } from '../workers/daemon-git.js';
 import { MAX_BYTES, MAX_ENTRIES } from './goal-external-files.js';
 import { holdsAHome } from './shell.js';
 import { isCode } from '../core/changes.js';
-import { cloned, copyHeld, editsDir, ID, kindOfMark, letGo, manifest, manifestOf, namesOf, sizeOf, swapIn, sweepOld, whileBack, type Entry } from '../core/snap-kept.js';
+import { cloned, copiedWhole, copyHeld, editsDir, firstReadable, ID, kindOfMark, letGo, manifest, manifestOf, namesOf, removeKept, sizeOf, swapIn, sweepOld, UNREAD, whileBack, type Entry } from '../core/snap-kept.js';
 
 /** The folders git ignores whole, by their paths in `root`: left out of a snapshot. An ignored file is kept. */
 const ignoredDirs = async (root: string): Promise<ReadonlySet<string>> => {
@@ -45,7 +45,8 @@ const markOf = (s: Stats | null): string => {
 const lstatOr = async (path: string): Promise<Stats | null> => valueOr(await tryCatch(() => lstat(path)), null);
 
 /** Every entry under `dir` (a path in `root`) but the git store and `skip`, with its mark, in name order so one file
- *  always proves cloning — at most `cap`: null past it, or where a folder cannot be read. Links are never walked into. */
+ *  always proves cloning — at most `cap`: null past it, or where `from` cannot be read; a folder in it that cannot be read is
+ *  marked `UNREAD`, its insides unknown. Links are never walked into. */
 const listed = async (root: string, from: string, cap: { readonly entries: number; readonly bytes: number } | null, skip: ReadonlySet<string>): Promise<Map<string, string> | null> => {
   const found = new Map<string, string>();
   let bytes = 0;
@@ -60,7 +61,8 @@ const listed = async (root: string, from: string, cap: { readonly entries: numbe
   };
   const walk = async (rel: string): Promise<boolean> => {
     const names = await tryCatch(() => readdir(join(root, rel)));
-    if (!names.ok) return false;
+    if (!names.ok && rel !== '') found.set(rel, UNREAD);
+    if (!names.ok) return rel !== '';
     for (const at of names.value.filter((n) => n !== '.git').sort().map((n) => (rel === '' ? n : join(rel, n)))) if (!skip.has(at) && !(await one(at))) return false;
     return true;
   };
@@ -83,20 +85,19 @@ export const uncopiedWhy = (snap: Snap): string | null => (snap.unkept.length ==
 
 /** On a disk that clones: `rel` as a clone, else copied whole while the whole copies fit `COPIED`. False: left out. */
 const keptCopy = async (root: string, dir: string, [rel, mark]: readonly [string, string], whole: { entries: number; bytes: number }): Promise<boolean> => {
-  if (await cloned(root, dir, rel)) return true;
+  const clone = await cloned(root, dir, rel); if (clone !== 'unclonable') return clone === 'kept';
   if (whole.entries >= COPIED.entries || whole.bytes + sizeOf(mark) > COPIED.bytes) return false;
   whole.entries += 1;
   whole.bytes += sizeOf(mark);
-  await copyFile(join(root, rel), join(dir, rel));
-  return true;
+  return copiedWhole(join(root, rel), join(dir, rel));
 };
 
 /** The copies, made in `dir`: the first file cloned or not says which rule holds. Where the disk clones, a file it will
  *  not clone is copied whole within `COPIED`, or left out; where it does not, the project fits `COPIED` or nothing is
  *  kept. The files left out, or why nothing was kept. */
 const copied = async (root: string, dir: string, was: ReadonlyMap<string, string>, skip: ReadonlySet<string>): Promise<Result<readonly string[], string>> => {
-  const first = [...was].find(([, mark]) => kindOfMark(mark) === 'file')?.[0];
-  const clones = first === undefined || (await cloned(root, dir, first));
+  const first = await firstReadable(root, [...was].flatMap(([rel, mark]) => (kindOfMark(mark) === 'file' ? [rel] : [])));
+  const clones = first === undefined || (await cloned(root, dir, first)) === 'kept';
   if (!clones && (await listed(root, '', COPIED, skip)) === null) return err(pastCap(COPIED));
   const whole = { entries: 0, bytes: 0 }, left: string[] = [];
   const made = await tryCatch(async () => {
@@ -105,8 +106,7 @@ const copied = async (root: string, dir: string, was: ReadonlyMap<string, string
       const kind = kindOfMark(mark);
       if (kind === 'dir') await mkdir(join(dir, rel), { recursive: true });
       else if (kind === 'link') await symlink(await readlink(join(root, rel)), join(dir, rel));
-      else if (kind === 'file' && !clones) await copyFile(join(root, rel), join(dir, rel), constants.COPYFILE_FICLONE);
-      else if (kind === 'file' && rel !== first && !(await keptCopy(root, dir, [rel, mark], whole))) left.push(rel);
+      else if (mark === UNREAD || (kind === 'file' && (rel !== first || !clones) && !(await (clones ? keptCopy(root, dir, [rel, mark], whole) : copiedWhole(join(root, rel), join(dir, rel)))))) left.push(rel);
     }
   });
   return made.ok ? ok(left) : err(`the copy failed: ${made.error.message}`);
@@ -126,7 +126,7 @@ export const takeSnap = async (cwd: string, now = Date.now()): Promise<Result<Sn
   const id = randomUUID(), dir = join(editsDir(), id);
   const made = await copied(root, dir, was, skip);
   if (made.ok) return ok({ id, root, dir, was, skip, unkept: made.value });
-  await rm(dir, { recursive: true, force: true });
+  await removeKept(dir);
   return err(made.error);
 };
 
@@ -152,11 +152,11 @@ export const settleSnap = async (snap: Snap, command: string, { bus, turnId, asY
   for (const [rel, was] of [...snap.was].filter(([at]) => !snap.unkept.includes(at))) {
     const after = now.get(rel) ?? 'none';
     if (after !== was) entries.push(entryOf(rel, was, now));
-    else if (was !== 'dir') await rm(join(snap.dir, rel), { force: true });
+    else if (was !== 'dir') await removeKept(join(snap.dir, rel));
   }
   entries.push(...madeOf(snap.was, now));
   if (entries.length === 0) {
-    await rm(snap.dir, { recursive: true, force: true });
+    await removeKept(snap.dir);
     return 0;
   }
   await writeOwnerOnly(manifestOf(snap.id), JSON.stringify({ root: snap.root, command, entries, uncopied }));
@@ -244,7 +244,7 @@ const putBack = async (id: string, bus: EventBus): Promise<Result<string, string
   if (lost.length > 0) return err(`the copy of ${namesOf(lost)} is gone, so nothing was put back`);
   const done = await tryCatch(async () => { for (const s of steps) if (!kept.has(s.e.path)) await putOne(root, dir, s); });
   if (!done.ok) return err(`the project was not wholly put back: ${done.error.message}`);
-  await rm(dir, { recursive: true, force: true });
+  await removeKept(dir);
   await rm(manifestOf(id), { force: true });
   bus.emit({ type: 'chat.unran', id });
   const said = [...(kept.size === 0 ? [] : [`kept as you changed them: ${[...kept].sort().join(', ')}`]), ...(uncopied.length === 0 ? [] : [`not put back, as no copy was kept: ${namesOf(uncopied)}`])];

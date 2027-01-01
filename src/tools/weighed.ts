@@ -6,7 +6,8 @@ import { typedHere } from '../core/relay.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { inForce } from '../harness/shadow.js';
 import { plainlyLooks } from '../harness/modes.js';
-import { takeSnap, uncopiedWhy, type Snap } from '../harness/snapshot.js';
+import { uncopiedWhy, type Snap } from '../harness/snapshot.js';
+import { snapTaken } from './kept-safely.js';
 import { turnScratch } from '../harness/turn-scratch.js';
 import type { OwnCall } from '../providers/types.js';
 import { describePermission } from '../workers/describe.js';
@@ -41,14 +42,14 @@ export const weighed = async (call: Command, ctx: ToolContext, kept?: Snap): Pro
   if (onlyLooks(command, ctx)) return { why: null, snap: null };
   if (dial === null) return { why: '', snap: null };
   if (kept !== undefined) return { why: uncopiedWhy(kept), snap: kept };
-  const snap = await takeSnap(ctx.cwd);
+  const snap = await snapTaken(ctx.cwd);
   return snap.ok ? { why: uncopiedWhy(snap.value), snap: snap.value } : { why: `no copy was kept for ^Z: ${snap.error}`, snap: null };
 };
 
 /** The project a line run in `from` works on, kept where that line may run a model, once it has its yes: `^Z` takes back what that model edits. */
 export const keptOnYes = async (why: string | null, from: string | undefined, ctx: Pick<ToolContext, 'bus' | 'cwd' | 'turnId'>): Promise<Snap | null> => {
   if (!mayRunModel(why)) return null;
-  const snap = await takeSnap(await projectAt(ctx.cwd, from));
+  const snap = await snapTaken(await projectAt(ctx.cwd, from));
   if (snap.ok) return snap.value;
   ctx.bus.emit({ type: 'turn.unmodeled', turnId: ctx.turnId, kind: 'no copy', text: `^Z cannot put back what this command changes: ${snap.error}` });
   return null;

@@ -14,7 +14,7 @@ import { deskProgram, runShell, shellSaid, startShell, type ShellRun } from '../
 import { SEEN } from '../harness/show-file.js';
 import { measuring } from '../harness/made-here.js';
 import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
-import { settleSnap } from '../harness/snapshot.js';
+import { snapSettled } from './kept-safely.js';
 import { atPlan, defineTool, toolOk, type ToolContext } from './types.js';
 import { saidAsYou } from './as-you.js';
 import { commandClock, type CommandClock } from '../workers/command-clock.js';
@@ -241,7 +241,7 @@ const ran: Run = async (command, ctx, { box, asked, pushes, repos }) => {
 
 /** The project kept before the line, settled after it: the answer says what `^Z` takes back. */
 const kept = async (answer: Result<string, string>, snap: Snap | null, command: string, ctx: ToolContext): Promise<Result<string, string>> => {
-  const changed = snap === null ? 0 : await settleSnap(snap, command, ctx);
+  const changed = snap === null ? 0 : await snapSettled(snap, command, ctx);
   if (changed === 0) return answer;
   const back = `\n^Z takes it back: ${changed === 1 ? '1 file kept as it was' : `${String(changed)} files kept as they were`}`;
   return answer.ok ? toolOk(`${answer.value}${back}`) : err(`${answer.error}${back}`);
