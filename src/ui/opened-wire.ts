@@ -23,7 +23,7 @@ import { stampedSchema } from '../core/events.js';
 import { eachOf } from '../core/schema.js';
 import { NO_BLOCKERS, verdictSaid } from './forms.js';
 import { blockingIn, blockingOf, settledSaid, unfixedIn } from '../harness/severity.js';
-import { waitsOnMerge } from './offer.js';
+import { carriedIn, waitsOnMerge } from './offer.js';
 import { notReadLines } from '../memory/view.js';
 import { shortOfIdentity } from '../providers/models.js';
 
@@ -185,8 +185,8 @@ const reviewFor = async (client: Asking, id: string, findings: Report['findings'
 
 /** The footer of a task's report: `m merge it` only while a merge is its next move, by the chat chip's own rule
  *  (`offer.ts waitsOnMerge`) — the report of a merged task said "m merge it" (the fifth walk, 2026-11-29). */
-const reportKeys = (row: Board[number], o: { readonly red: boolean }): readonly Hint[] =>
-  waitsOnMerge({ state: row.state, goal: row.goalId ?? '', mode: row.mode, ...(row.change === undefined ? {} : { change: row.change }), unchanged: row.unchanged, reviewing: row.reviewing === true }) ? REPORT_KEYS.map((k) => (o.red && k.key === KEY.merge ? { ...k, label: 'merge it again' } : k)) : REPORT_KEYS.filter((k) => k.key !== KEY.merge);
+const reportKeys = (row: Board[number], o: { readonly red: boolean; readonly carried: boolean }): readonly Hint[] =>
+  waitsOnMerge({ state: row.state, goal: row.goalId ?? '', mode: row.mode, ...(row.change === undefined ? {} : { change: row.change }), unchanged: row.unchanged, reviewing: row.reviewing === true, ...(o.carried ? { carried: true } : {}) }) ? REPORT_KEYS.map((k) => (o.red && k.key === KEY.merge ? { ...k, label: 'merge it again' } : k)) : REPORT_KEYS.filter((k) => k.key !== KEY.merge);
 /** **What the task made** (`core/made.ts`), off its own record: the report's Kept says it in the record's own lines. */
 const madeFor = async (client: Asking, id: string): Promise<readonly string[]> =>
   madeLines(madeBy(parsed(await client.call('task.events', { taskId: id, types: [...MADE_TYPES] }), taskEvents) ?? [], id));
@@ -206,7 +206,7 @@ const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
   const head = { id, branch: named.branch ?? '', worktree: named.worktree ?? '', checks, redMerge, made: await madeFor(client, id), review: await reviewFor(client, id, findings), cost: await costFor(client, id) };
   if (body === null) return { kind: 'report', report: { ...head, ...(await withoutReport(client, named, text)), ...EMPTY, cost: head.cost, findings, keys: BACK } };
   const changed = await changesFor(client, id, body.changes);
-  return { kind: 'report', report: { ...head, summary: body.summary, ...changed, doneWhen: body.done_when, decisions: body.decisions, lessons: body.lessons, needsAnswer: body.needs_answer, openQuestions: body.open_questions, risks: body.risks, findings, keys: reportKeys(named, { red: redMerge !== '' }) } };
+  return { kind: 'report', report: { ...head, summary: body.summary, ...changed, doneWhen: body.done_when, decisions: body.decisions, lessons: body.lessons, needsAnswer: body.needs_answer, openQuestions: body.open_questions, risks: body.risks, findings, keys: reportKeys(named, { red: redMerge !== '', carried: carriedIn(Object.fromEntries(rows.map((r) => [r.id, r])), id) }) } };
 };
 
 /** What a memory row carries that the list draws: the fact, its kind, where it came from and how long it holds. */

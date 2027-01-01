@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guessOf, offerRow, offersOf } from './offer.js';
+import { carriedIn, forTask, guessOf, offerRow, offersOf } from './offer.js';
 import { knownIn } from './derive.js';
 import { decisionOf } from './screens/offer-card.js';
 import type { Keyed } from './state.js';
@@ -226,6 +226,26 @@ describe('work whose request mentions a pull request', () => {
   it('offers the merge first: the brief is not read, and /pr is typed or carded', () => {
     const tree: Parameters<typeof offerRow>[0] = { tasks: { 1: { state: 'done', summary: '', paused: { open: 0, since: null, ms: 0 }, landsOn: 'main', goal: '', mode: 'implement', stage: '' } } };
     expect(offersOf({ reply: 'task #1 is ready', said: '', tasks: [offerRow(tree, '1')], selected: '1' }).map((c) => c.line)).toEqual(['/merge 1', '/review 1']);
+  });
+});
+
+// A merge refused by a conflict files a fix that lands both: `/merge` on the refused task would only be refused again.
+describe('work a fix from its refused merge carries', () => {
+  const rowOf = (state: 'done' | 'running' | 'merged' | 'failed', origin?: { readonly kind: 'land'; readonly ref: string }): Parameters<typeof offerRow>[0]['tasks'][string] =>
+    ({ state, summary: '', paused: { open: 0, since: null, ms: 0 }, landsOn: 'main', goal: '', mode: 'implement', stage: '', ...(origin === undefined ? {} : { origin }) });
+  const linesWith = (fix: 'done' | 'running' | 'merged' | 'failed'): readonly string[] => {
+    const tree = { tasks: { 3: rowOf('done'), 10: rowOf(fix, { kind: 'land', ref: '3' }) } };
+    return offersOf({ reply: 'task #3 is ready', said: '', tasks: [offerRow(tree, '3')], selected: '3' }).map((c) => c.line);
+  };
+
+  it('offers no merge while the fix is on its way, and offers it again once the fix ended without it', () => {
+    expect([linesWith('running'), linesWith('done')].flat()).not.toContain('/merge 3');
+    expect(linesWith('failed')).toContain('/merge 3');
+  });
+
+  it('is the same on a board row read alone, which carries the fact', () => {
+    expect(forTask('3', offerRow({ tasks: { 3: { ...rowOf('done'), carried: true } } }, '3')).map((c) => c.line)).not.toContain('/merge 3');
+    expect(carriedIn({ 3: rowOf('done'), 10: rowOf('merged', { kind: 'land', ref: '3' }) }, '3')).toBe(false);
   });
 });
 
