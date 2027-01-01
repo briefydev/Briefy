@@ -89,6 +89,13 @@ const stateOf = (state: string): TaskNode['state'] => {
   return 'queued';
 };
 
+/** A task's daemon state (`row`), what a picker asks (`core/task-takes.ts`), and the state it is drawn as (`state`),
+ *  which folds it (`stateOf`). Set together by `rowState` alone, so neither is ever said without the other. Verifying
+ *  is said by its event, a block by `task.paused`'s `blocked`; only a drop comes from the board alone. */
+type TaskState = 'queued' | 'running' | 'paused' | 'done' | 'merged' | 'failed';
+export type RowState = { readonly row: string; readonly state: TaskState };
+export const rowState = (row: string): RowState => ({ row, state: stateOf(row) });
+
 const DRIFT_NAMED = 8;
 
 /** What one daemon row says that the tree does not, or '' where they agree. */
@@ -138,7 +145,7 @@ export const taskPatch = (r: BoardRow): Partial<TaskNode> => ({
   brief: r.brief,
   lastAction: whyRestored(r),
   wait: r.wait, tab: r.tab,
-  state: stateOf(r.state),
+  ...rowState(r.state),
   summary: r.summary,
   report: r.report,
   startedAt: clockFrom(r),

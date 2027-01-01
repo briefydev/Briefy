@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeClient, frontList } from '../evals/frame-fixture.js';
 import { sessionOn } from './loop-fixture.js';
 import { openCommandFlow, commandAction } from './command-flow.js';
+import { choicesForField } from './command-choices.js';
+import { noneOffered } from '../core/task-takes.js';
 import { settingsTarget } from '../ui/command-spec.js';
 import { TABS } from '../ui/settings-rows.js';
 import { barRow } from '../ui/settings-model.js';
@@ -181,6 +183,19 @@ describe('command flow actions and navigation', () => {
     s.event({ type: 'task.done', taskId: '7', workerId: 'w7', summary: 'done', confidence: 1, kept: { facts: 0, decisions: 0 }, branch: 'b7', firstDone: true, reviewOf: null, seq: 3, at: 3, repo: '/demo' });
     expect(openCommandFlow(s, '/merge', () => undefined, run)).toBe(true);
     expect(s.state().ui.confirm).toMatchObject({ act: { text: '/merge 7' } });
+  });
+  // A picker offers what its command can act on, and says why when that is nothing.
+  it('offers /kill only what is still going, and says so when nothing is', async () => {
+    const s = sessionOn(fakeClient(() => null).client, { repo: '/demo' });
+    s.event({ type: 'task.created', taskId: '8', brief: 'task 8', compiled: null, seq: 1, at: 1, repo: '/demo' });
+    s.event({ type: 'task.created', taskId: '9', brief: 'task 9', compiled: null, seq: 2, at: 2, repo: '/demo' });
+    s.event({ type: 'task.failed', taskId: '9', message: 'it failed', seq: 3, at: 3, repo: '/demo' });
+    openCommandFlow(s, '/kill');
+    const form = s.state().ui.commandForm, field = form?.spec.operations[0]?.fields[0];
+    if (form === undefined || form === null || field === undefined) throw new Error('No /kill form');
+    expect(await choicesForField(s, field, form)).toMatchObject({ ok: true, value: [{ value: '8' }] });
+    s.event({ type: 'task.failed', taskId: '8', message: 'it failed', seq: 4, at: 4, repo: '/demo' });
+    expect(await choicesForField(s, field, form)).toEqual({ ok: false, error: noneOffered('/kill') });
   });
   it('offers actual worker IDs for pins and repaints when choices arrive', async () => {
     const s = sessionOn(fakeClient(() => ({ text: 'No pin' })).client, { adapters: ['worker-a', 'worker-b'] });

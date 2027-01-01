@@ -3,6 +3,7 @@ import { roomClisResult } from '../core/rpc.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { ChoiceSource, CommandField, CommandForm } from '../ui/command-form.js';
 import { openRoom } from '../ui/tree.js';
+import { noneOffered, offers } from '../core/task-takes.js';
 import type { Session } from './session.js';
 
 type Listed = Result<readonly CommandChoice[], string>;
@@ -11,13 +12,17 @@ const TASK_SOURCES: ReadonlySet<ChoiceSource> = new Set(['task', 'room', 'queued
  *  finished ones waiting to merge (`ready`). An agent is one open now (`openRoom`), as its tab and its keys read it and
  *  as the daemon holds it (`rooms-api.ts reopens`): one merged or closed is an agent no longer (walk 8: `/undo` on a
  *  merged agent's tab chose it, and the daemon answered `#17 is not an agent here`). */
-export const taskChoices = (s: Session, source: ChoiceSource): readonly CommandChoice[] =>
-  Object.values(s.state().tree.tasks).filter((t) => !t.dismissed && (source !== 'room' || openRoom(t)) && (source !== 'queued' || t.state === 'queued') && (source !== 'ready' || t.state === 'done'))
+export const taskChoices = (s: Session, source: ChoiceSource, command = ''): readonly CommandChoice[] =>
+  Object.values(s.state().tree.tasks).filter((t) => !t.dismissed && (source !== 'room' || openRoom(t)) && (source !== 'queued' || t.row === 'queued') && (source !== 'ready' || t.row === 'done') && offers(command, t))
     .map((t) => ({ value: t.taskId, label: `#${t.taskId} · ${t.name || t.brief}`, description: `${t.state} · ${t.branch}${t.landsOn ? ` → ${t.landsOn}` : ''}` }));
-const localChoices = (s: Session, source: ChoiceSource): readonly CommandChoice[] | null => {
-  if (TASK_SOURCES.has(source)) return taskChoices(s, source);
-  if (source === 'repo') return s.repos().map((r) => ({ value: r.name, label: r.name, description: `${r.branch} · ${r.repo}${r.attached ? ' · here' : ''}` }));
-  return frontChoices(s, source);
+const localChoices = (s: Session, source: ChoiceSource, command: string): Listed | null => {
+  if (TASK_SOURCES.has(source)) {
+    const listed = taskChoices(s, source, command), none = listed.length === 0 ? noneOffered(command) : null;
+    return none === null ? ok(listed) : err(none);
+  }
+  if (source === 'repo') return ok(s.repos().map((r) => ({ value: r.name, label: r.name, description: `${r.branch} · ${r.repo}${r.attached ? ' · here' : ''}` })));
+  const front = frontChoices(s, source);
+  return front === null ? null : ok(front);
 };
 const frontChoices = (s: Session, source: ChoiceSource): readonly CommandChoice[] | null => {
   const st = s.state();
@@ -48,8 +53,8 @@ export const choicesForField = async (s: Session, field: CommandField, form: Com
   if (field.choices !== undefined) return ok(field.choices);
   const source = field.source;
   if (source === undefined) return ok([]);
-  const local = localChoices(s, source);
-  if (local !== null) return ok(local);
+  const local = localChoices(s, source, form.spec.name);
+  if (local !== null) return local;
   if (source === 'cli') return cliChoices(s);
   return remoteChoices(s, source, form);
 };

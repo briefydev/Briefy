@@ -19,6 +19,42 @@ import { BOARD_FACTS, boardRow } from '../evals/board-fixture.js';
 const filedTree = (...ids: readonly string[]): Tree => ids.map((taskId): Stamped => ({ type: 'task.created', taskId, brief: '', compiled: null, seq: 0, at: 0, repo: '' })).reduce(reduceTree, emptyTree());
 
 describe('tree reducer', () => {
+  // The daemon's state and the drawn one are set together: each move an event says leaves `state` the fold of `row`.
+  // A check's result heard after the row left its check draws nothing over where the row now stands.
+  it.each([
+    [{ type: 'task.paused', why: 'by you', lift: '/resume 5' }, 'paused'],
+    [{ type: 'task.failed', message: 'stopped from the board' }, 'failed'],
+    [{ type: 'task.resumed' }, 'queued'],
+  ] as const)('leaves a row that moved during its check as it stands when the red comes late (%o)', (move, row) => {
+    let seq = 0;
+    const at = (e: object): Stamped => stampedSchema.parse({ ...e, taskId: '5', seq: (seq += 1), at: seq, repo: '' });
+    let t = reduceTree(filedTree('5'), at({ type: 'task.started', workerId: 'w-5', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false }));
+    t = reduceTree(reduceTree(t, at({ type: 'task.verifying', checks: ['test'] })), at(move));
+    const before = t.tasks['5'];
+    t = reduceTree(t, at({ type: 'task.verified', passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'red' }] }));
+    expect([t.tasks['5']?.row, t.tasks['5']?.lastAction, t.tasks['5']?.stage]).toEqual([row, before?.lastAction, before?.stage]);
+  });
+
+  it('says each task move in the daemon’s own state, and draws it folded', () => {
+    let seq = 0;
+    const at = (e: object): Stamped => stampedSchema.parse({ ...e, taskId: '4', seq: (seq += 1), at: seq, repo: '' });
+    const moves: readonly [object, string, string][] = [
+      [{ type: 'task.started', workerId: 'w-4', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false }, 'running', 'running'],
+      [{ type: 'task.verifying', checks: ['test'] }, 'verifying', 'running'],
+      [{ type: 'task.verified', passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'red' }] }, 'running', 'running'],
+      [{ type: 'task.paused', why: 'by you', lift: '/resume 4' }, 'paused', 'paused'],
+      [{ type: 'task.resumed' }, 'queued', 'queued'],
+      // A block by its event alone, no board row after it: drawn paused with no clock, and not offered to /remove.
+      [{ type: 'task.paused', why: 'behind #3, which failed', lift: '/resume 3', blocked: true }, 'blocked', 'paused'],
+      [{ type: 'task.failed', message: 'it failed' }, 'failed', 'failed'],
+    ];
+    let t = filedTree('4');
+    for (const [e, row, state] of moves) {
+      t = reduceTree(t, at(e));
+      expect([t.tasks['4']?.row, t.tasks['4']?.state]).toEqual([row, state]);
+    }
+  });
+
   // A conflict naming paths is what `/merge` meets again; one naming none is not read, and new work of the task clears it.
   it('keeps a merge’s conflict on its task until new work of it is done', () => {
     const conflicted = (files: readonly string[]) => (t: Tree): Tree => reduceTree(t, { type: 'merge.conflicted', workId: '3', into: 'main', files: [...files], tip: 'a', from: 'b', seq: 2, at: 2, repo: '' });
@@ -303,18 +339,20 @@ describe('the stage on the row (fix 5)', () => {
   it('a review priced while the checks run leaves the row on its checks', () => {
     const verifying: Stamped = { type: 'task.verifying', taskId: '5', checks: ['test', 'lint'], seq: 2, at, repo: '' };
     const priced: Stamped = { type: 'review.priced', taskId: '5', reviewTaskId: '6', ms: 0, costUsd: 0, tokens: 0, seq: 3, at, repo: '' };
-    expect(stage([verifying, priced].reduce(reduceTree, filed()))).toEqual(['verify', ['test', 'lint']]);
+    // Checks run on started work only.
+    const begun = (): Tree => reduceTree(filed(), { type: 'task.started', taskId: '5', workerId: 'w-5', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false, seq: 1, at, repo: '' });
+    expect(stage([verifying, priced].reduce(reduceTree, begun()))).toEqual(['verify', ['test', 'lint']]);
     // The finish clears it: an early review the end does not take never holds the row on `review` (the end's own
     // `review.priced` says when it waits on one, `harness/review.ts oneCall`).
     const done: Stamped = { type: 'task.done', taskId: '5', summary: 'done', confidence: 1, workerId: 'w-5', kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: false, reviewOf: null, seq: 4, at, repo: '' };
     const verdict: Stamped = { type: 'task.reviewed', taskId: '5', reviewTaskId: '6', adapter: 'a', blockers: 0, blocking: 0, fixTaskId: '', findings: [], seq: 5, at, repo: '' };
-    expect(stage([verifying, priced, done].reduce(reduceTree, filed()))).toEqual(['', []]);
+    expect(stage([verifying, priced, done].reduce(reduceTree, begun()))).toEqual(['', []]);
     const atEnd: Stamped = { ...priced, reviewTaskId: '', seq: 6 };
-    expect(stage([verifying, priced, done, atEnd].reduce(reduceTree, filed()))).toEqual(['review', []]);
-    expect(stage([verifying, priced, done, atEnd, { ...verdict, seq: 7 }].reduce(reduceTree, filed()))).toEqual(['', []]);
+    expect(stage([verifying, priced, done, atEnd].reduce(reduceTree, begun()))).toEqual(['review', []]);
+    expect(stage([verifying, priced, done, atEnd, { ...verdict, seq: 7 }].reduce(reduceTree, begun()))).toEqual(['', []]);
     // A review that read nothing ends the stage too: its row says so, and no verdict is coming.
     const unread: Stamped = { type: 'task.alert', taskId: '5', kind: 'declared', detail: reviewMissing({ taskId: '5', reviewTaskId: '', why: 'no model is signed in' }), seq: 7, at, repo: '' };
-    expect(stage([verifying, priced, done, atEnd, unread].reduce(reduceTree, filed()))).toEqual(['', []]);
+    expect(stage([verifying, priced, done, atEnd, unread].reduce(reduceTree, begun()))).toEqual(['', []]);
   });
 
   // S137: a must-fix no fix task took reached no row on a watched dial; it was first said by `/merge`.
@@ -361,6 +399,7 @@ describe('the row wears what the conversation no longer says (UITodo C, R29 live
   const at = 0;
   it('keeps a refused gate through a live row, and clears it when the task starts', () => {
     let t = reduceTree(emptyTree(), { type: 'task.created', taskId: '12', brief: 'x', compiled: null, seq: 1, at, repo: '' });
+    t = reduceTree(t, { type: 'task.started', taskId: '12', workerId: 'w12', adapter: 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: '', light: false, seq: 1, at, repo: '' });
     t = reduceTree(t, { type: 'task.verified', taskId: '12', passed: false, checks: [{ name: 'npm test', ok: true, evidence: '', rule: '' }, { name: 'test -f deps.md', ok: false, evidence: 'missing', rule: 'deps' }], seq: 2, at, repo: '' });
     expect(t.tasks['12']?.lastAction).toBe('gate refused test -f deps.md');
     t = reduceTree(t, { type: 'task.row', taskId: '12', row: boardRow(11, 'running'), seq: 3, at, repo: '' });
@@ -374,7 +413,8 @@ describe('the row wears what the conversation no longer says (UITodo C, R29 live
   it('says what went back once as that, and a refusal where any red of it is the project’s', () => {
     const once = { name: 'committed', ok: false, evidence: 'uncommitted: ?? c.txt', rule: '', once: true as const }, red = { name: 'test', ok: false, evidence: '1 failed', rule: '' };
     const worn = (checks: readonly (typeof once | typeof red)[]): string | undefined => reduceTree(
-      reduceTree(emptyTree(), { type: 'task.created', taskId: '12', brief: 'x', compiled: null, seq: 1, at, repo: '' }),
+      reduceTree(reduceTree(emptyTree(), { type: 'task.created', taskId: '12', brief: 'x', compiled: null, seq: 1, at, repo: '' }),
+        { type: 'task.started', taskId: '12', workerId: 'w12', adapter: 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: '', light: false, seq: 1, at, repo: '' }),
       { type: 'task.verified', taskId: '12', passed: false, checks: [...checks], seq: 2, at, repo: '' },
     ).tasks['12']?.lastAction;
     expect([worn([once]), worn([once, red])]).toEqual(['went back once for committed', 'gate refused committed · test']);
@@ -694,8 +734,9 @@ describe('the tree set against the daemon’s board (S208)', () => {
 describe('a task.row', () => {
   const live = (row: BoardRow | null, id = '7'): Stamped => ({ type: 'task.row', taskId: id, row, seq: 9, at: 900 });
   it('moves a held row on and keeps the clock its events started', () => {
-    const started = reduceTree(emptyTree(), { type: 'task.created', taskId: '7', brief: 'b', compiled: null, seq: 1, at: 100 });
-    const verifying = reduceTree(started, { type: 'task.verifying', taskId: '7', checks: ['unit'], seq: 2, at: 200 });
+    const filed = reduceTree(emptyTree(), { type: 'task.created', taskId: '7', brief: 'b', compiled: null, seq: 1, at: 100 });
+    const started = reduceTree(filed, { type: 'task.started', taskId: '7', workerId: 'w-7', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false, seq: 2, at: 100 });
+    const verifying = reduceTree(started, { type: 'task.verifying', taskId: '7', checks: ['unit'], seq: 3, at: 200 });
     const running = reduceTree(verifying, live({
       ...boardRow(6, 'running'), ...BOARD_FACTS, lastAction: 'reading src/new.ts', at: 50, updatedAt: 700,
     }));

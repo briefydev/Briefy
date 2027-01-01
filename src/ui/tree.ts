@@ -7,7 +7,7 @@ import { clip } from './markdown.js';
 import { specSaid } from './spec-said.js';
 import type { Spend } from './paint/units.js';
 import type { BoardRow } from '../core/rpc.js';
-import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, openWait, readerMoved, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch, waitOver } from './tree-board.js';
+import { doneState, heldOf, rowState, type RowState, livePatch, loadedOf, meterGauge, meterPatch, openWait, readerMoved, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch, waitOver } from './tree-board.js';
 import { estimateAfter, tokensOf } from './tree-spend.js';
 import { usageModel, windowLeft, windowSaid } from './worker-model.js'; import { carried, carriersRestored, type Carrier } from './tree-carrier.js';
 
@@ -17,7 +17,6 @@ type WorkerState = 'working' | 'waiting' | 'rotated' | 'done' | 'failed';
  *  said `#4 done`, the sidebar said `working`, and `/resume 4` reached no surface at all. It stays in the
  *  **queued group** on the board (`live.ts BY_STATE`), because that is where work not running belongs; what
  *  changed is that every surface can now say the word and offer the command. */
-type TaskState = 'queued' | 'running' | 'paused' | 'done' | 'merged' | 'failed';
 /** Where a task is in the pipeline (fix 5, gates on screen): the worker on it, the verifier running the repo's
  *  checks, the change being reviewed — or nothing, before it starts and once it is over. The gates were invisible:
  *  no stage on the row, the worker's last call standing for a verify that took a minute. */
@@ -68,10 +67,9 @@ export type WorkerNode = {
 };
 
 /** The canonical report is fetched separately from the board's metadata. */
-export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'unchanged' | 'tokensSpent' | 'listUsd' | /** Open until the task moves on: `lastAction` is what it waits on (`tree-board.ts openWait`). */ 'wait' | 'tab'>>> & {
+export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'unchanged' | 'tokensSpent' | 'listUsd' | /** Open until the task moves on: `lastAction` is what it waits on (`tree-board.ts openWait`). */ 'wait' | 'tab'>>> & RowState & {
   readonly taskId: string;
   readonly brief: string;
-  readonly state: TaskState;
   readonly workers: readonly string[];
   /** `fixedBy`: the fix task its latest review filed, '' where it filed none (`task.reviewed` `fixTaskId`). */
   readonly summary: string; readonly fixedBy?: string; /** Its last merge met a conflict naming paths (`merge.conflicted`), until new work of its is done. */ readonly conflicted?: true | undefined; /** The fixes filed to land its refused merge, and the one still able to (`tree-carrier.ts`). */ readonly fixes?: readonly string[]; readonly carrier?: Carrier | undefined;
@@ -170,7 +168,7 @@ export type Tree = {
 export const emptyTree = (): Tree => ({ tasks: {}, order: [], workers: {}, spend: {}, wip: { taken: 0, waiting: 0, limit: KILL.wipLimit }, reviews: { taken: 0, waiting: 0, limit: KILL.wipLimit }, asking: {}, asked: {}, prNews: 0 });
 
 const taskNode = (existing: TaskNode | undefined, taskId: string, patch: Partial<TaskNode>): TaskNode =>
-  ({ taskId, brief: '', state: 'queued', workers: [], summary: '', startedAt: 0, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: UNPAUSED, dismissed: false, stage: '', checks: [], costUsd: 0, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, inHand: false, ...existing, ...patch });
+  ({ taskId, brief: '', ...rowState('queued'), workers: [], summary: '', startedAt: 0, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: UNPAUSED, dismissed: false, stage: '', checks: [], costUsd: 0, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, inHand: false, ...existing, ...patch });
 
 /** **Only the daemon makes a row** (one owner of the board, 2026-12-09): its filing (`task.created`) and its own row
  *  (`task.row`, the board on attach) come through here. Every other event moves a row the tree holds (`withTask`). */
@@ -281,7 +279,7 @@ const ended = (t: Tree, e: Extract<TaskEvent, { type: 'task.done' | 'task.failed
   // client that replayed the event and the one that only read the board say the same thing. Its worker is done
   // with it, not failed by it.
   // A finish from before the merge the row already holds stays merged (`tree-board.ts doneState`).
-  const task = e.type === 'task.done' ? withTask(t, e.taskId, { state: doneState(t.tasks[e.taskId], e.at), summary: e.summary, endedAt: e.at, branch: e.branch, reviewOf: e.reviewOf, lastAction: '', conflicted: undefined, stage: '', checks: [] }) : e.type === 'task.paused' ? withTask(t, e.taskId, { state: 'paused', summary: pausedSummary(e), endedAt: e.at, lastAction: pausedSummary(e), stage: '', checks: [] }) : withTask(t, e.taskId, { state: 'failed', summary: e.message, endedAt: e.at, lastAction: '', stage: '', checks: [] });
+  const task = e.type === 'task.done' ? withTask(t, e.taskId, { ...rowState(doneState(t.tasks[e.taskId], e.at)), summary: e.summary, endedAt: e.at, branch: e.branch, reviewOf: e.reviewOf, lastAction: '', conflicted: undefined, stage: '', checks: [] }) : e.type === 'task.paused' ? withTask(t, e.taskId, { ...rowState(e.blocked === true ? 'blocked' : 'paused'), summary: pausedSummary(e), endedAt: e.at, lastAction: pausedSummary(e), stage: '', checks: [] }) : withTask(t, e.taskId, { ...rowState('failed'), summary: e.message, endedAt: e.at, lastAction: '', stage: '', checks: [] });
   const state = e.type === 'task.failed' ? 'failed' : 'done';
   // Whatever it was holding is over with the task: a `resuming` left on a failed row read as a live one (R20 review).
   const closed = last === '' ? task : withWorker(task, last, { state, held: '', running: 0 }, e.at);
@@ -295,7 +293,7 @@ const ended = (t: Tree, e: Extract<TaskEvent, { type: 'task.done' | 'task.failed
  *  `/done` read 0m00s for as long as it ran, its span taken from this start to that old end. */
 const started = (t: Tree, e: Extract<TaskEvent, { type: 'task.started' }>): Tree => {
   // One worker id once: a room at work again after its `/done` is the same terminal starting over (rooms P1b).
-  const task = withTask(t, e.taskId, { state: 'running', report: null, workers: [...new Set([...(t.tasks[e.taskId]?.workers ?? []), e.workerId])], room: e.room === true || t.tasks[e.taskId]?.room === true, startedAt: e.at, paused: fromStart(t.tasks[e.taskId]?.paused, e.at), endedAt: null, loaded: loadedOf(e.rulesHash, e.cardHash), lastAction: '', dismissed: false, stage: 'worker', checks: [] });
+  const task = withTask(t, e.taskId, { ...rowState('running'), report: null, workers: [...new Set([...(t.tasks[e.taskId]?.workers ?? []), e.workerId])], room: e.room === true || t.tasks[e.taskId]?.room === true, startedAt: e.at, paused: fromStart(t.tasks[e.taskId]?.paused, e.at), endedAt: null, loaded: loadedOf(e.rulesHash, e.cardHash), lastAction: '', dismissed: false, stage: 'worker', checks: [] });
   const replaced = before(task, e.taskId, e.workerId).reduce((acc, id) => withWorker(acc, id, { state: 'rotated' }, e.at), task);
   return withWorker(replaced, e.workerId, { adapter: e.adapter, taskId: e.taskId, state: 'working', reason: e.reason, light: e.light, unnamed: false, ...(e.model === undefined || e.model === null || e.model === '' ? {} : { model: e.model, assigned: e.model }) }, e.at);
 };
@@ -314,7 +312,7 @@ const started = (t: Tree, e: Extract<TaskEvent, { type: 'task.started' }>): Tree
 /** **A row that begins starting starts its clock there** (row 59): a goal's task waited minutes `after #N`, and a
  *  clock run from its filing would read `4m30s` on a spec begun a second ago. Each later step keeps the clock. */
 const waits = (t: Tree, e: Extract<TaskEvent, { type: 'task.alert' | 'task.resumed' }>): Tree => {
-  if (e.type === 'task.resumed') return withTask(t, e.taskId, { state: 'queued', report: null, lastAction: '', endedAt: null });
+  if (e.type === 'task.resumed') return withTask(t, e.taskId, { ...rowState('queued'), report: null, lastAction: '', endedAt: null });
   const was = t.tasks[e.taskId];
   if (was === undefined) return { ...t, early: { ...t.early, [e.taskId]: e } };
   const begins = was.state === 'queued' && isStartingRow(e.detail) && !isStartingRow(was.lastAction);
@@ -351,7 +349,7 @@ const reduceRun = (t: Tree, e: Exclude<TaskEvent, MarkEvent>): Tree => {
       return started(t, e);
     case 'task.done': case 'task.failed': case 'task.paused': return ended(t, e);
     case 'task.merged':
-      return withTask(t, e.taskId, { state: 'merged', mergedAt: e.at, branch: e.branch, stage: '', inQueue: 0 });
+      return withTask(t, e.taskId, { ...rowState('merged'), mergedAt: e.at, branch: e.branch, stage: '', inQueue: 0 });
   }
 };
 
@@ -462,12 +460,16 @@ const reduceWorkerEvent = (t: Tree, e: WorkerEvent): Tree => {
   }
 };
 
+/** Whether a check's event still speaks for the row: it runs between `running` and `verifying` (`tasks.ts`), and one
+ *  heard after the row was stopped, paused or queued again changes nothing. The board row after every write corrects a
+ *  client that missed a step (`row-news.ts rowNews`). */
+const inCheck = (t: Tree, taskId: string): boolean => ['running', 'verifying'].includes(t.tasks[taskId]?.row ?? '');
 /** What a row wears when the gate refused it or nobody answered its question: the reason, on the row, where
  *  the flow map puts it (UITodo C) — never a line of prose in the conversation. A refusal hands the task back to
  *  its worker (or to the judge's card, which outranks the stage on the row); a pass keeps `verify` until the
  *  finish, which is the next event on the bus. */
 const reduceOutcome = (t: Tree, e: Extract<Stamped, { type: 'task.verified' | 'task.answered' }>): Tree => {
-  if (e.type === 'task.verified') { const returned = returnedFor(e.checks.filter((k) => !k.ok)); return e.passed ? t : withTask(t, e.taskId, { lastAction: returned.said, returned, stage: 'worker', checks: [] }); }
+  if (e.type === 'task.verified') { const returned = returnedFor(e.checks.filter((k) => !k.ok)); return e.passed || !inCheck(t, e.taskId) ? t : withTask(t, e.taskId, { ...rowState('running'), lastAction: returned.said, returned, stage: 'worker', checks: [] }); }
   return e.from === 'parked' ? withTask(t, e.taskId, { lastAction: `parked on a question: ${clip(e.question, NOW_CHARS)}` }) : t;
 };
 
@@ -477,7 +479,7 @@ type StageEvent = Extract<Stamped, { type: 'task.verifying' | 'review.priced' | 
 const STAGE_TYPES: ReadonlySet<string> = new Set(['task.verifying', 'review.priced', 'task.reviewed', 'task.review-accepted']);
 const isStageEvent = (e: Stamped): e is StageEvent => STAGE_TYPES.has(e.type);
 const reduceStage = (t: Tree, e: StageEvent): Tree => {
-  if (e.type === 'task.verifying') return withTask(t, e.taskId, { stage: 'verify', checks: e.checks });
+  if (e.type === 'task.verifying') return inCheck(t, e.taskId) ? withTask(t, e.taskId, { ...rowState('verifying'), stage: 'verify', checks: e.checks }) : t;
   return withTask(t, e.taskId, reviewPatch(e, t.tasks[e.taskId]));
 };
 

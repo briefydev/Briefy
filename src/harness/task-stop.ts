@@ -3,7 +3,7 @@ import { stopWords } from '../core/words.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js'; import { clearedBy, refusedResume } from '../memory/held.js'; import type { OwnerResume } from '../tools/types.js';
-import { TERMINAL } from './landing.js';
+import { WORK_ENDED } from '../core/task-takes.js';
 import { moveTask } from './task-row.js';
 
 type Read = Pick<Store, 'task' | 'close'>;
@@ -22,7 +22,7 @@ export const taskStopRevision = (row: Pick<TaskRow, 'stopRevision'> | null | und
 export const taskRunStopped = (store: Read, id: string, revision: number | undefined, kills: ReadonlyMap<string, string>): boolean => kills.has(id) || taskStopReason(store, id, revision) !== '';
 
 /** Blocked work still needs its stop outcome recorded. */
-export const endedForStop = (state: string): boolean => state === 'dropped' || (TERMINAL.has(state) && state !== 'blocked');
+export const endedForStop = (state: string): boolean => WORK_ENDED.has(state);
 
 export const failedTaskStop = (store: Read, id: string): boolean => failed.get(store.close)?.has(id) === true;
 

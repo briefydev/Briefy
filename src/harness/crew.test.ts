@@ -1,7 +1,7 @@
 // A task waiting on one you removed goes with it.
 import { describe, expect, it, vi } from 'vitest';
 import { createBus, type Stamped } from '../core/events.js';
-import type { Store } from '../memory/store.js';
+import { taskIn, type Store } from '../memory/store.js';
 import { removeRow, sweepWaiters } from './crew.js';
 import { bootHarness, freshStore, goalRunnerOn } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
@@ -51,6 +51,13 @@ describe('removing a task that stopped', () => {
     // They never ran, and stay as they were: should the first be resumed and finish, they run, back in the crew.
     const rows = store.tasks();
     expect(rows.ok && rows.value.filter((r) => r.id === '2' || r.id === '3').map((r) => r.state)).toEqual(['blocked', 'blocked']);
+  });
+
+  // A dropped row is over: it used to be sent to /kill, which refuses it, so nothing took it off the board.
+  it('takes a dropped row off the board, as a finished one', async () => {
+    const { store, bus } = setUp([{ state: 'dropped' }, { state: 'failed' }]);
+    const said = await removeRow({ store, bus }, '1');
+    expect([said.ok, inCrew(store), taskIn(store, '1')?.state]).toEqual([true, ['2'], 'dropped']);
   });
 
   it('leaves the tasks after a finished one alone: they still run', async () => {

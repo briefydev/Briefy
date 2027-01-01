@@ -64,7 +64,7 @@ export const heldBy = (deps: readonly TaskRow[], stateOf: (row: TaskRow) => stri
  *  out of the crew at once where what it waits on is gone from the board, removed or stopped by you (`crew.ts`). */
 export const blockBehind = (o: TaskMoves & { readonly bus: EventBus }, row: TaskRow, on: readonly TaskRow[], why: string): void => {
   const which = on.map((d) => `#${d.id}`).join(', ');
-  const saved = moveTask(o, row.id, { state: 'blocked', fromStates: ['queued', 'blocked'], summary: `blocked: ${which} ${why}` }, { type: 'task.paused', why: `behind ${which}, which ${why}`, lift: on.map((d) => `/resume ${d.id}`).join(' · ') });
+  const saved = moveTask(o, row.id, { state: 'blocked', fromStates: ['queued', 'blocked'], summary: `blocked: ${which} ${why}` }, { type: 'task.paused', why: `behind ${which}, which ${why}`, lift: on.map((d) => `/resume ${d.id}`).join(' · '), blocked: true });
   if (!rowSaved(o.bus, row.id, saved)) return;
   blockedOut(o, row, on);
 };

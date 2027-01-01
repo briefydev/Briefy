@@ -9,13 +9,11 @@
 import type { EventBus } from '../core/events.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { err, mapOk, ok, type Result } from '../core/result.js';
+import { REMOVABLE } from '../core/task-takes.js';
 import { plural, stoppedBy } from '../core/words.js';
 import { FAILED_STATES, idsOf } from './landing.js';
 import { moveTask, type TaskMoves } from './task-row.js';
 
-/** The states a row is over in — the crew's own reading, which has no `dropped`: a dropped task is a merged or
- *  failed one whose checkout went (`results.ts`), and the row still wears the state it ended in. */
-const OVER: ReadonlySet<string> = new Set(['done', 'merged', 'failed']);
 
 /** An agent's room — your own CLI — is on the board while its CLI is open, closed or at rest: it never ends on its own,
  *  so its row would never be finished enough to leave. Removing one is saying you are done with it: it is closed for
@@ -78,7 +76,7 @@ export const removeRow = async (d: Removing, id: string): Promise<Result<string,
   const row = taskIn(d.store, id);
   if (row === undefined) return err(`no task #${id}`);
   if (row.dismissedAt > 0) return ok(`#${id} is not in the crew — /report ${id} still knows it`);
-  if (!OVER.has(row.state)) {
+  if (!REMOVABLE.has(row.state)) {
     if (row.room === '') return err(`#${id} is ${row.state} — /kill stops it; a finished row leaves the crew`);
     const ended = await endRoom(d, row);
     if (!ended.ok) return ended;
