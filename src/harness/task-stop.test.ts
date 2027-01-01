@@ -8,6 +8,7 @@ import { tempDir } from '../workers/fixture.js';
 import { freshStore, recording } from './fixture.js';
 import { afterRestart, goOn } from './restart.js';
 import { nativeSessionAuthority } from './native-authority.js';
+import type { OwnerResume } from '../tools/types.js';
 import { clearStoppedTask, finishTaskStop, requestTaskStop, resumeTaskRow, resumeWithWords, taskStopReason } from './task-stop.js';
 
 const setup = (path?: string) => {
@@ -70,6 +71,13 @@ it('requires the user-facing resume and refuses its stale task snapshot', () => 
   expect(taskStopReason(s.store, s.id)).toBe('');
 });
 
+/** The admission as a resume with no words meets it. */
+const admitted = (s: ReturnType<typeof setup>, words: Omit<Parameters<typeof resumeWithWords>[2], 'text'>): ReturnType<typeof resumeWithWords> => resumeWithWords(s, ok(s.row()), { text: '', ...words });
+/** Where the row stands after it: its hold, its stop, its state. */
+const standing = (s: ReturnType<typeof setup>): readonly unknown[] => [s.row().heldBy, taskStopReason(s.store, s.id), s.row().state];
+/** Whether a resume with this authority went on, and where the row stands after it; `CARRIED_ON`: queued, unheld, unstopped. */
+const resumedWith = (s: ReturnType<typeof setup>, ownerResume: OwnerResume): readonly unknown[] => [admitted(s, { ownerResume }).ok, ...standing(s)];
+const CARRIED_ON = [true, undefined, '', 'queued'];
 /** A task the user paused. */
 const pausedByTheUser = (): ReturnType<typeof setup> => {
   const s = setup();
@@ -80,21 +88,34 @@ const pausedByTheUser = (): ReturnType<typeof setup> => {
 // A resume without the user's authority was answered as if it ran, and a stop beside a hold could never be cleared.
 it('refuses a resume without the user’s authority on their pause, and lifts a stop and a hold on one row together', () => {
   const s = pausedByTheUser();
-  expect(resumeWithWords(s, ok(s.row()), { text: '', by: 'briefy' })).toEqual(err(`#${s.id} was paused by the user; /resume ${s.id} carries it on`));
+  // Refused with what a card may ask: the pause it met, as its one write of the hold counted it.
+  expect(admitted(s, { by: 'briefy' })).toEqual(err({ act: 'resume', id: s.id, revision: { stop: 0, hold: 1 }, said: `#${s.id} was paused by the user; /resume ${s.id} carries it on` }));
   expect([s.row().heldBy, resumeTaskRow(s, s.id).ok]).toEqual(['user', false]);
   // The daemon ended between the stop's request and its kill: the paused row holds both.
   expect(requestTaskStop(s, s.row(), 'stopped from the board').ok).toBe(true);
-  expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: 'hold' }).ok).toBe(false);
-  expect([s.row().heldBy, taskStopReason(s.store, s.id), s.row().state]).toEqual(['user', 'stopped by you: stopped from the board', 'paused']);
-  expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: true }).ok).toBe(true);
-  expect([s.row().heldBy, taskStopReason(s.store, s.id), s.row().state]).toEqual([undefined, '', 'queued']);
+  expect(admitted(s, { ownerResume: 'hold' })).toEqual(err({ act: 'resume', id: s.id, revision: { stop: 1, hold: 1 }, said: `#${s.id} was stopped by the user; /resume ${s.id} carries it on` }));
+  expect(standing(s)).toEqual(['user', 'stopped by you: stopped from the board', 'paused']);
+  expect(resumedWith(s, true)).toEqual(CARRIED_ON);
 });
 
 // The chat's resume on a turn the user's typed line opened is theirs for a pause, never for a stop.
 it('lifts the user’s pause at a resume their typed line asked for', () => {
   const s = pausedByTheUser();
-  expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: 'hold' }).ok).toBe(true);
+  expect(admitted(s, { ownerResume: 'hold' }).ok).toBe(true);
   expect([s.row().heldBy, resumeTaskRow(s, s.id).ok, s.row().state]).toEqual([undefined, true, 'queued']);
+});
+
+// The card's yes is the user's for the stop and the pause it named, and for nothing they did after it was raised.
+it('lifts on the card’s yes only the stop and the pause the card asked about', () => {
+  const s = pausedByTheUser();
+  expect(requestTaskStop(s, s.row(), 'stopped from the board').ok).toBe(true);
+  const asked = { stop: 1, hold: 1 };
+  // Resumed and paused again while the card was up: the card's counts no longer name the hold that stands.
+  expect(s.store.updateTask(s.id, { heldBy: '' }).ok && s.store.updateTask(s.id, { heldBy: 'user' }).ok).toBe(true);
+  expect(admitted(s, { ownerResume: asked })).toEqual(err(`#${s.id} was paused or stopped again since that card; /resume ${s.id} carries it on`));
+  expect([...standing(s), s.row().heldRevision]).toEqual(['user', 'stopped by you: stopped from the board', 'paused', 3]);
+  // The counts of the hold that stands: the yes the user gave on a card raised for it.
+  expect(resumedWith(s, { stop: 1, hold: 3 })).toEqual(CARRIED_ON);
 });
 
 it('rolls a failed stop event back with its row and denies starts through another repo view', async () => {

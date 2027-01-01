@@ -130,8 +130,10 @@ export const cardRefused = (answer: string, tool: string): string =>
 /** **A stop Briefy made itself is never said as yours**: an early review no longer wanted is not "killed by you" where
  *  the user stopped nothing. Such a stop's reason opens with this, and so does the task's ending (`stopWords`). */
 export const STOPPED_BY_BRIEFY = 'stopped by Briefy';
+/** Whether Briefy made this stop, read from its reason: every surface says whose a stop was by this alone. */
+export const stoppedByBriefy = (reason: string | undefined): boolean => reason?.startsWith(STOPPED_BY_BRIEFY) === true;
 /** What a stopped task ends with: its reason where Briefy made the stop, else the words a stop you made ends with. */
-export const stopWords = (reason: string | undefined, yours: string): string => (reason?.startsWith(STOPPED_BY_BRIEFY) === true ? reason : yours);
+export const stopWords = (reason: string | undefined, yours: string): string => (reason !== undefined && stoppedByBriefy(reason) ? reason : yours);
 /** Where a verdict's must-fix go when the writer's own session takes them (`task.reviewed` `inSession`), as the news
  *  tells the front (`harness/front-wake.ts reviewedLine`); the room's row leaves it to the session's own line. */
 export const OWN_SESSION = 'its own session takes them';

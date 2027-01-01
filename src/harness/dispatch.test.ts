@@ -320,7 +320,8 @@ describe('askingPermits', () => {
       const stopped = woken('full-auto', LIVE);
       stopped.ctx.store.ensureTask('166', 'b', '');
       stopped.ctx.store.updateTask('166', { stopRevision: 1, stopReason: 'stopped from the board' });
-      expect(refusal(await askingPermits(act, resume, stopped.ctx))).toContain('was stopped by the user');
+      // A stop on the row is the user's to lift on their own card, at the admission: dispatch raises no y/n of its own.
+      expect([await askingPermits(act, resume, stopped.ctx), stopped.asked]).toEqual(['allow', []]);
       const silent = woken('full-auto', LIVE);
       const quiet = 'worker produced no events in 300s; cause unknown; startup recovery stopped after two silent attempts';
       // A start that stayed silent leaves its task paused: each counts, so nobody's turn starts one for ever.
@@ -343,8 +344,16 @@ describe('askingPermits', () => {
         live.ctx.store.updateTask('7', { state: 'paused', ...patch });
         return live;
       };
+      // The user's pause goes on to the admission, which asks the user on its own card: no y/n here, on any dial.
       const paused = heldAs({ summary: 'paused by you; /resume to continue', heldBy: 'user' });
-      expect([refusal(await askingPermits(act, resumeOf('7'), paused.ctx)), paused.asked]).toEqual([expect.stringContaining('#7 was paused by the user; /resume 7'), []]);
+      expect([await askingPermits(act, resumeOf('7'), paused.ctx), paused.asked]).toEqual(['allow', []]);
+      const below = woken('auto-edits', OFF);
+      below.ctx.store.ensureTask('7', 'b', '');
+      below.ctx.store.updateTask('7', { state: 'paused', summary: 'paused by you; /resume to continue', heldBy: 'user' });
+      expect([await askingPermits(act, resumeOf('7'), below.ctx), below.asked]).toEqual(['allow', []]);
+      // …and a room the user closed, known from its failure alone, is refused there as before, on any dial.
+      below.ctx.store.appendEvent({ type: 'task.failed', taskId: '9', message: 'killed by you: stopped from the board', seq: 1, at: 1, repo: below.ctx.repo });
+      expect([refusal(await askingPermits(act, resumeOf('9'), below.ctx)), below.asked]).toEqual([expect.stringContaining('#9 was stopped by the user'), []]);
       // Quota, sign-in, an update, a restart, no slot, a goal's own pause, a worker that never started: each recovers.
       for (const summary of ['paused — the selected route refused more usage; /resume to continue', 'paused — the vendor refused its login; /resume to continue', 'paused for an update; /resume to continue', 'paused by a restart; /resume to continue', 'paused as no slot was free; /resume to continue', 'paused with goal g1; /resume to continue']) {
         expect(await askingPermits(act, resumeOf('7'), heldAs({ summary }).ctx)).toBe('allow');
@@ -355,8 +364,8 @@ describe('askingPermits', () => {
       goal.ctx.store.updateGoal(g.value, { state: 'awaiting', summary: 'paused by you — /resume g1 to carry on', heldBy: 'user' });
       goal.ctx.store.ensureTask('8', 'b', '');
       goal.ctx.store.updateTask('8', { goalId: g.value, state: 'paused', summary: 'paused with goal g1; /resume to continue' });
-      expect(refusal(await askingPermits(act, resumeOf(g.value), goal.ctx))).toContain(`${g.value} was paused by the user`);
-      expect(refusal(await askingPermits(act, resumeOf('8'), goal.ctx))).toContain(`#8 is a task of ${g.value}, which the user paused`);
+      // A goal the user holds, and its task, are refused at their own admission in words naming `/resume g1`, with no card.
+      expect([await askingPermits(act, resumeOf(g.value), goal.ctx), await askingPermits(act, resumeOf('8'), goal.ctx), goal.asked]).toEqual(['allow', 'allow', []]);
       goal.ctx.store.updateGoal(g.value, { state: 'awaiting', summary: 'paused by the chat — /resume g1 to carry on', heldBy: 'briefy' });
       expect(await askingPermits(act, resumeOf(g.value), goal.ctx)).toBe('allow');
       expect(await askingPermits(act, resumeOf('8'), goal.ctx)).toBe('allow');

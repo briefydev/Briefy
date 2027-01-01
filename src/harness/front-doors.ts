@@ -1,9 +1,9 @@
 // The front's doors as one turn or one command is given them: which work they show, and whose words pass through them.
-import { err } from '../core/result.js';
+import { err, mapErr } from '../core/result.js';
 import { forOwner } from '../memory/curator.js';
 import { onlyWork } from '../memory/store-repo.js';
 import type { AsPerson, Heard } from '../memory/work-origin.js';
-import { BY_CHAT, BY_YOU, type ToolContext, type UndoBy } from '../tools/types.js';
+import { BY_CHAT, BY_YOU, refusedSaid, type ToolContext, type UndoBy } from '../tools/types.js'; import type { ResumeCard } from '../tools/resume-card.js';
 import { pinHeard } from './assign.js';
 import type { FrontOptions } from './front-options.js';
 
@@ -24,10 +24,10 @@ const onlyYou = ({ person, here }: { readonly person: boolean; readonly here: bo
 const setHere = (o: { readonly asPerson: AsPerson | undefined; readonly ownerResume: boolean; readonly typed: boolean }): boolean => o.asPerson !== undefined && o.ownerResume && o.typed;
 /** A slash command's doors: what it says to a task, and the CLI or model it moves or pins one to, goes through `heard`, and on a turn of the person's (`asPerson`) what it files is theirs, and what it keeps
  *  where they `asked`: not on a turn the chat took by itself. */
-export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; readonly asPerson: AsPerson | undefined; readonly ownerResume: boolean; readonly typed: boolean; readonly asked: boolean }): FrontOptions => ({
+export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; readonly asPerson: AsPerson | undefined; readonly ownerResume: boolean; readonly typed: boolean; readonly asked: boolean; /** Where a refused resume asks the user: the chat's own turn. */ readonly card?: ResumeCard | undefined }): FrontOptions => ({
   ...via, heard: o.heard, setHere: setHere(o), ...(o.asPerson === undefined ? {} : { asPerson: o.asPerson, ...(o.asked ? { context: { ...via.context, here: true } } : {}), curator: forOwner(via.curator, via.store, { typed: o.asked }) }),
   tasks: { ...via.tasks, tell: (id, text, by) => o.heard(id, () => via.tasks.tell(id, text, by)), pin: pinHeard(o.heard, via.tasks), switch: async (id, to) => o.heard(id, () => via.tasks.switch(id, to)), ...onlyYou({ person: o.ownerResume && o.typed, here: setHere(o) }, via.tasks), setProfile: (p) => { via.tasks.setProfile(p, { here: setHere(o) }); }, pause: (id, why) => via.tasks.pause(id, why ?? (o.asked ? BY_YOU : BY_CHAT), o.asked ? 'user' : 'briefy'), resume: (id, settled, by) => {
-    const goOn = (): ReturnType<typeof via.tasks.resume> => via.tasks.resume(id, settled, by, o.ownerResume ? true : o.asked ? 'hold' : undefined);
+    const goOn = (): ReturnType<ResumeCard> => via.tasks.resume(id, settled, by, o.ownerResume ? true : o.asked ? 'hold' : undefined).then((r) => (r.ok || typeof r.error === 'string' ? mapErr(r, refusedSaid) : o.card?.(r.error, (revision) => via.tasks.resume(id, settled, by, revision), { text: settled ?? '', by }) ?? err(r.error.said)));
     return settled === undefined || settled === '' ? goOn() : Promise.resolve(o.heard(id, goOn));
   } },
 });

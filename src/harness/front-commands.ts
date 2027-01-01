@@ -15,7 +15,7 @@ import { commandNamed, endpointOf, formOf, noSuchCommand, requiredArgs, usageOf,
 import { namedTask } from '../core/task-name.js';
 import { renameSaid } from './rename.js';
 import type { Off } from '../core/cut-off.js';
-import { err, orError, type Result } from '../core/result.js';
+import { err, mapErr, orError, type Result } from '../core/result.js'; import { refusedSaid } from '../tools/types.js';
 import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
@@ -236,7 +236,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     }
     return pinCommand(o, front, rest);
   },
-  '/resume': async (o, _front, rest) => o.tasks.resume(rest[0] ?? '', rest.slice(1).join(' ')),
+  '/resume': async (o, _front, rest) => mapErr(await o.tasks.resume(rest[0] ?? '', rest.slice(1).join(' ')), refusedSaid),
   '/tell': (o, _front, rest) => o.tasks.tell(rest[0] ?? '', rest.slice(1).join(' ')),
   '/why': (o, _front, rest) => {
     const query = rest.join(' '), task = taskWhy(o.store, query, o.repo), record = task === null ? whyOf(o.store, query, o.repo) : null;

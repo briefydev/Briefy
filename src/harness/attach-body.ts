@@ -12,13 +12,13 @@ import { PROGRAM_FROM } from '../core/relay.js';
 import { themeOf } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
 import type { EventBus } from '../core/events.js';
-import { err, ok, toError, type Result } from '../core/result.js';
+import { err, mapErr, ok, toError, type Result } from '../core/result.js';
 import { compileMemory } from '../memory/compile.js';
 import { createCurator, normalise, type Curator } from '../memory/curator.js';
 import type { Memory, Store } from '../memory/store.js';
 import { forRepo, toldFor } from '../memory/store-repo.js'; import { saidHere } from '../memory/store-memories.js'; import { ownWorkIn } from '../memory/store-goals.js';
 import type { AuthStatus } from '../providers/auth.js';
-import type { TaskControls } from '../tools/types.js';
+import { refusedSaid, type TaskControls } from '../tools/types.js';
 import { type WorkerAdapter } from '../workers/adapter.js';
 import { adaptersFor, roomAdapters } from '../workers/index.js';
 import { detectJailBackend } from '../workers/jail.js';
@@ -305,7 +305,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     // refuse it. Same table as a worker's `git merge`, same card.
     // **On GitHub, full-auto publishes**: push, PR, and the watch takes it to merged; elsewhere it merges here.
     const road = createPrRoad({ store, bus, asker, curator, cwd: o.cwd, repo, publishing: publishingDoor(folder), ...(o.gh === undefined ? {} : { gh: o.gh }), dial: () => dial.profile, auto: () => inForce(dial.profile, sh.shadow()) === 'full-auto', start: tasks.start, front, worker: () => workers?.assign.roles('').find((r) => r.role === 'worker')?.model ?? '' });
-    const disposition = createDisposition({ store, bus, pick: (text, options) => asker.ask(text, options, { dialTakes: true }), cwd: o.cwd, repo, profile: () => inForce(dial.profile, sh.shadow()), shadowed: () => sh.shadow() === 'shadow', merge: road.merge, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', resume: tasks.resume, join: tasks.join });
+    const disposition = createDisposition({ store, bus, pick: (text, options) => asker.ask(text, options, { dialTakes: true }), cwd: o.cwd, repo, profile: () => inForce(dial.profile, sh.shadow()), shadowed: () => sh.shadow() === 'shadow', merge: road.merge, reviewerFor: (against) => workers?.assign.roles(against).find((r) => r.role === 'reviewer')?.model ?? '', resume: async (id, evidence, by) => mapErr(await tasks.resume(id, evidence, by), refusedSaid), join: tasks.join });
     dial.disposition = disposition;
     // **The loop that ends re-explaining**: one subscriber, so nothing that emits a rejection, a review, a `/tell` or a
     // reversal has to know it exists. It proposes; the user's `y` keeps.

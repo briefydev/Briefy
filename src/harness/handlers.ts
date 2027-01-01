@@ -31,7 +31,7 @@ import { readPreview } from './preview.js'; import { imageHandlers } from './tas
 import { buildStamp } from './install.js';
 import { goalAsks, readyGoals } from './goal-report.js';
 import { cancelParams, planFileParams, STOP_NAMES_TURN, cockpitSizes, frameParams, answerParams, cardParams, dismissParams, forgetParams, frontParams, goalParams, grantParams, hunkParams, keysIn, keysParams, memoryParams, pinParams, readParams, renewUndoParams, repoPathParams, restoreParams, profileParams, reviewParams, resizeParams, rulesParams, screenParams, tailParams, taskParams, taskEventsParams, TASK_EVENT_LIMIT, timelineParams, TIMELINE_EVENTS, REPLAYED_EVENTS, tellParams, turnParams, joinParams, whyParams } from '../core/rpc.js';
-import { NOT_SEVERAL } from '../core/card-words.js'; import { err, mapErr, mapOk, ok, type Result } from '../core/result.js';
+import { NOT_SEVERAL } from '../core/card-words.js'; import { err, mapErr, mapOk, ok, type Result } from '../core/result.js'; import { refusedSaid } from '../tools/types.js';
 import { screenTail } from './screen.js';
 import type { Booted } from './boot.js';
 import { pinHeard, tasksHere } from './assign.js';
@@ -232,7 +232,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     const here = await who?.() === 'here';
     return mapOk((p.owner === true && here ? forOwner(b.curator, store) : b.curator).propose({ text: p.text, kind: asKind(p.kind) ?? 'project', tags: [], source: here ? p.source : 'undo', here: p.here, theirs: true, ...(p.kept === 'here' ? {} : { before: true }) }), () => `remembered again: ${p.text}`);
   }));
-  handlers.set('task.resume', taking(taskParams, 'task.resume needs {taskId}', (p) => b.tasks.resume(p.taskId, undefined, undefined, true)));
+  handlers.set('task.resume', taking(taskParams, 'task.resume needs {taskId}', async (p) => mapErr(await b.tasks.resume(p.taskId, undefined, undefined, true), refusedSaid)));
   handlers.set('task.events', taking(taskEventsParams, 'task.events needs {taskId}', (p) => mapErr(store.events(p.taskId, TASK_EVENT_LIMIT, p.types, p.before), (e) => e.message)));
   // The kernel resolves the directory, and the resolved one is written into: what was checked is what is written to. What
   // it is told is what the work it is for is told.
