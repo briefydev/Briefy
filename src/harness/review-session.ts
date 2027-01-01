@@ -42,7 +42,7 @@ const clausesOf = (asked: ReturnType<typeof parseBriefLine>, spec: string): read
   ...(spec !== '' || asked.doneWhen.length === 0 ? [] : [`It had to satisfy: ${asked.doneWhen.join(' · ')}`]),
 ];
 /** `suite`: what the verifier said of the base's test files the change touched (`test-files.ts testsSaid`). */
-export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; /** Declared checks the work was taken with still red (`verifiedRed`). */ readonly red?: string; /** What the reviewer before this one found. */ readonly quick?: readonly import('../core/hunks.js').Finding[]; /** What the reviewer before this one could not read. */ readonly unread?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
+export type ReviewAt = { /** Where the read its size was measured on begins (`results.ts baseOf`): the range its brief names. */ readonly start?: string; readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; /** Declared checks the work was taken with still red (`verifiedRed`). */ readonly red?: string; /** What the reviewer before this one found. */ readonly quick?: readonly import('../core/hunks.js').Finding[]; /** What the reviewer before this one could not read. */ readonly unread?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
 
 /** What the verifier said of the base's test files the change touched, for a review that is not handed the whole verdict. */
 export const verifiedTests = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => testsSaid(newestVerdict(store, row.id)?.checks ?? []);
@@ -56,7 +56,8 @@ export const verifiedRed = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id
 const reviewRange = (row: Pick<TaskRow, 'origin' | 'base'>, at: ReviewAt): string => {
   const resolution = isFrom(row, 'land');
   const command = resolution || at.previous !== undefined ? 'git log --first-parent --remerge-diff --sparse --format= -p' : 'git diff';
-  const base = at.previous?.tip ?? row.base;
+  // A merge fix's resolutions are read from its row's base (`branch-diff.ts askedRange`); other work from where its size was read.
+  const base = at.previous?.tip ?? (resolution ? row.base : at.start ?? row.base);
   return base === null || base === '' ? 'Read the branch and the files it touches.' : `Its diff is \`${command} ${base}..HEAD\`; read that and the files it touches.`;
 };
 const earlierReview = (at: ReviewAt): readonly string[] => at.previous === undefined ? [] : [
@@ -85,7 +86,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base' | 'origi
     ...line.split('\n').filter((l) => l.startsWith('Scope:')),
     // The spec ends here and the review job begins (`spec.ts REVIEW_HEAD`): the brief caps only the spec above it.
     ...(spec === '' ? [] : [reviewedSpec(spec, asked.doneWhen), REVIEW_HEAD]),
-    ...(resolution ? ['Review only the conflict resolutions and subsequent edits this task made; main’s incoming changes and earlier branch work are already reviewed. An empty remerge diff means there are no conflict resolution changes to review.'] : []),
+    ...(resolution ? ['Review only the conflict resolutions and subsequent edits this task made; main’s incoming changes and earlier branch work are not this review’s to read. An empty remerge diff means there are no conflict resolution changes to review.'] : []),
     diff === 'attached' ? 'Its diff follows.' : reviewRange(row, at),
     ...verifierSaw(at),
     ...reviewerBefore(at),
