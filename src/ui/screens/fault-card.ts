@@ -63,24 +63,26 @@ const kept = (lines: readonly string[], rows: number): Kept => (lines.length <= 
 const linesOf = (text: string, width: number, rows: number): Kept => (text === '' ? { lines: [], hidden: 0 } : kept(wrapHung(text, Math.max(1, width)).map((l) => l.trimEnd()), rows));
 
 const under = (): Cell => p(' '.repeat(UNDER));
-const foldRows = (k: Kept): Rows => (k.hidden === 0 ? [] : [[under(), ...moreCells(k.hidden, `${GLYPHS.fold} ctrl+o`)]]);
+const foldRows = (k: Kept, tail: string): Rows => (k.hidden === 0 ? [] : [[under(), ...moreCells(k.hidden, tail)]]);
+/** The chat's card names the key that opens its folds, `ctrl+o`; the corner's opens with nothing, so says none. */
+const tailOf = (keyed: boolean | undefined): string => (keyed === true ? `${GLYPHS.fold} ctrl+o` : GLYPHS.fold);
 
 /** A card's rows, and whether any part of it folded lines away behind `+N ▸`. */
 type Laid = { readonly rows: Rows; readonly folded: boolean };
 
 /** The card's words, laid out: the title beside its mark, the reason's rows and the step's, each in its own ink and each
  *  folded where it runs past its rows. The same rows, without the glass, are the failure on a dock too narrow for it. */
-const wordRows = (f: Fault, text: number, o: { readonly fit: Fit; readonly times: string }): Laid => {
+const wordRows = (f: Fault, text: number, o: { readonly fit: Fit; readonly times: string; readonly keyed?: boolean | undefined }): Laid => {
   const title = linesOf(f.what, text - widthOf(o.times), o.fit.what);
   const why = linesOf(plainCode(f.why), text, o.fit.why);
   const next = linesOf(f.next, text - widthOf(STEP), o.fit.next);
   const rows = [
     ...title.lines.map((line, i) => [i === 0 ? bold(c('fail', MARK.trimEnd())) : p(' '), p('  '), bold(c('t1', line)), ...(i === 0 && o.times !== '' ? [c('t3', o.times)] : [])]),
-    ...foldRows(title),
+    ...foldRows(title, tailOf(o.keyed)),
     ...why.lines.map((line) => [under(), c('t2', line)]),
-    ...foldRows(why),
+    ...foldRows(why, tailOf(o.keyed)),
     ...next.lines.map((line, i) => [under(), ...stepCells(line, i)]),
-    ...foldRows(next),
+    ...foldRows(next, tailOf(o.keyed)),
   ];
   return { rows, folded: title.hidden + why.hidden + next.hidden > 0 };
 };
@@ -95,7 +97,7 @@ const faultIn = (message: string, made: Fault | undefined): Fault => {
 /** `corner`: the short form the dock's corner draws; `whole`: every line, for a reading with no fold to press (the
  *  transcript) or a fold pressed open; `times`: the same failure said again while it stood, as the corner counts it
  *  (`dock-above.ts counted`); `fault`: what its maker said of it (`core/fault.ts`), where it said anything. */
-type CardOptions = { readonly corner?: boolean; readonly whole?: boolean; readonly times?: number; readonly fault?: Fault | undefined; /** Each part kept to the corner's rows, at the card's own width. */ readonly tight?: boolean };
+type CardOptions = { readonly corner?: boolean; readonly whole?: boolean; readonly times?: number; readonly fault?: Fault | undefined; /** Each part kept to the corner's rows, at the card's own width. */ readonly tight?: boolean; /** Its folds name `ctrl+o`, which opens them. */ readonly keyed?: boolean };
 
 /** **The card**, `room - MARGIN` columns: the conversation's always, the corner's at most. */
 const laidCard = (message: string, room: number, o: CardOptions): Laid => {
@@ -103,8 +105,8 @@ const laidCard = (message: string, room: number, o: CardOptions): Laid => {
   const fit = o.whole === true ? WHOLE : o.corner === true || o.tight === true ? CORNER : f.whole === true ? WHOLE : KEPT;
   const times = (o.times ?? 1) > 1 ? `  ×${String(o.times)}` : '';
   const most = room - MARGIN;
-  if (most < NARROWEST) return wordRows(f, room - UNDER, { fit, times });
-  const words = wordRows(f, most - SIDES * GLASS_SIDE - UNDER, { fit, times });
+  if (most < NARROWEST) return wordRows(f, room - UNDER, { fit, times, keyed: o.keyed });
+  const words = wordRows(f, most - SIDES * GLASS_SIDE - UNDER, { fit, times, keyed: o.keyed });
   // Never wider than the room it was given: a row the wrap could not bring inside it would push the glass past the pane.
   const full = most - SIDES * GLASS_SIDE;
   const inner = o.corner === true ? Math.min(full, Math.max(WIDEST - SIDES * GLASS_SIDE, ...words.rows.map(cellsWide))) : full;
@@ -135,8 +137,8 @@ const taskHit = (cells: readonly Cell[], task: string | undefined): RowHit | nul
  *  call is (`tool-rows.ts under`) — so the press that opens it shuts it again (`engine/presses.ts foldCall`, R7). A card
  *  that folds nothing has nothing to press. A failed task's card (`task`) keeps the task's own press on its title. */
 export const faultRows = (message: string, room: number, fold: { readonly id: string; readonly open: boolean; readonly task?: string; readonly fault?: Fault; /** The rows the chat has: a card taller keeps each part to fewer. */ readonly rows?: number | undefined }): readonly Row[] => {
-  const kept = laidCard(message, room, { fault: fold.fault });
-  const shut = fold.rows !== undefined && kept.rows.length > fold.rows ? laidCard(message, room, { fault: fold.fault, tight: true }) : kept;
+  const kept = laidCard(message, room, { fault: fold.fault, keyed: true });
+  const shut = fold.rows !== undefined && kept.rows.length > fold.rows ? laidCard(message, room, { fault: fold.fault, tight: true, keyed: true }) : kept;
   const drawn = fold.open ? laidCard(message, room, { whole: true, fault: fold.fault }) : shut;
   const hit: RowHit = { kind: 'call', id: fold.id, open: fold.open };
   return drawn.rows.map((cells) => {
