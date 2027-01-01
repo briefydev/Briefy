@@ -370,11 +370,11 @@ describe('a check already red before the task began', () => {
   });
 
   it('puts a brief Briefy wrote to the judge once the user has spoken to the task since', async () => {
-    const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(true) });
+    const h = recordedHarness(), { judge, asks } = judgeOn({ asked: true });
     const id = h.store.addTaskFrom({ kind: 'command', ref: '/checks' }, 'declare the checks', 'implement'), taskId = id.ok ? id.value : '';
     h.bus.emit({ type: 'task.told', taskId, text: 'and make the failing suite green too' });
     const next = await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true }, { ...TASK, taskId }, { v: { passed: false, checks: [RED] }, report: REPORT }, fresh());
-    expect(['retry' in next, asked.wanted.length]).toEqual([true, 1]);
+    expect(['retry' in next, asks()]).toEqual([true, 1]);
   });
 
   it('shows the judge what the user has said to the task', async () => {
