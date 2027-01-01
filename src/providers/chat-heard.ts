@@ -4,12 +4,12 @@ import type { Store } from '../memory/store.js';
 import { timersOn, type TimersFolder } from './timers-said.js';
 import type { OpenedOn, Provider } from './types.js';
 
-/** The chat's reminders (`timers-said.ts`), and its background work as the CLI lists it: stored, so a window that opens
- *  later reads the list as it stands (`workNow`). */
 /** The chat open now in each folder: a session let go for another says its empty list as it closes, which may come
  *  after the new one has said its own. Only the open one speaks; what the one before ran is said over when it opens. */
 const speaking = new Map<string, object>();
 
+/** The chat's reminders (`timers-said.ts`), and its background work as the CLI lists it: stored, so a window that opens
+ *  later reads the list as it stands (`workNow`). */
 export const chatHeard = (provider: Provider, o: TimersFolder, on: OpenedOn, why: string): void => {
   provider.timers?.(timersOn(o, on, why));
   const me = {};

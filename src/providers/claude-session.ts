@@ -351,6 +351,9 @@ export const claudeSessionProvider = (opts: SessionOptions, binary: (inbox: Chan
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
   const work = workHeard();
+  // The CLI's end holds one listener: its background work ends with it, whether or not anyone hears it speak.
+  const ended: { own?: (cause: Error | null) => void } = {};
+  session.ends?.((cause) => { work.over(); ended.own?.(cause); });
   const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, stopping: null, inflight: null, idle: Promise.resolve(), bill: claudeBill({ resumed: typeof opts.on?.resume === 'string', told: opts.told ?? new Set() }), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); work.heard(m); }, reply: () => opts.harness?.reply?.() ?? null, cwd: opts.cwd };
   return {
     id: 'claude-session',
@@ -364,7 +367,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary: (inbox: Chan
     hears: (listener) => { t.hear = listener; }, work: work.listen,
     ...(opts.on === undefined ? {} : { saved: { named: (listener: NonNullable<Turn['named']>) => { t.named = listener; }, /** Failed once it takes no line again: whoever holds it opens another on what it saved. */ kept: () => Promise.resolve(t.poisoned || session.ended?.() === true ? 'failed' as const : 'new' as const) } }),
     owns: (listener) => { session.owns?.(listener); },
-    speaks: (listener) => { const own = spokenTo(listener, () => session.stopsOwn?.() ?? false); session.ends?.(own.gone); session.between?.((m, o) => { t.heard(m); t.bill.hears(m); own.heard(m, o); }); },
+    speaks: (listener) => { const own = spokenTo(listener, () => session.stopsOwn?.() ?? false); ended.own = own.gone; session.between?.((m, o) => { t.heard(m); t.bill.hears(m); own.heard(m, o); }); },
     // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it opened.
     tune: async (effort) => { await tryCatch(() => session.applyFlagSettings({ effortLevel: effort })); },
     close: async () => {
