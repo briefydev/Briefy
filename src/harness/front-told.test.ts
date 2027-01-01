@@ -27,6 +27,12 @@ const chat = (bus: EventBus = createBus()) => {
     moves: (): void => { thread = offlineCandidate().open(); },
   };
 };
+/** A `/kill all` by the chat's own call: each stop said on the bus, and answered `answer`. */
+const killAll = (c: ReturnType<typeof chat>, ids: readonly string[], answer: Result<string, string>) => (callId: string): Promise<Result<string, string>> => {
+  const tasks = { ...noTasks, kill: (taskId: string): Result<string, string> => { c.bus.emit({ type: 'task.failed', taskId, message: 'killed by you with /kill' }); return answer; } };
+  const via = c.told.doing({ bus: c.bus, tasks }, callId, '/kill all');
+  return Promise.resolve(ids.map((id) => via.tasks.kill(id)).at(-1) ?? answer);
+};
 const heard = (r: ToolAnswer): readonly string[] => [...(r.news?.() ?? '').matchAll(/#(\d+) (?:failed|merged)/gu)].map((m) => m[1] ?? '');
 const live = (): AbortSignal => new AbortController().signal;
 
@@ -164,10 +170,7 @@ describe('what a call of the chat’s own did', () => {
   it('is no news where the call stopped the work, and is where the call failed or somebody else did it', async () => {
     const c = chat();
     c.told.turn(live(), { bare: false });
-    const kill = (answer: Result<string, string>) => (callId: string): Promise<Result<string, string>> => {
-      const tasks = { ...noTasks, kill: (taskId: string): Result<string, string> => { c.bus.emit({ type: 'task.failed', taskId, message: 'killed by you with /kill' }); return answer; } };
-      return Promise.resolve(c.told.doing({ bus: c.bus, tasks }, callId, '/kill all').tasks.kill('5'));
-    };
+    const kill = (answer: Result<string, string>): ((callId: string) => Promise<Result<string, string>>) => killAll(c, ['5'], answer);
     await c.call(kill(ok('stopped')));
     await landed();
     expect(c.told.unheard()).toEqual([]);
@@ -184,7 +187,7 @@ describe('what a call of the chat’s own did', () => {
 // Past the six lines kept, what gave way unheard stays named: every piece of work once, on one line, and what named none
 // counted. What the seated session already heard gives way first, and needs no line.
 describe('the news that gives way before a turn reads it', () => {
-  const GAVE = 'news that gave way before it was read: ';
+  const GAVE = 'news that gave way: ';
   const idOf = (line: string): string => /#(\d+)/u.exec(line)?.[1] ?? '';
   const lands = (c: ReturnType<typeof chat>, ids: readonly string[], o: { readonly routine: boolean } = { routine: false }): void => {
     for (const id of ids) c.told.lands({ lines: [`task #${id} ${o.routine ? 'done' : 'held'}`], routine: o.routine, about: id === '' ? [] : [{ taskId: id }] });
@@ -215,6 +218,14 @@ describe('the news that gives way before a turn reads it', () => {
     expect(opened(c)).toEqual(['task #8 held']);
     lands(c, ['9', '10', '11', '12', '13', '14']);
     expect(opened(c)[0]).toBe(`${GAVE}#8 · /report <id> has each`);
+  });
+
+  it('names nothing the chat’s own answered call did', async () => {
+    const c = chat();
+    c.told.turn(live(), { bare: false });
+    await c.call(killAll(c, ['1', '2', '3', '4', '5', '6', '7'], ok('stopped')));
+    await landed();
+    expect(c.told.unheard()).toEqual([]);
   });
 
   it('counts a line that names no work', () => {

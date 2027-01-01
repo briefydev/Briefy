@@ -19,7 +19,7 @@ const BESIDE = '[From Briefy itself, while you work: not part of the answer abov
 type Gone = Digest[number] & { readonly ids: ReadonlySet<string>; readonly unnamed: number };
 const gaveWay = (ids: ReadonlySet<string>, unnamed: number): Gone => {
   const said = [...(ids.size === 0 ? [] : [`${[...ids].map(workLabel).join(', ')} · /report <id> has each`]), ...(unnamed === 0 ? [] : [`${plural(unnamed, 'line')} naming no work`])];
-  return { ids, unnamed, routine: true, told: new WeakSet(), line: said.length === 0 ? '' : `news that gave way before it was read: ${said.join(' · ')}` };
+  return { ids, unnamed, routine: true, told: new WeakSet(), line: said.length === 0 ? '' : `news that gave way: ${said.join(' · ')}` };
 };
 /** Whether a piece of work is what a turn may hear of. */
 type Of = ((id: string) => boolean) | undefined;
@@ -42,7 +42,7 @@ type Told = {
 /** `threadOf`: what stands for a session of the chat's; a new one has been told nothing. `seat`: the one its turn is on.
  *  `brief`: a piece of work's news in brief, by its id (`front-state.ts workInBrief`). */
 export const createTold = (threadOf: (launch?: Launch) => object, seat: () => Launch | undefined, brief: (id: string) => string): Told => {
-  const thread = (): object => threadOf(seat()), spoken = new WeakSet();
+  const thread = (): object => threadOf(seat()), spoken = new WeakSet(), heard = (n: Digest[number], to: object): boolean => n.told.has(to) || n.by?.told.has(to) === true;
   let news: Digest = [], gone = gaveWay(new Set(), 0);
   let turn: Turn | null = null;
   /** The call whose command is speaking on the bus. */
@@ -56,7 +56,7 @@ export const createTold = (threadOf: (launch?: Launch) => object, seat: () => La
   }, []);
   const unheard: Told['unheard'] = (launch, of) => {
     const to = threadOf(launch);
-    return [...(gone.line === '' ? [] : [gone]), ...news].filter((n) => !n.told.has(to) && n.by?.told.has(to) !== true && isOf(n, of));
+    return [...(gone.line === '' ? [] : [gone]), ...news].filter((n) => !heard(n, to) && isOf(n, of));
   };
   const fresh = (at: Turn): Digest => unheard(seat(), at.of).filter((n) => !at.opening.includes(n));
   const beside = (at: Turn): string | undefined => {
@@ -71,7 +71,7 @@ export const createTold = (threadOf: (launch?: Launch) => object, seat: () => La
     answered: (launch) => spoken.has(threadOf(launch)),
     // What gave way unheard stays named beside the news until the seated thread has heard it.
     lands: (said) => {
-      const d = digested(news, said, (n) => n.told.has(thread())), held = gone.told.has(thread()) ? gaveWay(new Set(), 0) : gone;
+      const d = digested(news, said, (n) => heard(n, thread())), held = gone.told.has(thread()) ? gaveWay(new Set(), 0) : gone;
       news = d.kept;
       gone = d.gave.length + d.unnamed === 0 ? held : gaveWay(new Set([...held.ids, ...d.gave]), held.unnamed + d.unnamed);
     },
