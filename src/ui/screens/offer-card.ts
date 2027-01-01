@@ -120,7 +120,10 @@ const decisionRows = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readon
 const chipsRows = (chips: readonly Chip[], o: { readonly width: number; readonly on: boolean; readonly letters: boolean }): readonly Row[] => {
   const said = chips.flatMap((chip, i) => [...(i === 0 ? [] : [p(' '.repeat(GAP))]), c('t2', chip.label), ...(o.letters ? [p(' '), c(o.on ? 'accent' : 't3', chip.key)] : [])]);
   const cells = o.on ? said : [...said, p(' '.repeat(GAP)), c('t4', STEP_ON)];
-  return wrapRuns(cells, roomOf(o.width)).map((line, n) => row('base', [n === 0 && o.on ? c('plan', ON) : lead(), ...line]));
+  // Why the work waits, whole, above moves that ask nothing: where no merge is offered, it is the way on (a conflict of yours).
+  const why = chips.find((chip) => chip.why !== undefined)?.why;
+  const reason = why === undefined ? [] : wrapRuns([c('t3', why)], roomOf(o.width)).map((line) => row('base', [lead(), ...line]));
+  return [...reason, ...wrapRuns(cells, roomOf(o.width)).map((line, n) => row('base', [n === 0 && o.on ? c('plan', ON) : lead(), ...line]))];
 };
 
 /** What a decision is about, part by part — each part's cells, said whole or not at all. */

@@ -107,7 +107,7 @@ export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly 
   // A goal's task lands with its goal, never by itself. Where it lands, on the chip that lands it: `Merge into main?
   // [m]`. Nor is work merged that lands elsewhere — a plan, a review (`board-waits.ts landsElsewhere`, the board's own
   // rule) — or work whose review is still out.
-  if (row.state === 'done') return [...saidWhy(merges(row) ? [{ key: 'm', label: mergeLabel(row), line: `/merge ${id}` }] : carrierChips(row), row.notTaken), ...diff];
+  if (row.state === 'done') return saidWhy([...(merges(row) ? [{ key: 'm', label: mergeLabel(row), line: `/merge ${id}` }] : carrierChips(row)), ...diff], row.notTaken);
   // `state === 'paused'` is the task itself stopped — a restart's rows, and a pause you took — and carries on
   // with the same line as a failed one (the drive's row 3).
   if (row.state === 'failed' || row.state === 'paused') return resumeOf(id, row, diff);
@@ -190,13 +190,11 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
 };
 
 /** The tasks as the chips read them. */
-type OfferTasks = Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy' | 'change' | 'unchanged' | 'origin' | 'conflicted' | 'lastAction'>> & { readonly carrier?: Carrier }>>;
-/** The fix on its way that lands the work, and its conflict: off the whole tree, or as a board row read alone brings them.
- *  The fix is ready to merge only where its own card offers its merge: not with its review out, its own conflict, or no change. */
+type OfferTasks = Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy' | 'change' | 'unchanged' | 'origin' | 'conflicted' | 'lastAction'>> & { readonly carrier?: Carrier | undefined }>>;
+/** The fix on its way that lands the work, kept on the work's own node (`tree-carrier.ts`), and its conflict. */
 export const landingFacts = (tasks: OfferTasks, taskId: string): Pick<OfferInput['tasks'][number], 'carrier' | 'conflicted'> => {
-  const t = tasks[taskId], found = t?.carrier ?? carrierIn(tasks, taskId);
-  const carrier = found === undefined || t?.carrier !== undefined ? found : { id: found.id, done: found.done && waitsOnMerge(offerRow({ tasks }, found.id)) };
-  return { ...(carrier === undefined ? {} : { carrier }), ...(t?.conflicted === true ? { conflicted: true } : {}) };
+  const t = tasks[taskId];
+  return { ...(t?.carrier === undefined ? {} : { carrier: t.carrier }), ...(t?.conflicted === true ? { conflicted: true } : {}) };
 };
 /** What stands between the work and its merge, and why full-auto did not take it. */
 const mergeFacts = (tasks: OfferTasks, taskId: string): Pick<OfferInput['tasks'][number], 'carrier' | 'conflicted' | 'notTaken'> => {

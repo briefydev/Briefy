@@ -50,6 +50,22 @@ const created = (taskId: string, brief: string, mode?: string): Stamped => ev({ 
 const started = (taskId: string): Stamped => ev({ type: 'task.started', taskId, workerId: `w${taskId}`, adapter: 'raw-openai', cwd: '/w', rulesHash: '', cardHash: '', reason: '', light: false });
 const run = (taskId: string, brief: string): readonly Stamped[] => [created(taskId, brief), started(taskId)];
 
+// A row's chips are kept while its own node stands: the fix's moves reach the work's row through the work's node.
+it('moves the work’s row between its fix’s report and its merge as only the fix changes, through the kept board', () => {
+  const base = frameInput();
+  const held = 'not taken — task #3 did not merge — it conflicts with main in README.md · task #10 brings main into it and keeps both sides — /merge 10 lands both once it is checked and reviewed';
+  const work = { ...boardRow(2, 'done'), landsOn: 'main', lastAction: held }, fix = { ...boardRow(9, 'running'), landsOn: 'main', origin: { kind: 'land' as const, ref: '3' } };
+  const filed = [work, fix].reduce((t, row) => reduceTree(t, ev({ type: 'task.row', taskId: row.id, row })), emptyTree());
+  const conflicted = reduceTree(filed, ev({ type: 'merge.conflicted', workId: '3', into: 'main', files: ['README.md'] }));
+  const chipsOf = (tree: typeof filed): readonly string[] | undefined => boardOf({ ...base, live: { ...base.live, tree } }, { focused: false }).rows.find((r) => r.key === '3')?.chips.map((chip) => chip.line);
+  expect(chipsOf(conflicted)).toEqual(['/report 10', '/review 3']);
+  const done = reduceTree(conflicted, ev({ type: 'task.row', taskId: '10', row: { ...fix, state: 'done' } }));
+  expect(chipsOf(done)).toEqual(['/merge 10', '/review 3']);
+  const reviewing = reduceTree(done, ev({ type: 'review.priced', taskId: '10', reviewTaskId: '11', ms: 1, costUsd: 0, tokens: 0 }));
+  expect(chipsOf(reviewing)).toEqual(['/report 10', '/review 3']);
+  expect(reviewing.tasks['3']).not.toBe(done.tasks['3']);
+});
+
 it('keeps the three execution lists on the task row’s last line across later verdicts', () => {
   const f = frameInput();
   const events = [...run('84', 'fix the cli'), ev({ type: 'task.done', taskId: '84', summary: 'cli fixed', confidence: 1, workerId: 'w84' })];

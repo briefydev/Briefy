@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { carrierIn, forTask, guessOf, landingFacts, offerRow, offersOf, type Chip } from './offer.js';
 import { knownIn } from './derive.js';
-import { decisionOf } from './screens/offer-card.js';
+import { decisionOf, offerRows } from './screens/offer-card.js';
+import { textOf } from './paint/model.js';
+import { carriersRestored } from './tree-carrier.js';
 import type { Keyed } from './state.js';
 import type { TaskNode } from './tree.js';
 
@@ -259,7 +261,13 @@ describe('the merge a finished task offers, and why it waits', () => {
     ['8 conflict with no reason read', { 3: task('done', { conflicted: true }) }, ['/merge 3', '/review 3'], undefined],
     ['merged, by hand or not', { 3: task('merged') }, ['/report 3'], undefined],
   ];
-  const offered = (tasks: Readonly<Record<string, Row>>): readonly Chip[] => forTask('3', offerRow({ tasks }, '3'));
+  /** The work's row as the tree keeps it: its fix's carrier settled on its node, as a restore does. */
+  const settled = (tasks: Readonly<Record<string, Row>>): Readonly<Record<string, Row>> => {
+    const kept = { ...tasks };
+    carriersRestored(kept, Object.keys(kept));
+    return kept;
+  };
+  const offered = (tasks: Readonly<Record<string, Row>>): readonly Chip[] => forTask('3', offerRow({ tasks: settled(tasks) }, '3'));
 
   it.each(TABLE)('%s', (_state, tasks, lines, reason) => {
     const chips = offered(tasks);
@@ -276,18 +284,30 @@ describe('the merge a finished task offers, and why it waits', () => {
     }
   });
 
+  it('draws the reason whole above a Diff that asks nothing, where the conflict is yours', () => {
+    const drawn = offerRows(offered({ 3: task('done', { conflicted: true, lastAction: YOURS }) }), { width: 60, peeks: () => null, lines: [], on: null }).map(textOf).join(' ').replace(/\s+/gu, ' ');
+    expect(drawn).toContain(why(YOURS));
+    expect(drawn).toContain('Diff');
+  });
+
   it('puts the keep card’s question on the same rule, with the reason on it', () => {
     const ask = 'Your workbook is ready — saved as a draft: Exports/Drafts/plan.xlsx. Keep it as final?';
     const row = { ...offerRow({ tasks: { 3: task('done', { lastAction: DIRTY }) } }, '3'), ask };
     const keep = offersOf({ reply: 'task #3 is ready', said: '', tasks: [row], selected: '3' }).find((c) => c.line === '/merge 3');
     expect([keep?.label, keep?.why]).toEqual([ask, why(DIRTY)]);
-    const carried = { ...offerRow({ tasks: { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('running') } }, '3'), ask };
+    const carried = { ...offerRow({ tasks: settled({ 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('running') }) }, '3'), ask };
     expect(offersOf({ reply: 'task #3 is ready', said: '', tasks: [carried], selected: '3' }).map((c) => c.line)).not.toContain('/merge 3');
   });
 
-  it('brings the fix and the conflict to a board row read alone', () => {
-    expect(landingFacts({ 3: task('done', { conflicted: true }), 10: fix('done') }, '3')).toEqual({ carrier: { id: '10', done: true }, conflicted: true });
+  it('reads the fix and the conflict off the work’s own node, and finds a fix among board rows only while it can land', () => {
+    expect(landingFacts(settled({ 3: task('done', { conflicted: true }), 10: fix('done') }), '3')).toEqual({ carrier: { id: '10', done: true }, conflicted: true });
+    expect(landingFacts({ 3: task('done', { conflicted: true }), 10: fix('done') }, '3')).toEqual({ conflicted: true });
     expect(carrierIn({ 3: task('done'), 10: fix('merged') }, '3')).toBeUndefined();
+  });
+
+  it('lets the fix still able to land it carry the work, where two were filed', () => {
+    expect(landingFacts(settled({ 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('failed'), 11: fix('done') }), '3').carrier).toEqual({ id: '11', done: true });
+    expect(landingFacts(settled({ 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('running'), 11: fix('done') }), '3').carrier).toEqual({ id: '11', done: true });
   });
 });
 

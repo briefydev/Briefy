@@ -28,6 +28,31 @@ describe('tree reducer', () => {
     expect(done(conflicted(['README.md'])(filedTree('3'))).tasks['3']?.conflicted).toBeUndefined();
   });
 
+  // The work's row is built from its own node, so each move of its fix that changes what lands it changes that node.
+  it('keeps the fix that lands a refused merge on the work’s node through every move of the fix', () => {
+    let seq = 0;
+    const at = (e: object): Stamped => stampedSchema.parse({ ...e, seq: (seq += 1), at: seq, repo: '' });
+    const work: BoardRow = { ...boardRow(2, 'done'), landsOn: 'main' }, fix: BoardRow = { ...boardRow(9, 'running'), landsOn: 'main', origin: { kind: 'land', ref: '3' } };
+    const row = (r: BoardRow) => (t: Tree): Tree => reduceTree(t, at({ type: 'task.row', taskId: r.id, row: r }));
+    const carrierOf = (t: Tree) => t.tasks['3']?.carrier;
+    const going = [work, fix].map(row).reduce((t, step) => step(t), emptyTree());
+    expect(carrierOf(going)).toEqual({ id: '10', done: false });
+    const done = row({ ...fix, state: 'done' })(going);
+    expect(carrierOf(done)).toEqual({ id: '10', done: true });
+    const reviewing = reduceTree(done, at({ type: 'review.priced', taskId: '10', reviewTaskId: '11', ms: 1, costUsd: 0, tokens: 0 }));
+    expect(carrierOf(reviewing)).toEqual({ id: '10', done: false });
+    const ownConflict = reduceTree(done, at({ type: 'task.alert', taskId: '10', kind: 'no-take', detail: 'not taken — task #10 did not merge — it conflicts with main in a.txt · it is yours' }));
+    expect(carrierOf(reduceTree(ownConflict, at({ type: 'merge.conflicted', workId: '10', into: 'main', files: ['a.txt'] })))).toEqual({ id: '10', done: false });
+    expect(carrierOf(row({ ...fix, state: 'paused' })(going))).toEqual({ id: '10', done: false });
+    expect(carrierOf(row({ ...fix, state: 'failed' })(done))).toBeUndefined();
+    expect(carrierOf(row({ ...fix, state: 'merged' })(done))).toBeUndefined();
+    expect(carrierOf(reduceTree(done, at({ type: 'task.dismissed', taskId: '10' })))).toBeUndefined();
+    // Moves that change nothing of what lands the work leave its node as it stood.
+    expect(reduceTree(done, at({ type: 'task.renamed', taskId: '10', name: 'fix' })).tasks['3']).toBe(done.tasks['3']);
+    // A restore settles the same in its one pass; of two fixes, the one still able to land it carries it.
+    expect(restoreTree([work, { ...fix, state: 'failed' }, { ...fix, id: '11', state: 'done' }]).tasks['3']?.carrier).toEqual({ id: '11', done: true });
+  });
+
   it.each([2_000, 20_000])('tracks bounded task changes without enumerating the table at %i rows', (count) => {
     const restored = restoreTree(Array.from({ length: count }, (_, i) => boardRow(i, 'running')));
     let scans = 0;
