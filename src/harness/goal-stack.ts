@@ -10,7 +10,7 @@ import type { Compiled } from '../memory/compile.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Dialled } from './ceiling.js';
 import { goalBase } from './goal-base.js';
-import { awaitsGoalJudgment } from './goal-check.js';
+import { awaitsGoalJudgment, checksAgain } from '../core/goal-recheck.js';
 import { workNamed } from './review-name.js';
 import { waitsOn } from './goal-block.js';
 import { goalShut } from './goal-waits.js';
@@ -87,7 +87,7 @@ export const recheckGoal = (j: Pick<Joining, 'row' | 'reopen' | 'advance'>, goal
   if (g === null) return err(`no goal ${goalId}`);
   if (g.state === 'running') return ok(`${workNamed(goalId, g.line)} is running already — the run under way checks its branch and reports; nothing more started`);
   if (g.state === 'done') return err(`${workNamed(goalId, g.line)} is done — its checks passed; only failed work is checked again`);
-  if (g.state !== 'failed' && !awaitsGoalJudgment(g)) return err(`${workNamed(goalId, g.line)} is ${g.state} — only failed work is checked again`);
+  if (!checksAgain(g)) return err(`${workNamed(goalId, g.line)} is ${g.state} — only failed work is checked again`);
   if (j.reopen() === false) return err('could not save the resumed state');
   j.advance();
   return ok(`${workNamed(goalId, g.line)} checks its branch again — its tasks as they are, nothing new filed; it reports when that is done`);

@@ -5,6 +5,8 @@ import type { ChoiceSource, CommandField, CommandForm } from '../ui/command-form
 import { openRoom } from '../ui/tree.js';
 import { noneOffered, offers } from '../core/task-takes.js';
 import type { Session } from './session.js';
+import { z } from 'zod';
+import { checksAgain } from '../core/goal-recheck.js';
 
 type Listed = Result<readonly CommandChoice[], string>;
 const TASK_SOURCES: ReadonlySet<ChoiceSource> = new Set(['task', 'room', 'queued', 'ready']);
@@ -49,6 +51,16 @@ const cliChoices = async (s: Session): Promise<Listed> => {
   const parsed = roomClisResult.safeParse(result.value);
   return parsed.success ? ok(parsed.data.map((c) => ({ value: c.id, label: c.name ?? c.id, description: cliState(c) }))) : err('The daemon returned an unreadable CLI list.');
 };
+const goalRows = z.array(z.object({ id: z.string(), line: z.string(), state: z.string(), summary: z.string() }));
+/** This project's planned work that `/recheck` runs again (`core/goal-recheck.ts`), as the daemon lists its goals. */
+const goalChoices = async (s: Session): Promise<Listed> => {
+  const result = await s.props.client.call('goals.list');
+  if (!result.ok) return result;
+  const parsed = goalRows.safeParse(result.value);
+  if (!parsed.success) return err('The daemon returned an unreadable list of planned work.');
+  const listed = parsed.data.filter(checksAgain).map((g) => ({ value: g.id, label: `${g.id} · ${g.line}`, description: g.state }));
+  return listed.length === 0 ? err('No planned work here failed, so there is nothing to check again.') : ok(listed);
+};
 export const choicesForField = async (s: Session, field: CommandField, form: CommandForm): Promise<Listed> => {
   if (field.choices !== undefined) return ok(field.choices);
   const source = field.source;
@@ -56,6 +68,7 @@ export const choicesForField = async (s: Session, field: CommandField, form: Com
   const local = localChoices(s, source, form.spec.name);
   if (local !== null) return local;
   if (source === 'cli') return cliChoices(s);
+  if (source === 'goal') return goalChoices(s);
   return remoteChoices(s, source, form);
 };
 /** What a list needs chosen before it can be read. */

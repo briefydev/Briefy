@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LIFECYCLE } from '../core/lifecycle.js';
-import { offers, type TaskFacts } from '../core/task-takes.js';
+import { answerOf, offers, type TaskFacts } from '../core/task-takes.js';
 import { COMMANDS } from '../core/commands.js';
 import { specFor } from '../ui/command-spec.js';
 import { fakeDone } from './completion-fixture.js';
@@ -17,13 +17,6 @@ const SLOTTED = COMMANDS.map((c) => c.name).filter((name) => specFor(name)?.oper
 /** The commands whose pickers the table narrows: some task is not offered. */
 const NARROWED = SLOTTED.filter((command) => FACTS.some((t) => !offers(command, t)));
 
-/** Taken by the daemon and left out of the picker on purpose: still reached by typing the id. */
-const HIDDEN: Readonly<Record<string, readonly string[]>> = {
-  // A typed resume queues finished or running work again (`task-stop.ts resumeTaskRow`); the picker offers what waits.
-  '/resume': ['queued', 'running', 'verifying', 'done', 'merged'],
-  // A bare `/into` only shows where the task lands (`lands-on.ts intoSaid`); naming a branch is what refuses merged work.
-  '/into': ['merged'],
-};
 /** Offered, and refused here only for a fact the client cannot see. */
 const DAEMON_ONLY: Readonly<Record<string, readonly string[]>> = {
   // No worker is running it: `tasks.ts interrupt`, "is not running".
@@ -41,7 +34,7 @@ const NOT_RUN: Readonly<Record<string, string>> = {
   '/merge': 'it needs the branch in git, and one still running after `TAKEN_MS` is answered as taken (`front-actions.ts`)',
   '/pr': 'opening a pull request publishes: it asks a card and the network (`pr-open.ts prTask`)',
 };
-const OFFERS_ALL: ReadonlySet<string> = new Set(['/drop', '/report', '/trace', '/rename', '/review', '/done', '/turns', '/undo', '/again', '/dismiss', '/recheck', '/why']);
+const OFFERS_ALL: ReadonlySet<string> = new Set(['/drop', '/report', '/trace', '/rename', '/review', '/done', '/turns', '/undo', '/again', '/dismiss', '/why']);
 /** The line each command is run with: a whole one, so a bare id's usage line is not read as taken. */
 const lineOf = (command: string, id: string): string => (command === '/tell' ? `/tell ${id} hello` : `${command} ${id}`);
 /** The legal moves to each state from queued (`LIFECYCLE`); done only through its receipt (`fakeDone`). */
@@ -56,14 +49,15 @@ const rowIn = (b: Booted, state: string, brief: string): string => {
   return filed.value;
 };
 
-/** `command` run on a fresh row in `state`, and what differs between the daemon's answer and the picker's offer
+/** `command` run on a fresh row in `state`, and what differs between the daemon's answer and the table's
  *  without a named reason: nothing, or the one line that says so, with the daemon's own words. */
 const unnamed = async (b: Booted, command: string, state: string): Promise<readonly string[]> => {
   const id = rowIn(b, state, `${command} while ${state}`);
   const answer = await b.front.run(lineOf(command, id));
-  const offered = offers(command, { row: state, goal: '', mode: 'implement', branch: BRANCH, room: false });
-  const named = (answer.ok ? HIDDEN : DAEMON_ONLY)[command]?.includes(state) === true;
-  return answer.ok === offered || named ? [] : [`${command} ${state}: ${answer.ok ? 'taken, not offered' : 'refused, offered'} — ${answer.ok ? answer.value.text : answer.error}`];
+  // Offered, or taken though left out (`typed`): the daemon takes it either way.
+  const said = answerOf(command, { row: state, goal: '', mode: 'implement', branch: BRANCH, room: false });
+  const named = !answer.ok && DAEMON_ONLY[command]?.includes(state) === true;
+  return answer.ok === (said !== 'refuses') || named ? [] : [`${command} ${state}: ${answer.ok ? 'taken' : 'refused'}, said ${said} — ${answer.ok ? answer.value.text : answer.error}`];
 };
 
 describe('what a task picker offers, held to what the daemon takes', () => {

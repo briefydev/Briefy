@@ -6,6 +6,7 @@
 // The record is the session's own (`extra.recent`), bumped on every line run — the command it names, every
 // `@path` in it — the way the history is the session's. Nothing is written anywhere: a ranking is a
 // convenience, and one that survived a restart would be a file the daemon does not own (R29).
+import { taskPreview, type PreviewTask } from './task-previews.js';
 import { COMMANDS, requiredArgs } from '../core/commands.js';
 import { unquoted } from '../core/mention.js';
 import type { MenuItem } from './menu.js';
@@ -68,6 +69,8 @@ export type PreviewContext = {
   readonly branch: string;
   /** The branch a task lands on (task row 123), '' where it has not been said. */
   readonly landsOn?: (taskId: string) => string;
+  /** The task as a command's preview reads it (`task-previews.ts`), null where the client holds none. */
+  readonly task: (taskId: string) => PreviewTask | null;
   readonly running: number;
   readonly theme: string;
   readonly motion: boolean;
@@ -82,24 +85,6 @@ const takesTask = (name: string): boolean => {
 
 /** The branch a task lands on, as the preview was told it — '' where it was not. */
 const landsOf = (id: string, x: PreviewContext): string => x.landsOn?.(id) ?? '';
-/** One line of what a command would do **now** — the row you are on, the model that answers, the dial — or
- *  null where the client knows nothing the help does not already say. */
-const ON_TASK: Readonly<Record<string, (id: string, state: string, x: PreviewContext) => string>> = {
-  '/diff': (id) => `Show what #${id} changed on its branch`,
-  '/merge': (id, state, x) => (state === 'done' ? `Merge #${id} into ${landsOf(id, x) || (x.branch === '' ? 'your branch' : x.branch)}` : `#${id} is ${state}. Only finished work can be merged`),
-  '/into': (id, _state, x) => (landsOf(id, x) === '' ? `Choose the branch #${id} merges into` : `#${id} merges into ${landsOf(id, x)}. Name another branch to change it`),
-  '/pr': (id) => `Push #${id}'s branch and open a pull request`,
-  '/report': (id) => `Show the full report on #${id}`,
-  '/drop': (id) => `Throw #${id} away. Its branch, PR and checkout go`,
-  '/remove': (id, state) => (state === 'running' ? `#${id} is running. /kill stops it` : `Remove #${id} from the board, with the work that waits on it`),
-  '/resume': (id, state) => (state === 'failed' ? `Continue #${id} from its last checkpoint` : `#${id} is ${state}`),
-  '/tell': (id, state) => (state === 'running' ? `Send #${id} a message. It reads it at its next checkpoint` : `#${id} is ${state}. It cannot take a message`),
-  '/pause': (id, state) => (state === 'running' ? `Pause #${id} at its next checkpoint` : state === 'queued' ? `Keep #${id} from starting until you /resume it` : `#${id} is ${state}`),
-  '/kill': (id, state) => (state === 'running' ? `Stop #${id} now. Its checkout stays` : `#${id} is ${state}`),
-  '/trace': (id) => `Show the latest events of #${id}`,
-  '/rename': (id) => `Give #${id} a name of your own. Its row, tab and commands use it`,
-  '/review': (id) => `Show what the review of #${id} found. /review ${id} again runs a new one`,
-};
 const ON_STATE: Readonly<Record<string, (x: PreviewContext) => string | null>> = {
   '/model': (x) => (x.model === '' ? null : `Chat model: ${x.model}. Pick another, or one per role`),
   '/mode': (x) => `Mode: ${x.profile}`,
@@ -111,9 +96,9 @@ const ON_STATE: Readonly<Record<string, (x: PreviewContext) => string | null>> =
 };
 
 export const previewOf = (name: string, x: PreviewContext): string | null => {
-  const onTask = ON_TASK[name];
-  if (onTask !== undefined && x.selected !== null) return onTask(x.selected.taskId, x.selected.state, x);
-  return ON_STATE[name]?.(x) ?? null;
+  const id = x.selected?.taskId ?? '', task = id === '' ? null : x.task(id);
+  const onTask = task === null ? null : taskPreview(name, id, task, { on: landsOf(id, x), checkout: x.branch });
+  return onTask ?? ON_STATE[name]?.(x) ?? null;
 };
 
 export type MenuRank = { readonly recent: Recent; readonly now: number; readonly preview: PreviewContext };

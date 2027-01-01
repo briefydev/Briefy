@@ -1,6 +1,8 @@
 // Three readings of the client's state the frame is built from, as pure functions of it (R7): the tree and its
 // clock as every screen reads them, the action bar's whole line, and the goal in flight's estimate against
 // its spend. Split from `session.ts` at the 300-line cap (R6); that file owns the state, this reads it.
+import type { PreviewTask } from '../ui/task-previews.js';
+import { WORK_ENDED } from '../core/task-takes.js';
 import { basename } from 'node:path';
 import { atBreakpoint, barSubject, holdingKeys } from '../ui/breakpoint.js';
 import { cardAsks, cardHere } from '../ui/card-home.js';
@@ -70,12 +72,21 @@ export const completeOf = (st: State, rows: readonly { readonly taskId: string; 
   return completion({ recent: st.extra.recent, now: st.now, selected, ...own, preview: previewOf(st) });
 };
 
+/** A task as its preview reads it, with the review task still reading it as `harness/findings.ts runningReview` finds it. */
+const previewTask = (tree: State['tree'], taskId: string): PreviewTask | null => {
+  const t = tree.tasks[taskId];
+  if (t === undefined) return null;
+  const reviewer = Object.values(tree.tasks).find((r) => r.reviewOf === taskId && r.mode === 'review' && !WORK_ENDED.has(r.row));
+  return { row: t.row, goal: t.goal, mode: t.mode, branch: t.branch, room: t.room, reviewing: reviewer?.taskId ?? '', reviewed: t.review?.state === 'reviewed' };
+};
+
 /** The state a command's preview names: the model that answers, the dial, the branch, how many are working. */
 const previewOf = (st: State): Omit<PreviewContext, 'selected'> => ({
   model: modelOf(st),
   profile: st.ui.profile,
   branch: st.extra.repos.find((r) => r.repo === st.attached.folder)?.branch ?? '',
   landsOn: (taskId) => st.tree.tasks[taskId]?.landsOn ?? '',
+  task: (taskId) => previewTask(st.tree, taskId),
   running: workingWorkers(st.tree).length,
   theme: st.theme,
   motion: st.ui.motion,

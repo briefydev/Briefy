@@ -18,7 +18,7 @@ export const stamper = (): ((o: Record<string, unknown>) => Stamped) => {
 export const LOOK = { look: { depth: 'truecolor' as const, theme: 'clay' as const } };
 
 /** Nothing used, touched or selected: what `/` and `@` rank by in a test that is not about the ranking. */
-export const EMPTY_COMPLETE: Complete = { recent: {}, now: 0, touched: [], preview: { selected: null, model: '', profile: '', branch: '', running: 0, theme: '', motion: true, details: false } };
+export const EMPTY_COMPLETE: Complete = { recent: {}, now: 0, touched: [], preview: { selected: null, model: '', profile: '', branch: '', running: 0, theme: '', motion: true, details: false, task: () => null } };
 
 /** The live tail painted, as the conversation's tests read it; the product lays its rows under the transcript's. */
 export const tailLines = (i: ConversationInput): readonly Line[] => tailRows(i).map((r) => paintRow(r, i.look));
