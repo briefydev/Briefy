@@ -1,5 +1,6 @@
 // The wording every surface shares. Small on purpose: a rule about English, not about a screen.
 import { localTryAgain } from './time.js';
+import { REVIEW } from './budgets.js';
 
 /** The lines of a text that say something. A blank row is not a line anyone reads, and two surfaces that count
  *  lines — what a repo's git output amounts to, what a reply costs the reader — must not disagree about it. */
@@ -347,7 +348,11 @@ export const unaskedSaid = (findings: readonly Marked[], taskId: string): string
   const more = changed.length > UNASKED_SHOWN ? ` · ${String(changed.length - UNASKED_SHOWN)} more — /report ${taskId} shows them all` : '';
   return changed.length === 0 ? '' : `changes behaviour nobody asked for: ${each.join(' · ')}${more}`;
 };
-/** The rest of a verdict's findings, counted: a note said whole above is not counted again. */
-export const notesLeft = (findings: readonly Marked[], blocking: number): number => findings.length - blocking - changesUnasked(findings).filter((f) => f.severity === 'nit').length;
+/** The rest of a verdict's findings, counted from its whole count: a note said whole above is not counted again. An
+ *  event stored without `found` whose list is full gives only a floor, said as one. '' for none. */
+export const notesSaid = (e: { readonly findings: readonly Marked[]; readonly found?: number | undefined }, blocking: number): string => {
+  const floor = e.found === undefined && e.findings.length >= REVIEW.findingsShown, left = (e.found ?? e.findings.length) - blocking - changesUnasked(e.findings).filter((f) => f.severity === 'nit').length;
+  return left <= 0 ? '' : ` · ${floor ? 'at least ' : ''}${plural(left, 'note')}`;
+};
 /** …on a take, with the one way back that holds today: `^Z`, while the merge is the newest thing done. */
 export const unaskedTaken = (findings: readonly Marked[], taskId: string): string => { const said = unaskedSaid(findings, taskId); return said === '' ? '' : `${said} · ^Z takes the merge back while it is the newest thing done`; };

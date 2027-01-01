@@ -1,9 +1,9 @@
 // Two CLIs on one prompt: `/room race <cli> <cli> <prompt>` opens a room for each from the same commit, each started on
 // your prompt on its own command line — never typed in. As each turn ends, its work goes through `/done` like any room's.
-// When both have a verdict, the evidence picks one: a room stopped at its checks is out, then the fewest blocking findings,
-// then the fewest of any kind, then the more tested, then the quicker, then the smaller change; speed comes late because it
-// says nothing about the work. Only the winner's ready card is shown; the other room says why it lost and stays yours. A
-// race lives while the daemon does: a restart leaves both rooms, each yours to `/done`.
+// When both have a verdict, the evidence picks one: a room stopped at its checks is out, then one whose review did not
+// come whole, then the fewest blocking findings, then the fewest of any kind, then the more tested, then the quicker,
+// then the smaller change; speed comes late because it says nothing about the work. Only the winner's ready card is
+// shown; the other room says why it lost and stays yours. A race lives while the daemon does: a restart leaves both rooms, each yours to `/done`.
 //
 // **Two results to look at, and you pick** (`kept-shown.ts pickCard`). Where every room passed its checks and each made a
 // file Briefy drew a sheet of, one card shows each and your answer is the winner. Nobody answering leaves it to the
@@ -13,11 +13,10 @@ import { err, ok, type Result } from '../core/result.js';
 import type { AsPerson } from '../memory/work-origin.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import type { Checked } from './room-done.js';
+import { knownBlocking, type Checked } from './room-done.js';
 import type { Verdict } from './room-verdict.js';
 import { pickCard } from './kept-shown.js';
 import { madeFrom, madeLooks, type MadeFile } from '../core/made.js';
-import { blockingIn } from './severity.js';
 
 const RACERS = 2;
 const MS_PER_S = 1000;
@@ -30,7 +29,7 @@ type Entry = { readonly taskId: string; readonly cli: string; readonly since: nu
 const looksOf = (e: Pick<Entry, 'verdict'>): readonly MadeFile[] => (e.verdict === null || 'failed' in e.verdict ? [] : madeLooks(madeFrom(e.verdict.checked)));
 
 /** A verdict with the numbers a race compares. */
-type Standing = { readonly taskId: string; readonly passed: boolean; readonly blocking: number; readonly found: number; readonly tested: number; readonly ms: number; readonly lines: number };
+type Standing = { readonly taskId: string; readonly passed: boolean; /** Why what blocks it is not known, or '' */ readonly unknown: string; readonly blocking: number; readonly found: number; readonly tested: number; readonly ms: number; readonly lines: number };
 
 const linesOf = (changed: Checked['changed']): number => changed.reduce((n, f) => n + f.added + f.removed, 0);
 /** A test file by the names the field gives them: `*.test.*`, `*.spec.*`, `*_test.*`, or under a tests folder. */
@@ -39,18 +38,18 @@ const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec)\/|[._-](?:test|spec)\.[a-z]
 const standingOf = (e: Entry): Standing => {
   const v = e.verdict;
   const ms = e.sent - e.since;
-  if (v === null || 'failed' in v) return { taskId: e.taskId, passed: false, blocking: 0, found: 0, tested: 0, ms, lines: 0 };
-  const findings = 'none' in v.read ? [] : v.read.findings;
-  const tested = linesOf(v.checked.changed.filter((f) => TEST_FILE.test(f.file)));
-  return { taskId: e.taskId, passed: true, blocking: blockingIn(findings).length, found: findings.length, tested, ms, lines: linesOf(v.checked.changed) };
+  if (v === null || 'failed' in v) return { taskId: e.taskId, passed: false, unknown: '', blocking: 0, found: 0, tested: 0, ms, lines: 0 };
+  const known = knownBlocking(v.read), tested = linesOf(v.checked.changed.filter((f) => TEST_FILE.test(f.file)));
+  return { taskId: e.taskId, passed: true, unknown: 'unknown' in known ? known.unknown : '', blocking: 'count' in known ? known.count : 0, found: 'none' in v.read ? 0 : (v.read.found ?? v.read.findings.length), tested, ms, lines: linesOf(v.checked.changed) };
 };
 
-/** Better first: passed, then fewer blocking, then fewer found, then more tested, then quicker, then smaller. */
-const better = (a: Standing, b: Standing): number => Number(b.passed) - Number(a.passed) || a.blocking - b.blocking || a.found - b.found || b.tested - a.tested || a.ms - b.ms || a.lines - b.lines;
+/** Better first: passed, then what blocks it known, then fewer blocking, then fewer found, then more tested, then quicker, then smaller. */
+const better = (a: Standing, b: Standing): number => Number(b.passed) - Number(a.passed) || Number(a.unknown !== '') - Number(b.unknown !== '') || a.blocking - b.blocking || a.found - b.found || b.tested - a.tested || a.ms - b.ms || a.lines - b.lines;
 
 /** Why `winner` beat `loser`, in the first measure that told them apart. */
 const whyWon = (winner: Standing, loser: Standing): string => {
   if (!loser.passed) return 'its checks passed and the other’s did not';
+  if (loser.unknown !== '' && winner.unknown === '') return `its review was read whole and the other’s was not: ${loser.unknown}`;
   if (winner.blocking !== loser.blocking) return `fewer blocking findings (${String(winner.blocking)} vs ${String(loser.blocking)})`;
   if (winner.found !== loser.found) return `fewer review notes (${String(winner.found)} vs ${String(loser.found)})`;
   if (winner.tested !== loser.tested) return `more tested (${String(winner.tested)} vs ${String(loser.tested)} lines of tests)`;

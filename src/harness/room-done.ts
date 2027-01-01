@@ -26,11 +26,10 @@ import { creditedWhereTaken } from './credit.js';
 import type { Asker } from './ask.js';
 import { prTask } from './pr-open.js';
 import { git as inRepo, mergeTask } from './results.js';
-import { roundClosed, takesItself } from './room-study.js';
-import { blockingIn } from './severity.js';
+import { roundClosed, takesItself } from './room-study.js'; import { blockingIn } from './severity.js';
 import { couldNotRead } from './reviewed.js';
 import { verifyWorktree, type Check } from './verify.js';
-import { plural, unmarked } from '../core/words.js';
+import { plural, unmarked } from '../core/words.js'; import { REVIEW } from '../core/budgets.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { landsWord } from './lands-on.js';
 import { remotesOf } from '../workers/repo-origin.js';
@@ -48,11 +47,15 @@ const LINE_CHARS = 100;
 /** `own`: what the checks the room's own `.briefy.json` added said, apart from `checks` (`verify.ts Verification.own`). */
 export type Checked = { readonly completion?: CompletionRef; readonly passed: boolean; readonly checks: readonly Check[]; readonly own?: readonly Check[]; readonly report: Report; readonly changed: readonly Changed[] };
 
-/** A finding as the review's event carries it. */
-type Found = Pick<Finding, 'path' | 'line' | 'claim'> & { readonly severity: string };
+/** A finding as the review's event carries it. */ type Found = Pick<Finding, 'path' | 'line' | 'claim'> & { readonly severity: string };
 
-/** What another model found, or why nobody read it. */
-export type Read = { readonly by: string; readonly findings: readonly Found[]; readonly unread?: string | undefined } | { readonly none: string };
+/** What another model found, with the verdict's own counts (`findings` may show fewer), or why nobody read it: `wanted`, a review wanted that did not come whole. */
+export type Read = { readonly by: string; readonly findings: readonly Found[]; readonly blocking: number; readonly found?: number | undefined; readonly unread?: string | undefined } | { readonly none: string; readonly wanted: boolean };
+/** What is known to block: a whole count, or not known and why — never 0 for not known. */ export type Known = { readonly count: number } | { readonly unknown: string };
+/** The ready card's word for it, and what it says when it takes the work by itself. */ const knownSaid = (k: Known): string => ('unknown' in k ? `not known to be clean: ${k.unknown}` : k.count === 0 ? 'nothing blocks' : `${String(k.count)} blocking`);
+const takenSaid = (r: Read, lines: number): string => `${'none' in r ? `checks passed · review: none — ${r.none} · small` : 'clean and small'} (${String(lines)} lines) — taking it by itself, as you granted`;
+export const knownBlocking = (r: Read): Known => ('none' in r ? (r.wanted ? { unknown: r.none } : { count: 0 }) : r.unread === undefined ? { count: r.blocking } : { unknown: couldNotRead(r.unread) });
+/** How many the review noted, said as a floor where the count is not on its event. */ const notedSaid = (r: Extract<Read, { readonly by: string }>): string => r.found === undefined && r.findings.length >= REVIEW.findingsShown ? `${String(r.findings.length)} or more` : String(r.found ?? r.findings.length);
 
 /** The card's three answers: the work into the branch it lands on, out as a pull request, or back to the room. */
 export const TAKE = 'take it';
@@ -182,12 +185,11 @@ const checkLine = (c: Check): string => `${CHECK_MARK[checkStatus(c)]} ${c.name}
 /** The review, as the card says it: what blocks first, each with where it is. */
 const readLines = (r: Read): readonly string[] => {
   if ('none' in r) return [`review: none — ${r.none}`];
-  const blocking = blockingIn(r.findings);
   const unread = r.unread === undefined ? [] : [couldNotRead(r.unread)];
-  if (blocking.length === 0) return unread.length > 0 ? unread : [`review by ${shortOfIdentity(r.by)}: nothing blocks (${String(r.findings.length)} noted)`];
-  const named = blocking.slice(0, NAMED_BLOCKERS).map((f) => `  ✗ ${claimAt({ ...f, claim: oneLine(f.claim) })}`);
-  const more = blocking.length > NAMED_BLOCKERS ? [`  …and ${String(blocking.length - NAMED_BLOCKERS)} more — /review <task> reads them all`] : [];
-  return [...unread, `review by ${shortOfIdentity(r.by)}: ${String(blocking.length)} blocking`, ...named, ...more];
+  if (r.blocking === 0) return unread.length > 0 ? unread : [`review by ${shortOfIdentity(r.by)}: nothing blocks (${notedSaid(r)} noted)`];
+  const named = blockingIn(r.findings).slice(0, NAMED_BLOCKERS).map((f) => `  ✗ ${claimAt({ ...f, claim: oneLine(f.claim) })}`);
+  const more = r.blocking > named.length ? [`  …and ${String(r.blocking - named.length)} more — /review <task> reads them all`] : [];
+  return [...unread, `review by ${shortOfIdentity(r.by)}: ${String(r.blocking)} blocking`, ...named, ...more];
 };
 
 /** The ready card: what the room's CLI claimed, beside what was verified. */
@@ -232,9 +234,7 @@ export const roomDone = async (d: DoneDeps, l: Leased, row: TaskRow, o: { readon
 /** The card, and what its answer does: the work taken into your branch — the room closes with it — out as a pull
  *  request, or left where it is, the room yours again. `v.off`: of who asked for `/done`; cut off, nothing is taken without the card. `close` lets the room go once its work has landed. */
 export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked: Checked; readonly read: Read } & Readonly<Asked>, close: () => Promise<void>): Promise<void> => {
-  const { checked: c, read: r } = v, by: Asked = {};
-  const blocking = 'none' in r ? 0 : blockingIn(r.findings).length;
-  const lines = c.changed.reduce((n, f) => n + f.added + f.removed, 0);
+  const { checked: c, read: r } = v, by: Asked = {}, known = knownBlocking(r), clean = 'count' in known && known.count === 0, lines = c.changed.reduce((n, f) => n + f.added + f.removed, 0);
   /** The round is recorded as its work lands; the offer it may earn waits on its own card, never holding the room. */
   const closed = (round: { readonly clean: boolean; readonly auto: boolean }): void => {
     void roundClosed(d, { taskId: row.id, lines, ...round });
@@ -245,17 +245,17 @@ export const roomReady = async (d: DoneDeps, row: TaskRow, v: { readonly checked
     // **A take that did not land is news**: on this row alone, under a card that had said "taken into your branch", the
     // chat, the board and the user would all hear that the work landed. Said as every hold is.
     if (!merged.ok) d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'no-take', detail: `not taken — ${merged.error}` });
-    closed({ clean: merged.ok && blocking === 0, auto: how === 'itself' });
+    closed({ clean: merged.ok && clean, auto: how === 'itself' });
     if (merged.ok) await close();
   };
   // Earned (`room-study.ts`): a small clean change is taken with nobody asked, and says so on its row.
-  if (takesItself({ ...d, off: v.off }, blocking, lines)) {
-    d.say(row.id, `clean and small (${String(lines)} lines) — taking it by itself, as you granted`);
+  if (clean && takesItself({ ...d, off: v.off }, 0, lines)) {
+    d.say(row.id, takenSaid(r, lines));
     await take('itself');
     return;
   }
   const origin = (await remotesOf(d.repo)).includes('origin');
-  d.say(row.id, `ready — ${blocking === 0 ? 'nothing blocks' : `${String(blocking)} blocking`} · /merge ${row.id} lands it on ${landsWord(row.landsOn)}${origin ? `, /pr ${row.id} opens a PR` : ''}`);
+  d.say(row.id, `ready — ${knownSaid(known)} · /merge ${row.id} lands it on ${landsWord(row.landsOn)}${origin ? `, /pr ${row.id} opens a PR` : ''}`);
   // What an answer makes true, said once it is taken — so never a merge or a push before it ran (task row 102): the card
   // said "taken into your branch" while the merge it started conflicted and was undone. Their ends are said after them.
   const answer = await d.asker.ask(readyText(row, c, r), [TAKE, ...(origin ? [PUBLISH] : []), BACK], { taskId: row.id, answeredOff: (off) => { by.off = off; }, outcomes: { [TAKE]: `taking it into ${landsWord(row.landsOn)} — said here once it lands`, [PUBLISH]: 'pushing it and opening a pull request — said here once it is up', [BACK]: 'the agent is yours again' } });

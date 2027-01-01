@@ -8,11 +8,15 @@ import { emptyReport } from '../workers/report.js';
 import { createRoomRace, judgeRace } from './room-race.js';
 import { deckKept } from './task-fixture.js';
 
-const at = (taskId: string, o: { readonly passed?: boolean; readonly blocking?: number; readonly found?: number; readonly tested?: number; readonly ms?: number; readonly lines?: number } = {}): Parameters<typeof judgeRace>[0][number] => ({ taskId, passed: o.passed ?? true, blocking: o.blocking ?? 0, found: o.found ?? 0, tested: o.tested ?? 0, ms: o.ms ?? 1000, lines: o.lines ?? 10 });
+const at = (taskId: string, o: { readonly passed?: boolean; readonly unknown?: string; readonly blocking?: number; readonly found?: number; readonly tested?: number; readonly ms?: number; readonly lines?: number } = {}): Parameters<typeof judgeRace>[0][number] => ({ taskId, passed: o.passed ?? true, unknown: o.unknown ?? '', blocking: o.blocking ?? 0, found: o.found ?? 0, tested: o.tested ?? 0, ms: o.ms ?? 1000, lines: o.lines ?? 10 });
 
 describe('judging a race', () => {
   it('puts a room stopped at its checks out, whatever else it did better', () => {
     expect(judgeRace([at('1', { passed: false, ms: 1 }), at('2', { ms: 9000, blocking: 3 })])).toEqual({ winner: '2', lost: new Map([['1', 'its checks passed and the other’s did not']]) });
+  });
+
+  it('never lets a room whose review did not come whole beat one that was read, and says why it lost', () => {
+    expect(judgeRace([at('1', { unknown: 'the review did not finish: it stopped', ms: 1 }), at('2', { blocking: 2, ms: 9000 })])).toEqual({ winner: '2', lost: new Map([['1', 'its review was read whole and the other’s was not: the review did not finish: it stopped']]) });
   });
 
   it('then the fewest blocking findings, then the fewest notes, then the more tested, then the quicker, then the smaller', () => {
@@ -96,8 +100,19 @@ describe('a race of two results to look at', () => {
   /** A room's verdict: its checks passed, another model read it and found `found` notes, and its `deck` check kept `kept`. */
   const passed = (kept: readonly KeptFile[], found = 0, severity = 'nit'): Parameters<ReturnType<typeof createRoomRace>['judged']>[1] => ({
     checked: { passed: true, checks: [{ name: 'deck', ok: true, evidence: 'built', kept }], report: emptyReport(), changed: [{ file: 'deck/deck.html', added: 4, removed: 1 }] },
-    read: { by: 'another model', findings: Array.from({ length: found }, (_, i) => ({ path: 'deck/deck.html', line: i + 1, claim: 'a note', severity })) },
+    read: { by: 'another model', findings: Array.from({ length: found }, (_, i) => ({ path: 'deck/deck.html', line: i + 1, claim: 'a note', severity })), blocking: severity === 'nit' ? 0 : found, found },
   });
+  // The count is the verdict's own, not the length of the list its event shows.
+  it('judges notes by the whole count: twenty lose to twelve though each event shows twelve', async () => {
+    const r = await raced();
+    const shown = (found: number): Parameters<ReturnType<typeof createRoomRace>['judged']>[1] => ({ ...passed([]), read: { by: 'another model', findings: Array.from({ length: 12 }, (_, i) => ({ path: 'a.ts', line: i + 1, claim: 'a note', severity: 'nit' })), blocking: 0, found } });
+    r.race.judged('1', shown(20));
+    r.race.judged('2', shown(12));
+    await r.settled();
+    expect([r.carded, r.said[0]]).toEqual([['2'], '#1 race rr1: lost to #2 — fewer review notes (12 vs 20); the agent stays yours']);
+    r.race.close();
+  });
+
   /** Both rooms judged: the first with two notes of `severity` and seven pages, the second clean with six. */
   const judgedBoth = async (r: Awaited<ReturnType<typeof raced>>, severity?: string): Promise<void> => {
     r.race.judged('1', passed([deckKept('ab', 7)], 2, severity));

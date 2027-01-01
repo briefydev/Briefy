@@ -1214,6 +1214,31 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(filed[0]?.effect).toBe('round_money(2.675): 2.67 before, 2.68 after\\u{7} [secret hidden]');
   });
 
+  // The event shows at most `findingsShown`: what blocks first, a change nobody asked for kept in view, and the whole count beside.
+  it.each([
+    ['a must-fix after twelve notes', 12, 1],
+    ['thirteen must-fix and a change nobody asked for', 0, 13],
+  ] as const)('carries %s with its whole count, what blocks first', async (_, notes, blocking) => {
+    const found = [
+      ...Array.from({ length: notes }, (_n, i) => ({ path: 'README.md', line: i + 1, severity: 'nit', claim: `note ${String(i + 1)}` })),
+      ...Array.from({ length: blocking }, (_n, i) => ({ path: 'src/a.ts', line: i + 1, severity: 'blocker', claim: `must-fix ${String(i + 1)}`, check: CHECK })),
+      { path: 'src/b.ts', line: 3, severity: 'nit', claim: 'rounds differently', unasked: 'changes-behaviour', effect: 'round(2.5): 2 before, 3 after' },
+    ];
+    const { said } = await verdictOn(found);
+    const e = said?.type === 'task.reviewed' ? said : null;
+    expect([e?.found, e?.blocking, e?.findings.length, e?.findings[0]?.severity]).toEqual([notes + blocking + 1, blocking, REVIEW.findingsShown, 'blocker']);
+    expect(e?.findings.some((f) => f.unasked === 'changes-behaviour')).toBe(true);
+  });
+
+  // Every surface counts notes from the verdict's whole count: the row, and the verdict a card folds beside a change nobody asked for.
+  it('counts notes from the whole count, with the change nobody asked for or without it, and as a floor on an older event', () => {
+    const notes = Array.from({ length: 11 }, (_, i) => ({ path: 'a.ts', line: i + 1, severity: 'nit', claim: `note ${String(i + 1)}` }));
+    const unasked = { path: 'b.ts', line: 1, severity: 'nit', claim: 'rounds differently', unasked: 'changes-behaviour' as const, effect: 'round(2.5): 2 before, 3 after' };
+    const e = { taskId: '7', blocking: 0, blockers: 0, fixTaskId: '', findings: [unasked, ...notes], found: 20 };
+    expect([verdictSaid(e).endsWith(' · 19 notes'), verdictSaid(e, { unasked: false })]).toEqual([true, 'no blockers · 19 notes']);
+    expect(verdictSaid({ ...e, found: undefined }, { unasked: false })).toBe('no blockers · at least 11 notes');
+  });
+
   it('a blocker reaches one fix task answering to the task itself, and that fix is never reviewed again', async () => {
     ranChecks('passed');
     const { h, id, started, review } = await reviewedOn(replying(JSON.stringify({ findings: [{ path: 'README.md', line: 2, severity: 'blocker', claim: 'the line is misspelled', check: CHECK }] })));

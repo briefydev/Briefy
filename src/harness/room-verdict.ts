@@ -8,7 +8,7 @@ import type { Leased } from '../workers/pool.js';
 import type { RoomState } from '../workers/room-signals.js'; import type { Asked, Off } from '../core/cut-off.js';
 import { roomDone, roomReady, type Checked, type DoneDeps, type Read } from './room-done.js';
 import { findingsOf, reviewerOf, reviewStands } from './findings.js';
-import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
+import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js'; import { blockingIn, blockingOf } from './severity.js';
 
 /** What a verdict needs of a room: its lease, whether it is open and at rest, what its CLI last claimed, and its
  *  checked `/done` that waits on the review. */
@@ -31,6 +31,7 @@ const unread = (why: Unread | Unknown, brief: string): string => {
   if (why === 'waived') return `${notReviewed(brief)} — /review <task> again buys one`;
   return why === 'off' ? 'the review dial is off — /review on turns it on' : NOTHING_TO_READ[why];
 };
+/** Whether a review was wanted and did not come whole, by why none came: the rest are decisions that none was needed. */ const WANTED: Readonly<Record<Unread, boolean>> = { waived: false, off: false, unchanged: false, quiet: false, kind: false, unread: true };
 const RETURN = '^A a';
 
 export type VerdictDeps = {
@@ -60,7 +61,7 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
   /** A review that still covers this commit is not made again, so its verdict is the card's. */
   const standing = async (id: string): Promise<void> => {
     const row = o.rowOf(id);
-    if (row !== undefined && (await reviewStands(o.d.store, o.d.repo, row))) carded(id, { by: reviewerOf(o.d.store, id), findings: findingsOf(o.d.store, id) });
+    if (row !== undefined && (await reviewStands(o.d.store, o.d.repo, row))) carded(id, ((findings) => ({ by: reviewerOf(o.d.store, id), findings, blocking: blockingIn(findings).length, found: findings.length }))(findingsOf(o.d.store, id)));
   };
   /** The room `/done` names: the one given, or the one open. */
   const named = (taskId: string): string => (taskId !== '' || o.rooms.size !== 1 ? taskId : ([...o.rooms.keys()][0] ?? ''));
@@ -86,9 +87,9 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
   // The review of a room's `/done` lands as it does for any task's — a verdict, a review that could not finish, or
   // no review at all — and a room answers each with its card, never a fix of Briefy's.
   const close = o.bus.subscribe((e) => {
-    if (e.type === 'task.reviewed') carded(e.taskId, { by: e.adapter, findings: e.findings, unread: e.unread });
-    else if (e.type === 'task.unreviewed') carded(e.taskId, { none: unread(e.why, o.rowOf(e.taskId)?.brief ?? '') });
-    else if (e.type === 'task.failed') carded(o.rowOf(e.taskId)?.reviewOf ?? '', { none: `the review did not finish: ${e.message}` });
+    if (e.type === 'task.reviewed') carded(e.taskId, { by: e.adapter, findings: e.findings, blocking: blockingOf(e), found: e.found, unread: e.unread });
+    else if (e.type === 'task.unreviewed') carded(e.taskId, { none: unread(e.why, o.rowOf(e.taskId)?.brief ?? ''), wanted: isUnknown(e.why) || WANTED[e.why] });
+    else if (e.type === 'task.failed') carded(o.rowOf(e.taskId)?.reviewOf ?? '', { none: `the review did not finish: ${e.message}`, wanted: true });
   });
   return { done, card, close };
 };
