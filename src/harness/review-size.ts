@@ -17,7 +17,7 @@ import { diffRead, reviewChanges, type DiffRead } from './branch-diff.js';
 import { blockingIn, standingRow } from './severity.js';
 import { findingsOf, reviewOnRecord, runningReview } from './findings.js';
 import { madeDepthSaid } from '../core/made.js';
-import { madeOf } from './made-of.js';
+import { madeOf } from '../memory/made-of.js';
 import { filedEvent } from '../memory/task-filing.js';
 import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';

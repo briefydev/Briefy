@@ -5,10 +5,10 @@ import { createBus } from '../core/events.js';
 import { isObject } from '../core/schema.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { until } from '../workers/fixture.js';
-import { offlineFront } from './fixture.js';
-import { handlersFor } from './handlers.js';
-import { startRelayDial } from './relay-dial.js';
-import { commandMemory, localRelay, TEST_TOKENS } from './relay-fixture.js';
+import { offlineFront } from '../harness/fixture.js';
+import { handlersFor } from '../harness/handlers.js';
+import { startRelayDial } from '../harness/relay-dial.js';
+import { commandMemory, localRelay, TEST_TOKENS } from '../harness/relay-fixture.js';
 
 const DIALED_MS = 5_000;
 

@@ -17,7 +17,7 @@ import { seal, sealContext, unseal } from '../core/seal.js';
 import { took } from '../ui/paint/units.js';
 import { neverBegan } from './front-lane.js';
 import { ANSWERED_WHOLE, phoneLine, phoneWords } from '../core/phone-words.js';
-import { relayReached } from './relay-reach.js';
+import { relayReached } from '../clients/relay-reach.js';
 
 export type DialInput = {
   readonly url: string;

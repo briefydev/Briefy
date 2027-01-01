@@ -2,7 +2,7 @@
 // daemon owns the socket and the routing; this file owns the answers.
 import { nativePickerNotice } from '../providers/logins.js'; import { withTaskRows } from '../providers/task-rows.js';
 import { whyOf } from './why.js'; import { callCut, type Off } from '../core/cut-off.js';
-import { relayReach } from './relay-reach.js';
+import { relayReach } from '../clients/relay-reach.js';
 import { DECLARATION, declaredChecks, declaredPolicy } from './checks.js';
 import { grantState } from '../memory/grants.js';
 import { basename, join } from 'node:path';

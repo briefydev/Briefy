@@ -17,7 +17,7 @@ import { fakeDone } from './completion-fixture.js';
 import { freshStore, tasksSeenAs } from './fixture.js';
 import { keepTrimming, trimKept } from './kept-retention.js';
 import { keeping, stillKept } from './kept.js';
-import { madeOf } from './made-of.js';
+import { madeOf } from '../memory/made-of.js';
 import { keptBy, keptInStore } from './task-fixture.js';
 import type { Check } from './verify.js';
 

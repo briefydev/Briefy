@@ -7,7 +7,7 @@
 // (`review-session.ts verifiedTests`), so a review filed after a restart still has them; its words are the record's too.
 import { dirname, resolve, sep } from 'node:path';
 import { looksSaid, madeForReview, madeLooks, type MadeFile } from '../core/made.js';
-import { madeOf } from './made-of.js';
+import { madeOf } from '../memory/made-of.js';
 import { paths } from '../core/paths.js';
 import { taskIn, type Store } from '../memory/store.js';
 

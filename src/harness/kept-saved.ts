@@ -18,7 +18,7 @@ import type { EventBus, KeptFile } from '../core/events.js';
 import { CARRIED_UNCHECKED, carriedSave, checkedAt, CHECKS_RED, isSaved, keptAny, keptOf, keptOnce, landedDraft, madeTail, namesMade, NO_CHECKED_COMMIT, NOT_CHECKED, NOT_CHECKED_ALONE, type Saved } from '../core/made.js';
 import { fixIdsOf } from '../core/fixes.js';
 import { git } from '../core/git-output.js';
-import { madeOf } from './made-of.js';
+import { madeOf } from '../memory/made-of.js';
 import { paths, writeWhole } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, valuesOf, type Result } from '../core/result.js';
 import { inSeries } from '../core/series.js';
