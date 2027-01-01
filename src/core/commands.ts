@@ -58,6 +58,8 @@ export type Command = {
   /** `runs`: the chat may run it itself (`tools/act.ts`). Absent, only the person types it, so a command added later is
    *  closed to the chat until its row opens it; the chat can still read its help. */
   readonly chat?: 'runs';
+  /** The first words the chat may run it with, where it opens only some forms of the command; absent, every form. */
+  readonly chatArgs?: readonly string[];
 };
 
 /** In group order, because the menu draws them in registry order and a developer looking for a command
@@ -107,7 +109,7 @@ export const COMMANDS: readonly Command[] = [
   { name: '/mode', args: '[manual|auto-edits|full-auto|plan]', takes: [[one('manual', 'auto-edits', 'full-auto', 'plan')]], help: 'Choose how much a worker may do before it asks', more: 'Alone, it shows the current mode.' , group: 'model', chat: 'runs' },
   { name: '/effort', args: '[low|medium|high|xhigh|max|own]', takes: [[one('low', 'medium', 'high', 'xhigh', 'max', 'own')], [one('fast'), one('ask', 'yes', 'no')]], help: 'Choose how hard the models think in this project', more: 'low is fastest, with lighter thinking. high is careful. xhigh and max think harder for long work. own chooses none: each CLI keeps the level its own settings give it. Alone, it shows the current effort.' , group: 'model' },
   // repo
-  { name: '/checks', args: '[write|ci]', takes: [[one('write', 'ci')]], help: 'Show the checks a task here must pass', more: 'Declared in .briefy.json; Briefy never guesses them.\nci: your agent declares the checks this repo runs, each in check-only form.\nwrite: the same as ci.' , group: 'repo' },
+  { name: '/checks', args: '[write|ci]', takes: [[one('write', 'ci')]], help: 'Show the checks a task here must pass', more: 'Declared in .briefy.json; Briefy never guesses them.\nci: your agent declares the checks this repo runs, each in check-only form.\nwrite: the same as ci.' , group: 'repo', chat: 'runs', chatArgs: ['ci'] },
   { name: '/audit', args: '', takes: BARE, help: 'Run this repo’s dependency audit', more: 'Uses the repo’s own tool (npm, pnpm or bun) and lists known vulnerabilities, worst first, with each fix.' , group: 'repo', chat: 'runs' },
   { name: '/show', args: '[path]', takes: [[TEXT]], help: 'Open a project file or folder in your file manager', more: 'Alone, it opens the project folder. Only paths inside the project open.' , group: 'repo', menu: false, chat: 'runs' },
   { name: '/repo', args: '[name|add|archive|remove] [path]', takes: [[one('add', 'archive', 'remove'), TEXT], [TEXT]], help: 'Show your checkout, or switch repos', more: 'Shows the branch, uncommitted changes, recent commits, and repos whose folder is gone.\n<name>: move this session to that repo.\nadd <path>: add a folder.\narchive <name>: hide the row and keep everything.\nremove <name>: also delete what Briefy keeps for it under ~/.briefy, never your folder.' , group: 'repo' },
@@ -228,7 +230,7 @@ export const chatHelp = (topic: string): string => {
   if (name === '') return [...GROUPS.flatMap((group) => [`${group}:`, ...COMMANDS.filter((c) => c.group === group).map((c) => `  ${c.name}${c.args === '' ? '' : ` ${c.args}`} — ${c.help}`)]), 'help <name> gives one command’s arguments, the rest of its help, and whether you run it or the user types it.'].join('\n');
   const command = commandNamed(name);
   if (command === null) return `no such command: ${name} — ${WENT[name] ?? 'help with no name lists every command'}`;
-  return [usageOf(command), ...(command.more === undefined ? [] : [command.more]), command.chat === 'runs' ? 'You can run it with act.' : 'Only the user types it: name it to them.'].join('\n');
+  return [usageOf(command), ...(command.more === undefined ? [] : [command.more]), command.chat !== 'runs' ? 'Only the user types it: name it to them.' : command.chatArgs === undefined ? 'You can run it with act.' : `You can run it with act as ${command.chatArgs.map((w) => `${command.name} ${w}`).join(' or ')}; every other form only the user types.`].join('\n');
 };
 export const helpText = (topic = ''): string => helpOn(topic) ?? `No help topic named ${topic}. /help shows the common commands, and /help all every one.`;
 export const isHelpTopic = (topic: string): boolean => helpOn(topic) !== null;

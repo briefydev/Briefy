@@ -20,6 +20,7 @@ import { askingPermits, createDispatcher } from '../harness/dispatch.js';
 import { tempDir, tempRepo } from '../workers/fixture.js';
 import { notFromAPhone } from '../core/relay.js';
 import { chatHelp, commandNamed, COMMANDS } from '../core/commands.js';
+import { KEPT_NO, NO_KEPT_SAID } from '../core/declared-keep.js';
 import { putProjectBack } from '../harness/snapshot.js';
 import { recording } from '../harness/fixture.js';
 import { err, ok } from '../core/result.js';
@@ -229,8 +230,8 @@ describe('the act tool (act)', () => {
   // The table is the one source: its row opens a command to the chat, and the chat reads every row's help, so it never
   // says a command does not exist, nor invents one.
   it('runs only what the table opens to it, and that list is held here', () => {
-    expect(COMMANDS.filter((c) => c.chat === 'runs').map((c) => c.name)).toEqual(['/diff', '/merge', '/pr', '/report', '/drop', '/race', '/every', '/resume', '/tell', '/pause', '/kill', '/trace', '/review', '/mode', '/audit', '/show', '/publish']);
-    expect(act.inputSchema['properties']).toMatchObject({ verb: { enum: ['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'publish', 'tell', 'mode', 'review', 'report', 'diff', 'trace', 'race', 'every', 'audit', 'show', 'undo', 'help'] } });
+    expect(COMMANDS.filter((c) => c.chat === 'runs').map((c) => c.name)).toEqual(['/diff', '/merge', '/pr', '/report', '/drop', '/race', '/every', '/resume', '/tell', '/pause', '/kill', '/trace', '/review', '/mode', '/checks', '/audit', '/show', '/publish']);
+    expect(act.inputSchema['properties']).toMatchObject({ verb: { enum: ['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'publish', 'tell', 'mode', 'review', 'report', 'diff', 'trace', 'race', 'every', 'audit', 'show', 'undo', 'help', 'checks'] } });
   });
 
   it('reads a row with no field as the user’s to type, and refuses to run a verb whose row does not open it', async () => {
@@ -243,6 +244,25 @@ describe('the act tool (act)', () => {
     const ran: string[] = [];
     const said = await act.invoke({ verb: 'report', id: '76' }, { ...toolCtx(), command: (line) => { ran.push(line); return Promise.resolve(ok('')); } });
     expect([said, ran]).toEqual([{ ok: true, value: '/report is not open to you: the user types it' }, []]);
+  });
+
+  // Only `/checks ci` is open, and never over the user's kept no: the chat cannot tell a change of mind from its own reading.
+  it('files /checks ci, no other form, and refuses it where the user kept the project without checks or that cannot be read', async () => {
+    const repo = await tempRepo(), ran: string[] = [];
+    const c = { ...toolCtx(repo), command: (line: string) => { ran.push(line); return Promise.resolve(ok(`ran ${line}`)); } };
+    const checks = (text: string, at: ToolContext = c) => act.invoke({ verb: 'checks', text }, at);
+    expect([await checks('write'), await checks('')]).toEqual([{ ok: true, value: '/checks write is not open to you: you may run /checks ci, and the user types every other form' }, { ok: true, value: '/checks is not open to you: you may run /checks ci, and the user types every other form' }]);
+    expect([await checks('ci'), ran]).toEqual([{ ok: true, value: 'ran /checks ci' }, ['/checks ci']]);
+    execFileSync('git', ['-C', repo, 'update-ref', KEPT_NO, 'HEAD']);
+    expect([await checks('ci'), ran]).toEqual([{ ok: true, value: `${NO_KEPT_SAID} — only the user’s own /checks ci, typed at their terminal, does that` }, ['/checks ci']]);
+    // Git that fails is not a project with no answer.
+    const lost = await tempDir();
+    expect([await checks('ci', { ...c, repo: lost }), ran]).toEqual([{ ok: true, value: 'could not read whether the user kept this project without checks, so nothing was filed: the user can type /checks ci' }, ['/checks ci']]);
+    // A project that declares checks since has no first ones to keep out: the no no longer speaks.
+    await writeFile(join(repo, '.briefy.json'), JSON.stringify({ checks: [{ name: 'test', run: 'true' }] }));
+    execFileSync('git', ['-C', repo, 'commit', '-qam', 'declare']);
+    expect([await checks('ci'), ran]).toEqual([{ ok: true, value: 'ran /checks ci' }, ['/checks ci', '/checks ci']]);
+    expect(chatHelp('checks').split('\n').at(-1)).toBe('You can run it with act as /checks ci; every other form only the user types.');
   });
 
   it('reads the table: every command by group with its one line, one command whole, and none where there is none', async () => {

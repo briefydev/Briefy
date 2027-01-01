@@ -2,7 +2,7 @@
 // `harness/declared-ratchet.test.ts` on real repos.
 import { describe, expect, it } from 'vitest';
 import { err, ok } from './result.js';
-import { KEPT_NO, OFFERS, askedChecks, keepFor, keepOf, keptLine, offerWords, type KeepBy, type Moved } from './declared-keep.js';
+import { KEPT_NO, OFFERS, askedChecks, keepFor, gatesSome, keepOf, keptLine, keptNoOf, offerWords, type KeepBy, type Moved } from './declared-keep.js';
 
 const FIRST: Moved = { tighter: ["adds the check 'unit'"], looser: [], first: true };
 const MORE: Moved = { tighter: ["adds the check 'e2e'"], looser: [] };
@@ -82,5 +82,21 @@ describe('keepFor', () => {
     const asked = reader({ changed: '.briefy.json\n', no: true, offers: [], moved: () => FIRST });
     expect((await keepFor(asked.r, { branch: 'feat/x', origin: { kind: 'command', ref: '/checks' } })).keep).toBe('land');
     expect(asked.ran.some((a) => a[0] === 'update-ref')).toBe(false);
+  });
+});
+
+describe('gatesSome', () => {
+  // The same count that makes a branch's checks the first: slow checks gate, a check that only keeps files does not.
+  it('counts gating and slow checks, not a build that keeps files', () => {
+    const run = { name: 'test', run: 'true' }, build = { name: 'render', run: 'true', keeps: ['out.mp4'] };
+    expect([gatesSome({ checks: [] }), gatesSome({ checks: [build] }), gatesSome({ checks: [run] }), gatesSome({ checks: [], slowChecks: [{ name: 'e2e', verdict: 'true' }] })]).toEqual([false, false, true, true]);
+  });
+});
+
+describe('keptNoOf', () => {
+  // A door that refuses on the no reads three answers, never two: a git that failed is not a project with no answer.
+  it('reads a no where the ref is listed, none where it is not, and unread where git failed', async () => {
+    const said = (r: Awaited<ReturnType<Parameters<typeof keptNoOf>[0]>>) => keptNoOf(() => Promise.resolve(r));
+    expect([await said(ok(`${KEPT_NO}\n`)), await said(ok('')), await said(ok(`${KEPT_NO}/later\n`)), await said(err('fatal: not a git repository'))]).toEqual(['no', 'none', 'none', 'unread']);
   });
 });

@@ -347,6 +347,7 @@ describe('a tool in the words a person uses', () => {
     expect(callDoing('act', { verb: 'merge', id: 'g10' })).toBe('merging g10');
     expect(callDoing('act', { verb: 'diff', id: '142' })).toBe('reading #142\'s diff');
     expect(callDoing('act', { verb: 'mode', id: '', text: 'plan' })).toBe('changing the mode');
+    expect([callDoing('act', { verb: 'checks', id: '', text: 'ci' }), frontLook('act', { verb: 'checks', text: 'ci' })]).toEqual(['filing the task that declares the checks CI runs', false]);
     // help only reads the command table: a look, folded like the board, and said as one.
     expect([callDoing('act', { verb: 'help', id: '', text: 'pr' }), callDoing('act', { verb: 'help', id: '', text: '' })]).toEqual(['reading the help for /pr', 'reading the command list']);
     expect([frontLook('act', { verb: 'help', text: 'pr' }), frontLook('act', { verb: 'merge', id: '4' })]).toEqual([true, false]);

@@ -24,7 +24,11 @@ export type Moved = { readonly tighter: readonly string[]; readonly looser: read
  *  project chose: it never counts as a project's checks, and lands with the work that needs it. */
 export const builds = (c: Pick<DeclaredCheck, 'keeps'>): boolean => c.keeps !== undefined;
 /** The gating checks a declaration holds: its checks that build nothing, and its slow checks. */
-const gating = (d: Pick<Declaration, 'checks' | 'slowChecks'>): number => d.checks.filter((c) => !builds(c)).length + (d.slowChecks ?? []).length;
+/** A declaration as far as what gates is read of it. */
+type Gates = { readonly checks: readonly DeclaredCheck[]; readonly slowChecks?: readonly unknown[] | undefined };
+const gating = (d: Gates): number => d.checks.filter((c) => !builds(c)).length + (d.slowChecks ?? []).length;
+/** Whether a declaration gates work at all: a project with none is one whose first checks are asked about. */
+export const gatesSome = (d: Gates): boolean => gating(d) > 0;
 /** Whether `now` brings a project its first gating checks, and the files its checks keep, for the card to name. */
 export const firstOf = (was: Pick<Declaration, 'checks' | 'slowChecks'>, now: Pick<Declaration, 'checks' | 'slowChecks'>): Pick<Moved, 'first' | 'builds'> => {
   const files = now.checks.flatMap((c) => (c.keeps ?? []).map((k) => (typeof k === 'string' ? k : k.file)));
@@ -91,6 +95,15 @@ export const offerWords = (id: string, moved: Moved): { readonly question: strin
 
 /** git in the repo the work lands in, and the ratchet's comparison of two commits (`harness/declared-ratchet.ts`). */
 export type KeepReader = { readonly git: (args: readonly string[]) => Promise<Result<string, string>>; readonly moved: (from: string, to: string) => Promise<Moved | null> };
+
+/** **The project's answer to first checks, read to be relied on**: `no` where the ref stands, `none` where git listed the
+ *  refs and it was not among them, `unread` where git could not list them. A door that refuses on a kept no cannot read a
+ *  failure as none. */
+export const keptNoOf = async (git: KeepReader['git']): Promise<'no' | 'none' | 'unread'> => {
+  const listed = await git(['for-each-ref', '--format=%(refname)', KEPT_NO]);
+  if (!listed.ok) return 'unread';
+  return listed.value.split('\n').includes(KEPT_NO) ? 'no' : 'none';
+};
 
 const firstPending = async (r: KeepReader): Promise<boolean> => {
   const listed = await r.git(['for-each-ref', '--format=%(refname)', OFFERS]);

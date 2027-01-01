@@ -34,6 +34,7 @@ const ACTS: Readonly<Record<string, (id: string, topic: string) => string>> = {
   every: () => 'setting it to repeat',
   audit: () => 'starting the audit',
   show: () => 'showing it in your file manager',
+  checks: () => 'filing the task that declares the checks CI runs',
   help: (_id, topic) => (topic === '' ? 'reading the command list' : `reading the help for /${topic.replace(/^\//u, '')}`),
 };
 
