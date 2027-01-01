@@ -171,9 +171,9 @@ describe('a permission card — in the tray, the risk row, the command three in'
         '   npm test',
         '',
         '   Do you want to proceed?',
-        keyed(' ❯ 1. Yes, once', 'y', d.w),
-        keyed('   2. Yes, and remember this', 'a', d.w),
-        keyed('   3. No, nothing runs', 'n', d.w),
+        ' ❯ 1. Yes, once',
+        '   2. Yes, and remember this',
+        '   3. No, nothing runs',
         keyed('   4. No, and tell it what to do differently', 'space', d.w),
         '',
         ...LEGEND,
@@ -213,16 +213,16 @@ describe('a permission card — in the tray, the risk row, the command three in'
   it('at 120x40 with the bar on the second row, whose consequence is the quiet line under it', () => {
     const d = trayOf(at(f(), WIDE, { choice: 1 }));
     expect(d.rows.slice(4, 10)).toEqual(
-      frame(['   Do you want to proceed?', keyed('   1. Yes, once', 'y', d.w), keyed(' ❯ 2. Yes, and remember this', 'a', d.w), '      this repo, this exact line, for 7 days', keyed('   3. No, nothing runs', 'n', d.w), keyed('   4. No, and tell it what to do differently', 'space', d.w)]),
+      frame(['   Do you want to proceed?', '   1. Yes, once', ' ❯ 2. Yes, and remember this', '      this repo, this exact line, for 7 days', '   3. No, nothing runs', keyed('   4. No, and tell it what to do differently', 'space', d.w)]),
     );
     expect(cellOf(at(f(), WIDE, { choice: 1 }), 'this repo, this exact line').ink).toBe('t3');
   });
 
-  it('at 80x24: gives up nothing but its blank rows — the title, the risk, the answers with their keys and the legend stay', () => {
+  it('at 80x24: gives up nothing but its blank rows — the title, the risk, the answers with their numbers, the own-words row with its key, and the legend stay', () => {
     const d = trayOf(at(f(), NARROW));
     expect(d.title).toBe('◆ #58 is asking');
     const said = d.rows.join(' ').replace(/\s+/gu, ' ');
-    for (const words of ['shell reaching OUTSIDE the worktree · irreversible', 'npm test', '❯ 1. Yes, once y', '3. No, nothing runs n', '↵ take · ↑↓ select', 'esc hide · e edit']) expect(said).toContain(words);
+    for (const words of ['shell reaching OUTSIDE the worktree · irreversible', 'npm test', '❯ 1. Yes, once 2. Yes, and remember this 3. No, nothing runs 4. No, and tell it what to do differently space', '↵ take · ↑↓ select', 'esc hide · e edit']) expect(said).toContain(words);
     expect(d.x + d.w).toBeLessThanOrEqual(NARROW.columns);
   });
 });
@@ -234,7 +234,7 @@ describe('a card of the window’s own, whose one option is a single key', () =>
     const drawn = (q: Question): readonly string[] => trayOf(at(on({ question: q }), WIDE)).rows;
     const stopped = drawn({ questionId: 'stopped', text: 'Briefy was stopped — press S to start it again here', options: ['S'], consequences: { S: 'starts Briefy again here' } });
     expect(stopped.slice(-3)).toEqual([' ❯ 1. S starts Briefy again here', '', '   ↵ take · esc hide']);
-    expect(drawn({ questionId: 'update', text: 'This window runs older code', options: ['R'] }).slice(-3)).toEqual([expect.stringMatching(/^ ❯ 1\. Reload this window {2,}R$/u), '', '   ↵ take · esc hide']);
+    expect(drawn({ questionId: 'update', text: 'This window runs older code', options: ['R'] }).slice(-3)).toEqual([' ❯ 1. Reload this window', '', '   ↵ take · esc hide']);
     expect(drawn({ questionId: 'bare', text: 'A card that says nothing of its key', options: ['X'] }).slice(-3)).toEqual([' ❯ 1. X', '', '   ↵ take · esc hide']);
     // Two rows to walk: the arrows are offered again.
     expect(drawn({ questionId: 'two', text: 'Undo this?', options: ['y', 'n'] }).at(-1)).toBe('   ↵ take · ↑↓ select · esc hide');

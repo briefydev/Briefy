@@ -465,21 +465,23 @@ describe('a card and the keys typed as it comes', () => {
       expect([answers(m), m.app.state().editor.text]).toEqual([['teal'], 'fix the']);
     });
 
-    it('names no letter while they are the line’s, on its rows or under them, and names them with no line begun', () => {
+    it('names no key while they are the line’s, on its rows or under them, and names them with no line begun', () => {
       const first = (): string => m.app.frame()[rowOf(m, '1. Yes, once')] ?? '';
+      const own = (): string => m.app.frame()[rowOf(m, 'what to do differently')] ?? '';
       comes(m, PERMISSION);
-      expect(first()).toMatch(/Yes, once +y +│/u);
+      // An answer's row names no letter ever; the own-words row names the key that opens it.
+      expect([first(), own()]).toEqual([expect.stringMatching(/Yes, once +│/u), expect.stringMatching(/differently +space +│/u)]);
       expect(screen(m)).toContain('esc hide · e edit');
       m.term.feed('\u001b');
       vi.advanceTimersByTime(FRAME);
       keys(m, 'fix the');
       elsewhere(m, 'p1');
       comes(m, permission('p2'));
-      // Up, and not yet given the keys: a letter is the line's from its first frame.
+      // Up, and not yet given the keys: a key is the line's from its first frame.
       vi.advanceTimersByTime(PAUSE_MS + FRAME);
-      expect(first()).toMatch(/Yes, once +│/u);
+      expect([first(), own()]).toEqual([expect.stringMatching(/Yes, once +│/u), expect.stringMatching(/differently +│/u)]);
       vi.advanceTimersByTime(LONG);
-      expect(first()).toMatch(/Yes, once +│/u);
+      expect([first(), own()]).toEqual([expect.stringMatching(/Yes, once +│/u), expect.stringMatching(/differently +│/u)]);
       // Its word stays: a click on it still opens the edit.
       expect(screen(m)).toMatch(/esc hide · edit +│/u);
     });

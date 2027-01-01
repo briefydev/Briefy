@@ -331,13 +331,14 @@ describe('the verifier’s card (fix 5)', () => {
   const VERIFY: Question = { questionId: 'verify-58-0', taskId: '58', text: 'the verifier refused the report — `test` failed\ntest:\n> vitest run\n✗ sum.test.ts > adds\nexpected 3, got 2', options: ['retry', 'accept', 'kill'], kind: 'question', consequences: { retry: 'sends it back with what failed', accept: 'takes the work as done', kill: 'stops it and keeps the branch' } };
   const frame = (over: Partial<FrameInput['ui']> = {}): FrameInput => ({ ...asked(over), question: VERIFY });
 
-  it('shows the check and its tail, the three rows with what the chosen one does, and `r a k` on their rows', () => {
+  // A letter only moves the bar, so a row shows its number alone; the own-words row shows the key that opens it.
+  it('shows the check and its tail, the three rows with what the chosen one does, and no letter on their rows', () => {
     const m = top(frame());
     expect(m?.title).toBe('#58 asks');
     const rows = said(m);
     expect(rows.some((r) => r.includes('the verifier refused the report'))).toBe(true);
     expect(rows.some((r) => r.includes('✗ sum.test.ts > adds'))).toBe(true);
-    expect(rows.filter((r) => /^\s*(❯ )?\d\. /u.test(r)).map((r) => r.trim().split(/ {2,}/u))).toEqual([['❯ 1. retry', 'r'], ['2. accept', 'a'], ['3. kill', 'k'], ['4. Tell it what to do instead', 'space']]);
+    expect(rows.filter((r) => /^\s*(❯ )?\d\. /u.test(r)).map((r) => r.trim().split(/ {2,}/u))).toEqual([['❯ 1. retry'], ['2. accept'], ['3. kill'], ['4. Tell it what to do instead', 'space']]);
     expect(rows.some((r) => r.trim() === 'sends it back with what failed')).toBe(true);
     expect(m?.keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↵ take', '↑↓ select', 'esc hide']);
   });
@@ -416,7 +417,8 @@ describe('the queue of cards', () => {
     const screen = cockpitScreen(cockpitFrom(going(0.2)));
     expect(rowTexts(screen).join('\n')).toContain('#58 is asking');
     expect(screen.caret).toBeUndefined();
-    const keyInk = (s: ReturnType<typeof cockpitScreen>): string | undefined => s.rows[rowTexts(s).findIndex((r) => r.includes('1. Yes, once'))]?.cells.find((cell) => /^ *y *$/u.test(cell.text))?.ink;
+    // The own-words row is the one that keeps a key on its right.
+    const keyInk = (s: ReturnType<typeof cockpitScreen>): string | undefined => s.rows[rowTexts(s).findIndex((r) => r.includes('tell it what to do differently'))]?.cells.find((cell) => /^ *space *$/u.test(cell.text))?.ink;
     expect(keyInk(screen)).toBe(keyInk(cockpitScreen(cockpitFrom(up))));
     expect(keyInk(screen)).toBeDefined();
     expect(cockpitScreen(cockpitFrom(going(1))).caret).toBeDefined();
