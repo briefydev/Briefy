@@ -308,7 +308,8 @@ describe('what the digest shows when it opens', () => {
     expect(text).not.toContain('on your y');
     expect(text).not.toContain('#7 ');
     expect(text).toContain('#8 noted, not asked: say the empty state — for every implement task');
-    expect(text).toContain('one go: 50% (1/2) · re-explains per task: 1.0 · tokens per accepted task: 15000.0');
+    // Three lessons over two accepted tasks: the quiet lesson counts as any other.
+    expect(text).toContain('one go: 50% (1/2) · re-explains per task: 1.5 · tokens per accepted task: 15000.0');
   });
 
   // A week with no decisions still has a one-go rate, so the numbers are there whether or not anything decided.
