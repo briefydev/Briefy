@@ -12,7 +12,7 @@ import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
 import { PICTURE_ENDS } from '../core/files.js';
 import { goalDropState, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
-import { STOPPED_BY_BRIEFY, FRONT_ONLY, heldMerge, liftSaid, notesLeft, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou, stopResumes, unaskedSaid } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
+import { STOPPED_BY_BRIEFY, FRONT_ONLY, heldMerge, liftSaid, notesSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou, stopResumes, unaskedSaid } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
 export { shownNews } from '../core/words.js';
 import { UNGATED_HERE } from '../core/prefer.js';
 import { waitShort } from './goal-block.js';
@@ -110,7 +110,7 @@ const goalMergedLine = (e: Of<'goal.merged'>): string => `goal ${e.goalId} merge
 /** **Never "clean" while one stands**: the count in the one vocabulary every screen uses, and the command that reads them,
  *  so the front's next sentence can offer that. Never "no must-fix" of a change its reviewer could not read. */
 const reviewedLine = (e: Of<'task.reviewed'>): string => {
-  const blocking = blockingOf(e), left = notesLeft(e.findings, blocking), first = unaskedSaid(e.findings, e.taskId), notes = left <= 0 ? '' : ` · ${plural(left, 'note')}`, lead = first === '' ? '' : `${first} · `;
+  const blocking = blockingOf(e), notes = notesSaid(e, blocking), first = unaskedSaid(e.findings, e.taskId), lead = first === '' ? '' : `${first} · `;
   const unread = e.unread === undefined ? '' : `#${e.taskId} is ${couldNotRead(e.unread)}`, of = `${unread === '' ? '' : `${unread} · `}review of #${e.taskId}`;
   return blocking === 0
     ? `${unread === '' ? `${of}: ${lead}no must-fix` : `${unread}${first === '' ? '' : ` · ${first}`}`}${notes} — /report ${e.taskId} has the details`

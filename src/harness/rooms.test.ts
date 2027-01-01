@@ -17,12 +17,65 @@ import * as roomFixture from '../workers/room-fixture.js';
 import { chosenFile, meterFile, standInDoor } from '../workers/room-fixture.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { CLOSED_ROW } from '../core/words.js';
-import { BACK, fileRoomTask, roomDone, roomReady, TAKE } from './room-done.js';
+import { BACK, fileRoomTask, roomDone, roomReady, TAKE, type Read } from './room-done.js';
 import { bootHarness, filedTask } from './fixture.js';
 import { answerEvents, answerLease } from './model-fixture.js';
 import * as verification from './verify.js';
 import { taskIn } from '../memory/store.js';
 import { emptyReport } from '../workers/report.js';
+import { shortOfIdentity } from '../providers/models.js';
+
+/** A finished room's row in `repo`. */
+const roomRow = (h: ReturnType<typeof bootHarness>, repo: string): NonNullable<ReturnType<typeof taskIn>> => {
+  const row = taskIn(h.store, filedTask(h, 'the room request', { state: 'done', repo, branch: 'fix/room' }));
+  if (row === undefined) throw new Error('missing room');
+  return row;
+};
+
+// With the take granted, a room takes a small change by itself only where what blocks it is known to be nothing.
+describe('a room’s ready work under the take granted', () => {
+  const NOTES = Array.from({ length: 12 }, (_, i) => ({ path: 'README.md', line: i + 1, severity: 'nit', claim: `note ${String(i + 1)}` }));
+  /** `granted: false`: no take earned, so every case reaches the card, where its words are under test. */
+  const ready = async (read: Read, o: { readonly granted: boolean } = { granted: true }): Promise<{ readonly said: readonly string[]; readonly asked: readonly string[] }> => {
+    const repo = await tempRepo(), h = bootHarness(repo), said: string[] = [], asked: string[] = [];
+    if (o.granted) grantTake({ store: h.store, repo }, 'test');
+    const row = roomRow(h, repo);
+    const asker = { ...h.asker, ask: (text: string) => { asked.push(text); return Promise.resolve(BACK); } };
+    const checked = { passed: true, checks: [], report: emptyReport({ summary: 'the room claim', confidence: 1 }), changed: [] };
+    await roomReady({ ...h, asker, repo, say: (_id, line) => said.push(line) }, row, { checked, read }, () => Promise.resolve());
+    h.store.close();
+    return { said, asked };
+  };
+
+  it.each([
+    ['a must-fix past the twelve its event shows', { by: 'reviewer', findings: NOTES, blocking: 1, found: 13 }, '1 blocking'],
+    ['a review that did not finish', { none: 'the review did not finish: the reviewer stopped', wanted: true }, 'not known to be clean: the review did not finish'],
+    ['a review that could not read part of the change', { by: 'reviewer', findings: [], blocking: 0, unread: 'src/a.ts' }, 'not known to be clean'],
+  ] as const)('asks on its card for %s, and takes nothing by itself', async (_, read, line) => {
+    const { said, asked } = await ready(read);
+    expect(said.some((s) => s.includes('by itself'))).toBe(false);
+    expect(said.find((s) => s.startsWith('ready — '))).toContain(line);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('says the whole count on its card, with the ones it does not name', async () => {
+    const { asked } = await ready({ by: 'reviewer', findings: NOTES, blocking: 1, found: 13 });
+    expect(asked[0]).toContain('1 blocking');
+    expect(asked[0]).toContain('…and 1 more — /review <task> reads them all');
+  });
+
+  it('says a full list of an older event as a floor', async () => {
+    const { said, asked } = await ready({ by: 'reviewer', findings: NOTES, blocking: 0 }, { granted: false });
+    expect(asked[0]?.split('\n').find((line) => line.startsWith('review by '))).toBe(`review by ${shortOfIdentity('reviewer')}: nothing blocks (12 or more noted)`);
+    expect(said.some((line) => line.includes('by itself'))).toBe(false);
+  });
+
+  it('takes a small change by itself where the user switched the review off, saying that no review read it', async () => {
+    const { said, asked } = await ready({ none: 'the review dial is off — /review on turns it on', wanted: false });
+    expect(said[0]).toBe('checks passed · review: none — the review dial is off — /review on turns it on · small (0 lines) — taking it by itself, as you granted');
+    expect(asked).toEqual([]);
+  });
+});
 
 it('keeps a room with failed cleanup closed to new work until a retry confirms it', async () => {
   const close = vi.fn<() => Promise<void>>().mockRejectedValue(new Error('room process is still running'));
@@ -41,12 +94,11 @@ it('keeps a room with failed cleanup closed to new work until a retry confirms i
 it.each([['no remote', false], ['an origin', true]] as const)('offers a pull request for ready room work only where one can go: %s', async (_, origin) => {
   const repo = await tempRepo(), h = bootHarness(repo);
   if (origin) gitSync(repo, ['remote', 'add', 'origin', repo]);
-  const row = taskIn(h.store, filedTask(h, 'the room request', { state: 'done', repo, branch: 'fix/room' }));
-  if (row === undefined) throw new Error('missing room');
+  const row = roomRow(h, repo);
   const said: string[] = [], offered: string[] = [];
   const asker = { ...h.asker, ask: (_text: string, options: readonly string[]) => { offered.push(...options); return Promise.resolve(BACK); } };
   const checked = { passed: true, checks: [], report: emptyReport({ summary: 'the room claim', confidence: 1 }), changed: [] };
-  await roomReady({ ...h, asker, repo, say: (_id, line) => said.push(line) }, row, { checked, read: { none: 'the dial is off' } }, () => Promise.resolve());
+  await roomReady({ ...h, asker, repo, say: (_id, line) => said.push(line) }, row, { checked, read: { none: 'the dial is off', wanted: false } }, () => Promise.resolve());
   expect([said.some((line) => line.includes('/pr ')), offered.includes('open a PR'), offered.includes(TAKE)]).toEqual([origin, origin, true]);
   h.store.close();
 });

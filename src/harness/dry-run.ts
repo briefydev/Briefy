@@ -64,15 +64,15 @@ const checked = (e: Stamped): Stage | null => {
   if (e.type !== 'task.verified') return null;
   return e.passed ? { n: 3, text: `your repo's own check decides "done": ${DECLARED} passed` } : { n: 3, text: 'the check failed — so the task is sent back, never called done', fail: true };
 };
-const reviewed = (e: Stamped): Stage | null => (e.type === 'task.reviewed' ? { n: 4, text: `a second opinion: ${reviewSaid(e.findings)}` } : null);
+const reviewed = (e: Stamped): Stage | null => (e.type === 'task.reviewed' ? { n: 4, text: `a second opinion: ${reviewSaid(e.findings, e.found)}` } : null);
 const merged = (e: Stamped): Stage | null => (e.type === 'task.merged' ? { n: 6, text: 'merged — that is the loop. Esc goes back to your project' } : null);
 
 /** What an event of the dry run's own task says — `null` for an event that is not a stage, or not about it. */
 const stageOf = (e: Stamped, taskId: string): Stage | null => ('taskId' in e && e.taskId === taskId ? (started(e) ?? checked(e) ?? reviewed(e) ?? merged(e)) : null);
 
-const reviewSaid = (findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[]): string => {
+const reviewSaid = (findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[], found = findings.length): string => {
   const first = findings[0];
-  return first === undefined ? 'no findings' : `${String(findings.length)} ${first.severity} at ${placeOf(first)} — ${first.claim}${first.severity === 'nit' ? ' (a nit: it does not stop the merge)' : ''}`;
+  return first === undefined ? 'no findings' : `${String(found)} ${first.severity} at ${placeOf(first)} — ${first.claim}${first.severity === 'nit' ? ' (a nit: it does not stop the merge)' : ''}`;
 };
 
 /** The sandbox's own last words — `Operation not permitted` — without the shell's prefix and the path it already named. */

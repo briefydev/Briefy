@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { bootHarness, filedTask } from './fixture.js';
 import { dismissFinding } from './dismiss.js';
-import { besideStanding, findingsOf, foundLines, reviewerOf, reviewFinished, reviewOnRecord, supersededKept } from './findings.js';
+import { besideStanding, findingsOf, foundLines, reviewerOf, reviewFinished, reviewOnRecord, reviewStands, supersededKept } from './findings.js';
 import { blockingIn } from './severity.js';
 import { reviewerHarness } from './review-fixture.js';
 import { reviewerAsk } from './review-session.js';
@@ -143,4 +143,17 @@ describe('a partial re-read', () => {
     expect(foundLines([money], { effects: true })[0]).toContain('(round_money(2.675) was 2.67, is 2.68)');
     expect(foundLines([money])[0]).not.toContain('2.68');
   });
+});
+
+// A verdict that did not come whole is stored (`reviewFailed`): a second finish, or a room's second `/done`, gets a fresh
+// review, and no ready card reads it as a review on record with nothing blocking (`room-verdict.ts standing`).
+it('never lets a review that did not come whole stand, on a branch or off one', async () => {
+  const h = bootHarness();
+  const stands = (review: 'reviewed' | 'failed', branch: string): Promise<boolean> => {
+    const row = taskIn(h.store, filedTask(h, 'the room request', { state: 'done', branch, reviewFindings: '[]', review: { state: review, blocking: 0, other: 0, confidence: null, upTo: '' } }));
+    if (row === undefined) throw new Error('missing row');
+    return reviewStands(h.store, h.repo, row);
+  };
+  expect([await stands('reviewed', ''), await stands('failed', ''), await stands('failed', 'fix/room')]).toEqual([true, false, false]);
+  h.store.close();
 });
